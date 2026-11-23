@@ -11,6 +11,7 @@
 //! FROZEN CONTRACT: public signatures are the integration surface.
 
 pub mod analyze;
+mod board;
 pub mod discover;
 pub mod process;
 pub mod sealed;
