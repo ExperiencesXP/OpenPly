@@ -15,6 +15,11 @@
 //! A FEN whose producer records an en passant square that no pawn can actually use (a common
 //! export bug) would miss that key, so every position is *also* indexed without the en passant
 //! field and that index is used as a fallback. The four-field key always wins.
+//!
+//! Several named lines can end in the same position (transpositions). The first entry in file order
+//! wins, and the data set's own advice is to play moves *backwards* to find the most specific name;
+//! that walk is the caller's job (the import lane names the game), because `lookup` answers for one
+//! position, not for a game.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
