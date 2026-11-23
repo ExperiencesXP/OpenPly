@@ -2,6 +2,7 @@ import { isKeyClass, type Color, type PlyAnalysis } from '../data/types';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
 import { moveRows, userColor } from '../state/selectors';
 import type { AppState } from '../state/store';
+import { analysisRev } from '../logic/refine';
 import { classLabel } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 
@@ -33,6 +34,7 @@ export class MoveList {
   private key = '';
   private body: HTMLElement;
   private current = -1;
+  private stamp = 0;
 
   constructor(el: HTMLElement) {
     el.innerHTML = `<div class="ml-head" aria-hidden="true"><span></span><span>White</span><span>Black</span></div><div class="ml-body" role="list" aria-label="Moves"></div>`;
@@ -41,7 +43,7 @@ export class MoveList {
 
   update(s: AppState): void {
     if (!s.bundle) return;
-    const key = `${s.gameId}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${JSON.stringify(s.settings.class_labels)}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${JSON.stringify(s.settings.class_labels)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
@@ -51,6 +53,10 @@ export class MoveList {
             `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w)}${cell(s, r.b)}</div>`,
         )
         .join('');
+    }
+    if (s.changed.stamp !== this.stamp) {
+      this.stamp = s.changed.stamp;
+      for (const p of s.changed.plies) this.body.querySelector(`[data-ply="${p}"] .badge`)?.classList.add('is-regraded');
     }
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
     if (ply === this.current) return;
@@ -79,6 +85,7 @@ export class MoveStrip {
   private key = '';
   private track: HTMLElement;
   private current = -1;
+  private stamp = 0;
 
   constructor(el: HTMLElement) {
     el.innerHTML = `<button class="ms-arrow" data-action="prev" aria-label="Previous move">${icons.chevronLeft(20)}</button>
@@ -89,7 +96,7 @@ export class MoveStrip {
 
   update(s: AppState): void {
     if (!s.bundle) return;
-    const key = `${s.gameId}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
@@ -104,6 +111,10 @@ export class MoveStrip {
           return `${num}<button class="ms-chip" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}, ${classLabel(s.settings, p.class)}`)}">${classBadge(p.class, 15)}<span>${escapeHtml(p.san)}</span>${time}</button>`;
         })
         .join('');
+    }
+    if (s.changed.stamp !== this.stamp) {
+      this.stamp = s.changed.stamp;
+      for (const p of s.changed.plies) this.track.querySelector(`[data-ply="${p}"] .badge`)?.classList.add('is-regraded');
     }
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
     if (ply === this.current) return;

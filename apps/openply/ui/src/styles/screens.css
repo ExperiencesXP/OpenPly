@@ -2,6 +2,7 @@
 
 /* ================= Import ================= */
 .imp-grid {
+  margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: var(--sp-4);
@@ -308,6 +309,7 @@
 .set-body {
   display: grid;
   grid-template-columns: 168px minmax(0, 760px);
+  justify-content: center;
   gap: var(--sp-6);
   align-items: start;
   overflow-y: auto;

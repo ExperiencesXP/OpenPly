@@ -156,7 +156,7 @@ function shallower(analysis: GameAnalysis, level: Level, salt: number): GameAnal
 
 interface Job {
   id: string;
-  timers: number[];
+  timers: ReturnType<typeof setTimeout>[];
   pass: number;
 }
 
@@ -559,7 +559,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.queueOrder.push(id);
     this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'queued' });
     const total = (g.imported?.moves.length ?? 50) + 1;
-    const at = (ms: number, fn: () => void) => job.timers.push(window.setTimeout(fn, ms));
+    const at = (ms: number, fn: () => void) => job.timers.push(globalThis.setTimeout(fn, ms));
 
     if (!g.template) {
       // Imported in the browser: there is no engine to run.
@@ -593,7 +593,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private finish(id: string): void {
     const job = this.jobs.get(id);
-    if (job) job.timers.forEach((x) => window.clearTimeout(x));
+    if (job) job.timers.forEach((x) => globalThis.clearTimeout(x));
     this.jobs.delete(id);
     this.queueOrder = this.queueOrder.filter((x) => x !== id);
   }
