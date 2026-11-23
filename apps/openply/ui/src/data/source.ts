@@ -14,7 +14,7 @@ import type { CoachNote, GameAnalysis, Game, ReviewBundle, ReviewSettings, Span 
  */
 export interface ReviewSource {
   /** Ids of the games that can be reviewed (design fixtures in the browser). */
-  listGames(): Promise<{ id: string; title: string }[]>;
+  listGames(): Promise<{ id: string; title: string; subtitle: string }[]>;
   getGame(id: string): Promise<Game>;
   getAnalysis(id: string): Promise<GameAnalysis>;
   getCoachNotes(id: string): Promise<CoachNote[]>;

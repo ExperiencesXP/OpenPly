@@ -4,6 +4,22 @@ import { FixtureSource } from './fixtureSource';
 import { spansToText } from './coachGen';
 import { MOVE_CLASSES } from './types';
 
+describe('FixtureSource on every fixture', () => {
+  const src = new FixtureSource();
+  it('lists three games, builds each, and together they cover every class', async () => {
+    const games = await src.listGames();
+    expect(games.map((g) => g.id)).toEqual(['game-1', 'game-2', 'game-3']);
+    const seen = new Set<string>();
+    for (const g of games) {
+      const b = await src.getBundle(g.id);
+      expect(b.coach).toHaveLength(b.analysis.plies.length);
+      expect(b.game.user_color).not.toBeNull();
+      for (const p of b.analysis.plies) seen.add(p.class);
+    }
+    for (const c of MOVE_CLASSES) expect(seen.has(c)).toBe(true);
+  });
+});
+
 describe('FixtureSource on game-1', () => {
   const src = new FixtureSource();
 

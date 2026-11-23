@@ -91,7 +91,7 @@ export function pressureFor(clockMs: number | null, incrementMs: number): Pressu
   return clockMs <= 180_000 ? 'moderate' : 'comfortable';
 }
 
-function buildGame(fx: Fixture, id: string): Game {
+function buildGame(fx: Fixture, id: string, user: string | null): Game {
   const h = fx.headers;
   const [baseStr, incStr] = (h['TimeControl'] ?? '0+0').split('+');
   const initial = Number(baseStr) * 1000 || 0;
@@ -112,7 +112,7 @@ function buildGame(fx: Fixture, id: string): Game {
     url: h['Site'] ?? null,
     white: { name: h['White'] ?? 'White', rating: Number(h['WhiteElo']) || null, title: null },
     black: { name: h['Black'] ?? 'Black', rating: Number(h['BlackElo']) || null, title: null },
-    user_color: 'w',
+    user_color: user ? (h['White'] === user ? 'w' : h['Black'] === user ? 'b' : null) : null,
     result: parseResult(h['Result']),
     termination: h['Termination'] ?? null,
     time_control: {
@@ -212,8 +212,12 @@ export function estimateRating(rating: number | null, accuracy: number | null): 
   return Math.max(400, Math.min(3200, Math.round(est / 10) * 10));
 }
 
-export function buildFromFixture(fx: Fixture, id: string): { game: Game; analysis: GameAnalysis; positions: PlyPosition[] } {
-  const game = buildGame(fx, id);
+export function buildFromFixture(
+  fx: Fixture,
+  id: string,
+  user: string | null = null,
+): { game: Game; analysis: GameAnalysis; positions: PlyPosition[] } {
+  const game = buildGame(fx, id, user);
   const starts = phaseStarts(fx);
   const inc = game.time_control.increment_ms;
   const plies: PlyAnalysis[] = fx.plies.map((p, i) => {
