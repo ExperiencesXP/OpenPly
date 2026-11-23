@@ -271,8 +271,17 @@ impl Context<'_> {
         self.events.analysis_progress(&progress);
     }
 
+    /// Record the job's final status and free its slot (drops its cancel sender).
     fn status(&self, id: &str, status: AnalysisPhase) {
         lock(self.state).finish(id, status);
+    }
+
+    /// Record a status reported while the job is still running (after each pass). Must not
+    /// finish the job: that would drop the cancel sender, which the engine reads as a
+    /// cancellation, so every deeper pass would stop. A pass can already be `Complete` (every
+    /// position at depth >= 18) while a deeper pass is still queued.
+    fn mark(&self, id: &str, status: AnalysisPhase) {
+        lock(self.state).set_status(id, status);
     }
 }
 
@@ -395,6 +404,16 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
                     depth,
                     AnalysisPhase::Complete,
                 ));
+            } else {
+                // Each pass already announced its status (`mark`); now free the slot with the
+                // last one so the queue moves on.
+                let last = lock(context.state)
+                    .status(&id)
+                    .filter(|status| {
+                        matches!(status, AnalysisPhase::Partial | AnalysisPhase::Complete)
+                    })
+                    .unwrap_or(AnalysisPhase::Complete);
+                context.status(&id, last);
             }
             tracing::info!(game = %id, passes = passes.len(), "analysis finished");
         }
@@ -444,7 +463,7 @@ fn on_progress(
                     } else {
                         AnalysisPhase::Partial
                     };
-                    context.status(&id, status);
+                    context.mark(&id, status);
                     context.emit(AnalysisProgress {
                         game_id: id,
                         pass,
@@ -589,7 +608,9 @@ mod tests {
                 for (pass_index, pass) in request.passes.iter().enumerate() {
                     let depth = pass_depth(Some(pass));
                     for index in 0..total {
-                        if *cancel.borrow() {
+                        // Mirror the real engine: `analyse_game` treats a closed cancel channel
+                        // (its sender dropped) exactly like a cancel request.
+                        if *cancel.borrow() || cancel.has_changed().is_err() {
                             return Err(EngineError::Cancelled);
                         }
                         let _ = progress.send(Progress::Position {
@@ -734,16 +755,143 @@ mod tests {
         );
 
         // The stored analysis is the deepest pass's, and it is complete.
-        let archive = lock(&harness.archive);
-        let stored = archive
+        {
+            let archive = lock(&harness.archive);
+            let stored = archive
+                .get_analysis(&harness.game.id, None)
+                .unwrap()
+                .expect("analysis stored");
+            assert_eq!(stored.status, openply_core::AnalysisStatus::Complete);
+            assert_eq!(stored.depth, 24);
+            assert!(archive.get_evals(&harness.game.id, None).unwrap().is_some());
+            assert_eq!(harness.calls.load(Ordering::SeqCst), 1, "one run per game");
+        }
+        // The last pass announces Complete before the runner returns; the worker then frees the
+        // slot on its own, so poll for it.
+        for _ in 0..200 {
+            if lock(&harness.state).active().is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(lock(&harness.state).active(), None);
+    }
+
+    /// The real engine through the real runner: every pass of the ladder must run. The fake
+    /// runner cannot catch a cancel channel that closes early, because only `analyse_game`
+    /// reacts to it; this test is the guard for that. Skipped without a local Stockfish.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_real_engine_runs_every_pass_of_the_ladder() {
+        let Some(path) = std::env::var_os("OPENPLY_TEST_STOCKFISH") else {
+            println!("skipping: OPENPLY_TEST_STOCKFISH is not set (no local Stockfish configured)");
+            return;
+        };
+        let (_dir, archive, game, _analysis) = testing::archive_with_analysis();
+        let archive = Arc::new(Mutex::new(archive));
+        let sink = Arc::new(Sink::default());
+        let (queue, jobs, state) = AnalysisQueue::new(sink.clone());
+        let engine = Arc::new(EngineState::new());
+        engine.choose(Some(std::path::PathBuf::from(path)));
+        let settings = Settings {
+            // Above the fixture's stored depth (12): seeded positions that are already deep
+            // enough skip the search, and only a real search notices a closed cancel channel.
+            engine_depths: Some(EngineDepths {
+                fast: 14,
+                deep: 15,
+                maximum: 16,
+            }),
+            ..Settings::default()
+        };
+        let worker = Worker {
+            archive: archive.clone(),
+            runner: Box::new(crate::engine::EngineRunner::new(engine.clone(), 2, 32)),
+            events: sink.clone(),
+            settings: Arc::new(FixedSettings(settings)),
+            state: state.clone(),
+            engine,
+        };
+        tokio::spawn(worker.run(jobs));
+        queue.request(game.id.as_str());
+        for _ in 0..6000 {
+            if lock(&state).active().is_none()
+                && lock(&state).pending() == 0
+                && !sink.events().is_empty()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let events = sink.events();
+        assert!(
+            !events.iter().any(|event| matches!(
+                event.status,
+                AnalysisPhase::Cancelled | AnalysisPhase::Failed
+            )),
+            "{events:?}"
+        );
+        // One pass-done event per rung, the last one Complete. (The reported depth is the stored
+        // minimum, which the fixture's deeper seed evals raise, so assert on the passes.)
+        let passes: Vec<(usize, AnalysisPhase)> = pass_events(&events)
+            .iter()
+            .map(|event| (event.pass, event.status))
+            .collect();
+        assert_eq!(
+            passes.iter().map(|(pass, _)| *pass).collect::<Vec<_>>(),
+            vec![0, 1, 2],
+            "{events:?}"
+        );
+        assert_eq!(
+            passes.last().map(|(_, status)| *status),
+            Some(AnalysisPhase::Complete)
+        );
+        assert_eq!(lock(&state).active(), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_complete_pass_before_the_last_does_not_cancel_the_deeper_ones() {
+        // Depths 18 / 20 / 24: the second pass already makes the analysis Complete (every
+        // position >= 18). Reporting that status must not end the job, or the deepest pass is
+        // cancelled - the bug that stopped every real analysis after its first pass.
+        let settings = Settings {
+            engine_depths: Some(EngineDepths {
+                fast: 18,
+                deep: 20,
+                maximum: 24,
+            }),
+            ..Settings::default()
+        };
+        let harness = harness(settings, None);
+        let id = harness.game.id.as_str().to_string();
+        harness.queue.request(&id);
+        for _ in 0..400 {
+            if lock(&harness.state).active().is_none()
+                && harness
+                    .sink
+                    .events()
+                    .iter()
+                    .any(|event| event.status == AnalysisPhase::Complete)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let events = harness.sink.events();
+        assert!(
+            !events
+                .iter()
+                .any(|event| event.status == AnalysisPhase::Cancelled),
+            "{events:?}"
+        );
+        let depths: Vec<u16> = pass_events(&events)
+            .iter()
+            .map(|event| event.depth)
+            .collect();
+        assert_eq!(depths, vec![18, 20, 24]);
+        let stored = lock(&harness.archive)
             .get_analysis(&harness.game.id, None)
             .unwrap()
             .expect("analysis stored");
-        assert_eq!(stored.status, openply_core::AnalysisStatus::Complete);
         assert_eq!(stored.depth, 24);
-        assert!(archive.get_evals(&harness.game.id, None).unwrap().is_some());
-        assert_eq!(harness.calls.load(Ordering::SeqCst), 1, "one run per game");
-        assert_eq!(lock(&harness.state).active(), None);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
