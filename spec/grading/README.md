@@ -1,0 +1,55 @@
+# Grading golden fixtures
+
+Cross-repo contract for move grading: OpenPly (this workspace, Rust) and OpenSkak (TypeScript) run
+the same files and must produce the same answers (PLAN §3.4, spec §3.3 "shared fixtures"). Neither
+repository imports the other.
+
+| File | What it pins |
+| --- | --- |
+| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 44 cases, every class and every band edge. |
+| `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
+
+## Rules the fixtures encode
+
+- **Band edges are upper-bound inclusive** (spec §3.1, chess.com's table overlaps at every seam):
+  `loss <= 0.005` Best, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
+  otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
+  (`0.60 - 0.58`) does not fall through binary rounding.
+- **Precedence**: Forced → Book → Brilliant → Great → Miss → loss bands. Every special rule records
+  the band it replaced (`expected_overridden_band`).
+- **Expected points** are the mover's, `0..1`, from Lichess's win-percentage logistic.
+- **Forced moves are excluded from accuracy** in both methods; book moves score as best in the
+  chess.com-style accuracy (chess.com states both).
+- **Accuracies**: the Lichess method is `(volatility-weighted mean + harmonic mean) / 2` with the
+  `+1` per-move term; the values in `short-game.json` were computed from a line-by-line port of
+  `AccuracyPercent.scala`, independently of the Rust code.
+
+## Consuming
+
+Rust (`crates/openply-analysis/tests/`): `golden_cases.rs` builds a `MoveFacts` per case and calls
+`classify`; `grade_game_golden.rs` deserializes the game and its evals with `serde` and calls
+`grade_game`. Both use `include_str!`, so a missing or malformed fixture fails the build.
+
+TypeScript (OpenSkak): parse the same JSON, build the equivalent signals object, and compare class
+ids. Class ids are the canonical lowercase names in `openply_core::MoveClass::id` (`brilliant`,
+`great`, `best`, `excellent`, `good`, `book`, `inaccuracy`, `mistake`, `miss`, `blunder`, `forced`).
+
+## Versioning
+
+`rules_version` is `openply-grading-1` and must equal `openply_analysis::RULES_VERSION`. Any change to
+a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
+still passes after a rule change without an edit is evidence that the rule did not change.
+
+## Provenance
+
+- Bands and special-class criteria: chess.com's published help pages (research/R3 §1.1, §1.2), which
+  are quoted with their URLs in the rationale of every case.
+- Miss give-back range (70–140 %): WintrChess, `wintrchess-lib` (R3 §4.1).
+- Expected-points curve: Lichess `WinPercent.scala` via `scalachess` `eval.scala`.
+- Accuracy: Lichess `AccuracyPercent.scala` plus `scalalib` `Maths.scala`.
+- The Scholar's Mate miniature in `short-game.json` is a real game; its evaluations and clocks are
+  synthetic and marked as such in the file.
+
+`chess.com` and `Lichess` publish no maths for their closed parts (the EP curve's rating
+conditioning, CAPS2, the performance rating). Anything OpenPly had to choose is documented as
+OpenPly's own choice in the module docs and in the case rationales.
