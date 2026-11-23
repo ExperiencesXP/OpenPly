@@ -820,3 +820,115 @@ fn in_memory_archive_works_without_a_file() {
     archive.upsert_game(&game("chesscom:1")).unwrap();
     assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
 }
+
+#[test]
+fn a_stored_game_round_trips_every_field() {
+    let (_dir, archive) = open_temp();
+    let mut stored = game("pgn:otb-1");
+    stored.source = openply_core::Source::Pgn;
+    stored.platform = Platform::Otb;
+    stored.external_id = None;
+    stored.url = None;
+    stored.white.name = "Ólafur Þór".into();
+    stored.black.name = "Ana María".into();
+    stored.white.rating = None;
+    stored.black.title = Some("IM".into());
+    stored.user_color = Some(Color::Black);
+    stored.result = GameResult::Unknown;
+    stored.termination = None;
+    stored.rated = None;
+    stored.started_at = None;
+    stored.time_control = openply_core::TimeControl {
+        raw: "40/5400+30:1800+30".into(),
+        initial_ms: 5_400_000,
+        increment_ms: 30_000,
+        delay_ms: 5_000,
+        delay_kind: openply_core::DelayKind::Bronstein,
+        periods: vec![
+            openply_core::Period {
+                moves: Some(40),
+                seconds: 5_400,
+            },
+            openply_core::Period {
+                moves: None,
+                seconds: 1_800,
+            },
+        ],
+        daily_seconds_per_move: None,
+        speed: None,
+        speed_origin: openply_core::SpeedOrigin::Derived,
+    };
+    stored.opening = Some(openply_core::Opening {
+        eco: None,
+        name: "Uncommon line".into(),
+        book_plies: None,
+    });
+    stored.pgn = "[Event \"Club night\"]\n\n1. e4 e5 *".into();
+    stored.tags = vec!["otb".into(), "club".into()];
+    stored.favourite = true;
+    stored.moves = common::moves();
+    stored.imported_at = T0;
+    stored.updated_at = T0 + DAY;
+
+    archive.upsert_game(&stored).unwrap();
+    let read = archive.get_game(&stored.id).unwrap().expect("stored");
+
+    let mut expected = stored.clone();
+    expected.alternate_ids = openply_core::ids::content_ids_for_game(&stored);
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn undated_games_sort_last_and_are_excluded_from_range_filters() {
+    let (_dir, archive) = open_temp();
+
+    let mut older = game("chesscom:1");
+    older.started_at = Some(T0);
+    let mut newer = game("chesscom:2");
+    newer.started_at = Some(T0 + DAY);
+    let mut undated = game("pgn:3");
+    undated.id = GameId("pgn:3".into());
+    undated.started_at = None;
+
+    for fixture in [&undated, &newer, &older] {
+        archive.upsert_game(fixture).unwrap();
+    }
+
+    let ids = |query: &GameQuery| -> Vec<String> {
+        archive
+            .list_games(query)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.0)
+            .collect()
+    };
+    assert_eq!(
+        ids(&GameQuery::default()),
+        vec!["chesscom:2", "chesscom:1", "pgn:3"]
+    );
+    assert_eq!(
+        ids(&GameQuery {
+            sort: Some(GameSort::OldestFirst),
+            ..GameQuery::default()
+        }),
+        vec!["chesscom:1", "chesscom:2", "pgn:3"]
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_after: Some(0),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_before: Some(T0 + 10 * DAY),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        2
+    );
+}
