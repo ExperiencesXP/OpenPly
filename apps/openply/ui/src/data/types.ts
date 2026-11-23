@@ -1,0 +1,317 @@
+/**
+ * Wire types. These mirror the serde JSON of the Rust crates one to one so the Tauri
+ * implementation of `ReviewSource` can pass backend values through untouched:
+ *   - crates/openply-core/src/model.rs     (Game, MoveRecord, TimeControl, ...)
+ *   - crates/openply-core/src/analysis.rs  (GameAnalysis, PlyAnalysis, Score, ...)
+ *   - crates/openply-core/src/class.rs     (MoveClass)
+ *   - crates/openply-coach/src/lib.rs      (CoachNote, Span, Arrow, VisualButton)
+ * Field names are therefore snake_case, exactly as serde emits them.
+ */
+
+export type MoveClass =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'book'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'miss'
+  | 'blunder'
+  | 'forced';
+
+/** Summary-table order (chess.com order, Forced last). Mirrors `MoveClass::ALL`. */
+export const MOVE_CLASSES: readonly MoveClass[] = [
+  'brilliant',
+  'great',
+  'best',
+  'excellent',
+  'good',
+  'book',
+  'inaccuracy',
+  'mistake',
+  'miss',
+  'blunder',
+  'forced',
+];
+
+/** chess.com's default display names. Mirrors `MoveClass::default_label`. */
+export const DEFAULT_CLASS_LABELS: Readonly<Record<MoveClass, string>> = {
+  brilliant: 'Brilliant',
+  great: 'Great',
+  best: 'Best',
+  excellent: 'Excellent',
+  good: 'Good',
+  book: 'Book',
+  inaccuracy: 'Inaccuracy',
+  mistake: 'Mistake',
+  miss: 'Miss',
+  blunder: 'Blunder',
+  forced: 'Forced',
+};
+
+/** Mirrors `MoveClass::retry_eligible`. */
+export function retryEligible(c: MoveClass): boolean {
+  return c === 'inaccuracy' || c === 'mistake' || c === 'miss' || c === 'blunder';
+}
+
+/** Mirrors `MoveClass::is_key`. */
+export function isKeyClass(c: MoveClass): boolean {
+  return c === 'brilliant' || c === 'great' || c === 'mistake' || c === 'miss' || c === 'blunder';
+}
+
+/** Mirrors `MoveClass::is_positive`. */
+export function isPositiveClass(c: MoveClass): boolean {
+  return (
+    c === 'brilliant' ||
+    c === 'great' ||
+    c === 'best' ||
+    c === 'excellent' ||
+    c === 'good' ||
+    c === 'book'
+  );
+}
+
+/** Serde: `Color` is renamed to "w" / "b". */
+export type Color = 'w' | 'b';
+
+/** Engine score from the point of view of the side to move (UCI native). */
+export type Score = { kind: 'cp'; value: number } | { kind: 'mate'; value: number };
+
+export type Phase = 'opening' | 'middlegame' | 'endgame';
+export type Pressure = 'comfortable' | 'moderate' | 'low' | 'scramble' | 'forced';
+export type BlunderCause = 'hung_piece' | 'one_move_tactic' | 'mate' | 'endgame_technique' | 'other';
+
+/* ---------------------------------------------------------------- core::model */
+
+export interface Player {
+  name: string;
+  rating: number | null;
+  title: string | null;
+}
+
+export type Speed =
+  | 'ultrabullet'
+  | 'bullet'
+  | 'blitz'
+  | 'rapid'
+  | 'classical'
+  | 'daily'
+  | 'correspondence';
+
+export interface TimeControl {
+  raw: string;
+  initial_ms: number;
+  increment_ms: number;
+  delay_ms: number;
+  delay_kind: 'none' | 'fischer' | 'simple' | 'bronstein';
+  periods: { moves: number | null; seconds: number }[];
+  daily_seconds_per_move: number | null;
+  speed: Speed | null;
+  speed_origin: 'platform' | 'derived';
+}
+
+export interface MoveRecord {
+  ply: number;
+  san: string;
+  uci: string;
+  fen_after: string;
+  /** Remaining clock of the mover after this move. */
+  clock_ms: number | null;
+  think_ms: number | null;
+}
+
+export interface Opening {
+  eco: string | null;
+  name: string;
+  book_plies: number | null;
+}
+
+export type GameResult = '1-0' | '0-1' | '1/2-1/2' | '*';
+
+export interface Game {
+  id: string;
+  platform: string;
+  external_id: string | null;
+  url: string | null;
+  white: Player;
+  black: Player;
+  user_color: Color | null;
+  result: GameResult;
+  termination: string | null;
+  time_control: TimeControl;
+  rated: boolean | null;
+  started_at: number | null;
+  initial_fen: string;
+  moves: MoveRecord[];
+  opening: Opening | null;
+}
+
+/* ------------------------------------------------------------ core::analysis */
+
+export interface PlyAnalysis {
+  ply: number;
+  color: Color;
+  san: string;
+  uci: string;
+  phase: Phase;
+  /** Mover's point of view. */
+  score_before: Score;
+  score_after: Score;
+  ep_before: number;
+  ep_after: number;
+  ep_loss: number;
+  class: MoveClass;
+  overridden_band: MoveClass | null;
+  turning_point: boolean;
+  best_uci: string | null;
+  best_pv: string[];
+  ep_if_best: number | null;
+  think_ms: number | null;
+  pressure: Pressure | null;
+  motifs: string[];
+  blunder_cause: BlunderCause | null;
+  /** Lichess per-move accuracy, 0..100. */
+  move_accuracy: number;
+}
+
+export type AccuracyMethod = 'lichess' | 'chess_com_style';
+
+export interface SideAccuracy {
+  overall: number | null;
+  opening: number | null;
+  middlegame: number | null;
+  endgame: number | null;
+}
+
+export interface AccuracyReport {
+  method: AccuracyMethod;
+  white: SideAccuracy;
+  black: SideAccuracy;
+}
+
+export interface GameRatings {
+  white: number | null;
+  black: number | null;
+  method: string;
+}
+
+export interface GameAnalysis {
+  game_id: string;
+  grading: { white_rating: number | null; black_rating: number | null; rules_version: string };
+  status: 'partial' | 'complete';
+  depth: number;
+  plies: PlyAnalysis[];
+  accuracy: AccuracyReport;
+  alt_accuracy: AccuracyReport;
+  ratings: GameRatings;
+  /** Plies (1-based) where each phase starts: [middlegame_start, endgame_start]. */
+  phase_starts: [number | null, number | null];
+  created_at: number;
+}
+
+/* --------------------------------------------------------------- coach::lib */
+
+export type Span =
+  | { kind: 'text'; text: string }
+  | { kind: 'move'; san: string; uci: string }
+  | { kind: 'square'; text: string; square: string }
+  | { kind: 'eval'; text: string };
+
+export type ArrowColor = 'green' | 'red' | 'orange' | 'blue';
+
+export interface Arrow {
+  from: string;
+  to: string;
+  color: ArrowColor;
+}
+
+export type VisualAction = 'show_fork' | 'show_lost_piece' | 'show_mate' | 'show_threat' | 'show_idea';
+
+export interface VisualButton {
+  action: VisualAction;
+  label: string;
+  line: string[];
+  from_before: boolean;
+  arrows: Arrow[];
+}
+
+export interface CoachNote {
+  ply: number;
+  class: MoveClass;
+  headline: Span[];
+  why: Span[];
+  better: Span[];
+  time: Span[];
+  deeper: Span[][];
+  arrows: Arrow[];
+  buttons: VisualButton[];
+  retry_available: boolean;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
+export type EvalBarLocation = 'auto' | 'left' | 'right';
+export type KeyMoveFor = 'both' | 'me' | 'opponent';
+export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
+export type ThemeName = 'dark' | 'light';
+
+export interface ReviewSettings {
+  analysis_depth: AnalysisDepth;
+  arrows: ArrowMode;
+  show_class_on_board: boolean;
+  highlight_key_moves_for: KeyMoveFor;
+  show_time_per_move: boolean;
+  eval_bar_location: EvalBarLocation;
+  coach_avatar: boolean;
+  voice: boolean;
+  theme: ThemeName;
+  accuracy_method: AccuracyMethod;
+  /** Optional layer (spec 3.2): small marker on turning-point moves. */
+  turning_point_layer: boolean;
+  /** User labels per canonical class id; missing = chess.com default. */
+  class_labels: Partial<Record<MoveClass, string>>;
+}
+
+export const DEFAULT_SETTINGS: ReviewSettings = {
+  analysis_depth: 'deep',
+  arrows: 'both',
+  show_class_on_board: true,
+  highlight_key_moves_for: 'both',
+  show_time_per_move: true,
+  eval_bar_location: 'auto',
+  coach_avatar: true,
+  voice: false,
+  theme: 'dark',
+  accuracy_method: 'lichess',
+  turning_point_layer: false,
+  class_labels: {},
+};
+
+/* ------------------------------------------------------------------ bundle */
+
+/** Everything the review needs for one game, loaded once. */
+export interface ReviewBundle {
+  game: Game;
+  analysis: GameAnalysis;
+  coach: CoachNote[];
+  summaryLine: Span[];
+  /**
+   * Supplementary per-ply data that the analysis type does not carry but the UI draws (engine
+   * alternatives for the retry drill, the position before each move). The Tauri source derives
+   * it from `GameEvals`.
+   */
+  positions: PlyPosition[];
+}
+
+export interface PlyPosition {
+  ply: number;
+  fen_before: string;
+  fen_after: string;
+  /** Engine alternatives in the position before the move, best first (white-POV-free: mover). */
+  lines: { uci: string; score: Score; pv_san: string[]; pv: string[] }[];
+  legal_moves: number;
+  sacrifice: boolean;
+}
