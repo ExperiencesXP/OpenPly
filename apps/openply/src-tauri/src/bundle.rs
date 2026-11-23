@@ -36,9 +36,8 @@ pub struct PlyPosition {
     pub fen_after: String,
     pub lines: Vec<PositionLine>,
     pub legal_moves: u32,
-    /// Whether the played move gives up material for the attack. `PlyAnalysis` does not store the
-    /// sacrifice walk, so this is `false` unless a caller knows better; the UI only uses it to
-    /// decorate, and the coach's own Brilliant note carries the real wording.
+    /// Whether the played move gives up at least two pawns of material that the PV never recovers
+    /// (`PlyAnalysis::sacrificed_material >= 2`, the same walk the Brilliant test uses).
     pub sacrifice: bool,
 }
 
@@ -97,6 +96,11 @@ pub fn build_positions(
             } else {
                 record.fen_after.clone()
             };
+            let candidate_sacrifice = analysis
+                .plies
+                .iter()
+                .find(|candidate| candidate.ply == ply)
+                .is_some_and(|candidate| candidate.sacrificed_material >= 2);
             let lines = match positions.get(index) {
                 Some(position) if !position.lines.is_empty() => position
                     .lines
@@ -136,7 +140,7 @@ pub fn build_positions(
                 fen_before,
                 fen_after,
                 lines,
-                sacrifice: false,
+                sacrifice: candidate_sacrifice,
             }
         })
         .collect()

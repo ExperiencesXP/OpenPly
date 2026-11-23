@@ -121,6 +121,10 @@ pub struct PlyAnalysis {
     /// Motif tags detected around the move (fork, pin, hanging piece, back-rank ...).
     pub motifs: Vec<String>,
     pub blunder_cause: Option<BlunderCause>,
+    /// Material (pawn units) the mover gives up along the PV and never recovers; >= 2 marks a
+    /// sacrifice (the Brilliant test and the UI's sacrifice marker).
+    #[serde(default)]
+    pub sacrificed_material: u32,
     /// Lichess per-move accuracy (0..100) for this move.
     pub move_accuracy: f64,
 }
