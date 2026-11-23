@@ -14,7 +14,9 @@ use crate::process::command_for;
 use crate::uci::{EngineMessage, parse_line};
 
 /// A candidate must answer `uci` with `uciok` within this window.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Generous on purpose: the first launch of a large NNUE binary under an antivirus scan or a busy
+/// machine can take several seconds, and a too-short probe silently drops a working engine.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 /// Local development install (see docs/LANES.md).
 const LOCAL_DEV_ROOT: &str = "C:/Chess/stockfish";
 /// How deep the recursive scans go before giving up.
