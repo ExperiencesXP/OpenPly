@@ -45,21 +45,20 @@ export function computeLayout(width: number, height: number): LayoutMetrics {
     const widthBound = width - rail - PAD * 3 - evalBar - 8;
     const heightBound = height - chrome;
     const board = floor8(Math.min(widthBound, heightBound));
-    const coach = Math.round(Math.max(176, Math.min(268, height * 0.3)));
+    const coach = Math.round(Math.max(190, Math.min(300, height * 0.34)));
     return { mode: 'rail', width, height, board, rail, coach, graph, strip, evalBar };
   }
 
   // Stack (portrait). Coach card sits above the board, capped at ~26% of the height.
   const evalBar = 12;
   const strip = 28;
-  const graph = 48;
-  const headerAndBars = HEADER_H + BAR_H * 2 - 24; // portrait bars are 28 px high
-  const moveStrip = 44;
-  const controls = 64;
-  const fixed = headerAndBars + graph + strip + moveStrip + controls + GAP * 6;
+  const graph = 40;
+  // header 44 + two 26 px player bars + graph/strip block (+4 gap) + move strip 40 + controls 54
+  // + stage padding 6 + seven 6 px gaps. Must match layout.css (stack).
+  const fixed = 44 + 52 + (graph + strip + 4) + 40 + 54 + 6 + 42;
   const widthBound = width - PAD * 2 - evalBar - 6;
-  const coachMin = 120;
-  const board = floor8(Math.min(widthBound, height - fixed - coachMin));
+  const coachMin = 150;
+  const board = floor8(Math.min(widthBound, height - fixed - 190));
   const coachCap = Math.round(height * 0.26);
   const coach = Math.max(coachMin, Math.min(coachCap, height - fixed - board));
   return { mode: 'stack', width, height, board, rail: 0, coach, graph, strip, evalBar };

@@ -35,8 +35,8 @@ export class BoardView {
     this.badgeEl = root.querySelector('.badge-layer') as HTMLElement;
     this.promoEl = root.querySelector('.promo-layer') as HTMLElement;
     this.cg = Chessground(host, {
-      coordinates: false,
-      coordinatesOnSquares: true,
+      coordinates: true,
+      coordinatesOnSquares: false,
       viewOnly: true,
       animation: { enabled: true, duration: 190 },
       highlight: { lastMove: true, check: true },
@@ -47,6 +47,8 @@ export class BoardView {
       drawable: { enabled: false, brushes: BRUSHES },
       disableContextMenu: true,
     });
+    // Chessground caches the board's pixel size: refresh it whenever the box changes.
+    new ResizeObserver(() => this.redraw()).observe(root);
     this.promoEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-promo]');
       if (btn) this.ctl.choosePromotion(btn.dataset['promo'] as 'q' | 'r' | 'b' | 'n');
@@ -56,6 +58,7 @@ export class BoardView {
 
   /** Called by the layout code after the board box changes size. */
   redraw(): void {
+    this.cg.state.dom.bounds.clear();
     this.cg.redrawAll();
   }
 
@@ -121,12 +124,10 @@ export class BoardView {
       return;
     }
     const { x, y } = squarePercent(m.badge.square, m.orientation);
-    const rightEdge = x >= 87.5;
-    const topEdge = y <= 0;
-    // Overhang the top-right corner like chess.com, but stay inside the board on its edges.
-    const left = x + 12.5 - 5.2 + (rightEdge ? 0 : 1.8);
-    const top = y - (topEdge ? 0 : 1.8) + (topEdge ? 0.4 : 0);
-    this.badgeEl.innerHTML = `<div class="board-badge" style="left:${left}%;top:${top}%">${classBadge(m.badge.cls, 28)}</div>`;
+    // Anchored on the square's top-right corner; it overhangs like chess.com's badge but stays
+    // inside the board on the right and top edges (CSS handles the offsets).
+    const edges = `${x >= 87.5 ? ' edge-r' : ''}${y <= 0 ? ' edge-t' : ''}`;
+    this.badgeEl.innerHTML = `<div class="board-badge${edges}" style="left:${x + 12.5}%;top:${y}%">${classBadge(m.badge.cls, 28)}</div>`;
   }
 
   private renderPromotion(s: AppState): void {
