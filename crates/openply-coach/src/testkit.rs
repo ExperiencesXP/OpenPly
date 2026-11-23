@@ -252,6 +252,7 @@ pub(crate) fn analysis_for(game: &Game, scripts: &[Script]) -> GameAnalysis {
                 .map(|s| s.motifs.iter().map(|m| m.to_string()).collect())
                 .unwrap_or_default(),
             blunder_cause: script.and_then(|s| s.cause),
+            sacrificed_material: 0,
             move_accuracy: (100.0 - ep_loss * 300.0).max(0.0),
         });
     }

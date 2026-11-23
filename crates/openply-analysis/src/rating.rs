@@ -157,6 +157,7 @@ mod tests {
             pressure: None,
             motifs: Vec::new(),
             blunder_cause: None,
+            sacrificed_material: 0,
             move_accuracy: 100.0,
         }
     }

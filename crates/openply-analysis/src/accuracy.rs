@@ -434,6 +434,7 @@ mod tests {
             pressure: None,
             motifs: Vec::new(),
             blunder_cause: None,
+            sacrificed_material: 0,
             move_accuracy: lichess_move_accuracy(ep_before * 100.0, ep_after * 100.0),
         }
     }
