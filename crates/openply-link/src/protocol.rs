@@ -836,6 +836,7 @@ pub struct InsightClaim {
 /// `insights.summary` answer. Shape is final, content starts empty: the insights engine is a
 /// later lane, so the counts and the (currently empty) claim list are honest placeholders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct InsightSummary {
     pub generated_at: i64,
     pub counts: InsightCounts,
