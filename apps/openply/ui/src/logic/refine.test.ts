@@ -31,11 +31,13 @@ describe('refine helpers', () => {
 
   it('words the indicator for each state', () => {
     const stored = analysis(['best']);
-    expect(analysisSummary({ status: 'running', pass: 1, depth: 18, index: 29, total: 60 }, stored)).toEqual({ text: 'Refining \u00b7 depth 18 \u00b7 50%', busy: true, tone: 'busy' });
+    expect(analysisSummary({ status: 'running', pass: 1, depth: 18, index: 29, total: 60 }, stored)).toEqual({ text: 'Refining \u00b7 depth 18 \u00b7 50%', busy: true, tone: 'busy', resumable: false });
     expect(analysisSummary({ status: 'queued', pass: 0, depth: 0, total: 0 }, stored).busy).toBe(true);
-    expect(analysisSummary(null, stored)).toEqual({ text: 'Fast pass \u00b7 depth 12', busy: false, tone: 'idle' });
-    expect(analysisSummary(null, { status: 'complete', depth: 24 })).toEqual({ text: 'Depth 24', busy: false, tone: 'done' });
-    expect(analysisSummary({ status: 'failed', pass: 0, depth: 0, total: 0 }, stored).tone).toBe('warn');
+    expect(analysisSummary(null, stored)).toEqual({ text: 'Depth 12 so far', busy: false, tone: 'idle', resumable: false });
+    expect(analysisSummary(null, { status: 'complete', depth: 24 })).toEqual({ text: 'Depth 24', busy: false, tone: 'done', resumable: false });
+    expect(analysisSummary({ status: 'failed', pass: 0, depth: 0, total: 0 }, stored)).toEqual({ text: 'Analysis failed at depth 12', busy: false, tone: 'warn', resumable: true });
+    expect(analysisSummary({ status: 'cancelled', pass: 0, depth: 0, total: 0 }, stored)).toEqual({ text: 'Analysis stopped at depth 12', busy: false, tone: 'warn', resumable: true });
+    expect(analysisSummary({ status: 'cancelled', pass: 0, depth: 0, total: 0 }, { status: 'complete', depth: 24 }).resumable).toBe(false);
     expect(analysisSummary(null, null).text).toBe('');
   });
 

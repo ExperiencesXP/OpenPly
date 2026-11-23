@@ -210,7 +210,9 @@ export class ReviewApp {
     if (!sum.text) return '';
     const stop = sum.busy
       ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`
-      : '';
+      : sum.resumable
+        ? `<button class="an-stop" data-action="recompute" aria-label="Continue the analysis" title="Continue the analysis">${icons.play(11)}</button>`
+        : '';
     const pct = s.analysis && s.analysis.index != null && s.analysis.total > 0 ? Math.round(((s.analysis.index + 1) / s.analysis.total) * 100) : 0;
     return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="Engine depth reached for this review. Deeper passes refine the grades in place.">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}<span class="an-text">${escapeHtml(sum.text)}</span>${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
   }
