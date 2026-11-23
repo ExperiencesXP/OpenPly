@@ -100,6 +100,14 @@ impl FakeBackend {
         }
     }
 
+    /// A host that already holds one analysed game (`chesscom:123`), so `analysis.get` and
+    /// `archive.has` have something to answer with.
+    pub fn with_sample_analysis() -> FakeBackend {
+        let backend = FakeBackend::standard();
+        backend.insert_analysis("chesscom:123", 20, true, vec![sample_ply_eval()]);
+        backend
+    }
+
     /// A host with no engine profiles and a reported config problem.
     pub fn unconfigured() -> FakeBackend {
         FakeBackend::with_description(HostDescription {
