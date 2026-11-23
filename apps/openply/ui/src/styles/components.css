@@ -288,10 +288,15 @@
 }
 .c-axis,
 .c-legend text {
-  fill: rgba(255, 255, 255, 0.55);
+  fill: rgba(255, 255, 255, 0.72);
   font-size: 9.5px;
   font-family: var(--font-ui);
   font-weight: 600;
+  /* A halo in the strip's own colour keeps labels legible where a line passes behind them. */
+  paint-order: stroke;
+  stroke: var(--graph-bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 .c-dot-w {
   fill: var(--clock-white);
@@ -332,6 +337,15 @@
 .coach-card[data-cls='forced'] { --cls: var(--c-forced); }
 .coach-card[data-cls='intro'],
 .coach-card[data-cls='explore'] { --cls: var(--primary); }
+/* Collapsed to one line: the card gives its space back to the move list / board. */
+.coach:has(.coach-card.is-collapsed) {
+  height: auto !important;
+  min-height: 0 !important;
+  flex: none !important;
+}
+.coach-card.is-collapsed {
+  height: auto;
+}
 .coach.fx-in .coach-card {
   animation: card-in 220ms var(--ease) both;
 }
