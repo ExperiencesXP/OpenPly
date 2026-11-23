@@ -70,13 +70,14 @@ export class MoveList {
     }
   }
 
+  /** Bring the current move fully into view with a margin, so it is never cut at the scroll edge. */
   private scrollTo(btn: HTMLElement): void {
     const b = this.body;
-    const top = btn.offsetTop - b.offsetTop;
-    if (top < b.scrollTop + 8) b.scrollTo({ top: Math.max(0, top - 40), behavior: 'smooth' });
-    else if (top + btn.offsetHeight > b.scrollTop + b.clientHeight - 8) {
-      b.scrollTo({ top: top - b.clientHeight + btn.offsetHeight + 40, behavior: 'smooth' });
-    }
+    const margin = 28;
+    const area = b.getBoundingClientRect();
+    const r = btn.getBoundingClientRect();
+    if (r.top < area.top + margin) b.scrollBy({ top: r.top - (area.top + margin), behavior: 'smooth' });
+    else if (r.bottom > area.bottom - margin) b.scrollBy({ top: r.bottom - (area.bottom - margin), behavior: 'smooth' });
   }
 }
 

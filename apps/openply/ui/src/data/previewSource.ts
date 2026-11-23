@@ -176,7 +176,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private ready: Promise<void>;
   private extraSeed = 1;
 
-  constructor(total = 240) {
+  constructor(
+    total = 240,
+    private readonly latencyMs = 60,
+  ) {
     super();
     this.ready = this.seed(total);
   }
@@ -305,7 +308,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private latency(): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, 60));
+    return this.latencyMs <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, this.latencyMs));
   }
 
   private async templateBundle(id: string): Promise<ReviewBundle> {
@@ -516,7 +519,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {
     await this.ready;
     const name = username.trim();
-    await new Promise((resolve) => setTimeout(resolve, 1800));
+    if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, 1800));
     if (/^nosuch|^missing/i.test(name)) {
       throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
     }
