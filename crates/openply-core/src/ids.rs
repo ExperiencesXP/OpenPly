@@ -38,7 +38,7 @@ static CHESSCOM_GAME_PATH: LazyLock<Regex> =
 static NUMERIC_SEGMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"/(\d{4,})/?$").expect("valid regex"));
 static LICHESS_GAME_PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^/([A-Za-z0-9]{8,12})(?:/|$)").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"^/(?:game/)?([A-Za-z0-9]{8,12})(?:/|$)").expect("valid regex"));
 
 /// OpenSkak's `hashString`: dependency-free 96-bit content hash rendered as 24 hex chars.
 pub fn hash_string(value: &str) -> String {
@@ -353,6 +353,11 @@ mod tests {
         assert_eq!(
             link_reference("https://www.chess.com/game/daily/987654321"),
             Some((Source::ChessCom, "987654321".into()))
+        );
+        // Lichess's export API writes [Site "https://lichess.org/game/<id>"].
+        assert_eq!(
+            link_reference("https://lichess.org/game/OOF6Pi6Z"),
+            Some((Source::Lichess, "oof6pi6z".into()))
         );
         assert_eq!(link_reference("https://example.com/game/123456"), None);
         assert_eq!(link_reference("not a url"), None);
