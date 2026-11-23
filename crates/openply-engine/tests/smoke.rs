@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use openply_engine::process::{Engine, EngineConfig, SearchLimit};
-use openply_engine::EngineError;
 use openply_core::Score;
+use openply_engine::EngineError;
+use openply_engine::process::{Engine, EngineConfig, SearchLimit};
 
 fn stockfish() -> Option<PathBuf> {
     match std::env::var("OPENPLY_TEST_STOCKFISH") {
@@ -49,7 +49,10 @@ async fn starts_and_identifies_itself() {
     }
     let engine = engine().await;
     let identity = engine.identity();
-    assert!(identity.name.to_lowercase().contains("stockfish"), "{identity:?}");
+    assert!(
+        identity.name.to_lowercase().contains("stockfish"),
+        "{identity:?}"
+    );
     assert!(!identity.author.is_empty());
     assert_eq!(identity.weights_hash.len(), 32);
     engine.shutdown().await.unwrap();
@@ -79,7 +82,10 @@ async fn multipv_lines_are_sorted_by_index() {
     }
     let mut engine = engine().await;
     let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-    let eval = engine.analyse(start, SearchLimit::Depth(10), 3).await.unwrap();
+    let eval = engine
+        .analyse(start, SearchLimit::Depth(10), 3)
+        .await
+        .unwrap();
     assert_eq!(eval.lines.len(), 3, "{eval:?}");
     assert_eq!(eval.depth, 10);
     // First line is the engine's own best move at that depth.
