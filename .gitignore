@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/target/
+
+# Node / frontend
+node_modules/
+apps/openply/dist/
+*.tsbuildinfo
+
+# Tauri generated
+apps/openply/src-tauri/gen/
+
+# Local data and logs
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
