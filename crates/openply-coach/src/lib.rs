@@ -1,8 +1,32 @@
 //! The coach (docs/review-spec.md section 4): deterministic, templated, specific. No LLM.
 //!
 //! FROZEN CONTRACT: public signatures are the integration surface.
+//!
+//! # What this crate promises
+//!
+//! * **Deterministic.** The same [`Game`] and [`GameAnalysis`] always produce the same notes, byte
+//!   for byte. Template choice is a stable hash of the game id and the ply, so a review never
+//!   changes its wording between sessions.
+//! * **Specific.** Every sentence that can name a piece or a square does, from the engine's PV and
+//!   from [`motifs`]. Generic filler is the fallback, not the default.
+//! * **Never punishing for good moves.** Positive classes are praised or described, never
+//!   criticised; only the error classes carry loss wording.
+//!
+//! # Risks the consumers rely on
+//!
+//! * No network, no clock, no randomness, no locale: the crate is pure.
+//! * Notes are produced for every ply of the analysis, in order, with `ply` matching
+//!   [`PlyAnalysis::ply`].
 
 pub mod motifs;
+
+mod copy;
+mod helpers;
+mod ply;
+mod summary;
+
+#[cfg(test)]
+mod testkit;
 
 use openply_core::{Game, GameAnalysis, MoveClass};
 use serde::{Deserialize, Serialize};
@@ -94,14 +118,310 @@ pub struct CoachNote {
 }
 
 /// One-sentence summary of the game for the top of the summary screen.
+///
+/// The sentence covers who was better and when, where the game turned (the largest expected-points
+/// swing, preferring a key move) and how it ended. Termination wording follows the stored
+/// `Game::termination` string; a draw and an unfinished game get their own phrasing.
 pub fn game_summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
-    let _ = (game, analysis);
-    unimplemented!("lane C")
+    summary::summary_line(game, analysis)
 }
 
 /// Coach notes for every ply. Deterministic: the same inputs always give the same text; template
 /// choice varies by a hash of (game id, ply) so consecutive moves do not repeat sentences.
+///
+/// # Headline convention
+///
+/// The headline ends with `" is "` and deliberately **does not contain the class label**: spans are
+/// `[Move { san, uci }, Text { " is " }]` and the UI appends the user's own label for
+/// `note.class` ("mistake", "Sigma", whatever they renamed it to). This keeps custom class labels
+/// working and keeps the class word out of the stored text, and it lets the UI pick the right
+/// article ("is a"/"is an") for the label it shows.
+///
+/// # Arrows
+///
+/// Colour contract (spec 2.2, R1 §4): green = the better move, red = the threat or the piece lost,
+/// orange = the main idea of the move played, blue = the opponent's plan (the punishing reply).
+///
+/// # Buttons
+///
+/// `Show fork`, `Show lost piece`, `Show mate`, `Show threat` and `Show idea` appear only when the
+/// motif behind them actually exists in the position; their `line` is a concrete line to replay.
 pub fn coach_notes(game: &Game, analysis: &GameAnalysis) -> Vec<CoachNote> {
-    let _ = (game, analysis);
-    unimplemented!("lane C")
+    let mut varier = copy::Varier::default();
+    analysis
+        .plies
+        .iter()
+        .enumerate()
+        .map(|(index, ply)| match ply::context(game, ply, index) {
+            Some(context) => ply::build(&context, &mut varier),
+            None => fallback_note(ply),
+        })
+        .collect()
+}
+
+/// A note for a ply whose surrounding positions could not be reconstructed. It still carries the
+/// move and the class, so the review never drops a step.
+fn fallback_note(ply: &openply_core::PlyAnalysis) -> CoachNote {
+    CoachNote {
+        ply: ply.ply,
+        class: ply.class,
+        headline: vec![
+            Span::Move {
+                san: ply.san.clone(),
+                uci: ply.uci.clone(),
+            },
+            Span::Text {
+                text: " is ".to_string(),
+            },
+        ],
+        why: vec![Span::Text {
+            text: "the position around this move could not be rebuilt, so there is nothing more to say about it."
+                .to_string(),
+        }],
+        better: Vec::new(),
+        time: Vec::new(),
+        deeper: Vec::new(),
+        arrows: Vec::new(),
+        buttons: Vec::new(),
+        retry_available: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit;
+    use openply_core::{BlunderCause, MoveClass};
+
+    #[test]
+    fn one_note_per_ply_in_order() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        let notes = coach_notes(&game, &analysis);
+        assert_eq!(notes.len(), analysis.plies.len());
+        for (note, ply) in notes.iter().zip(&analysis.plies) {
+            assert_eq!(note.ply, ply.ply);
+            assert_eq!(note.class, ply.class);
+        }
+    }
+
+    #[test]
+    fn the_headline_carries_the_move_and_no_hardcoded_label() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        let notes = coach_notes(&game, &analysis);
+        let note = notes.first().expect("first note");
+        assert!(matches!(note.headline[0], Span::Move { .. }));
+        let headline = testkit::plain(&note.headline);
+        assert_eq!(headline, format!("{} is ", analysis.plies[0].san));
+        for class in MoveClass::ALL {
+            assert!(
+                !headline.to_lowercase().contains(class.id()),
+                "headline must not embed the class label: {headline}"
+            );
+        }
+    }
+
+    #[test]
+    fn notes_are_deterministic() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        assert_eq!(coach_notes(&game, &analysis), coach_notes(&game, &analysis));
+    }
+
+    #[test]
+    fn no_two_consecutive_notes_share_a_why_sentence() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        let notes = coach_notes(&game, &analysis);
+        for pair in notes.windows(2) {
+            let first = testkit::plain(&pair[0].why);
+            let second = testkit::plain(&pair[1].why);
+            assert_ne!(
+                first, second,
+                "ply {} and {} repeat the same why",
+                pair[0].ply, pair[1].ply
+            );
+        }
+    }
+
+    #[test]
+    fn every_note_is_readable_and_free_of_formatting_slips() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        for note in coach_notes(&game, &analysis) {
+            let text = testkit::note_text(&note);
+            assert!(
+                !text.contains('{'),
+                "unrendered slot in ply {}: {text}",
+                note.ply
+            );
+            assert!(
+                !text.contains("  "),
+                "double space in ply {}: {text}",
+                note.ply
+            );
+            assert!(!text.contains("!!"), "ply {}", note.ply);
+            assert!(!note.why.is_empty(), "ply {} has no why", note.ply);
+            assert!(
+                !text.contains("  the "),
+                "doubled article in ply {}: {text}",
+                note.ply
+            );
+        }
+    }
+
+    #[test]
+    fn a_broken_game_falls_back_instead_of_panicking() {
+        let game = testkit::game_from_san("chesscom:broken", &["e4", "e5"]);
+        let mut analysis = testkit::analysis_for(&game, &[]);
+        analysis.plies[1].uci = "z9z9".to_string();
+        let notes = coach_notes(&game, &analysis);
+        assert_eq!(notes.len(), 2);
+        assert!(!notes[1].why.is_empty());
+        assert!(notes[1].buttons.is_empty());
+    }
+
+    #[test]
+    fn a_hung_piece_is_named_and_offered_as_a_visualisation() {
+        let game = testkit::opera_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(25, MoveClass::Blunder, 0.55, 0.20)
+                .cause(BlunderCause::HungPiece)
+                .best("d1d2", &[])],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == 25)
+            .expect("note");
+        let why = testkit::plain(&note.why);
+        assert!(why.contains("rook on "), "{why}");
+        assert!(why.contains("d7"), "{why}");
+        assert!(
+            note.buttons
+                .iter()
+                .any(|b| b.action == VisualAction::ShowLostPiece),
+            "buttons: {:?}",
+            note.buttons
+        );
+        assert!(note.arrows.iter().any(|a| a.color == ArrowColor::Red));
+        assert!(note.retry_available);
+    }
+
+    #[test]
+    fn a_missed_mate_names_the_move_that_forced_it() {
+        let game = testkit::game_from_fen_san(
+            "chesscom:miss",
+            "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1",
+            &["Rc1"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Miss, 0.95, 0.55)
+                .best("a1a8", &[])
+                .mate(1)],
+        );
+        let mut notes = coach_notes(&game, &analysis);
+        let note = notes.remove(0);
+        let why = testkit::plain(&note.why);
+        assert!(why.contains("Ra8"), "{why}");
+        assert!(why.contains("mate"), "{why}");
+        assert!(
+            note.buttons
+                .iter()
+                .any(|b| b.action == VisualAction::ShowMate),
+            "buttons: {:?}",
+            note.buttons
+        );
+    }
+
+    #[test]
+    fn a_forced_move_says_there_was_no_choice() {
+        let game = testkit::game_from_fen_san(
+            "chesscom:forced",
+            "4k3/8/8/8/8/8/4q3/4K3 w - - 0 1",
+            &["Kxe2"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Forced, 0.4, 0.4)],
+        );
+        let mut notes = coach_notes(&game, &analysis);
+        let note = notes.remove(0);
+        let why = testkit::plain(&note.why);
+        assert!(why.contains("forced") || why.contains("only"), "{why}");
+        assert!(!note.retry_available);
+    }
+
+    #[test]
+    fn positive_notes_praise_and_never_punish() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        for note in coach_notes(&game, &analysis) {
+            if !note.class.is_positive() {
+                continue;
+            }
+            assert!(
+                note.better.is_empty(),
+                "ply {} has a better clause",
+                note.ply
+            );
+            let text = testkit::note_text(&note).to_lowercase();
+            for word in ["hanging", "blunder", "lost", "punish", "mistake"] {
+                assert!(!text.contains(word), "ply {} says {word}: {text}", note.ply);
+            }
+        }
+    }
+
+    #[test]
+    fn retry_is_offered_only_for_errors_with_a_better_move() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        let notes = coach_notes(&game, &analysis);
+        let blunder = notes.iter().find(|n| n.ply == 18).expect("blunder");
+        assert!(blunder.retry_available);
+        let brilliant = notes.iter().find(|n| n.ply == 19).expect("brilliant");
+        assert!(!brilliant.retry_available);
+    }
+
+    /// Prints the whole review of a real miniature, so the copy can be read in the test output.
+    #[test]
+    fn opera_game_review_reads_like_coaching() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        let mut printed = String::new();
+        printed.push_str(&format!(
+            "summary: {}\n",
+            testkit::plain(&game_summary_line(&game, &analysis))
+        ));
+        for note in coach_notes(&game, &analysis) {
+            printed.push_str(&format!(
+                "ply {:>2} [{}]\n  headline: {}\n  why:     {}\n  better:  {}\n  time:    {}\n",
+                note.ply,
+                note.class.id(),
+                testkit::plain(&note.headline),
+                testkit::plain(&note.why),
+                testkit::plain(&note.better),
+                testkit::plain(&note.time)
+            ));
+            for row in &note.deeper {
+                printed.push_str(&format!("  deeper:  {}\n", testkit::plain(row)));
+            }
+            if !note.buttons.is_empty() {
+                printed.push_str(&format!(
+                    "  buttons: {}\n",
+                    note.buttons
+                        .iter()
+                        .map(|b| format!("{} [{:?}]", b.label, b.line))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+        println!("{printed}");
+        assert!(printed.contains("ply  1 [best]"));
+        assert!(printed.contains("ply 18 [blunder]"));
+        assert!(printed.contains("ply 19 [brilliant]"));
+    }
 }
