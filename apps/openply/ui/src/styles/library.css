@@ -176,7 +176,7 @@
 }
 .lr-res.res-loss {
   background: color-mix(in srgb, var(--loss) 18%, transparent);
-  color: color-mix(in srgb, var(--loss) 82%, var(--text));
+  color: color-mix(in srgb, var(--loss) 78%, var(--text));
 }
 .lr-res.res-draw {
   background: color-mix(in srgb, var(--draw) 18%, transparent);
@@ -272,7 +272,7 @@
   font-size: var(--fs-2xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 .lr-acc.is-none b {
   color: var(--text-faint);

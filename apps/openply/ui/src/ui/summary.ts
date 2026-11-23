@@ -94,7 +94,7 @@ function classTable(s: AppState): string {
   }).join('');
   return section(
     'Move classification',
-    `<div class="ct"><div class="ct-head"><span></span><span class="ct-who"><i class="pl-colour is-white"></i>${escapeHtml(sideName(s, 'w'))}</span><span></span><span class="ct-who"><i class="pl-colour is-black"></i>${escapeHtml(sideName(s, 'b'))}</span></div>${rows}</div>`,
+    `<div class="ct"><div class="ct-head"><span></span><span class="ct-who"><i class="pl-colour is-white"></i><span class="ct-who-n">${escapeHtml(sideName(s, 'w'))}</span></span><span></span><span class="ct-who"><i class="pl-colour is-black"></i><span class="ct-who-n">${escapeHtml(sideName(s, 'b'))}</span></span></div>${rows}</div>`,
   );
 }
 

@@ -192,7 +192,7 @@ export class LibraryView {
     if (!active) return;
     if (route?.name === 'library' && route.player !== undefined && route.player !== this.filters.player) {
       this.els.search.value = route.player;
-      this.setFilters({ player: route.player }, false);
+      this.setFilters({ player: route.player }, this.loaded);
     }
     if (!this.loaded) {
       this.loaded = true;
