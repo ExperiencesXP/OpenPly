@@ -154,6 +154,7 @@ export class EvalGraph extends Chart {
       <path class="g-area" d="${area}"/>
       <line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
       ${ticks}
+      <path class="g-halo" d="${line}"/>
       <path class="g-line" d="${line}"/>
       ${dots}
       <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>

@@ -70,7 +70,8 @@ export function boardModel(s: AppState): BoardModel {
       brush: 'orange',
     });
   }
-  if (s.hover?.square) hoverShapes.push({ orig: s.hover.square as never, brush: 'blue' });
+  // A square named in the coach text is only pointed at: blue is reserved for the opponent's plan.
+  if (s.hover?.square) hoverShapes.push({ orig: s.hover.square as never, brush: 'orange' });
 
   // Retry drill.
   if (s.retry) {
