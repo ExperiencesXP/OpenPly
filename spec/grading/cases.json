@@ -1,0 +1,807 @@
+{
+  "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
+  "rules_version": "openply-grading-1",
+  "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
+  "precedence": "Forced -> Book -> Brilliant -> Great -> Miss -> loss bands",
+  "sources": {
+    "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
+    "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
+    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's",
+    "miss": "WintrChess's 70-140 percent give-back rule (R3 4.1) and chess.com's Miss definition (R3 1.2)"
+  },
+  "how_to_use": "Build MoveFacts from the facts object, call the classifier, and compare class and overridden_band against the expectation. Every case is a pure function of the facts.",
+  "cases": [
+    {
+      "name": "best_engine_move",
+      "rationale": "The engine's own move is Best whatever the expected-points loss reads.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.6,
+        "ep_after": 0.6,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "best_tie_within_five_thousandths",
+      "rationale": "A tie inside 0.005 EP of the engine's move is Best (spec 3.1).",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.595,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "excellent_just_over_the_best_tie",
+      "rationale": "0.006 EP is outside the 0.005 Best tie and inside the 0.02 Excellent band.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.594,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "excellent",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "excellent_upper_edge",
+      "rationale": "0.02 EP is Excellent: the bands are upper-bound inclusive.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.58,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "excellent",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "good_just_over_excellent",
+      "rationale": "0.0205 EP is past the Excellent edge and inside Good.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.5795,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "good_upper_edge",
+      "rationale": "0.05 EP is Good: upper bound inclusive.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "inaccuracy_just_over_good",
+      "rationale": "0.0505 EP is past the Good edge and inside Inaccuracy.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.5495,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "inaccuracy_upper_edge",
+      "rationale": "0.10 EP is Inaccuracy: upper bound inclusive.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.6,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "mistake_just_over_inaccuracy",
+      "rationale": "0.1005 EP is past the Inaccuracy edge and inside Mistake.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.5995,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "mistake_upper_edge",
+      "rationale": "0.20 EP is a Mistake: upper bound inclusive.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "blunder_just_over_mistake",
+      "rationale": "0.2005 EP is past the Mistake edge, which is a Blunder.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.4995,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "blunder_deep",
+      "rationale": "0.80 EP lost is the deepest Blunder band.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.9,
+        "ep_after": 0.1,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "blunder_total_collapse",
+      "rationale": "Throwing away a forced win is a Blunder like any other loss above 0.20.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.99,
+        "ep_after": 0.05,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "forced_single_legal_move",
+      "rationale": "Exactly one legal move is Forced and outranks the band it replaced.",
+      "facts": {
+        "legal_moves": 1,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.49,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "forced",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "forced_zero_legal_moves_guard",
+      "rationale": "A terminal count of zero legal moves is treated as Forced, never as a band.",
+      "facts": {
+        "legal_moves": 0,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.5,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "forced",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "forced_beats_book",
+      "rationale": "Precedence is Forced then Book: a forced book move is Forced.",
+      "facts": {
+        "legal_moves": 1,
+        "in_book": true,
+        "is_engine_best": false,
+        "ep_before": 0.5,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "forced",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "book_overrides_a_blunder_band",
+      "rationale": "Book outranks the bands; the overridden band is kept for the coach.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": true,
+        "is_engine_best": false,
+        "ep_before": 0.9,
+        "ep_after": 0.4,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "book",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "book_overrides_best",
+      "rationale": "A book move that is also the engine's move records Book with Best overridden.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": true,
+        "is_engine_best": true,
+        "ep_before": 0.52,
+        "ep_after": 0.52,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "book",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "book_beats_brilliant",
+      "rationale": "Precedence puts Book above Brilliant, so a book sacrifice is Book.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": true,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.6,
+        "ep_second_best": null,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "book",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_two_pawn_sacrifice_unknown_rating",
+      "rationale": "An unrated player gets the generous two-pawn sacrifice test.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.6,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": null
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_requires_two_pawns",
+      "rationale": "One pawn given is not a piece sacrifice at any rating.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.6,
+        "ep_second_best": null,
+        "sacrificed_material": 1,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_three_pawns_at_a_strong_rating",
+      "rationale": "At 2000 and above the sacrifice test needs three pawn units.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 2400
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_two_pawns_at_two_thousand_is_refused",
+      "rationale": "Exactly 2000 is the strict side of the generosity curve.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 2000
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_two_pawns_at_nineteen_ninety_nine",
+      "rationale": "1999 still gets the generous two-pawn test.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1999
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_at_two_hundredths",
+      "rationale": "A sacrifice within 0.02 EP of best is still Brilliant at the edge.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.62,
+        "ep_after": 0.6,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "excellent"
+    },
+    {
+      "name": "brilliant_outside_the_near_best_tolerance",
+      "rationale": "0.03 EP away from best is not 'best or nearly best'.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.62,
+        "ep_after": 0.59,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_refused_when_already_completely_winning",
+      "rationale": "chess.com: you should not be completely winning even without the move (0.97).",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.97,
+        "ep_after": 0.96,
+        "ep_second_best": null,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "excellent",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_allowed_at_ninety_five_hundredths",
+      "rationale": "0.95 EP before is the inclusive edge of 'not completely winning'.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.95,
+        "ep_after": 0.95,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_refused_when_the_move_ends_losing",
+      "rationale": "chess.com: you should not be in a bad position after a Brilliant move.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.36,
+        "ep_after": 0.34,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "excellent",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_allowed_at_the_equal_edge",
+      "rationale": "0.35 EP is the first equal position, which the not-worse test accepts.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.37,
+        "ep_after": 0.35,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "excellent"
+    },
+    {
+      "name": "great_only_good_move",
+      "rationale": "The second-best move loses 0.10 EP: this is the only good move.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.6,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "great_only_good_move_gap_inclusive",
+      "rationale": "A 0.10 gap exactly is enough (threshold inclusive).",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.8,
+        "ep_second_best": 0.7,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "not_great_when_the_alternative_is_close",
+      "rationale": "A 0.05 gap and the same outcome band is an ordinary best move.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.6,
+        "ep_second_best": 0.55,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_band_change_against_the_alternative",
+      "rationale": "The played move wins; the best alternative only equalises.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.61,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "great_needs_a_second_line",
+      "rationale": "Without multi-PV no band change can be shown, so Great cannot fire.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_still_needs_two_hundredths",
+      "rationale": "Great is bound to being within 0.02 of best before the only-move rule applies.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.67,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_give_back_seventy_percent",
+      "rationale": "Giving back 70 percent of the opponent's 0.10 EP error is a Miss.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.73,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.1,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "inaccuracy"
+    },
+    {
+      "name": "miss_give_back_one_forty_percent",
+      "rationale": "Giving back 140 percent of a 0.15 EP gift (0.21) is a Miss, not a Blunder.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.59,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.15,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "miss_outside_one_forty_percent",
+      "rationale": "150 percent given back is past the give-back test, so the band rules.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.65,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.1,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_below_seventy_percent",
+      "rationale": "69 percent given back is below the give-back test, so the band rules.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.731,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.1,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_needs_a_real_opponent_error",
+      "rationale": "0.09 EP is not an opponent error big enough to miss.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.7,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.09,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_opponent_error_at_ten_hundredths",
+      "rationale": "0.10 EP is the inclusive floor of the opponent-error test.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.7,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.1,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "inaccuracy"
+    },
+    {
+      "name": "miss_covers_a_missed_forced_win",
+      "rationale": "A decisive win was available and not played, with no opponent gift needed.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.92,
+        "ep_after": 0.7,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": true,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "miss_on_a_missed_win_without_a_band_blunder",
+      "rationale": "A missed forced win is a Miss even when the loss alone is only 0.10 EP.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.95,
+        "ep_after": 0.85,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": true,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "inaccuracy"
+    }
+  ]
+}
