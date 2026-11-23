@@ -216,6 +216,7 @@ impl SealedStore {
     }
 
     pub fn store(&mut self, job: SealedJob, eval: PositionEval) {
+        self.prune();
         // A job for a game that ended, was abandoned or expired is silently dropped: the result
         // must not resurrect a sealed entry.
         if let Some(game) = self
@@ -550,6 +551,20 @@ mod tests {
             Err(SealError::UnknownLiveId)
         );
         assert!(store.next_job().is_none());
+    }
+
+    #[test]
+    fn a_late_store_does_not_resurrect_an_expired_game() {
+        let mut store = SealedStore::new(true, 4, Duration::from_millis(40));
+        store.begin("live-1", START).unwrap();
+        let job = store.next_job().unwrap();
+        let fen = job.fen().to_string();
+        std::thread::sleep(Duration::from_millis(80));
+        store.store(job, eval(&fen, 20));
+        assert_eq!(
+            store.end("live-1", &game_id()),
+            Err(SealError::UnknownLiveId)
+        );
     }
 
     #[test]
