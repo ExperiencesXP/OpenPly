@@ -362,10 +362,8 @@ fn record_line(best: &mut [Option<Line>], info: &InfoLine) {
         return;
     };
     let depth = info.depth.unwrap_or(0);
-    if let Some(existing) = slot {
-        if existing.depth > depth {
-            return;
-        }
+    if slot.as_ref().is_some_and(|existing| existing.depth > depth) {
+        return;
     }
     let (Some(score), Some(first)) = (info.score, info.pv.first()) else {
         return;
@@ -417,18 +415,18 @@ fn weights_hash(config: &EngineConfig) -> String {
         .find(|(name, _)| name.eq_ignore_ascii_case("EvalFile"))
     {
         let raw = Path::new(value);
-        if raw.is_file() {
-            if let Ok(hash) = hash_file(raw) {
-                return hash;
-            }
+        if raw.is_file()
+            && let Ok(hash) = hash_file(raw)
+        {
+            return hash;
         }
         // A relative network path is resolved next to the engine binary.
         if let Some(dir) = config.path.parent() {
             let joined = dir.join(value);
-            if joined.is_file() {
-                if let Ok(hash) = hash_file(&joined) {
-                    return hash;
-                }
+            if joined.is_file()
+                && let Ok(hash) = hash_file(&joined)
+            {
+                return hash;
             }
         }
     }

@@ -422,7 +422,7 @@ mod tests {
     fn ack_carries_only_the_bool() {
         assert_eq!(std::mem::size_of::<Ack>(), 1);
         assert_eq!(std::mem::size_of::<SealError>(), 1);
-        assert_eq!(Ack { accepted: true }.accepted, true);
+        assert!(Ack { accepted: true }.accepted);
     }
 
     #[test]
