@@ -1,0 +1,394 @@
+/**
+ * Stand-in coach for FixtureSource: simple deterministic notes built from class + best move +
+ * eval, in the exact `CoachNote` span shape of crates/openply-coach. The real coach (motif
+ * detection, large template set) replaces this behind the same `ReviewSource`.
+ */
+import { formatScore, toWhitePov } from '../logic/evalmath';
+import { formatClock, formatThink } from '../logic/clock';
+import { PIECE_NAMES, forkTargets, materialBalance, playUci } from './chessutil';
+import type {
+  Arrow,
+  CoachNote,
+  Game,
+  GameAnalysis,
+  MoveClass,
+  PlyAnalysis,
+  PlyPosition,
+  Score,
+  Span,
+  VisualButton,
+} from './types';
+import { retryEligible } from './types';
+import type { Square } from 'chess.js';
+
+const t = (text: string): Span => ({ kind: 'text', text });
+const mv = (san: string, uci: string): Span => ({ kind: 'move', san, uci });
+const sq = (text: string, square: string): Span => ({ kind: 'square', text, square });
+const ev = (s: Score, color: 'w' | 'b'): Span => ({ kind: 'eval', text: formatScore(toWhitePov(s, color)) });
+
+/** Deterministic variety: same inputs, same text; neighbouring plies pick different templates. */
+function pick<T>(items: readonly T[], ply: number, salt = 0): T {
+  const h = (ply * 2654435761 + salt * 40503) >>> 0;
+  return items[h % items.length] as T;
+}
+
+function describeMove(uci: string, fen: string, san: string) {
+  const r = playUci(fen, uci);
+  if (!r) return null;
+  const { move, chess } = r;
+  return {
+    move,
+    chess,
+    san: move.san || san,
+    capturedName: move.captured ? PIECE_NAMES[move.captured] : null,
+    isCheck: move.san.includes('+') || move.san.includes('#'),
+    isMate: move.san.includes('#'),
+  };
+}
+
+export function buildCoachNotes(
+  game: Game,
+  analysis: GameAnalysis,
+  positions: PlyPosition[],
+): CoachNote[] {
+  return analysis.plies.map((p, i) => noteFor(game, analysis, positions, p, i));
+}
+
+function noteFor(
+  game: Game,
+  analysis: GameAnalysis,
+  positions: PlyPosition[],
+  p: PlyAnalysis,
+  i: number,
+): CoachNote {
+  const pos = positions[i] as PlyPosition;
+  const nextPos = positions[i + 1];
+  const nextAn = analysis.plies[i + 1];
+  const prevAn = analysis.plies[i - 1];
+  const cls = p.class;
+  const mover = p.color;
+
+  const played = describeMove(p.uci, pos.fen_before, p.san);
+  const bestUci = p.best_uci;
+  const best = bestUci ? describeMove(bestUci, pos.fen_before, bestUci) : null;
+  // The engine's best reply after the played move = the best move of the next position.
+  const reply =
+    nextAn && nextPos && nextAn.best_uci ? describeMove(nextAn.best_uci, nextPos.fen_before, nextAn.best_uci) : null;
+
+  const toSq = p.uci.slice(2, 4);
+  const movedPiece = played ? PIECE_NAMES[played.move.piece] : 'piece';
+  const bestMoveSpan = best && bestUci ? mv(best.san, bestUci) : null;
+  const replySpan = reply && nextAn?.best_uci ? mv(reply.san, nextAn.best_uci) : null;
+  const afterScore = p.score_after;
+  const ifBest: Score | null = pos.lines[0]?.score ?? null;
+
+  // headline -------------------------------------------------------------
+  const nounClass = retryEligible(cls);
+  const headline: Span[] = [mv(p.san, p.uci), t(nounClass ? ' is {a:class}' : ' is {class}')];
+
+  const why: Span[] = [];
+  const better: Span[] = [];
+  const timeSpans: Span[] = [];
+  const deeper: Span[][] = [];
+  const arrows: Arrow[] = [];
+  const buttons: VisualButton[] = [];
+
+  // A capture only counts as "winning" material when the mover cannot simply take back.
+  const canRecapture =
+    !!reply &&
+    reply.move.captured !== undefined &&
+    reply.chess.moves({ verbose: true }).some((m) => m.to === reply.move.to && m.captured !== undefined);
+  const lostPieceAnswer = !!reply && reply.move.captured !== undefined && !canRecapture && p.ep_loss >= 0.1;
+  const reCapturesMoved = lostPieceAnswer && reply!.move.to === toSq;
+  const swingPawns = (Math.abs(p.score_before.value - p.score_after.value) / 100).toFixed(1);
+
+  if (cls === 'blunder' || cls === 'mistake' || cls === 'inaccuracy' || cls === 'miss') {
+    if (cls === 'miss') {
+      const prev = prevAn ? prevAn.san : 'the last move';
+      why.push(
+        ...pick(
+          [
+            [t('Your opponent’s '), mv(prev, prevAn?.uci ?? ''), t(' gave you a chance, but this lets it pass.')],
+            [t('After '), mv(prev, prevAn?.uci ?? ''), t(' there was something stronger available; this move does not use it.')],
+          ] as Span[][],
+          p.ply,
+        ),
+      );
+    } else if (reCapturesMoved && reply) {
+      why.push(
+        ...pick(
+          [
+            [t(`The ${movedPiece} on `), sq(toSq, toSq), t(' is left hanging: '), replySpan as Span, t(' wins it.')],
+            [t('This hangs the '), sq(`${movedPiece} on ${toSq}`, toSq), t(', and '), replySpan as Span, t(' takes it.')],
+          ] as Span[][],
+          p.ply,
+        ),
+      );
+    } else if (lostPieceAnswer && reply && replySpan) {
+      const capSq = reply.move.to;
+      why.push(
+        ...pick(
+          [
+            [t('It allows '), replySpan, t(`, winning the ${reply.capturedName ?? 'piece'} on `), sq(capSq, capSq), t('.')],
+            [t('This drops the '), sq(`${reply.capturedName ?? 'piece'} on ${capSq}`, capSq), t(' to '), replySpan, t('.')],
+          ] as Span[][],
+          p.ply,
+        ),
+      );
+    } else if (reply && reply.isCheck && replySpan && p.ep_loss >= 0.1) {
+      why.push(t('It walks into '), replySpan, t(', and the initiative changes hands.'));
+    } else if (cls === 'inaccuracy') {
+      why.push(
+        ...pick(
+          [
+            [t('A small slip: the evaluation slides from '), ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t('.')],
+            [t('Playable, but it gives up some of the position’s promise ('), ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t(').')],
+          ] as Span[][],
+          p.ply,
+        ),
+      );
+    } else {
+      why.push(
+        ...pick(
+          [
+            [t('This hands over a large part of your position: '), ev(p.score_before, mover), t(' becomes '), ev(afterScore, mover), t('.')],
+            [t(`The evaluation swings ${swingPawns} pawns against you, from `), ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t('.')],
+            ...(replySpan
+              ? [[t('It gives the opponent '), replySpan, t(', and the position turns sharply: '), ev(afterScore, mover), t('.')]]
+              : []),
+          ] as Span[][],
+          p.ply,
+        ),
+      );
+    }
+    if (bestMoveSpan && best) {
+      const reason = best.capturedName
+        ? ` wins the ${best.capturedName}`
+        : best.isMate
+          ? ' delivers mate'
+          : best.isCheck
+            ? ' comes with check'
+            : best.move.flags.includes('k') || best.move.flags.includes('q')
+              ? ' gets the king to safety'
+              : ' keeps things under control';
+      better.push(bestMoveSpan, t(`${reason}`));
+      if (ifBest) better.push(t('; your score would have been '), ev(ifBest, mover));
+      better.push(t('.'));
+    }
+  } else if (cls === 'brilliant') {
+    const given = played?.move.piece ? PIECE_NAMES[played.move.piece] : 'piece';
+    const got = played?.capturedName ?? 'nothing yet';
+    why.push(
+      ...pick(
+        [
+          [mv(p.san, p.uci), t(` offers the ${given}, but the line works: after it you still stand at `), ev(afterScore, mover), t('.')],
+          [t(`A sound sacrifice: the ${given} is given up for the ${got}, and the engine keeps `), ev(afterScore, mover), t(' for you.')],
+        ] as Span[][],
+        p.ply,
+      ),
+    );
+  } else if (cls === 'great') {
+    const second = pos.lines[1];
+    why.push(
+      ...pick(
+        [
+          [t('The move the position demands.'), ...(second ? [t(' The next-best option falls to '), ev(second.score, mover), t('.')] : [])],
+          [t('Hard to find: this one move keeps your edge'), ...(second ? [t(', while the alternatives drop to '), ev(second.score, mover)] : []), t('.')],
+        ] as Span[][],
+        p.ply,
+      ),
+    );
+  } else if (cls === 'best') {
+    why.push(
+      ...pick(
+        [
+          [t('The engine’s first choice; it holds '), ev(afterScore, mover), t('.')],
+          [t('Exactly what the position needs.')],
+          [t('No better move was available here.')],
+        ] as Span[][],
+        p.ply,
+      ),
+    );
+  } else if (cls === 'excellent' || cls === 'good') {
+    why.push(
+      ...pick(
+        cls === 'excellent'
+          ? ([
+              [t('Almost the best: it keeps the evaluation at '), ev(afterScore, mover), t('.')],
+              [t('A strong move that barely changes the picture.')],
+            ] as Span[][])
+          : ([
+              [t('A solid move; the position stays at '), ev(afterScore, mover), t('.')],
+              [t('Reasonable, though a sharper option existed.')],
+            ] as Span[][]),
+        p.ply,
+      ),
+    );
+    if (bestMoveSpan && bestUci !== p.uci) better.push(t('The engine slightly preferred '), bestMoveSpan, t('.'));
+  } else if (cls === 'book') {
+    const isLastBook = game.opening?.book_plies === p.ply;
+    if (isLastBook && game.opening) {
+      why.push(t(`Still in theory. This is the ${game.opening.name}${game.opening.eco ? ` (${game.opening.eco})` : ''}.`));
+    } else {
+      why.push(t('A well-known opening move.'));
+    }
+  } else if (cls === 'forced') {
+    why.push(t('The only legal move.'));
+  }
+
+  // time clause ----------------------------------------------------------
+  const clock = game.moves[i]?.clock_ms ?? null;
+  if (p.think_ms != null && clock != null && game.time_control.initial_ms > 0) {
+    if (retryEligible(cls) && p.think_ms <= 3000) {
+      timeSpans.push(t(`Played in ${formatThink(p.think_ms)} with ${formatClock(clock)} left; this position deserved more time.`));
+    } else if (p.think_ms >= 30_000) {
+      timeSpans.push(t(`A long think: ${formatThink(p.think_ms)}, leaving ${formatClock(clock)}.`));
+    }
+  }
+
+  // deeper rows ----------------------------------------------------------
+  if (bestUci && pos.lines[0]) {
+    const pvSan = pos.lines[0].pv_san.slice(0, 6);
+    const pvUci = pos.lines[0].pv.slice(0, 6);
+    const row: Span[] = [t('Engine line: ')];
+    pvSan.forEach((s, k) => {
+      row.push(mv(s, pvUci[k] ?? ''));
+      if (k < pvSan.length - 1) row.push(t(' '));
+    });
+    deeper.push(row);
+  }
+  deeper.push([t('Evaluation: '), ev(p.score_before, mover), t(' → '), ev(afterScore, mover)]);
+  if (reply && replySpan && (reply.capturedName || reply.isCheck)) {
+    deeper.push([t('Opponent’s best reply: '), replySpan, t(reply.capturedName ? ` (takes the ${reply.capturedName})` : ' (gives check)')]);
+  }
+  const bal = materialBalance(pos.fen_after);
+  deeper.push([t(bal === 0 ? 'Material is level.' : `Material: ${bal > 0 ? 'White' : 'Black'} is up ${Math.abs(bal)}.`)]);
+  if (p.blunder_cause) {
+    const label: Record<string, string> = {
+      hung_piece: 'a hung piece',
+      one_move_tactic: 'a one-move tactic',
+      mate: 'a mate threat',
+      endgame_technique: 'endgame technique',
+      other: 'something else',
+    };
+    deeper.push([t(`Cause: ${label[p.blunder_cause] ?? p.blunder_cause}.`)]);
+  }
+
+  // arrows: threats, ideas (the best-move arrow is separate, drawn from best_uci) ----------
+  if (retryEligible(cls) && reply && nextAn?.best_uci && (lostPieceAnswer || (reply.isCheck && p.ep_loss >= 0.1))) {
+    arrows.push({ from: nextAn.best_uci.slice(0, 2), to: nextAn.best_uci.slice(2, 4), color: 'red' });
+  } else if (retryEligible(cls) && reply && nextAn?.best_uci) {
+    arrows.push({ from: nextAn.best_uci.slice(0, 2), to: nextAn.best_uci.slice(2, 4), color: 'blue' });
+  }
+  if ((cls === 'brilliant' || cls === 'great') && played) {
+    arrows.push({ from: p.uci.slice(0, 2), to: p.uci.slice(2, 4), color: 'orange' });
+  }
+
+  // visual buttons --------------------------------------------------------
+  if (reply && nextAn?.best_uci && nextPos && retryEligible(cls) && lostPieceAnswer) {
+    buttons.push({
+      action: 'show_lost_piece',
+      label: 'Show lost piece',
+      line: [nextAn.best_uci],
+      from_before: false,
+      arrows: [{ from: nextAn.best_uci.slice(0, 2), to: nextAn.best_uci.slice(2, 4), color: 'red' }],
+    });
+  } else if (reply && nextAn?.best_uci && retryEligible(cls) && reply.isCheck && p.ep_loss >= 0.1) {
+    buttons.push({
+      action: reply.isMate ? 'show_mate' : 'show_threat',
+      label: reply.isMate ? 'Show mate' : 'Show threat',
+      line: [nextAn.best_uci],
+      from_before: false,
+      arrows: [{ from: nextAn.best_uci.slice(0, 2), to: nextAn.best_uci.slice(2, 4), color: 'red' }],
+    });
+  }
+  if (played && cls !== 'forced') {
+    const targets = forkTargets(played.chess, toSq as Square);
+    if (targets.length >= 2 && !retryEligible(cls)) {
+      buttons.push({
+        action: 'show_fork',
+        label: 'Show fork',
+        line: [],
+        from_before: false,
+        arrows: targets.map((tg) => ({ from: toSq, to: tg, color: 'orange' as const })),
+      });
+    }
+  }
+  if ((cls === 'brilliant' || cls === 'great') && pos.lines[0] && pos.lines[0].pv.length >= 3) {
+    buttons.push({
+      action: 'show_idea',
+      label: 'Show idea',
+      line: pos.lines[0].pv.slice(0, 4),
+      from_before: true,
+      arrows: [],
+    });
+  }
+
+  const retry = retryEligible(cls) && !!bestUci && bestUci !== p.uci;
+  return {
+    ply: p.ply,
+    class: cls,
+    headline,
+    why,
+    better,
+    time: timeSpans,
+    deeper,
+    arrows,
+    buttons,
+    retry_available: retry,
+  };
+}
+
+/** One sentence on how the game unfolded (summary row 1). */
+export function buildSummaryLine(game: Game, analysis: GameAnalysis): Span[] {
+  const plies = analysis.plies;
+  const last = plies[plies.length - 1];
+  if (!last) return [t('No moves to review.')];
+  const worst = (c: 'w' | 'b'): PlyAnalysis | undefined =>
+    plies.filter((p) => p.color === c).sort((a, b) => b.ep_loss - a.ep_loss)[0];
+  const finalWhite = toWhitePov(last.score_after, last.color);
+  const whiteCp = finalWhite.kind === 'mate' ? finalWhite.value * 10000 : finalWhite.value;
+  const leader = Math.abs(whiteCp) < 80 ? null : whiteCp > 0 ? 'w' : 'b';
+  const name = (c: 'w' | 'b') => (c === 'w' ? game.white.name : game.black.name);
+  const spans: Span[] = [];
+  const moveNo = (p: PlyAnalysis) => Math.ceil(p.ply / 2);
+  if (!leader) {
+    spans.push(t('An evenly balanced game. '));
+    const w = worst('w');
+    const b = worst('b');
+    if (w && w.ep_loss > 0.1) spans.push(t(`${name('w')}’s biggest slip was `), mv(w.san, w.uci), t(` on move ${moveNo(w)}. `));
+    if (b && b.ep_loss > 0.1) spans.push(t(`${name('b')}’s was `), mv(b.san, b.uci), t(` on move ${moveNo(b)}.`));
+    return spans;
+  }
+  const loser: 'w' | 'b' = leader === 'w' ? 'b' : 'w';
+  const swing = plies
+    .filter((p) => p.color === loser && (p.class === 'blunder' || p.class === 'mistake'))
+    .sort((a, b) => b.ep_loss - a.ep_loss)
+    .slice(0, 2)
+    .sort((a, b) => a.ply - b.ply);
+  spans.push(t(`${name(leader)} ended clearly better (`), { kind: 'eval', text: formatScore(finalWhite) }, t(')'));
+  if (swing.length > 0) {
+    spans.push(t(` after ${name(loser)}’s `));
+    swing.slice(0, 2).forEach((p, k) => {
+      if (k > 0) spans.push(t(' and '));
+      spans.push(mv(p.san, p.uci), t(` (move ${moveNo(p)})`));
+    });
+    spans.push(t('.'));
+  } else {
+    spans.push(t('.'));
+  }
+  const brill = plies.find((p) => p.class === 'brilliant');
+  if (brill) {
+    spans.push(t(' '), mv(brill.san, brill.uci), t(` on move ${moveNo(brill)} was ${name(brill.color)}’s highlight.`));
+  }
+  return spans;
+}
+
+/** Plain text of a span list (screen readers, read-aloud). Class tokens must be resolved first. */
+export function spansToText(spans: Span[]): string {
+  return spans
+    .map((s) => (s.kind === 'move' ? s.san : s.kind === 'square' ? s.text : s.kind === 'eval' ? s.text : s.text))
+    .join('');
+}
+
+export type { MoveClass };
