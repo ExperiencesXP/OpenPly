@@ -44,14 +44,19 @@ export interface LiveLike {
 export function analysisSummary(
   live: LiveLike | null,
   stored: Pick<GameAnalysis, 'status' | 'depth'> | null,
-): { text: string; busy: boolean; tone: 'busy' | 'done' | 'warn' | 'idle' } {
+): { text: string; busy: boolean; tone: 'busy' | 'done' | 'warn' | 'idle'; resumable: boolean } {
   if (live && (live.status === 'queued' || live.status === 'running')) {
-    if (live.status === 'queued') return { text: 'Queued for deeper analysis', busy: true, tone: 'busy' };
+    if (live.status === 'queued') return { text: 'Queued for deeper analysis', busy: true, tone: 'busy', resumable: false };
     const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
-    return { text: `Refining \u00b7 depth ${live.depth || '\u2026'} \u00b7 ${pct}%`, busy: true, tone: 'busy' };
+    return { text: `Refining \u00b7 depth ${live.depth || '\u2026'} \u00b7 ${pct}%`, busy: true, tone: 'busy', resumable: false };
   }
-  if (live?.status === 'failed') return { text: 'Analysis stopped', busy: false, tone: 'warn' };
-  if (stored?.status === 'partial') return { text: `Fast pass \u00b7 depth ${stored.depth}`, busy: false, tone: 'idle' };
-  if (stored) return { text: stored.depth > 0 ? `Depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done' };
-  return { text: '', busy: false, tone: 'idle' };
+  // Stopped (by the user, or by the engine) before the deepest pass: say so and offer to continue.
+  if ((live?.status === 'failed' || live?.status === 'cancelled') && stored?.status === 'partial') {
+    const why = live.status === 'failed' ? 'Analysis failed' : 'Analysis stopped';
+    return { text: `${why} at depth ${stored.depth}`, busy: false, tone: 'warn', resumable: true };
+  }
+  if (live?.status === 'failed') return { text: 'Analysis failed', busy: false, tone: 'warn', resumable: false };
+  if (stored?.status === 'partial') return { text: `Depth ${stored.depth} so far`, busy: false, tone: 'idle', resumable: false };
+  if (stored) return { text: stored.depth > 0 ? `Depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done', resumable: false };
+  return { text: '', busy: false, tone: 'idle', resumable: false };
 }
