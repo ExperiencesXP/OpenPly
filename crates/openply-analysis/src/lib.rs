@@ -3,6 +3,27 @@
 //!
 //! FROZEN CONTRACT: the signatures below are what the app, the engine pipeline and the coach
 //! call. Internals are free.
+//!
+//! # What `grade_game` does
+//!
+//! Walks the game with `shakmaty` so that legality, material and the opening book all come from the
+//! same position objects, then grades each ply from the engine's evaluations:
+//!
+//! 1. **Expected points.** Every position's score is the side-to-move score of its best line (UCI
+//!    native) mapped through Lichess's win-percentage logistic ([`winprob`]). A move's loss is
+//!    `ep_before - ep_after`, both from the mover's point of view: "after" is the *next* position's
+//!    score negated, because the side to move flipped. Terminal positions with no engine line get a
+//!    synthetic score (checkmate, stalemate, dead material) instead of failing the whole game.
+//! 2. **Classification** ([`grade`]) from those facts, with the sacrifice test walking the PV and
+//!    counting material that is never recovered.
+//! 3. **Phases.** The opening ends at the first non-book ply, clamped to plies 8..=20; a game still
+//!    in theory at ply 20 leaves the opening at ply 21. The endgame starts at the first later ply
+//!    where both sides' combined non-pawn material is at most 13 pawn units — the same threshold
+//!    OpenSkak documents as ASSUMED in `src/analytics/excess.ts`, so the two apps agree.
+//! 4. **Accuracy** ([`accuracy`]), **game rating** ([`rating`]), **clock** ([`clock`]) and the
+//!    **opening book** ([`book`]) all come from the modules of the same name.
+//!
+//! Motifs are deliberately left empty: they are the coach lane's own detection.
 
 pub mod accuracy;
 pub mod book;
@@ -11,10 +32,51 @@ pub mod grade;
 pub mod rating;
 pub mod winprob;
 
-use openply_core::{AccuracyMethod, Game, GameAnalysis, GameEvals, GradingContext};
+use std::cmp::Ordering;
+
+use openply_core::timecontrol::think_times;
+use openply_core::{
+    AccuracyMethod, AnalysisStatus, BlunderCause, Color, Game, GameAnalysis, GameEvals,
+    GradingContext, MoveClass, PlyAnalysis, PositionEval, Pressure, Score,
+};
+use shakmaty::fen::Fen;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 
 /// Version of the grading rules. Bump on any threshold or rule change.
 pub const RULES_VERSION: &str = "openply-grading-1";
+
+/// A game counts as `Complete` when every position with an engine line reached at least this
+/// depth; the pipeline's progressive passes refine upwards from here.
+pub const COMPLETE_DEPTH: u16 = 18;
+
+/// The opening ends no earlier than this ply (move 4) even when the game leaves the book on move
+/// one: two developing moves a side is not an opening.
+pub const MIN_OPENING_PLIES: u16 = 8;
+/// The opening ends no later than this ply: a game still in theory at move 11 has left the opening.
+pub const MAX_OPENING_PLIES: u16 = 20;
+
+/// Endgame threshold: combined non-pawn material of both sides (knights 3, bishops 3, rooks 5,
+/// queens 9) at or below this many pawn units.
+pub const ENDGAME_NON_PAWN_MATERIAL: u32 = 13;
+
+/// A move only counts as a turning point when it crosses an outcome band and swings at least this
+/// much expected points.
+pub const TURNING_POINT_MIN_SWING_EP: f64 = 0.20;
+/// At most this many turning points are marked per game (the largest swings win).
+pub const TURNING_POINT_LIMIT: usize = 5;
+
+/// "A decisive win was available": expected points at or above this before the move.
+pub const DECISIVE_EP: f64 = 0.90;
+/// "…and it was thrown away": expected points below this after the move.
+pub const MISSED_WIN_EP_AFTER: f64 = 0.80;
+
+/// Material values in pawn units: the scale the sacrifice test and the endgame threshold use.
+pub const PAWN_VALUE: u32 = 1;
+pub const KNIGHT_VALUE: u32 = 3;
+pub const BISHOP_VALUE: u32 = 3;
+pub const ROOK_VALUE: u32 = 5;
+pub const QUEEN_VALUE: u32 = 9;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GradeOptions {
@@ -35,6 +97,15 @@ impl Default for GradeOptions {
 
 /// Grade a whole game from its raw evals. `evals.positions.len()` must equal `game.moves.len()+1`.
 /// Uses the bundled opening book. Pure and deterministic.
+///
+/// Contract notes:
+/// - A position with no engine line is only tolerated when it is terminal (checkmate, stalemate,
+///   or no mating material); its score is then synthesized and the game still grades. Any other
+///   position without a line yields [`GradeError::MissingLine`].
+/// - A mate-delivering move sees its terminal successor as `Mate(-1)` for the side to move (the
+///   mated side), so the usual mover-perspective negation yields "the mover mates".
+/// - An empty `initial_fen` means the standard start; an unparsable one is reported as
+///   [`GradeError::IllegalMove`] at `ply` 0.
 pub fn grade_game(
     game: &Game,
     evals: &GameEvals,
@@ -42,8 +113,457 @@ pub fn grade_game(
     options: &GradeOptions,
     now_ms: i64,
 ) -> Result<GameAnalysis, GradeError> {
-    let _ = (game, evals, context, options, now_ms);
-    unimplemented!("lane G")
+    let want = game.moves.len() + 1;
+    if evals.positions.len() != want {
+        return Err(GradeError::LengthMismatch {
+            got: evals.positions.len(),
+            want,
+        });
+    }
+
+    let book = book::OpeningBook::bundled();
+    let mut position = start_position(game)?;
+    let first = side_to_move(&position);
+    let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
+    let derived_think = think_times(&clocks, first, &game.time_control);
+    let clock_analytics = !game.time_control.is_correspondence();
+
+    // Every position's score, in the side-to-move's point of view like every engine score.
+    let mut scores: Vec<Score> = Vec::with_capacity(want);
+    scores.push(match evals.positions.first().and_then(|eval| eval.best()) {
+        Some(line) => line.score,
+        None => terminal_score(&position).ok_or(GradeError::MissingLine { ply: 0 })?,
+    });
+
+    let mut pending: Vec<PendingPly> = Vec::with_capacity(game.moves.len());
+    let mut after_positions: Vec<Chess> = Vec::with_capacity(game.moves.len());
+    let mut after_fens: Vec<String> = Vec::with_capacity(game.moves.len());
+    let mut in_book_run = true;
+    let mut previous_loss = 0.0;
+
+    for (index, record) in game.moves.iter().enumerate() {
+        let ply = u16::try_from(index + 1).unwrap_or(u16::MAX);
+        let before_eval = &evals.positions[index];
+        let after_eval = &evals.positions[index + 1];
+        let mover = position.turn();
+
+        let ply_index = usize::from(ply);
+        let illegal = || GradeError::IllegalMove {
+            ply: ply_index,
+            uci: record.uci.clone(),
+        };
+        let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| illegal())?;
+        let played = uci.to_move(&position).map_err(|_| illegal())?;
+        let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
+        let after = position.clone().play(played).map_err(|_| illegal())?;
+
+        let after_score = match after_eval.best() {
+            Some(line) => line.score,
+            None => terminal_score(&after).ok_or(GradeError::MissingLine { ply: ply_index })?,
+        };
+        scores.push(after_score);
+
+        let score_before = scores.get(index).copied().unwrap_or(Score::Cp(0));
+        let score_after = after_score.negate();
+        let ep_before = winprob::expected_points(score_before);
+        let ep_after = winprob::expected_points(score_after);
+        let loss = grade::ep_loss(ep_before, ep_after);
+
+        let fen_after = fen_of(&after);
+        let is_named = book.contains(&fen_after);
+        let in_book = in_book_run && is_named;
+        in_book_run &= is_named;
+
+        let best_line = before_eval.best();
+        let best_uci = best_line.map(|line| line.uci.clone());
+        let best_pv = best_line.map(|line| line.pv.clone()).unwrap_or_default();
+        let is_engine_best = best_uci.as_deref() == Some(record.uci.as_str())
+            || loss <= grade::BEST_TIE_EP + grade::EDGE_EPS;
+        let ep_second_best = before_eval
+            .lines
+            .get(1)
+            .map(|line| winprob::expected_points(line.score));
+
+        let forced_win_available = matches!(best_line.map(|line| line.score), Some(Score::Mate(m)) if m > 0)
+            || ep_before >= DECISIVE_EP;
+        let missed_forced_win =
+            forced_win_available && !is_engine_best && ep_after < MISSED_WIN_EP_AFTER;
+
+        let pv = pv_of_played(before_eval, &record.uci, after_eval);
+        let sacrificed_material = unrecovered_sacrifice(&position, mover, &pv);
+
+        pending.push(PendingPly {
+            ply,
+            color: map_color(mover),
+            san: record.san.clone(),
+            uci: record.uci.clone(),
+            score_before,
+            score_after,
+            ep_before,
+            ep_after,
+            ep_loss: loss,
+            legal_moves,
+            in_book,
+            is_engine_best,
+            ep_second_best,
+            sacrificed_material,
+            opponent_prev_loss: previous_loss,
+            missed_forced_win,
+            best_uci,
+            best_pv,
+            ep_if_best: best_line.map(|_| ep_before),
+            mate_allowed: best_reply_mates(after_eval),
+            hung_piece: best_reply_hangs_a_piece(&after, after_eval, mover),
+            think_ms: record
+                .think_ms
+                .or_else(|| derived_think.get(index).copied().flatten()),
+            pressure: if clock_analytics {
+                record
+                    .clock_ms
+                    .map(|clock| clock::pressure(clock, &game.time_control))
+            } else {
+                None
+            },
+        });
+
+        previous_loss = loss;
+        after_fens.push(fen_after);
+        after_positions.push(after.clone());
+        position = after;
+    }
+
+    let total_plies = u16::try_from(pending.len()).unwrap_or(u16::MAX);
+    let book_plies = book.book_plies(&after_fens);
+    let middlegame = middlegame_start(book_plies, total_plies);
+    let phase_starts = [middlegame, endgame_start(&after_positions, middlegame)];
+    let turning_points = turning_point_plies(&pending);
+
+    let mut plies = Vec::with_capacity(pending.len());
+    for item in &pending {
+        let facts = grade::MoveFacts {
+            legal_moves: item.legal_moves,
+            in_book: item.in_book,
+            is_engine_best: item.is_engine_best,
+            ep_before: item.ep_before,
+            ep_after: item.ep_after,
+            ep_second_best: item.ep_second_best,
+            sacrificed_material: item.sacrificed_material,
+            opponent_prev_loss: item.opponent_prev_loss,
+            missed_forced_win: item.missed_forced_win,
+            rating: match item.color {
+                Color::White => context.white_rating,
+                Color::Black => context.black_rating,
+            },
+        };
+        let classification = grade::classify(&facts);
+        let blunder_cause = if classification.class == MoveClass::Blunder {
+            Some(if item.mate_allowed {
+                BlunderCause::Mate
+            } else if item.hung_piece {
+                BlunderCause::HungPiece
+            } else {
+                BlunderCause::Other
+            })
+        } else {
+            None
+        };
+        plies.push(PlyAnalysis {
+            ply: item.ply,
+            color: item.color,
+            san: item.san.clone(),
+            uci: item.uci.clone(),
+            phase: accuracy::phase_of_ply(item.ply, phase_starts),
+            score_before: item.score_before,
+            score_after: item.score_after,
+            ep_before: item.ep_before,
+            ep_after: item.ep_after,
+            ep_loss: item.ep_loss,
+            class: classification.class,
+            overridden_band: classification.overridden_band,
+            turning_point: turning_points.contains(&item.ply),
+            best_uci: item.best_uci.clone(),
+            best_pv: item.best_pv.clone(),
+            ep_if_best: item.ep_if_best,
+            think_ms: item.think_ms,
+            pressure: item.pressure,
+            motifs: Vec::new(),
+            blunder_cause,
+            move_accuracy: accuracy::lichess_move_accuracy(
+                winprob::win_percent(item.score_before),
+                winprob::win_percent(item.score_after),
+            ),
+        });
+    }
+
+    // White-POV win percentages, one per position, for the Lichess volatility windows.
+    let first_is_white = first == Color::White;
+    let white_pov: Vec<f64> = scores
+        .iter()
+        .enumerate()
+        .map(|(index, score)| {
+            let white_to_move = (index % 2 == 0) == first_is_white;
+            let win = winprob::win_percent(*score);
+            if white_to_move { win } else { 100.0 - win }
+        })
+        .collect();
+
+    let headline = options.accuracy_method;
+    let alternative = match headline {
+        AccuracyMethod::Lichess => AccuracyMethod::ChessComStyle,
+        AccuracyMethod::ChessComStyle => AccuracyMethod::Lichess,
+    };
+    let accuracy = accuracy::accuracy_report(&plies, &white_pov, phase_starts, headline);
+    let alt_accuracy = accuracy::accuracy_report(&plies, &white_pov, phase_starts, alternative);
+    let (depth, status) = depth_and_status(evals);
+    let ratings = rating::estimate_game_ratings(&plies, context.white_rating, context.black_rating);
+
+    Ok(GameAnalysis {
+        game_id: game.id.clone(),
+        profile: evals.profile.clone(),
+        grading: context.clone(),
+        status,
+        depth,
+        plies,
+        accuracy,
+        alt_accuracy,
+        ratings,
+        phase_starts,
+        created_at: now_ms,
+    })
+}
+
+/// Everything `grade_game` needs about one ply before it can classify it.
+struct PendingPly {
+    ply: u16,
+    color: Color,
+    san: String,
+    uci: String,
+    score_before: Score,
+    score_after: Score,
+    ep_before: f64,
+    ep_after: f64,
+    ep_loss: f64,
+    legal_moves: u32,
+    in_book: bool,
+    is_engine_best: bool,
+    ep_second_best: Option<f64>,
+    sacrificed_material: u32,
+    opponent_prev_loss: f64,
+    missed_forced_win: bool,
+    best_uci: Option<String>,
+    best_pv: Vec<String>,
+    ep_if_best: Option<f64>,
+    mate_allowed: bool,
+    hung_piece: bool,
+    think_ms: Option<u64>,
+    pressure: Option<Pressure>,
+}
+
+/// The start position of the game (or the standard start when `initial_fen` is empty).
+fn start_position(game: &Game) -> Result<Chess, GradeError> {
+    if game.initial_fen.trim().is_empty() {
+        return Ok(Chess::default());
+    }
+    let unparsable = || GradeError::IllegalMove {
+        ply: 0,
+        uci: game.initial_fen.clone(),
+    };
+    let fen = Fen::from_ascii(game.initial_fen.as_bytes()).map_err(|_| unparsable())?;
+    Chess::from_setup(fen.into_setup(), CastlingMode::Standard).map_err(|_| unparsable())
+}
+
+/// Side to move, in the domain model's colour type.
+fn side_to_move(position: &Chess) -> Color {
+    map_color(position.turn())
+}
+
+fn map_color(color: shakmaty::Color) -> Color {
+    if color.is_white() {
+        Color::White
+    } else {
+        Color::Black
+    }
+}
+
+/// FEN with the en passant square only where an en passant capture is legal, matching the opening
+/// book's key convention.
+fn fen_of(position: &Chess) -> String {
+    Fen::from_position(position, EnPassantMode::Legal).to_string()
+}
+
+/// Score for a position that has no engine line because the game is over, in the side-to-move's
+/// point of view. `Mate(-1)` rather than `Mate(0)` for a checkmate on purpose: `Mate(0).negate()`
+/// is still `Mate(0)`, which would read as "the winner is mated" once the POV flips.
+fn terminal_score(position: &Chess) -> Option<Score> {
+    if position.is_checkmate() {
+        Some(Score::Mate(-1))
+    } else if position.is_stalemate()
+        || position.is_insufficient_material()
+        || position.is_game_over()
+    {
+        Some(Score::Cp(0))
+    } else {
+        None
+    }
+}
+
+/// The PV to walk for the sacrifice test: the line that starts with the played move when multi-PV
+/// contains it, else the played move followed by the engine's best continuation in the new position.
+fn pv_of_played(before: &PositionEval, played_uci: &str, after: &PositionEval) -> Vec<String> {
+    if let Some(line) = before.lines.iter().find(|line| line.uci == played_uci) {
+        if !line.pv.is_empty() {
+            return line.pv.clone();
+        }
+        return vec![played_uci.to_string()];
+    }
+    let mut pv = vec![played_uci.to_string()];
+    if let Some(best) = after.best() {
+        pv.extend(best.pv.iter().cloned());
+    }
+    pv
+}
+
+/// Material the mover gives up along `pv` and still has not recovered at its end, in pawn units.
+fn unrecovered_sacrifice(position: &Chess, mover: shakmaty::Color, pv: &[String]) -> u32 {
+    let mut current = position.clone();
+    let start = balance(&current, mover);
+    let mut end = start;
+    for token in pv {
+        let Ok(uci) = UciMove::from_ascii(token.as_bytes()) else {
+            break;
+        };
+        let Ok(mv) = uci.to_move(&current) else {
+            break;
+        };
+        let Ok(next) = current.clone().play(mv) else {
+            break;
+        };
+        current = next;
+        end = balance(&current, mover);
+    }
+    u32::try_from(start.saturating_sub(end)).unwrap_or(0)
+}
+
+/// Mover's material minus the opponent's, in pawn units.
+fn balance(position: &Chess, mover: shakmaty::Color) -> i32 {
+    let mut total = 0i32;
+    for (_, piece) in position.board().iter() {
+        let value = i32::try_from(material_value(piece.role)).unwrap_or(0);
+        total += if piece.color == mover { value } else { -value };
+    }
+    total
+}
+
+fn material_value(role: Role) -> u32 {
+    match role {
+        Role::Pawn => PAWN_VALUE,
+        Role::Knight => KNIGHT_VALUE,
+        Role::Bishop => BISHOP_VALUE,
+        Role::Rook => ROOK_VALUE,
+        Role::Queen => QUEEN_VALUE,
+        Role::King => 0,
+    }
+}
+
+/// Combined non-pawn, non-king material of both sides, in pawn units.
+fn non_pawn_material(position: &Chess) -> u32 {
+    let mut total = 0u32;
+    for (_, piece) in position.board().iter() {
+        total = total.saturating_add(material_value(piece.role));
+    }
+    total
+}
+
+/// The opponent's best reply is a mate.
+fn best_reply_mates(eval: &PositionEval) -> bool {
+    matches!(eval.best().map(|line| line.score), Some(Score::Mate(m)) if m > 0)
+}
+
+/// The opponent's best reply captures a piece (not just a pawn) that the mover does not defend.
+fn best_reply_hangs_a_piece(after: &Chess, eval: &PositionEval, mover: shakmaty::Color) -> bool {
+    let Some(line) = eval.best() else {
+        return false;
+    };
+    let Ok(uci) = UciMove::from_ascii(line.uci.as_bytes()) else {
+        return false;
+    };
+    let Ok(mv) = uci.to_move(after) else {
+        return false;
+    };
+    let Some(captured) = mv.capture() else {
+        return false;
+    };
+    if material_value(captured) < KNIGHT_VALUE {
+        return false;
+    }
+    let defended = after
+        .board()
+        .attacks_to(mv.to(), mover, after.board().occupied())
+        .any();
+    !defended
+}
+
+/// First ply of the middlegame: the first non-book ply, clamped to `MIN..=MAX_OPENING_PLIES`, or
+/// one ply after the maximum when the game never leaves the book. `None` when the game ended first.
+fn middlegame_start(book_plies: u16, total_plies: u16) -> Option<u16> {
+    let candidate = if book_plies >= total_plies {
+        MAX_OPENING_PLIES.saturating_add(1)
+    } else {
+        book_plies
+            .saturating_add(1)
+            .clamp(MIN_OPENING_PLIES, MAX_OPENING_PLIES)
+    };
+    (candidate <= total_plies).then_some(candidate)
+}
+
+/// First ply of the endgame: combined non-pawn material at or below
+/// [`ENDGAME_NON_PAWN_MATERIAL`], searched from the middlegame start onwards.
+fn endgame_start(after_positions: &[Chess], middlegame_start: Option<u16>) -> Option<u16> {
+    let from = middlegame_start.unwrap_or(MIN_OPENING_PLIES);
+    after_positions
+        .iter()
+        .enumerate()
+        .map(|(index, position)| (index as u16 + 1, position))
+        .find(|(ply, position)| {
+            *ply >= from && non_pawn_material(position) <= ENDGAME_NON_PAWN_MATERIAL
+        })
+        .map(|(ply, _)| ply)
+}
+
+/// Up to [`TURNING_POINT_LIMIT`] plies that cross an outcome band with a swing of at least
+/// [`TURNING_POINT_MIN_SWING_EP`], largest swing first.
+fn turning_point_plies(pending: &[PendingPly]) -> Vec<u16> {
+    let mut candidates: Vec<(u16, f64)> = pending
+        .iter()
+        .filter(|item| grade::outcome_band(item.ep_before) != grade::outcome_band(item.ep_after))
+        .map(|item| (item.ply, item.ep_loss))
+        .filter(|(_, swing)| *swing >= TURNING_POINT_MIN_SWING_EP)
+        .collect();
+    candidates.sort_by(|left, right| {
+        right
+            .1
+            .partial_cmp(&left.1)
+            .unwrap_or(Ordering::Equal)
+            .then(left.0.cmp(&right.0))
+    });
+    candidates.truncate(TURNING_POINT_LIMIT);
+    candidates.into_iter().map(|(ply, _)| ply).collect()
+}
+
+/// Guaranteed depth and completeness: the minimum depth over positions that have an engine line,
+/// `Complete` once that minimum reaches [`COMPLETE_DEPTH`].
+fn depth_and_status(evals: &GameEvals) -> (u16, AnalysisStatus) {
+    let mut depth: Option<u16> = None;
+    for eval in &evals.positions {
+        if eval.best().is_some() {
+            depth = Some(depth.map_or(eval.depth, |current| current.min(eval.depth)));
+        }
+    }
+    match depth {
+        Some(depth) if depth >= COMPLETE_DEPTH => (depth, AnalysisStatus::Complete),
+        Some(depth) => (depth, AnalysisStatus::Partial),
+        None => (0, AnalysisStatus::Partial),
+    }
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -54,4 +574,335 @@ pub enum GradeError {
     MissingLine { ply: usize },
     #[error("illegal move {uci} at ply {ply}")]
     IllegalMove { ply: usize, uci: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openply_core::{
+        Backend, DelayKind, EngineProfile, GameId, GameResult, Line, MoveRecord, Platform, Player,
+        Source, SpeedOrigin, TimeControl,
+    };
+
+    fn time_control() -> TimeControl {
+        TimeControl {
+            raw: "180+0".to_string(),
+            initial_ms: 180_000,
+            increment_ms: 0,
+            delay_ms: 0,
+            delay_kind: DelayKind::None,
+            periods: Vec::new(),
+            daily_seconds_per_move: None,
+            speed: None,
+            speed_origin: SpeedOrigin::Derived,
+        }
+    }
+
+    fn game(moves: &[(&str, &str)]) -> Game {
+        Game {
+            id: GameId("pgn:test".to_string()),
+            alternate_ids: Vec::new(),
+            source: Source::Pgn,
+            platform: Platform::Lichess,
+            external_id: None,
+            url: None,
+            white: Player {
+                name: "white".to_string(),
+                rating: Some(1500),
+                title: None,
+            },
+            black: Player {
+                name: "black".to_string(),
+                rating: Some(1500),
+                title: None,
+            },
+            user_color: None,
+            result: GameResult::Unknown,
+            termination: None,
+            time_control: time_control(),
+            rated: Some(false),
+            started_at: None,
+            initial_fen: openply_core::START_FEN.to_string(),
+            moves: moves
+                .iter()
+                .enumerate()
+                .map(|(index, (san, uci))| MoveRecord {
+                    ply: index as u16 + 1,
+                    san: (*san).to_string(),
+                    uci: (*uci).to_string(),
+                    fen_after: String::new(),
+                    clock_ms: None,
+                    think_ms: None,
+                })
+                .collect(),
+            opening: None,
+            pgn: String::new(),
+            tags: Vec::new(),
+            favourite: false,
+            imported_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn profile() -> EngineProfile {
+        EngineProfile {
+            id: "test".to_string(),
+            version: "17.1".to_string(),
+            weights_hash: "none".to_string(),
+            backend: Backend::Desktop,
+            threads: 1,
+            hash_mb: 16,
+            skill_limit: None,
+            ep_curve_version: winprob::EP_CURVE_VERSION.to_string(),
+            protocol_version: 2,
+        }
+    }
+
+    fn line(uci: &str, cp: i32, pv: &[&str], depth: u16) -> Line {
+        Line {
+            uci: uci.to_string(),
+            score: Score::Cp(cp),
+            pv: pv.iter().map(|token| (*token).to_string()).collect(),
+            depth,
+            nodes: None,
+        }
+    }
+
+    fn evals(game: &Game, positions: Vec<(u16, Vec<Line>)>) -> GameEvals {
+        GameEvals {
+            game_id: game.id.clone(),
+            profile: profile(),
+            positions: positions
+                .into_iter()
+                .map(|(depth, lines)| PositionEval {
+                    fen: String::new(),
+                    depth,
+                    lines,
+                })
+                .collect(),
+        }
+    }
+
+    fn context() -> GradingContext {
+        GradingContext {
+            white_rating: Some(1500),
+            black_rating: Some(1500),
+            rules_version: RULES_VERSION.to_string(),
+        }
+    }
+
+    fn options() -> GradeOptions {
+        GradeOptions::default()
+    }
+
+    #[test]
+    fn wrong_number_of_evaluations_is_a_length_error() {
+        let game = game(&[("e4", "e2e4")]);
+        let evals = evals(&game, vec![(20, vec![line("e2e4", 20, &["e2e4"], 20)])]);
+        let error = grade_game(&game, &evals, &context(), &options(), 0).unwrap_err();
+        assert_eq!(error, GradeError::LengthMismatch { got: 1, want: 2 });
+    }
+
+    #[test]
+    fn an_illegal_move_is_reported_with_its_ply() {
+        let game = game(&[("e4", "e2e4"), ("Ke2", "e1e2")]);
+        let evals = evals(
+            &game,
+            vec![
+                (20, vec![line("e2e4", 20, &["e2e4"], 20)]),
+                (20, vec![line("e7e5", -20, &["e7e5"], 20)]),
+                (20, vec![line("b8c6", 20, &["b8c6"], 20)]),
+            ],
+        );
+        let error = grade_game(&game, &evals, &context(), &options(), 0).unwrap_err();
+        assert_eq!(
+            error,
+            GradeError::IllegalMove {
+                ply: 2,
+                uci: "e1e2".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_missing_line_is_reported_with_its_ply() {
+        let game = game(&[("e4", "e2e4")]);
+        let evals = evals(&game, vec![(20, Vec::new()), (20, Vec::new())]);
+        let error = grade_game(&game, &evals, &context(), &options(), 0).unwrap_err();
+        assert_eq!(error, GradeError::MissingLine { ply: 0 });
+    }
+
+    #[test]
+    fn a_single_move_grades_end_to_end() {
+        let game = game(&[("e4", "e2e4")]);
+        let evals = evals(
+            &game,
+            vec![
+                (22, vec![line("e2e4", 30, &["e2e4", "e7e5"], 22)]),
+                (22, vec![line("e7e5", -25, &["e7e5", "g1f3"], 22)]),
+            ],
+        );
+        let analysis =
+            grade_game(&game, &evals, &context(), &options(), 1_700_000_000_000).expect("graded");
+        assert_eq!(analysis.plies.len(), 1);
+        let ply = &analysis.plies[0];
+        assert_eq!(ply.ply, 1);
+        assert_eq!(ply.color, Color::White);
+        // 1.e4 is a named book position, so Book outranks the band (spec 3.1 precedence).
+        assert_eq!(ply.class, MoveClass::Book);
+        assert_eq!(ply.overridden_band, Some(MoveClass::Best));
+        assert_eq!(ply.best_uci.as_deref(), Some("e2e4"));
+        assert!(ply.move_accuracy > 98.0, "{}", ply.move_accuracy);
+        assert_eq!(analysis.status, AnalysisStatus::Complete);
+        assert_eq!(analysis.depth, 22);
+        assert_eq!(analysis.created_at, 1_700_000_000_000);
+        assert_eq!(analysis.grading.rules_version, RULES_VERSION);
+        assert!(analysis.plies[0].motifs.is_empty());
+        assert!(analysis.ratings.white.is_some());
+    }
+
+    #[test]
+    fn checkmate_scores_the_winner_as_winning() {
+        // Fool's mate: 1.f3 e5 2.g4 Qh4#. Only the last position is terminal.
+        let game = game(&[
+            ("f3", "f2f3"),
+            ("e5", "e7e5"),
+            ("g4", "g2g4"),
+            ("Qh4#", "d8h4"),
+        ]);
+        let evals = evals(
+            &game,
+            vec![
+                (20, vec![line("e2e4", 20, &["e2e4"], 20)]),
+                (20, vec![line("e7e5", -30, &["e7e5"], 20)]),
+                (20, vec![line("g2g4", -400, &["g2g4"], 20)]),
+                (20, vec![line("d8h4", 0, &["d8h4"], 20)]),
+                (0, Vec::new()),
+            ],
+        );
+        let analysis = grade_game(&game, &evals, &context(), &options(), 0).expect("graded");
+        let last = analysis.plies.last().expect("four plies");
+        assert_eq!(last.score_after, Score::Mate(1), "the mover mates");
+        assert!(last.ep_after > 0.9);
+        assert_eq!(last.class, MoveClass::Best);
+        // Black never lost expected points, so its accuracy is perfect.
+        assert_eq!(analysis.accuracy.black.overall, Some(100.0));
+        assert!(analysis.accuracy.white.overall.unwrap() <= 100.0);
+    }
+
+    #[test]
+    fn a_short_game_is_all_opening() {
+        let game = game(&[
+            ("e4", "e2e4"),
+            ("c5", "c7c5"),
+            ("a3", "a2a3"),
+            ("h6", "h7h6"),
+        ]);
+        let evals = evals(
+            &game,
+            vec![
+                (20, vec![line("e2e4", 20, &["e2e4"], 20)]),
+                (20, vec![line("c7c5", -20, &["c7c5"], 20)]),
+                (20, vec![line("g1f3", 20, &["g1f3"], 20)]),
+                (20, vec![line("d7d6", -20, &["d7d6"], 20)]),
+                (20, vec![line("g8f6", 20, &["g8f6"], 20)]),
+            ],
+        );
+        let analysis = grade_game(&game, &evals, &context(), &options(), 0).expect("graded");
+        // 1.e4 and 1...c5 are book; 2.a3 deviates, and the opening runs to at least ply 8.
+        assert_eq!(
+            analysis.phase_starts[0], None,
+            "a four-ply game is all opening"
+        );
+        assert!(
+            analysis
+                .plies
+                .iter()
+                .all(|ply| ply.phase == openply_core::Phase::Opening)
+        );
+    }
+
+    #[test]
+    fn options_carry_both_accuracies() {
+        let game = game(&[("e4", "e2e4")]);
+        let evals = evals(
+            &game,
+            vec![
+                (22, vec![line("e2e4", 30, &["e2e4"], 22)]),
+                (22, vec![line("e7e5", -25, &["e7e5"], 22)]),
+            ],
+        );
+        let options = GradeOptions {
+            accuracy_method: AccuracyMethod::ChessComStyle,
+            turning_points: true,
+        };
+        let analysis = grade_game(&game, &evals, &context(), &options, 0).expect("graded");
+        assert_eq!(analysis.accuracy.method, AccuracyMethod::ChessComStyle);
+        assert_eq!(analysis.alt_accuracy.method, AccuracyMethod::Lichess);
+        assert!(analysis.accuracy.white.overall.is_some());
+    }
+
+    #[test]
+    fn an_unparsable_initial_fen_is_reported_at_ply_zero() {
+        let mut game = game(&[("e4", "e2e4")]);
+        game.initial_fen = "not a fen".to_string();
+        let evals = evals(
+            &game,
+            vec![
+                (20, vec![line("e2e4", 20, &["e2e4"], 20)]),
+                (20, vec![line("e7e5", -20, &["e7e5"], 20)]),
+            ],
+        );
+        let error = grade_game(&game, &evals, &context(), &options(), 0).unwrap_err();
+        assert_eq!(
+            error,
+            GradeError::IllegalMove {
+                ply: 0,
+                uci: "not a fen".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn middlegame_start_is_clamped() {
+        assert_eq!(middlegame_start(0, 40), Some(8));
+        assert_eq!(middlegame_start(3, 40), Some(8));
+        assert_eq!(middlegame_start(12, 40), Some(13));
+        assert_eq!(middlegame_start(30, 40), Some(20));
+        assert_eq!(middlegame_start(40, 40), Some(21));
+        assert_eq!(middlegame_start(40, 10), None);
+    }
+
+    #[test]
+    fn turning_points_need_a_band_crossing_and_a_real_swing() {
+        let mut items = Vec::new();
+        for (ply, before, after) in [(1u16, 0.6, 0.59), (2, 0.55, 0.30), (3, 0.50, 0.49)] {
+            items.push(PendingPly {
+                ply,
+                color: Color::White,
+                san: String::new(),
+                uci: String::new(),
+                score_before: Score::Cp(0),
+                score_after: Score::Cp(0),
+                ep_before: before,
+                ep_after: after,
+                ep_loss: before - after,
+                legal_moves: 20,
+                in_book: false,
+                is_engine_best: false,
+                ep_second_best: None,
+                sacrificed_material: 0,
+                opponent_prev_loss: 0.0,
+                missed_forced_win: false,
+                best_uci: None,
+                best_pv: Vec::new(),
+                ep_if_best: None,
+                mate_allowed: false,
+                hung_piece: false,
+                think_ms: None,
+                pressure: None,
+            });
+        }
+        assert_eq!(turning_point_plies(&items), vec![2]);
+    }
 }
