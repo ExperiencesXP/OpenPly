@@ -7,7 +7,6 @@
   "additionalProperties": false,
   "required": [
     "type",
-    "requestId",
     "fen",
     "multipv",
     "profile"
@@ -56,20 +55,38 @@
       "$ref": "../types/engine-profile.schema.json"
     }
   },
-  "anyOf": [
+  "allOf": [
     {
-      "required": [
-        "depth"
+      "anyOf": [
+        {
+          "required": [
+            "requestId"
+          ]
+        },
+        {
+          "required": [
+            "id"
+          ]
+        }
       ]
     },
     {
-      "required": [
-        "nodes"
-      ]
-    },
-    {
-      "required": [
-        "movetime"
+      "anyOf": [
+        {
+          "required": [
+            "depth"
+          ]
+        },
+        {
+          "required": [
+            "nodes"
+          ]
+        },
+        {
+          "required": [
+            "movetime"
+          ]
+        }
       ]
     }
   ]
