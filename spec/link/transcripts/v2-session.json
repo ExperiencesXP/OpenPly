@@ -1,0 +1,261 @@
+{
+  "name": "v2-session",
+  "protocol": "v2",
+  "backend": "with-analysis",
+  "notes": "Ply Link v2 data bridge: push a finished game, ask what the archive holds, fetch the stored evals of one game, ask for an insight summary and open a route. The backend already holds the analysed game chesscom:123, so analysis.get returns real evals.",
+  "steps": [
+    {
+      "request": {
+        "type": "hello",
+        "protocolVersion": 2,
+        "capabilities": ["engine", "archive.push", "analysis.fetch"],
+        "client": "openskak-extension",
+        "clientVersion": "1.1.0"
+      },
+      "responses": [
+        {
+          "type": "hello",
+          "protocolVersion": 2,
+          "host": "openply_link",
+          "hostVersion": "<version>",
+          "backends": ["desktop"],
+          "maxDepth": 40,
+          "threads": 4,
+          "engine": "openply",
+          "version": "<version>",
+          "profiles": [
+            {
+              "id": "stockfish-17",
+              "version": "17",
+              "weightsHash": "nnue-default",
+              "backend": "desktop",
+              "threads": 4,
+              "hashMb": 512,
+              "epCurveVersion": "lichess-win-percent-v1",
+              "protocolVersion": 1
+            }
+          ],
+          "configErrors": [],
+          "capabilities": [
+            "engine",
+            "archive.push",
+            "archive.query",
+            "analysis.fetch",
+            "insights.summary",
+            "app.open",
+            "live.sealed"
+          ],
+          "features": { "archive": true, "sealedLive": true },
+          "description": {
+            "backends": ["desktop"],
+            "maxDepth": 40,
+            "threads": 4,
+            "protocolVersion": 2,
+            "engine": "openply",
+            "version": "<version>",
+            "profiles": [
+              {
+                "id": "stockfish-17",
+                "version": "17",
+                "weightsHash": "nnue-default",
+                "backend": "desktop",
+                "threads": 4,
+                "hashMb": 512,
+                "epCurveVersion": "lichess-win-percent-v1",
+                "protocolVersion": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "archive.push",
+        "requestId": "push-1",
+        "envelope": {
+          "format": "openskak.games.v1",
+          "exportedAt": 1735689600000,
+          "games": [
+            {
+              "id": "chesscom:777",
+              "source": "chesscom",
+              "pgn": "[Event \"Live Chess\"]\n\n1. e4 e5 *",
+              "white": "alex",
+              "black": "opponent",
+              "userColor": "w",
+              "timeControl": { "initial": 180, "increment": 2, "family": "blitz" },
+              "rated": true,
+              "result": "1-0",
+              "ratedAt": 1735689600000,
+              "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+              "moves": [
+                {
+                  "san": "e4",
+                  "uci": "e2e4",
+                  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                  "clkMs": 178000
+                }
+              ],
+              "importedAt": 1735689601000,
+              "updatedAt": 1735689601000
+            },
+            {
+              "id": "pgn:00112233445566778899aabb",
+              "source": "pgn",
+              "white": "alex",
+              "black": "friend",
+              "userColor": null,
+              "timeControl": { "initial": 600, "increment": 0, "family": "rapid" },
+              "rated": false,
+              "result": "1/2-1/2",
+              "ratedAt": 1735000000000,
+              "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+              "moves": [],
+              "importedAt": 1735689602000,
+              "updatedAt": 1735689602000
+            }
+          ]
+        }
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "push-1",
+          "payload": {
+            "type": "archive.ack",
+            "results": [
+              { "gameId": "chesscom:777", "status": "inserted" },
+              { "gameId": "pgn:00112233445566778899aabb", "status": "duplicate" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "archive.has",
+        "requestId": "has-1",
+        "gameIds": ["chesscom:123", "chesscom:404"]
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "has-1",
+          "payload": {
+            "type": "archive.has.result",
+            "games": [
+              {
+                "gameId": "chesscom:123",
+                "present": true,
+                "analysedDepth": 20,
+                "profile": {
+                  "id": "stockfish-17",
+                  "version": "17",
+                  "weightsHash": "nnue-default",
+                  "backend": "desktop",
+                  "threads": 4,
+                  "hashMb": 512,
+                  "epCurveVersion": "lichess-win-percent-v1",
+                  "protocolVersion": 1
+                }
+              },
+              { "gameId": "chesscom:404", "present": false }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analysis.get",
+        "requestId": "fetch-1",
+        "gameId": "chesscom:123"
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "fetch-1",
+          "payload": {
+            "type": "analysis.result",
+            "gameId": "chesscom:123",
+            "present": true,
+            "profile": {
+              "id": "stockfish-17",
+              "version": "17",
+              "weightsHash": "nnue-default",
+              "backend": "desktop",
+              "threads": 4,
+              "hashMb": 512,
+              "epCurveVersion": "lichess-win-percent-v1",
+              "protocolVersion": 1
+            },
+            "depth": 20,
+            "complete": true,
+            "evals": [
+              {
+                "gameId": "chesscom:123",
+                "ply": 0,
+                "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                "san": "e4",
+                "uci": "e2e4",
+                "best": "e2e4",
+                "multipv": [{ "move": "e2e4", "cp": 28, "pv": ["e2e4", "e7e5"] }],
+                "cpBefore": 28,
+                "cpAfter": 24,
+                "depth": 20,
+                "nodes": 1500000,
+                "epLoss": 0.0,
+                "grade": "best",
+                "forced": false,
+                "motifsBefore": [],
+                "motifsAfter": [],
+                "thinkMs": 2400,
+                "profile": {
+                  "id": "stockfish-17",
+                  "version": "17",
+                  "weightsHash": "nnue-default",
+                  "backend": "desktop",
+                  "threads": 4,
+                  "hashMb": 512,
+                  "epCurveVersion": "lichess-win-percent-v1",
+                  "protocolVersion": 1
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": { "type": "insights.summary", "requestId": "insights-1", "limit": 3 },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "insights-1",
+          "payload": {
+            "type": "insights.summary.result",
+            "generatedAt": "<clock>",
+            "counts": { "games": 3, "analysed": 1, "insights": 0 },
+            "insights": []
+          }
+        }
+      ]
+    },
+    {
+      "request": { "type": "app.open", "requestId": "open-1", "route": "game/chesscom:123" },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "open-1",
+          "payload": {
+            "type": "app.ack",
+            "opened": true,
+            "route": "openply://game/chesscom:123"
+          }
+        }
+      ]
+    }
+  ]
+}

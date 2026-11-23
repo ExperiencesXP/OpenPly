@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/pong.schema.json",
+  "title": "pong payload",
+  "description": "Answer to ping. at is the host's clock in milliseconds since the epoch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "protocolVersion",
+    "at"
+  ],
+  "properties": {
+    "type": {
+      "const": "pong"
+    },
+    "protocolVersion": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

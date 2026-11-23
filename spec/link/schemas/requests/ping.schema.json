@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/ping.schema.json",
+  "title": "ping (extension -> host)",
+  "description": "Liveness check. With a requestId the answer is a `result` frame carrying a pong payload; without one it is a bare `pong` frame (v1 behaviour).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "const": "ping"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    }
+  }
+}

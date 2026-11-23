@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/live-ack.schema.json",
+  "title": "live.ack payload",
+  "description": "The only reply shape a live (sealed) game ever gets: an acknowledgement that is byte-identical for every position. live.end adds the finished game id and queued:true.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "liveId",
+        "accepted"
+      ],
+      "properties": {
+        "type": {
+          "const": "live.ack"
+        },
+        "liveId": {
+          "type": "string"
+        },
+        "accepted": {
+          "const": true
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "liveId",
+        "gameId",
+        "queued"
+      ],
+      "properties": {
+        "type": {
+          "const": "live.ack"
+        },
+        "liveId": {
+          "type": "string"
+        },
+        "gameId": {
+          "type": "string"
+        },
+        "queued": {
+          "const": true
+        }
+      }
+    }
+  ]
+}

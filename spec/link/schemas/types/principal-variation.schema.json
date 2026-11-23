@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/types/principal-variation.schema.json",
+  "title": "PrincipalVariation",
+  "description": "One engine line, side-to-move point of view (UCI convention).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "move",
+    "cp",
+    "pv"
+  ],
+  "properties": {
+    "move": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 5
+    },
+    "cp": {
+      "type": "integer"
+    },
+    "mate": {
+      "type": "integer"
+    },
+    "pv": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/hello.schema.json",
+  "title": "hello (host -> extension)",
+  "description": "The v1 field set is exactly what OpenSkak 1.0.0 parses, flat, plus a nested description with the same values. v2 adds capabilities and features.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "protocolVersion",
+    "host",
+    "hostVersion",
+    "backends",
+    "maxDepth",
+    "threads",
+    "engine",
+    "version",
+    "profiles",
+    "configErrors",
+    "description"
+  ],
+  "properties": {
+    "type": {
+      "const": "hello"
+    },
+    "protocolVersion": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "host": {
+      "const": "openply_link"
+    },
+    "hostVersion": {
+      "type": "string"
+    },
+    "backends": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "maxDepth": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "threads": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "engine": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "$ref": "../types/engine-profile.schema.json"
+      }
+    },
+    "configErrors": {
+      "type": "array",
+      "items": {
+        "$ref": "../types/config-error.schema.json"
+      }
+    },
+    "description": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backends",
+        "maxDepth",
+        "threads",
+        "protocolVersion",
+        "engine",
+        "version"
+      ],
+      "properties": {
+        "backends": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "threads": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "protocolVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "engine": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "../types/engine-profile.schema.json"
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "engine",
+          "archive.push",
+          "archive.query",
+          "analysis.fetch",
+          "insights.summary",
+          "app.open",
+          "live.sealed"
+        ]
+      }
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "archive",
+        "sealedLive"
+      ],
+      "properties": {
+        "archive": {
+          "type": "boolean"
+        },
+        "sealedLive": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

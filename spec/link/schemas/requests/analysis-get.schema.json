@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/analysis-get.schema.json",
+  "title": "analysis.get / analysis.fetch (extension -> host)",
+  "description": "Deepest stored analysis of exactly one game, by any known id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "gameId"
+  ],
+  "properties": {
+    "type": {
+      "enum": [
+        "analysis.get",
+        "analysis.fetch"
+      ]
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "gameId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    }
+  }
+}
