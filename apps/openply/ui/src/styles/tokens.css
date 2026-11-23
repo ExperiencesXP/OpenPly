@@ -1,0 +1,131 @@
+/*
+ * OpenPly design tokens: the only place raw values live. Components use these variables.
+ * Visual family: chess.com Game Review (dark #302E2B, surface #262522, primary green #81B64C).
+ */
+:root {
+  /* Type scale (px) */
+  --fs-2xs: 10px;
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 19px;
+  --fs-2xl: 26px;
+  --fs-3xl: 34px;
+  --lh-tight: 1.2;
+  --lh-body: 1.45;
+  --fw-regular: 400;
+  --fw-medium: 560;
+  --fw-semibold: 650;
+  --fw-bold: 760;
+  --font-ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-num: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* Spacing scale */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* One radius (plus pill and the small chip radius) */
+  --radius: 8px;
+  --radius-sm: 5px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+
+  /* Class colours (spec 3.1) */
+  --c-brilliant: #26c2a3;
+  --c-great: #749bbf;
+  --c-best: #81b64c;
+  --c-excellent: #81b64c;
+  --c-good: #95b776;
+  --c-book: #d5a47d;
+  --c-inaccuracy: #f7c631;
+  --c-mistake: #dd7c2c;
+  --c-miss: #ff7769;
+  --c-blunder: #fa412d;
+  --c-forced: #8b8987;
+
+  /* Arrow colour contract (chess.com) */
+  --arrow-green: #81b64c;
+  --arrow-red: #e5503f;
+  --arrow-orange: #f0a030;
+  --arrow-blue: #5a9bd5;
+
+  /* Board */
+  --board-light: #eeeed2;
+  --board-dark: #769656;
+
+  --primary: #81b64c;
+  --primary-hover: #95c75f;
+  --primary-press: #6a9a3d;
+  --primary-edge: #45753c;
+  --on-primary: #ffffff;
+}
+
+/* ---- Dark theme (default) ---- */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #302e2b;
+  --surface: #262522;
+  --surface-2: #2b2a27;
+  --surface-3: #34322f;
+  --surface-hover: #3b3935;
+  --border: #3d3b37;
+  --border-strong: #4b4944;
+  --text: #f2f1ef;
+  --text-muted: #bab9b6;
+  --text-faint: #8b8987;
+  --focus: #9cd16a;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --graph-bg: #1f1e1c;
+  --graph-white: #e7e5e1;
+  --graph-white-line: #ffffff;
+  --graph-grid: rgba(255, 255, 255, 0.07);
+  --clock-white: #d9d7d3;
+  --clock-black: #7fa7d1;
+  --eval-black: #403d39;
+  --eval-white: #f2f1ef;
+  --accent-soft: rgba(129, 182, 76, 0.14);
+  --coach-bg: #2b2a27;
+  --overlay: rgba(14, 13, 12, 0.62);
+}
+
+/* ---- Light theme ---- */
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ebe9e5;
+  --surface: #ffffff;
+  --surface-2: #f6f5f2;
+  --surface-3: #efede9;
+  --surface-hover: #e6e3de;
+  --border: #dcd9d3;
+  --border-strong: #c9c5be;
+  --text: #2a2825;
+  --text-muted: #5e5b56;
+  --text-faint: #8a8680;
+  --focus: #4f8a1f;
+  --shadow: 0 6px 24px rgba(40, 36, 30, 0.14);
+  --shadow-sm: 0 1px 2px rgba(40, 36, 30, 0.12);
+  --graph-bg: #46433f;
+  --graph-white: #f4f3f0;
+  --graph-white-line: #ffffff;
+  --graph-grid: rgba(255, 255, 255, 0.1);
+  --clock-white: #55524d;
+  --clock-black: #3b78b4;
+  --eval-black: #403d39;
+  --eval-white: #fbfaf8;
+  --accent-soft: rgba(106, 154, 61, 0.14);
+  --coach-bg: #ffffff;
+  --overlay: rgba(40, 36, 30, 0.4);
+}

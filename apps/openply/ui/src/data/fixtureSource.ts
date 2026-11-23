@@ -1,4 +1,6 @@
 import game1 from '../../fixtures/game-1.json';
+import game2 from '../../fixtures/game-2.json';
+import game3 from '../../fixtures/game-3.json';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { buildFromFixture, type Fixture } from './derive';
 import type { ReviewSource } from './source';
@@ -14,7 +16,12 @@ import {
 
 const FIXTURES: Record<string, Fixture> = {
   'game-1': game1 as unknown as Fixture,
+  'game-2': game2 as unknown as Fixture,
+  'game-3': game3 as unknown as Fixture,
 };
+
+/** The archive owner in the design fixtures (decides the default board orientation). */
+const FIXTURE_USER = 'thibault';
 
 const SETTINGS_KEY = 'openply.review.settings.v1';
 
@@ -22,10 +29,11 @@ const SETTINGS_KEY = 'openply.review.settings.v1';
 export class FixtureSource implements ReviewSource {
   private cache = new Map<string, ReviewBundle>();
 
-  async listGames(): Promise<{ id: string; title: string }[]> {
+  async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
     return Object.entries(FIXTURES).map(([id, fx]) => ({
       id,
       title: `${fx.headers['White'] ?? '?'} vs ${fx.headers['Black'] ?? '?'}`,
+      subtitle: `${fx.headers['Opening'] ?? 'Game'} \u00b7 ${fx.headers['Result'] ?? '*'}`,
     }));
   }
 
@@ -34,7 +42,7 @@ export class FixtureSource implements ReviewSource {
     if (hit) return hit;
     const fx = FIXTURES[id];
     if (!fx) throw new Error(`Unknown fixture game: ${id}`);
-    const { game, analysis, positions } = buildFromFixture(fx, id);
+    const { game, analysis, positions } = buildFromFixture(fx, id, FIXTURE_USER);
     const bundle: ReviewBundle = {
       game,
       analysis,
