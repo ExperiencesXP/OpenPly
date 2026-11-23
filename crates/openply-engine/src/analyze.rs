@@ -2,11 +2,15 @@
 //! (start position plus the position after each ply) and yields a complete `GameEvals`, so the
 //! caller can grade and show a full review after the fast pass and refine after each deeper one.
 
-use openply_core::{EngineProfile, Game, GameEvals, PositionEval};
+use std::collections::HashMap;
+
+use openply_core::{EngineProfile, Game, GameEvals, PositionEval, START_FEN};
 use tokio::sync::{mpsc, watch};
 
+use crate::EngineError;
 use crate::Result;
-use crate::process::{Engine, SearchLimit};
+use crate::board;
+use crate::process::{Engine, EngineHandle, SearchLimit};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pass {
@@ -57,12 +61,339 @@ pub async fn analyse_game(
     progress: mpsc::UnboundedSender<Progress>,
     cancel: watch::Receiver<bool>,
 ) -> Result<GameEvals> {
-    let _ = (engine, profile, game, passes, seed, progress, cancel);
-    unimplemented!("lane E")
+    let positions = game_positions(game)?;
+    let total = positions.len();
+
+    // `ucinewgame` once per game, before the first position of the first pass.
+    engine.new_game().await?;
+
+    let handle = engine.handle();
+    let mut cancel = cancel;
+
+    // Working evals: seeded where the store already knows the position at some depth.
+    let mut current: Vec<Option<PositionEval>> = vec![None; total];
+    let mut seeds: HashMap<String, &PositionEval> = HashMap::new();
+    for eval in seed {
+        seeds.insert(canonical_key(&eval.fen), eval);
+    }
+    for (index, fen) in positions.iter().enumerate() {
+        if let Some(eval) = seeds.get(&canonical_key(fen)) {
+            current[index] = Some((*eval).clone());
+        }
+    }
+
+    for (pass_index, pass) in passes.iter().enumerate() {
+        for index in 0..total {
+            if *cancel.borrow() {
+                return Err(EngineError::Cancelled);
+            }
+            let already_deep_enough = match (pass.limit, current[index].as_ref()) {
+                (SearchLimit::Depth(limit), Some(existing)) => existing.depth >= limit,
+                _ => false,
+            };
+            if !already_deep_enough {
+                let eval = analyse_one(
+                    engine,
+                    &handle,
+                    &positions[index],
+                    pass.limit,
+                    pass.multipv,
+                    &mut cancel,
+                )
+                .await?;
+                current[index] = Some(eval);
+            }
+            let _ = progress.send(Progress::Position {
+                pass: pass_index,
+                index,
+                total,
+            });
+        }
+
+        let evals = collect_evals(&positions, &current);
+        let game_evals = GameEvals {
+            game_id: game.id.clone(),
+            profile: profile.clone(),
+            positions: evals,
+        };
+        let _ = progress.send(Progress::PassDone {
+            pass: pass_index,
+            evals: game_evals.clone(),
+        });
+    }
+
+    // The deepest evals: whatever the last pass left in place (seeded entries can be deeper than
+    // every pass, which is the point of the seed).
+    Ok(GameEvals {
+        game_id: game.id.clone(),
+        profile: profile.clone(),
+        positions: collect_evals(&positions, &current),
+    })
 }
 
 /// FENs of every position of a game: index 0 = start, index i = after ply i.
 pub fn game_positions(game: &Game) -> Result<Vec<String>> {
-    let _ = game;
-    unimplemented!("lane E")
+    let initial = if game.initial_fen.trim().is_empty() {
+        START_FEN
+    } else {
+        game.initial_fen.trim()
+    };
+    let mut position = board::parse(initial).map_err(EngineError::InvalidPosition)?;
+    let mut fens = Vec::with_capacity(game.moves.len() + 1);
+    fens.push(board::to_fen(&position));
+    for record in &game.moves {
+        position = board::apply_uci(&position, &record.uci).map_err(|reason| {
+            EngineError::InvalidPosition(format!(
+                "ply {}: {reason}",
+                record.ply.max(fens.len() as u16)
+            ))
+        })?;
+        fens.push(board::to_fen(&position));
+    }
+    Ok(fens)
+}
+
+/// Analyse one position, honouring cancellation even in the middle of a search.
+async fn analyse_one(
+    engine: &mut Engine,
+    handle: &EngineHandle,
+    fen: &str,
+    limit: SearchLimit,
+    multipv: u16,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<PositionEval> {
+    let future = engine.analyse(fen, limit, multipv);
+    tokio::pin!(future);
+    tokio::select! {
+        result = &mut future => result,
+        _ = cancel.changed() => {
+            // Mid-search stop: the engine is told to stop and the search is drained, so the
+            // stream stays in sync for the next position.
+            handle.stop();
+            match future.await {
+                Ok(_) => Err(EngineError::Cancelled),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+
+fn canonical_key(fen: &str) -> String {
+    match board::parse(fen) {
+        Ok(position) => board::to_fen(&position),
+        Err(_) => fen.trim().to_string(),
+    }
+}
+
+/// Positions that were never analysed (no pass ran, or a cancelled run left gaps) keep their FEN
+/// with no lines rather than disappearing from the array.
+fn collect_evals(positions: &[String], current: &[Option<PositionEval>]) -> Vec<PositionEval> {
+    current
+        .iter()
+        .zip(positions.iter())
+        .map(|(slot, fen)| {
+            slot.clone().unwrap_or_else(|| PositionEval {
+                fen: fen.clone(),
+                depth: 0,
+                lines: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openply_core::{
+        Backend, Color, DelayKind, GameId, GameResult, MoveRecord, Opening, Platform, Player,
+        Source, SpeedOrigin, TimeControl,
+    };
+
+    fn game_with(moves: &[(&str, &str)], initial_fen: &str) -> Game {
+        Game {
+            id: GameId("test:game".into()),
+            alternate_ids: Vec::new(),
+            source: Source::Pgn,
+            platform: Platform::Unknown,
+            external_id: None,
+            url: None,
+            white: Player {
+                name: "White".into(),
+                rating: None,
+                title: None,
+            },
+            black: Player {
+                name: "Black".into(),
+                rating: None,
+                title: None,
+            },
+            user_color: Some(Color::White),
+            result: GameResult::Unknown,
+            termination: None,
+            time_control: TimeControl {
+                raw: "600+0".into(),
+                initial_ms: 600_000,
+                increment_ms: 0,
+                delay_ms: 0,
+                delay_kind: DelayKind::None,
+                periods: Vec::new(),
+                daily_seconds_per_move: None,
+                speed: None,
+                speed_origin: SpeedOrigin::Derived,
+            },
+            rated: Some(false),
+            started_at: None,
+            initial_fen: initial_fen.to_string(),
+            moves: moves
+                .iter()
+                .enumerate()
+                .map(|(index, (san, uci))| MoveRecord {
+                    ply: index as u16 + 1,
+                    san: (*san).to_string(),
+                    uci: (*uci).to_string(),
+                    fen_after: String::new(),
+                    clock_ms: None,
+                    think_ms: None,
+                })
+                .collect(),
+            opening: None::<Opening>,
+            pgn: String::new(),
+            tags: Vec::new(),
+            favourite: false,
+            imported_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn profile() -> EngineProfile {
+        EngineProfile {
+            id: "stockfish".into(),
+            version: "18".into(),
+            weights_hash: "abc".into(),
+            backend: Backend::Desktop,
+            threads: 1,
+            hash_mb: 16,
+            skill_limit: None,
+            ep_curve_version: "1".into(),
+            protocol_version: 1,
+        }
+    }
+
+    #[test]
+    fn default_passes_are_the_documented_ladder() {
+        let passes = default_passes();
+        assert_eq!(passes.len(), 3);
+        assert_eq!(passes[0].limit, SearchLimit::Depth(12));
+        assert_eq!(passes[0].multipv, 2);
+        assert_eq!(passes[1].limit, SearchLimit::Depth(18));
+        assert_eq!(passes[1].multipv, 3);
+        assert_eq!(passes[2].limit, SearchLimit::Depth(24));
+        assert_eq!(passes[2].multipv, 3);
+    }
+
+    #[test]
+    fn game_positions_starts_with_the_initial_position() {
+        let game = game_with(&[], "");
+        let fens = game_positions(&game).unwrap();
+        assert_eq!(fens, vec![START_FEN.to_string()]);
+    }
+
+    #[test]
+    fn game_positions_has_one_entry_per_ply_plus_the_start() {
+        let game = game_with(
+            &[
+                ("e4", "e2e4"),
+                ("e5", "e7e5"),
+                ("Nf3", "g1f3"),
+                ("Nc6", "b8c6"),
+            ],
+            START_FEN,
+        );
+        let fens = game_positions(&game).unwrap();
+        assert_eq!(fens.len(), game.moves.len() + 1);
+        assert_eq!(fens[0], START_FEN);
+        assert!(fens[1].starts_with("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b"));
+        assert!(fens[4].starts_with("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w"));
+    }
+
+    #[test]
+    fn game_positions_honours_a_custom_initial_fen() {
+        let fen = "k7/8/8/8/8/8/8/4K2R w K - 0 1";
+        let game = game_with(&[("O-O", "e1g1")], fen);
+        let fens = game_positions(&game).unwrap();
+        assert_eq!(fens.len(), 2);
+        assert_eq!(fens[0], fen);
+        assert!(fens[1].starts_with("k7/8/8/8/8/8/8/5RK1"));
+    }
+
+    #[test]
+    fn game_positions_rejects_an_illegal_move() {
+        let game = game_with(&[("e5", "e2e5")], START_FEN);
+        match game_positions(&game) {
+            Err(EngineError::InvalidPosition(reason)) => assert!(reason.contains("ply 1")),
+            other => panic!("expected InvalidPosition, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn game_positions_rejects_a_bad_initial_fen() {
+        let game = game_with(&[], "obviously not a fen");
+        assert!(matches!(
+            game_positions(&game),
+            Err(EngineError::InvalidPosition(_))
+        ));
+    }
+
+    #[test]
+    fn collect_evals_keeps_unanalysed_positions_in_place() {
+        let positions = vec!["fen-a".to_string(), "fen-b".to_string()];
+        let current = vec![
+            Some(PositionEval {
+                fen: "fen-a".to_string(),
+                depth: 12,
+                lines: Vec::new(),
+            }),
+            None,
+        ];
+        let evals = collect_evals(&positions, &current);
+        assert_eq!(evals.len(), 2);
+        assert_eq!(evals[0].depth, 12);
+        assert_eq!(evals[1].fen, "fen-b");
+        assert_eq!(evals[1].depth, 0);
+        assert!(evals[1].lines.is_empty());
+    }
+
+    #[test]
+    fn canonical_key_tolerates_junk() {
+        assert_eq!(canonical_key(START_FEN), START_FEN);
+        assert_eq!(canonical_key("  "), "");
+    }
+
+    #[test]
+    fn progress_variants_are_comparable() {
+        let evals = GameEvals {
+            game_id: GameId("g".into()),
+            profile: profile(),
+            positions: Vec::new(),
+        };
+        let a = Progress::PassDone {
+            pass: 1,
+            evals: evals.clone(),
+        };
+        assert_eq!(
+            a,
+            Progress::PassDone {
+                pass: 1,
+                evals: evals.clone()
+            }
+        );
+        assert_ne!(
+            a,
+            Progress::Position {
+                pass: 1,
+                index: 0,
+                total: 10
+            }
+        );
+    }
 }
