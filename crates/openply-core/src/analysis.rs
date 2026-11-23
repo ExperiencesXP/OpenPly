@@ -1,0 +1,195 @@
+//! Analysis data types: raw engine output ([`PositionEval`]) and graded results
+//! ([`GameAnalysis`]). Computation lives in `openply-analysis`; storage in [`crate::archive`].
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Color, EngineProfile, GameId, MoveClass};
+
+/// Engine score from the point of view of the SIDE TO MOVE in the analysed position (UCI native).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "lowercase")]
+pub enum Score {
+    /// Centipawns.
+    Cp(i32),
+    /// Moves to mate; positive = side to move mates, negative = side to move is mated.
+    Mate(i32),
+}
+
+impl Score {
+    /// The same score from the other side's point of view.
+    pub fn negate(self) -> Score {
+        match self {
+            Score::Cp(cp) => Score::Cp(-cp),
+            Score::Mate(m) => Score::Mate(-m),
+        }
+    }
+}
+
+/// One principal variation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Line {
+    /// First move of the line in UCI.
+    pub uci: String,
+    pub score: Score,
+    /// The full PV in UCI, starting with `uci`.
+    pub pv: Vec<String>,
+    pub depth: u16,
+    pub nodes: Option<u64>,
+}
+
+/// Engine evaluation of one position (multi-PV, best line first).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PositionEval {
+    pub fen: String,
+    pub depth: u16,
+    pub lines: Vec<Line>,
+}
+
+impl PositionEval {
+    pub fn best(&self) -> Option<&Line> {
+        self.lines.first()
+    }
+}
+
+/// Raw engine output for a whole game: `positions[0]` is the start position, `positions[i]` the
+/// position after ply `i`. Length = moves + 1. Terminal positions may have empty `lines`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameEvals {
+    pub game_id: GameId,
+    pub profile: EngineProfile,
+    pub positions: Vec<PositionEval>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pressure {
+    Comfortable,
+    Moderate,
+    Low,
+    Scramble,
+    Forced,
+}
+
+/// Why a blunder happened (spec section 4, R2 rec 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlunderCause {
+    HungPiece,
+    OneMoveTactic,
+    Mate,
+    EndgameTechnique,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Opening,
+    Middlegame,
+    Endgame,
+}
+
+/// Graded result for one ply.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlyAnalysis {
+    /// 1-based ply.
+    pub ply: u16,
+    pub color: Color,
+    pub san: String,
+    pub uci: String,
+    pub phase: Phase,
+    /// Score of the position before the move, mover's point of view.
+    pub score_before: Score,
+    /// Score after the move, mover's point of view.
+    pub score_after: Score,
+    /// Expected points (0..1) for the mover before / after, and the loss (>= 0).
+    pub ep_before: f64,
+    pub ep_after: f64,
+    pub ep_loss: f64,
+    pub class: MoveClass,
+    /// The loss-band class a special rule (Brilliant, Great, Miss, Book, Forced) replaced.
+    pub overridden_band: Option<MoveClass>,
+    /// Optional layer: the move where the game turned (spec 3.2).
+    pub turning_point: bool,
+    /// Best move in the position before, UCI, and its PV.
+    pub best_uci: Option<String>,
+    pub best_pv: Vec<String>,
+    /// EP the mover would have had after the best move ("your score would have been ...").
+    pub ep_if_best: Option<f64>,
+    pub think_ms: Option<u64>,
+    pub pressure: Option<Pressure>,
+    /// Motif tags detected around the move (fork, pin, hanging piece, back-rank ...).
+    pub motifs: Vec<String>,
+    pub blunder_cause: Option<BlunderCause>,
+    /// Lichess per-move accuracy (0..100) for this move.
+    pub move_accuracy: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccuracyMethod {
+    /// Lichess's published formula (default).
+    Lichess,
+    /// Expected-points approximation of chess.com's CAPS (unpublished; documented approximation).
+    ChessComStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SideAccuracy {
+    pub overall: Option<f64>,
+    pub opening: Option<f64>,
+    pub middlegame: Option<f64>,
+    pub endgame: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AccuracyReport {
+    pub method: AccuracyMethod,
+    pub white: SideAccuracy,
+    pub black: SideAccuracy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameRatings {
+    /// Estimated performance rating per side for this game, clearly labelled as an estimate.
+    pub white: Option<u16>,
+    pub black: Option<u16>,
+    /// Identifier of the documented estimation method, e.g. "acpl-exp-anchored-v1".
+    pub method: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnalysisStatus {
+    /// A fast pass is stored; deeper passes may follow.
+    Partial,
+    Complete,
+}
+
+/// Grading context, stored with the analysis so a review is reproducible.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GradingContext {
+    pub white_rating: Option<u16>,
+    pub black_rating: Option<u16>,
+    /// Version of the grading rules (bumped whenever thresholds or rules change).
+    pub rules_version: String,
+}
+
+/// Complete graded analysis of a game, as stored and as sent to the UI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameAnalysis {
+    pub game_id: GameId,
+    pub profile: EngineProfile,
+    pub grading: GradingContext,
+    pub status: AnalysisStatus,
+    /// Lowest search depth across positions (the guaranteed depth).
+    pub depth: u16,
+    pub plies: Vec<PlyAnalysis>,
+    pub accuracy: AccuracyReport,
+    /// The other accuracy method, so the UI can switch without recomputing.
+    pub alt_accuracy: AccuracyReport,
+    pub ratings: GameRatings,
+    /// Plies (1-based) where each phase starts: [middlegame_start, endgame_start].
+    pub phase_starts: [Option<u16>; 2],
+    pub created_at: i64,
+}

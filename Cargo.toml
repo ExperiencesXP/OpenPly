@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/openply-core",
+  "crates/openply-analysis",
+  "crates/openply-coach",
+  "crates/openply-engine",
+  "crates/openply-import",
+  "crates/openply-link",
+  # "apps/openply/src-tauri" is added by the app lane once the Tauri shell exists.
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/ExperiencesXP/OpenPly"
+
+# Every dependency any crate may use is declared here, once. Crates reference these with
+# `dep = { workspace = true }`. Do not add new versions in member crates.
+[workspace.dependencies]
+openply-core = { path = "crates/openply-core" }
+openply-analysis = { path = "crates/openply-analysis" }
+openply-coach = { path = "crates/openply-coach" }
+openply-engine = { path = "crates/openply-engine" }
+openply-import = { path = "crates/openply-import" }
+openply-link = { path = "crates/openply-link" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "fs"] }
+reqwest = { version = "0.13", features = ["json"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+shakmaty = "0.30"
+pgn-reader = "0.29"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+directories = "6"
+regex = "1"
+tempfile = "3"
+
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

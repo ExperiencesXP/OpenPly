@@ -1,0 +1,26 @@
+[package]
+name = "openply-link"
+description = "Ply Link: the native-messaging host that connects the OpenSkak extension to OpenPly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openply-link"
+path = "src/main.rs"
+
+[dependencies]
+openply-core = { workspace = true }
+openply-analysis = { workspace = true }
+openply-engine = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tokio = { workspace = true }
+directories = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
