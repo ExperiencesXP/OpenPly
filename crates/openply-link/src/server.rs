@@ -217,62 +217,41 @@ impl Server {
                 Err(error) => error,
             },
             "archive.has" | "archive.query" => {
-                match self
-                    .require_v2()
-                    .and_then(|_| self.answer_has(map, request_id))
-                {
+                match self.require_v2().and_then(|_| self.answer_has(map)) {
                     Ok(()) => return,
                     Err(error) => error,
                 }
             }
             "analysis.get" | "analysis.fetch" => {
-                match self
-                    .require_v2()
-                    .and_then(|_| self.answer_analysis(map, request_id))
-                {
+                match self.require_v2().and_then(|_| self.answer_analysis(map)) {
                     Ok(()) => return,
                     Err(error) => error,
                 }
             }
-            "insights.summary" => match self
-                .require_v2()
-                .and_then(|_| self.answer_insights(map, request_id))
-            {
+            "insights.summary" => match self.require_v2().and_then(|_| self.answer_insights(map)) {
                 Ok(()) => return,
                 Err(error) => error,
             },
-            "app.open" => match self
-                .require_v2()
-                .and_then(|_| self.answer_app_open(map, request_id))
-            {
+            "app.open" => match self.require_v2().and_then(|_| self.answer_app_open(map)) {
                 Ok(()) => return,
                 Err(error) => error,
             },
-            "live.begin" => match self
-                .require_v2()
-                .and_then(|_| self.answer_live_begin(map, request_id))
-            {
+            "live.begin" => match self.require_v2().and_then(|_| self.answer_live_begin(map)) {
                 Ok(()) => return,
                 Err(error) => error,
             },
-            "live.ply" => match self
-                .require_v2()
-                .and_then(|_| self.answer_live_ply(map, request_id))
-            {
+            "live.ply" => match self.require_v2().and_then(|_| self.answer_live_ply(map)) {
                 Ok(()) => return,
                 Err(error) => error,
             },
-            "live.end" => match self
-                .require_v2()
-                .and_then(|_| self.answer_live_end(map, request_id))
-            {
+            "live.end" => match self.require_v2().and_then(|_| self.answer_live_end(map)) {
                 Ok(()) => return,
                 Err(error) => error,
             },
             "live.abandon" => {
                 match self
                     .require_v2()
-                    .and_then(|_| self.answer_live_abandon(map, request_id))
+                    .and_then(|_| self.answer_live_abandon(map))
                 {
                     Ok(()) => return,
                     Err(error) => error,
@@ -322,15 +301,9 @@ impl Server {
         map: &Map<String, Value>,
         request_id: Option<&str>,
     ) -> Result<(), RequestError> {
-        let version = self.version.ok_or_else(|| {
+        self.version.ok_or_else(|| {
             RequestError::new(ErrorCode::HandshakeRequired, "send hello before analyze")
         })?;
-        if version < protocol::MIN_PROTOCOL_VERSION {
-            return Err(RequestError::new(
-                ErrorCode::HandshakeRequired,
-                "send hello before analyze",
-            ));
-        }
         let request_id =
             request_id.ok_or_else(|| RequestError::malformed("analyze needs a request id"))?;
         let params = protocol::parse_analyze(map)?;
@@ -444,11 +417,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_has(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_has(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let ids = protocol::parse_has_ids(map)?;
         let games = self.backend.has(&ids)?;
@@ -456,11 +425,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_analysis(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_analysis(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let game_id = protocol::parse_game_id(map)?;
         let payload = self.backend.analysis(&game_id)?;
@@ -468,11 +433,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_insights(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_insights(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let limit = protocol::parse_insight_limit(map)?;
         let summary = self.backend.insights(limit)?;
@@ -480,11 +441,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_app_open(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_app_open(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let route = protocol::parse_route(map)?;
         let canonical = self.backend.open_app(&route)?;
@@ -492,11 +449,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_live_begin(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_live_begin(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let (live_id, fen) = protocol::parse_live_begin(map)?;
         self.backend.live_begin(&live_id, &fen)?;
@@ -504,11 +457,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_live_ply(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_live_ply(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let ply = protocol::parse_live_ply(map)?;
         self.backend.live_ply(&ply)?;
@@ -517,11 +466,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_live_end(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_live_end(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let (live_id, game_id, result) = protocol::parse_live_end(map)?;
         self.backend.live_end(&live_id, &game_id, &result)?;
@@ -529,11 +474,7 @@ impl Server {
         Ok(())
     }
 
-    fn answer_live_abandon(
-        &self,
-        map: &Map<String, Value>,
-        _request_id: Option<&str>,
-    ) -> Result<(), RequestError> {
+    fn answer_live_abandon(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let live_id = protocol::parse_live_abandon(map)?;
         self.backend.live_abandon(&live_id);
