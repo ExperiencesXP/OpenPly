@@ -52,6 +52,16 @@ describe('FixtureSource on game-1', () => {
     }
   });
 
+  it('turns every engine line into UCI so Show and Best can play it', async () => {
+    const b = await src.getBundle('game-1');
+    for (const pos of b.positions) {
+      for (const line of pos.lines) {
+        expect(line.pv.length).toBe(line.pv_san.length);
+        expect(line.pv[0]).toBe(line.uci);
+      }
+    }
+  });
+
   it('offers retry only for error classes with a different best move', async () => {
     const b = await src.getBundle('game-1');
     for (const [i, note] of b.coach.entries()) {

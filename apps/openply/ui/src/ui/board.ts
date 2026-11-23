@@ -37,7 +37,9 @@ export class BoardView {
     this.cg = Chessground(host, {
       coordinates: true,
       coordinatesOnSquares: false,
-      viewOnly: true,
+      // Not viewOnly: Chessground binds its input handlers only when created interactive. The
+      // board is made inert per state through `movable`, `draggable` and `selectable` instead.
+      viewOnly: false,
       animation: { enabled: true, duration: 190 },
       highlight: { lastMove: true, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (o, d) => this.onUserMove(o, d) } },
@@ -92,7 +94,8 @@ export class BoardView {
       orientation: col(m.orientation),
       lastMove: m.lastMove as never,
       check: m.check ? col(m.check) : false,
-      viewOnly: !interactive,
+      draggable: { enabled: interactive, showGhost: true },
+      selectable: { enabled: interactive },
       turnColor: col(m.fen.split(' ')[1] === 'b' ? 'b' : 'w'),
       movable: {
         free: false,

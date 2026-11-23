@@ -10,6 +10,7 @@ import {
   volatilityWeights,
   type MoveAcc,
 } from '../logic/accuracy';
+import { Chess } from 'chess.js';
 import { scoreToEp, scoreToWinPct, toWhitePov } from '../logic/evalmath';
 import { pieceMaterial } from './chessutil';
 import type {
@@ -63,6 +64,21 @@ export interface Fixture {
   accuracy: { method: string; white: number; black: number };
   keyPlies: number[];
   plies: FixturePly[];
+}
+
+/** Replays a SAN line from `fen` to recover its UCI moves (fixtures only carry SAN for lines). */
+export function sanToUci(fen: string, san: string[], fallback: string): string[] {
+  const chess = new Chess(fen);
+  const out: string[] = [];
+  for (const s of san) {
+    try {
+      const m = chess.move(s);
+      out.push(`${m.from}${m.to}${m.promotion ?? ''}`);
+    } catch {
+      break;
+    }
+  }
+  return out.length > 0 ? out : [fallback];
 }
 
 function toScore(e: { cp: number | null; mate: number | null }): Score {
@@ -282,7 +298,7 @@ export function buildFromFixture(
       uci: l.uci,
       score: toScore(l),
       pv_san: l.pvSan,
-      pv: l.pvUci ?? [l.uci],
+      pv: l.pvUci ?? sanToUci(p.fenBefore, l.pvSan, l.uci),
     })),
     legal_moves: p.legalMoves,
     sacrifice: p.sacrifice,

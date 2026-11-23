@@ -42,14 +42,23 @@ export interface KeyMoment {
   color: Color;
 }
 
-function gistFor(p: PlyAnalysis): string {
+/** Five words or fewer, specific to the move: the size of the swing where there is one. */
+export function gistFor(p: PlyAnalysis): string {
+  const swing =
+    p.score_before.kind === 'cp' && p.score_after.kind === 'cp'
+      ? Math.abs(p.score_before.value - p.score_after.value) / 100
+      : null;
+  const pawns = swing != null ? swing.toFixed(1) : null;
   const variants: Record<string, string[]> = {
-    brilliant: ['Sacrifice that works', 'Gave material, kept the edge'],
-    great: ['The only move that held', 'Found the key resource'],
-    mistake: ['Let the advantage slip', 'Gave back the initiative'],
-    miss: ['Skipped a winning chance', 'Missed the punishment'],
-    blunder: ['Threw away the position', 'Allowed a decisive swing'],
+    brilliant: ['Sacrifice that works', 'Gave material, kept the edge', 'Beautiful and sound'],
+    great: ['The only move that held', 'Found the key resource', 'Exactly what was needed'],
+    mistake: pawns ? [`Eval fell by ${pawns}`, `Gave up ${pawns} pawns`, `Let ${pawns} slip away`] : ['Let the advantage slip'],
+    miss: pawns ? [`Missed a ${pawns} chance`, 'Skipped a winning chance', 'Missed the punishment'] : ['Missed the punishment'],
+    blunder: pawns ? [`Dropped ${pawns} in one move`, `A ${pawns}-pawn swing`, `Threw away ${pawns}`] : ['Allowed a decisive swing'],
   };
+  if (p.score_after.kind === 'mate' && p.score_after.value < 0 && (p.class === 'blunder' || p.class === 'mistake')) {
+    return 'Allowed a forced mate';
+  }
   const list = variants[p.class] ?? ['Critical moment'];
   return list[p.ply % list.length] ?? 'Critical moment';
 }
