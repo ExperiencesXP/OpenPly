@@ -1044,6 +1044,25 @@ mod tests {
     }
 
     #[test]
+    fn synced_batches_are_counted_as_they_arrive() {
+        let (_dir, backend) = backend();
+        let (game, _evals) = testing::analysed_fixture();
+        let counts = backend.store_games(&[game.clone(), game.clone()]);
+        assert_eq!(counts.inserted, 1);
+        assert_eq!(counts.updated, 0);
+        assert_eq!(counts.duplicates, 1);
+        assert_eq!(counts.total(), 2);
+
+        let mut outcome = SyncOutcome::default();
+        outcome.record(counts);
+        outcome.record(counts);
+        assert_eq!(outcome.fetched, 4);
+        assert_eq!(outcome.inserted, 2);
+        assert_eq!(outcome.duplicates, 2);
+        assert_eq!(backend.list_games(None).unwrap().len(), 1);
+    }
+
+    #[test]
     fn accounts_are_added_listed_and_removed() {
         let (_dir, backend) = backend();
         assert!(backend.list_accounts().unwrap().is_empty());
