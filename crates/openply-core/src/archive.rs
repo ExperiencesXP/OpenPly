@@ -1,17 +1,31 @@
 //! The archive of record: one SQLite file (WAL mode) shared by the desktop app and the
 //! `openply-link` native host, which may both have it open at once.
+//!
+//! Layout notes: `games` carries one indexed column per [`GameQuery`] filter plus the whole
+//! [`Game`] as JSON (so a row can be read back without reassembly); `game_alt_ids` maps every
+//! id the game is known under to its primary id (dedupe in both directions); `tags`, `evals`
+//! and `analyses` are keyed by game and profile.
 
 use std::path::Path;
+use std::time::Duration;
 
+use rusqlite::named_params;
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, Transaction, params_from_iter};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::ids::content_ids_for_game;
 use crate::{
-    Color, Game, GameAnalysis, GameEvals, GameId, GameResult, LinkedAccount, Platform, Result,
-    Speed,
+    Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameResult, LinkedAccount, Opening,
+    Platform, Player, Result, Speed,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
 pub const SCHEMA_VERSION: i64 = 1;
+
+/// How long a writer waits for the other process's lock before failing.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -49,7 +63,9 @@ pub struct GameQuery {
     pub tag: Option<String>,
     pub favourite_only: bool,
     pub analysed_only: bool,
+    /// Inclusive lower bound on `started_at` (Unix ms). Games without a date never match.
     pub started_after: Option<i64>,
+    /// Inclusive upper bound on `started_at` (Unix ms). Games without a date never match.
     pub started_before: Option<i64>,
     pub sort: Option<GameSort>,
     pub limit: Option<u32>,
@@ -76,82 +92,356 @@ pub struct GameSummary {
     pub analysis_depth: Option<u16>,
 }
 
+#[derive(Debug)]
 pub struct Archive {
     conn: rusqlite::Connection,
 }
+
+const SCHEMA_V1: &str = r#"
+CREATE TABLE games (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    external_id TEXT,
+    url TEXT,
+    white_name TEXT NOT NULL,
+    white_l TEXT NOT NULL,
+    white_rating INTEGER,
+    white_title TEXT,
+    black_name TEXT NOT NULL,
+    black_l TEXT NOT NULL,
+    black_rating INTEGER,
+    black_title TEXT,
+    user_color TEXT,
+    result TEXT NOT NULL,
+    termination TEXT,
+    speed TEXT,
+    speed_origin TEXT NOT NULL,
+    time_control_raw TEXT NOT NULL,
+    initial_ms INTEGER NOT NULL,
+    increment_ms INTEGER NOT NULL,
+    delay_ms INTEGER NOT NULL,
+    delay_kind TEXT NOT NULL,
+    periods TEXT NOT NULL,
+    daily_seconds INTEGER,
+    rated INTEGER,
+    started_at INTEGER,
+    initial_fen TEXT NOT NULL,
+    ply_count INTEGER NOT NULL,
+    opening_eco TEXT,
+    opening_name TEXT,
+    opening_book_plies INTEGER,
+    pgn TEXT NOT NULL,
+    favourite INTEGER NOT NULL DEFAULT 0,
+    imported_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    game_json TEXT NOT NULL
+);
+CREATE INDEX idx_games_started_at ON games(started_at);
+CREATE INDEX idx_games_platform ON games(platform);
+CREATE INDEX idx_games_speed ON games(speed);
+CREATE INDEX idx_games_result ON games(result);
+CREATE INDEX idx_games_user_color ON games(user_color);
+CREATE INDEX idx_games_favourite ON games(favourite);
+CREATE INDEX idx_games_opening_eco ON games(opening_eco);
+
+CREATE TABLE game_alt_ids (
+    alt_id TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_alt_ids_game ON game_alt_ids(game_id);
+
+CREATE TABLE tags (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (game_id, tag)
+);
+CREATE INDEX idx_tags_tag ON tags(tag);
+
+CREATE TABLE evals (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,
+    depth INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (game_id, profile_id)
+);
+
+CREATE TABLE analyses (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    depth INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (game_id, profile_id)
+);
+
+CREATE TABLE accounts (
+    platform TEXT NOT NULL,
+    username TEXT NOT NULL,
+    synced_until INTEGER,
+    last_sync_at INTEGER,
+    enabled INTEGER NOT NULL,
+    PRIMARY KEY (platform, username)
+);
+
+CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#;
+
+const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
+    white_name, white_l, white_rating, white_title,
+    black_name, black_l, black_rating, black_title,
+    user_color, result, termination, speed, speed_origin,
+    time_control_raw, initial_ms, increment_ms, delay_ms, delay_kind, periods, daily_seconds,
+    rated, started_at, initial_fen, ply_count,
+    opening_eco, opening_name, opening_book_plies,
+    pgn, favourite, imported_at, updated_at, game_json";
+
+/// Columns [`read_summary`] expects, in order (indexes 0..=17, then the analysis JSON).
+const SUMMARY_COLUMNS: &str = "g.id, g.platform, g.white_name, g.white_rating, g.white_title, \
+    g.black_name, g.black_rating, g.black_title, g.user_color, g.result, g.speed, \
+    g.time_control_raw, g.started_at, g.ply_count, g.opening_eco, g.opening_name, \
+    g.opening_book_plies, g.favourite";
 
 impl Archive {
     /// Open (creating and migrating if needed) the archive at `path`. Enables WAL and a busy
     /// timeout so the app and the link host can share it.
     pub fn open(path: &Path) -> Result<Archive> {
-        let _ = path;
-        unimplemented!("lane A")
+        Archive::from_connection(Connection::open(path)?)
     }
 
     pub fn open_in_memory() -> Result<Archive> {
-        unimplemented!("lane A")
+        Archive::from_connection(Connection::open_in_memory()?)
+    }
+
+    fn from_connection(conn: Connection) -> Result<Archive> {
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        // `journal_mode` answers with a row; in-memory databases report "memory" instead of WAL.
+        let _mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        migrate(&conn)?;
+        Ok(Archive { conn })
     }
 
     pub fn schema_version(&self) -> Result<i64> {
-        let _ = &self.conn;
-        unimplemented!("lane A")
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?)
     }
 
     /// Insert or merge a game. Dedupe matches on `id` and on every `alternate_ids` entry in both
     /// directions. On a match the stored record keeps its id and gains missing data.
     pub fn upsert_game(&self, game: &Game) -> Result<UpsertResult> {
-        let _ = game;
-        unimplemented!("lane A")
+        let tx = self.conn.unchecked_transaction()?;
+        let existing = self.find_existing(game)?;
+        let result = match existing {
+            None => {
+                let stored = normalize_for_insert(game);
+                self.insert_game(&tx, &stored)?;
+                UpsertResult {
+                    game_id: stored.id.clone(),
+                    outcome: UpsertOutcome::Inserted,
+                }
+            }
+            Some(id) => {
+                let mut stored = self
+                    .load_game(&id)?
+                    .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
+                let changed = merge_missing(&mut stored, game);
+                self.replace_row(&tx, &stored)?;
+                self.replace_tags(&tx, &stored)?;
+                self.replace_alternates(&tx, &stored)?;
+                UpsertResult {
+                    game_id: stored.id.clone(),
+                    outcome: if changed {
+                        UpsertOutcome::Updated
+                    } else {
+                        UpsertOutcome::Duplicate
+                    },
+                }
+            }
+        };
+        tx.commit()?;
+        Ok(result)
     }
 
     pub fn get_game(&self, id: &GameId) -> Result<Option<Game>> {
-        let _ = id;
-        unimplemented!("lane A")
+        match self.resolve_id(id.as_str())? {
+            Some(primary) => self.load_game(&primary),
+            None => Ok(None),
+        }
     }
 
     /// Resolve any known id (primary or alternate) to the stored primary id.
     pub fn resolve_id(&self, any_id: &str) -> Result<Option<GameId>> {
-        let _ = any_id;
-        unimplemented!("lane A")
+        if let Some(id) = self
+            .conn
+            .query_row("SELECT id FROM games WHERE id = ?1", [any_id], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()?
+        {
+            return Ok(Some(GameId(id)));
+        }
+        let alt: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT game_id FROM game_alt_ids WHERE alt_id = ?1",
+                [any_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(alt.map(GameId))
     }
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
-        let _ = query;
-        unimplemented!("lane A")
+        let (filter, mut params) = filter_clause(query);
+        let order = match query.sort.unwrap_or(GameSort::NewestFirst) {
+            GameSort::NewestFirst => "(g.started_at IS NULL), g.started_at DESC, g.id ASC",
+            GameSort::OldestFirst => "(g.started_at IS NULL), g.started_at ASC, g.id ASC",
+        };
+        let sql = format!(
+            "SELECT {SUMMARY_COLUMNS}, an.json
+             FROM games g
+             LEFT JOIN analyses an ON an.rowid = (
+                 SELECT a2.rowid FROM analyses a2
+                 WHERE a2.game_id = g.id
+                 ORDER BY (a2.status = 'complete') DESC, a2.depth DESC
+                 LIMIT 1
+             )
+             WHERE {filter}
+             ORDER BY {order}
+             LIMIT ? OFFSET ?"
+        );
+
+        params.push(Value::Integer(query.limit.map(i64::from).unwrap_or(-1)));
+        params.push(Value::Integer(i64::from(query.offset.unwrap_or(0))));
+
+        let mut statement = self.conn.prepare(&sql)?;
+        let mut rows = statement.query(params_from_iter(params.iter()))?;
+        let mut summaries = Vec::new();
+        while let Some(row) = rows.next()? {
+            summaries.push(read_summary(row)?);
+        }
+        Ok(summaries)
     }
 
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
-        let _ = query;
-        unimplemented!("lane A")
+        let (filter, values) = filter_clause(query);
+        let sql = format!("SELECT COUNT(*) FROM games g WHERE {filter}");
+        let count: i64 = self
+            .conn
+            .query_row(&sql, params_from_iter(values.iter()), |row| row.get(0))?;
+        Ok(count.max(0) as u64)
     }
 
     pub fn set_favourite(&self, id: &GameId, favourite: bool) -> Result<()> {
-        let _ = (id, favourite);
-        unimplemented!("lane A")
+        let mut game = self.stored_game(id)?;
+        if game.favourite != favourite {
+            game.favourite = favourite;
+            self.replace_row(&self.conn, &game)?;
+        }
+        Ok(())
     }
 
     pub fn set_tags(&self, id: &GameId, tags: &[String]) -> Result<()> {
-        let _ = (id, tags);
-        unimplemented!("lane A")
+        let mut game = self.stored_game(id)?;
+        game.tags = unique(tags.iter().cloned());
+        let tx = self.conn.unchecked_transaction()?;
+        self.replace_row(&tx, &game)?;
+        self.replace_tags(&tx, &game)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Store raw engine output. One row per (game, profile id); a deeper result replaces a
     /// shallower one for the same profile.
     pub fn put_evals(&self, evals: &GameEvals) -> Result<()> {
-        let _ = evals;
-        unimplemented!("lane A")
+        let primary = self
+            .resolve_id(evals.game_id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(evals.game_id.0.clone()))?;
+        let mut stored = evals.clone();
+        stored.game_id = primary.clone();
+        let json = serde_json::to_string(&stored)?;
+        let depth = stored
+            .positions
+            .iter()
+            .map(|position| position.depth)
+            .min()
+            .unwrap_or(0);
+        self.conn.execute(
+            "INSERT INTO evals (game_id, profile_id, depth, json) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(game_id, profile_id) DO UPDATE SET
+                 json = excluded.json,
+                 depth = excluded.depth
+             WHERE excluded.depth >= evals.depth",
+            rusqlite::params![primary.as_str(), stored.profile.id, depth, json],
+        )?;
+        Ok(())
     }
 
     /// Deepest stored evals for a game, optionally for one profile id.
     pub fn get_evals(&self, id: &GameId, profile_id: Option<&str>) -> Result<Option<GameEvals>> {
-        let _ = (id, profile_id);
-        unimplemented!("lane A")
+        let Some(primary) = self.resolve_id(id.as_str())? else {
+            return Ok(None);
+        };
+        let json: Option<String> = match profile_id {
+            Some(profile) => self
+                .conn
+                .query_row(
+                    "SELECT json FROM evals WHERE game_id = ?1 AND profile_id = ?2
+                     ORDER BY depth DESC LIMIT 1",
+                    rusqlite::params![primary.as_str(), profile],
+                    |row| row.get(0),
+                )
+                .optional()?,
+            None => self
+                .conn
+                .query_row(
+                    "SELECT json FROM evals WHERE game_id = ?1 ORDER BY depth DESC LIMIT 1",
+                    [primary.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
+        match json {
+            Some(json) => Ok(Some(serde_json::from_str(&json)?)),
+            None => Ok(None),
+        }
     }
 
     /// Store a graded analysis (replaces the previous one for the same game + profile id).
     pub fn put_analysis(&self, analysis: &GameAnalysis) -> Result<()> {
-        let _ = analysis;
-        unimplemented!("lane A")
+        let primary = self
+            .resolve_id(analysis.game_id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(analysis.game_id.0.clone()))?;
+        let mut stored = analysis.clone();
+        stored.game_id = primary.clone();
+        let json = serde_json::to_string(&stored)?;
+        let status = enum_text(&stored.status)?;
+        self.conn.execute(
+            "INSERT INTO analyses (game_id, profile_id, status, depth, created_at, json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(game_id, profile_id) DO UPDATE SET
+                 status = excluded.status,
+                 depth = excluded.depth,
+                 created_at = excluded.created_at,
+                 json = excluded.json",
+            rusqlite::params![
+                primary.as_str(),
+                stored.profile.id,
+                status,
+                stored.depth,
+                stored.created_at,
+                json
+            ],
+        )?;
+        Ok(())
     }
 
     /// Best stored analysis: the deepest Complete one, else the deepest Partial one.
@@ -160,32 +450,624 @@ impl Archive {
         id: &GameId,
         profile_id: Option<&str>,
     ) -> Result<Option<GameAnalysis>> {
-        let _ = (id, profile_id);
-        unimplemented!("lane A")
+        let Some(primary) = self.resolve_id(id.as_str())? else {
+            return Ok(None);
+        };
+        let json: Option<String> = match profile_id {
+            Some(profile) => self
+                .conn
+                .query_row(
+                    "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2
+                     ORDER BY (status = 'complete') DESC, depth DESC LIMIT 1",
+                    rusqlite::params![primary.as_str(), profile],
+                    |row| row.get(0),
+                )
+                .optional()?,
+            None => self
+                .conn
+                .query_row(
+                    "SELECT json FROM analyses WHERE game_id = ?1
+                     ORDER BY (status = 'complete') DESC, depth DESC LIMIT 1",
+                    [primary.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
+        match json {
+            Some(json) => Ok(Some(serde_json::from_str(&json)?)),
+            None => Ok(None),
+        }
     }
 
     pub fn list_accounts(&self) -> Result<Vec<LinkedAccount>> {
-        unimplemented!("lane A")
+        let mut statement = self.conn.prepare(
+            "SELECT platform, username, synced_until, last_sync_at, enabled
+             FROM accounts ORDER BY platform, username",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let mut accounts = Vec::new();
+        for row in rows {
+            let (platform, username, synced_until, last_sync_at, enabled) = row?;
+            accounts.push(LinkedAccount {
+                platform: enum_from_text(&platform)?,
+                username,
+                synced_until,
+                last_sync_at,
+                enabled: enabled != 0,
+            });
+        }
+        Ok(accounts)
     }
 
     pub fn upsert_account(&self, account: &LinkedAccount) -> Result<()> {
-        let _ = account;
-        unimplemented!("lane A")
+        self.conn.execute(
+            "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, username) DO UPDATE SET
+                 synced_until = excluded.synced_until,
+                 last_sync_at = excluded.last_sync_at,
+                 enabled = excluded.enabled",
+            rusqlite::params![
+                enum_text(&account.platform)?,
+                account.username,
+                account.synced_until,
+                account.last_sync_at,
+                i64::from(account.enabled)
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn remove_account(&self, platform: Platform, username: &str) -> Result<()> {
-        let _ = (platform, username);
-        unimplemented!("lane A")
+        self.conn.execute(
+            "DELETE FROM accounts WHERE platform = ?1 AND username = ?2",
+            rusqlite::params![enum_text(&platform)?, username],
+        )?;
+        Ok(())
     }
 
     /// Settings are a flat key -> JSON value store (UI preferences, class labels, engine choice).
     pub fn get_setting(&self, key: &str) -> Result<Option<serde_json::Value>> {
-        let _ = key;
-        unimplemented!("lane A")
+        let raw: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        match raw {
+            Some(raw) => Ok(Some(serde_json::from_str(&raw)?)),
+            None => Ok(None),
+        }
     }
 
     pub fn set_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
-        let _ = (key, value);
-        unimplemented!("lane A")
+        let raw = serde_json::to_string(value)?;
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![key, raw],
+        )?;
+        Ok(())
     }
+
+    // ---- internals -------------------------------------------------------------------------
+
+    fn stored_game(&self, id: &GameId) -> Result<Game> {
+        let primary = self
+            .resolve_id(id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
+        self.load_game(&primary)?
+            .ok_or_else(|| CoreError::NotFound(primary.0))
+    }
+
+    fn load_game(&self, id: &GameId) -> Result<Option<Game>> {
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT game_json FROM games WHERE id = ?1",
+                [id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match json {
+            Some(json) => Ok(Some(serde_json::from_str(&json)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Primary id the incoming game dedupes to, checking its own id then every alternate in
+    /// both directions (`games.id`, `game_alt_ids.alt_id`).
+    fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
+        if let Some(id) = self.resolve_id(game.id.as_str())? {
+            return Ok(Some(id));
+        }
+        for alt in &game.alternate_ids {
+            if alt == game.id.as_str() {
+                continue;
+            }
+            if let Some(id) = self.resolve_id(alt)? {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
+    fn insert_game(&self, tx: &Transaction<'_>, game: &Game) -> Result<()> {
+        self.replace_row(tx, game)?;
+        self.replace_tags(tx, game)?;
+        self.replace_alternates(tx, game)?;
+        Ok(())
+    }
+
+    fn replace_row(&self, conn: &Connection, game: &Game) -> Result<()> {
+        let json = serde_json::to_string(game)?;
+        let periods = serde_json::to_string(&game.time_control.periods)?;
+        let sql = format!(
+            "INSERT INTO games ({GAME_COLUMNS}) VALUES (
+                 :id, :source, :platform, :external_id, :url,
+                 :white_name, :white_l, :white_rating, :white_title,
+                 :black_name, :black_l, :black_rating, :black_title,
+                 :user_color, :result, :termination, :speed, :speed_origin,
+                 :time_control_raw, :initial_ms, :increment_ms, :delay_ms, :delay_kind, :periods,
+                 :daily_seconds, :rated, :started_at, :initial_fen, :ply_count,
+                 :opening_eco, :opening_name, :opening_book_plies,
+                 :pgn, :favourite, :imported_at, :updated_at, :game_json)
+             ON CONFLICT(id) DO UPDATE SET
+                 source = excluded.source,
+                 platform = excluded.platform,
+                 external_id = excluded.external_id,
+                 url = excluded.url,
+                 white_name = excluded.white_name,
+                 white_l = excluded.white_l,
+                 white_rating = excluded.white_rating,
+                 white_title = excluded.white_title,
+                 black_name = excluded.black_name,
+                 black_l = excluded.black_l,
+                 black_rating = excluded.black_rating,
+                 black_title = excluded.black_title,
+                 user_color = excluded.user_color,
+                 result = excluded.result,
+                 termination = excluded.termination,
+                 speed = excluded.speed,
+                 speed_origin = excluded.speed_origin,
+                 time_control_raw = excluded.time_control_raw,
+                 initial_ms = excluded.initial_ms,
+                 increment_ms = excluded.increment_ms,
+                 delay_ms = excluded.delay_ms,
+                 delay_kind = excluded.delay_kind,
+                 periods = excluded.periods,
+                 daily_seconds = excluded.daily_seconds,
+                 rated = excluded.rated,
+                 started_at = excluded.started_at,
+                 initial_fen = excluded.initial_fen,
+                 ply_count = excluded.ply_count,
+                 opening_eco = excluded.opening_eco,
+                 opening_name = excluded.opening_name,
+                 opening_book_plies = excluded.opening_book_plies,
+                 pgn = excluded.pgn,
+                 favourite = excluded.favourite,
+                 imported_at = excluded.imported_at,
+                 updated_at = excluded.updated_at,
+                 game_json = excluded.game_json"
+        );
+        conn.execute(
+            &sql,
+            named_params! {
+                ":id": game.id.as_str(),
+                ":source": enum_text(&game.source)?,
+                ":platform": enum_text(&game.platform)?,
+                ":external_id": game.external_id,
+                ":url": game.url,
+                ":white_name": game.white.name,
+                ":white_l": game.white.name.to_lowercase(),
+                ":white_rating": game.white.rating.map(i64::from),
+                ":white_title": game.white.title,
+                ":black_name": game.black.name,
+                ":black_l": game.black.name.to_lowercase(),
+                ":black_rating": game.black.rating.map(i64::from),
+                ":black_title": game.black.title,
+                ":user_color": game.user_color.map(|color| enum_text(&color)).transpose()?,
+                ":result": enum_text(&game.result)?,
+                ":termination": game.termination,
+                ":speed": game.time_control.speed.map(|speed| enum_text(&speed)).transpose()?,
+                ":speed_origin": enum_text(&game.time_control.speed_origin)?,
+                ":time_control_raw": game.time_control.raw,
+                ":initial_ms": as_i64(game.time_control.initial_ms),
+                ":increment_ms": as_i64(game.time_control.increment_ms),
+                ":delay_ms": as_i64(game.time_control.delay_ms),
+                ":delay_kind": enum_text(&game.time_control.delay_kind)?,
+                ":periods": periods,
+                ":daily_seconds": game.time_control.daily_seconds_per_move.map(as_i64),
+                ":rated": game.rated.map(i64::from),
+                ":started_at": game.started_at,
+                ":initial_fen": game.initial_fen,
+                ":ply_count": i64::from(game.moves.len().min(usize::from(u16::MAX)) as u16),
+                ":opening_eco": game.opening.as_ref().and_then(|opening| opening.eco.clone()),
+                ":opening_name": game.opening.as_ref().map(|opening| opening.name.clone()),
+                ":opening_book_plies": game
+                    .opening
+                    .as_ref()
+                    .and_then(|opening| opening.book_plies)
+                    .map(i64::from),
+                ":pgn": game.pgn,
+                ":favourite": i64::from(game.favourite),
+                ":imported_at": game.imported_at,
+                ":updated_at": game.updated_at,
+                ":game_json": json,
+            },
+        )?;
+        Ok(())
+    }
+
+    fn replace_tags(&self, conn: &Connection, game: &Game) -> Result<()> {
+        conn.execute("DELETE FROM tags WHERE game_id = ?1", [game.id.as_str()])?;
+        let mut statement =
+            conn.prepare("INSERT OR IGNORE INTO tags (game_id, tag) VALUES (?1, ?2)")?;
+        for tag in &game.tags {
+            statement.execute(rusqlite::params![game.id.as_str(), tag])?;
+        }
+        Ok(())
+    }
+
+    fn replace_alternates(&self, conn: &Connection, game: &Game) -> Result<()> {
+        conn.execute(
+            "DELETE FROM game_alt_ids WHERE game_id = ?1",
+            [game.id.as_str()],
+        )?;
+        let mut statement =
+            conn.prepare("INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)")?;
+        for alt in &game.alternate_ids {
+            if alt == game.id.as_str() {
+                continue;
+            }
+            statement.execute(rusqlite::params![alt, game.id.as_str()])?;
+        }
+        Ok(())
+    }
+}
+
+fn migrate(conn: &Connection) -> Result<()> {
+    let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if found > SCHEMA_VERSION {
+        return Err(CoreError::SchemaTooNew {
+            found,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if found < SCHEMA_VERSION {
+        let tx = conn.unchecked_transaction()?;
+        if found < 1 {
+            tx.execute_batch(SCHEMA_V1)?;
+        }
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// New records always carry the content ids OpenSkak would derive, so a later link-less paste
+/// of the same game dedupes even when the original arrived with a server id.
+fn normalize_for_insert(game: &Game) -> Game {
+    let mut stored = game.clone();
+    let alternates = stored
+        .alternate_ids
+        .iter()
+        .cloned()
+        .chain(content_ids_for_game(game));
+    stored.alternate_ids = unique(alternates)
+        .into_iter()
+        .filter(|id| id != stored.id.as_str())
+        .collect();
+    stored.tags = unique(stored.tags.iter().cloned());
+    stored
+}
+
+/// Fills fields the stored copy lacks from the incoming copy. Returns whether anything changed.
+fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
+    let mut changed = false;
+
+    let mut alternates: Vec<String> = stored.alternate_ids.clone();
+    alternates.push(incoming.id.0.clone());
+    alternates.extend(incoming.alternate_ids.iter().cloned());
+    alternates.extend(content_ids_for_game(incoming));
+    let merged = unique(alternates)
+        .into_iter()
+        .filter(|id| id != stored.id.as_str())
+        .collect::<Vec<_>>();
+    if merged != stored.alternate_ids {
+        stored.alternate_ids = merged;
+        changed = true;
+    }
+
+    if stored.moves.is_empty() && !incoming.moves.is_empty() {
+        stored.moves = incoming.moves.clone();
+        changed = true;
+    } else if stored.moves.len() < incoming.moves.len()
+        && incoming
+            .moves
+            .iter()
+            .take(stored.moves.len())
+            .zip(stored.moves.iter())
+            .all(|(new, old)| new.san == old.san)
+    {
+        // A truncated copy gains the rest of the game; clocks come with the moves.
+        stored.moves = incoming.moves.clone();
+        changed = true;
+    } else {
+        for (index, old) in stored.moves.iter_mut().enumerate() {
+            let Some(new) = incoming.moves.get(index) else {
+                continue;
+            };
+            if new.san != old.san {
+                continue;
+            }
+            if old.clock_ms.is_none() && new.clock_ms.is_some() {
+                old.clock_ms = new.clock_ms;
+                changed = true;
+            }
+            if old.think_ms.is_none() && new.think_ms.is_some() {
+                old.think_ms = new.think_ms;
+                changed = true;
+            }
+            if old.uci.is_empty() && !new.uci.is_empty() {
+                old.uci = new.uci.clone();
+                changed = true;
+            }
+            if old.fen_after.is_empty() && !new.fen_after.is_empty() {
+                old.fen_after = new.fen_after.clone();
+                changed = true;
+            }
+        }
+    }
+
+    if stored.white.rating.is_none() && incoming.white.rating.is_some() {
+        stored.white.rating = incoming.white.rating;
+        changed = true;
+    }
+    if stored.black.rating.is_none() && incoming.black.rating.is_some() {
+        stored.black.rating = incoming.black.rating;
+        changed = true;
+    }
+    if stored.white.title.is_none() && incoming.white.title.is_some() {
+        stored.white.title = incoming.white.title.clone();
+        changed = true;
+    }
+    if stored.black.title.is_none() && incoming.black.title.is_some() {
+        stored.black.title = incoming.black.title.clone();
+        changed = true;
+    }
+    if fill_option(&mut stored.url, &incoming.url)
+        | fill_option(&mut stored.external_id, &incoming.external_id)
+        | fill_option(&mut stored.termination, &incoming.termination)
+        | fill_option(&mut stored.user_color, &incoming.user_color)
+        | fill_option(&mut stored.started_at, &incoming.started_at)
+        | fill_option(&mut stored.rated, &incoming.rated)
+    {
+        changed = true;
+    }
+    if stored.opening.is_none() && incoming.opening.is_some() {
+        stored.opening = incoming.opening.clone();
+        changed = true;
+    }
+    if stored.pgn.trim().is_empty() && !incoming.pgn.trim().is_empty() {
+        stored.pgn = incoming.pgn.clone();
+        changed = true;
+    }
+
+    let tags = unique(
+        stored
+            .tags
+            .iter()
+            .cloned()
+            .chain(incoming.tags.iter().cloned()),
+    );
+    if tags != stored.tags {
+        stored.tags = tags;
+        changed = true;
+    }
+
+    let updated_at = stored.updated_at.max(incoming.updated_at);
+    if updated_at != stored.updated_at {
+        stored.updated_at = updated_at;
+        changed = true;
+    }
+
+    changed
+}
+
+fn fill_option<T: Clone>(target: &mut Option<T>, incoming: &Option<T>) -> bool {
+    if target.is_none() && incoming.is_some() {
+        *target = incoming.clone();
+        true
+    } else {
+        false
+    }
+}
+
+fn unique(values: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for value in values {
+        if value.is_empty() {
+            continue;
+        }
+        if seen.insert(value.clone()) {
+            out.push(value);
+        }
+    }
+    out
+}
+
+fn as_i64(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn enum_text<T: Serialize>(value: &T) -> Result<String> {
+    match serde_json::to_value(value)? {
+        serde_json::Value::String(text) => Ok(text),
+        other => Err(CoreError::Invalid(format!(
+            "expected an enum string in the archive row, got {other}"
+        ))),
+    }
+}
+
+fn enum_from_text<T: DeserializeOwned>(text: &str) -> Result<T> {
+    Ok(serde_json::from_value(serde_json::Value::String(
+        text.to_string(),
+    ))?)
+}
+
+/// WHERE clause plus bound values for every [`GameQuery`] filter.
+fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
+    let mut clauses: Vec<String> = Vec::new();
+    let mut values: Vec<Value> = Vec::new();
+
+    if let Some(platform) = query.platform {
+        clauses.push("g.platform = ?".into());
+        values.push(Value::Text(enum_text(&platform).unwrap_or_default()));
+    }
+    if let Some(speed) = query.speed {
+        clauses.push("g.speed = ?".into());
+        values.push(Value::Text(enum_text(&speed).unwrap_or_default()));
+    }
+    if let Some(color) = query.user_color {
+        clauses.push("g.user_color = ?".into());
+        values.push(Value::Text(match color {
+            Color::White => "w".into(),
+            Color::Black => "b".into(),
+        }));
+    }
+    if let Some(result) = query.result {
+        clauses.push("g.result = ?".into());
+        values.push(Value::Text(result.as_pgn().to_string()));
+    }
+    if let Some(player) = query
+        .player
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        let pattern = format!("%{}%", escape_like(&player.to_lowercase()));
+        clauses.push("(g.white_l LIKE ? ESCAPE '\\' OR g.black_l LIKE ? ESCAPE '\\')".into());
+        values.push(Value::Text(pattern.clone()));
+        values.push(Value::Text(pattern));
+    }
+    if let Some(eco) = query.opening_eco.as_deref().filter(|eco| !eco.is_empty()) {
+        clauses.push("upper(g.opening_eco) = upper(?)".into());
+        values.push(Value::Text(eco.to_string()));
+    }
+    if let Some(tag) = query.tag.as_deref().filter(|tag| !tag.is_empty()) {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM tags t WHERE t.game_id = g.id AND lower(t.tag) = lower(?))"
+                .into(),
+        );
+        values.push(Value::Text(tag.to_string()));
+    }
+    if query.favourite_only {
+        clauses.push("g.favourite = 1".into());
+    }
+    if query.analysed_only {
+        clauses.push("EXISTS (SELECT 1 FROM analyses a WHERE a.game_id = g.id)".into());
+    }
+    if let Some(after) = query.started_after {
+        clauses.push("g.started_at >= ?".into());
+        values.push(Value::Integer(after));
+    }
+    if let Some(before) = query.started_before {
+        clauses.push("g.started_at <= ?".into());
+        values.push(Value::Integer(before));
+    }
+
+    let filter = if clauses.is_empty() {
+        "1 = 1".to_string()
+    } else {
+        clauses.join(" AND ")
+    };
+    (filter, values)
+}
+
+fn escape_like(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
+    let platform: String = row.get(1)?;
+    let white_rating: Option<i64> = row.get(3)?;
+    let white_title: Option<String> = row.get(4)?;
+    let black_rating: Option<i64> = row.get(6)?;
+    let black_title: Option<String> = row.get(7)?;
+    let user_color: Option<String> = row.get(8)?;
+    let result: String = row.get(9)?;
+    let speed: Option<String> = row.get(10)?;
+    let ply_count: i64 = row.get(13)?;
+    let opening_eco: Option<String> = row.get(14)?;
+    let opening_name: Option<String> = row.get(15)?;
+    let opening_book_plies: Option<i64> = row.get(16)?;
+    let favourite: i64 = row.get(17)?;
+    let analysis_json: Option<String> = row.get(18)?;
+
+    let user_color = match user_color.as_deref() {
+        None => None,
+        Some(color) => Some(enum_from_text(color)?),
+    };
+    let opening = opening_name.map(|name| Opening {
+        eco: opening_eco,
+        name,
+        book_plies: opening_book_plies.map(|plies| plies.clamp(0, i64::from(u16::MAX)) as u16),
+    });
+
+    let analysis = match analysis_json {
+        Some(json) => serde_json::from_str::<AnalysisHead>(&json).ok(),
+        None => None,
+    };
+    let accuracy = analysis.as_ref().and_then(|head| {
+        let side = match user_color.unwrap_or(Color::White) {
+            Color::White => head.accuracy.white,
+            Color::Black => head.accuracy.black,
+        };
+        side.overall
+    });
+
+    Ok(GameSummary {
+        id: GameId(row.get(0)?),
+        platform: enum_from_text(&platform)?,
+        white: Player {
+            name: row.get(2)?,
+            rating: white_rating.map(|rating| rating.clamp(0, i64::from(u16::MAX)) as u16),
+            title: white_title,
+        },
+        black: Player {
+            name: row.get(5)?,
+            rating: black_rating.map(|rating| rating.clamp(0, i64::from(u16::MAX)) as u16),
+            title: black_title,
+        },
+        user_color,
+        result: GameResult::from_pgn(&result),
+        speed: speed.map(|speed| enum_from_text(&speed)).transpose()?,
+        time_control_raw: row.get(11)?,
+        started_at: row.get(12)?,
+        ply_count: ply_count.clamp(0, i64::from(u16::MAX)) as u16,
+        opening,
+        favourite: favourite != 0,
+        accuracy,
+        analysis_depth: analysis.map(|head| head.depth),
+    })
+}
+
+/// Subset of [`GameAnalysis`] the list view needs; extra JSON fields are ignored.
+#[derive(Debug, Deserialize)]
+struct AnalysisHead {
+    depth: u16,
+    accuracy: crate::AccuracyReport,
 }
