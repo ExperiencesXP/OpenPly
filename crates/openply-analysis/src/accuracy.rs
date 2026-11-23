@@ -473,6 +473,32 @@ mod tests {
         approx(report.black.overall.unwrap(), 80.815_299_920_414_36);
     }
 
+    /// A 41-position game: `windowSize = ((41-1)/10).squeeze(2,8) = 4`, so this exercises the
+    /// `List.fill(windowSize - 2)` prefix of Lichess's window construction rather than only the
+    /// sliding windows. Values from the same Python port (2026-11-23).
+    #[test]
+    fn a_long_game_matches_the_scala_aggregation_with_a_wide_window() {
+        let positions: [f64; 41] = [
+            50.00, 64.32, 71.98, 69.44, 57.97, 43.03, 31.73, 29.44, 37.31, 51.72, 65.95, 73.39,
+            70.60, 58.97, 44.04, 32.90, 30.86, 38.95, 53.44, 67.58, 74.79, 71.76, 59.97, 45.04,
+            34.07, 32.29, 40.59, 55.16, 69.20, 76.19, 72.91, 60.97, 46.05, 35.26, 33.72, 42.24,
+            56.88, 70.82, 77.58, 74.05, 61.96,
+        ];
+        assert_eq!(window_size(positions.len()), 4);
+        let mut plies = Vec::new();
+        for index in 0..positions.len() - 1 {
+            let color = if index % 2 == 0 {
+                Color::White
+            } else {
+                Color::Black
+            };
+            plies.push(ply(index as u16 + 1, color, MoveClass::Best, 0.5, 0.5));
+        }
+        let report = accuracy_report(&plies, &positions, [None, None], AccuracyMethod::Lichess);
+        approx(report.white.overall.unwrap(), 82.184_196_546_695_5);
+        approx(report.black.overall.unwrap(), 80.868_211_025_986_44);
+    }
+
     #[test]
     fn forced_moves_are_excluded_from_both_methods() {
         let mut plies = four_plies([MoveClass::Best; 4]);
