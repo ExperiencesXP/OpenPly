@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use openply_link::fake::{self, FakeBackend};
-use openply_link::protocol::{self, ErrorCode};
+use openply_link::protocol;
 use openply_link::server::{Backend, FrameSink, Server};
 use serde_json::{Value, json};
 

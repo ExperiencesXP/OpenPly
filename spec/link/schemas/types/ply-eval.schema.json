@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/types/ply-eval.schema.json",
+  "title": "PlyEval",
+  "description": "One evaluated ply, in OpenSkak's stored shape. ply is zero-based. Mate scores are sent as cp = +/-10000 with mate on the line (OpenSkak's MATE_SCORE_CP convention).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "gameId",
+    "ply",
+    "fenBefore",
+    "fenAfter",
+    "san",
+    "uci",
+    "best",
+    "multipv",
+    "cpBefore",
+    "cpAfter",
+    "depth",
+    "epLoss",
+    "grade",
+    "forced",
+    "motifsBefore",
+    "motifsAfter",
+    "profile"
+  ],
+  "properties": {
+    "gameId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ply": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fenBefore": {
+      "type": "string"
+    },
+    "fenAfter": {
+      "type": "string"
+    },
+    "san": {
+      "type": "string"
+    },
+    "uci": {
+      "type": "string"
+    },
+    "best": {
+      "type": "string"
+    },
+    "multipv": {
+      "type": "array",
+      "items": {
+        "$ref": "principal-variation.schema.json"
+      }
+    },
+    "cpBefore": {
+      "type": "integer"
+    },
+    "cpAfter": {
+      "type": "integer"
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nodes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epLoss": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "grade": {
+      "enum": [
+        "theory",
+        "book",
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "great",
+        "critical",
+        "brilliant",
+        "miss"
+      ]
+    },
+    "forced": {
+      "type": "boolean"
+    },
+    "motifsBefore": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "motifsAfter": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "thinkMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pressure": {
+      "enum": [
+        "comfortable",
+        "moderate",
+        "low",
+        "scramble",
+        "forced"
+      ]
+    },
+    "thinkRatio": {
+      "type": "number"
+    },
+    "excessEp": {
+      "type": "number"
+    },
+    "profile": {
+      "$ref": "engine-profile.schema.json"
+    }
+  }
+}

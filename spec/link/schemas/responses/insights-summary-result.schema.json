@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/insights-summary-result.schema.json",
+  "title": "insights.summary.result payload",
+  "description": "Counts are real; the claim list is final in shape and currently empty (the insights engine is a later lane).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "generatedAt",
+    "counts",
+    "insights"
+  ],
+  "properties": {
+    "type": {
+      "const": "insights.summary.result"
+    },
+    "generatedAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "games",
+        "analysed",
+        "insights"
+      ],
+      "properties": {
+        "games": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "analysed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "insights": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "insights": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "dimension",
+          "text",
+          "gameIds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "strength",
+              "weakness",
+              "trend"
+            ]
+          },
+          "dimension": {
+            "enum": [
+              "time_pressure",
+              "tactics",
+              "opening",
+              "endgame",
+              "conversion",
+              "calculation",
+              "recovery",
+              "premove"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "gameIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

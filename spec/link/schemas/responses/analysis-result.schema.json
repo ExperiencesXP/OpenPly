@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/analysis-result.schema.json",
+  "title": "analysis.result payload",
+  "description": "The deepest stored analysis of one game. present=false means the archive does not know the id; nothing else is returned for it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "gameId",
+    "present"
+  ],
+  "properties": {
+    "type": {
+      "const": "analysis.result"
+    },
+    "gameId": {
+      "type": "string"
+    },
+    "present": {
+      "type": "boolean"
+    },
+    "profile": {
+      "$ref": "../types/engine-profile.schema.json"
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "evals": {
+      "type": "array",
+      "items": {
+        "$ref": "../types/ply-eval.schema.json"
+      }
+    }
+  }
+}

@@ -283,12 +283,25 @@ impl LiveBackend {
             ));
         }
         let archive_path = data_dir.join("openply.sqlite");
-        let archive = match Archive::open(&archive_path) {
-            Ok(archive) => Some(archive),
-            Err(error) => {
+        // The host must stay useful even when the archive is unusable: engine analysis does not
+        // depend on it, and a panic from a shared component must not take the bridge down.
+        let opened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Archive::open(&archive_path)
+        }));
+        let archive = match opened {
+            Ok(Ok(archive)) => Some(archive),
+            Ok(Err(error)) => {
                 errors.push(ConfigError::new(
                     archive_path.to_string_lossy(),
                     format!("archive could not be opened ({error})"),
+                ));
+                None
+            }
+            Err(_) => {
+                tracing::error!("opening the archive panicked; serving without it");
+                errors.push(ConfigError::new(
+                    archive_path.to_string_lossy(),
+                    "archive could not be opened (internal error)",
                 ));
                 None
             }
@@ -983,7 +996,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs openply_core::Archive (lane A); enable when the archive is implemented"]
+    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
     fn live_begin_is_refused_while_the_feature_is_off() {
         let dir = tempfile::tempdir().unwrap();
         let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();
@@ -997,15 +1010,27 @@ mod tests {
         assert_eq!(error.code, ErrorCode::Disabled);
     }
 
+    /// A host with no config and no usable archive still describes itself: `hello` stays
+    /// answerable and the problems are structured records, never a crash.
     #[test]
-    #[ignore = "needs openply_core::Archive (lane A); enable when the archive is implemented"]
+    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
     fn describes_an_empty_host_without_panicking() {
         let dir = tempfile::tempdir().unwrap();
         let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();
         let description = backend.describe();
         assert!(description.profiles.is_empty());
         assert_eq!(description.max_depth, 0);
-        assert_eq!(description.config_errors.len(), 1);
+        assert_eq!(description.threads, 0);
+        assert!(
+            !description.config_errors.is_empty(),
+            "a missing engines.json must be reported"
+        );
+        assert!(
+            description
+                .config_errors
+                .iter()
+                .all(|error| error.code == "config_error")
+        );
     }
 
     #[test]

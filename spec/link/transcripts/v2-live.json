@@ -1,0 +1,154 @@
+{
+  "name": "v2-live",
+  "protocol": "v2",
+  "backend": "standard",
+  "notes": "live.sealed: begin, two plies, end, then a ply after the game ended. Every answer is an acknowledgement; none carries a score, move, depth or timing. The acks for the two plies are byte-identical (apart from the echoed request id), which is the fair-play assertion OpenPly's own tests repeat.",
+  "steps": [
+    {
+      "request": { "type": "hello", "protocolVersion": 2 },
+      "responses": [
+        {
+          "type": "hello",
+          "protocolVersion": 2,
+          "host": "openply_link",
+          "hostVersion": "<version>",
+          "backends": ["desktop"],
+          "maxDepth": 40,
+          "threads": 4,
+          "engine": "openply",
+          "version": "<version>",
+          "profiles": [
+            {
+              "id": "stockfish-17",
+              "version": "17",
+              "weightsHash": "nnue-default",
+              "backend": "desktop",
+              "threads": 4,
+              "hashMb": 512,
+              "epCurveVersion": "lichess-win-percent-v1",
+              "protocolVersion": 1
+            }
+          ],
+          "configErrors": [],
+          "capabilities": [
+            "engine",
+            "archive.push",
+            "archive.query",
+            "analysis.fetch",
+            "insights.summary",
+            "app.open",
+            "live.sealed"
+          ],
+          "features": { "archive": true, "sealedLive": true },
+          "description": {
+            "backends": ["desktop"],
+            "maxDepth": 40,
+            "threads": 4,
+            "protocolVersion": 2,
+            "engine": "openply",
+            "version": "<version>",
+            "profiles": [
+              {
+                "id": "stockfish-17",
+                "version": "17",
+                "weightsHash": "nnue-default",
+                "backend": "desktop",
+                "threads": 4,
+                "hashMb": 512,
+                "epCurveVersion": "lichess-win-percent-v1",
+                "protocolVersion": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "live.begin",
+        "requestId": "live-begin-1",
+        "liveId": "live-1",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "live-begin-1",
+          "payload": { "type": "live.ack", "liveId": "live-1", "accepted": true }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "live.ply",
+        "requestId": "live-ply-1",
+        "liveId": "live-1",
+        "ply": 1,
+        "san": "e4",
+        "clockMs": 179500
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "live-ply-1",
+          "payload": { "type": "live.ack", "liveId": "live-1", "accepted": true }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "live.ply",
+        "requestId": "live-ply-2",
+        "liveId": "live-1",
+        "ply": 2,
+        "san": "e5",
+        "clockMs": 175000
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "live-ply-2",
+          "payload": { "type": "live.ack", "liveId": "live-1", "accepted": true }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "live.end",
+        "requestId": "live-end-1",
+        "liveId": "live-1",
+        "gameId": "chesscom:555",
+        "result": "1-0"
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "live-end-1",
+          "payload": {
+            "type": "live.ack",
+            "liveId": "live-1",
+            "gameId": "chesscom:555",
+            "queued": true
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "live.ply",
+        "requestId": "live-ply-3",
+        "liveId": "live-1",
+        "ply": 3,
+        "san": "Nf3"
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "live-ply-3",
+          "code": "refused",
+          "message": "live game \"live-1\" was not begun"
+        }
+      ]
+    }
+  ]
+}

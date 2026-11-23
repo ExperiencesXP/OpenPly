@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/update.schema.json",
+  "title": "update (host -> extension)",
+  "description": "One streaming analysis update. A malformed update fails its stream; it is never silently dropped.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "depth",
+    "pvs"
+  ],
+  "properties": {
+    "type": {
+      "const": "update"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nodes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pvs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "$ref": "../types/principal-variation.schema.json"
+      }
+    }
+  }
+}
