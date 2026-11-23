@@ -279,6 +279,15 @@ pub(crate) const WHY_MATE_THREAT: &[&str] = &[
     "the threat is mate on {sq2}, and the {piece} on {sq} has created it.",
 ];
 
+pub(crate) const WHY_MATE: &[&str] = &[
+    "this is mate, and the game is over.",
+    "checkmate: the king has nowhere to go.",
+    "the {piece} on {sq} delivers mate.",
+    "mate, and a clean finish.",
+    "the king cannot escape, so this is mate.",
+    "this finishes the game with mate.",
+];
+
 pub(crate) const WHY_BOOK: &[&str] = &[
     "this is {opening}, straight from the book.",
     "still theory: {opening}.",
@@ -429,6 +438,8 @@ pub(crate) const ACHIEVEMENTS_ENDGAME: &[&str] = &[
 
 /// Used when the better move takes something.
 pub(crate) const ACHIEVEMENT_WINS: &str = "wins the {piece2} on {sq}";
+/// Used when the better move is mate.
+pub(crate) const ACHIEVEMENT_MATE: &str = "mates on the spot";
 /// Used when the better move forks.
 pub(crate) const ACHIEVEMENT_FORK: &str = "forks two pieces and wins one of them";
 /// Used when the better move pins.
