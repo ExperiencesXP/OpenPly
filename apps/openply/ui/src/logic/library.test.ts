@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import type { AnalysisProgress, LibraryRow } from '../data/appTypes';
+import {
+  DEFAULT_FILTERS,
+  PAGE_SIZE,
+  activeFilterCount,
+  formatAgo,
+  formatPlayed,
+  formatTimeControl,
+  isPassDone,
+  namesFromTitle,
+  needsMore,
+  openingFromSubtitle,
+  outcomeFor,
+  passPercent,
+  queryFromFilters,
+  rowAnalysis,
+  rowFacts,
+  virtualWindow,
+} from './library';
+
+const row = (over: Partial<LibraryRow> = {}): LibraryRow => ({
+  id: 'lichess:abc',
+  title: 'thibault vs brile50',
+  subtitle: 'Scandinavian Defense \u00b7 1-0',
+  platform: 'lichess',
+  result: '1-0',
+  speed: 'blitz',
+  started_at: Date.UTC(2026, 10, 21, 9, 35),
+  accuracy: 84.2,
+  analysed: true,
+  ...over,
+});
+
+describe('queryFromFilters', () => {
+  it('sends nulls for empty filters and the paging window', () => {
+    const q = queryFromFilters(DEFAULT_FILTERS, 200);
+    expect(q).toMatchObject({ platform: null, player: null, opening_eco: null, favourite_only: false, analysed_only: false });
+    expect(q.limit).toBe(PAGE_SIZE);
+    expect(q.offset).toBe(200);
+    expect(q.sort).toBe('newest_first');
+  });
+
+  it('trims the player and upper-cases the ECO code', () => {
+    const q = queryFromFilters({ ...DEFAULT_FILTERS, player: '  Brile ', eco: ' b01', colour: 'b', favourite: true }, 0);
+    expect(q.player).toBe('Brile');
+    expect(q.opening_eco).toBe('B01');
+    expect(q.user_color).toBe('b');
+    expect(q.favourite_only).toBe(true);
+  });
+
+  it('counts active filters but not the sort', () => {
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, sort: 'oldest_first' })).toBe(0);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, platform: 'lichess', analysed: true, player: ' ' })).toBe(2);
+  });
+});
+
+describe('row facts', () => {
+  it('uses the stored colour first', () => {
+    const f = rowFacts(row({ user_color: 'b' }), new Set());
+    expect(f.side).toBe('b');
+    expect(f.opponent.name).toBe('thibault');
+    expect(f.outcome).toBe('loss');
+  });
+
+  it('falls back to the linked account names', () => {
+    const f = rowFacts(row(), new Set(['thibault']));
+    expect(f.side).toBe('w');
+    expect(f.opponent.name).toBe('brile50');
+    expect(f.outcome).toBe('win');
+  });
+
+  it('does not guess when both names match or none does', () => {
+    expect(rowFacts(row(), new Set()).side).toBeNull();
+    expect(rowFacts(row(), new Set(['thibault', 'brile50'])).side).toBeNull();
+    expect(rowFacts(row(), new Set()).me).toBeNull();
+  });
+
+  it('knows draws without a side and unknown results', () => {
+    expect(outcomeFor('1/2-1/2', null)).toBe('draw');
+    expect(outcomeFor('*', 'w')).toBe('unknown');
+    expect(outcomeFor('0-1', 'w')).toBe('loss');
+  });
+
+  it('splits titles and subtitles', () => {
+    expect(namesFromTitle('A vs B')).toEqual({ white: 'A', black: 'B' });
+    expect(openingFromSubtitle('Sicilian Defense \u00b7 0-1')).toBe('Sicilian Defense');
+    expect(openingFromSubtitle('Game \u00b7 1-0')).toBeNull();
+  });
+});
+
+describe('formatting', () => {
+  it('writes time controls the way players say them', () => {
+    expect(formatTimeControl('180+0')).toBe('3+0');
+    expect(formatTimeControl('300+3')).toBe('5+3');
+    expect(formatTimeControl('600')).toBe('10+0');
+    expect(formatTimeControl('1800')).toBe('30 min');
+    expect(formatTimeControl('30+0')).toBe('30s');
+    expect(formatTimeControl('1/86400')).toBe('1 day');
+    expect(formatTimeControl('1/259200')).toBe('3 days');
+    expect(formatTimeControl('-')).toBe('');
+    expect(formatTimeControl(null)).toBe('');
+  });
+
+  it('shortens dates within the year and says how long ago', () => {
+    const now = Date.UTC(2026, 10, 23, 12);
+    expect(formatPlayed(Date.UTC(2026, 10, 21, 12), now)).toBe('21 Nov');
+    expect(formatPlayed(Date.UTC(2025, 2, 3, 12), now)).toBe('3 Mar 2025');
+    expect(formatPlayed(null, now)).toBe('');
+    expect(formatAgo(now - 10_000, now)).toBe('just now');
+    expect(formatAgo(now - 5 * 60_000, now)).toBe('5 min ago');
+    expect(formatAgo(now - 3 * 3600_000, now)).toBe('3 h ago');
+    expect(formatAgo(now - 2 * 86400_000, now)).toBe('2 d ago');
+    expect(formatAgo(null, now)).toBe('never');
+  });
+});
+
+describe('analysis status', () => {
+  const ev = (over: Partial<AnalysisProgress>): AnalysisProgress => ({ gameId: 'lichess:abc', pass: 0, total: 61, depth: 12, status: 'running', ...over });
+
+  it('is complete from the archive and none when never analysed', () => {
+    expect(rowAnalysis(row({ analysis_depth: 24 }), new Map())).toEqual({ state: 'complete', depth: 24 });
+    expect(rowAnalysis(row({ analysed: false }), new Map())).toEqual({ state: 'none' });
+  });
+
+  it('lets live events override the archive', () => {
+    const live = new Map([['lichess:abc', ev({ index: 30 })]]);
+    expect(rowAnalysis(row(), live)).toEqual({ state: 'running', percent: 51, depth: 12 });
+    expect(rowAnalysis(row(), new Map([['lichess:abc', ev({ status: 'queued', total: 0 })]]))).toEqual({ state: 'queued' });
+    expect(rowAnalysis(row(), new Map([['lichess:abc', ev({ status: 'partial', depth: 18 })]]))).toEqual({ state: 'partial', depth: 18 });
+    expect(rowAnalysis(row(), new Map([['lichess:abc', ev({ status: 'failed' })]]))).toEqual({ state: 'failed' });
+  });
+
+  it('computes pass percent safely and spots pass-level events', () => {
+    expect(passPercent(ev({ index: 60 }))).toBe(100);
+    expect(passPercent(ev({ index: undefined }))).toBe(0);
+    expect(passPercent(ev({ total: 0, index: 3 }))).toBe(0);
+    expect(isPassDone(ev({ status: 'partial' }))).toBe(true);
+    expect(isPassDone(ev({ status: 'running', index: 4 }))).toBe(false);
+    expect(isPassDone(ev({ status: 'complete', index: 4 }))).toBe(false);
+  });
+});
+
+describe('virtual window', () => {
+  it('renders the visible rows plus overscan and keeps the full height', () => {
+    const w = virtualWindow(640, 500, 64, 1000, 4);
+    expect(w.start).toBe(6);
+    expect(w.end).toBe(10 + 8 + 4);
+    expect(w.offsetY).toBe(6 * 64);
+    expect(w.totalHeight).toBe(64_000);
+  });
+
+  it('clamps at both ends', () => {
+    expect(virtualWindow(-50, 300, 64, 3).start).toBe(0);
+    expect(virtualWindow(0, 300, 64, 3).end).toBe(3);
+    expect(virtualWindow(0, 300, 64, 0).end).toBe(0);
+  });
+
+  it('asks for more only near the end of what is loaded', () => {
+    const near = virtualWindow(64 * 70, 500, 64, 100);
+    expect(needsMore(near, 100, false)).toBe(true);
+    expect(needsMore(near, 100, true)).toBe(false);
+    expect(needsMore(virtualWindow(0, 500, 64, 1000), 1000, false)).toBe(false);
+  });
+});

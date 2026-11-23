@@ -1,227 +1,167 @@
 import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { ReviewSource } from './source';
+import { listen } from '@tauri-apps/api/event';
+import type {
+  Account,
+  AccountPlatform,
+  AnalysisProgress,
+  AppSource,
+  DeepLinkEvent,
+  EngineStatus,
+  GameQuery,
+  ImportOutcome,
+  LibraryRow,
+  LinkHostReport,
+  Platform,
+  RequestOutcome,
+  SealedLiveWarning,
+  SyncOutcome,
+  Unsubscribe,
+} from './appTypes';
+import type { SetSettingsOptions } from './source';
 import type { CoachNote, Game, GameAnalysis, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
- * The desktop implementation of `ReviewSource`: every method is one Tauri command whose JSON is the
- * Rust serde shape of `./types.ts`, so nothing is transformed here.
- *
- * The shell-only calls (analysis queue, engine, accounts, Ply Link host, sealed live) are extra
- * methods on this class rather than additions to `ReviewSource`, so `FixtureSource` stays a valid
- * browser stand-in. Command arguments are snake_case, matching the wire types.
+ * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
+ * `./types.ts` / `./appTypes.ts`, so nothing is transformed here. Command arguments are snake_case.
  */
-
-/** A row of the game list; the UI only uses id/title/subtitle. */
-export interface GameListItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  platform: string;
-  result: string;
-  speed: string | null;
-  started_at: number | null;
-  accuracy: number | null;
-  analysed: boolean;
-}
-
-export type AnalysisPhase = 'queued' | 'running' | 'partial' | 'complete' | 'cancelled' | 'failed';
-
-/** Payload of the `analysis-progress` event. */
-export interface AnalysisProgress {
-  gameId: string;
-  pass: number;
-  /** Position index inside the pass; absent on pass-level events. */
-  index?: number;
-  total: number;
-  depth: number;
-  status: AnalysisPhase;
-}
-
-/** A validated `openply://` route, as delivered by the `deep-link` event. */
-export type DeepLinkRoute =
-  | { kind: 'review'; game_id: string }
-  | { kind: 'open'; pgn: string }
-  | { kind: 'import'; source: string; user?: string }
-  | { kind: 'player'; platform: string; username: string }
-  | { kind: 'insights' };
-
-export type DeepLinkEvent = DeepLinkRoute & { url: string };
-
-export interface EngineCandidate {
-  path: string;
-  name: string;
-}
-
-export interface EngineStatus {
-  path: string | null;
-  name: string | null;
-  running: boolean;
-  candidates: EngineCandidate[];
-  threads: number;
-  hash_mb: number;
-  queued: number;
-  active: string | null;
-}
-
-export interface SealedLiveWarning {
-  warning: string;
-  enabled: boolean;
-  acknowledgement_required: boolean;
-  /** Archive key the toggle writes (`link.sealed_live`). */
-  key: string;
-}
-
-export interface Account {
-  platform: string;
-  username: string;
-  synced_until: number | null;
-  last_sync_at: number | null;
-  enabled: boolean;
-}
-
-export interface ImportOutcome {
-  parsed: number;
-  inserted: number;
-  updated: number;
-  duplicates: number;
-  errors: string[];
-}
-
-export interface SyncOutcome {
-  platform: string;
-  username: string;
-  fetched: number;
-  inserted: number;
-  updated: number;
-  duplicates: number;
-  synced_until: number | null;
-}
-
-export interface LinkHostReport {
-  installed: boolean;
-  host: string;
-  manifest_path: string;
-  registry_key: string | null;
-}
-
-/** Shell-only settings the desktop source passes through untouched. */
-export interface ShellSettings {
-  engine_path?: string | null;
-  engine_depths?: { fast: number; deep: number; maximum: number } | null;
-  /** Off by default; turning it on needs `acknowledged_warning: true`. */
-  sealed_live?: boolean | null;
-}
-
-export type SettingsPayload = ReviewSettings & ShellSettings;
-
-export interface SetSettingsOptions {
-  /** Required to turn `sealed_live` on from off (docs/review-spec.md section 8). */
-  acknowledgedWarning?: boolean;
-}
 
 /** True inside the Tauri webview, false in a plain browser. */
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-/** The desktop `ReviewSource`. */
-export class TauriSource implements ReviewSource {
+/** The wire form of a query: `GameQuery` has non-optional booleans, so every key is explicit. */
+export function wireQuery(query: GameQuery): Required<GameQuery> {
+  return {
+    platform: query.platform ?? null,
+    speed: query.speed ?? null,
+    user_color: query.user_color ?? null,
+    result: query.result ?? null,
+    player: query.player?.trim() ? query.player.trim() : null,
+    opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
+    tag: query.tag ?? null,
+    favourite_only: query.favourite_only ?? false,
+    analysed_only: query.analysed_only ?? false,
+    started_after: query.started_after ?? null,
+    started_before: query.started_before ?? null,
+    sort: query.sort ?? null,
+    limit: query.limit ?? null,
+    offset: query.offset ?? null,
+  };
+}
+
+/** Tauri rejects with the `AppError` string; make sure callers always get an `Error`. */
+function fail(error: unknown): Error {
+  if (error instanceof Error) return error;
+  return new Error(typeof error === 'string' ? error : JSON.stringify(error));
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    throw fail(error);
+  }
+}
+
+export class TauriSource implements AppSource {
+  readonly kind = 'tauri' as const;
+
   async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
-    const rows = await invoke<GameListItem[]>('list_games', { query: null });
+    const rows = await call<LibraryRow[]>('list_games', { query: wireQuery({ limit: 200 }) });
     return rows.map((row) => ({ id: row.id, title: row.title, subtitle: row.subtitle }));
   }
 
-  async getGame(id: string): Promise<Game> {
-    return invoke<Game>('get_game', { id });
+  listLibrary(query: GameQuery): Promise<LibraryRow[]> {
+    return call<LibraryRow[]>('list_games', { query: wireQuery(query) });
   }
 
-  async getAnalysis(id: string): Promise<GameAnalysis> {
-    return invoke<GameAnalysis>('get_analysis', { id });
+  getGame(id: string): Promise<Game> {
+    return call<Game>('get_game', { id });
   }
 
-  async getCoachNotes(id: string): Promise<CoachNote[]> {
-    return invoke<CoachNote[]>('get_coach_notes', { id });
+  getAnalysis(id: string): Promise<GameAnalysis> {
+    return call<GameAnalysis>('get_analysis', { id });
   }
 
-  async getSummaryLine(id: string): Promise<Span[]> {
-    return invoke<Span[]>('get_summary_line', { id });
+  getCoachNotes(id: string): Promise<CoachNote[]> {
+    return call<CoachNote[]>('get_coach_notes', { id });
   }
 
-  async getBundle(id: string): Promise<ReviewBundle> {
-    return invoke<ReviewBundle>('get_bundle', { id });
+  getSummaryLine(id: string): Promise<Span[]> {
+    return call<Span[]>('get_summary_line', { id });
   }
 
-  async getSettings(): Promise<ReviewSettings> {
-    return invoke<SettingsPayload>('get_settings');
+  getBundle(id: string): Promise<ReviewBundle> {
+    return call<ReviewBundle>('get_bundle', { id });
   }
 
-  async setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<void> {
-    await invoke<SettingsPayload>('set_settings', {
+  getSettings(): Promise<ReviewSettings> {
+    return call<ReviewSettings>('get_settings');
+  }
+
+  setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
+    return call<ReviewSettings>('set_settings', {
       settings,
       acknowledged_warning: options.acknowledgedWarning ?? null,
     });
   }
 
-  /* ------------------------------------------------------------ shell-only surface */
-
-  /** Import PGN text; one bad game does not stop the rest. */
-  async importPgn(text: string, platformHint?: string): Promise<ImportOutcome> {
-    return invoke<ImportOutcome>('import_pgn', { text, platform_hint: platformHint ?? null });
+  /** Needs `set_favourite(id: String, favourite: bool) -> ()` in the shell (not there yet). */
+  async setFavourite(id: string, favourite: boolean): Promise<void> {
+    await call<void>('set_favourite', { id, favourite });
   }
 
-  async syncAccount(platform: string, username: string): Promise<SyncOutcome> {
-    return invoke<SyncOutcome>('sync_account', { platform, username });
+  importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome> {
+    return call<ImportOutcome>('import_pgn', { text, platform_hint: platformHint ?? null });
   }
 
-  async listAccounts(): Promise<Account[]> {
-    return invoke<Account[]>('list_accounts');
+  syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {
+    return call<SyncOutcome>('sync_account', { platform, username });
   }
 
-  async addAccount(platform: string, username: string): Promise<Account> {
-    return invoke<Account>('add_account', { platform, username });
+  listAccounts(): Promise<Account[]> {
+    return call<Account[]>('list_accounts');
+  }
+
+  addAccount(platform: AccountPlatform, username: string): Promise<Account> {
+    return call<Account>('add_account', { platform, username });
   }
 
   async removeAccount(platform: string, username: string): Promise<void> {
-    await invoke('remove_account', { platform, username });
+    await call<void>('remove_account', { platform, username });
   }
 
-  /** Queue a game for analysis; resolves with the queue's answer for that id. */
-  async requestAnalysis(id: string): Promise<'queued' | 'already_queued' | 'already_running'> {
-    return invoke('request_analysis', { id });
+  requestAnalysis(id: string): Promise<RequestOutcome> {
+    return call<RequestOutcome>('request_analysis', { id });
   }
 
-  async cancelAnalysis(id: string): Promise<boolean> {
-    return invoke<boolean>('cancel_analysis', { id });
+  cancelAnalysis(id: string): Promise<boolean> {
+    return call<boolean>('cancel_analysis', { id });
   }
 
-  async engineStatus(): Promise<EngineStatus> {
-    return invoke<EngineStatus>('engine_status');
+  engineStatus(): Promise<EngineStatus> {
+    return call<EngineStatus>('engine_status');
   }
 
-  /** The sealed-live policy text and the current state of the toggle. */
-  async sealedLiveWarning(): Promise<SealedLiveWarning> {
-    return invoke<SealedLiveWarning>('get_sealed_live_warning');
+  sealedLiveWarning(): Promise<SealedLiveWarning> {
+    return call<SealedLiveWarning>('get_sealed_live_warning');
   }
 
   /** Explicit user action only: registers the Ply Link native-messaging host. */
-  async installLinkHost(): Promise<LinkHostReport> {
-    return invoke<LinkHostReport>('install_link_host');
+  installLinkHost(): Promise<LinkHostReport> {
+    return call<LinkHostReport>('install_link_host');
   }
 
-  async uninstallLinkHost(): Promise<LinkHostReport> {
-    return invoke<LinkHostReport>('uninstall_link_host');
+  uninstallLinkHost(): Promise<LinkHostReport> {
+    return call<LinkHostReport>('uninstall_link_host');
   }
-}
 
-/** Live analysis progress (`{gameId, pass, total, depth, status}`), one unlisten per subscriber. */
-export function subscribeAnalysisProgress(
-  handler: (progress: AnalysisProgress) => void,
-): Promise<UnlistenFn> {
-  return listen<AnalysisProgress>('analysis-progress', (event) => handler(event.payload));
-}
+  async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
+    return listen<AnalysisProgress>('analysis-progress', (event) => handler(event.payload));
+  }
 
-/** `openply://` routes the shell received, already validated. */
-export function subscribeDeepLink(handler: (link: DeepLinkEvent) => void): Promise<UnlistenFn> {
-  return listen<DeepLinkEvent>('deep-link', (event) => handler(event.payload));
+  async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {
+    return listen<DeepLinkEvent>('deep-link', (event) => handler(event.payload));
+  }
 }

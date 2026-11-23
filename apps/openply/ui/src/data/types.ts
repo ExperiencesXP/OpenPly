@@ -146,6 +146,8 @@ export interface Game {
   initial_fen: string;
   moves: MoveRecord[];
   opening: Opening | null;
+  /** Archive flag; absent in older payloads. */
+  favourite?: boolean;
 }
 
 /* ------------------------------------------------------------ core::analysis */
@@ -273,6 +275,18 @@ export interface ReviewSettings {
   turning_point_layer: boolean;
   /** User labels per canonical class id; missing = chess.com default. */
   class_labels: Partial<Record<MoveClass, string>>;
+  /** Desktop shell only: explicit engine binary, `null`/absent = discovery. */
+  engine_path?: string | null;
+  /** Desktop shell only: depth of the fast / deep / maximum passes. */
+  engine_depths?: EngineDepths | null;
+  /** Desktop shell only. Off by default; turning it on needs the acknowledged warning. */
+  sealed_live?: boolean | null;
+}
+
+export interface EngineDepths {
+  fast: number;
+  deep: number;
+  maximum: number;
 }
 
 export const DEFAULT_SETTINGS: ReviewSettings = {
