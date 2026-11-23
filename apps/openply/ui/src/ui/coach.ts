@@ -1,0 +1,180 @@
+import { retryEligible } from '../data/types';
+import { formatScore } from '../logic/evalmath';
+import { displayedScore, plyAnalysis, plyNote, plyPosition, canRetry } from '../state/selectors';
+import type { AppState } from '../state/store';
+import { classLabel, resolveClassTokens, spansToHtml } from './format';
+import { classBadge, escapeHtml, icons } from './icons';
+import { navTargets } from '../logic/nav';
+import { userColor } from '../state/selectors';
+
+const btn = (action: string, icon: string, label: string, extra = '', title = '') =>
+  `<button class="chip-btn" data-action="${action}" ${extra} ${title ? `title="${escapeHtml(title)}"` : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
+
+function evalChip(s: AppState): string {
+  const score = displayedScore(s);
+  if (!score) return '';
+  const txt = formatScore(score);
+  const white = score.kind === 'mate' ? score.value > 0 : score.value >= 0;
+  return `<span class="eval-chip ${white ? 'is-white' : 'is-black'}" title="Evaluation after the move (White's point of view)">${txt}</span>`;
+}
+
+function avatar(s: AppState): string {
+  return s.settings.coach_avatar ? `<span class="coach-avatar" aria-hidden="true"></span>` : '';
+}
+
+function collapseBtn(s: AppState): string {
+  return `<button class="icon-btn coach-collapse" data-action="coachCollapse" aria-expanded="${!s.coachCollapsed}" aria-label="${s.coachCollapsed ? 'Expand coach' : 'Collapse coach'}">${s.coachCollapsed ? icons.chevronDown(18) : icons.chevronUp(18)}</button>`;
+}
+
+function shell(
+  s: AppState,
+  cls: string,
+  head: string,
+  body: string,
+  actions: string,
+  chip = '',
+  key = '',
+): { html: string; key: string } {
+  const html = `<article class="coach-card${s.coachCollapsed ? ' is-collapsed' : ''}" data-cls="${cls}" aria-live="polite" aria-label="Coach">
+    <header class="coach-head">${avatar(s)}<div class="coach-title">${head}</div>${chip}${collapseBtn(s)}</header>
+    ${s.coachCollapsed ? '' : `<div class="coach-body">${body}</div><footer class="coach-actions">${actions}</footer>`}
+  </article>`;
+  return { html, key };
+}
+
+export function renderCoach(s: AppState): { html: string; key: string } {
+  if (!s.bundle) return { html: '', key: 'none' };
+
+  if (s.explore) {
+    return shell(
+      s,
+      'explore',
+      `<span class="mode-ico">${icons.explore(20)}</span><h2>Explore</h2>`,
+      `<p>Free board from this position: move any piece, both sides. <kbd>Esc</kbd> returns to the review.</p>`,
+      `${btn('exploreUndo', icons.prev(14), 'Undo', s.explore.history.length <= 1 ? 'disabled' : '')}${btn('exitExplore', icons.back(14), 'Back to review', 'data-primary')}`,
+      '',
+      `explore|${s.explore.history.length}`,
+    );
+  }
+
+  if (s.retry) {
+    const r = s.retry;
+    const p = plyAnalysis(s, r.ply);
+    const pos = plyPosition(s, r.ply);
+    if (p && pos) {
+      const side = p.color === 'w' ? 'White' : 'Black';
+      const bestSan = pos.lines[0]?.pv_san[0] ?? p.best_uci ?? '';
+      let body = '';
+      let actions = '';
+      if (r.status === 'try') {
+        body = `<p>You played <span class="sp sp-move">${escapeHtml(p.san)}</span>, ${resolveClassTokens('{a:class}', p.class, s.settings)}. Can you find a better move for ${side}? Move a piece on the board.</p>`;
+        actions = btn('endRetry', icons.close(14), 'Cancel');
+      } else if (r.status === 'wrong') {
+        body = `<p class="is-wrong">Not quite. That does not solve it, try again.</p>${r.hintShown ? `<p class="hint">Hint: look at the piece on <span class="sp sp-square">${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}</span>.</p>` : ''}`;
+        actions = `${r.hintShown ? '' : btn('retryHint', icons.bulb(14), 'Hint')}${r.attempts >= 2 || r.hintShown ? btn('retryReveal', icons.eye(14), 'Show solution') : ''}${btn('endRetry', icons.close(14), 'Cancel')}`;
+      } else if (r.status === 'solved') {
+        const exact = r.solvedWith === p.best_uci;
+        body = `<p class="is-solved">${exact ? 'That is the best move.' : 'A good alternative, about as strong as the engine’s first choice.'} Your adjusted accuracy updates next to the original.</p>`;
+        actions = `${btn('endRetry', icons.check(14), 'Continue', 'data-primary')}${btn('startExplore', icons.explore(14), 'Explore')}`;
+      } else {
+        body = `<p>The best move was <span class="sp sp-move" data-hover-uci="${p.best_uci ?? ''}" tabindex="0">${escapeHtml(bestSan)}</span>.</p>`;
+        actions = `${btn('endRetry', icons.check(14), 'Done', 'data-primary')}${btn('startExplore', icons.explore(14), 'Explore')}`;
+      }
+      return shell(
+        s,
+        r.status === 'solved' ? 'best' : p.class,
+        `<span class="mode-ico">${icons.retry(20)}</span><h2>${r.status === 'solved' ? 'Well found' : 'Find a better move'}</h2>`,
+        body,
+        actions,
+        '',
+        `retry|${r.ply}|${r.status}|${r.attempts}|${r.hintShown}`,
+      );
+    }
+  }
+
+  const p = plyAnalysis(s);
+  const note = plyNote(s);
+
+  if (!p || !note) {
+    // Start of the game, step-through not begun.
+    const targets = navTargets(s.bundle.analysis, s.filter, s.settings.highlight_key_moves_for, userColor(s));
+    return shell(
+      s,
+      'intro',
+      `<h2>Ready when you are</h2>`,
+      `<p>${spansToHtml(s.bundle.summaryLine, 'best', s.settings)}</p><p class="muted">${targets.length} key moment${targets.length === 1 ? '' : 's'} to look at. Press <kbd>→</kbd> to step through, or jump to the first one.</p>`,
+      btn('nextKey', icons.keyNext(14), 'First key move', 'data-primary'),
+      '',
+      'intro',
+    );
+  }
+
+  const head = `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
+  const chip = evalChip(s);
+
+  if (s.variation) {
+    const v = s.variation;
+    const total = v.ucis.length;
+    const progress = total > 0 ? `<span class="muted">${Math.min(v.idx, total)}/${total}</span>` : '';
+    return shell(
+      s,
+      p.class,
+      head,
+      `<p class="variation-label"><span class="tag">${escapeHtml(v.label)}</span> ${progress}</p><p>${spansToHtml(v.note, p.class, s.settings)}</p>${v.sans.length ? `<p class="line">${v.sans.map((x, i) => `<span class="${i < v.idx ? 'is-played' : ''}">${escapeHtml(x)}</span>`).join(' ')}</p>` : ''}`,
+      `${btn('toggleShow', icons.eye(14), 'Hide', 'data-primary', 'Space')}${btn('startExplore', icons.explore(14), 'Explore', '', 'E')}`,
+      chip,
+      `variation|${p.ply}|${v.label}|${Math.min(v.idx, total)}`,
+    );
+  }
+
+  const parts: string[] = [];
+  if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
+  if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+  if (note.time.length) parts.push(`<p class="time-clause">${icons.clock(14)}<span>${spansToHtml(note.time, p.class, s.settings)}</span></p>`);
+  if (note.deeper.length) {
+    parts.push(
+      `<button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? 'Less' : 'More'}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
+    );
+    if (s.deeperOpen) {
+      parts.push(`<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`);
+    }
+  }
+
+  const acts: string[] = [];
+  const hasContinuation = !!plyPosition(s, s.ply + 1);
+  if (hasContinuation) acts.push(btn('toggleShow', icons.eye(14), 'Show', '', 'Space'));
+  if (p.best_uci && p.best_uci !== p.uci) acts.push(btn('best', icons.star(14), 'Best', '', 'B'));
+  if (canRetry(s) && retryEligible(p.class)) acts.push(btn('retry', icons.retry(14), 'Retry', 'data-primary', 'R'));
+  for (const [i, b] of note.buttons.entries()) {
+    acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
+  }
+  acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
+
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}`);
+}
+
+/** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
+export class CoachCard {
+  private lastHtml = '';
+  private lastKey = '';
+
+  constructor(private readonly el: HTMLElement) {}
+
+  update(s: AppState): void {
+    const { html, key } = renderCoach(s);
+    if (html === this.lastHtml) return;
+    const noteChanged = key.split('|').slice(0, 2).join('|') !== this.lastKey.split('|').slice(0, 2).join('|');
+    this.lastHtml = html;
+    this.lastKey = key;
+    const body = this.el.querySelector('.coach-body');
+    const scroll = body && !noteChanged ? body.scrollTop : 0;
+    this.el.innerHTML = html;
+    const nb = this.el.querySelector('.coach-body');
+    if (nb && scroll) nb.scrollTop = scroll;
+    if (noteChanged) {
+      this.el.classList.remove('fx-in');
+      void this.el.offsetWidth;
+      this.el.classList.add('fx-in');
+    }
+  }
+}
