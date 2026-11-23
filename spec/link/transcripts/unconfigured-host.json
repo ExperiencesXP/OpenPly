@@ -1,0 +1,89 @@
+{
+  "name": "unconfigured-host",
+  "protocol": "v2",
+  "backend": "unconfigured",
+  "notes": "A host with no usable engine and no archive must still answer hello honestly, report the config problem, and refuse work with codes the extension can act on.",
+  "steps": [
+    {
+      "request": { "type": "hello", "protocolVersion": 2 },
+      "responses": [
+        {
+          "type": "hello",
+          "protocolVersion": 2,
+          "host": "openply_link",
+          "hostVersion": "<version>",
+          "backends": ["desktop"],
+          "maxDepth": 0,
+          "threads": 0,
+          "engine": "openply",
+          "version": "<version>",
+          "profiles": [],
+          "configErrors": [
+            {
+              "code": "config_error",
+              "path": "engines[0].executable",
+              "message": "executable not found: C:\\engines\\missing.exe"
+            }
+          ],
+          "capabilities": [
+            "engine",
+            "archive.push",
+            "archive.query",
+            "analysis.fetch",
+            "insights.summary",
+            "app.open",
+            "live.sealed"
+          ],
+          "features": { "archive": false, "sealedLive": false },
+          "description": {
+            "backends": ["desktop"],
+            "maxDepth": 0,
+            "threads": 0,
+            "protocolVersion": 2,
+            "engine": "openply",
+            "version": "<version>",
+            "profiles": []
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "no-engine-1",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 1,
+        "depth": 12,
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 4,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "no-engine-1",
+          "code": "unknown_profile",
+          "message": "no configured engine profile \"stockfish-17\"; check configErrors in hello"
+        }
+      ]
+    },
+    {
+      "request": { "type": "live.begin", "requestId": "live-off-1", "liveId": "live-1" },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "live-off-1",
+          "code": "disabled",
+          "message": "sealed live analysis is disabled in OpenPly's settings"
+        }
+      ]
+    }
+  ]
+}

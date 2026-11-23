@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/types/game.schema.json",
+  "title": "OpenSkakGame",
+  "description": "One game as OpenSkak exports and stores it (src/shared/types.ts Game).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "source",
+    "white",
+    "black",
+    "timeControl",
+    "rated",
+    "result",
+    "ratedAt",
+    "initialFen",
+    "moves",
+    "importedAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "source": {
+      "enum": [
+        "chesscom",
+        "lichess",
+        "pgn"
+      ]
+    },
+    "pgn": {
+      "type": "string"
+    },
+    "white": {
+      "type": "string",
+      "minLength": 1
+    },
+    "black": {
+      "type": "string",
+      "minLength": 1
+    },
+    "userColor": {
+      "enum": [
+        "w",
+        "b",
+        null
+      ]
+    },
+    "timeControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initial",
+        "increment",
+        "family"
+      ],
+      "properties": {
+        "initial": {
+          "type": "number",
+          "minimum": 0
+        },
+        "increment": {
+          "type": "number",
+          "minimum": 0
+        },
+        "family": {
+          "enum": [
+            "bullet",
+            "blitz",
+            "rapid",
+            "classical",
+            "daily"
+          ]
+        }
+      }
+    },
+    "rated": {
+      "type": "boolean"
+    },
+    "result": {
+      "enum": [
+        "1-0",
+        "0-1",
+        "1/2-1/2",
+        "*"
+      ]
+    },
+    "termination": {
+      "type": "string"
+    },
+    "ratedAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "initialFen": {
+      "type": "string"
+    },
+    "moves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "san",
+          "uci",
+          "fen"
+        ],
+        "properties": {
+          "san": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uci": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 5
+          },
+          "fen": {
+            "type": "string"
+          },
+          "clkMs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "opening": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "eco": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ply": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "analysis": {
+      "type": "object"
+    },
+    "importedAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "updatedAt": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

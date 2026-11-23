@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/result.schema.json",
+  "title": "result frame",
+  "description": "The v1 non-streaming envelope: {type:'result', requestId, payload}. Every v2 answer travels inside it, which is what OpenSkak's request/response client already expects.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "result"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "payload": {
+      "oneOf": [
+        {
+          "$ref": "pong.schema.json"
+        },
+        {
+          "$ref": "cancel-ack.schema.json"
+        },
+        {
+          "$ref": "archive-ack.schema.json"
+        },
+        {
+          "$ref": "archive-has-result.schema.json"
+        },
+        {
+          "$ref": "analysis-result.schema.json"
+        },
+        {
+          "$ref": "insights-summary-result.schema.json"
+        },
+        {
+          "$ref": "app-ack.schema.json"
+        },
+        {
+          "$ref": "live-ack.schema.json"
+        }
+      ]
+    }
+  }
+}

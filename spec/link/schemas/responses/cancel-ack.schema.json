@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/cancel-ack.schema.json",
+  "title": "cancel payload (already completed)",
+  "description": "Answer to cancelling a request that already finished.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status"
+  ],
+  "properties": {
+    "status": {
+      "const": "already_completed"
+    }
+  }
+}

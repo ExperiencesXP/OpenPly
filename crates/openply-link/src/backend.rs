@@ -1,0 +1,1057 @@
+//! The shipped backend: the archive of record, the configured engines, the sealed live store and
+//! the app's deep-link handler.
+//!
+//! Engine launch data comes from `<data dir>/engines.json`, in OpenSkak's desktop `config.json`
+//! shape, so an existing profile list can be reused verbatim. The host never takes an executable
+//! from the wire.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
+use openply_core::archive::{Archive, GameQuery};
+use openply_core::{
+    Backend as ProfileBackend, CoreError, EngineProfile, Game, GameEvals, GameId, GradingContext,
+    PositionEval,
+};
+use openply_engine::analyze::{Progress, analyse_game, default_passes};
+use openply_engine::process::{Engine, EngineConfig, SearchLimit};
+use openply_engine::sealed::{SealError, SealedStore};
+use serde::Deserialize;
+use serde_json::Value;
+use shakmaty::fen::Fen;
+use shakmaty::san::SanPlus;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, Position};
+use tokio::sync::{mpsc, watch};
+
+use crate::protocol::{
+    self, AnalysisDone, AnalysisPayload, AnalysisUpdate, ConfigError, ErrorCode, GamePresence,
+    HostDescription, InsightClaim, InsightCounts, InsightSummary, LivePly, PrincipalVariation,
+    PushResult, RequestError,
+};
+use crate::server::{AnalyzeJob, Backend};
+
+/// How many live games may be tracked at once.
+pub const MAX_LIVE_GAMES: usize = 4;
+/// Live entries older than this are dropped without being revealed.
+pub const LIVE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+/// Setting key that opts into sealed live analysis (off unless explicitly enabled).
+pub const SETTING_SEALED_LIVE: &str = "link.sealed_live";
+/// Setting key naming the default engine profile id.
+pub const SETTING_ENGINE_PROFILE: &str = "engine.profile_id";
+
+/// One validated engine: the stamp the extension sees and the launch data it never sees.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfiguredEngine {
+    pub stamp: EngineProfile,
+    pub launch: EngineConfig,
+    pub max_depth: u16,
+}
+
+/// The parsed `engines.json`. Loading never fails: every problem is a structured record.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EnginesConfig {
+    pub engines: Vec<ConfiguredEngine>,
+    pub errors: Vec<ConfigError>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EnginesFile {
+    #[serde(default)]
+    profiles: Vec<EngineEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EngineEntry {
+    id: String,
+    version: String,
+    weights_hash: String,
+    threads: u16,
+    hash_mb: u32,
+    ep_curve_version: String,
+    protocol_version: u16,
+    #[serde(default)]
+    skill_limit: Option<u8>,
+    executable: String,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    options: BTreeMap<String, Value>,
+    #[serde(default)]
+    max_depth: Option<u16>,
+}
+
+impl EnginesConfig {
+    pub fn load(path: &Path) -> EnginesConfig {
+        match std::fs::read_to_string(path) {
+            Ok(raw) => EnginesConfig::parse(&raw, path),
+            Err(error) => EnginesConfig {
+                engines: Vec::new(),
+                errors: vec![ConfigError::new(
+                    path.to_string_lossy(),
+                    format!("config file could not be read ({error})"),
+                )],
+            },
+        }
+    }
+
+    /// Parses config text; `path` only labels the error records.
+    pub fn parse(raw: &str, path: &Path) -> EnginesConfig {
+        let file: EnginesFile = match serde_json::from_str(raw) {
+            Ok(file) => file,
+            Err(error) => {
+                return EnginesConfig {
+                    engines: Vec::new(),
+                    errors: vec![ConfigError::new(
+                        path.to_string_lossy(),
+                        format!("config file is not a valid engine list ({error})"),
+                    )],
+                };
+            }
+        };
+        let mut engines = Vec::new();
+        let mut errors = Vec::new();
+        for (index, entry) in file.profiles.into_iter().enumerate() {
+            match validate_entry(entry, index) {
+                Ok(engine) => engines.push(engine),
+                Err(error) => errors.push(error),
+            }
+        }
+        EnginesConfig { engines, errors }
+    }
+
+    pub fn profile(&self, id: &str) -> Option<&ConfiguredEngine> {
+        self.engines.iter().find(|engine| engine.stamp.id == id)
+    }
+}
+
+fn validate_entry(entry: EngineEntry, index: usize) -> Result<ConfiguredEngine, ConfigError> {
+    let at = |field: &str| format!("profiles[{index}].{field}");
+    if entry.id.trim().is_empty() || entry.id.len() > 64 {
+        return Err(ConfigError::new(at("id"), "id must be 1-64 characters"));
+    }
+    for (field, value) in [
+        ("version", &entry.version),
+        ("weightsHash", &entry.weights_hash),
+        ("epCurveVersion", &entry.ep_curve_version),
+    ] {
+        if value.trim().is_empty() || value.len() > 128 {
+            return Err(ConfigError::new(
+                at(field),
+                format!("{field} must be a non-empty string of at most 128 characters"),
+            ));
+        }
+    }
+    if entry.protocol_version != protocol::MIN_PROTOCOL_VERSION {
+        return Err(ConfigError::new(
+            at("protocolVersion"),
+            format!(
+                "this host speaks protocol {}; the entry is stamped {}",
+                protocol::MIN_PROTOCOL_VERSION,
+                entry.protocol_version
+            ),
+        ));
+    }
+    let path = PathBuf::from(&entry.executable);
+    if !path.is_absolute() {
+        return Err(ConfigError::new(
+            at("executable"),
+            "executable must be an absolute path",
+        ));
+    }
+    if !path.is_file() {
+        return Err(ConfigError::new(
+            at("executable"),
+            format!("executable not found: {}", path.display()),
+        ));
+    }
+    for (position, arg) in entry.args.iter().enumerate() {
+        let safe = arg.len() <= 512
+            && !arg.is_empty()
+            && arg.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(
+                        c,
+                        '-' | '_'
+                            | '.'
+                            | '/'
+                            | '\\'
+                            | ':'
+                            | '='
+                            | '+'
+                            | '@'
+                            | '%'
+                            | '['
+                            | ']'
+                            | ' '
+                    )
+            });
+        if !safe {
+            return Err(ConfigError::new(
+                at(&format!("args[{position}]")),
+                "args entries must be simple printable strings",
+            ));
+        }
+    }
+    let mut options = Vec::with_capacity(entry.options.len());
+    for (name, value) in entry.options {
+        if name.is_empty() || name.len() > 64 || name.contains('\n') {
+            return Err(ConfigError::new(
+                at("options"),
+                "option names must be simple printable strings",
+            ));
+        }
+        let text = match value {
+            Value::Bool(flag) => flag.to_string(),
+            Value::Number(number) => number.to_string(),
+            Value::String(text) if text.len() <= 256 && !text.contains('\n') => text,
+            _ => {
+                return Err(ConfigError::new(
+                    at("options"),
+                    format!("UCI option \"{name}\" must be a number, boolean or short string"),
+                ));
+            }
+        };
+        options.push((name, text));
+    }
+    let max_depth = entry.max_depth.unwrap_or(40);
+    if !(1..=100).contains(&max_depth) {
+        return Err(ConfigError::new(at("maxDepth"), "maxDepth must be 1-100"));
+    }
+    Ok(ConfiguredEngine {
+        stamp: EngineProfile {
+            id: entry.id,
+            version: entry.version,
+            weights_hash: entry.weights_hash,
+            // OpenPly is the desktop engine host: the stamp says so, as v1 requires.
+            backend: ProfileBackend::Desktop,
+            threads: entry.threads,
+            hash_mb: entry.hash_mb,
+            skill_limit: entry.skill_limit,
+            ep_curve_version: entry.ep_curve_version,
+            protocol_version: entry.protocol_version,
+        },
+        launch: EngineConfig {
+            path,
+            threads: entry.threads,
+            hash_mb: entry.hash_mb,
+            options,
+        },
+        max_depth,
+    })
+}
+
+type CancelMap = Arc<Mutex<HashMap<String, watch::Sender<bool>>>>;
+
+/// The production backend.
+pub struct LiveBackend {
+    runtime: tokio::runtime::Runtime,
+    archive: Arc<Mutex<Option<Archive>>>,
+    engines: EnginesConfig,
+    sealed: Mutex<SealedStore>,
+    /// Cancellation flags for in-flight v1 analyses (shared with the analysis tasks).
+    cancels: CancelMap,
+    /// Board state of each live game, used only to turn SAN into UCI.
+    positions: Mutex<HashMap<String, Chess>>,
+    /// `link.sealed_live` as read at start-up; the store is built with the same value.
+    sealed_live: bool,
+    default_profile: Option<String>,
+}
+
+impl LiveBackend {
+    /// Opens the archive and the engine config. Neither failure is fatal: the host still serves
+    /// whatever is available and reports the rest in `hello.configErrors`.
+    pub fn open(data_dir: &Path, config_path: &Path) -> Result<LiveBackend, RequestError> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|error| {
+                RequestError::new(
+                    ErrorCode::InternalError,
+                    format!("could not start the async runtime: {error}"),
+                )
+            })?;
+        let mut errors = Vec::new();
+        if let Err(error) = std::fs::create_dir_all(data_dir) {
+            errors.push(ConfigError::new(
+                data_dir.to_string_lossy(),
+                format!("data directory could not be created ({error})"),
+            ));
+        }
+        let archive_path = data_dir.join("openply.sqlite");
+        // The host must stay useful even when the archive is unusable: engine analysis does not
+        // depend on it, and a panic from a shared component must not take the bridge down.
+        let opened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Archive::open(&archive_path)
+        }));
+        let archive = match opened {
+            Ok(Ok(archive)) => Some(archive),
+            Ok(Err(error)) => {
+                errors.push(ConfigError::new(
+                    archive_path.to_string_lossy(),
+                    format!("archive could not be opened ({error})"),
+                ));
+                None
+            }
+            Err(_) => {
+                tracing::error!("opening the archive panicked; serving without it");
+                errors.push(ConfigError::new(
+                    archive_path.to_string_lossy(),
+                    "archive could not be opened (internal error)",
+                ));
+                None
+            }
+        };
+        let mut engines = EnginesConfig::load(config_path);
+        errors.append(&mut engines.errors);
+        engines.errors = errors;
+        let sealed_live = archive
+            .as_ref()
+            .and_then(|archive| setting_bool(archive, SETTING_SEALED_LIVE))
+            .unwrap_or(false);
+        let default_profile = archive
+            .as_ref()
+            .and_then(|archive| {
+                archive
+                    .get_setting(SETTING_ENGINE_PROFILE)
+                    .ok()
+                    .flatten()
+                    .and_then(|value| value.as_str().map(str::to_string))
+            })
+            .filter(|id| engines.profile(id).is_some());
+        Ok(LiveBackend {
+            runtime,
+            archive: Arc::new(Mutex::new(archive)),
+            engines,
+            sealed: Mutex::new(SealedStore::new(sealed_live, MAX_LIVE_GAMES, LIVE_MAX_AGE)),
+            cancels: Arc::new(Mutex::new(HashMap::new())),
+            positions: Mutex::new(HashMap::new()),
+            sealed_live,
+            default_profile,
+        })
+    }
+
+    fn with_archive<T>(
+        &self,
+        work: impl FnOnce(&Archive) -> Result<T, CoreError>,
+    ) -> Result<Option<T>, RequestError> {
+        let guard = self.archive.lock().expect("archive lock");
+        match guard.as_ref() {
+            Some(archive) => work(archive).map(Some).map_err(RequestError::from),
+            None => Ok(None),
+        }
+    }
+
+    fn require_archive(&self) -> Result<(), RequestError> {
+        if self.archive.lock().expect("archive lock").is_some() {
+            Ok(())
+        } else {
+            Err(RequestError::new(
+                ErrorCode::Refused,
+                "the OpenPly archive is not available; see configErrors in hello",
+            ))
+        }
+    }
+
+    fn engine_for(&self, id: &str) -> Result<ConfiguredEngine, RequestError> {
+        self.engines.profile(id).cloned().ok_or_else(|| {
+            RequestError::new(
+                ErrorCode::UnknownProfile,
+                format!("no configured engine profile \"{id}\"; check configErrors in hello"),
+            )
+        })
+    }
+
+    /// Runs a whole-game review in the background: fast pass first (stored as evals as it lands),
+    /// then grading. The extension already has its `live.end` ack by then.
+    fn queue_analysis(&self, game: Game, seed: Vec<PositionEval>, engine: ConfiguredEngine) {
+        let archive = Arc::clone(&self.archive);
+        let profile = engine.stamp.clone();
+        let launch = engine.launch.clone();
+        self.runtime.spawn(async move {
+            let mut engine = match Engine::start(launch).await {
+                Ok(engine) => engine,
+                Err(error) => {
+                    tracing::warn!(%error, "could not start the engine for a queued review");
+                    return;
+                }
+            };
+            let passes = default_passes();
+            let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+            let store = Arc::clone(&archive);
+            let drain = tokio::spawn(async move {
+                while let Some(progress) = progress_rx.recv().await {
+                    if let Progress::PassDone { evals, .. } = progress
+                        && let Ok(guard) = store.lock()
+                        && let Some(archive) = guard.as_ref()
+                        && let Err(error) = archive.put_evals(&evals)
+                    {
+                        tracing::warn!(%error, "could not store a review pass");
+                    }
+                }
+            });
+            let (_cancel_tx, cancel_rx) = watch::channel(false);
+            let result = analyse_game(
+                &mut engine,
+                &profile,
+                &game,
+                &passes,
+                &seed,
+                progress_tx,
+                cancel_rx,
+            )
+            .await;
+            let _ = engine.shutdown().await;
+            let _ = drain.await;
+            let evals: GameEvals = match result {
+                Ok(evals) => evals,
+                Err(error) => {
+                    tracing::warn!(%error, "queued review failed");
+                    return;
+                }
+            };
+            let context = GradingContext {
+                white_rating: game.white.rating,
+                black_rating: game.black.rating,
+                rules_version: RULES_VERSION.to_string(),
+            };
+            let analysis =
+                match grade_game(&game, &evals, &context, &GradeOptions::default(), now_ms()) {
+                    Ok(analysis) => analysis,
+                    Err(error) => {
+                        tracing::warn!(%error, "queued review could not be graded");
+                        return;
+                    }
+                };
+            if let Ok(guard) = archive.lock()
+                && let Some(archive) = guard.as_ref()
+            {
+                if let Err(error) = archive.put_evals(&evals) {
+                    tracing::warn!(%error, "could not store evals");
+                }
+                if let Err(error) = archive.put_analysis(&analysis) {
+                    tracing::warn!(%error, "could not store the graded analysis");
+                }
+            }
+            tracing::info!(game = %game.id, profile = %profile.id, "queued review finished");
+        });
+    }
+
+    /// SAN -> UCI for a live ply, using the tracked board of that live game.
+    fn derive_uci(&self, live_id: &str, san: &str) -> Result<String, RequestError> {
+        let positions = self.positions.lock().expect("positions lock");
+        let position = positions.get(live_id).ok_or_else(|| {
+            RequestError::new(
+                ErrorCode::Refused,
+                format!("live game \"{live_id}\" was not begun"),
+            )
+        })?;
+        uci_from_san(position, san)
+    }
+
+    /// Applies a move to the tracked board; a failure is only logged (the ply is still recorded).
+    fn advance(&self, live_id: &str, uci: &str) {
+        let mut positions = self.positions.lock().expect("positions lock");
+        let Some(position) = positions.get_mut(live_id) else {
+            return;
+        };
+        match uci.parse::<UciMove>() {
+            Ok(mv) => match mv.to_move(position) {
+                Ok(legal) => position.play_unchecked(legal),
+                Err(error) => tracing::warn!(%error, live_id, uci, "could not replay a live ply"),
+            },
+            Err(error) => tracing::warn!(%error, live_id, uci, "unreadable live ply"),
+        }
+    }
+
+    /// Whether the sealed store accepts live data (settings opt-in, read at start-up).
+    fn sealed_enabled(&self) -> bool {
+        self.sealed_live
+    }
+}
+
+fn setting_bool(archive: &Archive, key: &str) -> Option<bool> {
+    archive
+        .get_setting(key)
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool())
+}
+
+fn seal_error(error: SealError) -> RequestError {
+    match error {
+        SealError::Disabled => RequestError::new(
+            ErrorCode::Disabled,
+            "sealed live analysis is disabled in OpenPly's settings",
+        ),
+        SealError::UnknownLiveId => {
+            RequestError::new(ErrorCode::Refused, "this live game was not begun")
+        }
+        SealError::OutOfOrder => {
+            RequestError::invalid("live plies must arrive in order without gaps")
+        }
+        SealError::TooManyLiveGames => RequestError::new(
+            ErrorCode::Refused,
+            format!("at most {MAX_LIVE_GAMES} live games may be tracked at once"),
+        ),
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Turns a SAN move into UCI in the context of one position.
+fn uci_from_san(position: &Chess, san: &str) -> Result<String, RequestError> {
+    let parsed = SanPlus::from_str(san)
+        .map_err(|_| RequestError::invalid(format!("\"{san}\" is not a SAN move")))?;
+    let mv = parsed.san.to_move(position).map_err(|_| {
+        RequestError::invalid(format!(
+            "\"{san}\" is not legal in the live game's position"
+        ))
+    })?;
+    Ok(mv.to_uci(position.castles().mode()).to_string())
+}
+
+fn parse_position(fen: &str) -> Result<Chess, RequestError> {
+    Fen::from_ascii(fen.as_bytes())
+        .map_err(|error| RequestError::invalid(format!("invalid FEN: {error}")))?
+        .into_position(CastlingMode::Standard)
+        .map_err(|error| RequestError::invalid(format!("illegal position: {error}")))
+}
+
+/// Score -> (centipawns, mate distance) for one principal variation.
+fn score_parts(score: openply_core::Score) -> (i32, Option<i32>) {
+    match score {
+        openply_core::Score::Cp(cp) => (cp, None),
+        openply_core::Score::Mate(distance) if distance > 0 => (10_000, Some(distance)),
+        openply_core::Score::Mate(distance) => (-10_000, Some(distance)),
+    }
+}
+
+impl std::fmt::Debug for LiveBackend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveBackend")
+            .field("engines", &self.engines.engines.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Backend for LiveBackend {
+    fn describe(&self) -> HostDescription {
+        HostDescription {
+            backends: vec!["desktop".to_string()],
+            max_depth: self
+                .engines
+                .engines
+                .iter()
+                .map(|engine| engine.max_depth)
+                .max()
+                .unwrap_or(0),
+            threads: self
+                .engines
+                .engines
+                .iter()
+                .map(|engine| engine.stamp.threads)
+                .max()
+                .unwrap_or(0),
+            engine: protocol::ENGINE_NAME.to_string(),
+            version: protocol::HOST_VERSION.to_string(),
+            profiles: self
+                .engines
+                .engines
+                .iter()
+                .map(|engine| engine.stamp.clone())
+                .collect(),
+            config_errors: self.engines.errors.clone(),
+            archive_available: self.archive.lock().expect("archive lock").is_some(),
+            sealed_live: self.sealed_enabled(),
+        }
+    }
+
+    fn analyze(&self, job: AnalyzeJob) -> Result<(), RequestError> {
+        let engine = self.engine_for(&job.params.profile.id)?;
+        let limit = match (job.params.depth, job.params.nodes, job.params.movetime) {
+            (Some(depth), _, _) => SearchLimit::Depth(depth.min(engine.max_depth)),
+            (_, Some(nodes), _) => SearchLimit::Nodes(nodes),
+            (_, _, Some(movetime)) => SearchLimit::MoveTimeMs(movetime),
+            _ => SearchLimit::Depth(engine.max_depth),
+        };
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        self.cancels
+            .lock()
+            .expect("cancel lock")
+            .insert(job.request_id.clone(), cancel_tx);
+        let sink = job.sink.clone();
+        let request_id = job.request_id.clone();
+        let fen = job.params.fen.clone();
+        let multipv = job.params.multipv;
+        let cancels = Arc::clone(&self.cancels);
+        self.runtime.spawn(async move {
+            let mut engine = match Engine::start(engine.launch).await {
+                Ok(engine) => engine,
+                Err(error) => {
+                    sink.send(RequestError::from(error).to_frame(Some(&request_id)));
+                    sink.send(protocol::done_frame(
+                        &request_id,
+                        &AnalysisDone {
+                            best_move: None,
+                            cancelled: false,
+                            depth: None,
+                            nodes: None,
+                        },
+                    ));
+                    cancels.lock().expect("cancel lock").remove(&request_id);
+                    return;
+                }
+            };
+            let outcome = if *cancel_rx.borrow() {
+                Err(openply_engine::EngineError::Cancelled)
+            } else {
+                engine.analyse(&fen, limit, multipv).await
+            };
+            let _ = engine.shutdown().await;
+            cancels.lock().expect("cancel lock").remove(&request_id);
+            match outcome {
+                Ok(eval) => {
+                    // `cancel` cannot interrupt the search itself (the engine API has no token),
+                    // so a late cancel suppresses the result and reports `cancelled`.
+                    let cancelled = *cancel_rx.borrow();
+                    let pvs: Vec<PrincipalVariation> = eval
+                        .lines
+                        .iter()
+                        .map(|line| {
+                            let (cp, mate) = score_parts(line.score);
+                            PrincipalVariation {
+                                mv: line.uci.clone(),
+                                cp,
+                                mate,
+                                pv: line.pv.clone(),
+                            }
+                        })
+                        .collect();
+                    let nodes = eval.lines.first().and_then(|line| line.nodes);
+                    if !cancelled && !pvs.is_empty() {
+                        sink.send(protocol::update_frame(
+                            &request_id,
+                            &AnalysisUpdate {
+                                depth: eval.depth,
+                                nodes,
+                                pvs,
+                            },
+                        ));
+                    }
+                    sink.send(protocol::done_frame(
+                        &request_id,
+                        &AnalysisDone {
+                            best_move: eval.best().map(|line| line.uci.clone()),
+                            cancelled,
+                            depth: Some(eval.depth),
+                            nodes,
+                        },
+                    ));
+                }
+                Err(openply_engine::EngineError::Cancelled) => {
+                    sink.send(protocol::done_frame(
+                        &request_id,
+                        &AnalysisDone {
+                            best_move: None,
+                            cancelled: true,
+                            depth: None,
+                            nodes: None,
+                        },
+                    ));
+                }
+                Err(error) => {
+                    sink.send(RequestError::from(error).to_frame(Some(&request_id)));
+                    sink.send(protocol::done_frame(
+                        &request_id,
+                        &AnalysisDone {
+                            best_move: None,
+                            cancelled: false,
+                            depth: None,
+                            nodes: None,
+                        },
+                    ));
+                }
+            }
+        });
+        Ok(())
+    }
+
+    fn cancel(&self, request_id: &str) {
+        if let Some(sender) = self.cancels.lock().expect("cancel lock").remove(request_id) {
+            let _ = sender.send(true);
+        }
+    }
+
+    fn push(&self, envelope: &Value) -> Result<Vec<PushResult>, RequestError> {
+        self.require_archive()?;
+        let text = serde_json::to_string(envelope).map_err(|error| {
+            RequestError::invalid(format!("envelope could not be re-encoded ({error})"))
+        })?;
+        let parsed = openply_core::envelope::parse_envelope(&text, true)?;
+        let mut results = Vec::with_capacity(parsed.len());
+        for entry in parsed {
+            match entry {
+                Ok(game) => {
+                    let upsert = self.with_archive(|archive| archive.upsert_game(&game))?;
+                    results.push(match upsert {
+                        Some(result) => PushResult {
+                            game_id: Some(result.game_id.to_string()),
+                            status: result.outcome.into(),
+                            error: None,
+                        },
+                        None => PushResult {
+                            game_id: Some(game.id.to_string()),
+                            status: protocol::UpsertStatus::Failed,
+                            error: Some("the archive is not available".to_string()),
+                        },
+                    });
+                }
+                Err(error) => results.push(PushResult {
+                    game_id: None,
+                    status: protocol::UpsertStatus::Failed,
+                    error: Some(error.to_string()),
+                }),
+            }
+        }
+        Ok(results)
+    }
+
+    fn has(&self, game_ids: &[String]) -> Result<Vec<GamePresence>, RequestError> {
+        self.require_archive()?;
+        let mut presence = Vec::with_capacity(game_ids.len());
+        for id in game_ids {
+            let resolved = self
+                .with_archive(|archive| archive.resolve_id(id))?
+                .flatten();
+            match resolved {
+                Some(primary) => {
+                    let analysis = self
+                        .with_archive(|archive| archive.get_analysis(&primary, None))?
+                        .flatten();
+                    presence.push(GamePresence {
+                        game_id: id.clone(),
+                        present: true,
+                        analysed_depth: analysis.as_ref().map(|analysis| analysis.depth),
+                        profile: analysis.map(|analysis| analysis.profile),
+                    });
+                }
+                None => presence.push(GamePresence {
+                    game_id: id.clone(),
+                    present: false,
+                    analysed_depth: None,
+                    profile: None,
+                }),
+            }
+        }
+        Ok(presence)
+    }
+
+    fn analysis(&self, game_id: &str) -> Result<AnalysisPayload, RequestError> {
+        self.require_archive()?;
+        let absent = AnalysisPayload {
+            game_id: game_id.to_string(),
+            present: false,
+            profile: None,
+            depth: None,
+            complete: None,
+            evals: Vec::new(),
+        };
+        let Some(primary) = self
+            .with_archive(|archive| archive.resolve_id(game_id))?
+            .flatten()
+        else {
+            return Ok(absent);
+        };
+        let Some(game) = self
+            .with_archive(|archive| archive.get_game(&primary))?
+            .flatten()
+        else {
+            return Ok(absent);
+        };
+        let Some(analysis) = self
+            .with_archive(|archive| archive.get_analysis(&primary, None))?
+            .flatten()
+        else {
+            return Ok(absent);
+        };
+        Ok(AnalysisPayload {
+            game_id: game_id.to_string(),
+            present: true,
+            profile: Some(analysis.profile.clone()),
+            depth: Some(analysis.depth),
+            complete: Some(matches!(
+                analysis.status,
+                openply_core::AnalysisStatus::Complete
+            )),
+            evals: protocol::ply_evals_from(&game, &analysis),
+        })
+    }
+
+    fn insights(&self, limit: usize) -> Result<InsightSummary, RequestError> {
+        self.require_archive()?;
+        let games = self
+            .with_archive(|archive| archive.count_games(&GameQuery::default()))?
+            .unwrap_or(0);
+        let analysed = self
+            .with_archive(|archive| {
+                archive.count_games(&GameQuery {
+                    analysed_only: true,
+                    ..GameQuery::default()
+                })
+            })?
+            .unwrap_or(0);
+        let insights: Vec<InsightClaim> = Vec::new();
+        Ok(InsightSummary {
+            generated_at: now_ms(),
+            counts: InsightCounts {
+                games,
+                analysed,
+                insights: insights.len() as u64,
+            },
+            insights: insights.into_iter().take(limit).collect(),
+        })
+    }
+
+    fn open_app(&self, route: &str) -> Result<String, RequestError> {
+        crate::deep_link::open(route)
+            .map_err(|error| RequestError::new(ErrorCode::AppOpenFailed, error))
+    }
+
+    fn live_begin(&self, live_id: &str, initial_fen: &str) -> Result<(), RequestError> {
+        let position = parse_position(initial_fen)?;
+        self.sealed
+            .lock()
+            .expect("sealed lock")
+            .begin(live_id, initial_fen)
+            .map_err(seal_error)?;
+        self.positions
+            .lock()
+            .expect("positions lock")
+            .insert(live_id.to_string(), position);
+        Ok(())
+    }
+
+    fn live_ply(&self, ply: &LivePly) -> Result<(), RequestError> {
+        if !self.sealed_live {
+            return Err(seal_error(SealError::Disabled));
+        }
+        let uci = match &ply.uci {
+            Some(uci) => uci.clone(),
+            None => self.derive_uci(&ply.live_id, &ply.san)?,
+        };
+        self.sealed
+            .lock()
+            .expect("sealed lock")
+            .ply(&ply.live_id, ply.ply, &uci, ply.clock_ms)
+            .map_err(seal_error)?;
+        self.advance(&ply.live_id, &uci);
+        Ok(())
+    }
+
+    fn live_end(&self, live_id: &str, game_id: &str, result: &str) -> Result<(), RequestError> {
+        self.require_archive()?;
+        let id = GameId(game_id.to_string());
+        let seed = self
+            .sealed
+            .lock()
+            .expect("sealed lock")
+            .end(live_id, &id)
+            .map_err(seal_error)?;
+        self.positions
+            .lock()
+            .expect("positions lock")
+            .remove(live_id);
+        let Some(game) = self
+            .with_archive(|archive| archive.get_game(&id))?
+            .flatten()
+        else {
+            tracing::info!(
+                %game_id,
+                result,
+                "live game ended but is not in the archive; nothing to review"
+            );
+            return Ok(());
+        };
+        let engine =
+            match &self.default_profile {
+                Some(id) => self.engine_for(id),
+                None => self.engines.engines.first().cloned().ok_or_else(|| {
+                    RequestError::new(ErrorCode::Refused, "no engine is configured")
+                }),
+            };
+        match engine {
+            Ok(engine) => self.queue_analysis(game, seed, engine),
+            Err(error) => tracing::warn!(%error, "live game ended without a usable engine"),
+        }
+        Ok(())
+    }
+
+    fn live_abandon(&self, live_id: &str) {
+        self.sealed.lock().expect("sealed lock").abandon(live_id);
+        self.positions
+            .lock()
+            .expect("positions lock")
+            .remove(live_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXTURE: &str = r#"{
+      "profiles": [
+        {
+          "id": "fake-uci",
+          "version": "1.0",
+          "weightsHash": "fixture-no-weights",
+          "threads": 1,
+          "hashMb": 16,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1,
+          "executable": "__EXECUTABLE__",
+          "args": [],
+          "options": {"Ponder": false},
+          "maxDepth": 24
+        }
+      ]
+    }"#;
+
+    fn fixture(exe: &Path) -> String {
+        FIXTURE.replace(
+            "__EXECUTABLE__",
+            &exe.to_string_lossy().replace('\\', "\\\\"),
+        )
+    }
+
+    #[test]
+    fn accepts_a_profile_whose_executable_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("engine.exe");
+        std::fs::write(&exe, b"stub").unwrap();
+        let config = EnginesConfig::parse(&fixture(&exe), Path::new("engines.json"));
+        assert!(config.errors.is_empty(), "{:?}", config.errors);
+        let engine = config.profile("fake-uci").unwrap();
+        assert_eq!(engine.max_depth, 24);
+        assert_eq!(engine.stamp.hash_mb, 16);
+        assert_eq!(
+            engine.launch.options,
+            vec![("Ponder".to_string(), "false".to_string())]
+        );
+    }
+
+    #[test]
+    fn reports_a_missing_executable_as_a_config_error() {
+        let config = EnginesConfig::parse(
+            &fixture(Path::new("C:/engines/missing.exe")),
+            Path::new("engines.json"),
+        );
+        assert!(config.engines.is_empty());
+        assert_eq!(config.errors.len(), 1);
+        assert_eq!(config.errors[0].code, "config_error");
+        assert!(config.errors[0].path.ends_with("executable"));
+    }
+
+    #[test]
+    fn refuses_a_relative_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("engine.exe");
+        std::fs::write(&exe, b"stub").unwrap();
+        let relative = FIXTURE.replace(
+            "__EXECUTABLE__",
+            exe.file_name().unwrap().to_string_lossy().as_ref(),
+        );
+        let config = EnginesConfig::parse(&relative, Path::new("engines.json"));
+        assert_eq!(config.errors.len(), 1);
+        assert!(config.errors[0].message.contains("absolute"));
+    }
+
+    #[test]
+    fn refuses_a_stamp_for_another_protocol() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("engine.exe");
+        std::fs::write(&exe, b"stub").unwrap();
+        let text = fixture(&exe).replace("\"protocolVersion\": 1", "\"protocolVersion\": 2");
+        let config = EnginesConfig::parse(&text, Path::new("engines.json"));
+        assert_eq!(config.errors.len(), 1);
+        assert!(config.errors[0].message.contains("protocol"));
+    }
+
+    #[test]
+    fn missing_file_is_one_structured_error_and_no_engines() {
+        let config = EnginesConfig::load(Path::new("C:/definitely/not/here.json"));
+        assert!(config.engines.is_empty());
+        assert_eq!(config.errors.len(), 1);
+    }
+
+    #[test]
+    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
+    fn live_begin_is_refused_while_the_feature_is_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();
+        assert!(
+            !backend.describe().sealed_live,
+            "sealed live is off by default"
+        );
+        let error = backend
+            .live_begin("live-1", openply_core::START_FEN)
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Disabled);
+    }
+
+    /// A host with no config and no usable archive still describes itself: `hello` stays
+    /// answerable and the problems are structured records, never a crash.
+    #[test]
+    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
+    fn describes_an_empty_host_without_panicking() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();
+        let description = backend.describe();
+        assert!(description.profiles.is_empty());
+        assert_eq!(description.max_depth, 0);
+        assert_eq!(description.threads, 0);
+        assert!(
+            !description.config_errors.is_empty(),
+            "a missing engines.json must be reported"
+        );
+        assert!(
+            description
+                .config_errors
+                .iter()
+                .all(|error| error.code == "config_error")
+        );
+    }
+
+    #[test]
+    fn converts_san_to_uci_for_a_live_ply() {
+        let start = parse_position(openply_core::START_FEN).unwrap();
+        assert_eq!(uci_from_san(&start, "e4").unwrap(), "e2e4");
+        assert_eq!(uci_from_san(&start, "Nf3").unwrap(), "g1f3");
+        assert!(
+            uci_from_san(&start, "O-O").is_err(),
+            "castling is illegal here"
+        );
+        assert!(uci_from_san(&start, "Qxe8").is_err());
+        assert!(uci_from_san(&start, "not-a-move").is_err());
+    }
+
+    #[test]
+    fn reads_a_fen_with_black_to_move() {
+        let position =
+            parse_position("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").unwrap();
+        assert_eq!(uci_from_san(&position, "e5").unwrap(), "e7e5");
+        assert!(parse_position("not a fen").is_err());
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/app-open.schema.json",
+  "title": "app.open (extension -> host)",
+  "description": "Opens an openply:// route with the OS handler. Routes are validated against PLAN.md 3.1 before an opener sees them; only navigating routes exist.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "route"
+  ],
+  "properties": {
+    "type": {
+      "const": "app.open"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "route": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(openply://)?(game/[A-Za-z0-9._:%-]+|player/(chesscom|lichess)/[A-Za-z0-9._%-]+|insights|import\\?[A-Za-z0-9._%-]+=[A-Za-z0-9._%-]*(&[A-Za-z0-9._%-]+=[A-Za-z0-9._%-]*)*)$"
+    }
+  }
+}

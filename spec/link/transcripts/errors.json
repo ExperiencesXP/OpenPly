@@ -1,0 +1,241 @@
+{
+  "name": "errors",
+  "protocol": "v1",
+  "backend": "standard",
+  "notes": "Every refusal OpenSkak can provoke, answered as a structured error frame rather than a crash. Codes are part of the contract; messages are assertions too, so wording changes are visible in review.",
+  "steps": [
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "early-1",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 1,
+        "depth": 12,
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 4,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "early-1",
+          "code": "handshake_required",
+          "message": "send hello before analyze"
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "archive.has",
+        "requestId": "early-2",
+        "gameIds": ["chesscom:1"]
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "early-2",
+          "code": "handshake_required",
+          "message": "send hello before any other message"
+        }
+      ]
+    },
+    {
+      "request": { "type": "hello", "protocolVersion": 0 },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": null,
+          "code": "protocol_mismatch",
+          "message": "this host speaks protocol 2, the peer asked for 0"
+        }
+      ]
+    },
+    {
+      "request": { "type": "hello", "protocolVersion": 1 },
+      "responses": [
+        {
+          "type": "hello",
+          "protocolVersion": 1,
+          "host": "openply_link",
+          "hostVersion": "<version>",
+          "backends": ["desktop"],
+          "maxDepth": 40,
+          "threads": 4,
+          "engine": "openply",
+          "version": "<version>",
+          "profiles": [
+            {
+              "id": "stockfish-17",
+              "version": "17",
+              "weightsHash": "nnue-default",
+              "backend": "desktop",
+              "threads": 4,
+              "hashMb": 512,
+              "epCurveVersion": "lichess-win-percent-v1",
+              "protocolVersion": 1
+            }
+          ],
+          "configErrors": [],
+          "description": {
+            "backends": ["desktop"],
+            "maxDepth": 40,
+            "threads": 4,
+            "protocolVersion": 1,
+            "engine": "openply",
+            "version": "<version>",
+            "profiles": [
+              {
+                "id": "stockfish-17",
+                "version": "17",
+                "weightsHash": "nnue-default",
+                "backend": "desktop",
+                "threads": 4,
+                "hashMb": 512,
+                "epCurveVersion": "lichess-win-percent-v1",
+                "protocolVersion": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": { "type": "archive.push", "requestId": "v1-only", "envelope": { "format": "openskak.games.v1", "games": [] } },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "v1-only",
+          "code": "unsupported_message",
+          "message": "this message needs protocol 2; this connection negotiated 1"
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "unknown-profile-1",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 1,
+        "depth": 12,
+        "profile": {
+          "id": "lc0-30",
+          "version": "30",
+          "weightsHash": "bt4",
+          "backend": "desktop",
+          "threads": 2,
+          "hashMb": 256,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "unknown-profile-1",
+          "code": "unknown_profile",
+          "message": "no configured engine profile \"lc0-30\"; check configErrors in hello"
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "stamp-mismatch-1",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 1,
+        "depth": 12,
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 8,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "stamp-mismatch-1",
+          "code": "stamp_mismatch",
+          "message": "profile \"stockfish-17\" does not match the configured stamp; requests may not vary threads, hash or weights"
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "bad-fen-1",
+        "fen": "this is not a fen",
+        "multipv": 1,
+        "depth": 12,
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 4,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "bad-fen-1",
+          "code": "invalid_request",
+          "message": "invalid FEN: a FEN has six space-separated fields"
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "unknown-field-1",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 1,
+        "depth": 12,
+        "hash": 64,
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 4,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "unknown-field-1",
+          "code": "invalid_request",
+          "message": "unknown field \"hash\" for message \"analyze\""
+        }
+      ]
+    },
+    {
+      "request": { "type": "delete_everything", "requestId": "unknown-type-1" },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "unknown-type-1",
+          "code": "unsupported_message",
+          "message": "unknown message type \"delete_everything\""
+        }
+      ]
+    }
+  ]
+}

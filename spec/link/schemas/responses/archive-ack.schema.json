@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/archive-ack.schema.json",
+  "title": "archive.ack payload",
+  "description": "One result per game in the pushed envelope: inserted, duplicate or updated. A game that could not be read is failed, and the rest of the batch still lands.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "results"
+  ],
+  "properties": {
+    "type": {
+      "const": "archive.ack"
+    },
+    "results": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gameId",
+          "status"
+        ],
+        "properties": {
+          "gameId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "inserted",
+              "duplicate",
+              "updated",
+              "failed"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/app-ack.schema.json",
+  "title": "app.ack payload",
+  "description": "The route was handed to the OS handler (route is the canonical form).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "opened",
+    "route"
+  ],
+  "properties": {
+    "type": {
+      "const": "app.ack"
+    },
+    "opened": {
+      "const": true
+    },
+    "route": {
+      "type": "string"
+    }
+  }
+}

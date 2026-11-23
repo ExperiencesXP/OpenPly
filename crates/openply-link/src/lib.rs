@@ -8,8 +8,23 @@
 //! in `spec/link/` and are vendored into OpenSkak.
 //!
 //! FROZEN CONTRACT: `framing` signatures; message types are owned by lane L and `spec/link/`.
+//!
+//! Module map:
+//!
+//! * [`framing`] — the byte format and its limits.
+//! * [`protocol`] — every message, validation and frame constructor; mirrors `spec/link/schemas`.
+//! * [`server`] — the dispatcher and the [`server::Backend`] seam.
+//! * [`backend`] — the shipped backend (archive, engines, sealed store, deep links).
+//! * [`manifest`] — Firefox host registration (`openply_link`, plus the `openskak_desktop` alias).
+//! * [`deep_link`] — `openply://` validation and launching.
+//! * [`fake`] — an in-memory backend for tests and the golden transcripts.
 
+pub mod backend;
+pub mod deep_link;
+pub mod fake;
 pub mod framing;
 pub mod manifest;
 pub mod protocol;
 pub mod server;
+
+pub use protocol::PROTOCOL_VERSION;
