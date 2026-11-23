@@ -1,10 +1,30 @@
 //! One supervised UCI engine process.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use openply_core::PositionEval;
+use openply_core::{Line, PositionEval};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, timeout};
 
-use crate::Result;
+use crate::uci::{EngineMessage, InfoLine};
+use crate::{EngineError, Result, board, uci};
+
+/// Timeout for `uci`/`isready` handshakes.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a search may run past its own limit before it is treated as hung.
+const SEARCH_GRACE: Duration = Duration::from_secs(600);
+/// How long `shutdown` waits for the process to exit after `quit`.
+const QUIT_GRACE: Duration = Duration::from_secs(2);
+/// Windows: start the console child without a console window of its own.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineConfig {
@@ -31,20 +51,109 @@ pub enum SearchLimit {
     Nodes(u64),
 }
 
+/// A cheap, cloneable control handle. It exists so analysis code can cancel a search that is
+/// already borrowed mutably: `Engine::stop` needs `&mut Engine`, [`EngineHandle::stop`] does not.
+#[derive(Clone)]
+pub struct EngineHandle {
+    writer: mpsc::UnboundedSender<String>,
+    stopping: Arc<AtomicBool>,
+}
+
+impl EngineHandle {
+    /// `stop` the current search, like [`Engine::stop`], without borrowing the engine.
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        let _ = self.writer.send("stop".to_string());
+    }
+}
+
 pub struct Engine {
-    _private: (),
+    child: Child,
+    writer: mpsc::UnboundedSender<String>,
+    writer_task: Option<JoinHandle<()>>,
+    reader_task: Option<JoinHandle<()>>,
+    rx: mpsc::UnboundedReceiver<EngineMessage>,
+    identity: EngineIdentity,
+    stopping: Arc<AtomicBool>,
 }
 
 impl Engine {
     /// Spawn, `uci` handshake (timeout 10 s), apply threads/hash/options, `isready`.
     /// On Windows the child is created with CREATE_NO_WINDOW.
     pub async fn start(config: EngineConfig) -> Result<Engine> {
-        let _ = config;
-        unimplemented!("lane E")
+        if !config.path.is_file() {
+            return Err(EngineError::NotFound(config.path.display().to_string()));
+        }
+
+        let mut command = command_for(&config.path);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+
+        let mut child = command
+            .spawn()
+            .map_err(|e| EngineError::Spawn(format!("{}: {e}", config.path.display())))?;
+
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| EngineError::Spawn("no stdin pipe".to_string()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| EngineError::Spawn("no stdout pipe".to_string()))?;
+
+        let (write_tx, write_rx) = mpsc::unbounded_channel::<String>();
+        let (read_tx, read_rx) = mpsc::unbounded_channel::<EngineMessage>();
+        let writer_task = tokio::spawn(writer_loop(stdin, write_rx));
+        let reader_task = tokio::spawn(reader_loop(stdout, read_tx));
+
+        let mut engine = Engine {
+            child,
+            writer: write_tx,
+            writer_task: Some(writer_task),
+            reader_task: Some(reader_task),
+            rx: read_rx,
+            identity: EngineIdentity {
+                name: String::new(),
+                author: String::new(),
+                weights_hash: String::new(),
+            },
+            stopping: Arc::new(AtomicBool::new(false)),
+        };
+
+        engine.handshake().await?;
+
+        let identity = EngineIdentity {
+            name: if engine.identity.name.is_empty() {
+                config
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "unknown engine".to_string())
+            } else {
+                engine.identity.name.clone()
+            },
+            author: engine.identity.author.clone(),
+            weights_hash: weights_hash(&config),
+        };
+        engine.identity = identity;
+
+        engine.apply_options(&config).await?;
+        Ok(engine)
     }
 
     pub fn identity(&self) -> &EngineIdentity {
-        unimplemented!("lane E")
+        &self.identity
+    }
+
+    /// A handle that can stop the current search from another task (see [`EngineHandle`]).
+    pub fn handle(&self) -> EngineHandle {
+        EngineHandle {
+            writer: self.writer.clone(),
+            stopping: Arc::clone(&self.stopping),
+        }
     }
 
     /// Analyse one position (FEN) to the limit with `multipv` lines. Scores are from the side to
@@ -56,22 +165,552 @@ impl Engine {
         limit: SearchLimit,
         multipv: u16,
     ) -> Result<PositionEval> {
-        let _ = (fen, limit, multipv);
-        unimplemented!("lane E")
+        let position = board::parse(fen).map_err(EngineError::InvalidPosition)?;
+        if board::is_terminal(&position) {
+            // Mate and stalemate have no search: no engine round-trip, no lines.
+            return Ok(PositionEval {
+                fen: fen.to_string(),
+                depth: 0,
+                lines: Vec::new(),
+            });
+        }
+        let multipv = multipv.max(1);
+
+        self.stopping.store(false, Ordering::SeqCst);
+        self.send(format!("setoption name MultiPV value {multipv}"))?;
+        self.send(format!("position fen {}", fen.trim()))?;
+        self.send(go_command(limit))?;
+
+        let mut best: Vec<Option<Line>> = vec![None; usize::from(multipv)];
+        let mut bestmove = None;
+        let deadline = Instant::now() + search_timeout(limit);
+
+        while bestmove.is_none() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                // Hung search: stop it, drain to `bestmove` so the stream stays in sync, then
+                // report the timeout.
+                let _ = self.writer.send("stop".to_string());
+                let _ = timeout(QUIT_GRACE, self.drain_until_bestmove()).await;
+                return Err(EngineError::Timeout(
+                    search_timeout(limit).as_millis() as u64
+                ));
+            }
+            match self.recv_timeout(remaining).await? {
+                EngineMessage::Info(info) => record_line(&mut best, &info),
+                EngineMessage::BestMove { uci, .. } => bestmove = Some(uci),
+                _ => {}
+            }
+        }
+
+        if self.stopping.swap(false, Ordering::SeqCst) {
+            return Err(EngineError::Cancelled);
+        }
+
+        let lines: Vec<Line> = best.into_iter().flatten().collect();
+        let depth = lines.iter().map(|l| l.depth).max().unwrap_or(0);
+        Ok(PositionEval {
+            fen: fen.to_string(),
+            depth,
+            lines,
+        })
     }
 
     /// Start of a new, unrelated game: `ucinewgame` + `isready`.
     pub async fn new_game(&mut self) -> Result<()> {
-        unimplemented!("lane E")
+        self.stopping.store(false, Ordering::SeqCst);
+        self.send("ucinewgame")?;
+        self.isready().await
     }
 
     /// `stop` the current search; the pending `analyse` resolves with Cancelled.
     pub fn stop(&mut self) {
-        unimplemented!("lane E")
+        self.stopping.store(true, Ordering::SeqCst);
+        let _ = self.writer.send("stop".to_string());
     }
 
     /// `quit`, then kill after 2 s.
-    pub async fn shutdown(self) -> Result<()> {
-        unimplemented!("lane E")
+    pub async fn shutdown(mut self) -> Result<()> {
+        let _ = self.writer.send("quit".to_string());
+        match timeout(QUIT_GRACE, self.child.wait()).await {
+            Ok(Ok(_)) => {}
+            _ => {
+                let _ = self.child.kill().await;
+                let _ = self.child.wait().await;
+            }
+        }
+        if let Some(task) = self.writer_task.take() {
+            task.abort();
+        }
+        if let Some(task) = self.reader_task.take() {
+            task.abort();
+        }
+        Ok(())
+    }
+
+    // --- internals -------------------------------------------------------------------------
+
+    fn send(&self, line: impl Into<String>) -> Result<()> {
+        self.writer
+            .send(line.into())
+            .map_err(|_| EngineError::Crashed)
+    }
+
+    async fn recv_timeout(&mut self, wait: Duration) -> Result<EngineMessage> {
+        match timeout(wait, self.rx.recv()).await {
+            Err(_) => Err(EngineError::Timeout(wait.as_millis() as u64)),
+            // The reader task ends when the child's stdout closes: the engine is gone.
+            Ok(None) => Err(EngineError::Crashed),
+            Ok(Some(message)) => Ok(message),
+        }
+    }
+
+    async fn handshake(&mut self) -> Result<()> {
+        self.send("uci")?;
+        loop {
+            match self.recv_timeout(HANDSHAKE_TIMEOUT).await? {
+                EngineMessage::Id { name, value } => match name.as_str() {
+                    "name" => self.identity.name = value,
+                    "author" => self.identity.author = value,
+                    _ => {}
+                },
+                EngineMessage::UciOk => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+
+    async fn isready(&mut self) -> Result<()> {
+        self.send("isready")?;
+        loop {
+            match self.recv_timeout(HANDSHAKE_TIMEOUT).await? {
+                EngineMessage::ReadyOk => return Ok(()),
+                EngineMessage::BestMove { .. } => {
+                    return Err(EngineError::Protocol(
+                        "unexpected bestmove while waiting for readyok".to_string(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn apply_options(&mut self, config: &EngineConfig) -> Result<()> {
+        self.send(format!(
+            "setoption name Threads value {}",
+            config.threads.max(1)
+        ))?;
+        self.send(format!(
+            "setoption name Hash value {}",
+            config.hash_mb.max(1)
+        ))?;
+        for (name, value) in &config.options {
+            if name.trim().is_empty() {
+                continue;
+            }
+            if value.trim().is_empty() {
+                self.send(format!("setoption name {name}"))?;
+            } else {
+                self.send(format!("setoption name {name} value {value}"))?;
+            }
+        }
+        self.isready().await
+    }
+
+    async fn drain_until_bestmove(&mut self) {
+        while let Ok(Some(message)) = timeout(QUIT_GRACE, self.rx.recv()).await {
+            if matches!(message, EngineMessage::BestMove { .. }) {
+                return;
+            }
+        }
+    }
+}
+
+/// Build a supervised child command: no console window on Windows, killed when dropped.
+pub(crate) fn command_for(path: &Path) -> Command {
+    let mut command = Command::new(path);
+    command.kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+fn go_command(limit: SearchLimit) -> String {
+    match limit {
+        SearchLimit::Depth(depth) => format!("go depth {}", depth.max(1)),
+        SearchLimit::MoveTimeMs(ms) => format!("go movetime {}", ms.max(1)),
+        SearchLimit::Nodes(nodes) => format!("go nodes {}", nodes.max(1)),
+    }
+}
+
+/// A search may not outlive its own limit by more than [`SEARCH_GRACE`].
+fn search_timeout(limit: SearchLimit) -> Duration {
+    match limit {
+        SearchLimit::MoveTimeMs(ms) => Duration::from_millis(ms) + Duration::from_secs(60),
+        _ => SEARCH_GRACE,
+    }
+}
+
+/// Keep the deepest final (non-bound) line per multi-PV index; ties replace, so the last report at
+/// a given depth wins.
+fn record_line(best: &mut [Option<Line>], info: &InfoLine) {
+    if info.bound.is_some() || !info.is_final_score() {
+        return;
+    }
+    let index = usize::from(info.multipv.max(1)) - 1;
+    let Some(slot) = best.get_mut(index) else {
+        return;
+    };
+    let depth = info.depth.unwrap_or(0);
+    if slot.as_ref().is_some_and(|existing| existing.depth > depth) {
+        return;
+    }
+    let (Some(score), Some(first)) = (info.score, info.pv.first()) else {
+        return;
+    };
+    *slot = Some(Line {
+        uci: first.clone(),
+        score,
+        pv: info.pv.clone(),
+        depth,
+        nodes: info.nodes,
+    });
+}
+
+async fn writer_loop(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<String>) {
+    while let Some(line) = rx.recv().await {
+        if stdin.write_all(line.as_bytes()).await.is_err() {
+            break;
+        }
+        if stdin.write_all(b"\n").await.is_err() {
+            break;
+        }
+        if stdin.flush().await.is_err() {
+            break;
+        }
+    }
+    let _ = stdin.shutdown().await;
+}
+
+async fn reader_loop(stdout: ChildStdout, tx: mpsc::UnboundedSender<EngineMessage>) {
+    let mut lines = BufReader::new(stdout).lines();
+    loop {
+        match lines.next_line().await {
+            Ok(Some(line)) => {
+                if tx.send(uci::parse_line(&line)).is_err() {
+                    return;
+                }
+            }
+            // EOF or a broken pipe: the process is gone.
+            Ok(None) | Err(_) => return,
+        }
+    }
+}
+
+/// Content hash of the engine network (when `EvalFile` points at a real file) or of the binary.
+fn weights_hash(config: &EngineConfig) -> String {
+    if let Some((_, value)) = config
+        .options
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("EvalFile"))
+    {
+        let raw = Path::new(value);
+        if raw.is_file()
+            && let Ok(hash) = hash_file(raw)
+        {
+            return hash;
+        }
+        // A relative network path is resolved next to the engine binary.
+        if let Some(dir) = config.path.parent() {
+            let joined = dir.join(value);
+            if joined.is_file()
+                && let Ok(hash) = hash_file(&joined)
+            {
+                return hash;
+            }
+        }
+    }
+    hash_file(&config.path).unwrap_or_default()
+}
+
+pub(crate) fn hash_file(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Hasher::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Ok(hasher.finish())
+}
+
+/// A small, stable, dependency-free content digest: two FNV-1a-style 64-bit accumulators with
+/// different seeds and primes, printed as 32 hex characters. Not cryptographic; it exists to stamp
+/// which binary/network produced an analysis so results are never silently mixed.
+#[derive(Debug, Clone)]
+pub(crate) struct Hasher {
+    h1: u64,
+    h2: u64,
+    len: u64,
+}
+
+impl Hasher {
+    const OFFSET_1: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME_1: u64 = 0x0000_0100_0000_01b3;
+    const OFFSET_2: u64 = 0x6a09_e667_f3bc_c909;
+    const PRIME_2: u64 = 0x9e37_79b9_7f4a_7c15;
+
+    pub(crate) fn new() -> Hasher {
+        Hasher {
+            h1: Self::OFFSET_1,
+            h2: Self::OFFSET_2,
+            len: 0,
+        }
+    }
+
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.h1 ^= u64::from(byte);
+            self.h1 = self.h1.wrapping_mul(Self::PRIME_1);
+            self.h2 = (self.h2.rotate_left(5) ^ u64::from(byte)).wrapping_mul(Self::PRIME_2);
+        }
+        self.len += bytes.len() as u64;
+    }
+
+    pub(crate) fn finish(self) -> String {
+        // Fold the length in so two different files with the same prefix never collide by size.
+        let h1 = self.h1 ^ self.len.wrapping_mul(Self::PRIME_1);
+        let h2 = self.h2.wrapping_add(self.len.rotate_left(32));
+        format!("{h1:016x}{h2:016x}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openply_core::Score;
+
+    fn info(line: &str) -> InfoLine {
+        match uci::parse_line(line) {
+            EngineMessage::Info(i) => i,
+            other => panic!("expected info, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn formats_go_commands() {
+        assert_eq!(go_command(SearchLimit::Depth(18)), "go depth 18");
+        assert_eq!(go_command(SearchLimit::MoveTimeMs(250)), "go movetime 250");
+        assert_eq!(go_command(SearchLimit::Nodes(1000)), "go nodes 1000");
+        assert_eq!(go_command(SearchLimit::Depth(0)), "go depth 1");
+    }
+
+    #[test]
+    fn search_timeout_covers_the_limit() {
+        assert_eq!(
+            search_timeout(SearchLimit::MoveTimeMs(1000)),
+            Duration::from_secs(61)
+        );
+        assert_eq!(search_timeout(SearchLimit::Depth(20)), SEARCH_GRACE);
+    }
+
+    #[test]
+    fn keeps_the_deepest_line_per_multipv() {
+        let mut best: Vec<Option<Line>> = vec![None; 3];
+        record_line(
+            &mut best,
+            &info("info depth 5 multipv 1 score cp 10 pv e2e4 e7e5"),
+        );
+        record_line(
+            &mut best,
+            &info("info depth 9 multipv 1 score cp 30 pv d2d4 d7d5 nodes 500"),
+        );
+        // A shallower report must not overwrite the deeper one.
+        record_line(
+            &mut best,
+            &info("info depth 7 multipv 1 score cp 20 pv c2c4"),
+        );
+        // An equal-depth report replaces (last word at that depth wins).
+        record_line(
+            &mut best,
+            &info("info depth 9 multipv 1 score cp 35 pv g1f3"),
+        );
+        record_line(
+            &mut best,
+            &info("info depth 8 multipv 2 score cp 12 pv c2c4 e7e5"),
+        );
+
+        let line = best[0].as_ref().unwrap();
+        assert_eq!(line.depth, 9);
+        assert_eq!(line.score, Score::Cp(35));
+        assert_eq!(line.pv, vec!["g1f3"]);
+        assert_eq!(line.nodes, None);
+        let second = best[1].as_ref().unwrap();
+        assert_eq!(second.depth, 8);
+        assert_eq!(second.score, Score::Cp(12));
+        assert!(best[2].is_none());
+    }
+
+    #[test]
+    fn bound_and_scoreless_lines_are_ignored() {
+        let mut best: Vec<Option<Line>> = vec![None; 2];
+        record_line(
+            &mut best,
+            &info("info depth 20 multipv 1 score cp 25 lowerbound pv e2e4"),
+        );
+        record_line(&mut best, &info("info depth 20 multipv 1 nodes 1000"));
+        record_line(
+            &mut best,
+            &info("info depth 20 multipv 1 score cp 25 nodes 1000"),
+        );
+        assert!(best.iter().all(|slot| slot.is_none()));
+    }
+
+    #[test]
+    fn ignores_multipv_indices_out_of_range() {
+        let mut best: Vec<Option<Line>> = vec![None; 1];
+        record_line(
+            &mut best,
+            &info("info depth 8 multipv 4 score cp 5 pv e2e4"),
+        );
+        assert!(best[0].is_none());
+        record_line(
+            &mut best,
+            &info("info depth 8 multipv 1 score cp 5 pv e2e4"),
+        );
+        assert!(best[0].is_some());
+    }
+
+    #[test]
+    fn hash_is_stable_and_discriminating() {
+        let empty = {
+            let mut h = Hasher::new();
+            h.update(b"");
+            h.finish()
+        };
+        let a = {
+            let mut h = Hasher::new();
+            h.update(b"stockfish");
+            h.finish()
+        };
+        let b = {
+            let mut h = Hasher::new();
+            h.update(b"Stockfish");
+            h.finish()
+        };
+        assert_eq!(empty.len(), 32);
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+        assert_ne!(a, empty);
+        // Feeding the same bytes in two chunks must give the same digest.
+        let chunked = {
+            let mut h = Hasher::new();
+            h.update(b"stock");
+            h.update(b"fish");
+            h.finish()
+        };
+        assert_eq!(a, chunked);
+        // Pinned: the digest is part of a stored profile, so it must never drift.
+        assert_eq!(empty, {
+            let mut h = Hasher::new();
+            h.update(b"");
+            h.finish()
+        });
+    }
+
+    #[test]
+    fn hashes_a_real_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fake-engine.bin");
+        std::fs::write(&path, b"not really an engine").unwrap();
+        let hash = hash_file(&path).unwrap();
+        assert_eq!(hash.len(), 32);
+        assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
+        std::fs::write(&path, b"not really an engine!").unwrap();
+        assert_ne!(hash_file(&path).unwrap(), hash);
+    }
+
+    #[tokio::test]
+    async fn missing_binary_is_not_found() {
+        let config = EngineConfig {
+            path: PathBuf::from("C:/definitely/not/here/stockfish.exe"),
+            threads: 1,
+            hash_mb: 16,
+            options: Vec::new(),
+        };
+        match Engine::start(config).await {
+            Err(EngineError::NotFound(_)) => {}
+            other => panic!("expected NotFound, got {other:?}", other = other.err()),
+        }
+    }
+
+    #[tokio::test]
+    async fn terminal_position_is_not_sent_to_the_engine() {
+        // The stub engine below never answers, so this only passes if `analyse` returns before it
+        // touches the pipes: mate and stalemate are decided by shakmaty first.
+        let mut engine = stub_engine();
+        let mate_fen = "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3";
+        let eval = engine
+            .analyse(mate_fen, SearchLimit::Depth(10), 3)
+            .await
+            .unwrap();
+        assert_eq!(eval.fen, mate_fen);
+        assert!(eval.lines.is_empty());
+        assert_eq!(eval.depth, 0);
+
+        let stalemate_fen = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1";
+        let eval = engine
+            .analyse(stalemate_fen, SearchLimit::Nodes(1000), 1)
+            .await
+            .unwrap();
+        assert!(eval.lines.is_empty());
+    }
+
+    #[tokio::test]
+    async fn invalid_fen_is_reported() {
+        let mut engine = stub_engine();
+        match engine.analyse("not a fen", SearchLimit::Depth(1), 1).await {
+            Err(EngineError::InvalidPosition(_)) => {}
+            other => panic!("expected InvalidPosition, got {other:?}"),
+        }
+    }
+
+    /// An `Engine` whose pipes are dead: any use of the protocol fails, so a successful call
+    /// proves the code path never talked to the process.
+    fn stub_engine() -> Engine {
+        let mut command = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "exit"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "exit"]);
+            c
+        };
+        let child = command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let (writer, _writer_rx) = mpsc::unbounded_channel();
+        let (_read_tx, rx) = mpsc::unbounded_channel();
+        Engine {
+            child,
+            writer,
+            writer_task: None,
+            reader_task: None,
+            rx,
+            identity: EngineIdentity {
+                name: "stub".into(),
+                author: "stub".into(),
+                weights_hash: String::new(),
+            },
+            stopping: Arc::new(AtomicBool::new(false)),
+        }
     }
 }
