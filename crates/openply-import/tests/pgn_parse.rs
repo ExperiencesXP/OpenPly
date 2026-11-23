@@ -1,7 +1,7 @@
 //! PGN parsing against recorded chess.com and Lichess exports plus crafted edge cases.
 
 use openply_core::timecontrol::parse_pgn_time_control;
-use openply_core::{Color, GameResult, Platform, Source, Speed, SpeedOrigin, START_FEN};
+use openply_core::{Color, GameResult, Platform, START_FEN, Source, Speed, SpeedOrigin};
 use openply_import::ImportError;
 use openply_import::pgn::parse_pgn;
 
@@ -145,7 +145,10 @@ fn reads_a_chess_com_live_game() {
         game.termination.as_deref(),
         Some("0_0_KING_0_0 won by resignation")
     );
-    assert_eq!(game.opening.as_ref().and_then(|o| o.eco.as_deref()), Some("B07"));
+    assert_eq!(
+        game.opening.as_ref().and_then(|o| o.eco.as_deref()),
+        Some("B07")
+    );
 
     // 600 s on chess.com's own scale is rapid (>= 10 min estimate).
     assert_eq!(game.time_control.initial_ms, 600_000);
@@ -174,9 +177,7 @@ fn reads_a_chess_com_daily_game_as_correspondence() {
     // Daily clocks run past a day's worth of hours: 15:07:20 is 15 hours, not an invalid hour of
     // day, and the reading is kept whole rather than clamped.
     assert!(
-        game.moves
-            .iter()
-            .any(|mv| mv.clock_ms == Some(54_440_000)),
+        game.moves.iter().any(|mv| mv.clock_ms == Some(54_440_000)),
         "the 15:07:20 reading survives"
     );
 }
@@ -267,7 +268,10 @@ fn ignores_variations_and_comments_but_keeps_the_raw_block() {
     let game = only(text);
     assert_eq!(game.moves.len(), 4);
     assert_eq!(
-        game.moves.iter().map(|m| m.san.as_str()).collect::<Vec<_>>(),
+        game.moves
+            .iter()
+            .map(|m| m.san.as_str())
+            .collect::<Vec<_>>(),
         vec!["e4", "e5", "Nf3", "Nc6"]
     );
     assert!(game.pgn.contains("(1. d4 d5)"));

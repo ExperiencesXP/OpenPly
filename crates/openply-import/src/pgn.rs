@@ -82,9 +82,7 @@ pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> Stri
     out
 }
 
-const SEVEN_TAG_ROSTER: [&str; 7] = [
-    "Event", "Site", "Date", "Round", "White", "Black", "Result",
-];
+const SEVEN_TAG_ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
 const UNKNOWN_DATE: &str = "????.??.??";
 
 /// Parse one game block: headers, then movetext applied to a shakmaty position.
@@ -457,7 +455,10 @@ fn parse_date(headers: &Headers) -> (String, Option<i64>) {
     let (hour, minute, second) = parse_time_parts(raw_time);
     let seconds = i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second);
     let started_at = (i64::from(date.to_julian_day()) - 2_440_588) * 86_400_000 + seconds * 1000;
-    (format!("{year:04}.{month_value:02}.{day_value:02}"), Some(started_at))
+    (
+        format!("{year:04}.{month_value:02}.{day_value:02}"),
+        Some(started_at),
+    )
 }
 
 fn parse_date_parts(raw: &str) -> Option<(i32, u32, u32)> {
@@ -575,7 +576,11 @@ pub(crate) fn apply_identity(game: &mut Game, identity: GameIdentity) {
         }
     };
     push(&previous_id);
-    for id in game.alternate_ids.iter().chain(identity.alternate_ids.iter()) {
+    for id in game
+        .alternate_ids
+        .iter()
+        .chain(identity.alternate_ids.iter())
+    {
         push(id);
     }
     game.id = GameId(identity.id);
@@ -768,14 +773,12 @@ fn parse_clock(raw: &str) -> Option<u64> {
             if remaining != 0 {
                 return None;
             }
-            return Some(
-                total_seconds
-                    .checked_mul(1000)?
-                    .checked_add(fraction_millis(fraction)?)?,
-            );
+            return total_seconds
+                .checked_mul(1000)?
+                .checked_add(fraction_millis(fraction)?);
         }
     }
-    Some(total_seconds.checked_mul(1000)?)
+    total_seconds.checked_mul(1000)
 }
 
 fn fraction_millis(digits: &str) -> Option<u64> {
@@ -794,7 +797,8 @@ fn render_movetext(game: &Game, annotations: Option<&[Option<&'static str>]>) ->
     let mut tokens: Vec<String> = Vec::new();
     for (index, mv) in game.moves.iter().enumerate() {
         let color = if index % 2 == 0 { first } else { first.other() };
-        let number = start_move.saturating_add(u32::try_from((index + first_offset) / 2).unwrap_or(0));
+        let number =
+            start_move.saturating_add(u32::try_from((index + first_offset) / 2).unwrap_or(0));
         let mut token = String::new();
         match color {
             Color::White => token.push_str(&format!("{number}. ")),
@@ -1008,7 +1012,10 @@ mod tests {
         assert_eq!(date, "2026.11.09");
         // 2026-11-09T16:37:20Z
         assert_eq!(started_at, Some(1_794_242_240_000));
-        assert_eq!(date_string_from_ms(started_at.expect("started")), Some(date));
+        assert_eq!(
+            date_string_from_ms(started_at.expect("started")),
+            Some(date)
+        );
 
         let unknown = Headers::scan("[Date \"????.??.??\"]\n");
         assert_eq!(parse_date(&unknown), (String::new(), None));

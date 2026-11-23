@@ -23,7 +23,10 @@ fn headers_of(text: &str) -> Vec<(String, String)> {
         let Some(value) = value.strip_prefix('"').and_then(|v| v.strip_suffix("\"]")) else {
             continue;
         };
-        pairs.push((name.to_string(), value.replace("\\\"", "\"").replace("\\\\", "\\")));
+        pairs.push((
+            name.to_string(),
+            value.replace("\\\"", "\"").replace("\\\\", "\\"),
+        ));
     }
     pairs
 }
@@ -43,21 +46,18 @@ fn only(text: &str) -> Game {
 /// The movetext half of a rendered PGN (everything after the header block).
 fn movetext_of(rendered: &str) -> String {
     rendered
-        .split_once("
+        .split_once(
+            "
 
-")
+",
+        )
         .map(|(_, rest)| rest.trim().to_string())
         .unwrap_or_default()
 }
 
 #[test]
 fn every_recorded_game_round_trips() {
-    let collections = [
-        LICHESS,
-        CHESSCOM_RAPID,
-        CHESSCOM_BULLET,
-        CHESSCOM_DAILY,
-    ];
+    let collections = [LICHESS, CHESSCOM_RAPID, CHESSCOM_BULLET, CHESSCOM_DAILY];
     let mut checked = 0;
     for collection in collections {
         for parsed in parse_pgn(collection, None, NOW_MS) {
@@ -230,9 +230,7 @@ fn synthesizes_headers_for_a_game_without_pgn_text() {
 
 #[test]
 fn renders_a_game_with_no_moves_as_its_result_only() {
-    let game = only(
-        "[Event \"adjourned\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n",
-    );
+    let game = only("[Event \"adjourned\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n");
     let rendered = to_pgn(&game, None);
     assert!(rendered.trim_end().ends_with('*'), "{rendered}");
     assert_eq!(parse_one(&rendered).moves.len(), 0);
