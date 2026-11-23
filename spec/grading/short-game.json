@@ -1,0 +1,461 @@
+{
+  "contract": "grade_game end-to-end golden case (OpenPly Rust and OpenSkak TypeScript)",
+  "rules_version": "openply-grading-1",
+  "about": "A real miniature, the Scholar's Mate trap, with hand-built multi-PV evaluations at depth 18 and synthetic clocks. Expected classes, expected points, accuracy and the blunder cause were computed independently of the Rust implementation.",
+  "game": {
+    "id": "pgn:scholars-mate",
+    "alternate_ids": [],
+    "source": "pgn",
+    "platform": "lichess",
+    "external_id": null,
+    "url": null,
+    "white": {
+      "name": "white",
+      "rating": 1500,
+      "title": null
+    },
+    "black": {
+      "name": "black",
+      "rating": 1600,
+      "title": null
+    },
+    "user_color": null,
+    "result": "1-0",
+    "termination": "checkmate",
+    "time_control": {
+      "raw": "600+0",
+      "initial_ms": 600000,
+      "increment_ms": 0,
+      "delay_ms": 0,
+      "delay_kind": "none",
+      "periods": [],
+      "daily_seconds_per_move": null,
+      "speed": null,
+      "speed_origin": "derived"
+    },
+    "rated": false,
+    "started_at": null,
+    "initial_fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "moves": [
+      {
+        "ply": 1,
+        "san": "e4",
+        "uci": "e2e4",
+        "fen_after": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "clock_ms": 592000,
+        "think_ms": null
+      },
+      {
+        "ply": 2,
+        "san": "e5",
+        "uci": "e7e5",
+        "fen_after": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "clock_ms": 585000,
+        "think_ms": null
+      },
+      {
+        "ply": 3,
+        "san": "Bc4",
+        "uci": "f1c4",
+        "fen_after": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+        "clock_ms": 580000,
+        "think_ms": null
+      },
+      {
+        "ply": 4,
+        "san": "Nc6",
+        "uci": "b8c6",
+        "fen_after": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+        "clock_ms": 577000,
+        "think_ms": null
+      },
+      {
+        "ply": 5,
+        "san": "Qh5",
+        "uci": "d1h5",
+        "fen_after": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+        "clock_ms": 570000,
+        "think_ms": null
+      },
+      {
+        "ply": 6,
+        "san": "Nf6",
+        "uci": "g8f6",
+        "fen_after": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+        "clock_ms": 565000,
+        "think_ms": null
+      },
+      {
+        "ply": 7,
+        "san": "Qxf7#",
+        "uci": "h5f7",
+        "fen_after": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+        "clock_ms": 560000,
+        "think_ms": null
+      }
+    ],
+    "opening": null,
+    "pgn": "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0",
+    "tags": [],
+    "favourite": false,
+    "imported_at": 0,
+    "updated_at": 0
+  },
+  "evals": {
+    "game_id": "pgn:scholars-mate",
+    "profile": {
+      "id": "stockfish-17.1-test",
+      "version": "17.1",
+      "weightsHash": "none",
+      "backend": "desktop",
+      "threads": 1,
+      "hashMb": 16,
+      "skillLimit": null,
+      "epCurveVersion": "lichess-win-percent-v1",
+      "protocolVersion": 2
+    },
+    "positions": [
+      {
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "e2e4",
+            "score": {
+              "kind": "cp",
+              "value": 30
+            },
+            "pv": [
+              "e2e4",
+              "e7e5",
+              "g1f3"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "d2d4",
+            "score": {
+              "kind": "cp",
+              "value": 25
+            },
+            "pv": [
+              "d2d4",
+              "d7d5",
+              "c2c4"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "e7e5",
+            "score": {
+              "kind": "cp",
+              "value": -20
+            },
+            "pv": [
+              "e7e5",
+              "g1f3",
+              "b8c6"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "c7c5",
+            "score": {
+              "kind": "cp",
+              "value": -25
+            },
+            "pv": [
+              "c7c5",
+              "g1f3",
+              "d7d6"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "g1f3",
+            "score": {
+              "kind": "cp",
+              "value": 30
+            },
+            "pv": [
+              "g1f3",
+              "b8c6",
+              "f1b5"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "b1c3",
+            "score": {
+              "kind": "cp",
+              "value": 25
+            },
+            "pv": [
+              "b1c3",
+              "g8f6",
+              "g1f3"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "g8f6",
+            "score": {
+              "kind": "cp",
+              "value": -20
+            },
+            "pv": [
+              "g8f6",
+              "d2d3",
+              "f8c5"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "b8c6",
+            "score": {
+              "kind": "cp",
+              "value": -25
+            },
+            "pv": [
+              "b8c6",
+              "g1f3",
+              "g8f6"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "d1h5",
+            "score": {
+              "kind": "cp",
+              "value": 60
+            },
+            "pv": [
+              "d1h5",
+              "g7g6",
+              "h5f3"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "g1f3",
+            "score": {
+              "kind": "cp",
+              "value": 35
+            },
+            "pv": [
+              "g1f3",
+              "g8f6",
+              "b1c3"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "g7g6",
+            "score": {
+              "kind": "cp",
+              "value": -80
+            },
+            "pv": [
+              "g7g6",
+              "h5f3",
+              "g8f6"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "e7e6",
+            "score": {
+              "kind": "cp",
+              "value": -90
+            },
+            "pv": [
+              "e7e6",
+              "g1f3",
+              "g8f6"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "h5f7",
+            "score": {
+              "kind": "mate",
+              "value": 1
+            },
+            "pv": [
+              "h5f7"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          },
+          {
+            "uci": "f1b5",
+            "score": {
+              "kind": "cp",
+              "value": 700
+            },
+            "pv": [
+              "f1b5",
+              "a7a6"
+            ],
+            "depth": 18,
+            "nodes": 1000000
+          }
+        ]
+      },
+      {
+        "fen": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+        "depth": 0,
+        "lines": []
+      }
+    ]
+  },
+  "context": {
+    "white_rating": 1500,
+    "black_rating": 1600,
+    "rules_version": "openply-grading-1"
+  },
+  "options": {
+    "accuracy_method": "lichess",
+    "turning_points": true
+  },
+  "expected": {
+    "status": "complete",
+    "depth": 18,
+    "phase_starts": [
+      null,
+      null
+    ],
+    "book_plies": 3,
+    "plies": [
+      {
+        "ply": 1,
+        "san": "e4",
+        "class": "book",
+        "overridden_band": "best",
+        "ep_before": 0.527588,
+        "ep_after": 0.518402
+      },
+      {
+        "ply": 2,
+        "san": "e5",
+        "class": "book",
+        "overridden_band": "best",
+        "ep_before": 0.481598,
+        "ep_after": 0.472412
+      },
+      {
+        "ply": 3,
+        "san": "Bc4",
+        "class": "book",
+        "overridden_band": "excellent",
+        "ep_before": 0.527588,
+        "ep_after": 0.518402
+      },
+      {
+        "ply": 4,
+        "san": "Nc6",
+        "class": "good",
+        "overridden_band": null,
+        "ep_before": 0.481598,
+        "ep_after": 0.444992
+      },
+      {
+        "ply": 5,
+        "san": "Qh5",
+        "class": "best",
+        "overridden_band": null,
+        "ep_before": 0.555008,
+        "ep_after": 0.573114
+      },
+      {
+        "ply": 6,
+        "san": "Nf6",
+        "class": "blunder",
+        "overridden_band": null,
+        "ep_before": 0.426886,
+        "ep_after": 0.024553
+      },
+      {
+        "ply": 7,
+        "san": "Qxf7#",
+        "class": "best",
+        "overridden_band": null,
+        "ep_before": 0.975447,
+        "ep_after": 0.975447
+      }
+    ],
+    "think_ms": [
+      8000,
+      15000,
+      12000,
+      8000,
+      10000,
+      12000,
+      10000
+    ],
+    "pressure_first_ply": "comfortable",
+    "blunder": {
+      "ply": 6,
+      "blunder_cause": "mate",
+      "turning_point": true
+    },
+    "accuracy_lichess": {
+      "white": 98.593967,
+      "black": 31.287232
+    },
+    "accuracy_tolerance": 1e-05,
+    "ratings": {
+      "white": 2211,
+      "black": 421
+    },
+    "ratings_note": "performance estimate: mean centipawn loss anchored to the players' ratings (method ep-acpl-anchored-v1)"
+  }
+}
