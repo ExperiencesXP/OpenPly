@@ -1,0 +1,149 @@
+import type { NavFilter } from '../logic/nav';
+import type { LayoutMetrics } from '../logic/layout';
+import { computeLayout } from '../logic/layout';
+import {
+  DEFAULT_SETTINGS,
+  type Arrow,
+  type Color,
+  type ReviewBundle,
+  type ReviewSettings,
+  type Span,
+} from '../data/types';
+
+/** A short line played on the board from a coach button (Show, Best, Show idea, ...). */
+export interface Variation {
+  kind: 'show' | 'best' | 'visual';
+  /** Positions: fens[0] is the start, fens[i] is after i moves. */
+  fens: string[];
+  ucis: string[];
+  sans: string[];
+  idx: number;
+  label: string;
+  /** Text shown in the card while the line is on the board. */
+  note: Span[];
+  arrows: Arrow[];
+}
+
+export type RetryStatus = 'try' | 'wrong' | 'solved' | 'revealed';
+
+export interface RetryState {
+  ply: number;
+  status: RetryStatus;
+  attempts: number;
+  hintShown: boolean;
+  /** The last wrong attempt (UCI), drawn briefly. */
+  lastWrong: string | null;
+  /** Verdict of the accepted move. */
+  solvedWith: string | null;
+}
+
+export interface ExploreState {
+  fen: string;
+  lastMove: [string, string] | null;
+  history: { fen: string; lastMove: [string, string] | null }[];
+  /** Ply of the review the board was branched from. */
+  from: number;
+}
+
+export interface PendingPromotion {
+  from: string;
+  to: string;
+  color: Color;
+  /** Where the attempt came from. */
+  context: 'retry' | 'explore';
+}
+
+export interface AppState {
+  games: { id: string; title: string; subtitle: string }[];
+  gameId: string;
+  bundle: ReviewBundle | null;
+  loadError: string | null;
+  settings: ReviewSettings;
+  screen: 'summary' | 'review';
+  /** 0 = start position, n = after ply n. */
+  ply: number;
+  flipped: boolean;
+  autoplay: boolean;
+  coachCollapsed: boolean;
+  deeperOpen: boolean;
+  clockOverlay: boolean;
+  settingsOpen: boolean;
+  gamePickerOpen: boolean;
+  filter: NavFilter | null;
+  variation: Variation | null;
+  retry: RetryState | null;
+  explore: ExploreState | null;
+  promotion: PendingPromotion | null;
+  /** Plies solved by Retry this session: they feed the adjusted accuracy. */
+  retried: number[];
+  hover: { uci?: string; square?: string } | null;
+  layout: LayoutMetrics;
+  expanded: Record<string, boolean>;
+  /** Transient one-line message under the controls / in the card (kept short). */
+  toast: string | null;
+}
+
+export function initialState(width: number, height: number): AppState {
+  return {
+    games: [],
+    gameId: 'game-1',
+    bundle: null,
+    loadError: null,
+    settings: { ...DEFAULT_SETTINGS },
+    screen: 'summary',
+    ply: 0,
+    flipped: false,
+    autoplay: false,
+    coachCollapsed: false,
+    deeperOpen: false,
+    clockOverlay: true,
+    settingsOpen: false,
+    gamePickerOpen: false,
+    filter: null,
+    variation: null,
+    retry: null,
+    explore: null,
+    promotion: null,
+    retried: [],
+    hover: null,
+    layout: computeLayout(width, height),
+    expanded: {},
+    toast: null,
+  };
+}
+
+type Listener = (s: AppState, prev: AppState) => void;
+
+export class Store {
+  state: AppState;
+  private listeners = new Set<Listener>();
+  private pending: AppState | null = null;
+  private scheduled = false;
+
+  constructor(initial: AppState) {
+    this.state = initial;
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Merge a patch and notify (batched to one notification per frame). */
+  set(patch: Partial<AppState>): void {
+    const prev = this.pending ?? this.state;
+    this.state = { ...this.state, ...patch };
+    if (!this.scheduled) {
+      this.pending = prev;
+      this.scheduled = true;
+      queueMicrotask(() => this.flush());
+    }
+  }
+
+  private flush(): void {
+    this.scheduled = false;
+    const prev = this.pending as AppState;
+    this.pending = null;
+    for (const l of this.listeners) l(this.state, prev);
+  }
+}

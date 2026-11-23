@@ -1,0 +1,130 @@
+import { Chess } from 'chess.js';
+import { accuracyReports } from '../data/derive';
+import { legalDests } from '../data/chessutil';
+import {
+  retryEligible,
+  type AccuracyReport,
+  type CoachNote,
+  type Color,
+  type PlyAnalysis,
+  type PlyPosition,
+  type Score,
+} from '../data/types';
+import { clocksAtPly } from '../logic/clock';
+import { toWhitePov } from '../logic/evalmath';
+import type { AppState } from './store';
+
+export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+export function totalPlies(s: AppState): number {
+  return s.bundle?.analysis.plies.length ?? 0;
+}
+
+export function plyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
+  return ply >= 1 ? (s.bundle?.analysis.plies[ply - 1] ?? null) : null;
+}
+
+export function plyPosition(s: AppState, ply = s.ply): PlyPosition | null {
+  return ply >= 1 ? (s.bundle?.positions[ply - 1] ?? null) : null;
+}
+
+export function plyNote(s: AppState, ply = s.ply): CoachNote | null {
+  return ply >= 1 ? (s.bundle?.coach[ply - 1] ?? null) : null;
+}
+
+export function userColor(s: AppState): Color {
+  return s.bundle?.game.user_color ?? 'w';
+}
+
+/** Board orientation: the user's side at the bottom unless flipped. */
+export function orientation(s: AppState): Color {
+  const base = userColor(s);
+  return s.flipped ? (base === 'w' ? 'b' : 'w') : base;
+}
+
+/** FEN of the position after `ply` plies. */
+export function fenAtPly(s: AppState, ply: number): string {
+  if (!s.bundle) return START_FEN;
+  if (ply <= 0) return s.bundle.game.initial_fen || START_FEN;
+  return s.bundle.positions[ply - 1]?.fen_after ?? START_FEN;
+}
+
+/** White-POV score of the position currently on screen, or null in explore mode. */
+export function displayedScore(s: AppState): Score | null {
+  if (!s.bundle || s.explore) return null;
+  const plies = s.bundle.analysis.plies;
+  if (s.retry && s.retry.status !== 'solved') {
+    const p = plies[s.retry.ply - 1];
+    return p ? toWhitePov(p.score_before, p.color) : null;
+  }
+  const ply = s.ply;
+  if (ply === 0) {
+    const first = plies[0];
+    return first ? toWhitePov(first.score_before, first.color) : { kind: 'cp', value: 0 };
+  }
+  const p = plies[ply - 1];
+  return p ? toWhitePov(p.score_after, p.color) : null;
+}
+
+export function whiteSeries(s: AppState): number[] {
+  const plies = s.bundle?.analysis.plies ?? [];
+  const out: Score[] = [];
+  const first = plies[0];
+  if (first) out.push(toWhitePov(first.score_before, first.color));
+  for (const p of plies) out.push(toWhitePov(p.score_after, p.color));
+  return out.map((x) => (x.kind === 'mate' ? (x.value > 0 ? 10000 : -10000) : x.value)).map((cp) => {
+    const c = Math.max(-1000, Math.min(1000, cp));
+    return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1);
+  });
+}
+
+export function clocksForDisplay(s: AppState): { w: number | null; b: number | null } {
+  if (!s.bundle) return { w: null, b: null };
+  const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply - 1 : s.ply;
+  return clocksAtPly(s.bundle.game, ply);
+}
+
+/** Accuracy per side for the active method, plus the retry-adjusted figure when different. */
+export function accuracyFor(
+  s: AppState,
+): { report: AccuracyReport; adjusted: AccuracyReport | null } | null {
+  if (!s.bundle) return null;
+  const a = s.bundle.analysis;
+  const report = s.settings.accuracy_method === 'lichess' ? a.accuracy : a.alt_accuracy;
+  if (s.retried.length === 0) return { report, adjusted: null };
+  const plies = a.plies.map((p) =>
+    s.retried.includes(p.ply) ? { ...p, class: 'best' as const, ep_loss: 0, move_accuracy: 100 } : p,
+  );
+  const r = accuracyReports(plies);
+  return { report, adjusted: s.settings.accuracy_method === 'lichess' ? r.lichess : r.ep };
+}
+
+export interface MoveListRow {
+  num: number;
+  w: PlyAnalysis | null;
+  b: PlyAnalysis | null;
+}
+
+export function moveRows(s: AppState): MoveListRow[] {
+  const plies = s.bundle?.analysis.plies ?? [];
+  const rows: MoveListRow[] = [];
+  for (let i = 0; i < plies.length; i += 2) {
+    rows.push({ num: i / 2 + 1, w: plies[i] ?? null, b: plies[i + 1] ?? null });
+  }
+  return rows;
+}
+
+export function canRetry(s: AppState): boolean {
+  const p = plyAnalysis(s);
+  const n = plyNote(s);
+  return !!p && !!n && n.retry_available && retryEligible(p.class);
+}
+
+/** Legal destinations for the position of an interactive board. */
+export function destsFor(fen: string): Map<string, string[]> {
+  return legalDests(new Chess(fen)) as unknown as Map<string, string[]>;
+}
+
+export function turnOf(fen: string): Color {
+  return fen.split(' ')[1] === 'b' ? 'b' : 'w';
+}

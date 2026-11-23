@@ -1,0 +1,237 @@
+import { isKeyClass, type Game, type MoveClass, type PlyAnalysis } from '../data/types';
+import { evenPaceRemaining, formatClock, hasClockData } from '../logic/clock';
+import { formatScore, toWhitePov } from '../logic/evalmath';
+import { moveLabel } from '../logic/insights';
+import { whiteSeries } from '../state/selectors';
+import type { AppState } from '../state/store';
+import { classLabel } from './format';
+
+interface ChartOpts {
+  /** Called while the user clicks or drags across the chart. */
+  onPick: (ply: number) => void;
+  /** Dots for every key move (default) or none. */
+  dots?: boolean;
+}
+
+function pickPly(ev: PointerEvent, el: Element, total: number): number {
+  const r = el.getBoundingClientRect();
+  const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+  return Math.round(x * total);
+}
+
+abstract class Chart {
+  protected svgHost: HTMLElement;
+  protected tip: HTMLElement;
+  protected key = '';
+  protected cursor: SVGGElement | null = null;
+  protected total = 0;
+  protected w = 0;
+  protected h = 0;
+
+  constructor(
+    protected readonly el: HTMLElement,
+    protected readonly opts: ChartOpts,
+  ) {
+    el.innerHTML = `<div class="chart-svg"></div><div class="chart-tip" role="tooltip" hidden></div>`;
+    this.svgHost = el.querySelector('.chart-svg') as HTMLElement;
+    this.tip = el.querySelector('.chart-tip') as HTMLElement;
+    let dragging = false;
+    el.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      el.setPointerCapture(e.pointerId);
+      this.opts.onPick(pickPly(e, this.svgHost, this.total));
+    });
+    el.addEventListener('pointermove', (e) => {
+      const ply = pickPly(e, this.svgHost, this.total);
+      if (dragging) this.opts.onPick(ply);
+      this.showTip(e, ply);
+    });
+    const end = () => {
+      dragging = false;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerleave', () => {
+      this.tip.hidden = true;
+    });
+    this.ro = new ResizeObserver(() => {
+      this.key = '';
+      if (this.lastState) this.update(this.lastState);
+    });
+    this.ro.observe(el);
+  }
+
+  private ro: ResizeObserver;
+
+  destroy(): void {
+    this.ro.disconnect();
+  }
+
+  protected lastState: AppState | null = null;
+  protected describe: (ply: number) => string = () => '';
+
+  protected showTip(e: PointerEvent, ply: number): void {
+    const text = this.describe(ply);
+    if (!text) {
+      this.tip.hidden = true;
+      return;
+    }
+    const r = this.el.getBoundingClientRect();
+    this.tip.textContent = text;
+    this.tip.hidden = false;
+    const x = Math.max(8, Math.min(r.width - this.tip.offsetWidth - 8, e.clientX - r.left - this.tip.offsetWidth / 2));
+    this.tip.style.left = `${x}px`;
+  }
+
+  protected x(ply: number): number {
+    return this.total === 0 ? 0 : (ply / this.total) * this.w;
+  }
+
+  protected moveCursor(ply: number): void {
+    if (!this.cursor) return;
+    this.cursor.setAttribute('transform', `translate(${this.x(ply).toFixed(1)} 0)`);
+  }
+
+  abstract update(s: AppState): void;
+}
+
+/** Eval graph: white area under the white-POV curve, class dots, shared cursor, scrubbing. */
+export class EvalGraph extends Chart {
+  update(s: AppState): void {
+    this.lastState = s;
+    if (!s.bundle) return;
+    const w = this.svgHost.clientWidth;
+    const h = this.svgHost.clientHeight;
+    if (w < 10 || h < 10) return;
+    const analysis = s.bundle.analysis;
+    this.total = analysis.plies.length;
+    const key = `${s.gameId}|${w}|${h}|${s.settings.class_labels ? JSON.stringify(s.settings.class_labels) : ''}`;
+    this.w = w;
+    this.h = h;
+    if (key !== this.key) {
+      this.key = key;
+      this.build(s, w, h);
+    }
+    this.moveCursor(this.cursorPly(s));
+  }
+
+  private cursorPly(s: AppState): number {
+    return s.retry && s.retry.status !== 'solved' ? s.retry.ply - 1 : s.ply;
+  }
+
+  private build(s: AppState, w: number, h: number): void {
+    const series = whiteSeries(s);
+    const plies = s.bundle!.analysis.plies;
+    const small = h < 64;
+    const pad = small ? 3 : 6;
+    const yOf = (pct: number) => pad + (1 - pct / 100) * (h - pad * 2);
+    const pts = series.map((v, i) => `${this.x(i).toFixed(1)},${yOf(v).toFixed(1)}`);
+    const line = `M${pts.join(' L')}`;
+    const area = `${line} L${w},${h} L0,${h} Z`;
+    const starts = s.bundle!.analysis.phase_starts.filter((p): p is number => p != null);
+    const ticks = starts
+      .map((p) => `<line class="g-phase" x1="${this.x(p - 1).toFixed(1)}" x2="${this.x(p - 1).toFixed(1)}" y1="0" y2="${h}"/>`)
+      .join('');
+    const dots =
+      this.opts.dots === false
+        ? ''
+        : plies
+            .filter((p) => isKeyClass(p.class))
+            .map((p) => {
+              const v = series[p.ply] ?? 50;
+              return `<circle class="g-dot" cx="${this.x(p.ply).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="${small ? 3.4 : 4.6}" fill="var(--c-${p.class})"/>`;
+            })
+            .join('');
+    this.describe = (ply) => {
+      if (ply === 0) return 'Start position';
+      const p = plies[ply - 1];
+      if (!p) return '';
+      return `${moveLabel(p)} \u00b7 ${classLabel(s.settings, p.class)} \u00b7 ${formatScore(toWhitePov(p.score_after, p.color))}`;
+    };
+    this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Evaluation graph. White advantage is the light area; click or drag to jump to a move.">
+      <rect class="g-bg" width="${w}" height="${h}" rx="6"/>
+      <path class="g-area" d="${area}"/>
+      <line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
+      ${ticks}
+      <path class="g-line" d="${line}"/>
+      ${dots}
+      <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>
+    </svg>`;
+    this.cursor = this.svgHost.querySelector('.g-cursor');
+  }
+}
+
+/** Clock strip: both clocks over the same move axis, pressure tint and the even-pace line. */
+export class ClockStrip extends Chart {
+  update(s: AppState): void {
+    this.lastState = s;
+    if (!s.bundle) return;
+    const game = s.bundle.game;
+    const available = hasClockData(game);
+    this.el.classList.toggle('is-empty', !available);
+    if (!available) return;
+    const w = this.svgHost.clientWidth;
+    const h = this.svgHost.clientHeight;
+    if (w < 10 || h < 10) return;
+    this.total = s.bundle.analysis.plies.length;
+    this.w = w;
+    this.h = h;
+    const key = `${s.gameId}|${w}|${h}|${s.layout.mode}`;
+    if (key !== this.key) {
+      this.key = key;
+      this.build(s, game, w, h);
+    }
+    this.moveCursor(s.retry && s.retry.status !== 'solved' ? s.retry.ply - 1 : s.ply);
+  }
+
+  private build(s: AppState, game: Game, w: number, h: number): void {
+    const small = h < 40;
+    const pad = small ? 3 : 8;
+    const top = game.time_control.initial_ms * 1.02;
+    const y = (ms: number) => pad + (1 - Math.max(0, Math.min(ms, top)) / top) * (h - pad * 2);
+    const plies = s.bundle!.analysis.plies;
+    const init = game.time_control.initial_ms;
+    const side = (parity: 0 | 1) => {
+      const pts = [`0,${y(init).toFixed(1)}`];
+      for (const m of game.moves) {
+        if (m.clock_ms == null || (m.ply % 2 === 1 ? 0 : 1) !== parity) continue;
+        pts.push(`${this.x(m.ply).toFixed(1)},${y(m.clock_ms).toFixed(1)}`);
+      }
+      return `M${pts.join(' L')}`;
+    };
+    const pace = Array.from({ length: this.total + 1 }, (_, i) => `${this.x(i).toFixed(1)},${y(evenPaceRemaining(game, i)).toFixed(1)}`);
+    const y60 = y(60_000);
+    const y10 = y(10_000);
+    const flags = plies
+      .filter((p) => p.pressure === 'scramble' || p.pressure === 'forced')
+      .slice(0, 1)
+      .map((p) => `<line class="c-onset" x1="${this.x(p.ply)}" x2="${this.x(p.ply)}" y1="0" y2="${h}"/>`)
+      .join('');
+    this.describe = (ply) => {
+      if (ply === 0) return `Both clocks ${formatClock(init)}`;
+      const m = game.moves[ply - 1];
+      const p = plies[ply - 1] as PlyAnalysis | undefined;
+      if (!m || !p) return '';
+      return `${moveLabel(p)} \u00b7 ${formatClock(m.clock_ms)} left`;
+    };
+    const legend = small
+      ? ''
+      : `<g class="c-legend"><circle cx="${w - 150}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 143}" y="13">White</text><circle cx="${w - 100}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 93}" y="13">Black</text><line x1="${w - 52}" x2="${w - 40}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 36}" y="13">Even</text></g>`;
+    const labels = small
+      ? ''
+      : `<text class="c-axis" x="6" y="${(pad + 9).toFixed(0)}">${formatClock(init)}</text><text class="c-axis" x="6" y="${h - 4}">0:00</text>`;
+    this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Clock strip: remaining time for both players with the even-pace reference line">
+      <rect class="c-bg" width="${w}" height="${h}" rx="6"/>
+      <rect class="c-low" x="0" y="${y60.toFixed(1)}" width="${w}" height="${Math.max(0, h - y60).toFixed(1)}"/>
+      <rect class="c-scramble" x="0" y="${y10.toFixed(1)}" width="${w}" height="${Math.max(0, h - y10).toFixed(1)}"/>
+      <path class="c-pace" d="M${pace.join(' L')}"/>
+      <path class="c-line c-w" d="${side(0)}"/>
+      <path class="c-line c-b" d="${side(1)}"/>
+      ${flags}${labels}${legend}
+      <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>
+    </svg>`;
+    this.cursor = this.svgHost.querySelector('.g-cursor');
+  }
+}
+
+export type { MoveClass };

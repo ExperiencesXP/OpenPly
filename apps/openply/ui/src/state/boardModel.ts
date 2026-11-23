@@ -1,0 +1,159 @@
+import { Chess } from 'chess.js';
+import type { DrawShape } from '@lichess-org/chessground/draw';
+import { playUci } from '../data/chessutil';
+import type { Arrow, Color, MoveClass } from '../data/types';
+import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
+import type { AppState } from './store';
+
+export interface BoardModel {
+  fen: string;
+  lastMove: [string, string] | undefined;
+  check: Color | undefined;
+  orientation: Color;
+  mode: 'view' | 'retry' | 'explore';
+  movableColor: Color | undefined;
+  dests: Map<string, string[]>;
+  shapes: DrawShape[];
+  badge: { square: string; cls: MoveClass } | null;
+  hintSquare: string | null;
+  /** Changes whenever the board must be re-synchronised with state after a rejected user move. */
+  resetKey: string;
+}
+
+const toShape = (a: Arrow): DrawShape => ({ orig: a.from as never, dest: a.to as never, brush: a.color });
+
+function checkOf(fen: string): Color | undefined {
+  try {
+    return new Chess(fen).inCheck() ? turnOf(fen) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function lastOf(uci: string | undefined | null): [string, string] | undefined {
+  return uci && uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : undefined;
+}
+
+export function boardModel(s: AppState): BoardModel {
+  const orient = orientation(s);
+  const base = {
+    orientation: orient,
+    movableColor: undefined,
+    dests: new Map<string, string[]>(),
+    shapes: [] as DrawShape[],
+    badge: null,
+    hintSquare: null,
+    mode: 'view' as const,
+  };
+  const resetKey = `${s.retry?.attempts ?? 0}|${s.promotion ? 1 : 0}|${s.explore?.history.length ?? 0}`;
+
+  // Explore: a free board with legal moves for the side to move.
+  if (s.explore) {
+    const turn = turnOf(s.explore.fen);
+    return {
+      ...base,
+      fen: s.explore.fen,
+      lastMove: s.explore.lastMove ?? undefined,
+      check: checkOf(s.explore.fen),
+      mode: 'explore',
+      movableColor: turn,
+      dests: destsFor(s.explore.fen),
+      resetKey,
+    };
+  }
+
+  const hoverShapes: DrawShape[] = [];
+  if (s.hover?.uci) {
+    hoverShapes.push({
+      orig: s.hover.uci.slice(0, 2) as never,
+      dest: s.hover.uci.slice(2, 4) as never,
+      brush: 'orange',
+    });
+  }
+  if (s.hover?.square) hoverShapes.push({ orig: s.hover.square as never, brush: 'blue' });
+
+  // Retry drill.
+  if (s.retry) {
+    const pos = plyPosition(s, s.retry.ply);
+    const p = plyAnalysis(s, s.retry.ply);
+    if (pos && p) {
+      if (s.retry.status === 'solved' && s.retry.solvedWith) {
+        const r = playUci(pos.fen_before, s.retry.solvedWith);
+        const fen = r?.chess.fen() ?? pos.fen_after;
+        return {
+          ...base,
+          fen,
+          lastMove: lastOf(s.retry.solvedWith),
+          check: checkOf(fen),
+          badge: { square: s.retry.solvedWith.slice(2, 4), cls: 'best' },
+          resetKey,
+        };
+      }
+      if (s.retry.status === 'revealed' && p.best_uci) {
+        return {
+          ...base,
+          fen: pos.fen_before,
+          lastMove: lastOf(plyAnalysis(s, s.retry.ply - 1)?.uci),
+          check: checkOf(pos.fen_before),
+          shapes: [toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }), ...hoverShapes],
+          resetKey,
+        };
+      }
+      return {
+        ...base,
+        fen: pos.fen_before,
+        lastMove: lastOf(plyAnalysis(s, s.retry.ply - 1)?.uci),
+        check: checkOf(pos.fen_before),
+        mode: 'retry',
+        movableColor: p.color,
+        dests: destsFor(pos.fen_before),
+        hintSquare: s.retry.hintShown && p.best_uci ? p.best_uci.slice(0, 2) : null,
+        shapes: hoverShapes,
+        resetKey,
+      };
+    }
+  }
+
+  // A line played from a coach button.
+  if (s.variation) {
+    const v = s.variation;
+    const fen = v.fens[Math.min(v.idx, v.fens.length - 1)] ?? fenAtPly(s, s.ply);
+    return {
+      ...base,
+      fen,
+      lastMove: v.idx > 0 ? lastOf(v.ucis[v.idx - 1]) : lastOf(plyAnalysis(s)?.uci),
+      check: checkOf(fen),
+      shapes: [...v.arrows.map(toShape), ...hoverShapes],
+      resetKey,
+    };
+  }
+
+  // Plain review.
+  const fen = fenAtPly(s, s.ply);
+  const p = plyAnalysis(s);
+  const shapes: DrawShape[] = [];
+  if (s.screen === 'review' && p) {
+    const mode = s.settings.arrows;
+    const note = plyNote(s);
+    if ((mode === 'coach' || mode === 'both') && note) shapes.push(...note.arrows.map(toShape));
+    if ((mode === 'best' || mode === 'both') && p.best_uci && p.best_uci !== p.uci) {
+      shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));
+    }
+  }
+  return {
+    ...base,
+    fen,
+    lastMove: lastOf(p?.uci),
+    check: checkOf(fen),
+    shapes: [...shapes, ...hoverShapes],
+    badge: s.screen === 'review' && p && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.class } : null,
+    resetKey,
+  };
+}
+
+/** Position of a square as percentages of the board edge (top-left corner of the square). */
+export function squarePercent(square: string, orient: Color): { x: number; y: number } {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  return orient === 'w' ? { x: file * 12.5, y: (7 - rank) * 12.5 } : { x: (7 - file) * 12.5, y: rank * 12.5 };
+}
