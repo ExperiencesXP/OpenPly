@@ -337,5 +337,24 @@ mod tests {
                 .count(),
             1
         );
+
+        // A development install under C:/Chess/stockfish is found without any explicit setting.
+        let canonical = std::fs::canonicalize(&path).unwrap();
+        if canonical
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .replace('\\', "/")
+            .starts_with("c:/chess/stockfish")
+        {
+            let scanned = discover(None, None).await;
+            assert!(
+                scanned
+                    .iter()
+                    .any(|candidate| std::fs::canonicalize(&candidate.path)
+                        .map(|found| found == canonical)
+                        .unwrap_or(false)),
+                "{scanned:?}"
+            );
+        }
     }
 }
