@@ -157,12 +157,15 @@ export function renderCoach(s: AppState): { html: string; key: string } {
 export class CoachCard {
   private lastHtml = '';
   private lastKey = '';
+  private stamp = 0;
 
   constructor(private readonly el: HTMLElement) {}
 
   update(s: AppState): void {
     const { html, key } = renderCoach(s);
-    if (html === this.lastHtml) return;
+    const regraded = s.changed.stamp !== this.stamp && s.changed.plies.includes(s.ply);
+    this.stamp = s.changed.stamp;
+    if (html === this.lastHtml && !regraded) return;
     const noteChanged = key.split('|').slice(0, 2).join('|') !== this.lastKey.split('|').slice(0, 2).join('|');
     this.lastHtml = html;
     this.lastKey = key;
@@ -171,6 +174,7 @@ export class CoachCard {
     this.el.innerHTML = html;
     const nb = this.el.querySelector('.coach-body');
     if (nb && scroll) nb.scrollTop = scroll;
+    if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');
     if (noteChanged) {
       this.el.classList.remove('fx-in');
       void this.el.offsetWidth;

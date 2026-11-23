@@ -2,6 +2,7 @@ import { isKeyClass, type Game, type MoveClass, type PlyAnalysis } from '../data
 import { evenPaceRemaining, formatClock, hasClockData } from '../logic/clock';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { moveLabel } from '../logic/insights';
+import { analysisRev } from '../logic/refine';
 import { whiteSeries } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -105,7 +106,7 @@ export class EvalGraph extends Chart {
     if (w < 10 || h < 10) return;
     const analysis = s.bundle.analysis;
     this.total = analysis.plies.length;
-    const key = `${s.gameId}|${w}|${h}|${s.settings.class_labels ? JSON.stringify(s.settings.class_labels) : ''}`;
+    const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.class_labels ? JSON.stringify(s.settings.class_labels) : ''}`;
     this.w = w;
     this.h = h;
     if (key !== this.key) {
@@ -153,6 +154,7 @@ export class EvalGraph extends Chart {
       <path class="g-area" d="${area}"/>
       <line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
       ${ticks}
+      <path class="g-halo" d="${line}"/>
       <path class="g-line" d="${line}"/>
       ${dots}
       <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>
@@ -176,7 +178,7 @@ export class ClockStrip extends Chart {
     this.total = s.bundle.analysis.plies.length;
     this.w = w;
     this.h = h;
-    const key = `${s.gameId}|${w}|${h}|${s.layout.mode}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${w}|${h}|${s.layout.mode}`;
     if (key !== this.key) {
       this.key = key;
       this.build(s, game, w, h);

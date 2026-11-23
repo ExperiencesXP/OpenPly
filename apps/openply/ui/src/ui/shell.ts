@@ -1,0 +1,226 @@
+import type { AppSource, DeepLinkEvent, EngineStatus } from '../data/appTypes';
+import { engineHealth } from '../logic/engine';
+import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
+import { AccountsModel } from '../state/accounts';
+import { LiveModel } from '../state/live';
+import { icons } from './icons';
+import { ImportView } from './importView';
+import { LibraryView } from './library';
+import { ReviewApp } from './reviewApp';
+import { SettingsView } from './settingsView';
+
+const NAV_BAR_BELOW = 720;
+
+const TITLES: Record<RouteName, string> = {
+  library: 'Library',
+  review: 'Review',
+  import: 'Import',
+  settings: 'Settings',
+};
+
+/**
+ * The app frame: a navigation rail (a bottom bar on narrow windows) and the four screens. It owns
+ * routing, the deep-link handler and the models the screens share.
+ */
+export class Shell {
+  readonly live: LiveModel;
+  readonly accounts: AccountsModel;
+  readonly review: ReviewApp;
+  private library!: LibraryView;
+  private importView!: ImportView;
+  private settings!: SettingsView;
+  private route: Route = { name: 'library' };
+  private pending: Route | null = null;
+  private engine: EngineStatus | null = null;
+  private engineTimer: number | null = null;
+  private views = new Map<RouteName, HTMLElement>();
+  private first = true;
+  private unlistenDeep: (() => void) | null = null;
+
+  constructor(
+    private readonly host: HTMLElement,
+    readonly source: AppSource,
+  ) {
+    this.live = new LiveModel(source);
+    this.accounts = new AccountsModel(source);
+    host.innerHTML = `
+      <div class="shell" id="shell" data-nav="rail" data-route="library">
+        <nav class="nav" id="nav" aria-label="Main">
+          <a class="nav-logo" href="#/library" aria-label="OpenPly, Library">${icons.logo(30)}</a>
+          <ul class="nav-list">
+            <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>Library</span></a></li>
+            <li id="navReviewItem" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a></li>
+            <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>Import</span></a></li>
+            <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>Settings</span></a></li>
+          </ul>
+          <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="Engine status" title="Engine status">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button></div>
+        </nav>
+        <div class="views" id="views">
+          <section class="view" id="view-library" data-view="library" hidden></section>
+          <section class="view" id="view-review" data-view="review" hidden aria-label="Review"></section>
+          <section class="view" id="view-import" data-view="import" hidden></section>
+          <section class="view" id="view-settings" data-view="settings" hidden></section>
+        </div>
+      </div>`;
+    for (const name of ['library', 'review', 'import', 'settings'] as const) {
+      this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
+    }
+    const nav = { go: (r: Route) => this.navigate(r) };
+    this.review = new ReviewApp(this.view('review'), source, this.live, nav);
+    this.review.start();
+    const toast = (m: string) => this.review.ctl.toast(m);
+    this.library = new LibraryView(this.view('library'), {
+      source,
+      live: this.live,
+      accounts: this.accounts,
+      go: (r) => this.navigate(r),
+      toast,
+      getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
+    });
+    this.importView = new ImportView(this.view('import'), {
+      source,
+      accounts: this.accounts,
+      go: (r) => this.navigate(r),
+      gamesChanged: () => this.library.reload(),
+      toast,
+    });
+    this.settings = new SettingsView(this.view('settings'), {
+      source,
+      ctl: this.review.ctl,
+      accounts: this.accounts,
+      live: this.live,
+      go: (r) => this.navigate(r),
+    });
+  }
+
+  private view(name: RouteName): HTMLElement {
+    return this.views.get(name) as HTMLElement;
+  }
+
+  async start(): Promise<void> {
+    const shell = this.shellEl();
+    this.onResize();
+    new ResizeObserver(() => this.onResize()).observe(this.host);
+    window.addEventListener('hashchange', () => this.onHash());
+    this.live.on(() => this.scheduleEngine());
+    this.accounts.subscribe(() => undefined);
+    void this.accounts.refresh();
+    void this.refreshEngine();
+    this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch(() => null);
+    await this.review.ctl.initSettings();
+    document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
+    this.apply(parseRoute(location.hash), false);
+    shell.dataset['ready'] = 'true';
+    document.documentElement.dataset['ready'] = 'true';
+  }
+
+  private shellEl(): HTMLElement {
+    return this.host.querySelector<HTMLElement>('#shell') as HTMLElement;
+  }
+
+  /* ---------------------------------------------------------------- routing */
+
+  navigate(route: Route): void {
+    const target = formatRoute(route);
+    this.pending = route;
+    if (location.hash === target) {
+      // Same address (for example a deep link that only differs in its pre-filled PGN).
+      this.apply(route, true);
+      return;
+    }
+    location.hash = target;
+  }
+
+  private onHash(): void {
+    const parsed = parseRoute(location.hash);
+    const pending = this.pending;
+    this.pending = null;
+    this.apply(pending && formatRoute(pending) === formatRoute(parsed) ? pending : parsed, true);
+  }
+
+  private apply(route: Route, focus: boolean): void {
+    this.route = route;
+    const shell = this.shellEl();
+    shell.dataset['route'] = route.name;
+    for (const [name, el] of this.views) el.hidden = name !== route.name;
+    this.review.setActive(route.name === 'review');
+    if (route.name === 'review') this.review.open(route.gameId);
+    this.library.setActive(route.name === 'library', route);
+    this.settings.setActive(route.name === 'settings', route.name === 'settings' ? route : undefined);
+    if (route.name === 'import') this.importView.apply(route);
+    this.updateNav();
+    document.title = `${TITLES[route.name]} \u00b7 OpenPly`;
+    if (focus && !this.first) {
+      // Keyboard and screen-reader users land on the new screen's heading.
+      if (route.name === 'library') this.library.focusTitle();
+      else if (route.name === 'import') this.importView.focusTitle();
+      else if (route.name === 'settings' && !route.section) this.settings.focusTitle();
+    }
+    this.first = false;
+  }
+
+  private updateNav(): void {
+    const route = this.route;
+    const openId = this.review.openGameId;
+    const item = this.host.querySelector<HTMLElement>('#navReviewItem') as HTMLElement;
+    const link = this.host.querySelector<HTMLAnchorElement>('#navReview') as HTMLAnchorElement;
+    item.hidden = !openId;
+    if (openId) link.href = formatRoute({ name: 'review', gameId: openId });
+    this.host.querySelectorAll<HTMLElement>('[data-nav-route]').forEach((a) => {
+      const on = a.dataset['navRoute'] === route.name;
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  private onDeepLink(link: DeepLinkEvent): void {
+    this.navigate(routeFromDeepLink(link));
+  }
+
+  /* ------------------------------------------------------------------ layout */
+
+  private onResize(): void {
+    const narrow = this.host.clientWidth < NAV_BAR_BELOW;
+    this.shellEl().dataset['nav'] = narrow ? 'bar' : 'rail';
+  }
+
+  /* ------------------------------------------------------------------ engine */
+
+  private scheduleEngine(): void {
+    if (this.engineTimer != null) return;
+    this.engineTimer = window.setTimeout(() => {
+      this.engineTimer = null;
+      void this.refreshEngine();
+    }, 1200);
+  }
+
+  private async refreshEngine(): Promise<void> {
+    try {
+      this.engine = await this.source.engineStatus();
+    } catch {
+      this.engine = null;
+    }
+    const b = this.host.querySelector<HTMLElement>('#navEngine');
+    if (!b) return;
+    const health = engineHealth(this.engine);
+    b.dataset['health'] = health;
+    const text =
+      health === 'missing'
+        ? 'No chess engine found. Open Settings to choose one.'
+        : health === 'busy'
+          ? `${this.engine?.name ?? 'Engine'} is analysing${this.engine && this.engine.queued > 0 ? `, ${this.engine.queued} more queued` : ''}.`
+          : `${this.engine?.name ?? 'Engine'} is ready.`;
+    b.title = text;
+    b.setAttribute('aria-label', text);
+  }
+
+  /** For the browser build's console and the tests. */
+  emitDeepLink(link: DeepLinkEvent): void {
+    this.onDeepLink(link);
+  }
+
+  dispose(): void {
+    this.unlistenDeep?.();
+    this.live.dispose();
+  }
+}

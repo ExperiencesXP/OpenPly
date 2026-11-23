@@ -12,6 +12,11 @@ import type { CoachNote, GameAnalysis, Game, ReviewBundle, ReviewSettings, Span 
  *   getSummaryLine   -> openply_coach::game_summary_line
  *   get/setSettings  -> app settings store (class_labels, accuracy method, ...)
  */
+export interface SetSettingsOptions {
+  /** Required to turn `sealed_live` on from off (docs/review-spec.md section 8). */
+  acknowledgedWarning?: boolean;
+}
+
 export interface ReviewSource {
   /** Ids of the games that can be reviewed (design fixtures in the browser). */
   listGames(): Promise<{ id: string; title: string; subtitle: string }[]>;
@@ -22,5 +27,9 @@ export interface ReviewSource {
   /** The review bundle in one round trip (game + analysis + coach + positions). */
   getBundle(id: string): Promise<ReviewBundle>;
   getSettings(): Promise<ReviewSettings>;
-  setSettings(settings: ReviewSettings): Promise<void>;
+  /**
+   * Saves the settings and resolves with the effective values the backend stored. Turning the
+   * during-game analysis on needs `acknowledgedWarning: true` (docs/review-spec.md section 8).
+   */
+  setSettings(settings: ReviewSettings, options?: SetSettingsOptions): Promise<ReviewSettings>;
 }

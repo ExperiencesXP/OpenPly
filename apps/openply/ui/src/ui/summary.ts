@@ -22,6 +22,7 @@ import type { AppState } from '../state/store';
 import type { Controller } from '../state/actions';
 import { ClockStrip, EvalGraph } from './charts';
 import { classLabel, fmtAcc, spansToHtml } from './format';
+import { analysisRev } from '../logic/refine';
 import { classBadge, escapeHtml, icons } from './icons';
 
 const CAUSE_LABEL: Record<string, string> = {
@@ -68,7 +69,7 @@ function playersAccuracy(s: AppState): string {
     return `<div class="acc-card">
       <div class="acc-id"><span class="pl-colour ${c === 'w' ? 'is-white' : 'is-black'}"></span><span class="acc-name">${escapeHtml(p.name)}</span>${you}</div>
       <div class="acc-rating">${p.rating ? `Rating ${p.rating}` : 'Unrated'}</div>
-      <div class="acc-num">${fmtAcc(a.overall)}${showAdj ? `<span class="acc-adj" title="Accuracy if your retried moves had been played in the game">${fmtAcc(adj!.overall)} adj.</span>` : ''}</div>
+      <div class="acc-num" data-fk="acc:${c}" data-fv="${fmtAcc(a.overall)}">${fmtAcc(a.overall)}${showAdj ? `<span class="acc-adj" title="Accuracy if your retried moves had been played in the game">${fmtAcc(adj!.overall)} adj.</span>` : ''}</div>
       <div class="acc-label">Accuracy</div>
       <dl class="acc-phases">${PHASES.map((ph) => `<div><dt>${ph.label.slice(0, 4)}.</dt><dd>${fmtAcc(phaseOfSide(a, ph.id))}</dd></div>`).join('')}</dl>
     </div>`;
@@ -84,8 +85,8 @@ function classTable(s: AppState): string {
     const dim = w + b === 0 ? ' is-zero' : '';
     const cellBtn = (n: number, c: Color) =>
       n > 0
-        ? `<button class="ct-n" data-action="classRow" data-cls="${cls}" data-color="${c}" aria-label="${n} ${escapeHtml(classLabel(s.settings, cls))} for ${escapeHtml(sideName(s, c))}, step through">${n}</button>`
-        : `<span class="ct-n is-zero">0</span>`;
+        ? `<button class="ct-n" data-fk="ct:${cls}:${c}" data-fv="${n}" data-action="classRow" data-cls="${cls}" data-color="${c}" aria-label="${n} ${escapeHtml(classLabel(s.settings, cls))} for ${escapeHtml(sideName(s, c))}, step through">${n}</button>`
+        : `<span class="ct-n is-zero" data-fk="ct:${cls}:${c}" data-fv="0">0</span>`;
     return `<div class="ct-row${dim}" style="--cls:var(--c-${cls})">
       <span class="ct-label"><button class="ct-name" data-action="classRow" data-cls="${cls}" data-color="" ${w + b === 0 ? 'disabled' : ''}>${escapeHtml(classLabel(s.settings, cls))}</button></span>
       ${cellBtn(w, 'w')}<span class="ct-ico">${classBadge(cls, 22)}</span>${cellBtn(b, 'b')}
@@ -93,7 +94,7 @@ function classTable(s: AppState): string {
   }).join('');
   return section(
     'Move classification',
-    `<div class="ct"><div class="ct-head"><span></span><span class="ct-who"><i class="pl-colour is-white"></i>${escapeHtml(sideName(s, 'w'))}</span><span></span><span class="ct-who"><i class="pl-colour is-black"></i>${escapeHtml(sideName(s, 'b'))}</span></div>${rows}</div>`,
+    `<div class="ct"><div class="ct-head"><span></span><span class="ct-who"><i class="pl-colour is-white"></i><span class="ct-who-n">${escapeHtml(sideName(s, 'w'))}</span></span><span></span><span class="ct-who"><i class="pl-colour is-black"></i><span class="ct-who-n">${escapeHtml(sideName(s, 'b'))}</span></span></div>${rows}</div>`,
   );
 }
 
@@ -103,8 +104,8 @@ function ratingBlock(s: AppState): string {
   return section(
     'Game rating',
     `<div class="rating-grid">
-      <div><span class="rating-n">${r.white ?? '\u2013'}</span><span class="rating-who">${escapeHtml(sideName(s, 'w'))}</span></div>
-      <div><span class="rating-n">${r.black ?? '\u2013'}</span><span class="rating-who">${escapeHtml(sideName(s, 'b'))}</span></div>
+      <div><span class="rating-n" data-fk="rate:w" data-fv="${r.white ?? ''}">${r.white ?? '\u2013'}</span><span class="rating-who">${escapeHtml(sideName(s, 'w'))}</span></div>
+      <div><span class="rating-n" data-fk="rate:b" data-fv="${r.black ?? ''}">${r.black ?? '\u2013'}</span><span class="rating-who">${escapeHtml(sideName(s, 'b'))}</span></div>
     </div>
     <p class="muted small"><span class="tag">Estimate</span> The level each side played at in this game. <button class="link" data-action="expand" data-key="ratingMethod" aria-expanded="${open}">How is it estimated?</button></p>
     ${open ? `<p class="small note-box">Method <code>${escapeHtml(r.method)}</code>: each player’s accuracy is compared with a baseline and anchored on their own rating. It is a documented approximation, not a rating change, and it is not comparable with chess.com’s Game Rating.</p>` : ''}`,
@@ -119,7 +120,7 @@ function phaseGrades(s: AppState): string {
       const acc = phaseOfSide(c === 'w' ? a.white : a.black, ph.id);
       const g = gradeFromAccuracy(acc);
       return g
-        ? `<span class="pg-ico" title="${escapeHtml(sideName(s, c))}: ${fmtAcc(acc)} accuracy">${classBadge(g, 26)}</span>`
+        ? `<span class="pg-ico" data-fk="pg:${ph.id}:${c}" data-fv="${g}" title="${escapeHtml(sideName(s, c))}: ${fmtAcc(acc)} accuracy">${classBadge(g, 26)}</span>`
         : `<span class="pg-none" title="Not reached in this game">\u2013</span>`;
     };
     return `<div class="pg-tile"><span class="pg-name">${ph.label}</span><div class="pg-icons">${one('w')}${one('b')}</div></div>`;
@@ -238,6 +239,7 @@ export class SummaryView {
       s.clockOverlay,
       s.retried,
       s.settings.theme,
+      analysisRev(s.bundle.analysis),
     ]);
     if (key === this.key) {
       this.graph?.update(s);
@@ -265,6 +267,7 @@ export class SummaryView {
       ${openingBlock(s)}
       ${extras(s)}`;
     const scroll = this.el.scrollTop;
+    const before = this.snapshot();
     this.graph?.destroy();
     this.strip?.destroy();
     this.el.innerHTML = html;
@@ -275,6 +278,23 @@ export class SummaryView {
     this.strip = st ? new ClockStrip(st, { onPick: (ply) => this.ctl.startReview(null, ply) }) : null;
     this.graph?.update(s);
     this.strip?.update(s);
+    this.flashChanged(before);
+  }
+
+  /** Values of the figures that can change while a deeper pass lands (counts, accuracy, grades). */
+  private snapshot(): Map<string, string> {
+    const m = new Map<string, string>();
+    this.el.querySelectorAll<HTMLElement>('[data-fk]').forEach((n) => m.set(n.dataset['fk'] as string, n.dataset['fv'] ?? ''));
+    return m;
+  }
+
+  /** The figures whose value moved since the last render pulse once, in place. */
+  private flashChanged(before: Map<string, string>): void {
+    if (before.size === 0) return;
+    this.el.querySelectorAll<HTMLElement>('[data-fk]').forEach((n) => {
+      const prev = before.get(n.dataset['fk'] as string);
+      if (prev !== undefined && prev !== (n.dataset['fv'] ?? '')) n.classList.add('is-bumped');
+    });
   }
 }
 

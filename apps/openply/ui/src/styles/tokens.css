@@ -64,6 +64,12 @@
   --board-light: #eeeed2;
   --board-dark: #769656;
 
+  /* Outcomes and states */
+  --win: #81b64c;
+  --loss: #e5503f;
+  --draw: #a09e9b;
+  --warn: #f0a030;
+
   --primary: #81b64c;
   --primary-hover: #95c75f;
   --primary-press: #6a9a3d;
@@ -126,6 +132,10 @@
   --eval-black: #403d39;
   --eval-white: #fbfaf8;
   --accent-soft: rgba(106, 154, 61, 0.14);
+  --win: #3f7a1a;
+  --loss: #b9372a;
+  --draw: #6b6862;
+  --warn: #9a5b00;
   --coach-bg: #ffffff;
   --overlay: rgba(40, 36, 30, 0.4);
 }

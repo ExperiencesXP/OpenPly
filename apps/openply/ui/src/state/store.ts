@@ -1,3 +1,4 @@
+import type { AnalysisPhase, AnalysisProgress } from '../data/appTypes';
 import type { NavFilter } from '../logic/nav';
 import type { LayoutMetrics } from '../logic/layout';
 import { computeLayout } from '../logic/layout';
@@ -5,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   type Arrow,
   type Color,
+  type Game,
   type ReviewBundle,
   type ReviewSettings,
   type Span,
@@ -53,11 +55,40 @@ export interface PendingPromotion {
   context: 'retry' | 'explore';
 }
 
+/** A game opened before it has an analysis: what the review shows while the engine works. */
+export interface PendingGame {
+  id: string;
+  /** Header data once `get_game` answered. */
+  game: Game | null;
+  phase: 'loading' | 'requesting' | 'queued' | 'running' | 'failed' | 'cancelled' | 'noengine';
+  message: string | null;
+  /** Latest `analysis-progress` for this game. */
+  progress: AnalysisProgress | null;
+}
+
+/** Live state of the analysis of the open game (partial results are already on screen). */
+export interface AnalysisLive {
+  status: AnalysisPhase;
+  pass: number;
+  index: number | null;
+  total: number;
+  depth: number;
+}
+
+/** Plies whose class changed in the last refinement; the UI animates them once. */
+export interface ChangedPlies {
+  plies: number[];
+  stamp: number;
+}
+
 export interface AppState {
   games: { id: string; title: string; subtitle: string }[];
   gameId: string;
   bundle: ReviewBundle | null;
   loadError: string | null;
+  pending: PendingGame | null;
+  analysis: AnalysisLive | null;
+  changed: ChangedPlies;
   settings: ReviewSettings;
   screen: 'summary' | 'review';
   /** 0 = start position, n = after ply n. */
@@ -86,9 +117,12 @@ export interface AppState {
 export function initialState(width: number, height: number): AppState {
   return {
     games: [],
-    gameId: 'game-1',
+    gameId: '',
     bundle: null,
     loadError: null,
+    pending: null,
+    analysis: null,
+    changed: { plies: [], stamp: 0 },
     settings: { ...DEFAULT_SETTINGS },
     screen: 'summary',
     ply: 0,
