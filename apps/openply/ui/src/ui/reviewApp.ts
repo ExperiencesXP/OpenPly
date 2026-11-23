@@ -1,5 +1,6 @@
 import type { AppSource } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
+import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
 import { analysisSummary } from '../logic/refine';
@@ -223,7 +224,7 @@ export class ReviewApp {
     const acc = s.bundle ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const sub = g
-      ? [g.opening?.name, tc ? `${tc.raw} ${tc.speed ?? ''}`.trim() : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
+      ? [g.opening?.name, tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
           .filter(Boolean)
           .join(' \u00b7 ')
       : '';
