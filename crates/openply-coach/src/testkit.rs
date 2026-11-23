@@ -278,6 +278,17 @@ pub(crate) fn analysis_for(game: &Game, scripts: &[Script]) -> GameAnalysis {
     }
 }
 
+/// Copies the clock data from the scripts into the game records. The analysis carries think time
+/// but not the clock, so the clock has to live on the game.
+pub(crate) fn apply_clocks(game: &mut Game, scripts: &[Script]) {
+    for record in &mut game.moves {
+        if let Some(script) = scripts.iter().find(|s| s.ply == record.ply) {
+            record.think_ms = script.think_ms.or(record.think_ms);
+            record.clock_ms = script.clock_ms.or(record.clock_ms);
+        }
+    }
+}
+
 fn mover_ep(white_ep: f64, mover: Color) -> f64 {
     if mover == Color::White {
         white_ep

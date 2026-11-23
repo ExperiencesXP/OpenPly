@@ -241,6 +241,8 @@ pub(crate) const WHY_BEST: &[&str] = &[
     "nothing better exists here, and the {piece} on {sq} is easy to keep playing.",
     "the top move, and a natural one: the {piece} on {sq}.",
     "the {piece} on {sq} holds the position together without loosening anything.",
+    "the main line after this runs {pv}, and the {piece} on {sq} starts it.",
+    "with the {piece} on {sq} the position holds, and the line {pv} is the engine's idea.",
 ];
 
 pub(crate) const WHY_EXCELLENT: &[&str] = &[
@@ -250,6 +252,8 @@ pub(crate) const WHY_EXCELLENT: &[&str] = &[
     "the {piece} on {sq} is sound, and only a nuance separates it from the top move.",
     "a solid choice, and the {piece} on {sq} keeps the position comfortable.",
     "you keep the thread here, with the {piece} on {sq}.",
+    "almost the engine's move, and after the {piece} lands on {sq} the line {pv} follows.",
+    "the {piece} on {sq} keeps the balance, and the engine's line runs {pv}.",
 ];
 
 pub(crate) const WHY_GOOD: &[&str] = &[
@@ -259,6 +263,8 @@ pub(crate) const WHY_GOOD: &[&str] = &[
     "good enough: the {piece} on {sq} keeps the game going your way.",
     "the {piece} on {sq} leaves a small improvement on the table.",
     "a playable move, and the position stays roughly as it was.",
+    "playable, and the {piece} on {sq} still leaves the line {pv} available.",
+    "the position stays workable with the {piece} on {sq}, and {pv} is one way forward.",
 ];
 
 pub(crate) const WHY_CASTLED: &[&str] = &[
