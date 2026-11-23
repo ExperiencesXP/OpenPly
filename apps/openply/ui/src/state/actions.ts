@@ -61,7 +61,7 @@ export class Controller {
         bundle,
         loadError: null,
         screen: 'summary',
-        ply: 0,
+        ply: bundle.analysis.plies.length,
         flipped: false,
         filter: null,
         variation: null,
@@ -110,7 +110,7 @@ export class Controller {
 
   backToSummary(): void {
     this.stopAll();
-    this.store.set({ ...this.clearTransient(), screen: 'summary', ply: 0, filter: null });
+    this.store.set({ ...this.clearTransient(), screen: 'summary', ply: totalPlies(this.s), filter: null });
   }
 
   goto(ply: number, opts: { keepAutoplay?: boolean } = {}): void {

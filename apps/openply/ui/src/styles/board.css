@@ -34,17 +34,53 @@ cg-board square.hint {
   background: rgba(240, 160, 48, 0.28);
 }
 
-/* Coordinates on squares, chess.com style: tinted opposite to the square. */
+/* Edge coordinates inside the board (chess.com style), tinted opposite to their square. */
 .cg-wrap coords {
   font-family: var(--font-ui);
   font-weight: var(--fw-bold);
-  font-size: clamp(9px, 1.7vmin, 12px);
-  opacity: 0.95;
+  font-size: clamp(9px, calc(var(--board) / 8 * 0.17), 13px);
+  opacity: 1;
+  text-transform: none;
 }
-.cg-wrap coords.ranks coord:nth-child(odd) {
+.cg-wrap coords.ranks {
+  left: 3px;
+  top: 0;
+  height: 100%;
+  width: 12px;
+}
+.cg-wrap coords.ranks coord {
+  transform: none;
+  padding-top: 3px;
+  line-height: 1;
+}
+.cg-wrap coords.files {
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+  text-transform: none;
+}
+.cg-wrap coords.files coord {
+  text-align: right;
+  padding: 0 4px 2px 0;
+  line-height: 1;
+}
+/* White orientation: a1 is dark, so odd entries sit on dark squares. */
+.cg-wrap coords.ranks coord:nth-child(odd),
+.cg-wrap coords.files coord:nth-child(odd) {
+  color: var(--board-light);
+}
+.cg-wrap coords.ranks coord:nth-child(even),
+.cg-wrap coords.files coord:nth-child(even) {
   color: var(--board-dark);
 }
-.cg-wrap coords.ranks coord:nth-child(even) {
+/* Black orientation flips which squares the edge labels sit on. */
+.cg-wrap coords.ranks.black coord:nth-child(odd),
+.cg-wrap coords.files.black coord:nth-child(odd) {
+  color: var(--board-dark);
+}
+.cg-wrap coords.ranks.black coord:nth-child(even),
+.cg-wrap coords.files.black coord:nth-child(even) {
   color: var(--board-light);
 }
 
