@@ -1,4 +1,4 @@
-import type { Color, Game, GameAnalysis } from '../data/types';
+import type { Color, Game, GameAnalysis, TimeControl } from '../data/types';
 
 /** Remaining clocks (ms) of both sides after `ply` plies (0 = start). null when unknown. */
 export function clocksAtPly(game: Game, ply: number): { w: number | null; b: number | null } {
@@ -21,7 +21,7 @@ export function hasClockData(game: Game): boolean {
   return game.moves.some((m) => m.clock_ms != null);
 }
 
-/** "9:51", "0:42", "1:02:03", and tenths below 10 s: "0:07.4". */
+/** "9:51", "1:02:03", and tenths below a minute: "0:42.3", "0:07.4". */
 export function formatClock(ms: number | null): string {
   if (ms == null) return '\u2013:\u2013\u2013';
   const clamped = Math.max(0, ms);
@@ -30,16 +30,40 @@ export function formatClock(ms: number | null): string {
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  if (clamped < 10_000) return `${m}:${String(s).padStart(2, '0')}.${Math.floor((clamped % 1000) / 100)}`;
+  if (clamped < 60_000) return `${m}:${String(s).padStart(2, '0')}.${Math.floor((clamped % 1000) / 100)}`;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/** "3 s", "1 m 12 s". */
+/** "0.7s", "5.2s", "12.8s" below a minute (one decimal), then "1m05s" (whole seconds). */
 export function formatThink(ms: number | null): string {
   if (ms == null) return '';
+  const tenths = Math.max(0, Math.round(ms / 100));
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
   const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
   return `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`;
+}
+
+/** The time control as the structured fields say it: "3 min + 2 s", "30 s", "1.5 min", "2 days per move". */
+export function describeTimeControl(
+  tc: Pick<TimeControl, 'initial_ms' | 'increment_ms' | 'delay_ms' | 'delay_kind' | 'daily_seconds_per_move'>,
+): string {
+  if (tc.daily_seconds_per_move != null) {
+    const days = tc.daily_seconds_per_move / 86_400;
+    return `${Number.isInteger(days) ? days : days.toFixed(1)} ${days === 1 ? 'day' : 'days'} per move`;
+  }
+  if (tc.initial_ms <= 0) return '';
+  const amount = (ms: number): string => {
+    if (ms >= 60_000) {
+      const min = ms / 60_000;
+      return `${Number.isInteger(min) ? min : min.toFixed(1)} min`;
+    }
+    const sec = ms / 1000;
+    return `${Number.isInteger(sec) ? sec : sec.toFixed(1)} s`;
+  };
+  const parts = [amount(tc.initial_ms)];
+  if (tc.increment_ms > 0) parts.push(`+ ${amount(tc.increment_ms)}`);
+  else if (tc.delay_ms > 0 && tc.delay_kind !== 'none') parts.push(`+ ${amount(tc.delay_ms)} delay`);
+  return parts.join(' ');
 }
 
 const CUSHION_MS = 60_000;
@@ -70,11 +94,13 @@ export function paceDelta(game: Game, thinkMs: number | null): number | null {
   return thinkMs - evenPaceBudget(game);
 }
 
+/** Signed seconds against the budget, one decimal: "+12.4", "\u22124.0", "\u00b10.0". */
 export function formatDelta(ms: number | null): string {
   if (ms == null) return '';
-  const s = Math.round(ms / 1000);
-  if (s === 0) return '\u00b10';
-  return s > 0 ? `+${s}` : `\u2212${Math.abs(s)}`;
+  const tenths = Math.round(ms / 100);
+  if (tenths === 0) return '\u00b10.0';
+  const text = (Math.abs(tenths) / 10).toFixed(1);
+  return tenths > 0 ? `+${text}` : `\u2212${text}`;
 }
 
 export interface TimeCard {
@@ -100,5 +126,5 @@ export function timeCard(game: Game, analysis: GameAnalysis): TimeCard | null {
     }
     if ((p.class === 'book' || p.class === 'forced') && p.think_ms != null) trivial += p.think_ms;
   }
-  return { pressureOnset, epLostUnder10s: epLost, trivialSeconds: Math.round(trivial / 1000) };
+  return { pressureOnset, epLostUnder10s: epLost, trivialSeconds: Math.round(trivial / 100) / 10 };
 }
