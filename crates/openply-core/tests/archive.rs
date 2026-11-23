@@ -1,0 +1,934 @@
+//! Archive behaviour: schema versioning, dedupe/merge, every list filter, analysis selection and
+//! two handles on one file.
+
+use openply_core::archive::{Archive, GameQuery, GameSort, SCHEMA_VERSION, UpsertOutcome};
+use openply_core::{AnalysisStatus, Color, GameId, GameResult, LinkedAccount, Platform, Speed};
+
+mod common;
+use common::{DAY, T0, analysis, evals, game};
+
+fn open_temp() -> (tempfile::TempDir, Archive) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let archive = Archive::open(&dir.path().join("archive.sqlite")).expect("open archive");
+    (dir, archive)
+}
+
+#[test]
+fn schema_version_is_written_and_migrations_are_idempotent() {
+    let (dir, archive) = open_temp();
+    assert_eq!(archive.schema_version().unwrap(), SCHEMA_VERSION);
+    drop(archive);
+
+    let reopened = Archive::open(&dir.path().join("archive.sqlite")).expect("reopen");
+    assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 0);
+}
+
+#[test]
+fn newer_schema_is_rejected() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("future.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).expect("raw open");
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("bump version");
+    }
+    let error = Archive::open(&path).expect_err("must refuse a newer schema");
+    match error {
+        openply_core::CoreError::SchemaTooNew { found, supported } => {
+            assert_eq!(found, SCHEMA_VERSION + 1);
+            assert_eq!(supported, SCHEMA_VERSION);
+        }
+        other => panic!("unexpected error: {other}"),
+    }
+}
+
+#[test]
+fn insert_then_duplicate_then_updated() {
+    let (_dir, archive) = open_temp();
+
+    // A sparse copy arrives first (no clocks, ratings, url or opening: a pruned export).
+    let rich = {
+        let mut rich = game("chesscom:100");
+        rich.tags = vec!["league".into(), "league".into()];
+        rich.pgn = "[Event \"Live Chess\"]\n\n1. e4 e5 1-0".into();
+        rich
+    };
+    let mut sparse = rich.clone();
+    sparse.moves.iter_mut().for_each(|mov| {
+        mov.clock_ms = None;
+        mov.think_ms = None;
+    });
+    sparse.white.rating = None;
+    sparse.black.rating = None;
+    sparse.url = None;
+    sparse.opening = None;
+    sparse.pgn = String::new();
+    sparse.tags.clear();
+
+    let inserted = archive.upsert_game(&sparse).unwrap();
+    assert_eq!(inserted.outcome, UpsertOutcome::Inserted);
+    assert_eq!(inserted.game_id, sparse.id);
+    assert_eq!(
+        archive.get_game(&sparse.id).unwrap().unwrap().moves[0].clock_ms,
+        None
+    );
+
+    // The richer copy fills only what the stored row lacks.
+    let updated = archive.upsert_game(&rich).unwrap();
+    assert_eq!(updated.outcome, UpsertOutcome::Updated);
+    assert_eq!(updated.game_id, rich.id);
+
+    let stored = archive.get_game(&rich.id).unwrap().expect("stored");
+    assert_eq!(stored.moves[0].clock_ms, Some(179_600));
+    assert_eq!(stored.moves[0].think_ms, Some(400));
+    assert_eq!(stored.white.rating, Some(2000));
+    assert_eq!(stored.black.rating, Some(1900));
+    assert_eq!(
+        stored.url.as_deref(),
+        Some("https://www.chess.com/game/live/100")
+    );
+    assert!(stored.opening.is_some());
+    assert_eq!(stored.pgn, rich.pgn);
+    assert_eq!(
+        stored.tags,
+        vec!["league".to_string()],
+        "tags union, deduplicated"
+    );
+    assert_eq!(stored.moves.len(), 4);
+
+    // Nothing left to merge: the same game again is a duplicate.
+    assert_eq!(
+        archive.upsert_game(&rich).unwrap().outcome,
+        UpsertOutcome::Duplicate
+    );
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+}
+
+#[test]
+fn dedupes_through_alternate_ids_in_both_directions() {
+    let (_dir, archive) = open_temp();
+
+    // 1. Stored under a server id, arriving later as a link-less content id.
+    let mut server_id = game("chesscom:200");
+    let content_id = openply_core::ids::content_ids_for_game(&server_id);
+    assert!(!content_id.is_empty());
+    server_id.alternate_ids = content_id.clone();
+    archive.upsert_game(&server_id).unwrap();
+
+    let mut link_less = server_id.clone();
+    link_less.id = GameId(content_id[0].clone());
+    link_less.alternate_ids.clear();
+    let outcome = archive.upsert_game(&link_less).unwrap();
+    assert_eq!(outcome.outcome, UpsertOutcome::Duplicate);
+    assert_eq!(outcome.game_id, GameId("chesscom:200".into()));
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+
+    // 2. Stored as a content id, arriving later with a server id that lists it as an alternate.
+    let mut content_first = game("chesscom:300");
+    content_first.id = GameId("pgn:aaaaaaaaaaaaaaaaaaaaaaaa".into());
+    content_first.external_id = None;
+    archive.upsert_game(&content_first).unwrap();
+
+    let mut linked = game("chesscom:300");
+    linked.alternate_ids = vec!["pgn:aaaaaaaaaaaaaaaaaaaaaaaa".into()];
+    let outcome = archive.upsert_game(&linked).unwrap();
+    assert_eq!(
+        outcome.game_id,
+        GameId("pgn:aaaaaaaaaaaaaaaaaaaaaaaa".into())
+    );
+    assert_eq!(
+        outcome.outcome,
+        UpsertOutcome::Updated,
+        "the server id becomes an alternate of the stored record"
+    );
+    assert_eq!(
+        archive.resolve_id("chesscom:300").unwrap(),
+        Some(GameId("pgn:aaaaaaaaaaaaaaaaaaaaaaaa".into()))
+    );
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+}
+
+#[test]
+fn content_ids_are_registered_on_insert_so_a_later_paste_dedupes() {
+    let (_dir, archive) = open_temp();
+    let stored = game("chesscom:400");
+    archive.upsert_game(&stored).unwrap();
+
+    let content_ids = openply_core::ids::content_ids_for_game(&stored);
+    for id in &content_ids {
+        assert_eq!(
+            archive.resolve_id(id).unwrap(),
+            Some(stored.id.clone()),
+            "content id {id} resolves"
+        );
+    }
+
+    let mut paste = stored.clone();
+    paste.id = GameId(content_ids[0].clone());
+    paste.alternate_ids.clear();
+    paste.external_id = None;
+    paste.url = None;
+    assert_eq!(archive.upsert_game(&paste).unwrap().game_id, stored.id);
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+}
+
+#[test]
+fn get_game_accepts_any_known_id() {
+    let (_dir, archive) = open_temp();
+    let mut stored = game("chesscom:500");
+    stored.alternate_ids = vec!["pgn:bbbbbbbbbbbbbbbbbbbbbbbb".into()];
+    archive.upsert_game(&stored).unwrap();
+
+    for id in ["chesscom:500", "pgn:bbbbbbbbbbbbbbbbbbbbbbbb"] {
+        let fetched = archive
+            .get_game(&GameId(id.into()))
+            .unwrap()
+            .unwrap_or_else(|| panic!("{id} resolves"));
+        assert_eq!(fetched.id, GameId("chesscom:500".into()));
+        assert_eq!(fetched.white.name, "Alice");
+        assert_eq!(fetched.moves.len(), 4);
+        assert_eq!(fetched.time_control.raw, "180+2");
+        assert_eq!(fetched.result, GameResult::WhiteWins);
+    }
+    assert!(
+        archive
+            .get_game(&GameId("chesscom:999".into()))
+            .unwrap()
+            .is_none()
+    );
+    assert!(archive.resolve_id("nope").unwrap().is_none());
+}
+
+fn seeded() -> (tempfile::TempDir, Archive) {
+    let (dir, archive) = open_temp();
+
+    let mut blitz_win = game("chesscom:1");
+    blitz_win.tags = vec!["league".into()];
+    blitz_win.favourite = true;
+
+    let mut rapid_loss = game("lichess:2");
+    rapid_loss.source = openply_core::Source::Lichess;
+    rapid_loss.platform = Platform::Lichess;
+    rapid_loss.external_id = Some("2".into());
+    rapid_loss.url = Some("https://lichess.org/2".into());
+    rapid_loss.white.name = "Carol".into();
+    rapid_loss.black.name = "alice".into();
+    rapid_loss.user_color = Some(Color::Black);
+    rapid_loss.result = GameResult::BlackWins;
+    rapid_loss.started_at = Some(T0 + 10 * DAY);
+    rapid_loss.time_control.speed = Some(Speed::Rapid);
+    rapid_loss.time_control.raw = "600+5".into();
+    rapid_loss.opening = Some(openply_core::Opening {
+        eco: Some("B12".into()),
+        name: "Caro-Kann Defence".into(),
+        book_plies: Some(6),
+    });
+
+    let mut daily_draw = game("pgn:3");
+    daily_draw.source = openply_core::Source::Pgn;
+    daily_draw.platform = Platform::Unknown;
+    daily_draw.external_id = None;
+    daily_draw.url = None;
+    daily_draw.user_color = None;
+    daily_draw.white.name = "Dana".into();
+    daily_draw.black.name = "Eve".into();
+    daily_draw.result = GameResult::Draw;
+    daily_draw.started_at = Some(T0 + 20 * DAY);
+    daily_draw.time_control.speed = Some(Speed::Daily);
+    daily_draw.time_control.raw = "1/86400".into();
+    daily_draw.opening = None;
+    daily_draw.tags = vec!["review".into()];
+
+    for fixture in [&blitz_win, &rapid_loss, &daily_draw] {
+        archive.upsert_game(fixture).unwrap();
+    }
+
+    // One analysed game (the rapid loss, user is Black).
+    archive
+        .put_analysis(&analysis(
+            "lichess:2",
+            AnalysisStatus::Complete,
+            18,
+            Some(72.5),
+            Some(88.25),
+        ))
+        .unwrap();
+
+    (dir, archive)
+}
+
+#[test]
+fn list_filters_sort_and_page() {
+    let (_dir, archive) = seeded();
+    let q = GameQuery::default();
+
+    let all = archive.list_games(&q).unwrap();
+    assert_eq!(all.len(), 3);
+    let ids: Vec<&str> = all.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec!["pgn:3", "lichess:2", "chesscom:1"],
+        "newest first"
+    );
+
+    let oldest = archive
+        .list_games(&GameQuery {
+            sort: Some(GameSort::OldestFirst),
+            ..GameQuery::default()
+        })
+        .unwrap();
+    assert_eq!(
+        oldest.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        vec!["chesscom:1", "lichess:2", "pgn:3"]
+    );
+
+    assert_eq!(
+        archive
+            .list_games(&GameQuery {
+                platform: Some(Platform::Lichess),
+                ..GameQuery::default()
+            })
+            .unwrap()
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["lichess:2"]
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                speed: Some(Speed::Rapid),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .list_games(&GameQuery {
+                user_color: Some(Color::Black),
+                ..GameQuery::default()
+            })
+            .unwrap()[0]
+            .id
+            .as_str(),
+        "lichess:2"
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                result: Some(GameResult::Draw),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    // Case-insensitive substring on either side.
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                player: Some("ALIC".into()),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                player: Some("  eve ".into()),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                player: Some("%".into()),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        0,
+        "LIKE wildcards in the needle are literal"
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                opening_eco: Some("b12".into()),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                tag: Some("League".into()),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                favourite_only: true,
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                analysed_only: true,
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_after: Some(T0 + 5 * DAY),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_before: Some(T0 + 5 * DAY),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_after: Some(T0),
+                started_before: Some(T0 + 20 * DAY),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        3,
+        "both ends are inclusive"
+    );
+
+    let page = archive
+        .list_games(&GameQuery {
+            limit: Some(1),
+            offset: Some(1),
+            ..GameQuery::default()
+        })
+        .unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].id.as_str(), "lichess:2");
+    assert_eq!(archive.count_games(&q).unwrap(), 3);
+}
+
+#[test]
+fn summaries_carry_display_fields_and_the_users_accuracy() {
+    let (_dir, archive) = seeded();
+    let all = archive.list_games(&GameQuery::default()).unwrap();
+
+    let rapid = all
+        .iter()
+        .find(|row| row.id.as_str() == "lichess:2")
+        .unwrap();
+    assert_eq!(rapid.platform, Platform::Lichess);
+    assert_eq!(rapid.white.name, "Carol");
+    assert_eq!(rapid.black.name, "alice");
+    assert_eq!(rapid.user_color, Some(Color::Black));
+    assert_eq!(rapid.speed, Some(Speed::Rapid));
+    assert_eq!(rapid.time_control_raw, "600+5");
+    assert_eq!(rapid.ply_count, 4);
+    assert_eq!(rapid.opening.as_ref().unwrap().eco.as_deref(), Some("B12"));
+    assert!(!rapid.favourite);
+    // The user played Black, so Black's headline (Lichess-method) accuracy is shown.
+    assert_eq!(rapid.accuracy, Some(88.25));
+    assert_eq!(rapid.analysis_depth, Some(18));
+
+    let blitz = all
+        .iter()
+        .find(|row| row.id.as_str() == "chesscom:1")
+        .unwrap();
+    assert!(blitz.favourite);
+    assert_eq!(blitz.accuracy, None);
+    assert_eq!(blitz.analysis_depth, None);
+    assert_eq!(blitz.result, GameResult::WhiteWins);
+
+    let daily = all.iter().find(|row| row.id.as_str() == "pgn:3").unwrap();
+    assert_eq!(daily.user_color, None);
+    assert_eq!(daily.opening, None);
+}
+
+#[test]
+fn summary_accuracy_falls_back_to_white_when_the_user_is_unknown() {
+    let (_dir, archive) = open_temp();
+    let mut stored = game("chesscom:7");
+    stored.user_color = None;
+    archive.upsert_game(&stored).unwrap();
+    archive
+        .put_analysis(&analysis(
+            "chesscom:7",
+            AnalysisStatus::Complete,
+            16,
+            Some(91.0),
+            Some(55.0),
+        ))
+        .unwrap();
+
+    let row = &archive.list_games(&GameQuery::default()).unwrap()[0];
+    assert_eq!(row.accuracy, Some(91.0));
+}
+
+#[test]
+fn analysis_selection_prefers_complete_then_depth() {
+    let (_dir, archive) = open_temp();
+    let stored = game("chesscom:8");
+    archive.upsert_game(&stored).unwrap();
+
+    assert!(archive.get_analysis(&stored.id, None).unwrap().is_none());
+
+    archive
+        .put_analysis(&analysis(
+            "chesscom:8",
+            AnalysisStatus::Partial,
+            24,
+            Some(60.0),
+            Some(61.0),
+        ))
+        .unwrap();
+    let best = archive.get_analysis(&stored.id, None).unwrap().unwrap();
+    assert_eq!(best.status, AnalysisStatus::Partial);
+    assert_eq!(best.depth, 24);
+
+    // A shallower complete analysis wins over a deeper partial one.
+    archive
+        .put_analysis(&analysis(
+            "chesscom:8",
+            AnalysisStatus::Complete,
+            12,
+            Some(70.0),
+            Some(71.0),
+        ))
+        .unwrap();
+    let best = archive.get_analysis(&stored.id, None).unwrap().unwrap();
+    assert_eq!(best.status, AnalysisStatus::Complete);
+    assert_eq!(best.depth, 12);
+
+    // A deeper complete analysis then replaces it (one row per game + profile).
+    archive
+        .put_analysis(&analysis(
+            "chesscom:8",
+            AnalysisStatus::Complete,
+            20,
+            Some(75.0),
+            Some(76.0),
+        ))
+        .unwrap();
+    let best = archive.get_analysis(&stored.id, None).unwrap().unwrap();
+    assert_eq!(best.depth, 20);
+    assert_eq!(best.accuracy.white.overall, Some(75.0));
+
+    // A different profile is stored separately and selected on request.
+    let mut other = analysis(
+        "chesscom:8",
+        AnalysisStatus::Complete,
+        30,
+        Some(80.0),
+        Some(81.0),
+    );
+    other.profile = common::profile("stockfish-17");
+    archive.put_analysis(&other).unwrap();
+    assert_eq!(
+        archive
+            .get_analysis(&stored.id, Some("stockfish-wasm"))
+            .unwrap()
+            .unwrap()
+            .depth,
+        20
+    );
+    assert_eq!(
+        archive
+            .get_analysis(&stored.id, Some("stockfish-17"))
+            .unwrap()
+            .unwrap()
+            .depth,
+        30
+    );
+    assert_eq!(
+        archive
+            .get_analysis(&stored.id, None)
+            .unwrap()
+            .unwrap()
+            .depth,
+        30
+    );
+    assert!(
+        archive
+            .get_analysis(&GameId("missing".into()), None)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        archive
+            .put_analysis(&analysis(
+                "missing",
+                AnalysisStatus::Complete,
+                1,
+                None,
+                None
+            ))
+            .is_err()
+    );
+}
+
+#[test]
+fn evals_keep_the_deepest_result_per_profile() {
+    let (_dir, archive) = open_temp();
+    let stored = game("chesscom:9");
+    archive.upsert_game(&stored).unwrap();
+
+    assert!(archive.get_evals(&stored.id, None).unwrap().is_none());
+
+    archive
+        .put_evals(&evals("chesscom:9", "stockfish-wasm", 12))
+        .unwrap();
+    archive
+        .put_evals(&evals("chesscom:9", "stockfish-wasm", 20))
+        .unwrap();
+    // A shallower re-run does not overwrite the deeper result.
+    archive
+        .put_evals(&evals("chesscom:9", "stockfish-wasm", 14))
+        .unwrap();
+    let stored_evals = archive.get_evals(&stored.id, None).unwrap().unwrap();
+    assert_eq!(stored_evals.positions[0].depth, 20);
+    assert_eq!(stored_evals.game_id, stored.id);
+
+    archive
+        .put_evals(&evals("chesscom:9", "stockfish-17", 30))
+        .unwrap();
+    assert_eq!(
+        archive
+            .get_evals(&stored.id, Some("stockfish-wasm"))
+            .unwrap()
+            .unwrap()
+            .positions[0]
+            .depth,
+        20
+    );
+    assert_eq!(
+        archive
+            .get_evals(&stored.id, None)
+            .unwrap()
+            .unwrap()
+            .positions[0]
+            .depth,
+        30
+    );
+
+    // Evals resolve through alternate ids too.
+    let alt = openply_core::ids::content_ids_for_game(&stored)[0].clone();
+    assert_eq!(
+        archive
+            .get_evals(&GameId(alt), None)
+            .unwrap()
+            .unwrap()
+            .positions[0]
+            .depth,
+        30
+    );
+}
+
+#[test]
+fn favourite_and_tags_persist_and_show_in_summaries() {
+    let (_dir, archive) = seeded();
+    let id = GameId("chesscom:1".into());
+
+    archive.set_favourite(&id, true).unwrap();
+    archive
+        .set_tags(&id, &["opening".into(), "league".into(), "opening".into()])
+        .unwrap();
+
+    let stored = archive.get_game(&id).unwrap().unwrap();
+    assert!(stored.favourite);
+    assert_eq!(
+        stored.tags,
+        vec!["opening".to_string(), "league".to_string()]
+    );
+
+    let row = archive
+        .list_games(&GameQuery {
+            tag: Some("opening".into()),
+            ..GameQuery::default()
+        })
+        .unwrap();
+    assert_eq!(row.len(), 1);
+    assert!(row[0].favourite);
+
+    archive.set_favourite(&id, false).unwrap();
+    assert!(!archive.get_game(&id).unwrap().unwrap().favourite);
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                favourite_only: true,
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        0
+    );
+
+    assert!(
+        archive
+            .set_favourite(&GameId("missing".into()), true)
+            .is_err()
+    );
+    assert!(archive.set_tags(&GameId("missing".into()), &[]).is_err());
+}
+
+#[test]
+fn accounts_round_trip() {
+    let (_dir, archive) = open_temp();
+    assert!(archive.list_accounts().unwrap().is_empty());
+
+    let account = LinkedAccount {
+        platform: Platform::ChessCom,
+        username: "alice".into(),
+        synced_until: Some(T0),
+        last_sync_at: Some(T0 + 1000),
+        enabled: true,
+    };
+    archive.upsert_account(&account).unwrap();
+
+    let lichess = LinkedAccount {
+        platform: Platform::Lichess,
+        username: "Alice".into(),
+        synced_until: None,
+        last_sync_at: None,
+        enabled: false,
+    };
+    archive.upsert_account(&lichess).unwrap();
+
+    let accounts = archive.list_accounts().unwrap();
+    assert_eq!(accounts.len(), 2);
+    assert_eq!(accounts[0].platform, Platform::ChessCom);
+    assert_eq!(accounts[0], account);
+
+    let mut paused = account.clone();
+    paused.enabled = false;
+    paused.synced_until = Some(T0 + DAY);
+    archive.upsert_account(&paused).unwrap();
+    let accounts = archive.list_accounts().unwrap();
+    assert_eq!(accounts.len(), 2, "upsert keys on platform + username");
+    assert_eq!(accounts[0], paused);
+
+    archive.remove_account(Platform::ChessCom, "alice").unwrap();
+    let accounts = archive.list_accounts().unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].platform, Platform::Lichess);
+}
+
+#[test]
+fn settings_store_json_values() {
+    let (_dir, archive) = open_temp();
+    assert!(archive.get_setting("theme").unwrap().is_none());
+
+    archive
+        .set_setting(
+            "theme",
+            &serde_json::json!({"name": "walnut", "dark": true}),
+        )
+        .unwrap();
+    assert_eq!(
+        archive.get_setting("theme").unwrap().unwrap(),
+        serde_json::json!({"name": "walnut", "dark": true})
+    );
+
+    archive
+        .set_setting("depth", &serde_json::json!(20))
+        .unwrap();
+    assert_eq!(
+        archive.get_setting("depth").unwrap().unwrap(),
+        serde_json::json!(20)
+    );
+
+    archive
+        .set_setting("theme", &serde_json::json!("slate"))
+        .unwrap();
+    assert_eq!(
+        archive.get_setting("theme").unwrap().unwrap(),
+        serde_json::json!("slate")
+    );
+}
+
+#[test]
+fn two_handles_share_one_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("shared.sqlite");
+    let writer = Archive::open(&path).expect("first handle");
+    let link_host = Archive::open(&path).expect("second handle");
+
+    for index in 0..10 {
+        let mut first = game(&format!("chesscom:{index}"));
+        first.started_at = Some(T0 + i64::from(index) * DAY / 10);
+        writer.upsert_game(&first).unwrap();
+
+        let mut second = game(&format!("lichess:{index}"));
+        second.platform = Platform::Lichess;
+        second.source = openply_core::Source::Lichess;
+        second.external_id = Some(index.to_string());
+        second.url = Some(format!("https://lichess.org/{index}"));
+        second.started_at = Some(T0 + i64::from(index) * DAY / 10 + 1);
+        link_host.upsert_game(&second).unwrap();
+    }
+
+    assert_eq!(writer.count_games(&GameQuery::default()).unwrap(), 20);
+    assert_eq!(link_host.count_games(&GameQuery::default()).unwrap(), 20);
+    assert_eq!(writer.list_games(&GameQuery::default()).unwrap().len(), 20);
+
+    // Writes from the second handle are visible to the first and vice versa.
+    assert!(
+        writer
+            .get_game(&GameId("lichess:9".into()))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        link_host
+            .get_game(&GameId("chesscom:9".into()))
+            .unwrap()
+            .is_some()
+    );
+
+    let journal_mode: String = rusqlite::Connection::open(&path)
+        .expect("third read-only handle")
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(journal_mode.to_lowercase(), "wal", "shared file uses WAL");
+}
+
+#[test]
+fn in_memory_archive_works_without_a_file() {
+    let archive = Archive::open_in_memory().expect("memory archive");
+    assert_eq!(archive.schema_version().unwrap(), SCHEMA_VERSION);
+    archive.upsert_game(&game("chesscom:1")).unwrap();
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+}
+
+#[test]
+fn a_stored_game_round_trips_every_field() {
+    let (_dir, archive) = open_temp();
+    let mut stored = game("pgn:otb-1");
+    stored.source = openply_core::Source::Pgn;
+    stored.platform = Platform::Otb;
+    stored.external_id = None;
+    stored.url = None;
+    stored.white.name = "Ólafur Þór".into();
+    stored.black.name = "Ana María".into();
+    stored.white.rating = None;
+    stored.black.title = Some("IM".into());
+    stored.user_color = Some(Color::Black);
+    stored.result = GameResult::Unknown;
+    stored.termination = None;
+    stored.rated = None;
+    stored.started_at = None;
+    stored.time_control = openply_core::TimeControl {
+        raw: "40/5400+30:1800+30".into(),
+        initial_ms: 5_400_000,
+        increment_ms: 30_000,
+        delay_ms: 5_000,
+        delay_kind: openply_core::DelayKind::Bronstein,
+        periods: vec![
+            openply_core::Period {
+                moves: Some(40),
+                seconds: 5_400,
+            },
+            openply_core::Period {
+                moves: None,
+                seconds: 1_800,
+            },
+        ],
+        daily_seconds_per_move: None,
+        speed: None,
+        speed_origin: openply_core::SpeedOrigin::Derived,
+    };
+    stored.opening = Some(openply_core::Opening {
+        eco: None,
+        name: "Uncommon line".into(),
+        book_plies: None,
+    });
+    stored.pgn = "[Event \"Club night\"]\n\n1. e4 e5 *".into();
+    stored.tags = vec!["otb".into(), "club".into()];
+    stored.favourite = true;
+    stored.moves = common::moves();
+    stored.imported_at = T0;
+    stored.updated_at = T0 + DAY;
+
+    archive.upsert_game(&stored).unwrap();
+    let read = archive.get_game(&stored.id).unwrap().expect("stored");
+
+    let mut expected = stored.clone();
+    expected.alternate_ids = openply_core::ids::content_ids_for_game(&stored);
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn undated_games_sort_last_and_are_excluded_from_range_filters() {
+    let (_dir, archive) = open_temp();
+
+    let mut older = game("chesscom:1");
+    older.started_at = Some(T0);
+    let mut newer = game("chesscom:2");
+    newer.started_at = Some(T0 + DAY);
+    let mut undated = game("pgn:3");
+    undated.id = GameId("pgn:3".into());
+    undated.started_at = None;
+
+    for fixture in [&undated, &newer, &older] {
+        archive.upsert_game(fixture).unwrap();
+    }
+
+    let ids = |query: &GameQuery| -> Vec<String> {
+        archive
+            .list_games(query)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.0)
+            .collect()
+    };
+    assert_eq!(
+        ids(&GameQuery::default()),
+        vec!["chesscom:2", "chesscom:1", "pgn:3"]
+    );
+    assert_eq!(
+        ids(&GameQuery {
+            sort: Some(GameSort::OldestFirst),
+            ..GameQuery::default()
+        }),
+        vec!["chesscom:1", "chesscom:2", "pgn:3"]
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_after: Some(0),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                started_before: Some(T0 + 10 * DAY),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        2
+    );
+}

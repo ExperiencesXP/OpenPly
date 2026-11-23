@@ -1,0 +1,1208 @@
+{
+  "generatedFrom": "openskak src/core/ids.ts + src/core/export.ts (bundled with esbuild)",
+  "gameFormat": "openskak.game.v1",
+  "collectionFormat": "openskak.games.v1",
+  "hashCases": [
+    {
+      "value": "",
+      "hash": "811c1cd99e37e78e85eb4f80"
+    },
+    {
+      "value": "a",
+      "hash": "e40ccd20e954265cdc2fd191"
+    },
+    {
+      "value": "game-1",
+      "hash": "5c2702da404603172b3166f6"
+    },
+    {
+      "value": "game-2",
+      "hash": "592703633d4603de2c31636b"
+    },
+    {
+      "value": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6",
+      "hash": "954f8cbe5f5f4942221167ee"
+    },
+    {
+      "value": "Ünïcode Nàme",
+      "hash": "a9b7c8fc9a1c58ab20133d8e"
+    },
+    {
+      "value": "日本語プレイヤー",
+      "hash": "a1d60bed92194866262a5653"
+    },
+    {
+      "value": "Magnus 🐺",
+      "hash": "fc901925a6ea4403fef1a3de"
+    },
+    {
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "hash": "e01b3dde801539acbb683103"
+    }
+  ],
+  "cases": [
+    {
+      "name": "plain-standard",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "unicode-names",
+      "key": {
+        "white": "Ünïcode Nàme",
+        "black": "日本語プレイヤー",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:960505cd8162ed164b05a8c7",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:ünïcode nàme|black:日本語プレイヤー|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "emoji-names",
+      "key": {
+        "white": "Magnus 🐺",
+        "black": "Hikaru 🐴",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:cfe38f9cbc19bdaa8ff96644",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:magnus 🐺|black:hikaru 🐴|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "name-case-and-space",
+      "key": {
+        "white": "  ALICE ",
+        "black": "bOb  ",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "missing-date",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:cd56037d8afb51fc1cc45c15",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "unknown-date-header",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "????.??.??",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:ebb0c6673451ff32f6c3568e",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:????.??.??|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "fen-start-black",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:eb9eecbed0fc8a98721fe171",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "fen-start-midgame",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:594aebe56a4bcd4047095db0",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "empty-movelist",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": []
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:f346b574ab756753462b1387",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:"
+      }
+    },
+    {
+      "name": "single-move",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:880575d6d52ea519e43902b4",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4"
+      }
+    },
+    {
+      "name": "long-game",
+      "key": {
+        "white": "Long Game",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8",
+          "Nf3",
+          "Nf6",
+          "Ng1",
+          "Ng8"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:08d999f724cf8b5d666fe027",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:long game|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8"
+      }
+    },
+    {
+      "name": "draw-result",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1/2-1/2",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:929c5b94b427e303f2310657",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1/2-1/2|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "black-wins",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "0-1",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": null,
+      "expected": {
+        "id": "pgn:db937f6e65606f59ad1ac449",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:0-1|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-live",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/game/live/123456789",
+      "expected": {
+        "id": "chesscom:123456789",
+        "source": "chesscom",
+        "externalId": "123456789",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-daily",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/game/daily/987654321",
+      "expected": {
+        "id": "chesscom:987654321",
+        "source": "chesscom",
+        "externalId": "987654321",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-white-suffix",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://chess.com/game/live/123456789/white",
+      "expected": {
+        "id": "chesscom:123456789",
+        "source": "chesscom",
+        "externalId": "123456789",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-black-query",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/game/live/123456789/black?utm_source=x",
+      "expected": {
+        "id": "chesscom:123456789",
+        "source": "chesscom",
+        "externalId": "123456789",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-query-fragment",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/game/live/123456789?ref=share#foo",
+      "expected": {
+        "id": "chesscom:123456789",
+        "source": "chesscom",
+        "externalId": "123456789",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-mobile-subdomain",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://m.chess.com/game/daily/555000111",
+      "expected": {
+        "id": "chesscom:555000111",
+        "source": "chesscom",
+        "externalId": "555000111",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-analysis-path",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/analysis/game/live/444555666",
+      "expected": {
+        "id": "chesscom:444555666",
+        "source": "chesscom",
+        "externalId": "444555666",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-numeric-path",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/1234567",
+      "expected": {
+        "id": "chesscom:1234567",
+        "source": "chesscom",
+        "externalId": "1234567",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-chesscom-short-id",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://www.chess.com/game/live/1234",
+      "expected": {
+        "id": "chesscom:1234",
+        "source": "chesscom",
+        "externalId": "1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-basic",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/ABCD1234",
+      "expected": {
+        "id": "lichess:abcd1234",
+        "source": "lichess",
+        "externalId": "abcd1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-white",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/abcd1234/white",
+      "expected": {
+        "id": "lichess:abcd1234",
+        "source": "lichess",
+        "externalId": "abcd1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-black",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/abcd1234/black",
+      "expected": {
+        "id": "lichess:abcd1234",
+        "source": "lichess",
+        "externalId": "abcd1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-white-fragment",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/abcd1234/white#12",
+      "expected": {
+        "id": "lichess:abcd1234",
+        "source": "lichess",
+        "externalId": "abcd1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-trailing-slash",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/abcd1234/",
+      "expected": {
+        "id": "lichess:abcd1234",
+        "source": "lichess",
+        "externalId": "abcd1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-long-id",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/AbCdEfGh1234?x=1",
+      "expected": {
+        "id": "lichess:abcdefgh1234",
+        "source": "lichess",
+        "externalId": "abcdefgh1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-lichess-too-short",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/abc",
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-other-host",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://example.com/game/123456",
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-not-a-url",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "not a url",
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-openskak-scheme",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "openskak://chesscom/123456789",
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-empty",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "",
+      "expected": {
+        "id": "pgn:954f8cbe5f5f4942221167ee",
+        "source": "pgn",
+        "externalId": null,
+        "alternateIds": [],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-padded",
+      "key": {
+        "white": "Alice",
+        "black": "Bob",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "  https://lichess.org/abcd1234  ",
+      "expected": {
+        "id": "lichess:abcd1234",
+        "source": "lichess",
+        "externalId": "abcd1234",
+        "alternateIds": [
+          "pgn:954f8cbe5f5f4942221167ee"
+        ],
+        "canonicalKey": "white:alice|black:bob|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    },
+    {
+      "name": "link-unicode-names",
+      "key": {
+        "white": "Ólafur Þór",
+        "black": "Ana María",
+        "date": "2024.05.01",
+        "result": "1-0",
+        "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "sans": [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6"
+        ]
+      },
+      "link": "https://lichess.org/zzzz9999",
+      "expected": {
+        "id": "lichess:zzzz9999",
+        "source": "lichess",
+        "externalId": "zzzz9999",
+        "alternateIds": [
+          "pgn:20bab2ac91ec31b6313ed716"
+        ],
+        "canonicalKey": "white:ólafur þór|black:ana maría|date:2024.05.01|result:1-0|fen:rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|moves:e4 e5 Nf3 Nc6"
+      }
+    }
+  ],
+  "storedCases": [
+    {
+      "name": "stored-dated-and-undated",
+      "white": "Alice",
+      "black": "Bob",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ratedAt": 1714521600000,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:cd56037d8afb51fc1cc45c15",
+        "pgn:954f8cbe5f5f4942221167ee"
+      ]
+    },
+    {
+      "name": "stored-midnight-utc",
+      "white": "Alice",
+      "black": "Bob",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ratedAt": 1704067200000,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:cd56037d8afb51fc1cc45c15",
+        "pgn:f11b8bc67694daa5a7163845"
+      ]
+    },
+    {
+      "name": "stored-late-utc-day",
+      "white": "Alice",
+      "black": "Bob",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ratedAt": 1704153599999,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:cd56037d8afb51fc1cc45c15",
+        "pgn:f11b8bc67694daa5a7163845"
+      ]
+    },
+    {
+      "name": "stored-epoche-zero",
+      "white": "Alice",
+      "black": "Bob",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ratedAt": 0,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:cd56037d8afb51fc1cc45c15"
+      ]
+    },
+    {
+      "name": "stored-negative",
+      "white": "Alice",
+      "black": "Bob",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ratedAt": -5,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:cd56037d8afb51fc1cc45c15"
+      ]
+    },
+    {
+      "name": "stored-unicode",
+      "white": "Ünïcode Nàme",
+      "black": "日本語プレイヤー",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ratedAt": 1714521600000,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:0cdb59d97302f1bc0f78ca34",
+        "pgn:960505cd8162ed164b05a8c7"
+      ]
+    },
+    {
+      "name": "stored-black-start",
+      "white": "Alice",
+      "black": "Bob",
+      "result": "1-0",
+      "initialFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+      "ratedAt": 1583020800000,
+      "sans": [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6"
+      ],
+      "contentIds": [
+        "pgn:45612f132fd69460d5b632b6",
+        "pgn:09b4d6e66864c8d2dccecf1a"
+      ]
+    }
+  ],
+  "envelope": {
+    "singleGame": "{\n  \"format\": \"openskak.game.v1\",\n  \"exportedAt\": 1714521900000,\n  \"game\": {\n    \"id\": \"chesscom:123456789\",\n    \"source\": \"chesscom\",\n    \"pgn\": \"[Event \\\"Live Chess\\\"]\\n[Site \\\"Chess.com\\\"]\\n[Date \\\"2024.05.01\\\"]\\n[White \\\"Alice\\\"]\\n[Black \\\"Bob\\\"]\\n[Result \\\"1-0\\\"]\\n[TimeControl \\\"180+2\\\"]\\n\\n1. e4 {[%clk 0:02:59.6]} e5 {[%clk 0:02:58.4]} 2. Nf3 Nc6 1-0\",\n    \"white\": \"Alice\",\n    \"black\": \"Bob\",\n    \"userColor\": \"w\",\n    \"timeControl\": {\n      \"initial\": 180,\n      \"increment\": 2,\n      \"family\": \"blitz\"\n    },\n    \"rated\": true,\n    \"result\": \"1-0\",\n    \"termination\": \"Alice won by checkmate\",\n    \"ratedAt\": 1714521600000,\n    \"initialFen\": \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\",\n    \"moves\": [\n      {\n        \"san\": \"e4\",\n        \"uci\": \"e2e4\",\n        \"fen\": \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\",\n        \"clkMs\": 179600\n      },\n      {\n        \"san\": \"e5\",\n        \"uci\": \"e7e5\",\n        \"fen\": \"rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2\",\n        \"clkMs\": 178400\n      },\n      {\n        \"san\": \"Nf3\",\n        \"uci\": \"g1f3\",\n        \"fen\": \"rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2\"\n      },\n      {\n        \"san\": \"Nc6\",\n        \"uci\": \"b8c6\",\n        \"fen\": \"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3\"\n      }\n    ],\n    \"opening\": {\n      \"eco\": \"C20\",\n      \"name\": \"King's Pawn Game\",\n      \"ply\": 4\n    },\n    \"importedAt\": 1714521700000,\n    \"updatedAt\": 1714521700000\n  }\n}\n",
+    "collection": "{\n  \"format\": \"openskak.games.v1\",\n  \"exportedAt\": 1714521900000,\n  \"games\": [\n    {\n      \"id\": \"chesscom:123456789\",\n      \"source\": \"chesscom\",\n      \"pgn\": \"[Event \\\"Live Chess\\\"]\\n[Site \\\"Chess.com\\\"]\\n[Date \\\"2024.05.01\\\"]\\n[White \\\"Alice\\\"]\\n[Black \\\"Bob\\\"]\\n[Result \\\"1-0\\\"]\\n[TimeControl \\\"180+2\\\"]\\n\\n1. e4 {[%clk 0:02:59.6]} e5 {[%clk 0:02:58.4]} 2. Nf3 Nc6 1-0\",\n      \"white\": \"Alice\",\n      \"black\": \"Bob\",\n      \"userColor\": \"w\",\n      \"timeControl\": {\n        \"initial\": 180,\n        \"increment\": 2,\n        \"family\": \"blitz\"\n      },\n      \"rated\": true,\n      \"result\": \"1-0\",\n      \"termination\": \"Alice won by checkmate\",\n      \"ratedAt\": 1714521600000,\n      \"initialFen\": \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\",\n      \"moves\": [\n        {\n          \"san\": \"e4\",\n          \"uci\": \"e2e4\",\n          \"fen\": \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\",\n          \"clkMs\": 179600\n        },\n        {\n          \"san\": \"e5\",\n          \"uci\": \"e7e5\",\n          \"fen\": \"rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2\",\n          \"clkMs\": 178400\n        },\n        {\n          \"san\": \"Nf3\",\n          \"uci\": \"g1f3\",\n          \"fen\": \"rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2\"\n        },\n        {\n          \"san\": \"Nc6\",\n          \"uci\": \"b8c6\",\n          \"fen\": \"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3\"\n        }\n      ],\n      \"opening\": {\n        \"eco\": \"C20\",\n        \"name\": \"King's Pawn Game\",\n        \"ply\": 4\n      },\n      \"importedAt\": 1714521700000,\n      \"updatedAt\": 1714521700000\n    },\n    {\n      \"id\": \"lichess:abcd1234\",\n      \"source\": \"lichess\",\n      \"pgn\": \"\",\n      \"white\": \"Ünïcode Nàme\",\n      \"black\": \"日本語プレイヤー\",\n      \"userColor\": null,\n      \"timeControl\": {\n        \"initial\": 86400,\n        \"increment\": 0,\n        \"family\": \"daily\"\n      },\n      \"rated\": false,\n      \"result\": \"1/2-1/2\",\n      \"ratedAt\": 0,\n      \"initialFen\": \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1\",\n      \"moves\": [],\n      \"importedAt\": 1714521800000,\n      \"updatedAt\": 1714521800000\n    }\n  ]\n}\n",
+    "evalsNote": "PlyEval arrays are not mapped by openply-core",
+    "profile": {
+      "id": "stockfish-wasm",
+      "version": "16.1",
+      "weightsHash": "abc123",
+      "backend": "wasm",
+      "threads": 1,
+      "hashMb": 64,
+      "epCurveVersion": "1",
+      "protocolVersion": 1
+    }
+  }
+}
