@@ -23,7 +23,9 @@
 
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
-use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, FromSetup, Piece, Position, Role, Square};
+use shakmaty::{
+    CastlingMode, Chess, Color, EnPassantMode, FromSetup, Piece, Position, Role, Square,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Motif {
@@ -178,7 +180,7 @@ fn forks(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
         if targets.len() < 2 {
             continue;
         }
-        targets.sort_by(|a, b| b.0.cmp(&a.0));
+        targets.sort_by_key(|a| std::cmp::Reverse(a.0));
         let mut squares = vec![sq(from)];
         squares.extend(targets.iter().take(3).map(|(_, s)| sq(*s)));
         out.push(Motif {
@@ -218,7 +220,11 @@ fn pins_and_skewers(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
                         front = Some((next, occupant));
                     }
                     Some((front_sq, front_piece)) => {
-                        if occupant.color != mover {
+                        // A pawn pinned to a queen is noise in the copy, so only pieces worth a
+                        // real amount (or a pin to the king) are reported.
+                        let worth_reporting =
+                            front_piece.role != Role::Pawn || occupant.role == Role::King;
+                        if occupant.color != mover && worth_reporting {
                             let id = if occupant.role == Role::King {
                                 Some("pin_absolute")
                             } else if value(occupant.role) > value(front_piece.role) {
@@ -279,13 +285,15 @@ fn discovered_attack(before: &Chess, after: &Chess, mover: Color, out: &mut Vec<
 
 /// Opponent pieces the mover attacks and that are insufficiently defended.
 ///
-/// "Insufficiently defended" means either no defender at all, or more attackers than defenders
-/// with a cheaper attacker than the victim — a lost piece in any sane exchange sequence.
+/// Only knights and up count: a coach sentence about a loose pawn on every other move is noise, and
+/// a pawn that can be picked off is already covered by the engine's evaluation. "Insufficiently
+/// defended" means either no defender at all, or more attackers than defenders with a cheaper
+/// attacker than the victim — a lost piece in any sane exchange sequence.
 fn hanging_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
     let board = pos.board();
     let occupied = board.occupied();
     for (target_sq, target) in board.iter() {
-        if target.color == mover || target.role == Role::King {
+        if target.color == mover || value(target.role) < 3 {
             continue;
         }
         let attackers = board.attacks_to(target_sq, mover, occupied);
