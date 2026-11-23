@@ -7,7 +7,7 @@ members = [
   "crates/openply-engine",
   "crates/openply-import",
   "crates/openply-link",
-  # "apps/openply/src-tauri" is added by the app lane once the Tauri shell exists.
+  "apps/openply/src-tauri",
 ]
 
 [workspace.package]
