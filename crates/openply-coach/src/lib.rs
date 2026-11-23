@@ -385,6 +385,68 @@ mod tests {
         assert!(!brilliant.retry_available);
     }
 
+    #[test]
+    fn a_fork_gets_a_show_fork_button_with_its_line() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == 29)
+            .expect("ply 29");
+        let button = note
+            .buttons
+            .iter()
+            .find(|b| b.action == VisualAction::ShowFork)
+            .expect("show fork");
+        assert_eq!(button.line, vec!["b5d7".to_string()]);
+        assert!(button.from_before);
+        assert!(
+            button
+                .arrows
+                .iter()
+                .all(|a| a.color == ArrowColor::Orange && a.from == "d7")
+        );
+        let why = testkit::plain(&note.why);
+        assert!(!why.is_empty());
+    }
+
+    #[test]
+    fn the_clock_clause_appears_only_when_it_matters() {
+        let game = testkit::opera_game();
+
+        // Scramble: eight seconds left on a bad move.
+        let script = testkit::Script::new(18, MoveClass::Blunder, 0.42, 0.16).clock(2_000, 8_000);
+        let mut game = game.clone();
+        testkit::apply_clocks(&mut game, std::slice::from_ref(&script));
+        let analysis = testkit::analysis_for(&game, std::slice::from_ref(&script));
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == 18)
+            .expect("ply 18");
+        let time = testkit::plain(&note.time);
+        assert!(time.contains('8'), "{time}");
+
+        // A long think on a routine best move.
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(33, MoveClass::Best, 1.0, 1.0).clock(40_000, 300_000)],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == 33)
+            .expect("ply 33");
+        let time = testkit::plain(&note.time);
+        assert!(time.contains("40"), "{time}");
+
+        // Nothing notable: no clause at all.
+        let analysis = testkit::opera_analysis(&game);
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == 1)
+            .expect("ply 1");
+        assert!(note.time.is_empty());
+    }
+
     /// Prints the whole review of a real miniature, so the copy can be read in the test output.
     #[test]
     fn opera_game_review_reads_like_coaching() {

@@ -204,9 +204,7 @@ fn san_line(pos: &Chess, line: &[String], limit: usize) -> Vec<String> {
 fn sacrifice_in_line(pos: &Chess, line: &[String]) -> Option<(Role, Square)> {
     let mut current = pos.clone();
     for (index, uci) in line.iter().take(6).enumerate() {
-        let from = square_of(uci, 0)?;
         let to = square_of(uci, 2)?;
-        let mover = current.board().role_at(from)?;
         let captured = current.board().role_at(to);
         let next = motifs::play_uci(&current, uci)?;
         if index % 2 == 1
@@ -215,7 +213,6 @@ fn sacrifice_in_line(pos: &Chess, line: &[String]) -> Option<(Role, Square)> {
         {
             return Some((taken, to));
         }
-        let _ = mover;
         current = next;
     }
     None
