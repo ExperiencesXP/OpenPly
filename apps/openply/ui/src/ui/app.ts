@@ -165,8 +165,13 @@ export class App {
           .filter(Boolean)
           .join(' \u00b7 ')
       : '';
+    const adj = (c: 'white' | 'black') => {
+      const a = acc?.adjusted?.[c].overall;
+      const o = acc?.report[c].overall;
+      return a != null && o != null && Math.abs(a - o) >= 0.05 ? `<small class="acc-adj-chip" title="Adjusted after your retried moves">\u2192 ${fmtAcc(a)}</small>` : '';
+    };
     const accChip = acc
-      ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(`Accuracy (${s.settings.accuracy_method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate'}). Open the summary.`)}" aria-label="Accuracy: White ${fmtAcc(acc.report.white.overall)}, Black ${fmtAcc(acc.report.black.overall)}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b><i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b></button>`
+      ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(`Accuracy (${s.settings.accuracy_method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate'}). Open the summary.`)}" aria-label="Accuracy: White ${fmtAcc(acc.report.white.overall)}, Black ${fmtAcc(acc.report.black.overall)}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b>${adj('white')}<i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b>${adj('black')}</button>`
       : '';
     const picker = s.gamePickerOpen
       ? `<div class="picker" role="listbox" aria-label="Choose a game">${s.games

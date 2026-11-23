@@ -109,6 +109,11 @@
 .acc-chip:hover {
   background: var(--surface-hover);
 }
+.acc-adj-chip {
+  color: var(--primary);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-xs);
+}
 .acc-chip b {
   font-weight: var(--fw-bold);
 }
