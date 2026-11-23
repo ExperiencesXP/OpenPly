@@ -1,0 +1,66 @@
+/**
+ * Layout decision (spec section 6). Branch on available space, never on orientation:
+ * rail when (width - 320) >= 420 and height >= 480, otherwise stack.
+ * Board size is computed here (not in CSS) so it can never depend on coach text length.
+ */
+
+export type LayoutMode = 'rail' | 'stack';
+
+export interface LayoutMetrics {
+  mode: LayoutMode;
+  width: number;
+  height: number;
+  /** Board edge in px (multiple of 8, so squares are crisp). */
+  board: number;
+  /** Rail width in px (rail mode), 0 in stack mode. */
+  rail: number;
+  /** Fixed coach card height in px. */
+  coach: number;
+  /** Eval graph height under / over the board. */
+  graph: number;
+  /** Clock strip height: 56 in rail, 28 sparkline in stack, 0 when there is no room. */
+  strip: number;
+  evalBar: number;
+}
+
+export const HEADER_H = 52;
+export const BAR_H = 40;
+export const GAP = 12;
+export const PAD = 16;
+
+export function useRail(width: number, height: number): boolean {
+  return width - 320 >= 420 && height >= 480;
+}
+
+const floor8 = (n: number) => Math.max(120, Math.floor(n / 8) * 8);
+
+export function computeLayout(width: number, height: number): LayoutMetrics {
+  if (useRail(width, height)) {
+    const rail = Math.max(320, Math.min(380, Math.round(width * 0.26)));
+    const evalBar = 24;
+    const strip = height >= 780 ? 56 : height >= 640 ? 40 : 0;
+    const graph = height >= 780 ? 76 : height >= 640 ? 56 : 44;
+    const underBoard = graph + (strip ? strip + 4 : 0);
+    const chrome = HEADER_H + BAR_H * 2 + GAP * 4 + underBoard + PAD;
+    const widthBound = width - rail - PAD * 3 - evalBar - 8;
+    const heightBound = height - chrome;
+    const board = floor8(Math.min(widthBound, heightBound));
+    const coach = Math.round(Math.max(190, Math.min(300, height * 0.34)));
+    return { mode: 'rail', width, height, board, rail, coach, graph, strip, evalBar };
+  }
+
+  // Stack (portrait). Coach card sits above the board, capped at ~26% of the height.
+  const evalBar = 12;
+  const compact = height < 700; // short phones: give the room to the board, drop the sparkline
+  const strip = compact ? 0 : 28;
+  const graph = compact ? 32 : 40;
+  // header 44 + two 26 px player bars + graph/strip block (+4 gap) + move strip 40 + controls 54
+  // + stage padding 6 + seven 6 px gaps. Must match layout.css (stack).
+  const fixed = 44 + 52 + (graph + (strip ? strip + 4 : 0)) + 40 + 54 + 6 + 42;
+  const widthBound = width - PAD * 2 - evalBar - 6;
+  const coachMin = compact ? 120 : 150;
+  const board = floor8(Math.min(widthBound, height - fixed - (compact ? coachMin : 190)));
+  const coachCap = Math.round(height * 0.26);
+  const coach = Math.max(coachMin, Math.min(coachCap, height - fixed - board));
+  return { mode: 'stack', width, height, board, rail: 0, coach, graph, strip, evalBar };
+}

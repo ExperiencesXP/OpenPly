@@ -1,0 +1,4308 @@
+{
+ "headers": {
+  "Event": "rated rapid game",
+  "Site": "https://lichess.org/game/aDN8u0zd",
+  "Date": "2026.10.21",
+  "Round": "-",
+  "White": "subziiro98",
+  "Black": "thibault",
+  "Result": "0-1",
+  "GameId": "aDN8u0zd",
+  "UTCDate": "2026.10.21",
+  "UTCTime": "20:17:49",
+  "WhiteElo": "1805",
+  "BlackElo": "1811",
+  "WhiteRatingDiff": "-5",
+  "BlackRatingDiff": "+12",
+  "Variant": "Standard",
+  "TimeControl": "600+0",
+  "ECO": "B20",
+  "Opening": "Sicilian Defense: Bowdler Attack",
+  "Termination": "Time forfeit"
+ },
+ "accuracy": {
+  "method": "lichess",
+  "white": 43.8,
+  "black": 56.1
+ },
+ "counts": {
+  "w": {
+   "book": 2,
+   "good": 4,
+   "miss": 1,
+   "inaccuracy": 4,
+   "best": 4,
+   "blunder": 2,
+   "brilliant": 1,
+   "excellent": 1,
+   "forced": 1
+  },
+  "b": {
+   "book": 3,
+   "blunder": 2,
+   "excellent": 3,
+   "best": 6,
+   "good": 4,
+   "mistake": 1,
+   "great": 1
+  }
+ },
+ "keyPlies": [
+  8,
+  9,
+  20,
+  23,
+  24,
+  26,
+  27,
+  29
+ ],
+ "plies": [
+  {
+   "ply": 1,
+   "moveNumber": 1,
+   "color": "w",
+   "san": "e4",
+   "uci": "e2e4",
+   "fenBefore": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+   "fenAfter": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+   "clockMs": 600000,
+   "thinkMs": 0,
+   "evalBefore": {
+    "cp": 23,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 15,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 52.12,
+   "winPctAfter": 51.38,
+   "epLoss": 0.0074,
+   "best": {
+    "uci": "g1f3",
+    "pvSan": [
+     "Nf3",
+     "d5",
+     "d4",
+     "Nf6",
+     "c4",
+     "e6",
+     "Nc3",
+     "Bb4",
+     "Qa4+",
+     "Nc6"
+    ],
+    "pvUci": [
+     "g1f3",
+     "d7d5",
+     "d2d4",
+     "g8f6",
+     "c2c4",
+     "e7e6",
+     "b1c3",
+     "f8b4",
+     "d1a4",
+     "b8c6"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g1f3",
+     "cp": 23,
+     "mate": null,
+     "pvSan": [
+      "Nf3",
+      "d5",
+      "d4",
+      "Nf6",
+      "c4",
+      "e6",
+      "Nc3",
+      "Bb4",
+      "Qa4+",
+      "Nc6"
+     ]
+    },
+    {
+     "uci": "d2d4",
+     "cp": 22,
+     "mate": null,
+     "pvSan": [
+      "d4",
+      "d5",
+      "c4",
+      "e6",
+      "Nf3",
+      "Nf6",
+      "Nc3",
+      "c5",
+      "cxd5",
+      "cxd4"
+     ]
+    },
+    {
+     "uci": "e2e4",
+     "cp": 21,
+     "mate": null,
+     "pvSan": [
+      "e4",
+      "e5",
+      "Nf3",
+      "Nc6",
+      "Bb5",
+      "Nf6",
+      "O-O",
+      "Nxe4",
+      "Re1",
+      "Nd6"
+     ]
+    }
+   ],
+   "class": "book",
+   "sacrifice": false,
+   "legalMoves": 20
+  },
+  {
+   "ply": 2,
+   "moveNumber": 1,
+   "color": "b",
+   "san": "c5",
+   "uci": "c7c5",
+   "fenBefore": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+   "fenAfter": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+   "clockMs": 600000,
+   "thinkMs": 0,
+   "evalBefore": {
+    "cp": -15,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -22,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 48.62,
+   "winPctAfter": 47.98,
+   "epLoss": 0.0064,
+   "best": {
+    "uci": "e7e5",
+    "pvSan": [
+     "e5",
+     "Nf3",
+     "Nc6",
+     "d4",
+     "exd4",
+     "Bc4",
+     "Nf6",
+     "O-O",
+     "Bc5",
+     "e5"
+    ],
+    "pvUci": [
+     "e7e5",
+     "g1f3",
+     "b8c6",
+     "d2d4",
+     "e5d4",
+     "f1c4",
+     "g8f6",
+     "e1g1",
+     "f8c5",
+     "e4e5"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e7e5",
+     "cp": -15,
+     "mate": null,
+     "pvSan": [
+      "e5",
+      "Nf3",
+      "Nc6",
+      "d4",
+      "exd4",
+      "Bc4",
+      "Nf6",
+      "O-O",
+      "Bc5",
+      "e5"
+     ]
+    },
+    {
+     "uci": "c7c6",
+     "cp": -24,
+     "mate": null,
+     "pvSan": [
+      "c6",
+      "d4",
+      "d5",
+      "e5",
+      "Bf5",
+      "Nf3",
+      "e6",
+      "Be2",
+      "c5",
+      "Be3"
+     ]
+    },
+    {
+     "uci": "c7c5",
+     "cp": -31,
+     "mate": null,
+     "pvSan": [
+      "c5",
+      "Nf3",
+      "d6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "Nf6",
+      "Nc3",
+      "a6",
+      "f3"
+     ]
+    }
+   ],
+   "class": "book",
+   "sacrifice": false,
+   "legalMoves": 20
+  },
+  {
+   "ply": 3,
+   "moveNumber": 2,
+   "color": "w",
+   "san": "Bc4",
+   "uci": "f1c4",
+   "fenBefore": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+   "fenAfter": "rnbqkbnr/pp1ppppp/8/2p5/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+   "clockMs": 599000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": 22,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -5,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 52.02,
+   "winPctAfter": 49.54,
+   "epLoss": 0.0248,
+   "best": {
+    "uci": "b1c3",
+    "pvSan": [
+     "Nc3",
+     "a6",
+     "Nf3",
+     "d6",
+     "d4",
+     "cxd4",
+     "Nxd4",
+     "Nf6",
+     "Bg5",
+     "e6"
+    ],
+    "pvUci": [
+     "b1c3",
+     "a7a6",
+     "g1f3",
+     "d7d6",
+     "d2d4",
+     "c5d4",
+     "f3d4",
+     "g8f6",
+     "c1g5",
+     "e7e6"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "b1c3",
+     "cp": 22,
+     "mate": null,
+     "pvSan": [
+      "Nc3",
+      "a6",
+      "Nf3",
+      "d6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "Nf6",
+      "Bg5",
+      "e6"
+     ]
+    },
+    {
+     "uci": "g1f3",
+     "cp": 22,
+     "mate": null,
+     "pvSan": [
+      "Nf3",
+      "d6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "Nf6",
+      "Nc3",
+      "a6",
+      "Be2",
+      "e5"
+     ]
+    },
+    {
+     "uci": "c2c3",
+     "cp": 12,
+     "mate": null,
+     "pvSan": [
+      "c3",
+      "Nf6",
+      "e5",
+      "Nd5",
+      "Nf3",
+      "Nc6",
+      "d4",
+      "cxd4",
+      "cxd4",
+      "d6"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 30
+  },
+  {
+   "ply": 4,
+   "moveNumber": 2,
+   "color": "b",
+   "san": "d6",
+   "uci": "d7d6",
+   "fenBefore": "rnbqkbnr/pp1ppppp/8/2p5/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
+   "fenAfter": "rnbqkbnr/pp2pppp/3p4/2p5/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 0 3",
+   "clockMs": 599000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": 5,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -13,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 50.46,
+   "winPctAfter": 48.8,
+   "epLoss": 0.0166,
+   "best": {
+    "uci": "b8c6",
+    "pvSan": [
+     "Nc6",
+     "Nf3",
+     "Nf6",
+     "e5",
+     "Ng4",
+     "Qe2",
+     "f6",
+     "exf6",
+     "Nxf6",
+     "O-O"
+    ],
+    "pvUci": [
+     "b8c6",
+     "g1f3",
+     "g8f6",
+     "e4e5",
+     "f6g4",
+     "d1e2",
+     "f7f6",
+     "e5f6",
+     "g4f6",
+     "e1g1"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "b8c6",
+     "cp": 5,
+     "mate": null,
+     "pvSan": [
+      "Nc6",
+      "Nf3",
+      "Nf6",
+      "e5",
+      "Ng4",
+      "Qe2",
+      "f6",
+      "exf6",
+      "Nxf6",
+      "O-O"
+     ]
+    },
+    {
+     "uci": "e7e6",
+     "cp": 1,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "Nf3",
+      "Nc6",
+      "O-O",
+      "d5",
+      "exd5",
+      "exd5",
+      "Bb5",
+      "Nf6",
+      "d4"
+     ]
+    },
+    {
+     "uci": "a7a6",
+     "cp": -7,
+     "mate": null,
+     "pvSan": [
+      "a6",
+      "Nf3",
+      "e6",
+      "d4",
+      "d5",
+      "exd5",
+      "exd5",
+      "Be2",
+      "Nf6",
+      "O-O"
+     ]
+    }
+   ],
+   "class": "book",
+   "sacrifice": false,
+   "legalMoves": 21
+  },
+  {
+   "ply": 5,
+   "moveNumber": 3,
+   "color": "w",
+   "san": "f4",
+   "uci": "f2f4",
+   "fenBefore": "rnbqkbnr/pp2pppp/3p4/2p5/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 0 3",
+   "fenAfter": "rnbqkbnr/pp2pppp/3p4/2p5/2B1PP2/8/PPPP2PP/RNBQK1NR b KQkq - 0 3",
+   "clockMs": 598000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": 13,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -13,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 51.2,
+   "winPctAfter": 48.8,
+   "epLoss": 0.0239,
+   "best": {
+    "uci": "g1e2",
+    "pvSan": [
+     "Ne2",
+     "Nf6",
+     "Nbc3",
+     "a6",
+     "a4",
+     "e6",
+     "d4",
+     "cxd4",
+     "Nxd4",
+     "Nc6"
+    ],
+    "pvUci": [
+     "g1e2",
+     "g8f6",
+     "b1c3",
+     "a7a6",
+     "a2a4",
+     "e7e6",
+     "d2d4",
+     "c5d4",
+     "e2d4",
+     "b8c6"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g1e2",
+     "cp": 13,
+     "mate": null,
+     "pvSan": [
+      "Ne2",
+      "Nf6",
+      "Nbc3",
+      "a6",
+      "a4",
+      "e6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "Nc6"
+     ]
+    },
+    {
+     "uci": "g1f3",
+     "cp": 12,
+     "mate": null,
+     "pvSan": [
+      "Nf3",
+      "Nf6",
+      "Nc3",
+      "a6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "e6",
+      "a4",
+      "Nc6"
+     ]
+    },
+    {
+     "uci": "b1c3",
+     "cp": 10,
+     "mate": null,
+     "pvSan": [
+      "Nc3",
+      "e6",
+      "Nge2",
+      "a6",
+      "a4",
+      "Nf6",
+      "d4",
+      "cxd4",
+      "Nxd4",
+      "Nc6"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 34
+  },
+  {
+   "ply": 6,
+   "moveNumber": 3,
+   "color": "b",
+   "san": "Nc6",
+   "uci": "b8c6",
+   "fenBefore": "rnbqkbnr/pp2pppp/3p4/2p5/2B1PP2/8/PPPP2PP/RNBQK1NR b KQkq - 0 3",
+   "fenAfter": "r1bqkbnr/pp2pppp/2np4/2p5/2B1PP2/8/PPPP2PP/RNBQK1NR w KQkq - 1 4",
+   "clockMs": 598000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": 13,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -1,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 51.2,
+   "winPctAfter": 49.91,
+   "epLoss": 0.0129,
+   "best": {
+    "uci": "e7e6",
+    "pvSan": [
+     "e6",
+     "Nf3",
+     "d5",
+     "Bb5+",
+     "Nd7",
+     "e5",
+     "c4",
+     "d3",
+     "a6",
+     "Bxd7+"
+    ],
+    "pvUci": [
+     "e7e6",
+     "g1f3",
+     "d6d5",
+     "c4b5",
+     "b8d7",
+     "e4e5",
+     "c5c4",
+     "d2d3",
+     "a7a6",
+     "b5d7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e7e6",
+     "cp": 13,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "Nf3",
+      "d5",
+      "Bb5+",
+      "Nd7",
+      "e5",
+      "c4",
+      "d3",
+      "a6",
+      "Bxd7+"
+     ]
+    },
+    {
+     "uci": "b8c6",
+     "cp": 6,
+     "mate": null,
+     "pvSan": [
+      "Nc6",
+      "Nf3",
+      "e6",
+      "Qe2",
+      "g6",
+      "O-O",
+      "Bg7",
+      "d3",
+      "Nge7",
+      "c3"
+     ]
+    },
+    {
+     "uci": "g8f6",
+     "cp": 6,
+     "mate": null,
+     "pvSan": [
+      "Nf6",
+      "d3",
+      "e6",
+      "Nf3",
+      "d5",
+      "Bb5+",
+      "Nbd7",
+      "Nc3",
+      "a6",
+      "Bxd7+"
+     ]
+    }
+   ],
+   "class": "book",
+   "sacrifice": false,
+   "legalMoves": 28
+  },
+  {
+   "ply": 7,
+   "moveNumber": 4,
+   "color": "w",
+   "san": "Nf3",
+   "uci": "g1f3",
+   "fenBefore": "r1bqkbnr/pp2pppp/2np4/2p5/2B1PP2/8/PPPP2PP/RNBQK1NR w KQkq - 1 4",
+   "fenAfter": "r1bqkbnr/pp2pppp/2np4/2p5/2B1PP2/5N2/PPPP2PP/RNBQK2R b KQkq - 2 4",
+   "clockMs": 597000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": 1,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -3,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 50.09,
+   "winPctAfter": 49.72,
+   "epLoss": 0.0037,
+   "best": {
+    "uci": "g1f3",
+    "pvSan": [
+     "Nf3",
+     "Nf6",
+     "d3",
+     "e6",
+     "Nc3",
+     "Be7",
+     "O-O",
+     "O-O",
+     "a3",
+     "d5"
+    ],
+    "pvUci": [
+     "g1f3",
+     "g8f6",
+     "d2d3",
+     "e7e6",
+     "b1c3",
+     "f8e7",
+     "e1g1",
+     "e8g8",
+     "a2a3",
+     "d6d5"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g1f3",
+     "cp": 1,
+     "mate": null,
+     "pvSan": [
+      "Nf3",
+      "Nf6",
+      "d3",
+      "e6",
+      "Nc3",
+      "Be7",
+      "O-O",
+      "O-O",
+      "a3",
+      "d5"
+     ]
+    },
+    {
+     "uci": "d2d3",
+     "cp": -14,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "e6",
+      "Bb3",
+      "d5",
+      "Nc3",
+      "dxe4",
+      "Nxe4",
+      "Be7",
+      "Nf3",
+      "Nf6"
+     ]
+    },
+    {
+     "uci": "c4b3",
+     "cp": -15,
+     "mate": null,
+     "pvSan": [
+      "Bb3",
+      "e6",
+      "d3",
+      "d5",
+      "Nc3",
+      "dxe4",
+      "Nxe4",
+      "Be7",
+      "Nf3",
+      "Nf6"
+     ]
+    }
+   ],
+   "class": "book",
+   "sacrifice": false,
+   "legalMoves": 34
+  },
+  {
+   "ply": 8,
+   "moveNumber": 4,
+   "color": "b",
+   "san": "Bg4",
+   "uci": "c8g4",
+   "fenBefore": "r1bqkbnr/pp2pppp/2np4/2p5/2B1PP2/5N2/PPPP2PP/RNBQK2R b KQkq - 2 4",
+   "fenAfter": "r2qkbnr/pp2pppp/2np4/2p5/2B1PPb1/5N2/PPPP2PP/RNBQK2R w KQkq - 3 5",
+   "clockMs": 596000,
+   "thinkMs": 2000,
+   "evalBefore": {
+    "cp": 3,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -251,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 50.28,
+   "winPctAfter": 28.41,
+   "epLoss": 0.2187,
+   "best": {
+    "uci": "g8f6",
+    "pvSan": [
+     "Nf6",
+     "Nc3",
+     "e6",
+     "d3",
+     "Be7",
+     "O-O",
+     "O-O",
+     "a3",
+     "Rb8",
+     "e5"
+    ],
+    "pvUci": [
+     "g8f6",
+     "b1c3",
+     "e7e6",
+     "d2d3",
+     "f8e7",
+     "e1g1",
+     "e8g8",
+     "a2a3",
+     "a8b8",
+     "e4e5"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g8f6",
+     "cp": 3,
+     "mate": null,
+     "pvSan": [
+      "Nf6",
+      "Nc3",
+      "e6",
+      "d3",
+      "Be7",
+      "O-O",
+      "O-O",
+      "a3",
+      "Rb8",
+      "e5"
+     ]
+    },
+    {
+     "uci": "e7e6",
+     "cp": 3,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "Nc3",
+      "Nf6",
+      "d3",
+      "Be7",
+      "O-O",
+      "O-O",
+      "a3",
+      "Rb8",
+      "e5"
+     ]
+    },
+    {
+     "uci": "g7g6",
+     "cp": -1,
+     "mate": null,
+     "pvSan": [
+      "g6",
+      "d3",
+      "e6",
+      "O-O",
+      "Bg7",
+      "a4",
+      "Nge7",
+      "c3",
+      "b6",
+      "Bb3"
+     ]
+    }
+   ],
+   "class": "blunder",
+   "sacrifice": false,
+   "legalMoves": 31
+  },
+  {
+   "ply": 9,
+   "moveNumber": 5,
+   "color": "w",
+   "san": "O-O",
+   "uci": "e1g1",
+   "fenBefore": "r2qkbnr/pp2pppp/2np4/2p5/2B1PPb1/5N2/PPPP2PP/RNBQK2R w KQkq - 3 5",
+   "fenAfter": "r2qkbnr/pp2pppp/2np4/2p5/2B1PPb1/5N2/PPPP2PP/RNBQ1RK1 b kq - 4 5",
+   "clockMs": 594000,
+   "thinkMs": 3000,
+   "evalBefore": {
+    "cp": 251,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 13,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 71.59,
+   "winPctAfter": 51.2,
+   "epLoss": 0.2039,
+   "best": {
+    "uci": "c4f7",
+    "pvSan": [
+     "Bxf7+",
+     "Kxf7",
+     "Ng5+",
+     "Ke8",
+     "Qxg4",
+     "Nf6",
+     "Qe6",
+     "Nd4",
+     "Qf7+",
+     "Kd7"
+    ],
+    "pvUci": [
+     "c4f7",
+     "e8f7",
+     "f3g5",
+     "f7e8",
+     "d1g4",
+     "g8f6",
+     "g4e6",
+     "c6d4",
+     "e6f7",
+     "e8d7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c4f7",
+     "cp": 251,
+     "mate": null,
+     "pvSan": [
+      "Bxf7+",
+      "Kxf7",
+      "Ng5+",
+      "Ke8",
+      "Qxg4",
+      "Nf6",
+      "Qe6",
+      "Nd4",
+      "Qf7+",
+      "Kd7"
+     ]
+    },
+    {
+     "uci": "c2c3",
+     "cp": 23,
+     "mate": null,
+     "pvSan": [
+      "c3",
+      "e6",
+      "h3",
+      "Bxf3",
+      "Qxf3",
+      "Nge7",
+      "Bb3",
+      "d5",
+      "d3",
+      "c4"
+     ]
+    },
+    {
+     "uci": "d2d3",
+     "cp": 17,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "e6",
+      "O-O",
+      "d5",
+      "Bb5",
+      "Ne7",
+      "c3",
+      "a6",
+      "Ba4",
+      "b5"
+     ]
+    }
+   ],
+   "class": "miss",
+   "sacrifice": false,
+   "legalMoves": 35
+  },
+  {
+   "ply": 10,
+   "moveNumber": 5,
+   "color": "b",
+   "san": "Nf6",
+   "uci": "g8f6",
+   "fenBefore": "r2qkbnr/pp2pppp/2np4/2p5/2B1PPb1/5N2/PPPP2PP/RNBQ1RK1 b kq - 4 5",
+   "fenAfter": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PPb1/5N2/PPPP2PP/RNBQ1RK1 w kq - 5 6",
+   "clockMs": 595000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": -13,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -20,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 48.8,
+   "winPctAfter": 48.16,
+   "epLoss": 0.0064,
+   "best": {
+    "uci": "e7e6",
+    "pvSan": [
+     "e6",
+     "d3",
+     "d5",
+     "Bb5",
+     "Ne7",
+     "c3",
+     "Qb6",
+     "Na3",
+     "O-O-O",
+     "Qe2"
+    ],
+    "pvUci": [
+     "e7e6",
+     "d2d3",
+     "d6d5",
+     "c4b5",
+     "g8e7",
+     "c2c3",
+     "d8b6",
+     "b1a3",
+     "e8c8",
+     "d1e2"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e7e6",
+     "cp": -13,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "d3",
+      "d5",
+      "Bb5",
+      "Ne7",
+      "c3",
+      "Qb6",
+      "Na3",
+      "O-O-O",
+      "Qe2"
+     ]
+    },
+    {
+     "uci": "g8f6",
+     "cp": -24,
+     "mate": null,
+     "pvSan": [
+      "Nf6",
+      "d3",
+      "e6",
+      "Bb5",
+      "Qc7",
+      "Nbd2",
+      "Be7",
+      "h3",
+      "Bxf3",
+      "Qxf3"
+     ]
+    },
+    {
+     "uci": "d8d7",
+     "cp": -59,
+     "mate": null,
+     "pvSan": [
+      "Qd7",
+      "d3",
+      "g6",
+      "Nbd2",
+      "Bg7",
+      "c3",
+      "Nf6",
+      "a4",
+      "Rd8",
+      "Qe1"
+     ]
+    }
+   ],
+   "class": "excellent",
+   "sacrifice": false,
+   "legalMoves": 36
+  },
+  {
+   "ply": 11,
+   "moveNumber": 6,
+   "color": "w",
+   "san": "Qe1",
+   "uci": "d1e1",
+   "fenBefore": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PPb1/5N2/PPPP2PP/RNBQ1RK1 w kq - 5 6",
+   "fenAfter": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PPb1/5N2/PPPP2PP/RNB1QRK1 b kq - 6 6",
+   "clockMs": 591000,
+   "thinkMs": 3000,
+   "evalBefore": {
+    "cp": 20,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -72,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 51.84,
+   "winPctAfter": 43.41,
+   "epLoss": 0.0843,
+   "best": {
+    "uci": "d2d3",
+    "pvSan": [
+     "d3",
+     "e6",
+     "Bb5",
+     "Qc7",
+     "Bxc6+",
+     "Qxc6",
+     "h3",
+     "Bxf3",
+     "Qxf3",
+     "Be7"
+    ],
+    "pvUci": [
+     "d2d3",
+     "e7e6",
+     "c4b5",
+     "d8c7",
+     "b5c6",
+     "c7c6",
+     "h2h3",
+     "g4f3",
+     "d1f3",
+     "f8e7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "d2d3",
+     "cp": 20,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "e6",
+      "Bb5",
+      "Qc7",
+      "Bxc6+",
+      "Qxc6",
+      "h3",
+      "Bxf3",
+      "Qxf3",
+      "Be7"
+     ]
+    },
+    {
+     "uci": "b1c3",
+     "cp": 18,
+     "mate": null,
+     "pvSan": [
+      "Nc3",
+      "a6",
+      "Be2",
+      "e6",
+      "h3",
+      "Bxf3",
+      "Bxf3",
+      "Nd4",
+      "d3",
+      "Be7"
+     ]
+    },
+    {
+     "uci": "h2h3",
+     "cp": 2,
+     "mate": null,
+     "pvSan": [
+      "h3",
+      "Bxf3",
+      "Qxf3",
+      "Nd4",
+      "Qd3",
+      "e6",
+      "Bb5+",
+      "Nxb5",
+      "Qxb5+",
+      "Qd7"
+     ]
+    }
+   ],
+   "class": "inaccuracy",
+   "sacrifice": false,
+   "legalMoves": 33
+  },
+  {
+   "ply": 12,
+   "moveNumber": 6,
+   "color": "b",
+   "san": "Bxf3",
+   "uci": "g4f3",
+   "fenBefore": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PPb1/5N2/PPPP2PP/RNB1QRK1 b kq - 6 6",
+   "fenAfter": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PP2/5b2/PPPP2PP/RNB1QRK1 w kq - 0 7",
+   "clockMs": 589000,
+   "thinkMs": 6000,
+   "evalBefore": {
+    "cp": 72,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 92,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 56.59,
+   "winPctAfter": 58.39,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "g4f3",
+    "pvSan": [
+     "Bxf3",
+     "gxf3",
+     "g6",
+     "Kh1",
+     "Nd4",
+     "Na3",
+     "d5",
+     "Bb5+",
+     "Nxb5",
+     "Nxb5"
+    ],
+    "pvUci": [
+     "g4f3",
+     "g2f3",
+     "g7g6",
+     "g1h1",
+     "c6d4",
+     "b1a3",
+     "d6d5",
+     "c4b5",
+     "d4b5",
+     "a3b5"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g4f3",
+     "cp": 72,
+     "mate": null,
+     "pvSan": [
+      "Bxf3",
+      "gxf3",
+      "g6",
+      "Kh1",
+      "Nd4",
+      "Na3",
+      "d5",
+      "Bb5+",
+      "Nxb5",
+      "Nxb5"
+     ]
+    },
+    {
+     "uci": "d6d5",
+     "cp": 35,
+     "mate": null,
+     "pvSan": [
+      "d5",
+      "exd5",
+      "Bxf3",
+      "dxc6",
+      "Bxc6",
+      "Be2",
+      "g6",
+      "Na3",
+      "Bg7",
+      "Nc4"
+     ]
+    },
+    {
+     "uci": "e7e6",
+     "cp": -18,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "Bb5",
+      "Qb6",
+      "c4",
+      "Be7",
+      "d3",
+      "Bxf3",
+      "Rxf3",
+      "Nd7",
+      "Ba4"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 38
+  },
+  {
+   "ply": 13,
+   "moveNumber": 7,
+   "color": "w",
+   "san": "Rxf3",
+   "uci": "f1f3",
+   "fenBefore": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PP2/5b2/PPPP2PP/RNB1QRK1 w kq - 0 7",
+   "fenAfter": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PP2/5R2/PPPP2PP/RNB1Q1K1 b kq - 0 7",
+   "clockMs": 590000,
+   "thinkMs": 1000,
+   "evalBefore": {
+    "cp": -92,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -149,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 41.61,
+   "winPctAfter": 36.62,
+   "epLoss": 0.0499,
+   "best": {
+    "uci": "g2f3",
+    "pvSan": [
+     "gxf3",
+     "g6",
+     "Kh1",
+     "a6",
+     "Bb3",
+     "Bh6",
+     "f5",
+     "Nd4",
+     "Na3",
+     "Qd7"
+    ],
+    "pvUci": [
+     "g2f3",
+     "g7g6",
+     "g1h1",
+     "a7a6",
+     "c4b3",
+     "f8h6",
+     "f4f5",
+     "c6d4",
+     "b1a3",
+     "d8d7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g2f3",
+     "cp": -92,
+     "mate": null,
+     "pvSan": [
+      "gxf3",
+      "g6",
+      "Kh1",
+      "a6",
+      "Bb3",
+      "Bh6",
+      "f5",
+      "Nd4",
+      "Na3",
+      "Qd7"
+     ]
+    },
+    {
+     "uci": "f1f3",
+     "cp": -157,
+     "mate": null,
+     "pvSan": [
+      "Rxf3",
+      "Nd4",
+      "Rc3",
+      "b5",
+      "Be2",
+      "b4",
+      "Rc4",
+      "e6",
+      "a3",
+      "b3"
+     ]
+    },
+    {
+     "uci": "d2d3",
+     "cp": -451,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "Bh5",
+      "Qh4",
+      "e6",
+      "Bb5",
+      "Be7",
+      "e5",
+      "dxe5",
+      "fxe5",
+      "Ng4"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 34
+  },
+  {
+   "ply": 14,
+   "moveNumber": 7,
+   "color": "b",
+   "san": "Nd4",
+   "uci": "c6d4",
+   "fenBefore": "r2qkb1r/pp2pppp/2np1n2/2p5/2B1PP2/5R2/PPPP2PP/RNB1Q1K1 b kq - 0 7",
+   "fenAfter": "r2qkb1r/pp2pppp/3p1n2/2p5/2BnPP2/5R2/PPPP2PP/RNB1Q1K1 w kq - 1 8",
+   "clockMs": 589000,
+   "thinkMs": 0,
+   "evalBefore": {
+    "cp": 149,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 140,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 63.38,
+   "winPctAfter": 62.61,
+   "epLoss": 0.0077,
+   "best": {
+    "uci": "c6d4",
+    "pvSan": [
+     "Nd4",
+     "Rc3",
+     "b5",
+     "Be2",
+     "b4",
+     "Rc4",
+     "e6",
+     "a3",
+     "b3",
+     "Rxd4"
+    ],
+    "pvUci": [
+     "c6d4",
+     "f3c3",
+     "b7b5",
+     "c4e2",
+     "b5b4",
+     "c3c4",
+     "e7e6",
+     "a2a3",
+     "b4b3",
+     "c4d4"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c6d4",
+     "cp": 149,
+     "mate": null,
+     "pvSan": [
+      "Nd4",
+      "Rc3",
+      "b5",
+      "Be2",
+      "b4",
+      "Rc4",
+      "e6",
+      "a3",
+      "b3",
+      "Rxd4"
+     ]
+    },
+    {
+     "uci": "d6d5",
+     "cp": 69,
+     "mate": null,
+     "pvSan": [
+      "d5",
+      "exd5",
+      "Nd4",
+      "Qd1",
+      "b5",
+      "Bf1",
+      "c4",
+      "Re3",
+      "e6",
+      "Nc3"
+     ]
+    },
+    {
+     "uci": "e7e6",
+     "cp": -14,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "Bb5",
+      "Qb6",
+      "c4",
+      "Be7",
+      "Nc3",
+      "O-O",
+      "Ba4",
+      "Nd4",
+      "Rh3"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 32
+  },
+  {
+   "ply": 15,
+   "moveNumber": 8,
+   "color": "w",
+   "san": "Rc3",
+   "uci": "f3c3",
+   "fenBefore": "r2qkb1r/pp2pppp/3p1n2/2p5/2BnPP2/5R2/PPPP2PP/RNB1Q1K1 w kq - 1 8",
+   "fenAfter": "r2qkb1r/pp2pppp/3p1n2/2p5/2BnPP2/2R5/PPPP2PP/RNB1Q1K1 b kq - 2 8",
+   "clockMs": 573000,
+   "thinkMs": 17000,
+   "evalBefore": {
+    "cp": -140,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -148,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 37.39,
+   "winPctAfter": 36.7,
+   "epLoss": 0.0069,
+   "best": {
+    "uci": "f3c3",
+    "pvSan": [
+     "Rc3",
+     "b5",
+     "Be2",
+     "b4",
+     "Rc4",
+     "e6",
+     "a3",
+     "b3",
+     "Bd1",
+     "bxc2"
+    ],
+    "pvUci": [
+     "f3c3",
+     "b7b5",
+     "c4e2",
+     "b5b4",
+     "c3c4",
+     "e7e6",
+     "a2a3",
+     "b4b3",
+     "e2d1",
+     "b3c2"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "f3c3",
+     "cp": -140,
+     "mate": null,
+     "pvSan": [
+      "Rc3",
+      "b5",
+      "Be2",
+      "b4",
+      "Rc4",
+      "e6",
+      "a3",
+      "b3",
+      "Bd1",
+      "bxc2"
+     ]
+    },
+    {
+     "uci": "e1d1",
+     "cp": -191,
+     "mate": null,
+     "pvSan": [
+      "Qd1",
+      "Nxf3+",
+      "Qxf3",
+      "g6",
+      "e5",
+      "dxe5",
+      "Bb5+",
+      "Nd7",
+      "Qxb7",
+      "Rc8"
+     ]
+    },
+    {
+     "uci": "e1f1",
+     "cp": -224,
+     "mate": null,
+     "pvSan": [
+      "Qf1",
+      "a6",
+      "Rh3",
+      "d5",
+      "Bb3",
+      "c4",
+      "Ba4+",
+      "b5",
+      "c3",
+      "dxe4"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 42
+  },
+  {
+   "ply": 16,
+   "moveNumber": 8,
+   "color": "b",
+   "san": "b5",
+   "uci": "b7b5",
+   "fenBefore": "r2qkb1r/pp2pppp/3p1n2/2p5/2BnPP2/2R5/PPPP2PP/RNB1Q1K1 b kq - 2 8",
+   "fenAfter": "r2qkb1r/p3pppp/3p1n2/1pp5/2BnPP2/2R5/PPPP2PP/RNB1Q1K1 w kq - 0 9",
+   "clockMs": 586000,
+   "thinkMs": 3000,
+   "evalBefore": {
+    "cp": 148,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 164,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 63.3,
+   "winPctAfter": 64.65,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "a7a6",
+    "pvSan": [
+     "a6",
+     "Bb3",
+     "b5",
+     "Re3",
+     "e5",
+     "f5",
+     "Ng4",
+     "Rh3",
+     "c4",
+     "c3"
+    ],
+    "pvUci": [
+     "a7a6",
+     "c4b3",
+     "b7b5",
+     "c3e3",
+     "e7e5",
+     "f4f5",
+     "f6g4",
+     "e3h3",
+     "c5c4",
+     "c2c3"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "a7a6",
+     "cp": 148,
+     "mate": null,
+     "pvSan": [
+      "a6",
+      "Bb3",
+      "b5",
+      "Re3",
+      "e5",
+      "f5",
+      "Ng4",
+      "Rh3",
+      "c4",
+      "c3"
+     ]
+    },
+    {
+     "uci": "b7b5",
+     "cp": 147,
+     "mate": null,
+     "pvSan": [
+      "b5",
+      "Be2",
+      "b4",
+      "Rc4",
+      "e6",
+      "a3",
+      "b3",
+      "Bd1",
+      "Be7",
+      "d3"
+     ]
+    },
+    {
+     "uci": "d6d5",
+     "cp": 121,
+     "mate": null,
+     "pvSan": [
+      "d5",
+      "Bxd5",
+      "Nxd5",
+      "exd5",
+      "Qxd5",
+      "Na3",
+      "e6",
+      "Qf1",
+      "Rd8",
+      "Rh3"
+     ]
+    }
+   ],
+   "class": "excellent",
+   "sacrifice": false,
+   "legalMoves": 35
+  },
+  {
+   "ply": 17,
+   "moveNumber": 9,
+   "color": "w",
+   "san": "Bf1",
+   "uci": "c4f1",
+   "fenBefore": "r2qkb1r/p3pppp/3p1n2/1pp5/2BnPP2/2R5/PPPP2PP/RNB1Q1K1 w kq - 0 9",
+   "fenAfter": "r2qkb1r/p3pppp/3p1n2/1pp5/3nPP2/2R5/PPPP2PP/RNB1QBK1 b kq - 1 9",
+   "clockMs": 558000,
+   "thinkMs": 15000,
+   "evalBefore": {
+    "cp": -164,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -230,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 35.35,
+   "winPctAfter": 30.01,
+   "epLoss": 0.0534,
+   "best": {
+    "uci": "c4e2",
+    "pvSan": [
+     "Be2",
+     "b4",
+     "Rc4",
+     "e6",
+     "a3",
+     "b3",
+     "Bd1",
+     "Be7",
+     "d3",
+     "bxc2"
+    ],
+    "pvUci": [
+     "c4e2",
+     "b5b4",
+     "c3c4",
+     "e7e6",
+     "a2a3",
+     "b4b3",
+     "e2d1",
+     "f8e7",
+     "d2d3",
+     "b3c2"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c4e2",
+     "cp": -164,
+     "mate": null,
+     "pvSan": [
+      "Be2",
+      "b4",
+      "Rc4",
+      "e6",
+      "a3",
+      "b3",
+      "Bd1",
+      "Be7",
+      "d3",
+      "bxc2"
+     ]
+    },
+    {
+     "uci": "e4e5",
+     "cp": -192,
+     "mate": null,
+     "pvSan": [
+      "e5",
+      "Nd7",
+      "Bd5",
+      "Rb8",
+      "e6",
+      "fxe6",
+      "Bxe6",
+      "g6",
+      "Rh3",
+      "Nf6"
+     ]
+    },
+    {
+     "uci": "c4f1",
+     "cp": -236,
+     "mate": null,
+     "pvSan": [
+      "Bf1",
+      "e5",
+      "fxe5",
+      "dxe5",
+      "a3",
+      "Be7",
+      "Qd1",
+      "h5",
+      "h3",
+      "c4"
+     ]
+    }
+   ],
+   "class": "inaccuracy",
+   "sacrifice": false,
+   "legalMoves": 37
+  },
+  {
+   "ply": 18,
+   "moveNumber": 9,
+   "color": "b",
+   "san": "b4",
+   "uci": "b5b4",
+   "fenBefore": "r2qkb1r/p3pppp/3p1n2/1pp5/3nPP2/2R5/PPPP2PP/RNB1QBK1 b kq - 1 9",
+   "fenAfter": "r2qkb1r/p3pppp/3p1n2/2p5/1p1nPP2/2R5/PPPP2PP/RNB1QBK1 w kq - 0 10",
+   "clockMs": 550000,
+   "thinkMs": 36000,
+   "evalBefore": {
+    "cp": 230,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 186,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 69.99,
+   "winPctAfter": 66.48,
+   "epLoss": 0.0351,
+   "best": {
+    "uci": "e7e5",
+    "pvSan": [
+     "e5",
+     "f5",
+     "b4",
+     "Rc4",
+     "Be7",
+     "a3",
+     "O-O",
+     "axb4",
+     "cxb4",
+     "Ra6"
+    ],
+    "pvUci": [
+     "e7e5",
+     "f4f5",
+     "b5b4",
+     "c3c4",
+     "f8e7",
+     "a2a3",
+     "e8g8",
+     "a3b4",
+     "c5b4",
+     "a1a6"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e7e5",
+     "cp": 230,
+     "mate": null,
+     "pvSan": [
+      "e5",
+      "f5",
+      "b4",
+      "Rc4",
+      "Be7",
+      "a3",
+      "O-O",
+      "axb4",
+      "cxb4",
+      "Ra6"
+     ]
+    },
+    {
+     "uci": "h7h5",
+     "cp": 183,
+     "mate": null,
+     "pvSan": [
+      "h5",
+      "d3",
+      "e6",
+      "Be3",
+      "d5",
+      "Bxd4",
+      "cxd4",
+      "Rb3",
+      "Qb6",
+      "Nd2"
+     ]
+    },
+    {
+     "uci": "b5b4",
+     "cp": 164,
+     "mate": null,
+     "pvSan": [
+      "b4",
+      "Rc4",
+      "e6",
+      "a3",
+      "b3",
+      "cxb3",
+      "Nxb3",
+      "Ra2",
+      "Be7",
+      "Rc3"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 34
+  },
+  {
+   "ply": 19,
+   "moveNumber": 10,
+   "color": "w",
+   "san": "Rc4",
+   "uci": "c3c4",
+   "fenBefore": "r2qkb1r/p3pppp/3p1n2/2p5/1p1nPP2/2R5/PPPP2PP/RNB1QBK1 w kq - 0 10",
+   "fenAfter": "r2qkb1r/p3pppp/3p1n2/2p5/1pRnPP2/8/PPPP2PP/RNB1QBK1 b kq - 1 10",
+   "clockMs": 556000,
+   "thinkMs": 2000,
+   "evalBefore": {
+    "cp": -186,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -205,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 33.52,
+   "winPctAfter": 31.98,
+   "epLoss": 0.0154,
+   "best": {
+    "uci": "c3c4",
+    "pvSan": [
+     "Rc4",
+     "e6",
+     "a3",
+     "b3",
+     "cxb3",
+     "Nxb3",
+     "Ra2",
+     "Be7",
+     "Rc3",
+     "Nd4"
+    ],
+    "pvUci": [
+     "c3c4",
+     "e7e6",
+     "a2a3",
+     "b4b3",
+     "c2b3",
+     "d4b3",
+     "a1a2",
+     "f8e7",
+     "c4c3",
+     "b3d4"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c3c4",
+     "cp": -186,
+     "mate": null,
+     "pvSan": [
+      "Rc4",
+      "e6",
+      "a3",
+      "b3",
+      "cxb3",
+      "Nxb3",
+      "Ra2",
+      "Be7",
+      "Rc3",
+      "Nd4"
+     ]
+    },
+    {
+     "uci": "e4e5",
+     "cp": -251,
+     "mate": null,
+     "pvSan": [
+      "e5",
+      "Nd7",
+      "e6",
+      "Nxe6",
+      "Re3",
+      "g6",
+      "Rxe6",
+      "fxe6",
+      "Qxe6",
+      "Bg7"
+     ]
+    },
+    {
+     "uci": "c3g3",
+     "cp": -460,
+     "mate": null,
+     "pvSan": [
+      "Rg3",
+      "Nxc2",
+      "Qd1",
+      "Nxa1",
+      "e5",
+      "Nd7",
+      "e6",
+      "g6",
+      "exd7+",
+      "Qxd7"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 33
+  },
+  {
+   "ply": 20,
+   "moveNumber": 10,
+   "color": "b",
+   "san": "d5",
+   "uci": "d6d5",
+   "fenBefore": "r2qkb1r/p3pppp/3p1n2/2p5/1pRnPP2/8/PPPP2PP/RNB1QBK1 b kq - 1 10",
+   "fenAfter": "r2qkb1r/p3pppp/5n2/2pp4/1pRnPP2/8/PPPP2PP/RNB1QBK1 w kq - 0 11",
+   "clockMs": 531000,
+   "thinkMs": 19000,
+   "evalBefore": {
+    "cp": 205,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 39,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 68.02,
+   "winPctAfter": 53.58,
+   "epLoss": 0.1444,
+   "best": {
+    "uci": "g7g6",
+    "pvSan": [
+     "g6",
+     "d3",
+     "Bg7",
+     "a3",
+     "b3",
+     "cxb3",
+     "Nxb3",
+     "Ra2",
+     "Qb6",
+     "Kh1"
+    ],
+    "pvUci": [
+     "g7g6",
+     "d2d3",
+     "f8g7",
+     "a2a3",
+     "b4b3",
+     "c2b3",
+     "d4b3",
+     "a1a2",
+     "d8b6",
+     "g1h1"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "g7g6",
+     "cp": 205,
+     "mate": null,
+     "pvSan": [
+      "g6",
+      "d3",
+      "Bg7",
+      "a3",
+      "b3",
+      "cxb3",
+      "Nxb3",
+      "Ra2",
+      "Qb6",
+      "Kh1"
+     ]
+    },
+    {
+     "uci": "e7e6",
+     "cp": 187,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "a3",
+      "b3",
+      "cxb3",
+      "Nxb3",
+      "Ra2",
+      "Be7",
+      "d3",
+      "O-O",
+      "Nd2"
+     ]
+    },
+    {
+     "uci": "f6d7",
+     "cp": 182,
+     "mate": null,
+     "pvSan": [
+      "Nd7",
+      "d3",
+      "g6",
+      "a3",
+      "b3",
+      "cxb3",
+      "Nxb3",
+      "Ra2",
+      "Bg7",
+      "Be3"
+     ]
+    }
+   ],
+   "class": "mistake",
+   "sacrifice": false,
+   "legalMoves": 34
+  },
+  {
+   "ply": 21,
+   "moveNumber": 11,
+   "color": "w",
+   "san": "exd5",
+   "uci": "e4d5",
+   "fenBefore": "r2qkb1r/p3pppp/5n2/2pp4/1pRnPP2/8/PPPP2PP/RNB1QBK1 w kq - 0 11",
+   "fenAfter": "r2qkb1r/p3pppp/5n2/2pP4/1pRn1P2/8/PPPP2PP/RNB1QBK1 b kq - 0 11",
+   "clockMs": 549000,
+   "thinkMs": 7000,
+   "evalBefore": {
+    "cp": -39,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -42,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 46.42,
+   "winPctAfter": 46.14,
+   "epLoss": 0.0027,
+   "best": {
+    "uci": "e4d5",
+    "pvSan": [
+     "exd5",
+     "Rb8",
+     "Qd1",
+     "Qxd5",
+     "c3",
+     "Nf5",
+     "cxb4",
+     "cxb4",
+     "a3",
+     "e6"
+    ],
+    "pvUci": [
+     "e4d5",
+     "a8b8",
+     "e1d1",
+     "d8d5",
+     "c2c3",
+     "d4f5",
+     "c3b4",
+     "c5b4",
+     "a2a3",
+     "e7e6"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e4d5",
+     "cp": -39,
+     "mate": null,
+     "pvSan": [
+      "exd5",
+      "Rb8",
+      "Qd1",
+      "Qxd5",
+      "c3",
+      "Nf5",
+      "cxb4",
+      "cxb4",
+      "a3",
+      "e6"
+     ]
+    },
+    {
+     "uci": "c4d4",
+     "cp": -100,
+     "mate": null,
+     "pvSan": [
+      "Rxd4",
+      "cxd4",
+      "Bb5+",
+      "Nd7",
+      "d3",
+      "Qb6",
+      "Ba4",
+      "O-O-O",
+      "Bb3",
+      "dxe4"
+     ]
+    },
+    {
+     "uci": "c2c3",
+     "cp": -573,
+     "mate": null,
+     "pvSan": [
+      "c3",
+      "dxc4",
+      "cxd4",
+      "Qxd4+",
+      "Qe3",
+      "Qxe4",
+      "Qxe4",
+      "Nxe4",
+      "Bxc4",
+      "Nd6"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 28
+  },
+  {
+   "ply": 22,
+   "moveNumber": 11,
+   "color": "b",
+   "san": "Qxd5",
+   "uci": "d8d5",
+   "fenBefore": "r2qkb1r/p3pppp/5n2/2pP4/1pRn1P2/8/PPPP2PP/RNB1QBK1 b kq - 0 11",
+   "fenAfter": "r3kb1r/p3pppp/5n2/2pq4/1pRn1P2/8/PPPP2PP/RNB1QBK1 w kq - 0 12",
+   "clockMs": 525000,
+   "thinkMs": 6000,
+   "evalBefore": {
+    "cp": 42,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 16,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 53.86,
+   "winPctAfter": 51.47,
+   "epLoss": 0.0239,
+   "best": {
+    "uci": "a8b8",
+    "pvSan": [
+     "Rb8",
+     "Qd1",
+     "Qxd5",
+     "c3",
+     "Nf5",
+     "cxb4",
+     "cxb4",
+     "a3",
+     "g6",
+     "axb4"
+    ],
+    "pvUci": [
+     "a8b8",
+     "e1d1",
+     "d8d5",
+     "c2c3",
+     "d4f5",
+     "c3b4",
+     "c5b4",
+     "a2a3",
+     "g7g6",
+     "a3b4"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "a8b8",
+     "cp": 42,
+     "mate": null,
+     "pvSan": [
+      "Rb8",
+      "Qd1",
+      "Qxd5",
+      "c3",
+      "Nf5",
+      "cxb4",
+      "cxb4",
+      "a3",
+      "g6",
+      "axb4"
+     ]
+    },
+    {
+     "uci": "g7g6",
+     "cp": 21,
+     "mate": null,
+     "pvSan": [
+      "g6",
+      "Rxd4",
+      "cxd4",
+      "Bb5+",
+      "Nd7",
+      "d3",
+      "Bh6",
+      "Bc6",
+      "Rb8",
+      "Qh4"
+     ]
+    },
+    {
+     "uci": "d8d5",
+     "cp": 12,
+     "mate": null,
+     "pvSan": [
+      "Qxd5",
+      "d3",
+      "e6",
+      "Be3",
+      "Be7",
+      "a3",
+      "a5",
+      "Bxd4",
+      "cxd4",
+      "g3"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 35
+  },
+  {
+   "ply": 23,
+   "moveNumber": 12,
+   "color": "w",
+   "san": "c3",
+   "uci": "c2c3",
+   "fenBefore": "r3kb1r/p3pppp/5n2/2pq4/1pRn1P2/8/PPPP2PP/RNB1QBK1 w kq - 0 12",
+   "fenAfter": "r3kb1r/p3pppp/5n2/2pq4/1pRn1P2/2P5/PP1P2PP/RNB1QBK1 b kq - 0 12",
+   "clockMs": 547000,
+   "thinkMs": 2000,
+   "evalBefore": {
+    "cp": -16,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -355,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 48.53,
+   "winPctAfter": 21.3,
+   "epLoss": 0.2723,
+   "best": {
+    "uci": "d2d3",
+    "pvSan": [
+     "d3",
+     "e6",
+     "Be3",
+     "Be7",
+     "a3",
+     "bxa3",
+     "Nxa3",
+     "O-O",
+     "Bxd4",
+     "cxd4"
+    ],
+    "pvUci": [
+     "d2d3",
+     "e7e6",
+     "c1e3",
+     "f8e7",
+     "a2a3",
+     "b4a3",
+     "b1a3",
+     "e8g8",
+     "e3d4",
+     "c5d4"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "d2d3",
+     "cp": -16,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "e6",
+      "Be3",
+      "Be7",
+      "a3",
+      "bxa3",
+      "Nxa3",
+      "O-O",
+      "Bxd4",
+      "cxd4"
+     ]
+    },
+    {
+     "uci": "a2a3",
+     "cp": -26,
+     "mate": null,
+     "pvSan": [
+      "a3",
+      "e6",
+      "axb4",
+      "cxb4",
+      "d3",
+      "Nf5",
+      "Be2",
+      "Bc5+",
+      "Kh1",
+      "O-O"
+     ]
+    },
+    {
+     "uci": "b2b3",
+     "cp": -51,
+     "mate": null,
+     "pvSan": [
+      "b3",
+      "e6",
+      "a3",
+      "a5",
+      "axb4",
+      "axb4",
+      "Rxa8+",
+      "Qxa8",
+      "c3",
+      "Nxb3"
+     ]
+    }
+   ],
+   "class": "blunder",
+   "sacrifice": false,
+   "legalMoves": 30
+  },
+  {
+   "ply": 24,
+   "moveNumber": 12,
+   "color": "b",
+   "san": "Nc2",
+   "uci": "d4c2",
+   "fenBefore": "r3kb1r/p3pppp/5n2/2pq4/1pRn1P2/2P5/PP1P2PP/RNB1QBK1 b kq - 0 12",
+   "fenAfter": "r3kb1r/p3pppp/5n2/2pq4/1pR2P2/2P5/PPnP2PP/RNB1QBK1 w kq - 1 13",
+   "clockMs": 512000,
+   "thinkMs": 13000,
+   "evalBefore": {
+    "cp": 355,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 383,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 78.7,
+   "winPctAfter": 80.38,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "d4c2",
+    "pvSan": [
+     "Nc2",
+     "Qd1",
+     "Nxa1",
+     "Qa4+",
+     "Qd7",
+     "Rxb4",
+     "Kd8",
+     "Rb5",
+     "e6",
+     "Qa5+"
+    ],
+    "pvUci": [
+     "d4c2",
+     "e1d1",
+     "c2a1",
+     "d1a4",
+     "d5d7",
+     "c4b4",
+     "e8d8",
+     "b4b5",
+     "e7e6",
+     "a4a5"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "d4c2",
+     "cp": 355,
+     "mate": null,
+     "pvSan": [
+      "Nc2",
+      "Qd1",
+      "Nxa1",
+      "Qa4+",
+      "Qd7",
+      "Rxb4",
+      "Kd8",
+      "Rb5",
+      "e6",
+      "Qa5+"
+     ]
+    },
+    {
+     "uci": "d4f5",
+     "cp": 43,
+     "mate": null,
+     "pvSan": [
+      "Nf5",
+      "b3",
+      "Nd6",
+      "d4",
+      "Nxc4",
+      "Bxc4",
+      "Qf5",
+      "dxc5",
+      "Qxc5+",
+      "Be3"
+     ]
+    },
+    {
+     "uci": "d4c6",
+     "cp": -52,
+     "mate": null,
+     "pvSan": [
+      "Nc6",
+      "cxb4",
+      "cxb4",
+      "a3",
+      "e6",
+      "axb4",
+      "Nxb4",
+      "d4",
+      "Qb7",
+      "Qe5"
+     ]
+    }
+   ],
+   "class": "great",
+   "sacrifice": false,
+   "legalMoves": 44
+  },
+  {
+   "ply": 25,
+   "moveNumber": 13,
+   "color": "w",
+   "san": "Qf2",
+   "uci": "e1f2",
+   "fenBefore": "r3kb1r/p3pppp/5n2/2pq4/1pR2P2/2P5/PPnP2PP/RNB1QBK1 w kq - 1 13",
+   "fenAfter": "r3kb1r/p3pppp/5n2/2pq4/1pR2P2/2P5/PPnP1QPP/RNB2BK1 b kq - 2 13",
+   "clockMs": 518000,
+   "thinkMs": 29000,
+   "evalBefore": {
+    "cp": -383,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -501,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 19.62,
+   "winPctAfter": 13.65,
+   "epLoss": 0.0597,
+   "best": {
+    "uci": "e1d1",
+    "pvSan": [
+     "Qd1",
+     "Nxa1",
+     "Qa4+",
+     "Qd7",
+     "Rxb4",
+     "Kd8",
+     "Rb5",
+     "e6",
+     "Na3",
+     "a6"
+    ],
+    "pvUci": [
+     "e1d1",
+     "c2a1",
+     "d1a4",
+     "d5d7",
+     "c4b4",
+     "e8d8",
+     "b4b5",
+     "e7e6",
+     "b1a3",
+     "a7a6"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e1d1",
+     "cp": -383,
+     "mate": null,
+     "pvSan": [
+      "Qd1",
+      "Nxa1",
+      "Qa4+",
+      "Qd7",
+      "Rxb4",
+      "Kd8",
+      "Rb5",
+      "e6",
+      "Na3",
+      "a6"
+     ]
+    },
+    {
+     "uci": "e1f2",
+     "cp": -460,
+     "mate": null,
+     "pvSan": [
+      "Qf2",
+      "e6",
+      "cxb4",
+      "Nxa1",
+      "Nc3",
+      "Qd8",
+      "bxc5",
+      "Ng4",
+      "Qf3",
+      "Bxc5+"
+     ]
+    },
+    {
+     "uci": "e1e2",
+     "cp": -461,
+     "mate": null,
+     "pvSan": [
+      "Qe2",
+      "Nxa1",
+      "cxb4",
+      "cxb4",
+      "g4",
+      "Qd8",
+      "Bg2",
+      "Rc8",
+      "Bc6+",
+      "Rxc6"
+     ]
+    }
+   ],
+   "class": "inaccuracy",
+   "sacrifice": false,
+   "legalMoves": 30
+  },
+  {
+   "ply": 26,
+   "moveNumber": 13,
+   "color": "b",
+   "san": "Ne4",
+   "uci": "f6e4",
+   "fenBefore": "r3kb1r/p3pppp/5n2/2pq4/1pR2P2/2P5/PPnP1QPP/RNB2BK1 b kq - 2 13",
+   "fenAfter": "r3kb1r/p3pppp/8/2pq4/1pR1nP2/2P5/PPnP1QPP/RNB2BK1 w kq - 3 14",
+   "clockMs": 493000,
+   "thinkMs": 19000,
+   "evalBefore": {
+    "cp": 501,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -401,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 86.35,
+   "winPctAfter": 18.6,
+   "epLoss": 0.6776,
+   "best": {
+    "uci": "e7e6",
+    "pvSan": [
+     "e6",
+     "cxb4",
+     "Nxa1",
+     "Nc3",
+     "Qd8",
+     "f5",
+     "cxb4",
+     "Nb5",
+     "Bd6",
+     "b3"
+    ],
+    "pvUci": [
+     "e7e6",
+     "c3b4",
+     "c2a1",
+     "b1c3",
+     "d5d8",
+     "f4f5",
+     "c5b4",
+     "c3b5",
+     "f8d6",
+     "b2b3"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e7e6",
+     "cp": 501,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "cxb4",
+      "Nxa1",
+      "Nc3",
+      "Qd8",
+      "f5",
+      "cxb4",
+      "Nb5",
+      "Bd6",
+      "b3"
+     ]
+    },
+    {
+     "uci": "c2a1",
+     "cp": 284,
+     "mate": null,
+     "pvSan": [
+      "Nxa1",
+      "Rxc5",
+      "Qb7",
+      "Rb5",
+      "Qc7",
+      "Rxb4",
+      "e6",
+      "Bb5+",
+      "Nd7",
+      "Rc4"
+     ]
+    },
+    {
+     "uci": "d5b7",
+     "cp": 134,
+     "mate": null,
+     "pvSan": [
+      "Qb7",
+      "cxb4",
+      "Nxa1",
+      "bxc5",
+      "g6",
+      "d4",
+      "Bg7",
+      "Nc3",
+      "O-O",
+      "h3"
+     ]
+    }
+   ],
+   "class": "blunder",
+   "sacrifice": false,
+   "legalMoves": 44
+  },
+  {
+   "ply": 27,
+   "moveNumber": 14,
+   "color": "w",
+   "san": "Rxe4",
+   "uci": "c4e4",
+   "fenBefore": "r3kb1r/p3pppp/8/2pq4/1pR1nP2/2P5/PPnP1QPP/RNB2BK1 w kq - 3 14",
+   "fenAfter": "r3kb1r/p3pppp/8/2pq4/1p2RP2/2P5/PPnP1QPP/RNB2BK1 b kq - 0 14",
+   "clockMs": 511000,
+   "thinkMs": 7000,
+   "evalBefore": {
+    "cp": 401,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 474,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 81.4,
+   "winPctAfter": 85.14,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "c4e4",
+    "pvSan": [
+     "Rxe4",
+     "Rb8",
+     "Re5",
+     "Qd7",
+     "f5",
+     "Nxa1",
+     "Bc4",
+     "a6",
+     "d3",
+     "bxc3"
+    ],
+    "pvUci": [
+     "c4e4",
+     "a8b8",
+     "e4e5",
+     "d5d7",
+     "f4f5",
+     "c2a1",
+     "f1c4",
+     "a7a6",
+     "d2d3",
+     "b4c3"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c4e4",
+     "cp": 401,
+     "mate": null,
+     "pvSan": [
+      "Rxe4",
+      "Rb8",
+      "Re5",
+      "Qd7",
+      "f5",
+      "Nxa1",
+      "Bc4",
+      "a6",
+      "d3",
+      "bxc3"
+     ]
+    },
+    {
+     "uci": "f2e2",
+     "cp": -165,
+     "mate": null,
+     "pvSan": [
+      "Qe2",
+      "Nd6",
+      "d4",
+      "Nxa1",
+      "Rxc5",
+      "Qb7",
+      "f5",
+      "Rc8",
+      "g4",
+      "g6"
+     ]
+    },
+    {
+     "uci": "f2f3",
+     "cp": -311,
+     "mate": null,
+     "pvSan": [
+      "Qf3",
+      "Nf6",
+      "Qxd5",
+      "Nxd5",
+      "cxb4",
+      "Nxa1",
+      "bxc5",
+      "Rb8",
+      "b3",
+      "e6"
+     ]
+    }
+   ],
+   "class": "brilliant",
+   "sacrifice": true,
+   "legalMoves": 27
+  },
+  {
+   "ply": 28,
+   "moveNumber": 14,
+   "color": "b",
+   "san": "Qxe4",
+   "uci": "d5e4",
+   "fenBefore": "r3kb1r/p3pppp/8/2pq4/1p2RP2/2P5/PPnP1QPP/RNB2BK1 b kq - 0 14",
+   "fenAfter": "r3kb1r/p3pppp/8/2p5/1p2qP2/2P5/PPnP1QPP/RNB2BK1 w kq - 0 15",
+   "clockMs": 488000,
+   "thinkMs": 5000,
+   "evalBefore": {
+    "cp": -474,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -568,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 14.86,
+   "winPctAfter": 10.99,
+   "epLoss": 0.0387,
+   "best": {
+    "uci": "a8b8",
+    "pvSan": [
+     "Rb8",
+     "Re5",
+     "Qd7",
+     "f5",
+     "Nxa1",
+     "Bc4",
+     "Rb6",
+     "d3",
+     "e6",
+     "Qe2"
+    ],
+    "pvUci": [
+     "a8b8",
+     "e4e5",
+     "d5d7",
+     "f4f5",
+     "c2a1",
+     "f1c4",
+     "b8b6",
+     "d2d3",
+     "e7e6",
+     "f2e2"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "a8b8",
+     "cp": -474,
+     "mate": null,
+     "pvSan": [
+      "Rb8",
+      "Re5",
+      "Qd7",
+      "f5",
+      "Nxa1",
+      "Bc4",
+      "Rb6",
+      "d3",
+      "e6",
+      "Qe2"
+     ]
+    },
+    {
+     "uci": "a7a6",
+     "cp": -509,
+     "mate": null,
+     "pvSan": [
+      "a6",
+      "Qf3",
+      "O-O-O",
+      "Bxa6+",
+      "Kb8",
+      "Qe2",
+      "Qc6",
+      "Bb5",
+      "Qb7",
+      "d4"
+     ]
+    },
+    {
+     "uci": "c2a1",
+     "cp": -509,
+     "mate": null,
+     "pvSan": [
+      "Nxa1",
+      "Bb5+",
+      "Kd8",
+      "d3",
+      "b3",
+      "Bc4",
+      "bxa2",
+      "Nd2",
+      "Qd7"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 42
+  },
+  {
+   "ply": 29,
+   "moveNumber": 15,
+   "color": "w",
+   "san": "Qxc5",
+   "uci": "f2c5",
+   "fenBefore": "r3kb1r/p3pppp/8/2p5/1p2qP2/2P5/PPnP1QPP/RNB2BK1 w kq - 0 15",
+   "fenAfter": "r3kb1r/p3pppp/8/2Q5/1p2qP2/2P5/PPnP2PP/RNB2BK1 b kq - 0 15",
+   "clockMs": 509000,
+   "thinkMs": 2000,
+   "evalBefore": {
+    "cp": 568,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -515,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 89.01,
+   "winPctAfter": 13.05,
+   "epLoss": 0.7595,
+   "best": {
+    "uci": "d2d3",
+    "pvSan": [
+     "d3",
+     "Qe6",
+     "Qxc2",
+     "g5",
+     "Nd2",
+     "gxf4",
+     "cxb4",
+     "cxb4",
+     "Qa4+",
+     "Qd7"
+    ],
+    "pvUci": [
+     "d2d3",
+     "e4e6",
+     "f2c2",
+     "g7g5",
+     "b1d2",
+     "g5f4",
+     "c3b4",
+     "c5b4",
+     "c2a4",
+     "e6d7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "d2d3",
+     "cp": 568,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "Qe6",
+      "Qxc2",
+      "g5",
+      "Nd2",
+      "gxf4",
+      "cxb4",
+      "cxb4",
+      "Qa4+",
+      "Qd7"
+     ]
+    },
+    {
+     "uci": "f1b5",
+     "cp": -136,
+     "mate": null,
+     "pvSan": [
+      "Bb5+",
+      "Kd8",
+      "d3",
+      "Qb7",
+      "Qxc2",
+      "Qxb5",
+      "Be3",
+      "Ke8",
+      "Nd2",
+      "Rd8"
+     ]
+    },
+    {
+     "uci": "d2d4",
+     "cp": -402,
+     "mate": null,
+     "pvSan": [
+      "d4",
+      "Nxa1",
+      "Bb5+",
+      "Kd8",
+      "Nd2",
+      "Qb7",
+      "Ba4",
+      "bxc3",
+      "Nc4",
+      "cxb2"
+     ]
+    }
+   ],
+   "class": "blunder",
+   "sacrifice": false,
+   "legalMoves": 27
+  },
+  {
+   "ply": 30,
+   "moveNumber": 15,
+   "color": "b",
+   "san": "f6",
+   "uci": "f7f6",
+   "fenBefore": "r3kb1r/p3pppp/8/2Q5/1p2qP2/2P5/PPnP2PP/RNB2BK1 b kq - 0 15",
+   "fenAfter": "r3kb1r/p3p1pp/5p2/2Q5/1p2qP2/2P5/PPnP2PP/RNB2BK1 w kq - 0 16",
+   "clockMs": 424000,
+   "thinkMs": 64000,
+   "evalBefore": {
+    "cp": 515,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 443,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 86.95,
+   "winPctAfter": 83.63,
+   "epLoss": 0.0331,
+   "best": {
+    "uci": "a7a6",
+    "pvSan": [
+     "a6",
+     "Bd3",
+     "Qe1+",
+     "Bf1",
+     "Qe6",
+     "d4",
+     "Nxa1",
+     "Qxb4",
+     "g6",
+     "Qb7"
+    ],
+    "pvUci": [
+     "a7a6",
+     "f1d3",
+     "e4e1",
+     "d3f1",
+     "e1e6",
+     "d2d4",
+     "c2a1",
+     "c5b4",
+     "g7g6",
+     "b4b7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "a7a6",
+     "cp": 515,
+     "mate": null,
+     "pvSan": [
+      "a6",
+      "Bd3",
+      "Qe1+",
+      "Bf1",
+      "Qe6",
+      "d4",
+      "Nxa1",
+      "Qxb4",
+      "g6",
+      "Qb7"
+     ]
+    },
+    {
+     "uci": "f7f6",
+     "cp": 371,
+     "mate": null,
+     "pvSan": [
+      "f6",
+      "Qb5+",
+      "Kf7",
+      "d3",
+      "Qe6",
+      "d4",
+      "a6",
+      "Qb7",
+      "Rc8",
+      "Nd2"
+     ]
+    },
+    {
+     "uci": "f7f5",
+     "cp": 295,
+     "mate": null,
+     "pvSan": [
+      "f5",
+      "d3",
+      "Qe6",
+      "d4",
+      "Nxa1",
+      "Bb5+",
+      "Kd8",
+      "Nd2",
+      "Qd6",
+      "Qxf5"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 39
+  },
+  {
+   "ply": 31,
+   "moveNumber": 16,
+   "color": "w",
+   "san": "Bb5+",
+   "uci": "f1b5",
+   "fenBefore": "r3kb1r/p3p1pp/5p2/2Q5/1p2qP2/2P5/PPnP2PP/RNB2BK1 w kq - 0 16",
+   "fenAfter": "r3kb1r/p3p1pp/5p2/1BQ5/1p2qP2/2P5/PPnP2PP/RNB3K1 b kq - 1 16",
+   "clockMs": 505000,
+   "thinkMs": 4000,
+   "evalBefore": {
+    "cp": -443,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -654,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 16.37,
+   "winPctAfter": 8.26,
+   "epLoss": 0.0811,
+   "best": {
+    "uci": "f4f5",
+    "pvSan": [
+     "f5",
+     "a6",
+     "d4",
+     "Nxa1",
+     "Nd2",
+     "Qb7",
+     "Bd3",
+     "e5",
+     "Qc4",
+     "Qc8"
+    ],
+    "pvUci": [
+     "f4f5",
+     "a7a6",
+     "d2d4",
+     "c2a1",
+     "b1d2",
+     "e4b7",
+     "f1d3",
+     "e7e5",
+     "c5c4",
+     "b7c8"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "f4f5",
+     "cp": -443,
+     "mate": null,
+     "pvSan": [
+      "f5",
+      "a6",
+      "d4",
+      "Nxa1",
+      "Nd2",
+      "Qb7",
+      "Bd3",
+      "e5",
+      "Qc4",
+      "Qc8"
+     ]
+    },
+    {
+     "uci": "c5b5",
+     "cp": -454,
+     "mate": null,
+     "pvSan": [
+      "Qb5+",
+      "Kf7",
+      "d3",
+      "Qe6",
+      "d4",
+      "Rc8",
+      "Na3",
+      "Nxa1",
+      "f5",
+      "Qe4"
+     ]
+    },
+    {
+     "uci": "d2d3",
+     "cp": -516,
+     "mate": null,
+     "pvSan": [
+      "d3",
+      "Qb7",
+      "d4",
+      "e6",
+      "Qh5+",
+      "Kd8",
+      "Nd2",
+      "Nxa1",
+      "f5",
+      "Qd5"
+     ]
+    }
+   ],
+   "class": "inaccuracy",
+   "sacrifice": false,
+   "legalMoves": 39
+  },
+  {
+   "ply": 32,
+   "moveNumber": 16,
+   "color": "b",
+   "san": "Kf7",
+   "uci": "e8f7",
+   "fenBefore": "r3kb1r/p3p1pp/5p2/1BQ5/1p2qP2/2P5/PPnP2PP/RNB3K1 b kq - 1 16",
+   "fenAfter": "r4b1r/p3pkpp/5p2/1BQ5/1p2qP2/2P5/PPnP2PP/RNB3K1 w - - 2 17",
+   "clockMs": 422000,
+   "thinkMs": 2000,
+   "evalBefore": {
+    "cp": 654,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 655,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 91.74,
+   "winPctAfter": 91.77,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "e8f7",
+    "pvSan": [
+     "Kf7",
+     "Qf2",
+     "Nxa1",
+     "d3",
+     "Qf5",
+     "Bc4+",
+     "e6",
+     "Qe2",
+     "h5",
+     "d4"
+    ],
+    "pvUci": [
+     "e8f7",
+     "c5f2",
+     "c2a1",
+     "d2d3",
+     "e4f5",
+     "b5c4",
+     "e7e6",
+     "f2e2",
+     "h7h5",
+     "d3d4"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e8f7",
+     "cp": 654,
+     "mate": null,
+     "pvSan": [
+      "Kf7",
+      "Qf2",
+      "Nxa1",
+      "d3",
+      "Qf5",
+      "Bc4+",
+      "e6",
+      "Qe2",
+      "h5",
+      "d4"
+     ]
+    },
+    {
+     "uci": "e8d8",
+     "cp": 507,
+     "mate": null,
+     "pvSan": [
+      "Kd8",
+      "Qf2",
+      "Nxa1",
+      "d3",
+      "Qd5",
+      "Bc4",
+      "Qd6",
+      "cxb4",
+      "Rc8",
+      "Nc3"
+     ]
+    },
+    {
+     "uci": "e4c6",
+     "cp": -2118,
+     "mate": null,
+     "pvSan": [
+      "Qc6",
+      "Qxc6+",
+      "Kf7",
+      "Bc4+",
+      "Kg6",
+      "f5+",
+      "Kh6",
+      "d4+",
+      "g5",
+      "fxg6+"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 3
+  },
+  {
+   "ply": 33,
+   "moveNumber": 17,
+   "color": "w",
+   "san": "Bc4+",
+   "uci": "b5c4",
+   "fenBefore": "r4b1r/p3pkpp/5p2/1BQ5/1p2qP2/2P5/PPnP2PP/RNB3K1 w - - 2 17",
+   "fenAfter": "r4b1r/p3pkpp/5p2/2Q5/1pB1qP2/2P5/PPnP2PP/RNB3K1 b - - 3 17",
+   "clockMs": 497000,
+   "thinkMs": 8000,
+   "evalBefore": {
+    "cp": -655,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -832,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 8.23,
+   "winPctAfter": 4.46,
+   "epLoss": 0.0376,
+   "best": {
+    "uci": "c5c4",
+    "pvSan": [
+     "Qc4+",
+     "Qxc4",
+     "Bxc4+",
+     "e6",
+     "f5",
+     "Bd6",
+     "a3",
+     "Nxa1",
+     "Bxe6+",
+     "Ke7"
+    ],
+    "pvUci": [
+     "c5c4",
+     "e4c4",
+     "b5c4",
+     "e7e6",
+     "f4f5",
+     "f8d6",
+     "a2a3",
+     "c2a1",
+     "c4e6",
+     "f7e7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c5c4",
+     "cp": -655,
+     "mate": null,
+     "pvSan": [
+      "Qc4+",
+      "Qxc4",
+      "Bxc4+",
+      "e6",
+      "f5",
+      "Bd6",
+      "a3",
+      "Nxa1",
+      "Bxe6+",
+      "Ke7"
+     ]
+    },
+    {
+     "uci": "c5f2",
+     "cp": -680,
+     "mate": null,
+     "pvSan": [
+      "Qf2",
+      "Nxa1",
+      "d3",
+      "Qf5",
+      "Bc4+",
+      "e6",
+      "Qe2",
+      "h5",
+      "d4",
+      "Rc8"
+     ]
+    },
+    {
+     "uci": "f4f5",
+     "cp": -689,
+     "mate": null,
+     "pvSan": [
+      "f5",
+      "g6",
+      "Qc4+",
+      "Qxc4",
+      "Bxc4+",
+      "Kg7",
+      "Be6",
+      "Nxa1",
+      "d4",
+      "Nc2"
+     ]
+    }
+   ],
+   "class": "good",
+   "sacrifice": false,
+   "legalMoves": 42
+  },
+  {
+   "ply": 34,
+   "moveNumber": 17,
+   "color": "b",
+   "san": "e6",
+   "uci": "e7e6",
+   "fenBefore": "r4b1r/p3pkpp/5p2/2Q5/1pB1qP2/2P5/PPnP2PP/RNB3K1 b - - 3 17",
+   "fenAfter": "r4b1r/p4kpp/4pp2/2Q5/1pB1qP2/2P5/PPnP2PP/RNB3K1 w - - 0 18",
+   "clockMs": 412000,
+   "thinkMs": 10000,
+   "evalBefore": {
+    "cp": 832,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 833,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 95.54,
+   "winPctAfter": 95.55,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "e7e6",
+    "pvSan": [
+     "e6",
+     "Qh5+",
+     "g6",
+     "Qe2",
+     "Qxe2",
+     "Bxe2",
+     "Nxa1",
+     "b3",
+     "Be7",
+     "Kf1"
+    ],
+    "pvUci": [
+     "e7e6",
+     "c5h5",
+     "g7g6",
+     "h5e2",
+     "e4e2",
+     "c4e2",
+     "c2a1",
+     "b2b3",
+     "f8e7",
+     "g1f1"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e7e6",
+     "cp": 832,
+     "mate": null,
+     "pvSan": [
+      "e6",
+      "Qh5+",
+      "g6",
+      "Qe2",
+      "Qxe2",
+      "Bxe2",
+      "Nxa1",
+      "b3",
+      "Be7",
+      "Kf1"
+     ]
+    },
+    {
+     "uci": "f7e8",
+     "cp": 77,
+     "mate": null,
+     "pvSan": [
+      "Ke8",
+      "Qb5+",
+      "Kd8",
+      "Qa5+",
+      "Kd7",
+      "Qa4+",
+      "Kd6",
+      "h3",
+      "Rc8",
+      "Bb5"
+     ]
+    },
+    {
+     "uci": "f7g6",
+     "cp": -533,
+     "mate": null,
+     "pvSan": [
+      "Kg6",
+      "f5+",
+      "Qxf5",
+      "Qxf5+",
+      "Kxf5",
+      "Bd3+",
+      "Kg4",
+      "Bxc2",
+      "e5",
+      "a3"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 6
+  },
+  {
+   "ply": 35,
+   "moveNumber": 18,
+   "color": "w",
+   "san": "Qc7+",
+   "uci": "c5c7",
+   "fenBefore": "r4b1r/p4kpp/4pp2/2Q5/1pB1qP2/2P5/PPnP2PP/RNB3K1 w - - 0 18",
+   "fenAfter": "r4b1r/p1Q2kpp/4pp2/8/1pB1qP2/2P5/PPnP2PP/RNB3K1 b - - 1 18",
+   "clockMs": 468000,
+   "thinkMs": 29000,
+   "evalBefore": {
+    "cp": -833,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -881,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 4.45,
+   "winPctAfter": 3.75,
+   "epLoss": 0.0069,
+   "best": {
+    "uci": "c5h5",
+    "pvSan": [
+     "Qh5+",
+     "g6",
+     "Qe2",
+     "Qxe2",
+     "Bxe2",
+     "Nxa1",
+     "d4",
+     "Bd6",
+     "Kf2",
+     "Rab8"
+    ],
+    "pvUci": [
+     "c5h5",
+     "g7g6",
+     "h5e2",
+     "e4e2",
+     "c4e2",
+     "c2a1",
+     "d2d4",
+     "f8d6",
+     "g1f2",
+     "a8b8"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c5h5",
+     "cp": -833,
+     "mate": null,
+     "pvSan": [
+      "Qh5+",
+      "g6",
+      "Qe2",
+      "Qxe2",
+      "Bxe2",
+      "Nxa1",
+      "d4",
+      "Bd6",
+      "Kf2",
+      "Rab8"
+     ]
+    },
+    {
+     "uci": "c5b5",
+     "cp": -875,
+     "mate": null,
+     "pvSan": [
+      "Qb5",
+      "Qe1+",
+      "Bf1",
+      "g6",
+      "Qc6",
+      "Nxa1",
+      "d4",
+      "Qxc1",
+      "Qxa8",
+      "Qe3+"
+     ]
+    },
+    {
+     "uci": "c5c7",
+     "cp": -889,
+     "mate": null,
+     "pvSan": [
+      "Qc7+",
+      "Be7",
+      "f5",
+      "Qxf5",
+      "d3",
+      "Nxa1",
+      "Qf4",
+      "Qxf4",
+      "Bxf4",
+      "Rhc8"
+     ]
+    }
+   ],
+   "class": "excellent",
+   "sacrifice": false,
+   "legalMoves": 42
+  },
+  {
+   "ply": 36,
+   "moveNumber": 18,
+   "color": "b",
+   "san": "Be7",
+   "uci": "f8e7",
+   "fenBefore": "r4b1r/p1Q2kpp/4pp2/8/1pB1qP2/2P5/PPnP2PP/RNB3K1 b - - 1 18",
+   "fenAfter": "r6r/p1Q1bkpp/4pp2/8/1pB1qP2/2P5/PPnP2PP/RNB3K1 w - - 2 19",
+   "clockMs": 406000,
+   "thinkMs": 6000,
+   "evalBefore": {
+    "cp": 881,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 878,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 96.25,
+   "winPctAfter": 96.21,
+   "epLoss": 0.0004,
+   "best": {
+    "uci": "f8e7",
+    "pvSan": [
+     "Be7",
+     "f5",
+     "Qxf5",
+     "d4",
+     "Rac8",
+     "Qf4",
+     "Qxf4",
+     "Bxf4",
+     "g5",
+     "Bg3"
+    ],
+    "pvUci": [
+     "f8e7",
+     "f4f5",
+     "e4f5",
+     "d2d4",
+     "a8c8",
+     "c7f4",
+     "f5f4",
+     "c1f4",
+     "g7g5",
+     "f4g3"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "f8e7",
+     "cp": 881,
+     "mate": null,
+     "pvSan": [
+      "Be7",
+      "f5",
+      "Qxf5",
+      "d4",
+      "Rac8",
+      "Qf4",
+      "Qxf4",
+      "Bxf4",
+      "g5",
+      "Bg3"
+     ]
+    },
+    {
+     "uci": "f7g8",
+     "cp": 615,
+     "mate": null,
+     "pvSan": [
+      "Kg8",
+      "f5",
+      "Qe1+",
+      "Bf1",
+      "h6",
+      "Qc6",
+      "Kh7",
+      "d4",
+      "Nxa1",
+      "Bd2"
+     ]
+    },
+    {
+     "uci": "f7g6",
+     "cp": 488,
+     "mate": null,
+     "pvSan": [
+      "Kg6",
+      "f5+",
+      "Kxf5",
+      "Bf1",
+      "Kg6",
+      "Qg3+",
+      "Kf7",
+      "Bd3",
+      "Qe1+",
+      "Qxe1"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 4
+  },
+  {
+   "ply": 37,
+   "moveNumber": 19,
+   "color": "w",
+   "san": "f5",
+   "uci": "f4f5",
+   "fenBefore": "r6r/p1Q1bkpp/4pp2/8/1pB1qP2/2P5/PPnP2PP/RNB3K1 w - - 2 19",
+   "fenAfter": "r6r/p1Q1bkpp/4pp2/5P2/1pB1q3/2P5/PPnP2PP/RNB3K1 b - - 0 19",
+   "clockMs": 462000,
+   "thinkMs": 6000,
+   "evalBefore": {
+    "cp": -878,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -891,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 3.79,
+   "winPctAfter": 3.62,
+   "epLoss": 0.0017,
+   "best": {
+    "uci": "f4f5",
+    "pvSan": [
+     "f5",
+     "Qxf5",
+     "d3",
+     "Rhc8",
+     "Qf4",
+     "Qxf4",
+     "Bxf4",
+     "Nxa1",
+     "Ba6",
+     "Rd8"
+    ],
+    "pvUci": [
+     "f4f5",
+     "e4f5",
+     "d2d3",
+     "h8c8",
+     "c7f4",
+     "f5f4",
+     "c1f4",
+     "c2a1",
+     "c4a6",
+     "c8d8"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "f4f5",
+     "cp": -878,
+     "mate": null,
+     "pvSan": [
+      "f5",
+      "Qxf5",
+      "d3",
+      "Rhc8",
+      "Qf4",
+      "Qxf4",
+      "Bxf4",
+      "Nxa1",
+      "Ba6",
+      "Rd8"
+     ]
+    },
+    {
+     "uci": "c4f1",
+     "cp": -906,
+     "mate": null,
+     "pvSan": [
+      "Bf1",
+      "Rhc8",
+      "Qd7",
+      "Rd8",
+      "Qb5",
+      "Nxa1",
+      "d3",
+      "Qe1",
+      "Qh5+",
+      "Kg8"
+     ]
+    },
+    {
+     "uci": "b1a3",
+     "cp": -951,
+     "mate": null,
+     "pvSan": [
+      "Na3",
+      "bxa3",
+      "f5",
+      "Qxf5",
+      "b3",
+      "Rac8",
+      "Qb7",
+      "Rxc4",
+      "bxc4",
+      "Qe5"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 36
+  },
+  {
+   "ply": 38,
+   "moveNumber": 19,
+   "color": "b",
+   "san": "Qe1+",
+   "uci": "e4e1",
+   "fenBefore": "r6r/p1Q1bkpp/4pp2/5P2/1pB1q3/2P5/PPnP2PP/RNB3K1 b - - 0 19",
+   "fenAfter": "r6r/p1Q1bkpp/4pp2/5P2/1pB5/2P5/PPnP2PP/RNB1q1K1 w - - 1 20",
+   "clockMs": 379000,
+   "thinkMs": 27000,
+   "evalBefore": {
+    "cp": 891,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 904,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 96.38,
+   "winPctAfter": 96.54,
+   "epLoss": 0.0,
+   "best": {
+    "uci": "e4e1",
+    "pvSan": [
+     "Qe1+",
+     "Bf1",
+     "Rhd8",
+     "fxe6+",
+     "Kf8",
+     "Qa5",
+     "Qxc1",
+     "Qh5",
+     "Kg8",
+     "Qf7+"
+    ],
+    "pvUci": [
+     "e4e1",
+     "c4f1",
+     "h8d8",
+     "f5e6",
+     "f7f8",
+     "c7a5",
+     "e1c1",
+     "a5h5",
+     "f8g8",
+     "h5f7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "e4e1",
+     "cp": 891,
+     "mate": null,
+     "pvSan": [
+      "Qe1+",
+      "Bf1",
+      "Rhd8",
+      "fxe6+",
+      "Kf8",
+      "Qa5",
+      "Qxc1",
+      "Qh5",
+      "Kg8",
+      "Qf7+"
+     ]
+    },
+    {
+     "uci": "h8d8",
+     "cp": 888,
+     "mate": null,
+     "pvSan": [
+      "Rhd8",
+      "fxe6+",
+      "Kf8",
+      "Bf1",
+      "Nxa1",
+      "d3",
+      "Qxe6",
+      "Qf4",
+      "Rac8",
+      "d4"
+     ]
+    },
+    {
+     "uci": "e4f5",
+     "cp": 884,
+     "mate": null,
+     "pvSan": [
+      "Qxf5",
+      "d3",
+      "Nxa1",
+      "Qf4",
+      "Qxf4",
+      "Bxf4",
+      "g5",
+      "Bg3",
+      "a5",
+      "Nd2"
+     ]
+    }
+   ],
+   "class": "best",
+   "sacrifice": false,
+   "legalMoves": 44
+  },
+  {
+   "ply": 39,
+   "moveNumber": 20,
+   "color": "w",
+   "san": "Bf1",
+   "uci": "c4f1",
+   "fenBefore": "r6r/p1Q1bkpp/4pp2/5P2/1pB5/2P5/PPnP2PP/RNB1q1K1 w - - 1 20",
+   "fenAfter": "r6r/p1Q1bkpp/4pp2/5P2/1p6/2P5/PPnP2PP/RNB1qBK1 b - - 2 20",
+   "clockMs": 458000,
+   "thinkMs": 4000,
+   "evalBefore": {
+    "cp": -904,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": -915,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 3.46,
+   "winPctAfter": 3.33,
+   "epLoss": 0.0013,
+   "best": {
+    "uci": "c4f1",
+    "pvSan": [
+     "Bf1",
+     "Rhd8",
+     "fxe6+",
+     "Kf8",
+     "cxb4",
+     "Nxa1",
+     "d3",
+     "Rac8",
+     "Bd2",
+     "Rxc7"
+    ],
+    "pvUci": [
+     "c4f1",
+     "h8d8",
+     "f5e6",
+     "f7f8",
+     "c3b4",
+     "c2a1",
+     "d2d3",
+     "a8c8",
+     "c1d2",
+     "c8c7"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "c4f1",
+     "cp": -904,
+     "mate": null,
+     "pvSan": [
+      "Bf1",
+      "Rhd8",
+      "fxe6+",
+      "Kf8",
+      "cxb4",
+      "Nxa1",
+      "d3",
+      "Rac8",
+      "Bd2",
+      "Rxc7"
+     ]
+    }
+   ],
+   "class": "forced",
+   "sacrifice": false,
+   "legalMoves": 1
+  },
+  {
+   "ply": 40,
+   "moveNumber": 20,
+   "color": "b",
+   "san": "Nxa1",
+   "uci": "c2a1",
+   "fenBefore": "r6r/p1Q1bkpp/4pp2/5P2/1p6/2P5/PPnP2PP/RNB1qBK1 b - - 2 20",
+   "fenAfter": "r6r/p1Q1bkpp/4pp2/5P2/1p6/2P5/PP1P2PP/nNB1qBK1 w - - 0 21",
+   "clockMs": 363000,
+   "thinkMs": 16000,
+   "evalBefore": {
+    "cp": 915,
+    "mate": null,
+    "pov": "mover"
+   },
+   "evalAfter": {
+    "cp": 784,
+    "mate": null,
+    "pov": "mover"
+   },
+   "winPctBefore": 96.67,
+   "winPctAfter": 94.72,
+   "epLoss": 0.0195,
+   "best": {
+    "uci": "h8d8",
+    "pvSan": [
+     "Rhd8",
+     "cxb4",
+     "Nxa1",
+     "d4",
+     "Rxd4",
+     "Qc3",
+     "Rd1",
+     "Qxe1",
+     "Rxe1",
+     "Nd2"
+    ],
+    "pvUci": [
+     "h8d8",
+     "c3b4",
+     "c2a1",
+     "d2d4",
+     "d8d4",
+     "c7c3",
+     "d4d1",
+     "c3e1",
+     "d1e1",
+     "b1d2"
+    ]
+   },
+   "lines": [
+    {
+     "uci": "h8d8",
+     "cp": 915,
+     "mate": null,
+     "pvSan": [
+      "Rhd8",
+      "cxb4",
+      "Nxa1",
+      "d4",
+      "Rxd4",
+      "Qc3",
+      "Rd1",
+      "Qxe1",
+      "Rxe1",
+      "Nd2"
+     ]
+    },
+    {
+     "uci": "h8e8",
+     "cp": 884,
+     "mate": null,
+     "pvSan": [
+      "Rhe8",
+      "fxe6+",
+      "Kg8",
+      "cxb4",
+      "Nxa1",
+      "Nc3",
+      "Qxc1",
+      "Nd5",
+      "Qxc7",
+      "Nxc7"
+     ]
+    },
+    {
+     "uci": "h8c8",
+     "cp": 862,
+     "mate": null,
+     "pvSan": [
+      "Rhc8",
+      "Qd7",
+      "exf5",
+      "Qd5+",
+      "Kf8",
+      "Qxf5",
+      "Nxa1",
+      "g3",
+      "Kg8",
+      "Kg2"
+     ]
+    }
+   ],
+   "class": "excellent",
+   "sacrifice": false,
+   "legalMoves": 40
+  }
+ ],
+ "note": "Design fixture: real Lichess game, Stockfish 19 evals; classes are an approximation of docs/review-spec.md section 3, not product grading."
+}

@@ -1,0 +1,119 @@
+import { isKeyClass, type Color, type PlyAnalysis } from '../data/types';
+import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
+import { moveRows, userColor } from '../state/selectors';
+import type { AppState } from '../state/store';
+import { classLabel } from './format';
+import { classBadge, escapeHtml, icons } from './icons';
+
+function isHighlighted(s: AppState, p: PlyAnalysis): boolean {
+  if (!isKeyClass(p.class)) return false;
+  const f = s.settings.highlight_key_moves_for;
+  if (f === 'both') return true;
+  const me: Color = userColor(s);
+  return f === 'me' ? p.color === me : p.color !== me;
+}
+
+function timeCell(s: AppState, p: PlyAnalysis): string {
+  if (!s.settings.show_time_per_move || !s.bundle || !hasClockData(s.bundle.game) || p.think_ms == null) return '';
+  const d = paceDelta(s.bundle.game, p.think_ms);
+  const sign = d == null ? '' : d > 0 ? 'is-over' : 'is-under';
+  return `<span class="ml-time"><span class="ml-think">${formatThink(p.think_ms)}</span><span class="ml-delta ${sign}" title="Against the even-pace budget">${formatDelta(d)}</span></span>`;
+}
+
+function cell(s: AppState, p: PlyAnalysis | null): string {
+  if (!p) return '<span class="ml-cell is-empty"></span>';
+  const hl = isHighlighted(s, p) ? ' is-key' : '';
+  const tp = s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
+  return `<button class="ml-cell${hl}" data-action="goto" data-ply="${p.ply}" style="--cls:var(--c-${p.class})" aria-label="${escapeHtml(`${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}, ${classLabel(s.settings, p.class)}`)}">
+    ${classBadge(p.class, 16)}<span class="ml-san">${escapeHtml(p.san)}</span>${tp}${timeCell(s, p)}</button>`;
+}
+
+/** Landscape move list: number | white | black, with class icons and a time column. */
+export class MoveList {
+  private key = '';
+  private body: HTMLElement;
+  private current = -1;
+
+  constructor(el: HTMLElement) {
+    el.innerHTML = `<div class="ml-head" aria-hidden="true"><span></span><span>White</span><span>Black</span></div><div class="ml-body" role="list" aria-label="Moves"></div>`;
+    this.body = el.querySelector('.ml-body') as HTMLElement;
+  }
+
+  update(s: AppState): void {
+    if (!s.bundle) return;
+    const key = `${s.gameId}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${JSON.stringify(s.settings.class_labels)}`;
+    if (key !== this.key) {
+      this.key = key;
+      this.current = -1;
+      this.body.innerHTML = moveRows(s)
+        .map(
+          (r) =>
+            `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w)}${cell(s, r.b)}</div>`,
+        )
+        .join('');
+    }
+    const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
+    if (ply === this.current) return;
+    this.current = ply;
+    this.body.querySelectorAll('.is-current').forEach((n) => n.classList.remove('is-current'));
+    const btn = this.body.querySelector<HTMLElement>(`[data-ply="${ply}"]`);
+    if (btn) {
+      btn.classList.add('is-current');
+      btn.setAttribute('aria-current', 'true');
+      this.scrollTo(btn);
+    }
+  }
+
+  private scrollTo(btn: HTMLElement): void {
+    const b = this.body;
+    const top = btn.offsetTop - b.offsetTop;
+    if (top < b.scrollTop + 8) b.scrollTo({ top: Math.max(0, top - 40), behavior: 'smooth' });
+    else if (top + btn.offsetHeight > b.scrollTop + b.clientHeight - 8) {
+      b.scrollTo({ top: top - b.clientHeight + btn.offsetHeight + 40, behavior: 'smooth' });
+    }
+  }
+}
+
+/** Portrait move strip: a horizontal scroller with arrows on both sides and inline time badges. */
+export class MoveStrip {
+  private key = '';
+  private track: HTMLElement;
+  private current = -1;
+
+  constructor(el: HTMLElement) {
+    el.innerHTML = `<button class="ms-arrow" data-action="prev" aria-label="Previous move">${icons.chevronLeft(20)}</button>
+      <div class="ms-track" role="list" aria-label="Moves"></div>
+      <button class="ms-arrow" data-action="next" aria-label="Next move">${icons.chevronRight(20)}</button>`;
+    this.track = el.querySelector('.ms-track') as HTMLElement;
+  }
+
+  update(s: AppState): void {
+    if (!s.bundle) return;
+    const key = `${s.gameId}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}`;
+    if (key !== this.key) {
+      this.key = key;
+      this.current = -1;
+      const plies = s.bundle.analysis.plies;
+      this.track.innerHTML = plies
+        .map((p) => {
+          const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
+          const time =
+            s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
+              ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
+              : '';
+          return `${num}<button class="ms-chip" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}, ${classLabel(s.settings, p.class)}`)}">${classBadge(p.class, 15)}<span>${escapeHtml(p.san)}</span>${time}</button>`;
+        })
+        .join('');
+    }
+    const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
+    if (ply === this.current) return;
+    this.current = ply;
+    this.track.querySelectorAll('.is-current').forEach((n) => n.classList.remove('is-current'));
+    const chip = this.track.querySelector<HTMLElement>(`[data-ply="${ply}"]`);
+    if (chip) {
+      chip.classList.add('is-current');
+      const left = chip.offsetLeft - this.track.offsetLeft - this.track.clientWidth / 2 + chip.offsetWidth / 2;
+      this.track.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+    } else this.track.scrollTo({ left: 0, behavior: 'smooth' });
+  }
+}

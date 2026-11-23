@@ -1,0 +1,281 @@
+import {
+  MOVE_CLASSES,
+  type Color,
+  type MoveClass,
+  type Phase,
+  type SideAccuracy,
+} from '../data/types';
+import { formatClock, hasClockData, timeCard } from '../logic/clock';
+import {
+  blunderCauses,
+  classCounts,
+  conversion,
+  gradeFromAccuracy,
+  keyMoments,
+  openingReport,
+  phaseOfSide,
+  principles,
+  tactics,
+} from '../logic/insights';
+import { accuracyFor, userColor } from '../state/selectors';
+import type { AppState } from '../state/store';
+import type { Controller } from '../state/actions';
+import { ClockStrip, EvalGraph } from './charts';
+import { classLabel, fmtAcc, spansToHtml } from './format';
+import { classBadge, escapeHtml, icons } from './icons';
+
+const CAUSE_LABEL: Record<string, string> = {
+  hung_piece: 'Hung a piece',
+  one_move_tactic: 'Missed a one-move tactic',
+  mate: 'Allowed mate',
+  endgame_technique: 'Endgame technique',
+  other: 'Other',
+};
+
+const PHASES: { id: Phase; label: string }[] = [
+  { id: 'opening', label: 'Opening' },
+  { id: 'middlegame', label: 'Middlegame' },
+  { id: 'endgame', label: 'Endgame' },
+];
+
+function section(title: string, body: string, extra = '', id = ''): string {
+  return `<section class="sum-section"${id ? ` id="${id}"` : ''}><div class="sum-h"><h3>${escapeHtml(title)}</h3>${extra}</div>${body}</section>`;
+}
+
+function expandable(s: AppState, key: string, title: string, body: string): string {
+  const open = !!s.expanded[key];
+  return `<div class="xp${open ? ' is-open' : ''}"><button class="xp-btn" data-action="expand" data-key="${key}" aria-expanded="${open}">${escapeHtml(title)}${open ? icons.chevronUp(16) : icons.chevronDown(16)}</button>${open ? `<div class="xp-body">${body}</div>` : ''}</div>`;
+}
+
+function sideName(s: AppState, c: Color): string {
+  const g = s.bundle!.game;
+  return c === 'w' ? g.white.name : g.black.name;
+}
+
+function playersAccuracy(s: AppState): string {
+  const b = s.bundle!;
+  const acc = accuracyFor(s)!;
+  const method = s.settings.accuracy_method;
+  const seg = `<div class="seg seg-sm" role="group" aria-label="Accuracy method">
+    <button data-action="accMethod" data-method="lichess" aria-pressed="${method === 'lichess'}">Lichess</button>
+    <button data-action="accMethod" data-method="chess_com_style" aria-pressed="${method === 'chess_com_style'}" title="An approximation built on expected points; chess.com does not publish its formula">chess.com-style</button></div>`;
+  const card = (c: Color) => {
+    const p = c === 'w' ? b.game.white : b.game.black;
+    const a: SideAccuracy = c === 'w' ? acc.report.white : acc.report.black;
+    const adj: SideAccuracy | null = acc.adjusted ? (c === 'w' ? acc.adjusted.white : acc.adjusted.black) : null;
+    const showAdj = adj && adj.overall != null && a.overall != null && Math.abs(adj.overall - a.overall) >= 0.05;
+    const you = userColor(s) === c ? '<span class="you">You</span>' : '';
+    return `<div class="acc-card">
+      <div class="acc-id"><span class="pl-colour ${c === 'w' ? 'is-white' : 'is-black'}"></span><span class="acc-name">${escapeHtml(p.name)}</span>${you}</div>
+      <div class="acc-rating">${p.rating ? `Rating ${p.rating}` : 'Unrated'}</div>
+      <div class="acc-num">${fmtAcc(a.overall)}${showAdj ? `<span class="acc-adj" title="Accuracy if your retried moves had been played in the game">${fmtAcc(adj!.overall)} adj.</span>` : ''}</div>
+      <div class="acc-label">Accuracy</div>
+      <dl class="acc-phases">${PHASES.map((ph) => `<div><dt>${ph.label.slice(0, 4)}.</dt><dd>${fmtAcc(phaseOfSide(a, ph.id))}</dd></div>`).join('')}</dl>
+    </div>`;
+  };
+  return section('Players', `<div class="acc-grid">${card('w')}${card('b')}</div>`, seg, 'sec-players');
+}
+
+function classTable(s: AppState): string {
+  const counts = classCounts(s.bundle!.analysis);
+  const rows = MOVE_CLASSES.map((cls) => {
+    const w = counts.w[cls];
+    const b = counts.b[cls];
+    const dim = w + b === 0 ? ' is-zero' : '';
+    const cellBtn = (n: number, c: Color) =>
+      n > 0
+        ? `<button class="ct-n" data-action="classRow" data-cls="${cls}" data-color="${c}" aria-label="${n} ${escapeHtml(classLabel(s.settings, cls))} for ${escapeHtml(sideName(s, c))}, step through">${n}</button>`
+        : `<span class="ct-n is-zero">0</span>`;
+    return `<div class="ct-row${dim}" style="--cls:var(--c-${cls})">
+      <span class="ct-label"><button class="ct-name" data-action="classRow" data-cls="${cls}" data-color="" ${w + b === 0 ? 'disabled' : ''}>${escapeHtml(classLabel(s.settings, cls))}</button></span>
+      ${cellBtn(w, 'w')}<span class="ct-ico">${classBadge(cls, 22)}</span>${cellBtn(b, 'b')}
+    </div>`;
+  }).join('');
+  return section(
+    'Move classification',
+    `<div class="ct"><div class="ct-head"><span></span><span class="ct-who"><i class="pl-colour is-white"></i>${escapeHtml(sideName(s, 'w'))}</span><span></span><span class="ct-who"><i class="pl-colour is-black"></i>${escapeHtml(sideName(s, 'b'))}</span></div>${rows}</div>`,
+  );
+}
+
+function ratingBlock(s: AppState): string {
+  const r = s.bundle!.analysis.ratings;
+  const open = !!s.expanded['ratingMethod'];
+  return section(
+    'Game rating',
+    `<div class="rating-grid">
+      <div><span class="rating-n">${r.white ?? '\u2013'}</span><span class="rating-who">${escapeHtml(sideName(s, 'w'))}</span></div>
+      <div><span class="rating-n">${r.black ?? '\u2013'}</span><span class="rating-who">${escapeHtml(sideName(s, 'b'))}</span></div>
+    </div>
+    <p class="muted small"><span class="tag">Estimate</span> The level each side played at in this game. <button class="link" data-action="expand" data-key="ratingMethod" aria-expanded="${open}">How is it estimated?</button></p>
+    ${open ? `<p class="small note-box">Method <code>${escapeHtml(r.method)}</code>: each player’s accuracy is compared with a baseline and anchored on their own rating. It is a documented approximation, not a rating change, and it is not comparable with chess.com’s Game Rating.</p>` : ''}`,
+  );
+}
+
+function phaseGrades(s: AppState): string {
+  const a = accuracyFor(s)!.report;
+  const starts = s.bundle!.analysis.phase_starts;
+  const tiles = PHASES.map((ph) => {
+    const one = (c: Color) => {
+      const acc = phaseOfSide(c === 'w' ? a.white : a.black, ph.id);
+      const g = gradeFromAccuracy(acc);
+      return g
+        ? `<span class="pg-ico" title="${escapeHtml(sideName(s, c))}: ${fmtAcc(acc)} accuracy">${classBadge(g, 26)}</span>`
+        : `<span class="pg-none" title="Not reached in this game">\u2013</span>`;
+    };
+    return `<div class="pg-tile"><span class="pg-name">${ph.label}</span><div class="pg-icons">${one('w')}${one('b')}</div></div>`;
+  }).join('');
+  const note = starts[1] == null ? 'The game ended before an endgame was reached.' : '';
+  return section('Phase grades', `<div class="pg-grid">${tiles}</div>${note ? `<p class="muted small">${note}</p>` : ''}`);
+}
+
+function timeBlock(s: AppState): string {
+  const b = s.bundle!;
+  const tc = b.game.time_control;
+  if (!hasClockData(b.game)) {
+    const reason = tc.daily_seconds_per_move != null ? 'Daily games have no clock analytics.' : 'This game has no clock data.';
+    return section('Time', `<p class="muted">${reason}</p>`);
+  }
+  const card = timeCard(b.game, b.analysis)!;
+  const onset = card.pressureOnset
+    ? `Ply ${card.pressureOnset.ply}`
+    : 'None';
+  return section(
+    'Time',
+    `<div class="stat-row">
+      <div class="stat"><span class="stat-n">${onset}</span><span class="stat-l">Time pressure began</span></div>
+      <div class="stat"><span class="stat-n">${card.epLostUnder10s.toFixed(2)}</span><span class="stat-l">Points lost under 10 s</span></div>
+      <div class="stat"><span class="stat-n">${card.trivialSeconds}s</span><span class="stat-l">On book and forced moves</span></div>
+    </div>
+    <p class="muted small">${escapeHtml(tc.raw)} \u00b7 ${tc.speed ?? 'unknown speed'} \u00b7 final clocks ${formatClock(b.game.moves.at(-2)?.clock_ms ?? null)} / ${formatClock(b.game.moves.at(-1)?.clock_ms ?? null)}</p>`,
+  );
+}
+
+function keyMomentsBlock(s: AppState): string {
+  const km = keyMoments(s.bundle!.analysis);
+  if (km.length === 0) return section('Key moments', '<p class="muted">No key moves in this game.</p>');
+  return section(
+    'Key moments',
+    `<ol class="km">${km
+      .map(
+        (k) =>
+          `<li><button class="km-row" data-action="goto" data-ply="${k.ply}" data-review="1">${classBadge(k.cls, 22)}<span class="km-move">${escapeHtml(k.label)}</span><span class="km-gist">${escapeHtml(k.gist)}</span>${icons.chevronRight(16)}</button></li>`,
+      )
+      .join('')}</ol>`,
+    `<button class="chip-btn" data-action="tour" data-primary>${icons.play(12)}<span>Take the tour</span></button>`,
+  );
+}
+
+function openingBlock(s: AppState): string {
+  const o = openingReport(s.bundle!.game, s.bundle!.analysis);
+  const row = (k: string, v: string) => `<div class="kv"><dt>${k}</dt><dd>${v}</dd></div>`;
+  const who = (c: Color) => escapeHtml(sideName(s, c));
+  return section(
+    'Opening',
+    `<p class="op-name">${escapeHtml(o.name ?? 'Unknown opening')}${o.eco ? ` <span class="tag">${escapeHtml(o.eco)}</span>` : ''}</p>
+    <dl class="kvs">
+      ${row('Book depth', `${o.bookMoves} move${o.bookMoves === 1 ? '' : 's'} (${o.bookPlies} plies)`)}
+      ${row('First deviation', o.firstDeviation ? `<button class="link" data-action="goto" data-ply="${o.firstDeviation.ply}" data-review="1">${escapeHtml(o.firstDeviation.label)}</button> by ${who(o.firstDeviation.by)}` : '\u2013')}
+      ${row('First mistake', o.firstMistake ? `<button class="link" data-action="goto" data-ply="${o.firstMistake.ply}" data-review="1">${escapeHtml(o.firstMistake.label)}</button> by ${who(o.firstMistake.by)}` : 'None')}
+      ${row('Eval leaving theory', o.evalWhenLeaving ?? '\u2013')}
+    </dl>`,
+  );
+}
+
+function extras(s: AppState): string {
+  const b = s.bundle!;
+  const pr = principles(b.game, b.analysis);
+  const mark = (v: boolean | null) =>
+    v == null ? `<span class="pm-na">n/a</span>` : v ? `<span class="pm-yes" aria-label="Followed">${icons.check(14)}</span>` : `<span class="pm-no" aria-label="Not followed">${icons.close(14)}</span>`;
+  const principlesHtml = `<table class="pt"><thead><tr><th></th><th>${escapeHtml(sideName(s, 'w'))}</th><th>${escapeHtml(sideName(s, 'b'))}</th></tr></thead><tbody>${pr
+    .map((p) => `<tr><th scope="row" title="${escapeHtml(p.hint)}">${escapeHtml(p.label)}</th><td>${mark(p.w)}</td><td>${mark(p.b)}</td></tr>`)
+    .join('')}</tbody></table>`;
+
+  const conv = (c: Color) => {
+    const v = conversion(b.game, b.analysis, c);
+    const res = v.result === 'won' ? 'won' : v.result === 'lost' ? 'lost' : v.result === 'drawn' ? 'drew' : 'result unknown';
+    return `<div class="conv"><b>${escapeHtml(sideName(s, c))}</b> reached a winning position ${v.reached} time${v.reached === 1 ? '' : 's'}, threw ${v.thrown === 0 ? 'none' : v.thrown} away, and ${res}.</div>`;
+  };
+
+  const causeRows = (c: Color) => {
+    const m = blunderCauses(b.analysis, c);
+    const items = Object.entries(m);
+    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${items.length ? `<ul>${items.map(([k, n]) => `<li>${escapeHtml(CAUSE_LABEL[k] ?? k)} <span class="muted">\u00d7 ${n}</span></li>`).join('')}</ul>` : '<p class="muted small">No serious errors.</p>'}</div>`;
+  };
+
+  const tac = (c: Color) => {
+    const t = tactics(b.analysis, c);
+    const list = (xs: typeof t.found, empty: string) =>
+      xs.length ? xs.map((p) => `<button class="link" data-action="goto" data-ply="${p.ply}" data-review="1">${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '\u2026'} ${escapeHtml(p.san)}</button>`).join(', ') : `<span class="muted">${empty}</span>`;
+    return `<div class="tac"><b>${escapeHtml(sideName(s, c))}</b><div>Found: ${list(t.found, 'none')}</div><div>Missed: ${list(t.missed, 'none')}</div></div>`;
+  };
+
+  return `<section class="sum-section"><div class="sum-h"><h3>Deeper insight</h3></div>
+    ${expandable(s, 'principles', 'Principles checklist', principlesHtml)}
+    ${expandable(s, 'conversion', 'Conversion', conv('w') + conv('b'))}
+    ${expandable(s, 'causes', 'Why the blunders happened', causeRows('w') + causeRows('b'))}
+    ${expandable(s, 'tactics', 'Tactics found and missed', tac('w') + tac('b'))}
+  </section>`;
+}
+
+/** The summary content (spec 2.1). Re-rendered when its inputs change; charts are re-attached. */
+export class SummaryView {
+  private key = '';
+  private graph: EvalGraph | null = null;
+  private strip: ClockStrip | null = null;
+
+  constructor(
+    private readonly el: HTMLElement,
+    private readonly ctl: Controller,
+  ) {}
+
+  update(s: AppState): void {
+    if (!s.bundle) return;
+    const key = JSON.stringify([
+      s.gameId,
+      s.settings.accuracy_method,
+      s.settings.class_labels,
+      s.expanded,
+      s.clockOverlay,
+      s.retried,
+      s.settings.theme,
+    ]);
+    if (key === this.key) {
+      this.graph?.update(s);
+      this.strip?.update(s);
+      return;
+    }
+    this.key = key;
+    const b = s.bundle;
+    const clockOk = hasClockData(b.game);
+    const html = `
+      <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<p>${spansToHtml(b.summaryLine, 'best', s.settings)}</p></section>
+      ${section(
+        'Evaluation',
+        `<div class="sum-graph" id="sumGraph"></div>${clockOk && s.clockOverlay ? '<div class="sum-strip" id="sumStrip"></div>' : ''}`,
+        clockOk
+          ? `<button class="switch" role="switch" aria-checked="${s.clockOverlay}" data-action="clockOverlay"><span class="switch-track"><span class="switch-thumb"></span></span><span>Clock</span></button>`
+          : '',
+      )}
+      ${playersAccuracy(s)}
+      ${classTable(s)}
+      ${ratingBlock(s)}
+      ${phaseGrades(s)}
+      ${timeBlock(s)}
+      ${keyMomentsBlock(s)}
+      ${openingBlock(s)}
+      ${extras(s)}`;
+    const scroll = this.el.scrollTop;
+    this.graph?.destroy();
+    this.strip?.destroy();
+    this.el.innerHTML = html;
+    this.el.scrollTop = scroll;
+    const g = this.el.querySelector<HTMLElement>('#sumGraph');
+    const st = this.el.querySelector<HTMLElement>('#sumStrip');
+    this.graph = g ? new EvalGraph(g, { onPick: (ply) => this.ctl.startReview(null, ply) }) : null;
+    this.strip = st ? new ClockStrip(st, { onPick: (ply) => this.ctl.startReview(null, ply) }) : null;
+    this.graph?.update(s);
+    this.strip?.update(s);
+  }
+}
+
+export type { MoveClass };
