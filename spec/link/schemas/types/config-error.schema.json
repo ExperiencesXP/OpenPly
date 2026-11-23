@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/types/config-error.schema.json",
+  "title": "ConfigError",
+  "description": "A local configuration problem. Reported in hello.configErrors; the host keeps serving every profile that did validate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "path",
+    "message"
+  ],
+  "properties": {
+    "code": {
+      "const": "config_error"
+    },
+    "path": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  }
+}

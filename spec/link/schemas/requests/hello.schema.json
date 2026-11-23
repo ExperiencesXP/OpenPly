@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/hello.schema.json",
+  "title": "hello (extension -> host)",
+  "description": "First frame of every connection. protocolVersion is the extension's; the host answers with the highest version both speak (1 or 2). Unknown extra fields are ignored, as v1's host ignored them.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "type",
+    "protocolVersion"
+  ],
+  "properties": {
+    "type": {
+      "const": "hello"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "protocolVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "client": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "clientVersion": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "maxLength": 64
+      }
+    }
+  }
+}

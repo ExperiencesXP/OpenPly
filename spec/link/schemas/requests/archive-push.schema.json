@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/archive-push.schema.json",
+  "title": "archive.push (extension -> host)",
+  "description": "Idempotent push of finished games into the archive of record. The dedupe key is the game id (server id from [Link]/Site, else the 96-bit content hash).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "envelope"
+  ],
+  "properties": {
+    "type": {
+      "const": "archive.push"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "envelope": {
+      "$ref": "../types/games-envelope.schema.json"
+    }
+  }
+}

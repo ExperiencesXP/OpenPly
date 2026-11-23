@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/types/error.schema.json",
+  "title": "ErrorFrame",
+  "description": "A refusal. requestId is echoed when it was usable, else null. The host keeps serving after sending one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "code",
+    "message"
+  ],
+  "properties": {
+    "type": {
+      "const": "error"
+    },
+    "requestId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128
+    },
+    "code": {
+      "enum": [
+        "malformed_frame",
+        "malformed_message",
+        "invalid_request",
+        "forbidden_override",
+        "unknown_request",
+        "duplicate_request",
+        "unknown_profile",
+        "stamp_mismatch",
+        "protocol_mismatch",
+        "handshake_required",
+        "unsupported_message",
+        "engine_error",
+        "refused",
+        "internal_error",
+        "unknown_game",
+        "disabled",
+        "invalid_route",
+        "app_open_failed",
+        "too_large"
+      ]
+    },
+    "message": {
+      "type": "string"
+    }
+  }
+}

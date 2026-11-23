@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/types/games-envelope.schema.json",
+  "title": "OpenSkakGamesEnvelope",
+  "description": "The openskak.games.v1 collection (and the openskak.game.v1 single-game form with evals). This is both OpenPly's file interchange format and the payload of archive.push.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "format",
+        "games"
+      ],
+      "properties": {
+        "format": {
+          "const": "openskak.games.v1"
+        },
+        "exportedAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "games": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "game.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "format",
+        "game"
+      ],
+      "properties": {
+        "format": {
+          "const": "openskak.game.v1"
+        },
+        "exportedAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "game": {
+          "$ref": "game.schema.json"
+        },
+        "evals": {
+          "type": "array",
+          "items": {
+            "$ref": "ply-eval.schema.json"
+          }
+        }
+      }
+    }
+  ]
+}

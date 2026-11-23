@@ -1,0 +1,160 @@
+{
+  "name": "v1-session",
+  "protocol": "v1",
+  "backend": "standard",
+  "notes": "OpenSkak 1.0.0 against OpenPly, unchanged: handshake, ping, one streaming analysis, cancelling a finished request, a refused spawn directive, and the two message types v1 explicitly did not support.",
+  "steps": [
+    {
+      "request": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "client": "openskak-extension",
+        "clientVersion": "1.0.0"
+      },
+      "responses": [
+        {
+          "type": "hello",
+          "protocolVersion": 1,
+          "host": "openply_link",
+          "hostVersion": "<version>",
+          "backends": ["desktop"],
+          "maxDepth": 40,
+          "threads": 4,
+          "engine": "openply",
+          "version": "<version>",
+          "profiles": [
+            {
+              "id": "stockfish-17",
+              "version": "17",
+              "weightsHash": "nnue-default",
+              "backend": "desktop",
+              "threads": 4,
+              "hashMb": 512,
+              "epCurveVersion": "lichess-win-percent-v1",
+              "protocolVersion": 1
+            }
+          ],
+          "configErrors": [],
+          "description": {
+            "backends": ["desktop"],
+            "maxDepth": 40,
+            "threads": 4,
+            "protocolVersion": 1,
+            "engine": "openply",
+            "version": "<version>",
+            "profiles": [
+              {
+                "id": "stockfish-17",
+                "version": "17",
+                "weightsHash": "nnue-default",
+                "backend": "desktop",
+                "threads": 4,
+                "hashMb": 512,
+                "epCurveVersion": "lichess-win-percent-v1",
+                "protocolVersion": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": { "type": "ping", "requestId": "ping-1" },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "ping-1",
+          "payload": { "type": "pong", "protocolVersion": 1, "at": "<clock>" }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "analyze-1",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 2,
+        "depth": 12,
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 4,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "update",
+          "requestId": "analyze-1",
+          "depth": 12,
+          "nodes": 1234567,
+          "pvs": [
+            { "move": "e2e4", "cp": 28, "pv": ["e2e4", "e7e5"] },
+            { "move": "d2d4", "cp": 12, "pv": ["d2d4"] }
+          ]
+        },
+        {
+          "type": "done",
+          "requestId": "analyze-1",
+          "bestMove": "e2e4",
+          "cancelled": false,
+          "depth": 12,
+          "nodes": 1234567
+        }
+      ]
+    },
+    {
+      "request": { "type": "cancelAnalysis", "requestId": "analyze-1" },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "analyze-1",
+          "payload": { "status": "already_completed" }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "analyze",
+        "requestId": "analyze-2",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "multipv": 1,
+        "depth": 12,
+        "executable": "C:/Windows/System32/cmd.exe",
+        "profile": {
+          "id": "stockfish-17",
+          "version": "17",
+          "weightsHash": "nnue-default",
+          "backend": "desktop",
+          "threads": 4,
+          "hashMb": 512,
+          "epCurveVersion": "lichess-win-percent-v1",
+          "protocolVersion": 1
+        }
+      },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "analyze-2",
+          "code": "forbidden_override",
+          "message": "\"executable\" may not be supplied in a request; engines come from local configuration only"
+        }
+      ]
+    },
+    {
+      "request": { "type": "analyzeGame", "requestId": "job-1", "gameId": "chesscom:123" },
+      "responses": [
+        {
+          "type": "error",
+          "requestId": "job-1",
+          "code": "unsupported_message",
+          "message": "\"analyzeGame\" is not implemented by this bridge; use analyze with a request id"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/live-end.schema.json",
+  "title": "live.end (extension -> host)",
+  "description": "The live game is over: the sealed store is unsealed and its analysis is queued onto the finished game. Only acknowledgement comes back.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "liveId",
+    "gameId",
+    "result"
+  ],
+  "properties": {
+    "type": {
+      "const": "live.end"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "liveId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "gameId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "result": {
+      "enum": [
+        "1-0",
+        "0-1",
+        "1/2-1/2",
+        "*"
+      ]
+    }
+  }
+}

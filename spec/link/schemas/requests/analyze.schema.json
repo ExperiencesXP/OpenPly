@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/analyze.schema.json",
+  "title": "analyze (extension -> host)",
+  "description": "v1 streaming analysis. Exactly one engine profile is selected by stamp; at least one search limit is required. Any spawn-directive field (executable, args, options, env, ...) is refused with forbidden_override.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "fen",
+    "multipv",
+    "profile"
+  ],
+  "properties": {
+    "type": {
+      "const": "analyze"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "fen": {
+      "type": "string",
+      "maxLength": 511
+    },
+    "multipv": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    },
+    "nodes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000
+    },
+    "movetime": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 600000
+    },
+    "profile": {
+      "$ref": "../types/engine-profile.schema.json"
+    }
+  },
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": [
+            "requestId"
+          ]
+        },
+        {
+          "required": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "depth"
+          ]
+        },
+        {
+          "required": [
+            "nodes"
+          ]
+        },
+        {
+          "required": [
+            "movetime"
+          ]
+        }
+      ]
+    }
+  ]
+}

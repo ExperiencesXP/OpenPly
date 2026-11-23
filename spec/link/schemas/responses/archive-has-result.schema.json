@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/archive-has-result.schema.json",
+  "title": "archive.has.result payload",
+  "description": "One entry per requested id, in request order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "games"
+  ],
+  "properties": {
+    "type": {
+      "const": "archive.has.result"
+    },
+    "games": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gameId",
+          "present"
+        ],
+        "properties": {
+          "gameId": {
+            "type": "string"
+          },
+          "present": {
+            "type": "boolean"
+          },
+          "analysedDepth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "profile": {
+            "$ref": "../types/engine-profile.schema.json"
+          }
+        }
+      }
+    }
+  }
+}
