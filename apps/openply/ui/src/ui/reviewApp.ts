@@ -1,8 +1,11 @@
-import type { ReviewSource } from '../data/source';
-import { isKeyClass, MOVE_CLASSES, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
+import type { AppSource } from '../data/appTypes';
+import { isKeyClass, MOVE_CLASSES } from '../data/types';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
+import { analysisSummary } from '../logic/refine';
+import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
+import type { LiveModel } from '../state/live';
 import { accuracyFor, totalPlies } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
@@ -13,12 +16,14 @@ import { classLabel, fmtAcc } from './format';
 import { escapeHtml, icons } from './icons';
 import { MoveList, MoveStrip } from './moves';
 import { EvalBar, PlayerBars } from './panels';
-import { renderSettings } from './settings';
+import { renderLoadError, renderPending } from './pending';
+import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
 
 const SHELL = `
-<div class="app" id="appRoot">
+<div class="app" id="appRoot" data-state="pending">
   <header class="topbar" id="topbar"></header>
+  <div class="state-panel" id="statePanel" role="region" aria-label="Game status"></div>
   <main class="stage" id="stage">
     <section class="board-col" aria-label="Board">
       <div class="pbar pbar-top" id="pbarTop"></div>
@@ -42,16 +47,17 @@ const SHELL = `
   </main>
   <div class="settings-host" id="settings"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="load-error" id="loadError" hidden></div>
 </div>`;
 
-function $(id: string): HTMLElement {
-  return document.getElementById(id) as HTMLElement;
+export interface ReviewNav {
+  go(route: Route): void;
 }
 
-export class App {
+/** The game review: summary and step-through, live while the engine refines the analysis. */
+export class ReviewApp {
   readonly store: Store;
   readonly ctl: Controller;
+  private root!: HTMLElement;
   private board!: BoardView;
   private evalbar!: EvalBar;
   private bars!: PlayerBars;
@@ -62,53 +68,89 @@ export class App {
   private coach!: CoachCard;
   private summary!: SummaryView;
   private lastTop = '';
+  private lastPanel = '';
   private lastControls = '';
   private lastSettingsKey = '';
   private lastBoardSize = 0;
+  private active = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   constructor(
     private readonly host: HTMLElement,
-    source: ReviewSource,
+    source: AppSource,
+    live: LiveModel,
+    private readonly nav: ReviewNav,
   ) {
-    this.store = new Store(initialState(window.innerWidth, window.innerHeight));
-    this.ctl = new Controller(this.store, source);
+    this.store = new Store(initialState(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight));
+    this.ctl = new Controller(this.store, source, live);
   }
 
-  async start(): Promise<void> {
+  /** Build the DOM. Games are opened with `open`. */
+  start(): void {
     this.host.innerHTML = SHELL;
+    this.root = this.$('appRoot');
     const ctl = this.ctl;
-    this.board = new BoardView($('board'), ctl);
-    this.evalbar = new EvalBar($('evalbar'));
-    this.bars = new PlayerBars($('pbarTop'), $('pbarBottom'));
-    this.graph = new EvalGraph($('graph'), { onPick: (ply) => ctl.goto(ply) });
-    this.strip = new ClockStrip($('strip'), { onPick: (ply) => ctl.goto(ply) });
-    this.moveList = new MoveList($('moves'));
-    this.moveStrip = new MoveStrip($('mstrip'));
-    this.coach = new CoachCard($('coach'));
-    this.summary = new SummaryView($('summary'), ctl);
+    this.board = new BoardView(this.$('board'), ctl);
+    this.evalbar = new EvalBar(this.$('evalbar'));
+    this.bars = new PlayerBars(this.$('pbarTop'), this.$('pbarBottom'));
+    this.graph = new EvalGraph(this.$('graph'), { onPick: (ply) => ctl.goto(ply) });
+    this.strip = new ClockStrip(this.$('strip'), { onPick: (ply) => ctl.goto(ply) });
+    this.moveList = new MoveList(this.$('moves'));
+    this.moveStrip = new MoveStrip(this.$('mstrip'));
+    this.coach = new CoachCard(this.$('coach'));
+    this.summary = new SummaryView(this.$('summary'), ctl);
 
     this.bindEvents();
     this.store.subscribe((s) => this.render(s));
-    window.addEventListener('resize', () => this.onResize());
+    this.resizeObserver = new ResizeObserver(() => this.onResize());
+    this.resizeObserver.observe(this.host);
     this.onResize();
     this.render(this.store.state);
-    await ctl.init();
-    document.documentElement.dataset['ready'] = 'true';
+  }
+
+  /** Called by the shell when the Review route becomes (in)active. */
+  setActive(active: boolean): void {
+    this.active = active;
+    if (active) {
+      this.onResize();
+      requestAnimationFrame(() => this.board?.redraw());
+    } else {
+      this.ctl.stopAll();
+    }
+  }
+
+  open(id: string): void {
+    if (this.store.state.gameId === id && (this.store.state.bundle || this.store.state.pending)) return;
+    void this.ctl.loadGame(id);
+  }
+
+  get openGameId(): string {
+    return this.store.state.gameId;
+  }
+
+  private $(id: string): HTMLElement {
+    return this.host.querySelector<HTMLElement>(`#${id}`) as HTMLElement;
   }
 
   private onResize(): void {
-    this.store.set({ layout: computeLayout(window.innerWidth, window.innerHeight) });
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    if (w < 10 || h < 10) return;
+    const prev = this.store.state.layout;
+    if (prev.width === w && prev.height === h) return;
+    this.store.set({ layout: computeLayout(w, h) });
   }
 
   /* ----------------------------------------------------------------- render */
 
   private render(s: AppState): void {
     document.documentElement.dataset['theme'] = s.settings.theme;
-    const root = $('appRoot');
+    const root = this.root;
     const L = s.layout;
     root.dataset['layout'] = L.mode;
     root.dataset['screen'] = s.screen;
     root.dataset['mode'] = s.explore ? 'explore' : s.retry ? 'retry' : 'review';
+    root.dataset['state'] = s.bundle ? 'ready' : s.pending ? 'pending' : s.loadError ? 'error' : 'pending';
     root.dataset['clock'] = s.bundle && s.bundle.game.time_control.initial_ms > 0 ? 'yes' : 'no';
     const st = root.style;
     st.setProperty('--board', `${L.board}px`);
@@ -119,14 +161,12 @@ export class App {
     st.setProperty('--eb-w', `${L.evalBar}px`);
     const eb =
       s.settings.eval_bar_location === 'auto' ? (L.mode === 'rail' ? 'right' : 'left') : s.settings.eval_bar_location;
-    $('boardwrap').dataset['eb'] = eb;
+    this.$('boardwrap').dataset['eb'] = eb;
     root.dataset['eb'] = eb;
 
-    const err = $('loadError');
-    err.hidden = !s.loadError;
-    err.textContent = s.loadError ?? '';
-
     this.renderTop(s);
+    this.renderPanel(s);
+    this.renderToast(s);
     if (!s.bundle) return;
 
     this.board.update(s);
@@ -146,22 +186,42 @@ export class App {
     const controls = renderControls(s);
     if (controls !== this.lastControls) {
       this.lastControls = controls;
-      $('controls').innerHTML = controls;
+      this.$('controls').innerHTML = controls;
     }
-
     this.renderSettings(s);
-    const toast = $('toast');
+  }
+
+  private renderToast(s: AppState): void {
+    const toast = this.$('toast');
     toast.textContent = s.toast ?? '';
     toast.classList.toggle('is-visible', !!s.toast);
   }
 
+  private renderPanel(s: AppState): void {
+    const html = s.bundle ? '' : s.pending ? renderPending(s.pending) : s.loadError ? renderLoadError(s.loadError) : '';
+    if (html === this.lastPanel) return;
+    this.lastPanel = html;
+    this.$('statePanel').innerHTML = html;
+  }
+
+  private analysisChip(s: AppState): string {
+    if (!s.bundle) return '';
+    const sum = analysisSummary(s.analysis, s.bundle.analysis);
+    if (!sum.text) return '';
+    const stop = sum.busy
+      ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`
+      : '';
+    const pct = s.analysis && s.analysis.index != null && s.analysis.total > 0 ? Math.round(((s.analysis.index + 1) / s.analysis.total) * 100) : 0;
+    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="Engine depth reached for this review. Deeper passes refine the grades in place.">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}<span class="an-text">${escapeHtml(sum.text)}</span>${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
+  }
+
   private renderTop(s: AppState): void {
-    const g = s.bundle?.game;
-    const review = s.screen === 'review';
+    const g = s.bundle?.game ?? s.pending?.game ?? null;
+    const review = s.screen === 'review' && !!s.bundle;
     const acc = s.bundle ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const sub = g
-      ? [g.opening?.name, tc ? `${tc.raw.replace('+', '+')} ${tc.speed ?? ''}`.trim() : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
+      ? [g.opening?.name, tc ? `${tc.raw} ${tc.speed ?? ''}`.trim() : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
           .filter(Boolean)
           .join(' \u00b7 ')
       : '';
@@ -173,43 +233,33 @@ export class App {
     const accChip = acc
       ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(`Accuracy (${s.settings.accuracy_method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate'}). Open the summary.`)}" aria-label="Accuracy: White ${fmtAcc(acc.report.white.overall)}, Black ${fmtAcc(acc.report.black.overall)}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b>${adj('white')}<i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b>${adj('black')}</button>`
       : '';
-    const picker = s.gamePickerOpen
-      ? `<div class="picker" role="listbox" aria-label="Choose a game">${s.games
-          .map(
-            (x) =>
-              `<button class="picker-item" role="option" aria-selected="${x.id === s.gameId}" data-action="loadGame" data-id="${x.id}"><span class="pi-title">${escapeHtml(x.title)}</span><span class="pi-sub">${escapeHtml(x.subtitle)}</span>${x.id === s.gameId ? icons.check(16) : ''}</button>`,
-          )
-          .join('')}</div>`
-      : '';
     const html = `
       <div class="tb-left">
-        ${review ? `<button class="icon-btn" data-action="backSummary" aria-label="Back to the summary" title="Summary">${icons.back(20)}</button>` : `<span class="tb-logo">${icons.logo(26)}</span>`}
+        ${review
+          ? `<button class="icon-btn" data-action="backSummary" aria-label="Back to the summary" title="Summary">${icons.back(20)}</button>`
+          : `<button class="icon-btn" data-action="openLibrary" aria-label="Back to the library" title="Library">${icons.back(20)}</button>`}
         <div class="tb-game">
-          <button class="game-btn" data-action="picker" aria-haspopup="listbox" aria-expanded="${s.gamePickerOpen}">
-            <span class="tb-title">${g ? `${escapeHtml(g.white.name)} <span class="vs">vs</span> ${escapeHtml(g.black.name)}` : 'OpenPly Review'}</span>
-            <span class="tb-sub">${escapeHtml(sub)}</span>
-          </button>
-          ${s.games.length > 1 ? `<span class="tb-chev">${icons.chevronDown(16)}</span>` : ''}
-          ${picker}
+          <span class="tb-title">${g ? `${escapeHtml(g.white.name)} <span class="vs">vs</span> ${escapeHtml(g.black.name)}` : s.loadError ? 'Game unavailable' : 'Opening the game'}</span>
+          <span class="tb-sub">${escapeHtml(sub)}</span>
         </div>
       </div>
-      <div class="tb-mid">${review ? accChip : ''}</div>
+      <div class="tb-mid">${review ? accChip : ''}${this.analysisChip(s)}</div>
       <div class="tb-right">
         <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="Read aloud" title="Read the coach aloud">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
-        <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Settings">${icons.gear(20)}</button>
+        <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Review settings">${icons.gear(20)}</button>
       </div>`;
     if (html !== this.lastTop) {
       this.lastTop = html;
-      $('topbar').innerHTML = html;
+      this.$('topbar').innerHTML = html;
     }
   }
 
   private renderSettings(s: AppState): void {
-    const host = $('settings');
+    const host = this.$('settings');
     // Typing into a label field must not rebuild the panel, so labels are excluded from the key.
     const { class_labels: _labels, ...rest } = s.settings;
     void _labels;
-    const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(',')]) : '';
+    const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(','), !!s.bundle]) : '';
     if (key === this.lastSettingsKey) return;
     this.lastSettingsKey = key;
     host.innerHTML = s.settingsOpen ? renderSettings(s) : '';
@@ -224,20 +274,12 @@ export class App {
     const ctl = this.ctl;
     root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
-      if (!el || (el as HTMLButtonElement).disabled) {
-        if (this.store.state.gamePickerOpen && !(e.target as HTMLElement).closest('.tb-game')) ctl.toggleGamePicker();
-        return;
-      }
+      if (!el || (el as HTMLButtonElement).disabled) return;
       this.dispatch(el);
     });
 
     root.addEventListener('change', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (t.classList?.contains('lbl-input')) {
-        void ctl.setClassLabel(t.dataset['class'] as MoveClass, t.value);
-        const reset = root.querySelector<HTMLButtonElement>(`[data-action="resetLabel"][data-class="${t.dataset['class']}"]`);
-        if (reset) reset.disabled = !t.value.trim();
-      }
+      handleLabelChange(ctl, e.target as HTMLInputElement, root);
     });
 
     const hover = (e: Event, on: boolean) => {
@@ -253,6 +295,7 @@ export class App {
     root.addEventListener('focusout', (e) => hover(e, false));
 
     document.addEventListener('keydown', (e) => {
+      if (!this.active) return;
       const target = e.target as HTMLElement | null;
       const action = keyToAction({
         key: e.key,
@@ -275,6 +318,7 @@ export class App {
     const ctl = this.ctl;
     const d = el.dataset;
     const s = this.store.state;
+    if (handleSettingsAction(ctl, el, this.host)) return;
     switch (d['action']) {
       case 'goto':
         if (d['review']) ctl.startReview(null, Number(d['ply']));
@@ -293,7 +337,7 @@ export class App {
       case 'backSummary': ctl.backToSummary(); break;
       case 'clearFilter': ctl.clearFilter(); break;
       case 'classRow': {
-        const cls = d['cls'] as MoveClass;
+        const cls = d['cls'] as (typeof MOVE_CLASSES)[number];
         ctl.startReview({ cls, color: (d['color'] as 'w' | 'b') || null });
         break;
       }
@@ -314,32 +358,15 @@ export class App {
         if (b) ctl.visual(b);
         break;
       }
-      case 'picker': ctl.toggleGamePicker(); break;
-      case 'loadGame': void ctl.loadGame(d['id'] as string); break;
       case 'openSettings': ctl.openSettings(true); break;
       case 'closeSettings': ctl.openSettings(false); break;
       case 'voice': void ctl.updateSettings({ voice: !s.settings.voice }); break;
       case 'expand': ctl.toggleExpanded(d['key'] as string); break;
       case 'clockOverlay': this.store.set({ clockOverlay: !s.clockOverlay }); break;
-      case 'accMethod': void ctl.updateSettings({ accuracy_method: d['method'] as ReviewSettings['accuracy_method'] }); break;
-      case 'set': {
-        const key = d['key'] as keyof ReviewSettings;
-        void ctl.updateSettings({ [key]: d['value'] as ArrowMode } as Partial<ReviewSettings>);
-        break;
-      }
-      case 'toggleSetting': {
-        const key = d['key'] as keyof ReviewSettings;
-        void ctl.updateSettings({ [key]: !s.settings[key] } as Partial<ReviewSettings>);
-        break;
-      }
-      case 'resetLabel': {
-        const cls = d['class'] as MoveClass;
-        void ctl.setClassLabel(cls, '');
-        const input = this.host.querySelector<HTMLInputElement>(`.lbl-input[data-class="${cls}"]`);
-        if (input) input.value = '';
-        (el as HTMLButtonElement).disabled = true;
-        break;
-      }
+      case 'cancelAnalysis': void ctl.cancelAnalysis(); break;
+      case 'retryAnalysis': ctl.retryAnalysis(); break;
+      case 'openLibrary': this.nav.go({ name: 'library' }); break;
+      case 'goSettings': this.nav.go({ name: 'settings', section: d['section'] }); break;
     }
   }
 }

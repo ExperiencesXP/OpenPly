@@ -1,0 +1,362 @@
+import type { AppSource, EngineStatus, LinkHostReport } from '../data/appTypes';
+import type { ReviewSettings } from '../data/types';
+import { DEFAULT_DEPTHS, baseName, engineHealth, validateDepths } from '../logic/engine';
+import type { Route } from '../logic/router';
+import type { Controller } from '../state/actions';
+import type { AccountsModel } from '../state/accounts';
+import type { LiveModel } from '../state/live';
+import { AccountsPanel } from './accounts';
+import { escapeHtml, icons } from './icons';
+import { openWarningModal } from './modal';
+import {
+  analysisSection,
+  appearanceSection,
+  boardCoachSection,
+  classNamesSection,
+  handleLabelChange,
+  handleSettingsAction,
+  layersSection,
+} from './settings';
+
+interface Deps {
+  source: AppSource;
+  ctl: Controller;
+  accounts: AccountsModel;
+  live: LiveModel;
+  go(route: Route): void;
+}
+
+interface Section {
+  id: string;
+  title: string;
+  el: HTMLElement;
+  /** What the section's markup depends on; it is rebuilt only when this changes. */
+  key(): string;
+  html(): string;
+  after?(): void;
+}
+
+const SECTIONS: [string, string][] = [
+  ['engine', 'Engine'],
+  ['analysis', 'Analysis'],
+  ['review', 'Review'],
+  ['appearance', 'Appearance'],
+  ['names', 'Class names'],
+  ['accounts', 'Accounts'],
+  ['link', 'Ply Link'],
+  ['live', 'During games'],
+];
+
+/** Everything configurable: review, engine, accounts, the Ply Link host and the during-game opt-in. */
+export class SettingsView {
+  private engine: EngineStatus | null = null;
+  private engineError: string | null = null;
+  private engineMsg: { ok: boolean; text: string } | null = null;
+  private link: { report: LinkHostReport | null; busy: 'install' | 'uninstall' | null; error: string | null } = { report: null, busy: null, error: null };
+  private liveBusy = false;
+  private liveError: string | null = null;
+  private sections: Section[] = [];
+  private keys = new Map<string, string>();
+  private panel: AccountsPanel | null = null;
+  private active = false;
+  private refreshTimer: number | null = null;
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly deps: Deps,
+  ) {
+    host.setAttribute('aria-labelledby', 'setTitle');
+    host.innerHTML = `
+      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">Settings</h1></div></header>
+      <div class="view-body set-body">
+        <nav class="set-nav" aria-label="Settings sections">${SECTIONS.map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
+        <div class="set-main" id="setMain">${SECTIONS.map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
+      </div>`;
+    const inner = (id: string) => host.querySelector<HTMLElement>(`#set-${id} .set-inner`) as HTMLElement;
+    const st = () => deps.ctl.store.state.settings;
+    const noLabels = (s: ReviewSettings) => {
+      const { class_labels: _l, ...rest } = s;
+      void _l;
+      return JSON.stringify(rest);
+    };
+    this.sections = [
+      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths]), html: () => this.engineHtml() },
+      { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
+      { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
+      { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },
+      { id: 'names', title: 'Class names', el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
+      { id: 'accounts', title: 'Accounts', el: inner('accounts'), key: () => 'static', html: () => '<section><h3>Accounts</h3><p class="set-hint pad">Linked accounts keep the library in step with chess.com and Lichess.</p><div id="setAcct"></div></section>', after: () => this.mountAccounts() },
+      { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => this.linkHtml() },
+      { id: 'live', title: 'During games', el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
+    ];
+    this.bind();
+    deps.ctl.store.subscribe(() => this.render());
+    deps.live.on(() => this.scheduleEngineRefresh());
+    this.render();
+  }
+
+  focusTitle(): void {
+    this.host.querySelector<HTMLElement>('#setTitle')?.focus({ preventScroll: true });
+  }
+
+  setActive(active: boolean, route?: Extract<Route, { name: 'settings' }>): void {
+    this.active = active;
+    if (!active) return;
+    void this.refreshEngine();
+    this.render();
+    if (route?.section) this.jump(route.section);
+  }
+
+  private jump(id: string): void {
+    const el = this.host.querySelector<HTMLElement>(`#set-${id}`);
+    el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    this.host.querySelectorAll('.set-nav a').forEach((a) => a.classList.toggle('is-current', (a as HTMLElement).dataset['jump'] === id));
+  }
+
+  private render(): void {
+    for (const sec of this.sections) {
+      const key = sec.key();
+      if (this.keys.get(sec.id) === key) continue;
+      // Do not rebuild a section the user is typing in.
+      if (sec.el.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === 'INPUT') continue;
+      this.keys.set(sec.id, key);
+      sec.el.innerHTML = sec.html();
+      sec.after?.();
+    }
+  }
+
+  /* ------------------------------------------------------------------ sections */
+
+  private engineHtml(): string {
+    const e = this.engine;
+    const s = this.deps.ctl.store.state.settings;
+    const health = engineHealth(e);
+    const depths = s.engine_depths ?? DEFAULT_DEPTHS;
+    const label = health === 'missing' ? 'No engine found' : health === 'busy' ? 'Working' : 'Ready';
+    const status = this.engineError
+      ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.engineError)}</span></p>`
+      : e
+        ? `<div class="eng-card is-${health}">
+            <span class="eng-dot" aria-hidden="true"></span>
+            <div class="eng-main"><b>${escapeHtml(e.name ?? (e.path ? baseName(e.path) : 'No engine'))}</b><span class="eng-path" title="${escapeHtml(e.path ?? '')}">${escapeHtml(e.path ?? 'OpenPly searches the usual places for Stockfish and other UCI engines.')}</span></div>
+            <span class="eng-state">${label}</span>
+            <dl class="eng-facts"><div><dt>Threads</dt><dd>${e.threads}</dd></div><div><dt>Hash</dt><dd>${e.hash_mb} MB</dd></div><div><dt>Queued</dt><dd>${e.queued}</dd></div></dl>
+          </div>`
+        : `<p class="muted" role="status">Looking for the engine</p>`;
+    const candidates =
+      e && e.candidates.length > 0
+        ? `<div class="eng-list" role="radiogroup" aria-label="Engines found">${e.candidates
+            .map((c) => {
+              const on = c.path === e.path;
+              return `<button class="eng-opt" role="radio" aria-checked="${on}" data-action="useEngine" data-path="${escapeHtml(c.path)}"><span class="eng-radio" aria-hidden="true"></span><span><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.path)}</small></span></button>`;
+            })
+            .join('')}</div>`
+        : '';
+    const msg = this.engineMsg ? `<p class="set-msg ${this.engineMsg.ok ? 'is-ok' : 'is-warn'}" role="${this.engineMsg.ok ? 'status' : 'alert'}">${this.engineMsg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(this.engineMsg.text)}</span></p>` : '';
+    return `<section>
+      <h3>Engine</h3>
+      <p class="set-hint pad">OpenPly analyses games with a UCI engine running on this computer. Nothing is sent anywhere.</p>
+      ${status}
+      ${candidates}
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Point OpenPly at a different executable, or leave empty to search automatically.</span></div>
+        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Search depth per pass</span><span class="set-hint">Every game runs three passes: fast, deep, maximum. Deeper passes take longer and refine the grades.</span></div>
+        <form class="inline-form depths" data-form="depths">
+          <label class="field num"><span>Fast</span><input name="fast" inputmode="numeric" value="${depths.fast}" aria-label="Fast pass depth" /></label>
+          <label class="field num"><span>Deep</span><input name="deep" inputmode="numeric" value="${depths.deep}" aria-label="Deep pass depth" /></label>
+          <label class="field num"><span>Maximum</span><input name="maximum" inputmode="numeric" value="${depths.maximum}" aria-label="Maximum pass depth" /></label>
+          <button class="chip-btn" type="submit" data-primary>Save depths</button><button class="chip-btn" type="button" data-action="resetDepths" ${s.engine_depths ? '' : 'disabled'}>Reset</button>
+        </form></div>
+      ${msg}
+    </section>`;
+  }
+
+  private linkHtml(): string {
+    const l = this.link;
+    const r = l.report;
+    const state = r
+      ? r.installed
+        ? `<p class="set-msg is-ok" role="status">${icons.check(15)}<span>Registered as <code>${escapeHtml(r.host)}</code>. Firefox can now talk to OpenPly through OpenSkak.</span></p><dl class="kvs link-facts"><div class="kv"><dt>Manifest</dt><dd><code>${escapeHtml(r.manifest_path)}</code></dd></div>${r.registry_key ? `<div class="kv"><dt>Registry key</dt><dd><code>${escapeHtml(r.registry_key)}</code></dd></div>` : ''}</dl>`
+        : `<p class="set-msg" role="status">${icons.info(15)}<span>The host <code>${escapeHtml(r.host)}</code> is not registered. OpenSkak cannot reach OpenPly until you install it.</span></p>`
+      : `<p class="set-msg" role="status">${icons.info(15)}<span>OpenPly does not change anything on its own. Install the host when you want OpenSkak in Firefox to send games here.</span></p>`;
+    const err = l.error ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(l.error)}</span></p>` : '';
+    const busy = l.busy !== null;
+    return `<section>
+      <h3>Ply Link</h3>
+      <p class="set-hint pad">Ply Link is the small native-messaging host that lets the OpenSkak browser extension hand games to this app and open reviews here. It registers one manifest for your user and, on Windows, one registry key.</p>
+      ${state}${err}
+      <div class="btn-row"><button class="chip-btn" data-action="installLink" data-primary ${busy ? 'disabled' : ''}>${l.busy === 'install' ? '<i class="an-spin"></i>' : icons.plug(14)}<span>${l.busy === 'install' ? 'Installing' : 'Install Ply Link host'}</span></button><button class="chip-btn" data-action="uninstallLink" ${busy ? 'disabled' : ''}>${l.busy === 'uninstall' ? '<i class="an-spin"></i>' : icons.trash(14)}<span>${l.busy === 'uninstall' ? 'Removing' : 'Uninstall'}</span></button></div>
+    </section>`;
+  }
+
+  private liveHtml(): string {
+    const on = this.deps.ctl.store.state.settings.sealed_live === true;
+    const err = this.liveError ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.liveError)}</span></p>` : '';
+    return `<section>
+      <h3>During-game analysis</h3>
+      <div class="set-row"><div class="set-text"><span class="set-label">Analyse games while they are played</span>
+        <span class="set-hint">Off by default. When on, OpenPly analyses a live game in the background but shows nothing from it until the game has ended. Chess.com\u2019s Fair Play Policy forbids this, so turning it on asks you to confirm.</span></div>
+        <button class="switch" role="switch" aria-checked="${on}" aria-label="During-game analysis" data-action="toggleLive" ${this.liveBusy ? 'disabled' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></button></div>
+      ${on ? `<p class="set-msg is-warn" role="status">${icons.shield(15)}<span>On. You confirmed the warning. <button class="link" data-action="readWarning">Read it again</button></span></p>` : ''}
+      ${err}
+    </section>`;
+  }
+
+  private mountAccounts(): void {
+    this.panel?.destroy();
+    const el = this.host.querySelector<HTMLElement>('#setAcct');
+    this.panel = el ? new AccountsPanel(el, this.deps.accounts, { goLibrary: () => this.deps.go({ name: 'library' }) }) : null;
+  }
+
+  /* -------------------------------------------------------------------- engine */
+
+  private scheduleEngineRefresh(): void {
+    if (!this.active || this.refreshTimer != null) return;
+    this.refreshTimer = window.setTimeout(() => {
+      this.refreshTimer = null;
+      void this.refreshEngine();
+    }, 800);
+  }
+
+  private async refreshEngine(): Promise<void> {
+    try {
+      this.engine = await this.deps.source.engineStatus();
+      this.engineError = null;
+    } catch (e) {
+      this.engineError = `Could not read the engine status: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    this.render();
+  }
+
+  private async saveEngine(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
+    const ok = await this.deps.ctl.updateSettings(patch);
+    this.engineMsg = ok ? { ok: true, text: okText } : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' };
+    await this.refreshEngine();
+  }
+
+  /* -------------------------------------------------------------------- events */
+
+  private bind(): void {
+    const ctl = this.deps.ctl;
+    this.host.addEventListener('click', (e) => {
+      const nav = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]');
+      if (nav) {
+        e.preventDefault();
+        this.jump(nav.dataset['jump'] as string);
+        return;
+      }
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+      if (!el || (el as HTMLButtonElement).disabled) return;
+      if (handleSettingsAction(ctl, el, this.host)) return;
+      switch (el.dataset['action']) {
+        case 'useEngine':
+          void this.saveEngine({ engine_path: el.dataset['path'] ?? null }, `Using ${baseName(el.dataset['path'] ?? '')}.`);
+          break;
+        case 'clearEnginePath':
+          void this.saveEngine({ engine_path: null }, 'OpenPly will search for an engine on its own.');
+          break;
+        case 'resetDepths':
+          void this.saveEngine({ engine_depths: null }, 'Depths reset to 12, 18 and 24.');
+          break;
+        case 'installLink':
+          void this.runLink('install');
+          break;
+        case 'uninstallLink':
+          void this.runLink('uninstall');
+          break;
+        case 'toggleLive':
+          void this.toggleLive();
+          break;
+        case 'readWarning':
+          void this.showWarning(false);
+          break;
+      }
+    });
+    this.host.addEventListener('change', (e) => {
+      handleLabelChange(ctl, e.target as HTMLInputElement, this.host);
+    });
+    this.host.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const form = e.target as HTMLFormElement;
+      const data = new FormData(form);
+      if (form.dataset['form'] === 'enginePath') {
+        const path = String(data.get('path') ?? '').trim();
+        if (!path) {
+          this.engineMsg = { ok: false, text: 'Enter the path of the engine file, or choose Search automatically.' };
+          this.keys.delete('engine');
+          this.render();
+          return;
+        }
+        void this.saveEngine({ engine_path: path }, `Using ${baseName(path)}.`);
+      } else if (form.dataset['form'] === 'depths') {
+        const check = validateDepths(String(data.get('fast')), String(data.get('deep')), String(data.get('maximum')));
+        if (!check.ok) {
+          this.engineMsg = { ok: false, text: check.message };
+          this.keys.delete('engine');
+          this.render();
+          return;
+        }
+        void this.saveEngine({ engine_depths: check.depths }, `Depths saved: ${check.depths.fast}, ${check.depths.deep}, ${check.depths.maximum}.`);
+      }
+    });
+  }
+
+  private async runLink(kind: 'install' | 'uninstall'): Promise<void> {
+    this.link = { ...this.link, busy: kind, error: null };
+    this.render();
+    try {
+      const report = kind === 'install' ? await this.deps.source.installLinkHost() : await this.deps.source.uninstallLinkHost();
+      this.link = { report, busy: null, error: null };
+    } catch (e) {
+      this.link = { ...this.link, busy: null, error: e instanceof Error ? e.message : String(e) };
+    }
+    this.render();
+  }
+
+  private async toggleLive(): Promise<void> {
+    const ctl = this.deps.ctl;
+    const on = ctl.store.state.settings.sealed_live === true;
+    this.liveError = null;
+    if (on) {
+      this.liveBusy = true;
+      this.render();
+      try {
+        await ctl.setSealedLive(false, false);
+      } catch (e) {
+        this.liveError = e instanceof Error ? e.message : String(e);
+      }
+      this.liveBusy = false;
+      this.render();
+      return;
+    }
+    await this.showWarning(true);
+  }
+
+  /** The warning dialog. `enable` = this is the way to turn the feature on; otherwise it is only read. */
+  private async showWarning(enable: boolean): Promise<void> {
+    const ctl = this.deps.ctl;
+    let warning: string;
+    try {
+      warning = (await this.deps.source.sealedLiveWarning()).warning;
+    } catch (e) {
+      this.liveError = `Could not load the warning, so the setting was not changed: ${e instanceof Error ? e.message : String(e)}`;
+      this.render();
+      return;
+    }
+    const toggle = this.host.querySelector<HTMLElement>('[data-action="toggleLive"], [data-action="readWarning"]');
+    if (!enable) {
+      await openWarningModal({ title: 'During-game analysis', text: warning, confirmLabel: 'Close', readOnly: true, onConfirm: async () => undefined });
+      return;
+    }
+    const confirmed = await openWarningModal({
+      title: 'Turn on during-game analysis?',
+      text: warning,
+      confirmLabel: 'Turn on',
+      checkLabel: 'I have read this. Turning it on is my own decision.',
+      onConfirm: () => ctl.setSealedLive(true, true),
+    });
+    this.keys.delete('live');
+    this.render();
+    if (!confirmed) toggle?.focus();
+  }
+}
