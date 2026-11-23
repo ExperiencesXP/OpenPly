@@ -123,6 +123,7 @@ export class LibraryView {
       </div>
       <div class="lib-active" id="libActive" hidden></div>
       <div class="lib-list">
+        <div class="lib-head" aria-hidden="true"><span>Result</span><span>Opponent</span><span>Opening</span><span>Time</span><span>Played</span><span>Acc</span><span>Analysis</span><span></span></div>
         <div class="lib-scroll" id="libScroll" tabindex="-1">
           <div class="lib-spacer" id="libSpacer"><ul class="lib-rows" id="libRows" aria-label="Games"></ul></div>
         </div>
@@ -314,6 +315,8 @@ export class LibraryView {
   private paint(): void {
     const { scroll, spacer, rows } = this.els;
     const h = scroll.clientHeight;
+    // The header sits outside the scroller: give it the scrollbar's width so the columns line up.
+    this.host.querySelector<HTMLElement>('.lib-list')?.style.setProperty('--sb', `${scroll.offsetWidth - scroll.clientWidth}px`);
     const w = virtualWindow(scroll.scrollTop, h, this.rowH, this.items.length);
     spacer.style.height = `${w.totalHeight}px`;
     this.renderOverlay();
