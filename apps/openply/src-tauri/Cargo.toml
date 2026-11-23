@@ -1,0 +1,41 @@
+[package]
+name = "openply-app"
+description = "OpenPly desktop shell: archive, analysis queue, commands and openply:// deep links"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "openply_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openply-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+openply-core = { workspace = true }
+openply-analysis = { workspace = true }
+openply-coach = { workspace = true }
+openply-engine = { workspace = true }
+openply-import = { workspace = true }
+openply-link = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tokio = { workspace = true }
+shakmaty = { workspace = true }
+# Versions come from the workspace; the desktop runtime (`wry`) is the only feature this crate
+# adds on top of the declarations in the root Cargo.toml.
+tauri = { workspace = true, features = ["wry"] }
+tauri-plugin-deep-link = { workspace = true }
+tauri-plugin-single-instance = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

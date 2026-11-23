@@ -1,0 +1,404 @@
+//! Review settings as the UI's `ReviewSettings` expects them (snake_case, one key per field in the
+//! archive's flat `settings` table).
+//!
+//! The wire shape mirrors `apps/openply/ui/src/data/types.ts` exactly, field for field, and the
+//! defaults mirror `DEFAULT_SETTINGS` there. Three extra, optional fields carry the pieces the
+//! desktop shell owns: the engine path override, the pass depths, and the sealed-live opt-in
+//! (`link.sealed_live`, off by default - see [`crate::sealed_live`]).
+
+use std::collections::BTreeMap;
+
+use openply_core::archive::Archive;
+use openply_core::{AccuracyMethod, MoveClass};
+use openply_engine::analyze::{Pass, default_passes};
+use openply_engine::process::SearchLimit;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+pub const KEY_ANALYSIS_DEPTH: &str = "analysis_depth";
+pub const KEY_ARROWS: &str = "arrows";
+pub const KEY_SHOW_CLASS_ON_BOARD: &str = "show_class_on_board";
+pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
+pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
+pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
+pub const KEY_COACH_AVATAR: &str = "coach_avatar";
+pub const KEY_VOICE: &str = "voice";
+pub const KEY_THEME: &str = "theme";
+pub const KEY_ACCURACY_METHOD: &str = "accuracy_method";
+pub const KEY_TURNING_POINT_LAYER: &str = "turning_point_layer";
+pub const KEY_CLASS_LABELS: &str = "class_labels";
+pub const KEY_ENGINE_PATH: &str = "engine.path";
+pub const KEY_ENGINE_DEPTHS: &str = "engine.depths";
+pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnalysisDepth {
+    Fast,
+    Deep,
+    Maximum,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArrowMode {
+    Both,
+    Coach,
+    Best,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyMoveFor {
+    Both,
+    Me,
+    Opponent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EvalBarLocation {
+    Auto,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeName {
+    Dark,
+    Light,
+}
+
+/// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
+/// 12 / 18 / 24; a setting only overrides the depths, never the pass count or the multi-PV width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineDepths {
+    pub fast: u16,
+    pub deep: u16,
+    pub maximum: u16,
+}
+
+impl Default for EngineDepths {
+    fn default() -> EngineDepths {
+        EngineDepths {
+            fast: 12,
+            deep: 18,
+            maximum: 24,
+        }
+    }
+}
+
+impl EngineDepths {
+    /// The depth the settings' `analysis_depth` selects for a single-shot request.
+    pub fn for_analysis_depth(self, depth: AnalysisDepth) -> u16 {
+        match depth {
+            AnalysisDepth::Fast => self.fast,
+            AnalysisDepth::Deep => self.deep,
+            AnalysisDepth::Maximum => self.maximum,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    pub analysis_depth: AnalysisDepth,
+    pub arrows: ArrowMode,
+    pub show_class_on_board: bool,
+    pub highlight_key_moves_for: KeyMoveFor,
+    pub show_time_per_move: bool,
+    pub eval_bar_location: EvalBarLocation,
+    pub coach_avatar: bool,
+    pub voice: bool,
+    pub theme: ThemeName,
+    pub accuracy_method: AccuracyMethod,
+    pub turning_point_layer: bool,
+    /// User labels per canonical class id; a missing entry means chess.com's default name.
+    pub class_labels: BTreeMap<MoveClass, String>,
+    /// Explicit engine binary. `None` = use discovery.
+    #[serde(default)]
+    pub engine_path: Option<String>,
+    #[serde(default)]
+    pub engine_depths: Option<EngineDepths>,
+    /// Sealed during-game analysis (`link.sealed_live`). `None` in an incoming payload means
+    /// "leave the stored value alone".
+    #[serde(default)]
+    pub sealed_live: Option<bool>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            analysis_depth: AnalysisDepth::Deep,
+            arrows: ArrowMode::Both,
+            show_class_on_board: true,
+            highlight_key_moves_for: KeyMoveFor::Both,
+            show_time_per_move: true,
+            eval_bar_location: EvalBarLocation::Auto,
+            coach_avatar: true,
+            voice: false,
+            theme: ThemeName::Dark,
+            accuracy_method: AccuracyMethod::Lichess,
+            turning_point_layer: false,
+            class_labels: BTreeMap::new(),
+            engine_path: None,
+            engine_depths: None,
+            sealed_live: Some(false),
+        }
+    }
+}
+
+impl Settings {
+    /// Every stored key, over the defaults. A corrupt or unreadable entry keeps its default
+    /// instead of failing the whole read.
+    pub fn load(archive: &Archive) -> Settings {
+        let mut settings = Settings::default();
+        if let Some(value) = read(archive, KEY_ANALYSIS_DEPTH) {
+            settings.analysis_depth = value;
+        }
+        if let Some(value) = read(archive, KEY_ARROWS) {
+            settings.arrows = value;
+        }
+        if let Some(value) = read(archive, KEY_SHOW_CLASS_ON_BOARD) {
+            settings.show_class_on_board = value;
+        }
+        if let Some(value) = read(archive, KEY_HIGHLIGHT_KEY_MOVES_FOR) {
+            settings.highlight_key_moves_for = value;
+        }
+        if let Some(value) = read(archive, KEY_SHOW_TIME_PER_MOVE) {
+            settings.show_time_per_move = value;
+        }
+        if let Some(value) = read(archive, KEY_EVAL_BAR_LOCATION) {
+            settings.eval_bar_location = value;
+        }
+        if let Some(value) = read(archive, KEY_COACH_AVATAR) {
+            settings.coach_avatar = value;
+        }
+        if let Some(value) = read(archive, KEY_VOICE) {
+            settings.voice = value;
+        }
+        if let Some(value) = read(archive, KEY_THEME) {
+            settings.theme = value;
+        }
+        if let Some(value) = read(archive, KEY_ACCURACY_METHOD) {
+            settings.accuracy_method = value;
+        }
+        if let Some(value) = read(archive, KEY_TURNING_POINT_LAYER) {
+            settings.turning_point_layer = value;
+        }
+        if let Some(value) = read(archive, KEY_CLASS_LABELS) {
+            settings.class_labels = value;
+        }
+        settings.engine_path = read(archive, KEY_ENGINE_PATH);
+        settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
+        settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
+        settings
+    }
+
+    /// Write every key. `sealed_live` is stored as `false` when absent, which is the documented
+    /// default; callers gate the transition to `true` (see [`crate::sealed_live::gate`]).
+    pub fn save(&self, archive: &Archive) -> openply_core::Result<()> {
+        write(archive, KEY_ANALYSIS_DEPTH, &self.analysis_depth)?;
+        write(archive, KEY_ARROWS, &self.arrows)?;
+        write(archive, KEY_SHOW_CLASS_ON_BOARD, &self.show_class_on_board)?;
+        write(
+            archive,
+            KEY_HIGHLIGHT_KEY_MOVES_FOR,
+            &self.highlight_key_moves_for,
+        )?;
+        write(archive, KEY_SHOW_TIME_PER_MOVE, &self.show_time_per_move)?;
+        write(archive, KEY_EVAL_BAR_LOCATION, &self.eval_bar_location)?;
+        write(archive, KEY_COACH_AVATAR, &self.coach_avatar)?;
+        write(archive, KEY_VOICE, &self.voice)?;
+        write(archive, KEY_THEME, &self.theme)?;
+        write(archive, KEY_ACCURACY_METHOD, &self.accuracy_method)?;
+        write(archive, KEY_TURNING_POINT_LAYER, &self.turning_point_layer)?;
+        write(archive, KEY_CLASS_LABELS, &self.class_labels)?;
+        write(archive, KEY_ENGINE_PATH, &self.engine_path)?;
+        write(archive, KEY_ENGINE_DEPTHS, &self.engine_depths)?;
+        write(archive, KEY_SEALED_LIVE, &self.sealed_live.unwrap_or(false))?;
+        Ok(())
+    }
+
+    /// Pass ladder for this game's analysis: the engine crate's documented ladder, with the
+    /// configured depths substituted in when the user changed them.
+    pub fn passes(&self) -> Vec<Pass> {
+        let depths = self.engine_depths.unwrap_or_default();
+        let mut passes = default_passes();
+        for (pass, depth) in passes
+            .iter_mut()
+            .zip([depths.fast, depths.deep, depths.maximum])
+        {
+            pass.limit = SearchLimit::Depth(depth);
+        }
+        passes
+    }
+
+    /// Whether sealed live analysis is on (default off).
+    pub fn sealed_live_enabled(&self) -> bool {
+        self.sealed_live.unwrap_or(false)
+    }
+}
+
+fn read<T: DeserializeOwned>(archive: &Archive, key: &str) -> Option<T> {
+    match archive.get_setting(key) {
+        Ok(Some(value)) if !value.is_null() => serde_json::from_value(value).ok(),
+        _ => None,
+    }
+}
+
+fn write<T: Serialize>(archive: &Archive, key: &str, value: &T) -> openply_core::Result<()> {
+    archive.set_setting(key, &serde_json::to_value(value)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn archive() -> (tempfile::TempDir, Archive) {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("openply.sqlite")).unwrap();
+        (dir, archive)
+    }
+
+    #[test]
+    fn defaults_match_the_ui_default_settings() {
+        let settings = Settings::default();
+        assert_eq!(settings.analysis_depth, AnalysisDepth::Deep);
+        assert_eq!(settings.arrows, ArrowMode::Both);
+        assert!(settings.show_class_on_board);
+        assert_eq!(settings.highlight_key_moves_for, KeyMoveFor::Both);
+        assert!(settings.show_time_per_move);
+        assert_eq!(settings.eval_bar_location, EvalBarLocation::Auto);
+        assert!(settings.coach_avatar);
+        assert!(!settings.voice);
+        assert_eq!(settings.theme, ThemeName::Dark);
+        assert_eq!(settings.accuracy_method, AccuracyMethod::Lichess);
+        assert!(!settings.turning_point_layer);
+        assert!(settings.class_labels.is_empty());
+        assert_eq!(
+            settings.sealed_live,
+            Some(false),
+            "sealed live is off by default"
+        );
+    }
+
+    #[test]
+    fn json_field_names_are_the_ui_wire_names() {
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        let object = json.as_object().unwrap();
+        for key in [
+            "analysis_depth",
+            "arrows",
+            "show_class_on_board",
+            "highlight_key_moves_for",
+            "show_time_per_move",
+            "eval_bar_location",
+            "coach_avatar",
+            "voice",
+            "theme",
+            "accuracy_method",
+            "turning_point_layer",
+            "class_labels",
+        ] {
+            assert!(object.contains_key(key), "missing {key} in {json}");
+        }
+        assert_eq!(json["accuracy_method"], "lichess");
+        assert_eq!(json["analysis_depth"], "deep");
+        assert_eq!(json["class_labels"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn every_setting_round_trips_through_the_archive() {
+        let (_dir, archive) = archive();
+        let mut settings = Settings {
+            analysis_depth: AnalysisDepth::Maximum,
+            arrows: ArrowMode::Off,
+            show_class_on_board: false,
+            highlight_key_moves_for: KeyMoveFor::Me,
+            show_time_per_move: false,
+            eval_bar_location: EvalBarLocation::Right,
+            coach_avatar: false,
+            voice: true,
+            theme: ThemeName::Light,
+            accuracy_method: AccuracyMethod::ChessComStyle,
+            turning_point_layer: true,
+            ..Settings::default()
+        };
+        settings
+            .class_labels
+            .insert(MoveClass::Brilliant, "Sigma".to_string());
+        settings.engine_path = Some("C:/Chess/stockfish.exe".to_string());
+        settings.engine_depths = Some(EngineDepths {
+            fast: 10,
+            deep: 16,
+            maximum: 22,
+        });
+        settings.sealed_live = Some(true);
+        settings.save(&archive).unwrap();
+
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn an_empty_archive_yields_the_defaults() {
+        let (_dir, archive) = archive();
+        assert_eq!(Settings::load(&archive), Settings::default());
+    }
+
+    #[test]
+    fn a_corrupt_entry_falls_back_to_its_default_only() {
+        let (_dir, archive) = archive();
+        archive
+            .set_setting(KEY_THEME, &serde_json::json!("ultraviolet"))
+            .unwrap();
+        archive
+            .set_setting(KEY_VOICE, &serde_json::json!(true))
+            .unwrap();
+        let loaded = Settings::load(&archive);
+        assert_eq!(
+            loaded.theme,
+            ThemeName::Dark,
+            "unreadable value keeps the default"
+        );
+        assert!(loaded.voice, "a readable neighbour is still applied");
+    }
+
+    #[test]
+    fn the_pass_ladder_is_the_engine_default_until_depths_are_changed() {
+        let settings = Settings::default();
+        assert_eq!(settings.passes(), default_passes());
+        assert_eq!(settings.passes()[0].multipv, 2);
+        for pass in settings.passes() {
+            assert!(matches!(pass.limit, SearchLimit::Depth(_)));
+        }
+
+        let shortened = Settings {
+            engine_depths: Some(EngineDepths {
+                fast: 8,
+                deep: 14,
+                maximum: 20,
+            }),
+            ..Settings::default()
+        };
+        let passes = shortened.passes();
+        assert_eq!(passes.len(), default_passes().len());
+        assert_eq!(passes[0].limit, SearchLimit::Depth(8));
+        assert_eq!(passes[1].limit, SearchLimit::Depth(14));
+        assert_eq!(passes[2].limit, SearchLimit::Depth(20));
+        assert_eq!(
+            passes[2].multipv, 3,
+            "depths change, multi-PV width does not"
+        );
+    }
+
+    #[test]
+    fn analysis_depth_selects_a_single_shot_depth() {
+        let depths = EngineDepths::default();
+        assert_eq!(depths.for_analysis_depth(AnalysisDepth::Fast), 12);
+        assert_eq!(depths.for_analysis_depth(AnalysisDepth::Deep), 18);
+        assert_eq!(depths.for_analysis_depth(AnalysisDepth::Maximum), 24);
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "OpenPly's own commands need no permission; the webview gets the Tauri core defaults (events for analysis progress and deep links) and the deep-link read-only API.",
+  "windows": ["main"],
+  "permissions": ["core:default", "deep-link:default"]
+}
