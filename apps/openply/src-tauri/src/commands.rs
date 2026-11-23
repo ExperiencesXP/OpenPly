@@ -22,6 +22,8 @@ use openply_link::manifest::{InstallReport, NativeHost};
 use serde::Serialize;
 
 use crate::bundle::{ReviewBundle, build_bundle};
+use openply_engine::discover::Candidate;
+
 use crate::engine::{EngineState, EngineStatus, HASH_MB, default_threads};
 use crate::error::AppError;
 use crate::queue::{
@@ -506,6 +508,38 @@ impl Backend {
     }
 
     // ---- engine & link host ------------------------------------------------------------------
+
+    /// Adopt a discovery result: keep the configured engine when it is still there, otherwise take
+    /// the first candidate, and record whichever it is in `engine.path` so settings and the runner
+    /// never disagree. Returns the path the next analysis will use.
+    pub fn adopt_engine(&self, candidates: Vec<Candidate>) -> Option<PathBuf> {
+        let configured = self.get_settings().engine_path.map(PathBuf::from);
+        let configured_found = configured
+            .as_deref()
+            .filter(|path| {
+                candidates
+                    .iter()
+                    .any(|candidate| candidate.path.as_path() == *path)
+            })
+            .map(Path::to_path_buf);
+        let found = candidates.len();
+        self.engine.set_candidates(candidates);
+        if let Some(path) = configured_found {
+            self.engine.choose(Some(path));
+        }
+        let chosen = self.engine.chosen();
+        let wanted = chosen
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string());
+        if self.get_settings().engine_path != wanted {
+            let mut settings = self.get_settings();
+            settings.engine_path = wanted;
+            if let Err(error) = self.settings.apply(settings) {
+                tracing::warn!(%error, found, "could not record the discovered engine path");
+            }
+        }
+        chosen
+    }
 
     pub fn engine_status(&self) -> EngineReport {
         let state = self.queue.state();
@@ -1069,6 +1103,78 @@ mod tests {
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json["queued"], 1);
         assert_eq!(json["hash_mb"], 512);
+    }
+
+    fn candidate(path: &str, name: &str) -> Candidate {
+        Candidate {
+            path: PathBuf::from(path),
+            name: name.to_string(),
+        }
+    }
+
+    #[test]
+    fn discovery_records_the_engine_it_chose_in_the_settings() {
+        let (_dir, backend) = backend();
+        assert_eq!(backend.get_settings().engine_path, None);
+        let chosen = backend.adopt_engine(vec![candidate("C:/sf/stockfish.exe", "Stockfish 19")]);
+        assert_eq!(chosen, Some(PathBuf::from("C:/sf/stockfish.exe")));
+        assert_eq!(
+            backend.get_settings().engine_path.as_deref(),
+            Some("C:/sf/stockfish.exe"),
+            "the settings must report what will run"
+        );
+        assert_eq!(
+            backend.engine_status().engine.path.as_deref(),
+            Some("C:/sf/stockfish.exe")
+        );
+    }
+
+    #[test]
+    fn a_configured_engine_wins_over_the_first_candidate() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.engine_path = Some("C:/other/stockfish.exe".to_string());
+        backend.set_settings(settings, None).unwrap();
+
+        let chosen = backend.adopt_engine(vec![
+            candidate("C:/sf/stockfish.exe", "Stockfish 19"),
+            candidate("C:/other/stockfish.exe", "Stockfish 18"),
+        ]);
+        assert_eq!(chosen, Some(PathBuf::from("C:/other/stockfish.exe")));
+        assert_eq!(
+            backend.get_settings().engine_path.as_deref(),
+            Some("C:/other/stockfish.exe")
+        );
+    }
+
+    #[test]
+    fn a_stale_configured_engine_is_replaced_by_what_was_found() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.engine_path = Some("C:/gone/stockfish.exe".to_string());
+        backend.set_settings(settings, None).unwrap();
+
+        let chosen = backend.adopt_engine(vec![candidate("C:/sf/stockfish.exe", "Stockfish 19")]);
+        assert_eq!(chosen, Some(PathBuf::from("C:/sf/stockfish.exe")));
+        assert_eq!(
+            backend.get_settings().engine_path.as_deref(),
+            Some("C:/sf/stockfish.exe")
+        );
+    }
+
+    #[test]
+    fn no_engine_at_all_clears_the_promise() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.engine_path = Some("C:/gone/stockfish.exe".to_string());
+        backend.set_settings(settings, None).unwrap();
+
+        assert_eq!(backend.adopt_engine(Vec::new()), None);
+        assert_eq!(backend.get_settings().engine_path, None);
+        let status = backend.engine_status();
+        assert_eq!(status.engine.path, None);
+        assert!(status.engine.candidates.is_empty());
+        assert!(!status.engine.running);
     }
 
     #[test]

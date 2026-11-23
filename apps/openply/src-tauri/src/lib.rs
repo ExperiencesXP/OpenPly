@@ -148,8 +148,7 @@ pub fn run() {
                     .iter()
                     .map(|candidate| format!("{} ({})", candidate.name, candidate.path.display()))
                     .collect();
-                discovery.engine().set_candidates(candidates);
-                match discovery.engine().chosen() {
+                match discovery.adopt_engine(candidates) {
                     Some(path) => tracing::info!(
                         found = summary.len(),
                         engine = %path.display(),
