@@ -77,11 +77,12 @@ export class FixtureSource implements ReviewSource {
     return { ...DEFAULT_SETTINGS };
   }
 
-  async setSettings(settings: ReviewSettings): Promise<void> {
+  async setSettings(settings: ReviewSettings): Promise<ReviewSettings> {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch {
       /* storage unavailable (private mode): settings stay in memory for this session */
     }
+    return settings;
   }
 }
