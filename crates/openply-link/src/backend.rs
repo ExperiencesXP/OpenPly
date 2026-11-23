@@ -258,6 +258,8 @@ pub struct LiveBackend {
     cancels: CancelMap,
     /// Board state of each live game, used only to turn SAN into UCI.
     positions: Mutex<HashMap<String, Chess>>,
+    /// `link.sealed_live` as read at start-up; the store is built with the same value.
+    sealed_live: bool,
     default_profile: Option<String>,
 }
 
@@ -330,6 +332,7 @@ impl LiveBackend {
             sealed: Mutex::new(SealedStore::new(sealed_live, MAX_LIVE_GAMES, LIVE_MAX_AGE)),
             cancels: Arc::new(Mutex::new(HashMap::new())),
             positions: Mutex::new(HashMap::new()),
+            sealed_live,
             default_profile,
         })
     }
@@ -467,14 +470,9 @@ impl LiveBackend {
         }
     }
 
-    /// Whether the sealed store accepts live data (settings opt-in).
+    /// Whether the sealed store accepts live data (settings opt-in, read at start-up).
     fn sealed_enabled(&self) -> bool {
-        self.archive
-            .lock()
-            .expect("archive lock")
-            .as_ref()
-            .and_then(|archive| setting_bool(archive, SETTING_SEALED_LIVE))
-            .unwrap_or(false)
+        self.sealed_live
     }
 }
 
@@ -846,6 +844,9 @@ impl Backend for LiveBackend {
     }
 
     fn live_ply(&self, ply: &LivePly) -> Result<(), RequestError> {
+        if !self.sealed_live {
+            return Err(seal_error(SealError::Disabled));
+        }
         let uci = match &ply.uci {
             Some(uci) => uci.clone(),
             None => self.derive_uci(&ply.live_id, &ply.san)?,
