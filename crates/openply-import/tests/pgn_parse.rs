@@ -314,6 +314,20 @@ fn keeps_the_recorded_pgn_verbatim() {
 }
 
 #[test]
+fn reads_player_titles_and_uses_emt_for_think_time() {
+    let game = only(
+        "[Event \"Casual game\"]\n[Site \"https://lichess.org/abcd1234\"]\n[White \"GM Alice\"]\n[WhiteTitle \"GM\"]\n[Black \"Bob\"]\n[BlackTitle \"IM\"]\n[Result \"*\"]\n[TimeControl \"300+0\"]\n\n1. e4 {[%clk 0:04:55][%emt 0:00:05]} e5 {[%clk 0:04:50][%emt 0:00:10]} *",
+    );
+    assert_eq!(game.white.title.as_deref(), Some("GM"));
+    assert_eq!(game.black.title.as_deref(), Some("IM"));
+    assert_eq!(game.rated, Some(false), "a Casual event is unrated");
+    // %emt is the recorded think time and wins over the clock subtraction.
+    assert_eq!(game.moves[0].think_ms, Some(5_000));
+    assert_eq!(game.moves[1].think_ms, Some(10_000));
+    assert_eq!(game.moves[0].clock_ms, Some(295_000));
+}
+
+#[test]
 fn empty_input_yields_no_games() {
     assert!(parse_pgn("", None, NOW_MS).is_empty());
     assert!(parse_pgn("   \n\n\t\n", None, NOW_MS).is_empty());
