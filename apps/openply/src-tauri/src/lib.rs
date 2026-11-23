@@ -174,10 +174,10 @@ pub fn run() {
                     dispatch_link(&handle, url.as_str());
                 }
             }
-            // On Windows the scheme registration only takes effect for a built binary, so
-            // development registers the running executable at startup.
+            // On Windows and Linux the scheme registration is a registry/desktop entry for a built
+            // binary, so development registers the configured schemes for the running executable.
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-            if let Err(error) = app.deep_link().register(SCHEME) {
+            if let Err(error) = app.deep_link().register_all() {
                 tracing::warn!(%error, "could not register the openply:// scheme for development");
             }
 

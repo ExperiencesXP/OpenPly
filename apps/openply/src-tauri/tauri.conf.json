@@ -27,6 +27,13 @@
     },
     "withGlobalTauri": false
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["openply"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

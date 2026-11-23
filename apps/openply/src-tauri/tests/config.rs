@@ -93,6 +93,17 @@ fn the_main_window_may_use_the_core_api_and_read_deep_links() {
 }
 
 #[test]
+fn the_deep_link_plugin_knows_the_openply_scheme() {
+    // The plugin only forwards a CLI deep link whose scheme is declared in the configuration, so a
+    // runtime-only registration would silently drop `openply://` clicks on a running app.
+    let config = config();
+    assert_eq!(
+        config["plugins"]["deep-link"]["desktop"]["schemes"],
+        serde_json::json!(["openply"])
+    );
+}
+
+#[test]
 fn the_icon_files_the_config_names_exist() {
     let config = config();
     let icons = config["bundle"]["icon"]

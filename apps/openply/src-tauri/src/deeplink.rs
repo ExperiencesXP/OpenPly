@@ -79,6 +79,9 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
         Some((path, query)) => (path, Some(query)),
         None => (rest, None),
     };
+    // Windows hands an OS-registered link without a path over as `openply://insights/`, so one
+    // trailing slash is not a path segment.
+    let path = path.strip_suffix('/').unwrap_or(path);
     let segments: Vec<&str> = path.split('/').collect();
     let head = segments.first().copied().unwrap_or_default();
     let tail = &segments[1..];
@@ -308,6 +311,19 @@ mod tests {
             }
             other => panic!("expected an open route, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_trailing_slash_from_the_os_handler_is_not_a_path() {
+        // Windows launches the registered handler with `openply://insights/`.
+        assert_eq!(parse("openply://insights/").unwrap().route, Route::Insights);
+        assert_eq!(
+            parse("openply://review/chesscom:7/").unwrap().route,
+            Route::Review {
+                game_id: "chesscom:7".into()
+            }
+        );
+        assert!(parse("openply://insights/extra").is_err());
     }
 
     #[test]

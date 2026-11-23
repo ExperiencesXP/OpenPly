@@ -102,6 +102,10 @@ Parsing is the security boundary: control characters, whitespace, quotes, other 
 routes and malformed percent-escapes are refused before anything reaches the webview. A link only
 navigates or pre-fills; none of them writes to the archive or starts work on its own.
 
+Windows normalises a registered link before the handler sees it — a path-less route arrives as
+`openply://insights/` and a query arrives as `openply://import/?…` — so one trailing slash before
+the query or the end of the path is not treated as a segment.
+
 ## Sealed live opt-in
 
 `link.sealed_live` is off by default. `set_settings` refuses to turn it **on** unless the call
