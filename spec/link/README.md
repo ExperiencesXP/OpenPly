@@ -75,6 +75,9 @@ spec/link/
 
 v1 rules carried over verbatim:
 
+* The handshake is permissive about extra fields (v1's host never policed it), so a client that
+  adds a field keeps its connection. Every other message is strict: an unknown field is
+  `invalid_request`, and a spawn-directive field is `forbidden_override` everywhere.
 * `analyze` before `hello` → `handshake_required`.
 * The request's `profile` must equal a configured stamp **exactly** (`id`, `version`,
   `weightsHash`, `backend`, `threads`, `hashMb`, `skillLimit`, `epCurveVersion`,
@@ -167,7 +170,8 @@ game exists.
   `~/Library/Application Support/Mozilla/NativeMessagingHosts/openply_link.json`. Linux:
   `~/.mozilla/native-messaging-hosts/openply_link.json`.
 * Everything is installed on explicit user action from OpenPly's settings, never at install time,
-  and `--uninstall` removes both the file and the registry key.
+  and `--uninstall` removes both the file and the registry key. `openply-link --print-manifest`
+  prints the JSON the installer would write, so a user can inspect or install it by hand.
 
 **Legacy name.** OpenSkak 1.0.0 connects to the application id `openskak_desktop`
 (`DEFAULT_APPLICATION` in `src/services/desktop-analyzer.ts`). OpenPly's proposal, implemented as

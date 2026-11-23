@@ -642,7 +642,7 @@ impl Backend for LiveBackend {
                         })
                         .collect();
                     let nodes = eval.lines.first().and_then(|line| line.nodes);
-                    if !cancelled {
+                    if !cancelled && !pvs.is_empty() {
                         sink.send(protocol::update_frame(
                             &request_id,
                             &AnalysisUpdate {

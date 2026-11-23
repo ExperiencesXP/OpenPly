@@ -41,6 +41,8 @@ pub const MAX_PUSH_GAMES: usize = 200;
 pub const MAX_HAS_IDS: usize = 500;
 /// Most insights returned by `insights.summary`.
 pub const MAX_INSIGHTS: usize = 10;
+/// Most capability names a `hello` may carry (room for growth beyond what this host implements).
+pub const MAX_CAPABILITIES: usize = 32;
 
 /// Capabilities advertised in the v2 `hello`, in the order they appear in `PLAN.md` §3.2.
 pub const CAPABILITIES: [&str; 7] = [
@@ -324,19 +326,18 @@ pub struct HelloRequest {
     pub capabilities: Vec<String>,
 }
 
+/// Parses `hello`. Unknown extra fields are ignored on purpose: v1's host never policed the
+/// handshake, so a client that adds a field must not lose its connection over it. Spawn-directive
+/// fields are still refused, as everywhere.
 pub fn parse_hello(map: &Map<String, Value>) -> Result<HelloRequest, RequestError> {
-    check_fields(
-        map,
-        &[
-            "type",
-            "requestId",
-            "id",
-            "protocolVersion",
-            "client",
-            "clientVersion",
-            "capabilities",
-        ],
-    )?;
+    for key in map.keys() {
+        if FORBIDDEN_FIELDS.contains(&key.as_str()) {
+            return Err(RequestError::new(
+                ErrorCode::ForbiddenOverride,
+                format!("\"{key}\" may not be supplied in a request"),
+            ));
+        }
+    }
     let raw = map
         .get("protocolVersion")
         .and_then(Value::as_u64)
@@ -347,7 +348,7 @@ pub fn parse_hello(map: &Map<String, Value>) -> Result<HelloRequest, RequestErro
     match map.get("capabilities") {
         None | Some(Value::Null) => {}
         Some(Value::Array(items)) => {
-            if items.len() > CAPABILITIES.len() {
+            if items.len() > MAX_CAPABILITIES {
                 return Err(RequestError::invalid(
                     "hello.capabilities lists more capabilities than the protocol defines",
                 ));
@@ -952,13 +953,26 @@ pub fn parse_push(map: &Map<String, Value>) -> Result<Value, RequestError> {
     check_fields(map, &["type", "requestId", "id", "envelope"])?;
     match map.get("envelope") {
         Some(Value::Object(envelope)) => {
-            let games = envelope.get("games");
-            if let Some(Value::Array(items)) = games
-                && items.len() > MAX_PUSH_GAMES
-            {
-                return Err(RequestError::new(
-                    ErrorCode::TooLarge,
-                    format!("archive.push carries at most {MAX_PUSH_GAMES} games per message"),
+            match envelope.get("games") {
+                Some(Value::Array(items)) if items.len() > MAX_PUSH_GAMES => {
+                    return Err(RequestError::new(
+                        ErrorCode::TooLarge,
+                        format!("archive.push carries at most {MAX_PUSH_GAMES} games per message"),
+                    ));
+                }
+                Some(Value::Array(items)) if items.is_empty() => {
+                    return Err(RequestError::invalid(
+                        "envelope.games is empty; there is nothing to push",
+                    ));
+                }
+                Some(Value::Array(_)) | None => {}
+                Some(_) => {
+                    return Err(RequestError::invalid("envelope.games must be an array"));
+                }
+            }
+            if envelope.get("games").is_none() && envelope.get("game").is_none() {
+                return Err(RequestError::invalid(
+                    "envelope must carry games (or a single game)",
                 ));
             }
             Ok(Value::Object(envelope.clone()))
@@ -1253,6 +1267,26 @@ mod tests {
     }
 
     #[test]
+    fn hello_ignores_unknown_fields_but_not_spawn_directives() {
+        let map = json!({
+            "type": "hello",
+            "protocolVersion": 2,
+            "client": "openskak-extension",
+            "clientVersion": "1.2.0",
+            "language": "da",
+            "capabilities": ["engine", "archive.push", "brand.new.capability"],
+        });
+        let hello = parse_hello(map.as_object().unwrap()).unwrap();
+        assert_eq!(hello.capabilities.len(), 3);
+
+        let map = json!({"type": "hello", "protocolVersion": 1, "executable": "C:/evil.exe"});
+        assert_eq!(
+            parse_hello(map.as_object().unwrap()).unwrap_err().code,
+            ErrorCode::ForbiddenOverride
+        );
+    }
+
+    #[test]
     fn hello_v1_carries_every_field_the_extension_reads() {
         let frame = hello_frame(1, &HostDescription::empty());
         for key in [
@@ -1346,6 +1380,25 @@ mod tests {
                 "multipv {multipv}"
             );
         }
+    }
+
+    #[test]
+    fn push_refuses_an_empty_envelope() {
+        let map = json!({
+            "type": "archive.push",
+            "requestId": "p1",
+            "envelope": {"format": "openskak.games.v1", "exportedAt": 0, "games": []},
+        });
+        let error = parse_push(map.as_object().unwrap()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+
+        let map = json!({
+            "type": "archive.push",
+            "requestId": "p2",
+            "envelope": {"format": "openskak.games.v1", "exportedAt": 0},
+        });
+        let error = parse_push(map.as_object().unwrap()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
     }
 
     #[test]
