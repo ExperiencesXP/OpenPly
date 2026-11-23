@@ -1,0 +1,1103 @@
+//! The command surface: one `Backend` value that owns the archive, the settings cache, engine
+//! discovery and the analysis queue, and one method per UI command.
+//!
+//! Everything here is Tauri-free so the whole surface is unit-testable against a temp archive;
+//! [`crate::ipc`] is the thin `#[tauri::command]` layer over it.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+
+use openply_analysis::RULES_VERSION;
+use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
+use openply_core::archive::{Archive, GameQuery, GameSummary, UpsertOutcome};
+use openply_core::{
+    Game, GameAnalysis, GameId, GradingContext, LinkedAccount, Platform, Result as CoreResult,
+};
+use openply_import::ImportError;
+use openply_import::chesscom::{ChessComClient, SyncOptions};
+use openply_import::lichess::LichessClient;
+use openply_link::manifest::{InstallReport, NativeHost};
+use serde::Serialize;
+
+use crate::bundle::{ReviewBundle, build_bundle};
+use crate::engine::{EngineState, EngineStatus, HASH_MB, default_threads};
+use crate::error::AppError;
+use crate::queue::{
+    AnalysisPhase, AnalysisQueue, EventSink, Jobs, RequestOutcome, Runner, SettingsSource, Worker,
+};
+use crate::sealed_live::{SEALED_LIVE_WARNING, SealedLiveWarning, gate};
+use crate::settings::Settings;
+
+/// Environment override for the `openply-link` binary the settings can register.
+pub const LINK_EXE_ENV: &str = "OPENPLY_LINK_PATH";
+
+/// The worker task the app spawns at startup. It owns everything it touches, so it is `'static`.
+pub type WorkerFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// One row of the game list the UI shows (`ReviewSource.listGames`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GameListItem {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub platform: Platform,
+    pub result: String,
+    pub speed: Option<String>,
+    pub started_at: Option<i64>,
+    pub accuracy: Option<f64>,
+    pub analysed: bool,
+}
+
+impl GameListItem {
+    pub fn from_summary(summary: &GameSummary, analysed: bool) -> GameListItem {
+        let opening = summary
+            .opening
+            .as_ref()
+            .map(|opening| opening.name.clone())
+            .unwrap_or_else(|| "Game".to_string());
+        GameListItem {
+            id: summary.id.as_str().to_string(),
+            title: format!("{} vs {}", summary.white.name, summary.black.name),
+            subtitle: format!("{opening} \u{b7} {}", summary.result.as_pgn()),
+            platform: summary.platform,
+            result: summary.result.as_pgn().to_string(),
+            speed: summary
+                .speed
+                .map(|speed| format!("{speed:?}").to_lowercase()),
+            started_at: summary.started_at,
+            accuracy: summary.accuracy,
+            analysed,
+        }
+    }
+}
+
+/// What `import_pgn` did, per game.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ImportOutcome {
+    /// Games the parser returned (parsed or not).
+    pub parsed: usize,
+    pub inserted: usize,
+    pub updated: usize,
+    pub duplicates: usize,
+    /// One line per game that could not be parsed or stored.
+    pub errors: Vec<String>,
+}
+
+/// What `sync_account` did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SyncOutcome {
+    pub platform: String,
+    pub username: String,
+    pub fetched: usize,
+    pub inserted: usize,
+    pub updated: usize,
+    pub duplicates: usize,
+    /// Newest `started_at` stored, so the next sync can resume.
+    pub synced_until: Option<i64>,
+}
+
+/// Engine status plus what the queue is doing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EngineReport {
+    #[serde(flatten)]
+    pub engine: EngineStatus,
+    pub queued: usize,
+    pub active: Option<String>,
+}
+
+/// Result of registering (or removing) the Ply Link native-messaging host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkHostReport {
+    pub installed: bool,
+    pub host: String,
+    pub manifest_path: String,
+    pub registry_key: Option<String>,
+}
+
+/// What one batch of stored games did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StoreCounts {
+    pub inserted: usize,
+    pub updated: usize,
+    pub duplicates: usize,
+    pub failed: usize,
+}
+
+impl StoreCounts {
+    pub fn total(&self) -> usize {
+        self.inserted + self.updated + self.duplicates + self.failed
+    }
+}
+
+/// Settings cache: the effective values plus the archive they are stored in.
+pub struct SettingsCache {
+    archive: Arc<Mutex<Archive>>,
+    inner: RwLock<Settings>,
+}
+
+impl SettingsCache {
+    pub fn load(archive: Arc<Mutex<Archive>>) -> SettingsCache {
+        let settings = {
+            let archive = lock(&archive);
+            Settings::load(&archive)
+        };
+        SettingsCache {
+            archive,
+            inner: RwLock::new(settings),
+        }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.inner
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    /// Persist and cache. Returns the effective settings read back from the archive.
+    pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
+        let stored = {
+            let archive = lock(&self.archive);
+            settings.save(&archive)?;
+            Settings::load(&archive)
+        };
+        *self
+            .inner
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = stored.clone();
+        Ok(stored)
+    }
+}
+
+impl SettingsSource for SettingsCache {
+    fn settings(&self) -> Settings {
+        self.get()
+    }
+}
+
+/// Everything the commands need.
+pub struct Backend {
+    archive: Arc<Mutex<Archive>>,
+    settings: Arc<SettingsCache>,
+    engine: Arc<EngineState>,
+    queue: Arc<AnalysisQueue>,
+    events: Arc<dyn EventSink>,
+    runner: Mutex<Option<Box<dyn Runner>>>,
+    jobs: Mutex<Option<Jobs>>,
+    threads: u16,
+    hash_mb: u32,
+}
+
+impl Backend {
+    /// Open the archive at `path` (creating its directory), load settings and wire the queue.
+    ///
+    /// The worker and engine discovery are started by the caller: [`Backend::worker`] hands out the
+    /// worker future, [`Backend::engine`] the discovery state.
+    pub fn open(
+        path: &Path,
+        engine: Arc<EngineState>,
+        runner: Box<dyn Runner>,
+        threads: u16,
+        hash_mb: u32,
+        events: Arc<dyn EventSink>,
+    ) -> Result<Backend, AppError> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let archive = Archive::open(path)?;
+        tracing::info!(archive = %path.display(), "archive opened");
+        let archive = Arc::new(Mutex::new(archive));
+        let settings = Arc::new(SettingsCache::load(archive.clone()));
+        let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
+        Ok(Backend {
+            archive,
+            settings,
+            engine,
+            queue: Arc::new(queue),
+            events,
+            runner: Mutex::new(Some(runner)),
+            jobs: Mutex::new(Some(jobs)),
+            threads,
+            hash_mb,
+        })
+    }
+
+    /// The worker future, once. `None` when it was already taken.
+    pub fn worker(&self) -> Option<WorkerFuture> {
+        let jobs = take(&self.jobs)?;
+        let runner = take(&self.runner)?;
+        Some(Box::pin(
+            Worker {
+                archive: self.archive.clone(),
+                runner,
+                events: self.events.clone(),
+                settings: self.settings.clone(),
+                state: self.queue.state(),
+                engine: self.engine.clone(),
+            }
+            .run(jobs),
+        ))
+    }
+
+    pub fn engine(&self) -> Arc<EngineState> {
+        self.engine.clone()
+    }
+
+    pub fn archive(&self) -> Arc<Mutex<Archive>> {
+        self.archive.clone()
+    }
+
+    pub fn settings_cache(&self) -> Arc<SettingsCache> {
+        self.settings.clone()
+    }
+
+    pub fn queue(&self) -> Arc<AnalysisQueue> {
+        self.queue.clone()
+    }
+
+    // ---- games -------------------------------------------------------------------------------
+
+    pub fn list_games(&self, query: Option<GameQuery>) -> Result<Vec<GameListItem>, AppError> {
+        let query = query.unwrap_or_default();
+        let archive = lock(&self.archive);
+        let summaries = archive.list_games(&query)?;
+        let mut items = Vec::with_capacity(summaries.len());
+        for summary in summaries {
+            let analysed = archive.get_analysis(&summary.id, None)?.is_some();
+            items.push(GameListItem::from_summary(&summary, analysed));
+        }
+        Ok(items)
+    }
+
+    pub fn get_game(&self, id: &str) -> Result<Game, AppError> {
+        self.game(id)
+    }
+
+    pub fn get_analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
+        self.analysis(id)
+    }
+
+    pub fn get_coach_notes(&self, id: &str) -> Result<Vec<CoachNote>, AppError> {
+        let game = self.game(id)?;
+        let analysis = self.analysis(id)?;
+        Ok(coach_notes(&game, &analysis))
+    }
+
+    pub fn get_summary_line(&self, id: &str) -> Result<Vec<Span>, AppError> {
+        let game = self.game(id)?;
+        let analysis = self.analysis(id)?;
+        Ok(game_summary_line(&game, &analysis))
+    }
+
+    /// The whole review in one round trip. Falls back to the analysis' own best line when the raw
+    /// evals are no longer stored.
+    pub fn get_bundle(&self, id: &str) -> Result<ReviewBundle, AppError> {
+        let game = self.game(id)?;
+        let analysis = self.analysis(id)?;
+        let evals = {
+            let archive = lock(&self.archive);
+            archive.get_evals(&game.id, None)?
+        };
+        Ok(build_bundle(&game, &analysis, evals.as_ref()))
+    }
+
+    // ---- settings ----------------------------------------------------------------------------
+
+    pub fn get_settings(&self) -> Settings {
+        self.settings.get()
+    }
+
+    /// Save settings. Turning `link.sealed_live` on from off needs `acknowledged_warning: true`
+    /// (docs/review-spec.md section 8.2); every other save is unaffected by the toggle.
+    pub fn set_settings(
+        &self,
+        incoming: Settings,
+        acknowledged_warning: Option<bool>,
+    ) -> Result<Settings, AppError> {
+        let current = self.settings.get();
+        let stored_live = current.sealed_live_enabled();
+        let requested_live = incoming.sealed_live.unwrap_or(stored_live);
+        gate(
+            stored_live,
+            requested_live,
+            acknowledged_warning == Some(true),
+        )
+        .map_err(|error| AppError::Settings(error.message().to_string()))?;
+        let mut next = incoming;
+        next.sealed_live = Some(requested_live);
+        self.settings.apply(next)
+    }
+
+    pub fn get_sealed_live_warning(&self) -> SealedLiveWarning {
+        SealedLiveWarning::new(self.settings.get().sealed_live_enabled())
+    }
+
+    pub fn sealed_live_warning_text(&self) -> &'static str {
+        SEALED_LIVE_WARNING
+    }
+
+    // ---- analysis ----------------------------------------------------------------------------
+
+    pub fn request_analysis(&self, id: &str) -> Result<RequestOutcome, AppError> {
+        self.game(id)?;
+        Ok(self.queue.request(id))
+    }
+
+    pub fn cancel_analysis(&self, id: &str) -> bool {
+        self.queue.cancel(id)
+    }
+
+    /// Queue status, or - for a game that is not queued any more - the stored analysis' status.
+    pub fn analysis_status(&self, id: &str) -> Option<AnalysisPhase> {
+        let state = self.queue.state();
+        if let Some(status) = lock(&state).status(id) {
+            return Some(status);
+        }
+        let stored = lock(&self.archive)
+            .get_analysis(&GameId(id.to_string()), None)
+            .ok()
+            .flatten()?;
+        Some(match stored.status {
+            openply_core::AnalysisStatus::Complete => AnalysisPhase::Complete,
+            openply_core::AnalysisStatus::Partial => AnalysisPhase::Partial,
+        })
+    }
+
+    // ---- import & sync -----------------------------------------------------------------------
+
+    /// Parse and store every game in `text`. One bad game does not stop the rest.
+    pub fn import_pgn(
+        &self,
+        text: &str,
+        platform_hint: Option<Platform>,
+    ) -> Result<ImportOutcome, AppError> {
+        let parsed = openply_import::pgn::parse_pgn(text, platform_hint, crate::now_ms());
+        Ok(self.store_parsed(parsed))
+    }
+
+    /// Account for a batch of parse results. Split out so tests exercise the store path without the
+    /// PGN parser.
+    pub fn store_parsed(&self, parsed: Vec<Result<Game, ImportError>>) -> ImportOutcome {
+        let mut outcome = ImportOutcome {
+            parsed: parsed.len(),
+            ..ImportOutcome::default()
+        };
+        for result in parsed {
+            match result {
+                Ok(game) => match self.store_game(&game) {
+                    Ok(UpsertOutcome::Inserted) => outcome.inserted += 1,
+                    Ok(UpsertOutcome::Updated) => outcome.updated += 1,
+                    Ok(UpsertOutcome::Duplicate) => outcome.duplicates += 1,
+                    Err(error) => outcome.errors.push(error.to_string()),
+                },
+                Err(error) => outcome.errors.push(error.to_string()),
+            }
+        }
+        outcome
+    }
+
+    /// Sync a linked account. Uses the import crate's public-API clients; each monthly batch is
+    /// stored as it arrives.
+    pub async fn sync_account(
+        &self,
+        platform: Platform,
+        username: &str,
+    ) -> Result<SyncOutcome, AppError> {
+        let username = username.trim();
+        if username.is_empty() {
+            return Err(AppError::Invalid("a username is required".to_string()));
+        }
+        if matches!(platform, Platform::Otb | Platform::Unknown) {
+            return Err(AppError::Invalid(
+                "sync is available for chess.com and Lichess accounts".to_string(),
+            ));
+        }
+        let account = self.account(platform, username)?.unwrap_or(LinkedAccount {
+            platform,
+            username: username.to_string(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+        });
+        let options = SyncOptions {
+            since_ms: account.synced_until,
+            max_games: None,
+        };
+        let now = crate::now_ms();
+
+        let mut outcome = SyncOutcome {
+            platform: format!("{platform:?}").to_lowercase(),
+            username: username.to_string(),
+            ..SyncOutcome::default()
+        };
+        match platform {
+            Platform::ChessCom => {
+                let client = ChessComClient::new();
+                let mut on_batch = |games: Vec<Game>| {
+                    outcome.record(self.store_games(&games));
+                };
+                client
+                    .fetch_games(username, &options, now, &mut on_batch)
+                    .await?;
+            }
+            Platform::Lichess => {
+                let client = LichessClient::new();
+                let mut on_batch = |games: Vec<Game>| {
+                    outcome.record(self.store_games(&games));
+                };
+                client
+                    .fetch_games(username, &options, now, &mut on_batch)
+                    .await?;
+            }
+            Platform::Otb | Platform::Unknown => unreachable!("rejected above"),
+        }
+
+        let synced = LinkedAccount {
+            platform,
+            username: username.to_string(),
+            synced_until: outcome.synced_until.or(account.synced_until),
+            last_sync_at: Some(now),
+            enabled: true,
+        };
+        {
+            let archive = lock(&self.archive);
+            archive.upsert_account(&synced)?;
+        }
+        Ok(outcome)
+    }
+
+    pub fn list_accounts(&self) -> Result<Vec<LinkedAccount>, AppError> {
+        Ok(lock(&self.archive).list_accounts()?)
+    }
+
+    pub fn add_account(
+        &self,
+        platform: Platform,
+        username: &str,
+    ) -> Result<LinkedAccount, AppError> {
+        let username = username.trim();
+        if username.is_empty() {
+            return Err(AppError::Invalid("a username is required".to_string()));
+        }
+        if matches!(platform, Platform::Otb | Platform::Unknown) {
+            return Err(AppError::Invalid(
+                "accounts are chess.com or Lichess accounts".to_string(),
+            ));
+        }
+        let account = LinkedAccount {
+            platform,
+            username: username.to_string(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+        };
+        {
+            let archive = lock(&self.archive);
+            archive.upsert_account(&account)?;
+        }
+        Ok(account)
+    }
+
+    pub fn remove_account(&self, platform: Platform, username: &str) -> Result<(), AppError> {
+        lock(&self.archive).remove_account(platform, username.trim())?;
+        Ok(())
+    }
+
+    // ---- engine & link host ------------------------------------------------------------------
+
+    pub fn engine_status(&self) -> EngineReport {
+        let state = self.queue.state();
+        let state = lock(&state);
+        EngineReport {
+            engine: self.engine.status(self.threads, self.hash_mb),
+            queued: state.pending(),
+            active: state.active().map(str::to_string),
+        }
+    }
+
+    /// Register the Ply Link native-messaging host for this user. Only ever called from an explicit
+    /// user action in settings.
+    pub fn install_link_host(&self) -> Result<LinkHostReport, AppError> {
+        let exe = link_host_exe()?;
+        let report = openply_link::manifest::install(NativeHost::OpenPly, &exe)?;
+        Ok(link_host_report(report, true))
+    }
+
+    pub fn uninstall_link_host(&self) -> Result<LinkHostReport, AppError> {
+        openply_link::manifest::uninstall(NativeHost::OpenPly)?;
+        Ok(LinkHostReport {
+            installed: false,
+            host: NativeHost::OpenPly.name().to_string(),
+            manifest_path: openply_link::manifest::manifest_path(NativeHost::OpenPly)
+                .to_string_lossy()
+                .to_string(),
+            registry_key: None,
+        })
+    }
+
+    // ---- internals ---------------------------------------------------------------------------
+
+    fn game(&self, id: &str) -> Result<Game, AppError> {
+        let archive = lock(&self.archive);
+        archive
+            .get_game(&GameId(id.to_string()))?
+            .ok_or_else(|| AppError::GameNotFound(id.to_string()))
+    }
+
+    fn analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
+        let archive = lock(&self.archive);
+        archive
+            .get_analysis(&GameId(id.to_string()), None)?
+            .ok_or_else(|| AppError::NotAnalysed(id.to_string()))
+    }
+
+    fn account(
+        &self,
+        platform: Platform,
+        username: &str,
+    ) -> Result<Option<LinkedAccount>, AppError> {
+        let archive = lock(&self.archive);
+        Ok(archive
+            .list_accounts()?
+            .into_iter()
+            .find(|account| account.platform == platform && account.username == username))
+    }
+
+    fn store_game(&self, game: &Game) -> CoreResult<UpsertOutcome> {
+        let archive = lock(&self.archive);
+        Ok(archive.upsert_game(game)?.outcome)
+    }
+
+    fn store_games(&self, games: &[Game]) -> StoreCounts {
+        let mut counts = StoreCounts::default();
+        for game in games {
+            match self.store_game(game) {
+                Ok(UpsertOutcome::Inserted) => counts.inserted += 1,
+                Ok(UpsertOutcome::Updated) => counts.updated += 1,
+                Ok(UpsertOutcome::Duplicate) => counts.duplicates += 1,
+                Err(error) => {
+                    tracing::warn!(game = %game.id, error = %error, "could not store a synced game");
+                    counts.failed += 1;
+                }
+            }
+        }
+        counts
+    }
+}
+
+impl SyncOutcome {
+    fn record(&mut self, counts: StoreCounts) {
+        self.fetched += counts.total();
+        self.inserted += counts.inserted;
+        self.updated += counts.updated;
+        self.duplicates += counts.duplicates;
+    }
+}
+
+fn link_host_report(report: InstallReport, installed: bool) -> LinkHostReport {
+    LinkHostReport {
+        installed,
+        host: report.host.name().to_string(),
+        manifest_path: report.manifest_path.to_string_lossy().to_string(),
+        registry_key: report.registry_key,
+    }
+}
+
+/// Where the `openply-link` binary is: the explicit `OPENPLY_LINK_PATH`, else next to this
+/// executable.
+pub fn link_host_path(exe_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(LINK_EXE_ENV) {
+        return Some(PathBuf::from(path));
+    }
+    exe_dir.map(locate_link_binary)
+}
+
+/// Find the host next to the app: `openply-link.exe` on Windows, `openply-link` elsewhere. A missing
+/// binary is still named, so the error can point at where it should be.
+pub fn locate_link_binary(dir: &Path) -> PathBuf {
+    let candidates: [&str; 2] = if cfg!(windows) {
+        ["openply-link.exe", "openply-link"]
+    } else {
+        ["openply-link", "openply-link.exe"]
+    };
+    for name in candidates {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    dir.join(candidates[0])
+}
+
+fn link_host_exe() -> Result<PathBuf, AppError> {
+    let exe = std::env::current_exe().ok();
+    let dir = exe.as_deref().and_then(Path::parent);
+    let path = link_host_path(dir).ok_or_else(|| {
+        AppError::Link("could not locate openply-link next to the app".to_string())
+    })?;
+    if !path.is_file() {
+        return Err(AppError::Link(format!(
+            "the Ply Link host binary is missing at {}",
+            path.display()
+        )));
+    }
+    Ok(path)
+}
+
+/// The grading context a stored analysis carries: both ratings and the rules version.
+pub fn grade_context(game: &Game) -> GradingContext {
+    GradingContext {
+        white_rating: game.white.rating,
+        black_rating: game.black.rating,
+        rules_version: RULES_VERSION.to_string(),
+    }
+}
+
+/// The app's archive path (from `openply_core::paths`), for callers before the backend exists.
+pub fn archive_path() -> PathBuf {
+    openply_core::paths::default_archive_path()
+}
+
+/// Threads and hash for the single engine process: one core left for the UI, 512 MB.
+pub fn engine_budget() -> (u16, u32) {
+    (default_threads(), HASH_MB)
+}
+
+fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
+    lock(slot).take()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::{AnalyseRequest, BoxFuture, EventSink, Runner};
+    use crate::settings::ThemeName;
+    use crate::testing;
+    use openply_core::{AccuracyMethod, GameEvals, MoveClass, MoveRecord};
+    use openply_engine::EngineError;
+    use openply_engine::analyze::Progress;
+    use tokio::sync::{mpsc, watch};
+
+    /// A runner that never analyses: the command tests do not need an engine.
+    struct IdleRunner;
+
+    impl Runner for IdleRunner {
+        fn analyse<'a>(
+            &'a mut self,
+            _request: AnalyseRequest<'a>,
+            _progress: mpsc::UnboundedSender<Progress>,
+            _cancel: watch::Receiver<bool>,
+        ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
+            Box::pin(async { Err(EngineError::Cancelled) })
+        }
+    }
+
+    struct Silent;
+
+    impl EventSink for Silent {
+        fn analysis_progress(&self, _progress: &crate::queue::AnalysisProgress) {}
+    }
+
+    fn backend_at(path: &Path) -> Backend {
+        Backend::open(
+            path,
+            Arc::new(EngineState::new()),
+            Box::new(IdleRunner),
+            default_threads(),
+            HASH_MB,
+            Arc::new(Silent),
+        )
+        .expect("backend opens")
+    }
+
+    fn backend() -> (tempfile::TempDir, Backend) {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend_at(&archive_in(dir.path()));
+        (dir, backend)
+    }
+
+    /// The archive file [`backend`] creates inside its temp dir.
+    fn archive_in(dir: &Path) -> PathBuf {
+        dir.join("data").join("openply.sqlite")
+    }
+
+    fn with_fixture_game() -> (tempfile::TempDir, Backend, Game) {
+        let (dir, backend) = backend();
+        let (game, evals) = testing::analysed_fixture();
+        let analysis = testing::grade(&game, &evals);
+        {
+            let archive = lock(&backend.archive);
+            archive.upsert_game(&game).unwrap();
+            archive.put_evals(&evals).unwrap();
+            archive.put_analysis(&analysis).unwrap();
+        }
+        (dir, backend, game)
+    }
+
+    #[test]
+    fn the_archive_directory_is_created_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir
+            .path()
+            .join("nested")
+            .join("deeper")
+            .join("openply.sqlite");
+        assert!(!path.exists());
+        let _backend = backend_at(&path);
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn list_games_returns_the_ui_list_shape() {
+        let (_dir, backend, game) = with_fixture_game();
+        let items = backend.list_games(None).unwrap();
+        assert_eq!(items.len(), 1);
+        let item = &items[0];
+        assert_eq!(item.id, game.id.as_str());
+        assert_eq!(
+            item.title,
+            format!("{} vs {}", testing::WHITE, testing::BLACK)
+        );
+        assert!(
+            item.subtitle.contains("Game \u{b7} 0-1"),
+            "{}",
+            item.subtitle
+        );
+        assert!(item.analysed);
+        assert!(item.accuracy.is_some());
+        let json = serde_json::to_value(item).unwrap();
+        assert_eq!(json["id"], game.id.as_str());
+        assert_eq!(
+            json["title"],
+            format!("{} vs {}", testing::WHITE, testing::BLACK)
+        );
+    }
+
+    #[test]
+    fn list_games_filters_through_the_archive_query() {
+        let (_dir, backend, game) = with_fixture_game();
+        let hit = GameQuery {
+            player: Some("thibault".to_string()),
+            ..GameQuery::default()
+        };
+        assert_eq!(backend.list_games(Some(hit)).unwrap().len(), 1);
+        let miss = GameQuery {
+            player: Some("nobody".to_string()),
+            ..GameQuery::default()
+        };
+        assert!(backend.list_games(Some(miss)).unwrap().is_empty());
+        assert_eq!(game.white.name, testing::WHITE);
+    }
+
+    #[test]
+    fn a_missing_game_is_reported_as_not_found() {
+        let (_dir, backend) = backend();
+        assert!(matches!(
+            backend.get_game("chesscom:none"),
+            Err(AppError::GameNotFound(_))
+        ));
+        assert!(matches!(
+            backend.get_bundle("chesscom:none"),
+            Err(AppError::GameNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn an_unanalysed_game_says_so_instead_of_pretending() {
+        let (_dir, backend) = backend();
+        let (game, _evals) = testing::analysed_fixture();
+        {
+            let archive = lock(&backend.archive);
+            archive.upsert_game(&game).unwrap();
+        }
+        assert!(matches!(
+            backend.get_analysis(game.id.as_str()),
+            Err(AppError::NotAnalysed(_))
+        ));
+        assert!(matches!(
+            backend.get_bundle(game.id.as_str()),
+            Err(AppError::NotAnalysed(_))
+        ));
+        assert!(backend.get_game(game.id.as_str()).is_ok());
+        assert!(!backend.list_games(None).unwrap()[0].analysed);
+    }
+
+    #[test]
+    fn the_bundle_round_trips_all_five_parts() {
+        let (_dir, backend, game) = with_fixture_game();
+        let bundle = backend.get_bundle(game.id.as_str()).unwrap();
+        assert_eq!(bundle.game.id, game.id);
+        assert_eq!(bundle.analysis.plies.len(), game.moves.len());
+        assert_eq!(bundle.coach.len(), game.moves.len());
+        assert!(!bundle.summary_line.is_empty());
+        assert_eq!(bundle.positions.len(), game.moves.len());
+    }
+
+    #[test]
+    fn the_five_individual_reads_agree_with_the_bundle() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let bundle = backend.get_bundle(id).unwrap();
+        assert_eq!(backend.get_game(id).unwrap(), bundle.game);
+        assert_eq!(backend.get_analysis(id).unwrap(), bundle.analysis);
+        assert_eq!(backend.get_coach_notes(id).unwrap(), bundle.coach);
+        assert_eq!(backend.get_summary_line(id).unwrap(), bundle.summary_line);
+    }
+
+    #[test]
+    fn settings_are_read_from_the_archive_and_written_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("openply.sqlite");
+        let mut settings = {
+            let backend = backend_at(&path);
+            let settings = backend.get_settings();
+            assert_eq!(settings.accuracy_method, AccuracyMethod::Lichess);
+            settings
+        };
+        settings.accuracy_method = AccuracyMethod::ChessComStyle;
+        settings
+            .class_labels
+            .insert(MoveClass::Blunder, "Clown".into());
+        settings.theme = ThemeName::Light;
+        {
+            let backend = backend_at(&path);
+            backend.set_settings(settings, None).unwrap();
+        }
+
+        // A fresh backend on the same file sees every stored value.
+        let reopened = backend_at(&path).get_settings();
+        assert_eq!(reopened.accuracy_method, AccuracyMethod::ChessComStyle);
+        assert_eq!(reopened.theme, ThemeName::Light);
+        assert_eq!(
+            reopened
+                .class_labels
+                .get(&MoveClass::Blunder)
+                .map(String::as_str),
+            Some("Clown")
+        );
+    }
+
+    #[test]
+    fn turning_sealed_live_on_without_acknowledging_is_refused() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.sealed_live = Some(true);
+        match backend.set_settings(settings.clone(), None) {
+            Err(AppError::Settings(message)) => {
+                assert!(message.contains("acknowledged_warning"), "{message}");
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+        assert!(
+            !backend.get_settings().sealed_live_enabled(),
+            "the stored value did not change"
+        );
+
+        let saved = backend.set_settings(settings, Some(true)).unwrap();
+        assert!(saved.sealed_live_enabled());
+        assert!(backend.get_sealed_live_warning().enabled);
+    }
+
+    #[test]
+    fn saving_other_settings_is_not_blocked_while_sealed_live_is_on() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.sealed_live = Some(true);
+        backend.set_settings(settings, Some(true)).unwrap();
+
+        // A later save that round-trips the toggle must not need the acknowledgement again.
+        let mut later = backend.get_settings();
+        later.theme = ThemeName::Light;
+        let saved = backend.set_settings(later, None).unwrap();
+        assert_eq!(saved.theme, ThemeName::Light);
+        assert!(saved.sealed_live_enabled(), "the toggle stays on");
+    }
+
+    #[test]
+    fn turning_sealed_live_off_never_needs_the_acknowledgement() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.sealed_live = Some(true);
+        backend.set_settings(settings, Some(true)).unwrap();
+        let mut off = backend.get_settings();
+        off.sealed_live = Some(false);
+        assert!(
+            !backend
+                .set_settings(off, None)
+                .unwrap()
+                .sealed_live_enabled()
+        );
+    }
+
+    #[test]
+    fn the_warning_command_carries_the_policy_text_and_the_key() {
+        let (_dir, backend) = backend();
+        let payload = backend.get_sealed_live_warning();
+        assert!(!payload.enabled);
+        assert_eq!(payload.key, "link.sealed_live");
+        assert!(payload.warning.contains("Do not use chess engines"));
+        assert_eq!(payload.warning, backend.sealed_live_warning_text());
+    }
+
+    #[test]
+    fn a_settings_payload_without_the_toggle_leaves_it_alone() {
+        let (_dir, backend) = backend();
+        let mut settings = backend.get_settings();
+        settings.sealed_live = Some(true);
+        backend.set_settings(settings, Some(true)).unwrap();
+
+        let mut without = backend.get_settings();
+        without.sealed_live = None;
+        without.voice = true;
+        let saved = backend.set_settings(without, None).unwrap();
+        assert!(saved.sealed_live_enabled(), "absent means unchanged");
+        assert!(saved.voice);
+    }
+
+    #[test]
+    fn import_accounts_for_parsed_games_without_the_parser() {
+        let (_dir, backend) = backend();
+        let (game, _evals) = testing::analysed_fixture();
+        let outcome = backend.store_parsed(vec![
+            Ok(game.clone()),
+            Ok(game.clone()),
+            Err(ImportError::Format("not a game".to_string())),
+        ]);
+        assert_eq!(outcome.parsed, 3);
+        assert_eq!(outcome.inserted, 1);
+        assert_eq!(outcome.duplicates, 1);
+        assert_eq!(outcome.updated, 0);
+        assert_eq!(outcome.errors.len(), 1);
+        assert_eq!(backend.list_games(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_richer_copy_of_a_stored_game_counts_as_updated() {
+        let (_dir, backend) = backend();
+        let (game, _evals) = testing::analysed_fixture();
+        backend.store_parsed(vec![Ok(game.clone())]);
+        let mut richer = game.clone();
+        richer.moves.truncate(2);
+        richer.moves[0].clock_ms = None;
+        let outcome = backend.store_parsed(vec![Ok(richer)]);
+        assert_eq!(outcome.updated, 1, "{outcome:?}");
+        let stored = backend.get_game(game.id.as_str()).unwrap();
+        assert_eq!(stored.moves.len(), 4);
+        assert_eq!(stored.pgn, game.pgn);
+    }
+
+    #[test]
+    fn a_new_move_record_is_not_invented_by_the_store() {
+        let (_dir, backend) = backend();
+        let (mut game, _evals) = testing::analysed_fixture();
+        game.moves.push(MoveRecord {
+            ply: 5,
+            san: "Kf2".to_string(),
+            uci: "e1f2".to_string(),
+            fen_after: String::new(),
+            clock_ms: None,
+            think_ms: None,
+        });
+        backend.store_parsed(vec![Ok(game.clone())]);
+        let stored = backend.get_game(game.id.as_str()).unwrap();
+        assert_eq!(stored.moves.len(), 5, "the archive stores what it is given");
+    }
+
+    #[test]
+    fn accounts_are_added_listed_and_removed() {
+        let (_dir, backend) = backend();
+        assert!(backend.list_accounts().unwrap().is_empty());
+        let account = backend
+            .add_account(Platform::ChessCom, "  Alexander ")
+            .unwrap();
+        assert_eq!(account.username, "Alexander");
+        assert_eq!(backend.list_accounts().unwrap().len(), 1);
+        assert!(matches!(
+            backend.add_account(Platform::Unknown, "someone"),
+            Err(AppError::Invalid(_))
+        ));
+        assert!(matches!(
+            backend.add_account(Platform::ChessCom, "   "),
+            Err(AppError::Invalid(_))
+        ));
+        backend
+            .remove_account(Platform::ChessCom, "Alexander")
+            .unwrap();
+        assert!(backend.list_accounts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn requesting_analysis_for_a_missing_game_is_refused_before_queueing() {
+        let (_dir, backend) = backend();
+        assert!(matches!(
+            backend.request_analysis("chesscom:none"),
+            Err(AppError::GameNotFound(_))
+        ));
+        assert_eq!(lock(&backend.queue.state()).pending(), 0);
+    }
+
+    #[test]
+    fn requesting_analysis_queues_a_real_game_and_cancels() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        assert_eq!(
+            backend.request_analysis(id).unwrap(),
+            RequestOutcome::Queued
+        );
+        assert_eq!(backend.analysis_status(id), Some(AnalysisPhase::Queued));
+        assert!(backend.cancel_analysis(id));
+        assert!(!backend.cancel_analysis(id), "already cancelled");
+        assert_eq!(backend.analysis_status(id), Some(AnalysisPhase::Cancelled));
+    }
+
+    #[test]
+    fn the_engine_report_says_what_is_running_and_what_is_queued() {
+        let (_dir, backend, game) = with_fixture_game();
+        backend.request_analysis(game.id.as_str()).unwrap();
+        let report = backend.engine_status();
+        assert!(!report.engine.running);
+        assert_eq!(report.engine.threads, default_threads());
+        assert_eq!(report.engine.hash_mb, HASH_MB);
+        assert_eq!(report.queued, 1);
+        assert_eq!(report.active, None);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["queued"], 1);
+        assert_eq!(json["hash_mb"], 512);
+    }
+
+    #[test]
+    fn the_link_host_is_looked_up_next_to_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let expected = dir.path().join("openply-link.exe");
+        std::fs::write(&expected, b"").unwrap();
+        assert_eq!(locate_link_binary(dir.path()), expected);
+
+        let empty = tempfile::tempdir().unwrap();
+        let named = locate_link_binary(empty.path());
+        assert_eq!(named.parent(), Some(empty.path()));
+        assert!(link_host_path(None).is_none());
+    }
+
+    #[test]
+    fn the_archive_path_matches_the_shared_resolution() {
+        assert_eq!(archive_path(), openply_core::paths::default_archive_path());
+        let (threads, hash) = engine_budget();
+        assert_eq!(threads, default_threads());
+        assert_eq!(hash, 512);
+    }
+
+    #[test]
+    fn the_grade_context_carries_the_ratings_and_the_rules_version() {
+        let (game, _evals) = testing::analysed_fixture();
+        let context = grade_context(&game);
+        assert_eq!(context.white_rating, game.white.rating);
+        assert_eq!(context.black_rating, game.black.rating);
+        assert_eq!(context.rules_version, RULES_VERSION);
+    }
+}

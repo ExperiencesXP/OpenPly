@@ -1,0 +1,144 @@
+//! The `#[tauri::command]` layer: one wrapper per [`Backend`] method, `snake_case` argument names
+//! so the TypeScript side passes exactly the field names the wire types use.
+//!
+//! No logic lives here. Every wrapper is `async` so it runs on Tauri's runtime instead of the main
+//! thread, and the returned JSON is the `Backend` value's own serde shape.
+
+use std::sync::Arc;
+
+use openply_coach::{CoachNote, Span};
+use openply_core::archive::GameQuery;
+use openply_core::{Game, GameAnalysis, LinkedAccount, Platform};
+use tauri::State;
+
+use crate::bundle::ReviewBundle;
+use crate::commands::{
+    Backend, EngineReport, GameListItem, ImportOutcome, LinkHostReport, SyncOutcome,
+};
+use crate::error::AppError;
+use crate::queue::RequestOutcome;
+use crate::sealed_live::SealedLiveWarning;
+use crate::settings::Settings;
+
+type Shared<'a> = State<'a, Arc<Backend>>;
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_games(
+    state: Shared<'_>,
+    query: Option<GameQuery>,
+) -> Result<Vec<GameListItem>, AppError> {
+    state.list_games(query)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_game(state: Shared<'_>, id: String) -> Result<Game, AppError> {
+    state.get_game(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_analysis(state: Shared<'_>, id: String) -> Result<GameAnalysis, AppError> {
+    state.get_analysis(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_coach_notes(state: Shared<'_>, id: String) -> Result<Vec<CoachNote>, AppError> {
+    state.get_coach_notes(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_summary_line(state: Shared<'_>, id: String) -> Result<Vec<Span>, AppError> {
+    state.get_summary_line(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_bundle(state: Shared<'_>, id: String) -> Result<ReviewBundle, AppError> {
+    state.get_bundle(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_settings(state: Shared<'_>) -> Result<Settings, AppError> {
+    Ok(state.get_settings())
+}
+
+/// `acknowledged_warning: true` is required to turn `link.sealed_live` on (see
+/// [`crate::sealed_live`]); every other save ignores it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_settings(
+    state: Shared<'_>,
+    settings: Settings,
+    acknowledged_warning: Option<bool>,
+) -> Result<Settings, AppError> {
+    state.set_settings(settings, acknowledged_warning)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_sealed_live_warning(state: Shared<'_>) -> Result<SealedLiveWarning, AppError> {
+    Ok(state.get_sealed_live_warning())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn import_pgn(
+    state: Shared<'_>,
+    text: String,
+    platform_hint: Option<Platform>,
+) -> Result<ImportOutcome, AppError> {
+    state.import_pgn(&text, platform_hint)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sync_account(
+    state: Shared<'_>,
+    platform: Platform,
+    username: String,
+) -> Result<SyncOutcome, AppError> {
+    state.sync_account(platform, &username).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_accounts(state: Shared<'_>) -> Result<Vec<LinkedAccount>, AppError> {
+    state.list_accounts()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn add_account(
+    state: Shared<'_>,
+    platform: Platform,
+    username: String,
+) -> Result<LinkedAccount, AppError> {
+    state.add_account(platform, &username)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn remove_account(
+    state: Shared<'_>,
+    platform: Platform,
+    username: String,
+) -> Result<(), AppError> {
+    state.remove_account(platform, &username)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn request_analysis(state: Shared<'_>, id: String) -> Result<RequestOutcome, AppError> {
+    state.request_analysis(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cancel_analysis(state: Shared<'_>, id: String) -> Result<bool, AppError> {
+    Ok(state.cancel_analysis(&id))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn engine_status(state: Shared<'_>) -> Result<EngineReport, AppError> {
+    Ok(state.engine_status())
+}
+
+/// Registers the Ply Link native-messaging host. Only ever reached from an explicit user action.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn install_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
+    state.install_link_host()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn uninstall_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
+    state.uninstall_link_host()
+}

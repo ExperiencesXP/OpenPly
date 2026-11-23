@@ -1,0 +1,125 @@
+# OpenPly desktop shell (`apps/openply/src-tauri`)
+
+The Tauri 2 shell around the review UI: the archive of record, the analysis queue, the command
+surface the webview calls, and `openply://` deep links.
+
+```
+apps/openply/src-tauri/
+  tauri.conf.json           identifier org.openply.app, productName OpenPly, window "main"
+  capabilities/default.json core:default + deep-link:default for the window
+  src/lib.rs                the Tauri builder: plugins, state, worker, discovery, deep links
+  src/ipc.rs                #[tauri::command] wrappers (snake_case arguments)
+  src/commands.rs           Backend: every command as a plain, testable method
+  src/queue.rs              the analysis worker: passes, grading, storage, analysis-progress
+  src/engine.rs             discovery state + the one engine process (EngineRunner)
+  src/bundle.rs             get_bundle in the UI's ReviewBundle shape
+  src/settings.rs           settings store (one archive key per field)
+  src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
+  src/deeplink.rs           openply:// parsing (untrusted input)
+  src/error.rs              AppError, serialized to one string for the UI
+  tools/make_icon.py        regenerates icons/ without an image toolchain
+```
+
+## Running and building
+
+```bash
+# UI once, because the config embeds ../ui/dist at compile time
+npm --prefix apps/openply/ui install
+npm --prefix apps/openply/ui run build
+
+# debug binary (no bundling, no icon tooling needed)
+cargo build -p openply-app        # -> target/debug/openply-app.exe
+
+# full Tauri CLI path (rebuilds the UI via beforeBuildCommand, then bundles)
+cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bundle
+```
+
+`build.beforeBuildCommand`/`beforeDevCommand` run `npm --prefix ui …`; the Tauri CLI runs them
+from `apps/openply` (the parent of `src-tauri`), which is where the `ui/` project lives.
+
+Logs go to stderr; `OPENPLY_LOG=debug` raises the level. Startup logs `archive opened` and
+`engine discovered` with the candidates, which is what the smoke test checks.
+
+## Where state lives
+
+Everything is in the archive both the app and `openply-link` open:
+`openply_core::paths::default_archive_path()` (`%APPDATA%\OpenPly\OpenPly\data\openply.sqlite`
+on Windows, `OPENPLY_DATA_DIR` overrides it).
+
+Settings are one key per field in the archive's `settings` table: the UI's `ReviewSettings` fields,
+plus `class_labels`, `accuracy_method`, `engine.path`, `engine.depths` and `link.sealed_live`
+(default `false`).
+
+## The analysis queue
+
+One worker task, one engine process, three passes (12 / 18 / 24 by default; `engine.depths` changes
+the depths, never the pass count or multi-PV width). After **each** pass the worker grades the game
+with `openply_analysis::grade_game` (ratings from the game, `RULES_VERSION`) and stores the evals and
+the analysis, then emits `analysis-progress`:
+
+```jsonc
+{ "gameId": "chesscom:123", "pass": 0, "index": 7, "total": 61, "depth": 12, "status": "running" }
+{ "gameId": "chesscom:123", "pass": 2, "total": 61, "depth": 24, "status": "complete" }
+```
+
+`status` is `queued | running | partial | complete | cancelled | failed`. Cancelling a running game
+stops the search (`EngineHandle::stop` through the watch channel `analyse_game` already honours) and
+reports `cancelled`; cancelling a queued game drops it before the engine sees it.
+
+The engine starts on the first job, with `Threads = available_parallelism - 1` (minimum 1) and
+`Hash = 512`. A crashed engine is dropped so the next job starts a fresh process.
+
+## Commands
+
+`list_games`, `get_game`, `get_analysis`, `get_coach_notes`, `get_summary_line`, `get_bundle`,
+`get_settings`, `set_settings`, `get_sealed_live_warning`, `import_pgn`, `sync_account`,
+`list_accounts`, `add_account`, `remove_account`, `request_analysis`, `cancel_analysis`,
+`engine_status`, `install_link_host`, `uninstall_link_host`.
+
+Arguments are snake_case (`invoke('get_bundle', { id })`,
+`invoke('set_settings', { settings, acknowledged_warning })`); return values are the Rust serde JSON
+the UI types in `../ui/src/data/types.ts` describe.
+
+`get_bundle` returns `{game, analysis, coach, summaryLine, positions}`. `positions` is the one part
+no crate stores: per ply the FEN before/after, up to three engine alternatives in the position
+before (SAN and UCI), and the legal-move count. `sacrifice` is `false` because `PlyAnalysis` does not
+carry the sacrifice walk.
+
+## Deep links
+
+`openply://` is registered through `tauri-plugin-deep-link`; the app is single-instance, so a click
+focuses the running window. Validated routes are emitted to the webview as `deep-link`:
+
+| Link | Route |
+| --- | --- |
+| `openply://game/<id>`, `openply://review/<id>` | `{kind: "review", game_id}` |
+| `openply://open?pgn=…` (percent-encoded) | `{kind: "open", pgn}` |
+| `openply://import?source=chesscom\|lichess&user=…` | `{kind: "import", source, user}` |
+| `openply://player/<platform>/<username>` | `{kind: "player", platform, username}` |
+| `openply://insights` | `{kind: "insights"}` |
+
+Parsing is the security boundary: control characters, whitespace, quotes, other schemes, unknown
+routes and malformed percent-escapes are refused before anything reaches the webview. A link only
+navigates or pre-fills; none of them writes to the archive or starts work on its own.
+
+## Sealed live opt-in
+
+`link.sealed_live` is off by default. `set_settings` refuses to turn it **on** unless the call
+carries `acknowledged_warning: true`, and `get_sealed_live_warning` returns the text to show
+(chess.com's Fair Play Policy quoted verbatim, the bot exemption, and that enabling it is the user's
+decision). Turning it off, or saving other settings while it is on, needs no acknowledgement.
+
+## Ply Link host
+
+`install_link_host` / `uninstall_link_host` call `openply_link::manifest` for `openply_link` and are
+only ever reached from an explicit settings action. The binary is looked up next to the app
+(`openply-link.exe`), overridable with `OPENPLY_LINK_PATH`.
+
+## Tests
+
+`cargo test -p openply-app` runs the command surface against a temp archive, the worker against a
+scripted runner (no engine), the deep-link parser, the settings store and the bundle shape (the key
+sets are compared with `../ui/src/data/types.ts`).
+
+The import and sync paths call `openply-import`, which is implemented in parallel (lane I); the
+tests exercise the store path through `Backend::store_parsed`, so they do not need the parsers.
