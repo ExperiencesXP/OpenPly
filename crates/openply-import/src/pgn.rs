@@ -1,20 +1,1038 @@
 //! PGN import. Handles multi-game files, `%clk` comments (H:MM:SS and H:MM:SS.f), FEN/SetUp
 //! starts, chess.com and Lichess header conventions, BOM and CRLF.
+//!
+//! A PGN file is split into per-game blocks first and each block is parsed on its own, so a
+//! malformed game costs exactly its own `Err` and never the rest of the file. The block text is
+//! kept verbatim in [`Game::pgn`], which is what [`to_pgn`] renders from: headers come back in
+//! their original order (Seven Tag Roster first), so a parsed game can be exported and parsed
+//! again without losing a header.
 
-use openply_core::{Game, Platform};
+use std::io::Cursor;
+use std::ops::ControlFlow;
 
-use crate::Result;
+use pgn_reader::{Outcome, RawComment, Reader, SanPlus, Visitor};
+use shakmaty::{CastlingMode, Chess, EnPassantMode, Position, fen::Fen};
+use time::{Date, Month};
+
+use openply_core::ids::{CanonicalKey, GameIdentity, derive_identity, link_reference};
+use openply_core::timecontrol::{parse_pgn_time_control, speed_for_platform, think_times};
+use openply_core::{
+    Color, Game, GameId, GameResult, MoveRecord, Opening, Platform, Player, Source, SpeedOrigin,
+};
+
+use crate::{ImportError, Result};
 
 /// Parse every game in `text`. Each game is parsed independently: one bad game does not stop the
 /// rest. `platform_hint` is used when headers do not reveal the platform.
 pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Vec<Result<Game>> {
-    let _ = (text, platform_hint, now_ms);
-    unimplemented!("lane I")
+    split_games(text)
+        .iter()
+        .enumerate()
+        .map(|(index, block)| parse_block(index, block, platform_hint, now_ms))
+        .collect()
 }
 
 /// Render a game back to PGN: original headers, SAN moves, `%clk` comments, and (when given)
 /// class annotations as NAG glyphs.
+///
+/// `annotations` is indexed by ply (0 = first move) and holds a
+/// [`openply_core::MoveClass::id`]; the glyph is [`openply_core::MoveClass::annotation`], so
+/// `brilliant`/`great` become `!!`/`!`, `inaccuracy`/`mistake`/`blunder` become `?!`/`?`/`??` and
+/// the other classes render without a glyph.
 pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> String {
-    let _ = (game, annotations);
-    unimplemented!("lane I")
+    let headers = Headers::scan(&game.pgn);
+    let mut out = String::new();
+
+    if headers.pairs().is_empty() {
+        write_synthesized_headers(&mut out, game);
+    } else {
+        for name in SEVEN_TAG_ROSTER {
+            let value = match name {
+                "White" => Some(game.white.name.clone()),
+                "Black" => Some(game.black.name.clone()),
+                "Result" => Some(game.result.as_pgn().to_string()),
+                "Date" => Some(
+                    headers
+                        .get("Date")
+                        .map(str::to_string)
+                        .or_else(|| date_string_from_ms(game.started_at.unwrap_or(0)))
+                        .unwrap_or_else(|| UNKNOWN_DATE.to_string()),
+                ),
+                // Event, Site and Round are only rendered when the source had them.
+                _ => headers.get(name).map(str::to_string),
+            };
+            if let Some(value) = value {
+                write_header(&mut out, name, &value);
+            }
+        }
+        for (name, value) in headers.pairs() {
+            if SEVEN_TAG_ROSTER
+                .iter()
+                .any(|roster| roster.eq_ignore_ascii_case(name))
+            {
+                continue;
+            }
+            write_header(&mut out, name, value);
+        }
+    }
+
+    out.push('\n');
+    out.push_str(&render_movetext(game, annotations));
+    out.push('\n');
+    out
+}
+
+const SEVEN_TAG_ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
+const UNKNOWN_DATE: &str = "????.??.??";
+
+/// Parse one game block: headers, then movetext applied to a shakmaty position.
+fn parse_block(
+    index: usize,
+    block: &str,
+    platform_hint: Option<Platform>,
+    now_ms: i64,
+) -> Result<Game> {
+    if block.trim().is_empty() {
+        return Err(ImportError::Pgn {
+            index,
+            message: "empty game".to_string(),
+        });
+    }
+    let headers = Headers::scan(block);
+    let movetext = block
+        .get(headers.movetext_offset..)
+        .unwrap_or_default()
+        .trim_start();
+
+    let platform = detect_platform(&headers, platform_hint);
+    let start_position = match headers.get("FEN") {
+        Some(fen) => parse_fen(fen).ok_or_else(|| ImportError::Pgn {
+            index,
+            message: format!("invalid FEN tag \"{fen}\""),
+        })?,
+        None => Chess::default(),
+    };
+    let initial_fen = fen_string(&start_position);
+
+    let mut visitor = GameVisitor::new(index, start_position);
+    let mut reader = Reader::new(Cursor::new(movetext.as_bytes()));
+    if let Err(error) = reader.read_game(&mut visitor) {
+        return Err(ImportError::Pgn {
+            index,
+            message: error.to_string(),
+        });
+    }
+    if let Some(error) = visitor.error {
+        return Err(error);
+    }
+
+    let (date, started_at) = parse_date(&headers);
+    let result = visitor
+        .outcome
+        .or_else(|| headers.get("Result").map(GameResult::from_pgn))
+        .unwrap_or(GameResult::Unknown);
+
+    let mut time_control = parse_pgn_time_control(headers.get("TimeControl").unwrap_or_default());
+    time_control.speed = speed_for_platform(&time_control, platform);
+    time_control.speed_origin = SpeedOrigin::Derived;
+
+    let first_mover = side_to_move(&initial_fen);
+    let clocks: Vec<Option<u64>> = visitor.moves.iter().map(|m| m.clock_ms).collect();
+    let thinks = think_times(&clocks, first_mover, &time_control);
+    let moves: Vec<MoveRecord> = visitor
+        .moves
+        .iter()
+        .enumerate()
+        .map(|(position, pending)| MoveRecord {
+            ply: u16::try_from(position + 1).unwrap_or(u16::MAX),
+            san: pending.san.clone(),
+            uci: pending.uci.clone(),
+            fen_after: pending.fen_after.clone(),
+            clock_ms: pending.clock_ms,
+            think_ms: pending
+                .emt_ms
+                .or_else(|| thinks.get(position).copied().flatten()),
+        })
+        .collect();
+
+    let mut game = Game {
+        id: GameId(String::new()),
+        alternate_ids: Vec::new(),
+        source: Source::Pgn,
+        platform,
+        external_id: None,
+        url: read_url(&headers),
+        white: read_player(&headers, "White"),
+        black: read_player(&headers, "Black"),
+        user_color: None,
+        result,
+        termination: headers.get("Termination").map(str::to_string),
+        time_control,
+        rated: read_rated(&headers),
+        started_at,
+        initial_fen,
+        moves,
+        opening: read_opening(&headers),
+        pgn: block.trim().to_string(),
+        tags: Vec::new(),
+        favourite: false,
+        imported_at: now_ms,
+        updated_at: now_ms,
+    };
+
+    let identity = derive_identity(
+        identity_link(&headers, platform).as_deref(),
+        &canonical_key(&game, &date),
+    );
+    apply_identity(&mut game, identity);
+    Ok(game)
+}
+
+/// Header pairs of a PGN block, in file order, plus where the movetext starts.
+struct Headers {
+    pairs: Vec<(String, String)>,
+    movetext_offset: usize,
+}
+
+impl Headers {
+    fn scan(block: &str) -> Headers {
+        let mut pairs = Vec::new();
+        let mut offset = 0;
+        for line in block.split_inclusive('\n') {
+            let body = line.trim_end_matches(['\n', '\r']);
+            if let Some(pair) = parse_header_line(body) {
+                pairs.push(pair);
+            } else if !body.trim().is_empty() {
+                break;
+            }
+            offset += line.len();
+        }
+        Headers {
+            pairs,
+            movetext_offset: offset.min(block.len()),
+        }
+    }
+
+    fn pairs(&self) -> &[(String, String)] {
+        &self.pairs
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim())
+    }
+}
+
+/// `[Name "value"]`, with `\"` and `\\` unescaped. Lines that are not a complete tag pair yield
+/// `None`.
+fn parse_header_line(line: &str) -> Option<(String, String)> {
+    let rest = line.trim_start().strip_prefix('[')?.trim_start();
+    let name_end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    if name_end == 0 {
+        return None;
+    }
+    let name = rest[..name_end].to_string();
+    let mut chars = rest[name_end..].trim_start().strip_prefix('"')?.chars();
+    let mut value = String::new();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some((name, value)),
+            '\\' => match chars.next() {
+                Some(escaped @ ('"' | '\\')) => value.push(escaped),
+                Some(other) => {
+                    value.push('\\');
+                    value.push(other);
+                }
+                None => value.push('\\'),
+            },
+            other => value.push(other),
+        }
+    }
+    None
+}
+
+/// Split a PGN collection into game blocks.
+///
+/// Games are separated by the first tag pair that follows movetext, which is how every server
+/// export lays them out (a blank line is optional). `%` escape lines, a leading BOM and CRLF line
+/// endings are handled here so the rest of the parser only sees LF and plain moves.
+fn split_games(text: &str) -> Vec<String> {
+    let normalized = normalize_newlines(text);
+    let mut blocks = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    let mut in_movetext = false;
+
+    for line in normalized.lines() {
+        if line.starts_with('%') {
+            continue;
+        }
+        let is_header = is_header_line(line);
+        if is_header && in_movetext {
+            push_block(&mut blocks, &mut current);
+            in_movetext = false;
+        }
+        if !is_header && !line.trim().is_empty() {
+            in_movetext = true;
+        }
+        current.push(line);
+    }
+    push_block(&mut blocks, &mut current);
+    blocks
+}
+
+fn push_block(blocks: &mut Vec<String>, current: &mut Vec<&str>) {
+    let joined = current.join("\n");
+    current.clear();
+    let trimmed = joined.trim();
+    if !trimmed.is_empty() {
+        blocks.push(trimmed.to_string());
+    }
+}
+
+fn is_header_line(line: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix('[') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let name_end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    name_end > 0 && rest[name_end..].trim_start().starts_with('"')
+}
+
+fn normalize_newlines(text: &str) -> String {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            out.push('\n');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn detect_platform(headers: &Headers, hint: Option<Platform>) -> Platform {
+    let text = format!(
+        "{} {}",
+        headers.get("Link").unwrap_or_default(),
+        headers.get("Site").unwrap_or_default()
+    )
+    .to_ascii_lowercase();
+    if text.contains("chess.com") {
+        Platform::ChessCom
+    } else if text.contains("lichess") {
+        Platform::Lichess
+    } else {
+        hint.unwrap_or(Platform::Unknown)
+    }
+}
+
+/// The URL the identity is taken from: a `[Link]`/`[Site]` that names a server game, else a Lichess
+/// `[GameId]` turned into its canonical URL.
+fn identity_link(headers: &Headers, platform: Platform) -> Option<String> {
+    for name in ["Link", "Site"] {
+        if let Some(value) = headers.get(name)
+            && link_reference(value).is_some()
+        {
+            return Some(value.to_string());
+        }
+    }
+    if platform == Platform::Lichess
+        && let Some(game_id) = headers.get("GameId")
+        && is_lichess_id(game_id)
+    {
+        return Some(format!(
+            "https://lichess.org/{}",
+            game_id.trim().to_ascii_lowercase()
+        ));
+    }
+    None
+}
+
+fn is_lichess_id(value: &str) -> bool {
+    let value = value.trim();
+    (8..=12).contains(&value.len()) && value.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+fn read_url(headers: &Headers) -> Option<String> {
+    let link = headers.get("Link").filter(|value| !value.is_empty());
+    let site = headers.get("Site").filter(|value| {
+        let lower = value.to_ascii_lowercase();
+        lower.starts_with("http://") || lower.starts_with("https://")
+    });
+    link.or(site).map(str::to_string)
+}
+
+fn read_player(headers: &Headers, color: &str) -> Player {
+    let name = headers
+        .get(color)
+        .filter(|value| !value.is_empty() && *value != "?")
+        .unwrap_or("?")
+        .to_string();
+    Player {
+        name,
+        rating: headers
+            .get(&format!("{color}Elo"))
+            .and_then(|value| value.parse::<u16>().ok())
+            .filter(|rating| *rating > 0),
+        title: headers
+            .get(&format!("{color}Title"))
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+    }
+}
+
+fn read_opening(headers: &Headers) -> Option<Opening> {
+    let eco = headers
+        .get("ECO")
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let name = headers
+        .get("Opening")
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    match (eco, name) {
+        (None, None) => None,
+        (eco, name) => Some(Opening {
+            eco,
+            name: name.unwrap_or_default(),
+            book_plies: None,
+        }),
+    }
+}
+
+/// `[Rated]` when present, else the Lichess `[Event]` prefix (`Rated …` / `Casual …`). chess.com
+/// PGNs state neither, and an unstated game stays `None` rather than guessing.
+fn read_rated(headers: &Headers) -> Option<bool> {
+    if let Some(explicit) = headers.get("Rated") {
+        return match explicit.to_ascii_lowercase().as_str() {
+            "true" | "yes" | "1" => Some(true),
+            "false" | "no" | "0" => Some(false),
+            _ => None,
+        };
+    }
+    let event = headers.get("Event")?.to_ascii_lowercase();
+    match event.split_whitespace().next().unwrap_or_default() {
+        "rated" => Some(true),
+        "casual" | "unrated" => Some(false),
+        _ => None,
+    }
+}
+
+/// `(YYYY.MM.DD, started_at)` from `UTCDate`/`UTCTime`, falling back to `Date`/`Time`.
+fn parse_date(headers: &Headers) -> (String, Option<i64>) {
+    let raw_date = headers
+        .get("UTCDate")
+        .filter(|value| *value != UNKNOWN_DATE)
+        .or_else(|| headers.get("Date"))
+        .unwrap_or_default();
+    let Some((year, month, day)) = parse_date_parts(raw_date) else {
+        return (String::new(), None);
+    };
+    let (Ok(month_value), Ok(day_value)) = (u8::try_from(month), u8::try_from(day)) else {
+        return (String::new(), None);
+    };
+    let Ok(month) = Month::try_from(month_value) else {
+        return (String::new(), None);
+    };
+    let Ok(date) = Date::from_calendar_date(year, month, day_value) else {
+        return (String::new(), None);
+    };
+    let raw_time = headers
+        .get("UTCTime")
+        .or_else(|| headers.get("Time"))
+        .unwrap_or_default();
+    let (hour, minute, second) = parse_time_parts(raw_time);
+    let seconds = i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second);
+    let started_at = (i64::from(date.to_julian_day()) - 2_440_588) * 86_400_000 + seconds * 1000;
+    (
+        format!("{year:04}.{month_value:02}.{day_value:02}"),
+        Some(started_at),
+    )
+}
+
+fn parse_date_parts(raw: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = raw.trim().split(['.', '-', '/']);
+    let year: i32 = parts.next()?.trim().parse().ok()?;
+    let month: u32 = parts.next()?.trim().parse().ok()?;
+    let day: u32 = parts.next()?.trim().parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+fn parse_time_parts(raw: &str) -> (u32, u32, u32) {
+    let mut parts = raw.trim().split(':');
+    let hour = parts
+        .next()
+        .and_then(|part| part.trim().parse().ok())
+        .unwrap_or(0);
+    let minute = parts
+        .next()
+        .and_then(|part| part.trim().parse().ok())
+        .unwrap_or(0);
+    let second = parts
+        .next()
+        .and_then(|part| {
+            part.trim()
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .and_then(|value| value.parse().ok())
+        })
+        .unwrap_or(0);
+    (hour.min(23), minute.min(59), second.min(59))
+}
+
+fn date_string_from_ms(ms: i64) -> Option<String> {
+    if ms <= 0 {
+        return None;
+    }
+    let days = ms.div_euclid(86_400_000);
+    let (year, month, day) = civil_from_days(days);
+    Some(format!("{year:04}.{month:02}.{day:02}"))
+}
+
+/// Howard Hinnant's `civil_from_days`.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = i64::from(yoe) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    (year, month, day)
+}
+
+fn parse_fen(fen: &str) -> Option<Chess> {
+    let bytes = fen.trim().as_bytes();
+    if let Ok(parsed) = Fen::from_ascii(bytes)
+        && let Ok(position) = parsed.into_position::<Chess>(CastlingMode::Standard)
+    {
+        return Some(position);
+    }
+    if let Ok(parsed) = shakmaty::fen::Epd::from_ascii(bytes)
+        && let Ok(position) = parsed.into_position::<Chess>(CastlingMode::Standard)
+    {
+        return Some(position);
+    }
+    None
+}
+
+fn fen_string(position: &Chess) -> String {
+    Fen::from_position(position, EnPassantMode::Legal).to_string()
+}
+
+fn side_to_move(fen: &str) -> Color {
+    if fen.split_whitespace().nth(1) == Some("b") {
+        Color::Black
+    } else {
+        Color::White
+    }
+}
+
+fn fullmove_number(fen: &str) -> u32 {
+    fen.split_whitespace()
+        .nth(5)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// The canonical key of a parsed game: player names, `YYYY.MM.DD` date, result, start FEN and the
+/// SAN sequence. Comments, clocks and NAGs are excluded (see `openply_core::ids`).
+fn canonical_key(game: &Game, date: &str) -> CanonicalKey {
+    CanonicalKey {
+        white: game.white.name.clone(),
+        black: game.black.name.clone(),
+        date: date.to_string(),
+        result: game.result.as_pgn().to_string(),
+        initial_fen: game.initial_fen.clone(),
+        sans: game.moves.iter().map(|m| m.san.clone()).collect(),
+    }
+}
+
+/// Replace a game's identity, keeping every previously known id as an alternate.
+pub(crate) fn apply_identity(game: &mut Game, identity: GameIdentity) {
+    let previous_id = game.id.0.clone();
+    let mut alternates: Vec<String> = Vec::new();
+    let mut push = |id: &str| {
+        if !id.is_empty() && id != identity.id && !alternates.iter().any(|known| known == id) {
+            alternates.push(id.to_string());
+        }
+    };
+    push(&previous_id);
+    for id in game
+        .alternate_ids
+        .iter()
+        .chain(identity.alternate_ids.iter())
+    {
+        push(id);
+    }
+    game.id = GameId(identity.id);
+    game.external_id = identity.external_id;
+    game.alternate_ids = alternates;
+    if identity.source != Source::Pgn {
+        game.source = identity.source;
+    }
+}
+
+/// `YYYY.MM.DD` from a block's date headers, as the content key uses it (empty when unknown).
+pub(crate) fn header_date(block: &str) -> String {
+    parse_date(&Headers::scan(block)).0
+}
+
+/// Re-derive a game's identity from `link` (or from its own headers when `link` is `None`), used
+/// by the API importers once they learn the server id.
+pub(crate) fn reidentify(game: &mut Game, link: Option<&str>) {
+    let link = link
+        .map(str::to_string)
+        .or_else(|| identity_link(&Headers::scan(&game.pgn), game.platform));
+    let key = canonical_key(game, &header_date(&game.pgn));
+    apply_identity(game, derive_identity(link.as_deref(), &key));
+}
+
+/// Per-move state while the movetext is applied.
+struct PendingMove {
+    san: String,
+    uci: String,
+    fen_after: String,
+    clock_ms: Option<u64>,
+    emt_ms: Option<u64>,
+}
+
+struct GameVisitor {
+    index: usize,
+    position: Chess,
+    moves: Vec<PendingMove>,
+    pending_comments: Vec<String>,
+    outcome: Option<GameResult>,
+    error: Option<ImportError>,
+}
+
+impl GameVisitor {
+    fn new(index: usize, position: Chess) -> GameVisitor {
+        GameVisitor {
+            index,
+            position,
+            moves: Vec::new(),
+            pending_comments: Vec::new(),
+            outcome: None,
+            error: None,
+        }
+    }
+
+    /// Attach the comments seen since the previous move to that move and read `%clk`/`%emt` out of
+    /// them. Comments before the first move have no move to belong to and are dropped (the raw
+    /// block keeps them).
+    fn flush_comments(&mut self) {
+        let comments = std::mem::take(&mut self.pending_comments);
+        let Some(last) = self.moves.last_mut() else {
+            return;
+        };
+        for comment in comments {
+            if let Some(clock) = directive_value(&comment, "clk").and_then(parse_clock) {
+                last.clock_ms = Some(clock);
+            }
+            if let Some(elapsed) = directive_value(&comment, "emt").and_then(parse_clock) {
+                last.emt_ms = Some(elapsed);
+            }
+        }
+    }
+}
+
+impl Visitor for GameVisitor {
+    type Tags = ();
+    type Movetext = ();
+    type Output = ();
+
+    fn begin_tags(&mut self) -> ControlFlow<Self::Output, Self::Tags> {
+        ControlFlow::Continue(())
+    }
+
+    fn begin_movetext(&mut self, _tags: Self::Tags) -> ControlFlow<Self::Output, Self::Movetext> {
+        ControlFlow::Continue(())
+    }
+
+    fn san(
+        &mut self,
+        _movetext: &mut Self::Movetext,
+        san_plus: SanPlus,
+    ) -> ControlFlow<Self::Output> {
+        self.flush_comments();
+        let ply = self.moves.len() + 1;
+        let Ok(mv) = san_plus.san.to_move(&self.position) else {
+            self.error = Some(ImportError::IllegalMove {
+                index: self.index,
+                ply,
+                san: san_plus.to_string(),
+            });
+            return ControlFlow::Break(());
+        };
+        let san = SanPlus::from_move(self.position.clone(), mv).to_string();
+        let uci = mv.to_uci(CastlingMode::Standard).to_string();
+        let Ok(next) = self.position.clone().play(mv) else {
+            self.error = Some(ImportError::IllegalMove {
+                index: self.index,
+                ply,
+                san,
+            });
+            return ControlFlow::Break(());
+        };
+        self.position = next;
+        self.moves.push(PendingMove {
+            san,
+            uci,
+            fen_after: fen_string(&self.position),
+            clock_ms: None,
+            emt_ms: None,
+        });
+        ControlFlow::Continue(())
+    }
+
+    fn comment(
+        &mut self,
+        _movetext: &mut Self::Movetext,
+        comment: RawComment<'_>,
+    ) -> ControlFlow<Self::Output> {
+        self.pending_comments
+            .push(String::from_utf8_lossy(comment.as_bytes()).into_owned());
+        ControlFlow::Continue(())
+    }
+
+    fn outcome(
+        &mut self,
+        _movetext: &mut Self::Movetext,
+        outcome: Outcome,
+    ) -> ControlFlow<Self::Output> {
+        self.outcome = Some(match outcome {
+            Outcome::Known(shakmaty::KnownOutcome::Decisive {
+                winner: shakmaty::Color::White,
+            }) => GameResult::WhiteWins,
+            Outcome::Known(shakmaty::KnownOutcome::Decisive {
+                winner: shakmaty::Color::Black,
+            }) => GameResult::BlackWins,
+            Outcome::Known(shakmaty::KnownOutcome::Draw) => GameResult::Draw,
+            Outcome::Unknown => GameResult::Unknown,
+        });
+        ControlFlow::Continue(())
+    }
+
+    fn end_game(&mut self, _movetext: Self::Movetext) {
+        self.flush_comments();
+    }
+}
+
+/// Value of `[%name …]` inside a comment, e.g. `clk` for `{ [%clk 0:03:00] }`.
+fn directive_value<'a>(comment: &'a str, name: &str) -> Option<&'a str> {
+    let lower = comment.to_ascii_lowercase();
+    let needle = format!("[%{name}");
+    let start = lower.find(&needle)? + needle.len();
+    let rest = comment.get(start..)?.trim_start();
+    let end = rest.find(']')?;
+    let value = rest[..end].trim();
+    (!value.is_empty()).then_some(value)
+}
+
+/// `H:MM:SS`, `H:MM:SS.f`, `MM:SS` or `SS`, in milliseconds. Clock hours may exceed 23: chess.com
+/// daily games count days in the hour field (`15:07:20` is 15 hours).
+fn parse_clock(raw: &str) -> Option<u64> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = raw.split(':').collect();
+    if parts.len() > 3 {
+        return None;
+    }
+    let mut total_seconds = 0u64;
+    for (index, part) in parts.iter().enumerate() {
+        let remaining = u32::try_from(parts.len() - 1 - index).ok()?;
+        let (whole, fraction) = match part.split_once('.') {
+            Some((whole, fraction)) => (whole.trim(), Some(fraction.trim())),
+            None => (part.trim(), None),
+        };
+        let whole: u64 = whole.parse().ok()?;
+        let factor = 60u64.checked_pow(remaining)?;
+        total_seconds = total_seconds.checked_add(whole.checked_mul(factor)?)?;
+        if let Some(fraction) = fraction {
+            if remaining != 0 {
+                return None;
+            }
+            return total_seconds
+                .checked_mul(1000)?
+                .checked_add(fraction_millis(fraction)?);
+        }
+    }
+    total_seconds.checked_mul(1000)
+}
+
+fn fraction_millis(digits: &str) -> Option<u64> {
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let taken: String = digits.chars().take(3).collect();
+    format!("{taken:0<3}").parse().ok()
+}
+
+fn render_movetext(game: &Game, annotations: Option<&[Option<&'static str>]>) -> String {
+    let first = game.side_to_move_at_start();
+    let start_move = fullmove_number(&game.initial_fen);
+    let first_offset = if first == Color::White { 0 } else { 1 };
+
+    let mut tokens: Vec<String> = Vec::new();
+    for (index, mv) in game.moves.iter().enumerate() {
+        let color = if index % 2 == 0 { first } else { first.other() };
+        let number =
+            start_move.saturating_add(u32::try_from((index + first_offset) / 2).unwrap_or(0));
+        let mut token = String::new();
+        match color {
+            Color::White => token.push_str(&format!("{number}. ")),
+            Color::Black if index == 0 => token.push_str(&format!("{number}... ")),
+            Color::Black => {}
+        }
+        token.push_str(&mv.san);
+        if let Some(Some(class)) = annotations.and_then(|classes| classes.get(index))
+            && let Some(glyph) = nag_glyph(class)
+        {
+            token.push_str(glyph);
+        }
+        if let Some(clock) = mv.clock_ms {
+            token.push_str(" {[%clk ");
+            token.push_str(&format_clock(clock));
+            token.push_str("]}");
+        }
+        tokens.push(token);
+    }
+    if tokens.is_empty() {
+        return game.result.as_pgn().to_string();
+    }
+
+    let mut body = String::new();
+    let mut line_len = 0;
+    for token in tokens {
+        if line_len > 0 {
+            if line_len + 1 + token.len() > 80 {
+                body.push('\n');
+                line_len = 0;
+            } else {
+                body.push(' ');
+                line_len += 1;
+            }
+        }
+        body.push_str(&token);
+        line_len += token.len();
+    }
+    body.push(' ');
+    body.push_str(game.result.as_pgn());
+    body
+}
+
+fn nag_glyph(class: &str) -> Option<&'static str> {
+    openply_core::MoveClass::from_id(class).and_then(openply_core::MoveClass::annotation)
+}
+
+fn format_clock(ms: u64) -> String {
+    let seconds = ms / 1000;
+    let fraction = ms % 1000;
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if fraction == 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{secs:02}.{fraction:03}")
+    }
+}
+
+fn write_header(out: &mut String, name: &str, value: &str) {
+    out.push('[');
+    out.push_str(name);
+    out.push_str(" \"");
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' | '\r' => out.push(' '),
+            other => out.push(other),
+        }
+    }
+    out.push_str("\"]\n");
+}
+
+/// Headers for a game that has no original block (built by an API importer without PGN text): the
+/// roster entries the model knows, plus the control, link and opening.
+fn write_synthesized_headers(out: &mut String, game: &Game) {
+    if let Some(url) = &game.url {
+        write_header(out, "Site", url);
+    }
+    let date = date_string_from_ms(game.started_at.unwrap_or(0))
+        .unwrap_or_else(|| UNKNOWN_DATE.to_string());
+    write_header(out, "Date", &date);
+    write_header(out, "Round", "-");
+    write_header(out, "White", &game.white.name);
+    write_header(out, "Black", &game.black.name);
+    write_header(out, "Result", game.result.as_pgn());
+    if !game.time_control.raw.is_empty() {
+        write_header(out, "TimeControl", &game.time_control.raw);
+    }
+    if let Some(termination) = &game.termination {
+        write_header(out, "Termination", termination);
+    }
+    if let Some(opening) = &game.opening {
+        if let Some(eco) = &opening.eco {
+            write_header(out, "ECO", eco);
+        }
+        if !opening.name.is_empty() {
+            write_header(out, "Opening", &opening.name);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_games_on_the_next_tag_pair() {
+        let text = "[Event \"a\"]\n[White \"A\"]\n\n1. e4 1-0\n\n[Event \"b\"]\n[White \"B\"]\n\n1. d4 0-1\n";
+        let blocks = split_games(text);
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks[0].contains("[Event \"a\"]"));
+        assert!(blocks[1].contains("[Event \"b\"]"));
+    }
+
+    #[test]
+    fn splits_games_glued_without_a_blank_line() {
+        let text = "[Event \"a\"]\n[White \"A\"]\n\n1. e4 1-0\n[Event \"b\"]\n[White \"B\"]\n\n1. d4 0-1\n";
+        assert_eq!(split_games(text).len(), 2);
+    }
+
+    #[test]
+    fn handles_bom_crlf_and_escape_lines() {
+        let text = "\u{feff}% escape\r\n[Event \"a\"]\r\n[White \"A\"]\r\n\r\n1. e4 1-0\r\n";
+        let blocks = split_games(text);
+        assert_eq!(blocks.len(), 1);
+        assert!(!blocks[0].contains('\r'));
+        assert!(!blocks[0].contains('%'));
+    }
+
+    #[test]
+    fn parses_header_lines_with_escapes() {
+        assert_eq!(
+            parse_header_line("[White \"O\\\"Brien\"]"),
+            Some(("White".to_string(), "O\"Brien".to_string()))
+        );
+        assert_eq!(
+            parse_header_line("  [ TimeControl \"180+2\" ]  "),
+            Some(("TimeControl".to_string(), "180+2".to_string()))
+        );
+        assert_eq!(parse_header_line("[not a header]"), None);
+        assert_eq!(parse_header_line("1. e4"), None);
+    }
+
+    #[test]
+    fn finds_the_movetext_start_after_the_headers() {
+        let block = "[Event \"a\"]\n\n1. e4 e5 1-0";
+        let headers = Headers::scan(block);
+        assert_eq!(headers.get("event"), Some("a"));
+        assert_eq!(
+            &block[headers.movetext_offset..].trim_start(),
+            &"1. e4 e5 1-0"
+        );
+    }
+
+    #[test]
+    fn parses_clock_forms() {
+        assert_eq!(parse_clock("0:03:00"), Some(180_000));
+        assert_eq!(parse_clock("0:09:52.8"), Some(592_800));
+        assert_eq!(parse_clock("1:23:45.678"), Some(5_025_678));
+        assert_eq!(parse_clock("15:07:20"), Some(54_440_000));
+        assert_eq!(parse_clock("3:00"), Some(180_000));
+        assert_eq!(parse_clock("180"), Some(180_000));
+        assert_eq!(parse_clock("nonsense"), None);
+        assert_eq!(parse_clock("1:2:3:4"), None);
+        assert_eq!(parse_clock("1:2.5:3"), None);
+        assert_eq!(parse_clock(""), None);
+    }
+
+    #[test]
+    fn finds_directives_inside_comments() {
+        assert_eq!(directive_value("[%clk 0:01:02]", "clk"), Some("0:01:02"));
+        assert_eq!(directive_value(" [%CLK 0:01:02] ", "clk"), Some("0:01:02"));
+        assert_eq!(
+            directive_value("[%clk 0:01:02][%emt 0:00:03]", "emt"),
+            Some("0:00:03")
+        );
+        assert_eq!(directive_value("just a note", "clk"), None);
+    }
+
+    #[test]
+    fn renders_clocks_that_round_trip() {
+        for ms in [0u64, 180_000, 592_800, 5_025_678, 54_440_000] {
+            assert_eq!(parse_clock(&format_clock(ms)), Some(ms));
+        }
+    }
+
+    #[test]
+    fn maps_classes_to_standard_nags() {
+        assert_eq!(nag_glyph("brilliant"), Some("!!"));
+        assert_eq!(nag_glyph("blunder"), Some("??"));
+        assert_eq!(nag_glyph("inaccuracy"), Some("?!"));
+        assert_eq!(nag_glyph("best"), None);
+    }
+
+    #[test]
+    fn parses_dates_and_times() {
+        let headers = Headers::scan(
+            "[UTCDate \"2026.11.09\"]\n[UTCTime \"16:37:20\"]\n[Date \"2026.11.09\"]\n",
+        );
+        let (date, started_at) = parse_date(&headers);
+        assert_eq!(date, "2026.11.09");
+        // 2026-11-09T16:37:20Z
+        assert_eq!(started_at, Some(1_794_242_240_000));
+        assert_eq!(
+            date_string_from_ms(started_at.expect("started")),
+            Some(date)
+        );
+
+        let unknown = Headers::scan("[Date \"????.??.??\"]\n");
+        assert_eq!(parse_date(&unknown), (String::new(), None));
+
+        let impossible = Headers::scan("[UTCDate \"2026.02.31\"]\n");
+        assert_eq!(parse_date(&impossible), (String::new(), None));
+    }
+
+    #[test]
+    fn reads_rated_from_the_event_prefix() {
+        assert_eq!(
+            read_rated(&Headers::scan("[Event \"rated blitz game\"]\n")),
+            Some(true)
+        );
+        assert_eq!(
+            read_rated(&Headers::scan("[Event \"Casual Rapid game\"]\n")),
+            Some(false)
+        );
+        assert_eq!(read_rated(&Headers::scan("[Event \"Live Chess\"]\n")), None);
+    }
+
+    #[test]
+    fn the_standard_start_position_renders_as_the_shared_constant() {
+        use openply_core::START_FEN;
+        assert_eq!(fen_string(&Chess::default()), START_FEN);
+    }
 }
