@@ -19,12 +19,12 @@ use crate::queue::{AnalyseRequest, BoxFuture, Runner};
 /// Hash size for the app's single engine process.
 pub const HASH_MB: u32 = 512;
 
-/// Leave one core to the webview, never fewer than one.
+/// Conservative default for the single engine process. Analysis is background work: leave most
+/// of the machine available for the webview and everything else the user is doing. Two threads
+/// also avoids SMT/logical-core saturation on laptops. A future engine setting can raise it
+/// explicitly; never default to all-but-one logical CPU.
 pub fn default_threads() -> u16 {
-    let cores = std::thread::available_parallelism()
-        .map(|count| count.get())
-        .unwrap_or(2);
-    u16::try_from(cores.saturating_sub(1).max(1)).unwrap_or(u16::MAX)
+    2
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -305,13 +305,8 @@ mod tests {
     }
 
     #[test]
-    fn one_core_is_left_for_the_ui() {
-        let cores = std::thread::available_parallelism()
-            .map(|count| count.get())
-            .unwrap_or(2);
-        let expected = u16::try_from(cores.saturating_sub(1).max(1)).unwrap();
-        assert_eq!(default_threads(), expected);
-        assert!(default_threads() >= 1);
+    fn the_default_engine_budget_is_conservative() {
+        assert_eq!(default_threads(), 2);
     }
 
     #[test]
