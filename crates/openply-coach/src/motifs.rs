@@ -1,6 +1,29 @@
 //! Tactical motif detection on a position + line: fork, pin, skewer, discovered attack,
 //! hanging piece, back-rank weakness, mate threat, trapped piece, overloaded defender,
 //! promotion threat. Returns stable string ids used in `PlyAnalysis::motifs`.
+//!
+//! # Stable ids
+//!
+//! [`MOTIF_IDS`] lists every id this module emits. They are the durable contract: the coach, the
+//! tactics collection and the JSON export key off these strings, so they never change without a
+//! version bump.
+//!
+//! # Semantics
+//!
+//! [`detect`] describes the motifs *created by the moves of the line*: for every ply it examines
+//! the position after the move and reports what the side that just moved now has — a fork its new
+//! piece controls, an opponent piece left loose, a mate it threatens next move, and so on.
+//! [`detect_threats`] describes what the side to move in a single position threatens, which is
+//! what the coach needs for the opponent's reply after your move.
+//!
+//! Detection is a fast heuristic pass (attack maps plus one-ply lookahead), not a search: it
+//! decides *what to talk about*, and the engine evaluation decides how much the move cost.
+//! Over-calls are therefore possible and are confined by narrow rules, each documented on the
+//! function that implements it.
+
+use shakmaty::fen::Fen;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, FromSetup, Piece, Position, Role, Square};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Motif {
@@ -9,8 +32,638 @@ pub struct Motif {
     pub squares: Vec<String>,
 }
 
+/// Every id [`detect`] can emit, most forcing first (this is also the sort order).
+pub const MOTIF_IDS: [&str; 11] = [
+    "mate_threat",
+    "back_rank_threat",
+    "promotion_threat",
+    "fork",
+    "pin_absolute",
+    "pin_relative",
+    "skewer",
+    "discovered_attack",
+    "hanging_piece",
+    "trapped_piece",
+    "overloaded_defender",
+];
+
 /// Motifs created by playing `line` (UCI) from `fen`; looks at most `max_plies` deep.
+///
+/// Unparsable FENs and illegal moves stop the walk; whatever was found up to the legal prefix is
+/// returned, so a truncated engine line never loses the motifs it did create.
 pub fn detect(fen: &str, line: &[String], max_plies: usize) -> Vec<Motif> {
-    let _ = (fen, line, max_plies);
-    unimplemented!("lane C")
+    let mut found: Vec<Motif> = Vec::new();
+    let Some(mut pos) = parse_position(fen) else {
+        return found;
+    };
+    for uci in line.iter().take(line.len().min(max_plies)) {
+        let Some(after) = play_uci(&pos, uci) else {
+            break;
+        };
+        let mover = pos.turn();
+        let mut motifs: Vec<Motif> = Vec::new();
+        created_by_move(&pos, &after, mover, &mut motifs);
+        add(&mut found, motifs);
+        pos = after;
+    }
+    found
+}
+
+/// What the side to move in `fen` threatens: mate in one (including a back-rank mate), a
+/// promotion next move, and every opponent piece that is attacked and insufficiently defended.
+///
+/// No move is played, so this never claims a motif that a move created.
+pub fn detect_threats(fen: &str) -> Vec<Motif> {
+    let mut found: Vec<Motif> = Vec::new();
+    let Some(pos) = parse_position(fen) else {
+        return found;
+    };
+    let attacker = pos.turn();
+    let mut motifs: Vec<Motif> = Vec::new();
+    threats(&pos, attacker, &mut motifs);
+    hanging_pieces(&pos, attacker, &mut motifs);
+    add(&mut found, motifs);
+    found
+}
+
+/// The first motif with `id`, which is what the coach's visual buttons key off.
+pub fn contains<'a>(motifs: &'a [Motif], id: &str) -> Option<&'a Motif> {
+    motifs.iter().find(|m| m.id == id)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detection
+// ---------------------------------------------------------------------------------------------
+
+/// Motifs the move `before -> after` created for `mover`.
+fn created_by_move(before: &Chess, after: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    forks(after, mover, out);
+    pins_and_skewers(after, mover, out);
+    discovered_attack(before, after, mover, out);
+    hanging_pieces(after, mover, out);
+    trapped_pieces(after, mover, out);
+    overloaded_defenders(after, mover, out);
+    threats(after, mover, out);
+}
+
+/// Mate in one and promotion threats for `attacker`, who is *not* the side to move.
+fn threats(pos: &Chess, attacker: Color, out: &mut Vec<Motif>) {
+    let Some(hypothetical) = with_turn(pos, attacker) else {
+        return;
+    };
+    let defender = attacker.other();
+    let mut mate_seen = false;
+    let mut promotion_seen = false;
+    for m in hypothetical.legal_moves() {
+        if !promotion_seen && m.promotion().is_some() {
+            promotion_seen = true;
+            if let Some(from) = m.from() {
+                out.push(Motif {
+                    id: "promotion_threat",
+                    squares: vec![sq(from), sq(m.to())],
+                });
+            }
+        }
+        if mate_seen {
+            continue;
+        }
+        let Some(after) = play(&hypothetical, m) else {
+            continue;
+        };
+        if after.is_checkmate() {
+            mate_seen = true;
+            let Some(from) = m.from() else {
+                continue;
+            };
+            out.push(Motif {
+                id: "mate_threat",
+                squares: vec![sq(from), sq(m.to())],
+            });
+            if is_back_rank_mate(pos, m.to(), defender) {
+                out.push(Motif {
+                    id: "back_rank_threat",
+                    squares: vec![sq(from), sq(m.to())],
+                });
+            }
+        }
+    }
+}
+
+/// The mover's own piece forks two or more valuable targets.
+///
+/// A target counts when it is worth at least a minor piece (or is the king) and is either
+/// undefended or worth more than the forking piece. Pawn targets are ignored: a knight hitting
+/// two pawns is not the fork players mean. At most three targets are reported.
+fn forks(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    let board = pos.board();
+    let occupied = board.occupied();
+    for (from, piece) in board.iter() {
+        if piece.color != mover || piece.role == Role::King {
+            continue;
+        }
+        let mut targets: Vec<(i32, Square)> = Vec::new();
+        for to in board.attacks_from(from) {
+            let Some(target) = board.piece_at(to) else {
+                continue;
+            };
+            if target.color == mover {
+                continue;
+            }
+            let defended = board.attacks_to(to, target.color, occupied).any();
+            let valuable = target.role == Role::King || value(target.role) >= 3;
+            if valuable && (!defended || value(target.role) > value(piece.role)) {
+                targets.push((value(target.role), to));
+            }
+        }
+        if targets.len() < 2 {
+            continue;
+        }
+        targets.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut squares = vec![sq(from)];
+        squares.extend(targets.iter().take(3).map(|(_, s)| sq(*s)));
+        out.push(Motif {
+            id: "fork",
+            squares,
+        });
+    }
+}
+
+/// Pins and skewers on the mover's own sliders.
+///
+/// Walking each ray out from a slider, the first two occupied squares decide the motif: a king
+/// behind the front piece is an absolute pin, a more valuable piece behind it a relative pin, and
+/// a more valuable piece *in front* a skewer.
+fn pins_and_skewers(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    let board = pos.board();
+    for (from, piece) in board.iter() {
+        if piece.color != mover {
+            continue;
+        }
+        let Some(directions) = slider_directions(piece.role) else {
+            continue;
+        };
+        for (df, dr) in directions {
+            let mut front: Option<(Square, Piece)> = None;
+            let mut current = from;
+            while let Some(next) = step(current, *df, *dr) {
+                current = next;
+                let Some(occupant) = board.piece_at(next) else {
+                    continue;
+                };
+                match front {
+                    None => {
+                        if occupant.color == mover {
+                            break;
+                        }
+                        front = Some((next, occupant));
+                    }
+                    Some((front_sq, front_piece)) => {
+                        if occupant.color != mover {
+                            let id = if occupant.role == Role::King {
+                                Some("pin_absolute")
+                            } else if value(occupant.role) > value(front_piece.role) {
+                                Some("pin_relative")
+                            } else if value(front_piece.role) > value(occupant.role) {
+                                Some("skewer")
+                            } else {
+                                None
+                            };
+                            if let Some(id) = id {
+                                out.push(Motif {
+                                    id,
+                                    squares: vec![sq(from), sq(front_sq), sq(next)],
+                                });
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A slider that already stood on its square now attacks a valuable target it did not reach
+/// before the move, because the moved piece vacated the line.
+fn discovered_attack(before: &Chess, after: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    let before_board = before.board();
+    let after_board = after.board();
+    let them = mover.other();
+    for (square, piece) in after_board.iter() {
+        if piece.color != mover || slider_directions(piece.role).is_none() {
+            continue;
+        }
+        // Only a piece that did not move can uncover an attack.
+        if before_board.piece_at(square) != Some(piece) {
+            continue;
+        }
+        let opened = after_board.attacks_from(square) & !before_board.attacks_from(square);
+        let fresh = opened & after_board.by_color(them);
+        let Some(target) = fresh
+            .into_iter()
+            .filter(|t| {
+                after_board
+                    .role_at(*t)
+                    .is_some_and(|r| r == Role::King || value(r) >= 3)
+            })
+            .max_by_key(|t| after_board.role_at(*t).map(value).unwrap_or(0))
+        else {
+            continue;
+        };
+        out.push(Motif {
+            id: "discovered_attack",
+            squares: vec![sq(square), sq(target)],
+        });
+    }
+}
+
+/// Opponent pieces the mover attacks and that are insufficiently defended.
+///
+/// "Insufficiently defended" means either no defender at all, or more attackers than defenders
+/// with a cheaper attacker than the victim — a lost piece in any sane exchange sequence.
+fn hanging_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    let board = pos.board();
+    let occupied = board.occupied();
+    for (target_sq, target) in board.iter() {
+        if target.color == mover || target.role == Role::King {
+            continue;
+        }
+        let attackers = board.attacks_to(target_sq, mover, occupied);
+        if attackers.is_empty() {
+            continue;
+        }
+        let defenders = board.attacks_to(target_sq, target.color, occupied);
+        let Some(cheapest_attacker) = attackers
+            .into_iter()
+            .min_by_key(|s| board.role_at(*s).map(value).unwrap_or(100))
+        else {
+            continue;
+        };
+        let attacker_value = board.role_at(cheapest_attacker).map(value).unwrap_or(100);
+        let insufficient = defenders.is_empty()
+            || (attackers.count() > defenders.count() && attacker_value < value(target.role));
+        if insufficient {
+            out.push(Motif {
+                id: "hanging_piece",
+                squares: vec![sq(cheapest_attacker), sq(target_sq)],
+            });
+        }
+    }
+}
+
+/// An attacked opponent piece (knight or bigger) with no square it can move to safely.
+///
+/// A destination is safe when, after the piece actually moves there, the mover no longer attacks
+/// it. A piece with no legal moves and no attacker is merely blocked, not trapped.
+fn trapped_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    let board = pos.board();
+    let occupied = board.occupied();
+    let them = mover.other();
+    for (from, piece) in board.iter() {
+        if piece.color != them || matches!(piece.role, Role::Pawn | Role::King) {
+            continue;
+        }
+        let attackers = board.attacks_to(from, mover, occupied);
+        if attackers.is_empty() {
+            continue;
+        }
+        let mut safe_squares = 0_u32;
+        for m in pos.legal_moves() {
+            if m.from() != Some(from) {
+                continue;
+            }
+            let Some(next) = play(pos, m) else {
+                continue;
+            };
+            let to = m.to();
+            let still_attacked = next
+                .board()
+                .attacks_to(to, mover, next.board().occupied())
+                .any();
+            if !still_attacked {
+                safe_squares += 1;
+            }
+        }
+        if safe_squares > 0 {
+            continue;
+        }
+        let mut squares = Vec::new();
+        if let Some(cheapest) = attackers
+            .into_iter()
+            .min_by_key(|s| board.role_at(*s).map(value).unwrap_or(100))
+        {
+            squares.push(sq(cheapest));
+        }
+        squares.push(sq(from));
+        out.push(Motif {
+            id: "trapped_piece",
+            squares,
+        });
+    }
+}
+
+/// An opponent piece that is the only defender of two or more of its own attacked pieces.
+fn overloaded_defenders(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
+    let board = pos.board();
+    let occupied = board.occupied();
+    let them = mover.other();
+    for (defender_sq, defender) in board.iter() {
+        if defender.color != them {
+            continue;
+        }
+        let mut duties: Vec<Square> = Vec::new();
+        for (guarded_sq, guarded) in board.iter() {
+            if guarded.color != them || guarded_sq == defender_sq {
+                continue;
+            }
+            if !board.attacks_to(guarded_sq, mover, occupied).any() {
+                continue;
+            }
+            let defenders = board.attacks_to(guarded_sq, them, occupied);
+            if defenders.count() == 1 && defenders.contains(defender_sq) {
+                duties.push(guarded_sq);
+            }
+        }
+        if duties.len() < 2 {
+            continue;
+        }
+        let mut squares = vec![sq(defender_sq)];
+        squares.extend(duties.iter().take(2).map(|s| sq(*s)));
+        out.push(Motif {
+            id: "overloaded_defender",
+            squares,
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Position helpers
+// ---------------------------------------------------------------------------------------------
+
+/// Parses a FEN into a legal standard-chess position.
+pub(crate) fn parse_position(fen: &str) -> Option<Chess> {
+    let fen = Fen::from_ascii(fen.as_bytes()).ok()?;
+    fen.into_position(CastlingMode::Standard).ok()
+}
+
+/// Plays a UCI move, if it is legal in `pos`.
+pub(crate) fn play_uci(pos: &Chess, uci: &str) -> Option<Chess> {
+    let uci = UciMove::from_ascii(uci.as_bytes()).ok()?;
+    let mv = uci.to_move(pos).ok()?;
+    play(pos, mv)
+}
+
+fn play(pos: &Chess, mv: shakmaty::Move) -> Option<Chess> {
+    pos.clone().play(mv).ok()
+}
+
+/// The same position with `turn` to move and no en-passant target: the "if the opponent did
+/// nothing" position used for one-move threat detection.
+fn with_turn(pos: &Chess, turn: Color) -> Option<Chess> {
+    if pos.turn() == turn {
+        return Some(pos.clone());
+    }
+    let mut setup = pos.to_setup(EnPassantMode::Legal);
+    setup.turn = turn;
+    setup.ep_square = None;
+    Chess::from_setup(setup, CastlingMode::Standard).ok()
+}
+
+/// True when the mating move lands on the defender's own back rank while its king sits there.
+fn is_back_rank_mate(pos: &Chess, mating_move_to: Square, defender: Color) -> bool {
+    let back_rank = match defender {
+        Color::White => shakmaty::Rank::First,
+        Color::Black => shakmaty::Rank::Eighth,
+    };
+    if mating_move_to.rank() != back_rank {
+        return false;
+    }
+    pos.board()
+        .by_color(defender)
+        .into_iter()
+        .filter(|s| pos.board().role_at(*s) == Some(Role::King))
+        .any(|s| s.rank() == back_rank)
+}
+
+const ORTHOGONAL: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+const DIAGONAL: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+const ALL_DIRECTIONS: [(i32, i32); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
+
+fn slider_directions(role: Role) -> Option<&'static [(i32, i32)]> {
+    match role {
+        Role::Rook => Some(&ORTHOGONAL),
+        Role::Bishop => Some(&DIAGONAL),
+        Role::Queen => Some(&ALL_DIRECTIONS),
+        _ => None,
+    }
+}
+
+fn step(from: Square, df: i32, dr: i32) -> Option<Square> {
+    let file = from.file().to_u32() as i32 + df;
+    let rank = from.rank().to_u32() as i32 + dr;
+    if !(0..8).contains(&file) || !(0..8).contains(&rank) {
+        return None;
+    }
+    Some(Square::from_coords(
+        shakmaty::File::new(file as u32),
+        shakmaty::Rank::new(rank as u32),
+    ))
+}
+
+pub(crate) fn value(role: Role) -> i32 {
+    match role {
+        Role::Pawn => 1,
+        Role::Knight | Role::Bishop => 3,
+        Role::Rook => 5,
+        Role::Queen => 9,
+        Role::King => 100,
+    }
+}
+
+fn sq(square: Square) -> String {
+    square.to_string()
+}
+
+/// Appends `incoming` to `acc`, skipping duplicates, keeping at most eight motifs in the order of
+/// [`MOTIF_IDS`] so the most forcing one is always first.
+fn add(acc: &mut Vec<Motif>, incoming: Vec<Motif>) {
+    for motif in incoming {
+        if acc.len() >= 8 {
+            break;
+        }
+        if acc
+            .iter()
+            .any(|m| m.id == motif.id && m.squares == motif.squares)
+        {
+            continue;
+        }
+        acc.push(motif);
+    }
+    acc.sort_by_key(|m| {
+        MOTIF_IDS
+            .iter()
+            .position(|id| *id == m.id)
+            .unwrap_or(MOTIF_IDS.len())
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(motifs: &[Motif]) -> Vec<&'static str> {
+        motifs.iter().map(|m| m.id).collect()
+    }
+
+    fn detect_line(fen: &str, line: &[&str]) -> Vec<Motif> {
+        let line: Vec<String> = line.iter().map(|s| s.to_string()).collect();
+        detect(fen, &line, line.len())
+    }
+
+    #[test]
+    fn knight_fork_hits_the_king_and_the_rook() {
+        let fen = "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["d5c7"]);
+        let fork = contains(&motifs, "fork").expect("fork");
+        assert_eq!(fork.squares[0], "c7");
+        assert_eq!(fork.squares.len(), 3);
+    }
+
+    #[test]
+    fn one_target_is_not_a_fork() {
+        let fen = "r7/8/8/3N4/8/8/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["d5c7"]);
+        assert!(!ids(&motifs).contains(&"fork"), "{motifs:?}");
+    }
+
+    #[test]
+    fn pawn_fork_is_detected() {
+        let fen = "4k3/8/2n1b3/8/3P4/8/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["d4d5"]);
+        assert!(ids(&motifs).contains(&"fork"), "{motifs:?}");
+    }
+
+    #[test]
+    fn absolute_pin_against_the_king() {
+        let fen = "4k3/8/2n5/8/B7/8/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["a4b5"]);
+        let pin = contains(&motifs, "pin_absolute").expect("absolute pin");
+        assert_eq!(pin.squares, vec!["b5", "c6", "e8"]);
+    }
+
+    #[test]
+    fn relative_pin_against_the_queen() {
+        let fen = "3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1";
+        let motifs = detect_line(fen, &["c1g5"]);
+        let pin = contains(&motifs, "pin_relative").expect("relative pin");
+        assert_eq!(pin.squares, vec!["g5", "f6", "d8"]);
+    }
+
+    #[test]
+    fn skewer_when_the_king_is_in_front() {
+        let fen = "8/3q4/8/3k4/8/8/4K3/7R w - - 0 1";
+        let motifs = detect_line(fen, &["h1d1"]);
+        let skewer = contains(&motifs, "skewer").expect("skewer");
+        assert_eq!(skewer.squares, vec!["d1", "d5", "d7"]);
+    }
+
+    #[test]
+    fn discovered_attack_by_a_stationary_bishop() {
+        let fen = "8/6q1/8/8/3N4/8/1B6/4K2k w - - 0 1";
+        let motifs = detect_line(fen, &["d4e6"]);
+        let discovered = contains(&motifs, "discovered_attack").expect("discovered attack");
+        assert_eq!(discovered.squares, vec!["b2", "g7"]);
+    }
+
+    #[test]
+    fn hanging_piece_when_the_target_has_no_defender() {
+        let fen = "4k3/8/8/8/4n3/8/8/K6R w - - 0 1";
+        let motifs = detect_line(fen, &["h1e1", "e8d8", "e1e2"]);
+        let hanging = contains(&motifs, "hanging_piece").expect("hanging piece");
+        assert_eq!(hanging.squares, vec!["e1", "e4"]);
+    }
+
+    #[test]
+    fn defended_piece_is_not_hanging() {
+        let fen = "4k3/8/8/3p4/2n5/1B6/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["e1e2"]);
+        assert!(!ids(&motifs).contains(&"hanging_piece"), "{motifs:?}");
+    }
+
+    #[test]
+    fn mate_threat_is_reported() {
+        let fen = "6k1/8/6K1/8/8/8/8/R7 w - - 0 1";
+        let motifs = detect_line(fen, &["a1a7"]);
+        assert!(ids(&motifs).contains(&"mate_threat"), "{motifs:?}");
+    }
+
+    #[test]
+    fn back_rank_threat_is_reported() {
+        let fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1";
+        let motifs = detect_line(fen, &["a1a7"]);
+        assert!(ids(&motifs).contains(&"back_rank_threat"), "{motifs:?}");
+    }
+
+    #[test]
+    fn trapped_piece_has_no_safe_square() {
+        let fen = "1n2k3/P7/2P5/1P6/8/8/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["e1e2"]);
+        let trapped = contains(&motifs, "trapped_piece").expect("trapped piece");
+        assert_eq!(trapped.squares.last().map(String::as_str), Some("b8"));
+    }
+
+    #[test]
+    fn overloaded_defender_guards_two_pieces() {
+        let fen = "4k3/8/8/1b2r3/2B1p3/3P4/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["e1f1"]);
+        let overloaded = contains(&motifs, "overloaded_defender").expect("overloaded defender");
+        assert_eq!(overloaded.squares[0], "e5");
+        assert_eq!(overloaded.squares.len(), 3);
+    }
+
+    #[test]
+    fn promotion_threat_is_reported() {
+        let fen = "8/6P1/8/8/8/8/8/4K2k w - - 0 1";
+        let motifs = detect_line(fen, &["e1f1"]);
+        assert!(ids(&motifs).contains(&"promotion_threat"), "{motifs:?}");
+    }
+
+    #[test]
+    fn a_quiet_opening_move_reports_nothing() {
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let motifs = detect_line(fen, &["e2e4"]);
+        assert!(motifs.is_empty(), "{motifs:?}");
+    }
+
+    #[test]
+    fn invalid_fen_and_illegal_moves_are_tolerated() {
+        assert!(detect("not a fen", &[], 4).is_empty());
+        let fen = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+        assert!(detect_line(fen, &["e1e5"]).is_empty());
+    }
+
+    #[test]
+    fn max_plies_bounds_the_walk() {
+        let fen = "4k3/8/2n5/8/B7/8/8/4K3 w - - 0 1";
+        let line = vec!["a4b5".to_string(), "e8d8".to_string()];
+        assert!(detect(fen, &line, 0).is_empty());
+        assert!(contains(&detect(fen, &line, 1), "pin_absolute").is_some());
+    }
+
+    #[test]
+    fn detect_threats_reports_the_side_to_moves_threats() {
+        let fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1";
+        let threats = detect_threats(fen);
+        assert!(ids(&threats).contains(&"mate_threat"), "{threats:?}");
+        assert!(ids(&threats).contains(&"back_rank_threat"), "{threats:?}");
+    }
 }
