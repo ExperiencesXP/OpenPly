@@ -1,54 +1,72 @@
-# OpenPly review UI
+# OpenPly UI
 
-The game-review frontend: TypeScript (strict), Vite, `@lichess-org/chessground` 10.5, `chess.js` 1.4.
-No UI framework: the interface is a handful of small classes that render into stable DOM regions.
-It runs in a normal browser against real analysed fixtures (`fixtures/game-1..3.json`) and is wired to
-the Rust backend later by swapping one object.
+The desktop frontend: TypeScript (strict), Vite, `@lichess-org/chessground` 10.5, `chess.js` 1.4. No UI
+framework: each screen is a small class that renders into a stable DOM region.
+
+Four screens behind a navigation rail (a bottom bar below 720 px): **Library**, **Review**, **Import**,
+**Settings**. Inside the Tauri shell the data comes from `TauriSource` (one command per method); in a plain
+browser it comes from `PreviewSource`, a deterministic in-memory backend built on three real analysed
+fixtures, so every screen and state can be designed and tested without the desktop app.
 
 ```
 npm install
-npm run dev          # http://localhost:5173  (?game=game-2 picks a fixture)
+npm run dev          # http://localhost:5173  (?games=5000 sizes the preview archive)
 npm run typecheck
-npm test             # vitest, pure logic + data layer
+npm test             # vitest: logic, data layer, models
 npm run build        # tsc --noEmit && vite build -> dist/
-npm run preview      # serve dist/ on :4173
 ```
+
+Desktop build (embeds `dist/`): `cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bundle`.
+Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `src/styles/tokens.css` | Design tokens: type scale, spacing, radius, motion, class colours, light/dark themes. Nothing else holds raw values. |
-| `src/data/types.ts` | Wire types mirroring the Rust serde JSON (`openply-core` model/analysis/class, `openply-coach` CoachNote). Field names are snake_case on purpose. |
-| `src/data/source.ts` | `ReviewSource`: `listGames`, `getGame`, `getAnalysis`, `getCoachNotes`, `getSummaryLine`, `getBundle`, `getSettings`, `setSettings`. |
-| `src/data/fixtureSource.ts` | Browser implementation: fixtures -> `Game` + `GameAnalysis` (`derive.ts`), stand-in coach (`coachGen.ts`), settings in `localStorage`. The Tauri source returns the same shapes from commands. |
-| `src/logic/` | Pure, unit-tested logic: eval/ARIA model, layout rule, retry comparison, keyboard map, clocks and pace, accuracy maths, summary insights, navigation. |
-| `src/state/` | `Store`, `Controller` (every user intent), `boardModel` (what the board shows for a state). |
-| `src/ui/` | Rendering: shell, board (Chessground), eval bar, player bars, charts, move list/strip, coach card, summary, settings, controls. |
+| `src/styles/tokens.css` | Design tokens (type, spacing, class and outcome colours, dark and light themes). Nothing else holds raw values. |
+| `src/styles/shell.css` `library.css` `screens.css` | App frame, shared controls, modal; library list; import, settings, accounts, review pending states. |
+| `src/data/types.ts` `appTypes.ts` | Wire types mirroring the Rust serde JSON (snake_case; events are camelCase). |
+| `src/data/source.ts` `appTypes.ts#AppSource` | `ReviewSource` (reads, settings) and `AppSource` (library, import, accounts, queue, engine, Ply Link host, events). |
+| `src/data/tauriSource.ts` | The desktop `AppSource`: `invoke` per method, `listen` for `analysis-progress` and `deep-link`. |
+| `src/data/previewSource.ts` | Browser stand-in. Replays three analysis passes with shallower grades first; refuses the during-game toggle without the acknowledgement like the shell. Not product grading. |
+| `src/logic/` | Pure, unit-tested logic: router, library filters/rows/virtual window, refinement, PGN counting, engine depths, layout, clocks, accuracy, insights. |
+| `src/state/` | `Store` + `Controller` (review intents, live refinement), `LiveModel` (analysis events), `AccountsModel`. |
+| `src/ui/shell.ts` | The frame: routes, deep links, shared models. |
+| `src/ui/library.ts` `importView.ts` `settingsView.ts` `accounts.ts` `modal.ts` `pending.ts` | The screens and their parts. |
+| `src/ui/reviewApp.ts` and friends | The review (summary, step-through, coach, board, charts, move list). |
 
 ## Behaviour worth knowing
 
-- **Layout rule** (`logic/layout.ts`): rail when `(width - 320) >= 420 && height >= 480`, else stack. The
-  board size is computed in JS from the window only, so coach text length can never resize it. The coach
-  card has a fixed height (rail) or at most ~26 % of the window (stack) and scrolls inside.
-- **Coach text** uses the `CoachNote` span shape. Class names in headlines are tokens
-  (`{class}` / `{a:class}`) that the UI resolves with the user's labels (`classLabel`), so "Sigma" and
-  "Clown" only change display text.
-- **Retry** compares the full UCI string (promotion piece included) against the engine's best move, or an
-  engine alternative within 0.02 expected points. A retried move feeds an adjusted accuracy shown next to
-  the original.
-- **Eval bar**: `role="meter"`, `aria-valuemin=0`, `aria-valuemax=100`, clamped `aria-valuenow`, and a
-  spoken `aria-valuetext` ("White is better, +2.5", "White mates in 9").
-- **Keys**: arrows step / jump to key moves (up, down), Home/End, `F` flip, `B` best, `R` retry, `Space`
-  show/hide continuation, `E` explore, `Esc` backs out. Nothing is captured while a text field has focus.
-- **Accuracy**: Lichess formula by default; the chess.com-style figure is a documented approximation on
-  expected points (chess.com does not publish its formula).
+- **Routes** live in the hash: `#/library`, `#/review/<game id>`, `#/import?source=&user=`, `#/settings?section=`.
+  `deep-link` events map to them (`game/<id>` and `review/<id>` open the review, `import` and `open?pgn=` pre-fill
+  Import and never start anything, `player/...` filters the library, `insights` opens the library).
+- **Library** pages 100 rows at a time through `list_games` and renders only the visible window (fixed row height),
+  so thousands of games stay fast. Ratings, colour, time control, opening, favourite and depth are filled lazily from
+  `get_game` / `get_analysis` for the visible rows until `list_games` returns them (see "Backend gaps").
+  Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
+- **Live analysis**: opening a game without an analysis queues it (`request_analysis`) and shows progress; the summary
+  opens when the fast pass lands. Every later pass is re-read (`get_bundle`) and swapped in place: the class table,
+  accuracy, graph and move list update, changed grades pulse once, and the top bar shows depth and progress with a
+  stop button. Opening a game that only has the fast pass resumes the deeper passes.
+- **Settings**: the during-game analysis toggle is off by default. Turning it on shows the warning text from
+  `get_sealed_live_warning` verbatim and needs the checkbox and the button; only then is `set_settings` called with
+  `acknowledged_warning: true`. Turning it off needs nothing.
+- **Layout rule** (review, `logic/layout.ts`): rail when `(width - 320) >= 420 && height >= 480`, else stack, measured
+  on the review's own container (the window minus the navigation). The board size is computed in JS, so coach text can
+  never resize it; the eval bar always has the board's exact height.
+- **Colours**: green better, red threat, orange main idea / hover, blue only for the opponent's plan. No emoji; class
+  icons are drawn SVG.
 
-## Fixture caveats
+## Backend gaps (what the UI calls that the shell does not have yet)
 
-`FixtureSource` is a stand-in: classes come from the fixture's approximate grading, the coach is a small
-template set, the game rating is a placeholder estimate, and the analysis depth is not known. None of
-that is product grading.
+| Needed | Why |
+| --- | --- |
+| `set_favourite(id: String, favourite: bool) -> ()` | The library star. Until it exists the click is reverted with a toast that carries the shell's error. |
+| `GameListItem` fields `white`, `black` (`Player`), `user_color`, `time_control_raw`, `opening` (`{eco, name}`), `favourite`, `analysis_depth`, `ply_count` | The rows fill these lazily with one `get_game` (+ `get_analysis`) per visible row. Returning them from `list_games` removes those calls; the UI already prefers them when present. |
+| `sync-progress` event (`{platform, username, fetched, inserted}`) | `sync_account` is one long call; the UI shows elapsed time and the final counts, not a live count. |
+| Window `dragDropEnabled: false` in `tauri.conf.json` | With the default, WebView2 swallows file drops (the shell gets paths). The Import screen supports DOM file drops and a file picker; the picker always works. |
+| `link_host_status() -> LinkHostReport` | Settings shows the state of the Ply Link host only after an install or uninstall in this session. |
+| More sorts (accuracy, rating, opponent) in `GameQuery.sort` | The sort control offers newest and oldest first only. |
 
 ## Licences
 

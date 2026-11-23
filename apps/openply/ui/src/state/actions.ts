@@ -1,10 +1,12 @@
 import { Chess } from 'chess.js';
+import type { AnalysisProgress, AppSource } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import type { ReviewSource } from '../data/source';
-import { retryEligible, type Arrow, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { retryEligible, type Arrow, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import type { KeyAction } from '../logic/keyboard';
 import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
+import { isPassDone } from '../logic/library';
+import { changedPlies, isNotAnalysed } from '../logic/refine';
 import { evaluateRetry } from '../logic/retry';
 import { Voice } from '../ui/voice';
 import {
@@ -16,7 +18,8 @@ import {
   totalPlies,
   userColor,
 } from './selectors';
-import type { Store, Variation } from './store';
+import type { LiveModel } from './live';
+import type { PendingGame, Store, Variation } from './store';
 
 const AUTOPLAY_MS = 1250;
 const VARIATION_MS = 850;
@@ -29,11 +32,23 @@ export class Controller {
   private variationTimer: number | null = null;
   private toastTimer: number | null = null;
   readonly voice = new Voice();
+  private loadToken = 0;
+  private refreshing = false;
+  private refreshAgain = false;
+  private unlive: (() => void) | null = null;
 
   constructor(
     readonly store: Store,
-    private readonly source: ReviewSource,
-  ) {}
+    private readonly source: AppSource,
+    live: LiveModel,
+  ) {
+    this.unlive = live.on((p) => this.onProgress(p));
+  }
+
+  dispose(): void {
+    this.unlive?.();
+    this.stopAll();
+  }
 
   get s() {
     return this.store.state;
@@ -41,41 +56,191 @@ export class Controller {
 
   /* ------------------------------------------------------------------ loading */
 
-  async init(): Promise<void> {
-    const [settings, games] = await Promise.all([this.source.getSettings(), this.source.listGames()]);
-    this.store.set({ settings, games });
-    await this.loadGame(this.pickInitialGame(games.map((g) => g.id)));
+  /** Settings are loaded once at startup, before any screen needs them. */
+  async initSettings(): Promise<void> {
+    try {
+      this.store.set({ settings: await this.source.getSettings() });
+    } catch (e) {
+      this.toast(`Could not read the settings: ${errorText(e)}`);
+    }
   }
 
-  private pickInitialGame(ids: string[]): string {
-    const wanted = new URLSearchParams(location.search).get('game');
-    return wanted && ids.includes(wanted) ? wanted : (ids[0] ?? 'game-1');
-  }
-
+  /**
+   * Open a game in the review. A game with an analysis shows its summary at once (and keeps
+   * refining when the stored pass is only the fast one); a game without one is queued and the
+   * summary opens as soon as the first pass lands.
+   */
   async loadGame(id: string): Promise<void> {
     this.stopAll();
+    const token = ++this.loadToken;
+    this.store.set({
+      gameId: id,
+      bundle: null,
+      loadError: null,
+      pending: { id, game: null, phase: 'loading', message: null, progress: null },
+      analysis: null,
+      changed: { plies: [], stamp: 0 },
+      screen: 'summary',
+      filter: null,
+      variation: null,
+      retry: null,
+      explore: null,
+      promotion: null,
+      retried: [],
+      hover: null,
+    });
     try {
       const bundle = await this.source.getBundle(id);
-      this.store.set({
-        gameId: id,
-        bundle,
-        loadError: null,
-        screen: 'summary',
-        ply: bundle.analysis.plies.length,
-        flipped: false,
-        filter: null,
-        variation: null,
-        retry: null,
-        explore: null,
-        promotion: null,
-        retried: [],
-        hover: null,
-        gamePickerOpen: false,
-        coachCollapsed: false,
-        deeperOpen: false,
-      });
+      if (token !== this.loadToken) return;
+      this.showBundle(id, bundle);
+      if (bundle.analysis.status === 'partial') await this.ensureRefining(id, token);
     } catch (e) {
-      this.store.set({ loadError: e instanceof Error ? e.message : String(e) });
+      if (token !== this.loadToken) return;
+      if (isNotAnalysed(e)) await this.startAnalysis(id, token);
+      else this.store.set({ pending: null, loadError: errorText(e) });
+    }
+  }
+
+  private showBundle(id: string, bundle: ReviewBundle): void {
+    this.store.set({
+      gameId: id,
+      bundle,
+      loadError: null,
+      pending: null,
+      screen: 'summary',
+      ply: bundle.analysis.plies.length,
+      flipped: false,
+      coachCollapsed: false,
+      deeperOpen: false,
+      changed: { plies: [], stamp: 0 },
+    });
+  }
+
+  /** Queue a game that has no analysis and wait for the first pass. */
+  private async startAnalysis(id: string, token: number): Promise<void> {
+    const patch = (change: Partial<PendingGame>) => {
+      const cur = this.pendingOf(id);
+      if (cur && token === this.loadToken) this.store.set({ pending: { ...cur, ...change } });
+    };
+    patch({ phase: 'requesting' });
+    try {
+      patch({ game: await this.source.getGame(id) });
+    } catch (e) {
+      if (token === this.loadToken) this.store.set({ pending: null, loadError: errorText(e) });
+      return;
+    }
+    try {
+      const engine = await this.source.engineStatus();
+      if (token !== this.loadToken) return;
+      if (!engine.path && engine.candidates.length === 0) {
+        patch({ phase: 'noengine', message: 'OpenPly could not find a chess engine on this computer.' });
+        return;
+      }
+      await this.source.requestAnalysis(id);
+      // The queue answers with events; `queued` or `running` may already have arrived.
+      if (this.pendingOf(id)?.phase === 'requesting') patch({ phase: 'queued' });
+    } catch (e) {
+      patch({ phase: 'failed', message: errorText(e) });
+    }
+  }
+
+  private pendingOf(id: string): PendingGame | null {
+    const p = this.s.pending;
+    return p && p.id === id ? p : null;
+  }
+
+  /** A stored fast pass: make sure the deeper passes are queued (the call is idempotent). */
+  private async ensureRefining(id: string, token: number): Promise<void> {
+    try {
+      await this.source.requestAnalysis(id);
+    } catch (e) {
+      if (token === this.loadToken) this.toast(`Could not continue the analysis: ${errorText(e)}`);
+    }
+  }
+
+  /** Run the analysis again for the open game (the settings' Recompute). */
+  async recompute(): Promise<void> {
+    const id = this.s.gameId;
+    if (!id) return;
+    try {
+      await this.source.requestAnalysis(id);
+      this.toast('Analysis queued');
+    } catch (e) {
+      this.toast(`Could not start the analysis: ${errorText(e)}`);
+    }
+  }
+
+  /** Try the analysis of a game that failed or was cancelled before it had a first pass. */
+  retryAnalysis(): void {
+    void this.loadGame(this.s.gameId);
+  }
+
+  async cancelAnalysis(): Promise<void> {
+    const id = this.s.gameId;
+    if (!id) return;
+    try {
+      await this.source.cancelAnalysis(id);
+    } catch (e) {
+      this.toast(`Could not cancel: ${errorText(e)}`);
+    }
+  }
+
+  /** `analysis-progress` for any game; only the open one matters here. */
+  onProgress(p: AnalysisProgress): void {
+    const s = this.s;
+    if (p.gameId !== s.gameId) return;
+    const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth };
+    if (!s.bundle) {
+      const cur = this.pendingOf(p.gameId);
+      if (!cur) return;
+      const phase =
+        p.status === 'queued' ? 'queued' : p.status === 'running' ? 'running' : p.status === 'failed' ? 'failed' : p.status === 'cancelled' ? 'cancelled' : cur.phase;
+      this.store.set({
+        pending: {
+          ...cur,
+          phase,
+          progress: p,
+          message: p.status === 'failed' ? (cur.message ?? 'The engine stopped before the first pass finished. Check the engine in Settings.') : null,
+        },
+        analysis: live,
+      });
+      if (isPassDone(p)) void this.refresh();
+      return;
+    }
+    this.store.set({ analysis: live });
+    if (isPassDone(p)) void this.refresh();
+  }
+
+  /** Re-read the bundle after a stored pass and swap it in place. */
+  private async refresh(): Promise<void> {
+    if (this.refreshing) {
+      this.refreshAgain = true;
+      return;
+    }
+    this.refreshing = true;
+    const id = this.s.gameId;
+    const token = this.loadToken;
+    try {
+      do {
+        this.refreshAgain = false;
+        const next = await this.source.getBundle(id);
+        if (token !== this.loadToken) return;
+        const prev = this.s.bundle;
+        if (!prev) {
+          this.showBundle(id, next);
+          continue;
+        }
+        if (next.analysis.plies.length !== prev.analysis.plies.length) {
+          this.store.set({ bundle: next });
+          continue;
+        }
+        const changed = changedPlies(prev.analysis, next.analysis);
+        this.store.set({ bundle: next, changed: { plies: changed, stamp: Date.now() } });
+      } while (this.refreshAgain);
+    } catch (e) {
+      if (token === this.loadToken) this.toast(`Could not refresh the review: ${errorText(e)}`);
+    } finally {
+      this.refreshing = false;
     }
   }
 
@@ -443,11 +608,38 @@ export class Controller {
 
   /* ----------------------------------------------------------------- settings */
 
-  async updateSettings(patch: Partial<ReviewSettings>): Promise<void> {
-    const settings = { ...this.s.settings, ...patch };
+  /** Why the last `updateSettings` failed, for screens that want to say more than the toast. */
+  lastSettingsError: string | null = null;
+
+  /** Save a settings change. Resolves false (and reverts the change) when the backend refused it. */
+  async updateSettings(patch: Partial<ReviewSettings>): Promise<boolean> {
+    this.lastSettingsError = null;
+    const before = this.s.settings;
+    const settings = { ...before, ...patch };
     this.store.set({ settings });
     if (!settings.voice) this.voice.cancel();
-    await this.source.setSettings(settings);
+    try {
+      const saved = await this.source.setSettings(settings);
+      // The backend answers with what it stored (it can normalise, e.g. the engine path).
+      if (saved && JSON.stringify(saved) !== JSON.stringify(settings)) this.store.set({ settings: { ...settings, ...saved } });
+      return true;
+    } catch (e) {
+      this.store.set({ settings: before });
+      this.lastSettingsError = errorText(e);
+      this.toast(`Could not save the setting: ${errorText(e)}`);
+      return false;
+    }
+  }
+
+  /**
+   * Turn the during-game analysis on or off. Turning it on needs the user's explicit
+   * acknowledgement of the policy warning (the backend refuses without it). It rejects with the
+   * backend's message so the dialog can show it.
+   */
+  async setSealedLive(enabled: boolean, acknowledged: boolean): Promise<void> {
+    const next = { ...this.s.settings, sealed_live: enabled };
+    const saved = await this.source.setSettings(next, enabled ? { acknowledgedWarning: acknowledged } : {});
+    this.store.set({ settings: { ...next, ...saved, sealed_live: saved?.sealed_live ?? enabled } });
   }
 
   async setClassLabel(cls: keyof ReviewSettings['class_labels'], label: string): Promise<void> {
@@ -458,11 +650,7 @@ export class Controller {
   }
 
   openSettings(open: boolean): void {
-    this.store.set({ settingsOpen: open, gamePickerOpen: false });
-  }
-
-  toggleGamePicker(): void {
-    this.store.set({ gamePickerOpen: !this.s.gamePickerOpen });
+    this.store.set({ settingsOpen: open });
   }
 
   toggleExpanded(key: string): void {
@@ -491,7 +679,6 @@ export class Controller {
     if (a === 'escape') {
       if (s.promotion) this.cancelPromotion();
       else if (s.settingsOpen) this.openSettings(false);
-      else if (s.gamePickerOpen) this.toggleGamePicker();
       else if (s.explore) this.exitExplore();
       else if (s.retry) this.endRetry();
       else if (s.variation) this.setVariation(null);
@@ -529,6 +716,11 @@ export class Controller {
         return s.explore ? this.exitExplore() : this.startExplore();
     }
   }
+}
+
+function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return typeof e === 'string' ? e : JSON.stringify(e);
 }
 
 export { retryEligible };

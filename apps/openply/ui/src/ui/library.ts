@@ -1,0 +1,688 @@
+import type { AnalysisProgress, AppSource, LibraryRow } from '../data/appTypes';
+import { PLATFORM_LABEL } from '../data/appTypes';
+import {
+  DEFAULT_FILTERS,
+  OUTCOME_LABEL,
+  PAGE_SIZE,
+  activeFilterCount,
+  formatCount,
+  formatPlayed,
+  formatTimeControl,
+  isPassDone,
+  needsMore,
+  openingFromSubtitle,
+  queryFromFilters,
+  rowAnalysis,
+  rowFacts,
+  speedLabel,
+  virtualWindow,
+  type LibraryFilters,
+  type RowAnalysis,
+} from '../logic/library';
+import { formatRoute, type Route } from '../logic/router';
+import type { AccountsModel } from '../state/accounts';
+import type { LiveModel } from '../state/live';
+import { escapeHtml, icons } from './icons';
+
+export const ROW_HEIGHT = 68;
+export const ROW_HEIGHT_COMPACT = 92;
+const CONCURRENCY = 3;
+
+/** What `get_game` / `get_analysis` add to a list row until `list_games` returns it directly. */
+type Detail = Pick<LibraryRow, 'white' | 'black' | 'user_color' | 'time_control_raw' | 'opening' | 'favourite' | 'analysis_depth' | 'ply_count'> & {
+  accuracy?: number | null;
+};
+
+interface Deps {
+  source: AppSource;
+  live: LiveModel;
+  accounts: AccountsModel;
+  go(route: Route): void;
+  toast(message: string): void;
+  getAccuracyMethod(): 'lichess' | 'chess_com_style';
+}
+
+const SELECTS: { key: keyof LibraryFilters; label: string; options: [string, string][] }[] = [
+  { key: 'platform', label: 'Platform', options: [['', 'Any platform'], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', 'Over the board'], ['unknown', 'Other']] },
+  { key: 'speed', label: 'Speed', options: [['', 'Any speed'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] },
+  { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
+  { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
+];
+
+function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
+  const value = String(f[s.key]);
+  return `<label class="sel"><span class="sr-only">${s.label}</span><select data-filter="${s.key}" aria-label="${s.label}">${s.options
+    .map(([v, l]) => `<option value="${v}"${v === value ? ' selected' : ''}>${l}</option>`)
+    .join('')}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
+}
+
+/** The archive's games: filtered, sorted, paged from the backend and windowed in the DOM. */
+export class LibraryView {
+  private filters: LibraryFilters = { ...DEFAULT_FILTERS };
+  private items: LibraryRow[] = [];
+  private done = false;
+  private loading = false;
+  private error: string | null = null;
+  private version = 0;
+  private details = new Map<string, Detail>();
+  private wanted: string[] = [];
+  private inflight = new Set<string>();
+  private active = false;
+  private focusIndex = 0;
+  private compact = false;
+  private nodes = new Map<string, HTMLElement>();
+  private sigs = new Map<string, string>();
+  private searchTimer: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private loaded = false;
+  private filtersOpen = false;
+
+  private els!: {
+    root: HTMLElement;
+    tools: HTMLElement;
+    count: HTMLElement;
+    active: HTMLElement;
+    scroll: HTMLElement;
+    spacer: HTMLElement;
+    rows: HTMLElement;
+    overlay: HTMLElement;
+    search: HTMLInputElement;
+  };
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly deps: Deps,
+  ) {
+    this.build();
+    deps.live.on((p) => this.onProgress(p));
+    deps.accounts.subscribe(() => this.refreshVisible(true));
+    deps.accounts.onGamesChanged = () => this.reload();
+  }
+
+  /* ------------------------------------------------------------------ build */
+
+  private build(): void {
+    const f = this.filters;
+    this.host.innerHTML = `
+      <header class="view-head">
+        <div class="vh-title"><h1 id="libTitle" tabindex="-1">Library</h1><span class="lib-count" id="libCount" aria-live="polite"></span></div>
+        <div class="vh-actions">
+          <button class="chip-btn" data-action="goImport" data-primary>${icons.plus(14)}<span>Import games</span></button>
+        </div>
+      </header>
+      <div class="lib-tools" id="libTools">
+        <label class="search"><span class="sr-only">Search players</span>${icons.search(16)}<input type="search" id="libSearch" placeholder="Search players" aria-label="Search players" autocomplete="off" spellcheck="false" /></label>
+        <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libFilters">${icons.filter(14)}<span>Filters</span><b class="badge-n" hidden></b></button>
+        <div class="lib-filters" id="libFilters">
+          ${SELECTS.map((s) => selectHtml(f, s)).join('')}
+          <label class="eco"><span class="sr-only">Opening ECO code</span><input type="text" data-filter="eco" placeholder="ECO (B01)" maxlength="3" aria-label="Opening ECO code" autocomplete="off" spellcheck="false" /></label>
+          <button class="tgl" data-action="toggleFav" aria-pressed="false">${icons.star(14)}<span>Favourites</span></button>
+          <button class="tgl" data-action="toggleAnalysed" aria-pressed="false">${icons.check(14)}<span>Analysed</span></button>
+        </div>
+        <label class="sel sel-sort"><span class="sr-only">Sort</span><select data-filter="sort" aria-label="Sort games"><option value="newest_first">Newest first</option><option value="oldest_first">Oldest first</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+      </div>
+      <div class="lib-active" id="libActive" hidden></div>
+      <div class="lib-list">
+        <div class="lib-head" aria-hidden="true"><span>Result</span><span>Opponent</span><span>Opening</span><span>Time</span><span>Played</span><span>Acc</span><span>Analysis</span><span></span></div>
+        <div class="lib-scroll" id="libScroll" tabindex="-1">
+          <div class="lib-spacer" id="libSpacer"><ul class="lib-rows" id="libRows" aria-label="Games"></ul></div>
+        </div>
+        <div class="lib-overlay" id="libOverlay"></div>
+      </div>`;
+    const q = <T extends HTMLElement>(id: string) => this.host.querySelector<T>(`#${id}`) as T;
+    this.els = {
+      root: this.host,
+      tools: q('libTools'),
+      count: q('libCount'),
+      active: q('libActive'),
+      scroll: q('libScroll'),
+      spacer: q('libSpacer'),
+      rows: q('libRows'),
+      overlay: q('libOverlay'),
+      search: q<HTMLInputElement>('libSearch'),
+    };
+    this.host.setAttribute('aria-labelledby', 'libTitle');
+    this.bind();
+  }
+
+  private bind(): void {
+    const { scroll, search } = this.els;
+    scroll.addEventListener('scroll', () => this.paint(), { passive: true });
+    this.resizeObserver = new ResizeObserver(() => {
+      const compact = this.host.clientWidth < 700;
+      if (compact !== this.compact) {
+        this.compact = compact;
+        this.host.classList.toggle('is-compact', compact);
+        this.sigs.clear();
+        for (const n of this.nodes.values()) n.remove();
+        this.nodes.clear();
+      }
+      this.paint();
+    });
+    this.resizeObserver.observe(this.host);
+
+    search.addEventListener('input', () => {
+      if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
+      this.searchTimer = window.setTimeout(() => this.setFilters({ player: search.value }), 220);
+    });
+    this.host.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.dataset['filter'] === 'eco') {
+        if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
+        this.searchTimer = window.setTimeout(() => this.setFilters({ eco: t.value }), 220);
+      }
+    });
+    this.host.addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      const key = t.dataset['filter'];
+      if (key && key !== 'eco') this.setFilters({ [key]: t.value } as Partial<LibraryFilters>);
+    });
+    this.host.addEventListener('click', (e) => this.onClick(e));
+    this.els.rows.addEventListener('keydown', (e) => this.onKey(e));
+    this.els.rows.addEventListener('focusin', (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('.lib-row');
+      if (li) this.focusIndex = Number(li.dataset['index']);
+    });
+  }
+
+  /* ----------------------------------------------------------------- public */
+
+  /** The route became (in)active. Loads on first show. */
+  setActive(active: boolean, route?: Route): void {
+    this.active = active;
+    if (!active) return;
+    if (route?.name === 'library' && route.player !== undefined && route.player !== this.filters.player) {
+      this.els.search.value = route.player;
+      this.setFilters({ player: route.player }, this.loaded);
+    }
+    if (!this.loaded) {
+      this.loaded = true;
+      void this.load(true);
+    } else {
+      this.refreshVisible(false);
+      this.paint();
+    }
+  }
+
+  /** Games were added or changed elsewhere (import, sync): start over, keep the filters. */
+  reload(): void {
+    if (!this.loaded) return;
+    this.details.clear();
+    void this.load(true);
+  }
+
+  focusTitle(): void {
+    this.host.querySelector<HTMLElement>('#libTitle')?.focus({ preventScroll: true });
+  }
+
+  /* ------------------------------------------------------------------ filters */
+
+  private setFilters(patch: Partial<LibraryFilters>, load = true): void {
+    this.filters = { ...this.filters, ...patch };
+    this.syncControls();
+    if (load) void this.load(true);
+  }
+
+  private syncControls(): void {
+    const f = this.filters;
+    this.host.querySelectorAll<HTMLSelectElement>('select[data-filter]').forEach((sel) => {
+      sel.value = String(f[sel.dataset['filter'] as keyof LibraryFilters] ?? '');
+    });
+    const eco = this.host.querySelector<HTMLInputElement>('input[data-filter="eco"]');
+    if (eco && eco !== document.activeElement) eco.value = f.eco;
+    this.host.querySelector('[data-action="toggleFav"]')?.setAttribute('aria-pressed', String(f.favourite));
+    this.host.querySelector('[data-action="toggleAnalysed"]')?.setAttribute('aria-pressed', String(f.analysed));
+    const n = activeFilterCount(f);
+    const badge = this.host.querySelector<HTMLElement>('.badge-n');
+    if (badge) {
+      badge.textContent = String(n);
+      badge.hidden = n === 0;
+    }
+    this.renderActive();
+  }
+
+  private renderActive(): void {
+    const f = this.filters;
+    const chips: { label: string; clear: string }[] = [];
+    const sel = (k: (typeof SELECTS)[number]['key']) => SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';
+    if (f.player.trim()) chips.push({ label: `Player: ${f.player.trim()}`, clear: 'player' });
+    if (f.platform) chips.push({ label: sel('platform'), clear: 'platform' });
+    if (f.speed) chips.push({ label: sel('speed'), clear: 'speed' });
+    if (f.colour) chips.push({ label: sel('colour'), clear: 'colour' });
+    if (f.result) chips.push({ label: sel('result'), clear: 'result' });
+    if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
+    if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
+    if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
+    const el = this.els.active;
+    el.hidden = chips.length === 0;
+    el.innerHTML = chips.length
+      ? `${chips.map((c) => `<button class="fchip" data-action="clearOne" data-clear="${c.clear}" aria-label="Remove filter ${escapeHtml(c.label)}"><span>${escapeHtml(c.label)}</span>${icons.close(12)}</button>`).join('')}<button class="link" data-action="clearAll">Clear all</button>`
+      : '';
+  }
+
+  private clearOne(key: string): void {
+    const base = DEFAULT_FILTERS as unknown as Record<string, unknown>;
+    if (key === 'player') this.els.search.value = '';
+    this.setFilters({ [key]: base[key] } as Partial<LibraryFilters>);
+  }
+
+  private clearAll(): void {
+    this.els.search.value = '';
+    this.setFilters({ ...DEFAULT_FILTERS, sort: this.filters.sort });
+  }
+
+  /* ------------------------------------------------------------------ loading */
+
+  private async load(reset: boolean): Promise<void> {
+    if (reset) {
+      this.version++;
+      this.items = [];
+      this.done = false;
+      this.error = null;
+      this.nodes.forEach((n) => n.remove());
+      this.nodes.clear();
+      this.sigs.clear();
+      this.els.scroll.scrollTop = 0;
+      this.focusIndex = 0;
+      this.loading = false;
+      this.syncControls();
+    }
+    if (this.loading || this.done) return;
+    this.loading = true;
+    const v = this.version;
+    this.paint();
+    try {
+      const page = await this.deps.source.listLibrary(queryFromFilters(this.filters, this.items.length));
+      if (v !== this.version) return;
+      this.items = this.items.concat(page);
+      this.done = page.length < PAGE_SIZE;
+      this.error = null;
+    } catch (e) {
+      if (v !== this.version) return;
+      this.error = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (v === this.version) this.loading = false;
+    }
+    if (v === this.version) this.paint();
+  }
+
+  /* -------------------------------------------------------------------- paint */
+
+  private get rowH(): number {
+    return this.compact ? ROW_HEIGHT_COMPACT : ROW_HEIGHT;
+  }
+
+  private paint(): void {
+    const { scroll, spacer, rows } = this.els;
+    const h = scroll.clientHeight;
+    // The header sits outside the scroller: give it the scrollbar's width so the columns line up.
+    this.host.querySelector<HTMLElement>('.lib-list')?.style.setProperty('--sb', `${scroll.offsetWidth - scroll.clientWidth}px`);
+    const w = virtualWindow(scroll.scrollTop, h, this.rowH, this.items.length);
+    spacer.style.height = `${w.totalHeight}px`;
+    this.renderOverlay();
+    this.renderCount();
+
+    const wanted = new Set<string>();
+    const accountNames = this.deps.accounts.names();
+    const frag: HTMLElement[] = [];
+    for (let i = w.start; i < w.end; i++) {
+      const row = this.items[i] as LibraryRow;
+      wanted.add(row.id);
+      const merged = this.merge(row);
+      const sig = this.signature(merged, i, accountNames);
+      let node = this.nodes.get(row.id);
+      if (!node) {
+        node = document.createElement('li');
+        node.className = 'lib-row';
+        node.setAttribute('role', 'listitem');
+        this.nodes.set(row.id, node);
+        frag.push(node);
+      }
+      if (this.sigs.get(row.id) !== sig) {
+        this.sigs.set(row.id, sig);
+        this.fill(node, merged, i, accountNames);
+      }
+      node.style.transform = `translateY(${i * this.rowH}px)`;
+      node.style.height = `${this.rowH}px`;
+      node.dataset['index'] = String(i);
+    }
+    for (const [id, node] of this.nodes) {
+      if (!wanted.has(id)) {
+        node.remove();
+        this.nodes.delete(id);
+        this.sigs.delete(id);
+      }
+    }
+    for (const n of frag) rows.appendChild(n);
+    this.syncTabStops();
+    this.queueDetails(w.start, w.end);
+    if (needsMore(w, this.items.length, this.done)) void this.load(false);
+  }
+
+  private syncTabStops(): void {
+    const current = this.nodes.size ? this.nodes : null;
+    if (!current) return;
+    let hasStop = false;
+    for (const node of this.nodes.values()) {
+      const isStop = Number(node.dataset['index']) === this.focusIndex;
+      hasStop ||= isStop;
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act').forEach((el) => {
+        el.tabIndex = isStop ? 0 : -1;
+      });
+    }
+    if (!hasStop) {
+      const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act').forEach((el) => (el.tabIndex = 0));
+    }
+  }
+
+  private merge(row: LibraryRow): LibraryRow {
+    const d = this.details.get(row.id);
+    if (!d) return row;
+    return {
+      ...row,
+      white: row.white ?? d.white,
+      black: row.black ?? d.black,
+      user_color: row.user_color ?? d.user_color,
+      time_control_raw: row.time_control_raw ?? d.time_control_raw,
+      opening: row.opening ?? d.opening,
+      favourite: row.favourite ?? d.favourite,
+      analysis_depth: row.analysis_depth ?? d.analysis_depth,
+      ply_count: row.ply_count ?? d.ply_count,
+      accuracy: row.accuracy ?? d.accuracy ?? null,
+    };
+  }
+
+  private signature(row: LibraryRow, i: number, names: ReadonlySet<string>): string {
+    const live = this.deps.live.map.get(row.id);
+    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.pass, names.size, this.compact, i]);
+  }
+
+  private renderCount(): void {
+    const n = this.items.length;
+    const txt = this.error ? '' : this.loading && n === 0 ? 'Loading' : `${formatCount(n)}${this.done ? '' : '+'} ${n === 1 && this.done ? 'game' : 'games'}`;
+    if (this.els.count.textContent !== txt) this.els.count.textContent = txt;
+  }
+
+  private renderOverlay(): void {
+    const el = this.els.overlay;
+    const noFilters = activeFilterCount(this.filters) === 0;
+    let html = '';
+    if (this.error) {
+      html = `<div class="state-card is-warn" role="alert"><div class="sc-ico">${icons.warn(26)}</div><h2>The library could not be read</h2><p class="muted">${escapeHtml(this.error)}</p><button class="chip-btn" data-action="retryLoad" data-primary>${icons.retry(14)}<span>Try again</span></button></div>`;
+    } else if (this.loading && this.items.length === 0) {
+      html = `<div class="lib-skeleton" aria-hidden="true">${Array.from({ length: 9 }, () => '<div class="sk-row"><i></i><i></i><i></i><i></i></div>').join('')}</div><span class="sr-only" role="status">Loading games</span>`;
+    } else if (this.items.length === 0 && this.done) {
+      html = noFilters
+        ? `<div class="state-card"><div class="sc-ico">${icons.library(30)}</div><h2>Your library is empty</h2><p class="muted">Games you import or sync land here, with their analysis. Paste a PGN, drop a file, or link your chess.com or Lichess account to get started.</p><div class="sc-actions"><button class="chip-btn" data-action="goImport" data-primary>${icons.importIcon(14)}<span>Import games</span></button></div></div>`
+        : `<div class="state-card"><div class="sc-ico">${icons.search(28)}</div><h2>No games match</h2><p class="muted">Nothing in the archive fits these filters.</p><div class="sc-actions"><button class="chip-btn" data-action="clearAll" data-primary>Clear filters</button></div></div>`;
+    }
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.classList.toggle('is-on', html !== '');
+  }
+
+  /* ------------------------------------------------------------- row markup */
+
+  private statusChip(a: RowAnalysis, row: LibraryRow): string {
+    const act = (action: string, label: string, icon: string) =>
+      `<button class="lr-act" data-action="${action}" data-id="${escapeHtml(row.id)}" aria-label="${label}" title="${label}">${icon}</button>`;
+    switch (a.state) {
+      case 'complete':
+        return `<span class="st st-done" title="Analysed${a.depth ? ` to depth ${a.depth}` : ''}"><i></i>${a.depth ? `Depth ${a.depth}` : 'Analysed'}</span>`;
+      case 'partial':
+        return `<span class="st st-part" title="Fast pass stored; deeper passes are running or waiting"><i></i>${a.depth ? `Fast \u00b7 ${a.depth}` : 'Fast pass'}</span>`;
+      case 'running':
+        return `<span class="st st-run" title="The engine is analysing this game"><i class="an-spin"></i><span>${a.percent}% \u00b7 d${a.depth || '\u2026'}</span><b style="--p:${a.percent}%"></b></span>${act('cancelRow', 'Stop the analysis', icons.close(12))}`;
+      case 'queued':
+        return `<span class="st st-queue"><i></i>Queued</span>${act('cancelRow', 'Remove from the queue', icons.close(12))}`;
+      case 'failed':
+        return `<span class="st st-fail" title="The analysis stopped"><i></i>Failed</span>${act('analyseRow', 'Try the analysis again', icons.retry(13))}`;
+      default:
+        return `<span class="st st-none"><i></i>Not analysed</span>${act('analyseRow', 'Analyse this game', icons.play(11))}`;
+    }
+  }
+
+  private fill(node: HTMLElement, row: LibraryRow, i: number, names: ReadonlySet<string>): void {
+    const f = rowFacts(row, names);
+    const live = this.deps.live.map.get(row.id);
+    const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map());
+    const opening = row.opening?.name ?? openingFromSubtitle(row.subtitle);
+    const eco = row.opening?.eco ?? '';
+    const tcText = formatTimeControl(row.time_control_raw);
+    const speed = speedLabel(row.speed);
+    const platform = PLATFORM_LABEL[row.platform] ?? row.platform;
+    const date = formatPlayed(row.started_at);
+    const acc = row.accuracy != null ? row.accuracy.toFixed(1) : '';
+    const out = f.outcome;
+    const opp = f.opponent;
+    const meName = f.me ? f.me.name : '';
+    const rating = (n: number | null) => (n != null ? `<span class="lr-rating">${n}</span>` : '');
+    const colourDot = f.side ? `<i class="pl-colour ${f.side === 'w' ? 'is-white' : 'is-black'}" title="You played ${f.side === 'w' ? 'White' : 'Black'}"></i>` : '';
+    const names2 = f.me
+      ? `<span class="lr-me">${colourDot}${escapeHtml(meName)}${f.me.rating != null ? ` ${f.me.rating}` : ''}</span>`
+      : `<span class="lr-me">${escapeHtml(row.title)}</span>`;
+    const title = f.me
+      ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${escapeHtml(opp.name || 'Unknown opponent')}${rating(opp.rating)}`
+      : `${escapeHtml(row.title)}`;
+    const label = [
+      OUTCOME_LABEL[out] || row.result,
+      f.me ? `against ${opp.name}` : row.title,
+      opening ?? '',
+      [tcText, speed].filter(Boolean).join(' '),
+      date,
+      acc ? `accuracy ${acc}` : '',
+      a.state === 'complete' ? (a.depth ? `analysed to depth ${a.depth}` : 'analysed') : a.state === 'none' ? 'not analysed' : `analysis ${a.state}`,
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const fav = !!row.favourite;
+    // A live update must not steal the keyboard focus from the control the user is on.
+    const focused = node.contains(document.activeElement) ? (document.activeElement as HTMLElement).className.split(' ').find((c) => c.startsWith('lr-')) : undefined;
+    node.className = `lib-row is-${out}`;
+    const resText = out === 'unknown' ? escapeHtml(row.result === '1/2-1/2' ? '½–½' : row.result) : OUTCOME_LABEL[out];
+    const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" title="${fav ? 'Favourite' : 'Add to favourites'}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
+    const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? 'Your accuracy in this game' : 'Accuracy appears once the game is analysed'}"><b>${acc || '–'}</b><span>acc</span></span>`;
+    const link = `<a class="lr-main" href="${formatRoute({ name: 'review', gameId: row.id })}" aria-label="${escapeHtml(label)}"></a>`;
+    const resHtml = `<span class="lr-res res-${out}" aria-hidden="true">${resText}</span>`;
+    const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}</span>`;
+    const statusHtml = `<span class="lr-status">${this.statusChip(a, row)}</span>`;
+    const openName = escapeHtml(opening ?? 'Opening unknown');
+    node.innerHTML = this.compact
+      ? `${link}${resHtml}${whoHtml}${accHtml}${favBtn}
+      <span class="lr-meta"><span class="lr-open-n">${openName}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
+      : `${link}${resHtml}${whoHtml}
+      <span class="lr-open" title="${escapeHtml(opening ?? '')}"><span class="lr-open-n">${openName}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
+      <span class="lr-tc"><b>${escapeHtml(tcText || '–')}</b><span>${escapeHtml(speed || platform)}</span></span>
+      <span class="lr-date"><span>${escapeHtml(date || '–')}</span><span class="lr-plat">${escapeHtml(platform)}</span></span>
+      ${accHtml}${statusHtml}${favBtn}`;
+    node.dataset['id'] = row.id;
+    node.dataset['index'] = String(i);
+    if (focused) node.querySelector<HTMLElement>(`.${focused}`)?.focus({ preventScroll: true });
+  }
+
+  /* -------------------------------------------------------------------- details */
+
+  private queueDetails(start: number, end: number): void {
+    const mid = (start + end) / 2;
+    const want: string[] = [];
+    for (let i = start; i < end; i++) {
+      const row = this.items[i];
+      if (!row) continue;
+      if (this.needsDetail(row) && !this.inflight.has(row.id) && !want.includes(row.id)) want.push(row.id);
+    }
+    want.sort((a, b) => Math.abs(this.indexOf(a) - mid) - Math.abs(this.indexOf(b) - mid));
+    this.wanted = want;
+    this.pump();
+  }
+
+  private indexOf(id: string): number {
+    return this.items.findIndex((r) => r.id === id);
+  }
+
+  private needsDetail(row: LibraryRow): boolean {
+    const d = this.details.get(row.id);
+    if (d && (!row.analysed || d.analysis_depth !== undefined)) return false;
+    if (row.white && row.black && row.time_control_raw !== undefined && row.favourite !== undefined && (!row.analysed || row.analysis_depth !== undefined)) return false;
+    return true;
+  }
+
+  private pump(): void {
+    while (this.inflight.size < CONCURRENCY && this.wanted.length) {
+      const id = this.wanted.shift() as string;
+      this.inflight.add(id);
+      void this.fetchDetail(id).finally(() => {
+        this.inflight.delete(id);
+        this.pump();
+      });
+    }
+  }
+
+  private async fetchDetail(id: string): Promise<void> {
+    const row = this.items.find((r) => r.id === id);
+    if (!row) return;
+    const version = this.version;
+    try {
+      const [game, analysis] = await Promise.allSettled([
+        this.deps.source.getGame(id),
+        row.analysed || this.deps.live.map.get(id)?.status === 'complete' ? this.deps.source.getAnalysis(id) : Promise.reject(new Error('not analysed')),
+      ]);
+      if (version !== this.version) return;
+      const g = game.status === 'fulfilled' ? game.value : null;
+      const an = analysis.status === 'fulfilled' ? analysis.value : null;
+      const side = g?.user_color ?? row.user_color ?? null;
+      const method = this.deps.getAccuracyMethod();
+      const report = an ? (method === 'lichess' ? an.accuracy : an.alt_accuracy) : null;
+      const acc = report ? (side === 'b' ? report.black.overall : report.white.overall) : null;
+      this.details.set(id, {
+        white: g?.white,
+        black: g?.black,
+        user_color: g?.user_color ?? null,
+        time_control_raw: g?.time_control.raw ?? null,
+        opening: g?.opening ? { eco: g.opening.eco, name: g.opening.name } : null,
+        favourite: g?.favourite ?? false,
+        analysis_depth: an ? an.depth : row.analysed ? null : undefined,
+        ply_count: g?.moves.length,
+        accuracy: acc,
+      });
+    } catch {
+      // Row stays as the list gave it; the next scroll tries again.
+      this.details.set(id, { analysis_depth: undefined });
+    }
+    this.sigs.delete(id);
+    if (this.active) this.paint();
+  }
+
+  /** Re-render everything on screen (accounts or settings changed what the rows say). */
+  private refreshVisible(force: boolean): void {
+    if (force) this.sigs.clear();
+    if (this.active) this.paint();
+  }
+
+  /* ------------------------------------------------------------------- events */
+
+  private onProgress(p: AnalysisProgress): void {
+    const i = this.items.findIndex((r) => r.id === p.gameId);
+    if (i < 0) return;
+    const row = this.items[i] as LibraryRow;
+    if (isPassDone(p)) {
+      this.items[i] = { ...row, analysed: true, analysis_depth: p.depth };
+      this.details.delete(row.id);
+    }
+    if (p.status === 'failed' || p.status === 'cancelled') this.deps.live.forget(p.gameId);
+    this.sigs.delete(row.id);
+    if (this.active) this.paint();
+  }
+
+  private onClick(e: MouseEvent): void {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+    if (!el) return;
+    const id = el.dataset['id'];
+    switch (el.dataset['action']) {
+      case 'goImport': this.deps.go({ name: 'import' }); break;
+      case 'toggleFilters': {
+        this.filtersOpen = !this.filtersOpen;
+        this.els.tools.classList.toggle('is-open', this.filtersOpen);
+        el.setAttribute('aria-expanded', String(this.filtersOpen));
+        break;
+      }
+      case 'toggleFav': this.setFilters({ favourite: !this.filters.favourite }); break;
+      case 'toggleAnalysed': this.setFilters({ analysed: !this.filters.analysed }); break;
+      case 'clearOne': this.clearOne(el.dataset['clear'] as string); break;
+      case 'clearAll': this.clearAll(); break;
+      case 'retryLoad': void this.load(true); break;
+      case 'toggleFavRow': if (id) void this.toggleFavourite(id); break;
+      case 'analyseRow': if (id) void this.analyse(id); break;
+      case 'cancelRow': if (id) void this.cancel(id); break;
+    }
+  }
+
+  private async toggleFavourite(id: string): Promise<void> {
+    const i = this.items.findIndex((r) => r.id === id);
+    if (i < 0) return;
+    const row = this.merge(this.items[i] as LibraryRow);
+    const next = !row.favourite;
+    this.items[i] = { ...(this.items[i] as LibraryRow), favourite: next };
+    this.sigs.delete(id);
+    this.paint();
+    try {
+      await this.deps.source.setFavourite(id, next);
+    } catch (e) {
+      this.items[i] = { ...(this.items[i] as LibraryRow), favourite: !next };
+      this.sigs.delete(id);
+      this.paint();
+      this.deps.toast(`Could not change the favourite: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async analyse(id: string): Promise<void> {
+    try {
+      await this.deps.source.requestAnalysis(id);
+    } catch (e) {
+      this.deps.toast(`Could not queue the analysis: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async cancel(id: string): Promise<void> {
+    try {
+      await this.deps.source.cancelAnalysis(id);
+    } catch (e) {
+      this.deps.toast(`Could not cancel: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement;
+    const li = target.closest<HTMLElement>('.lib-row');
+    if (!li || e.ctrlKey || e.metaKey || e.altKey) return;
+    const i = Number(li.dataset['index']);
+    const page = Math.max(1, Math.floor(this.els.scroll.clientHeight / this.rowH) - 1);
+    let next: number | null = null;
+    // Arrow keys move between rows; inside a row's own buttons left/right move between them.
+    if (e.key === 'ArrowDown') next = i + 1;
+    else if (e.key === 'ArrowUp') next = i - 1;
+    else if (e.key === 'PageDown') next = i + page;
+    else if (e.key === 'PageUp') next = i - page;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = this.items.length - 1;
+    else if ((e.key === 'f' || e.key === 'F') && !(target instanceof HTMLInputElement)) {
+      const id = li.dataset['id'];
+      if (id) void this.toggleFavourite(id);
+      e.preventDefault();
+      return;
+    }
+    if (next == null) return;
+    e.preventDefault();
+    this.focusRow(Math.max(0, Math.min(this.items.length - 1, next)));
+  }
+
+  private focusRow(index: number): void {
+    this.focusIndex = index;
+    const { scroll } = this.els;
+    const top = index * this.rowH;
+    if (top < scroll.scrollTop) scroll.scrollTop = top;
+    else if (top + this.rowH > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + this.rowH - scroll.clientHeight;
+    this.paint();
+    const node = [...this.nodes.values()].find((n) => Number(n.dataset['index']) === index);
+    node?.querySelector<HTMLElement>('.lr-main')?.focus({ preventScroll: true });
+  }
+}

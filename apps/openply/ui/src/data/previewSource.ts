@@ -1,0 +1,683 @@
+import { Chess } from 'chess.js';
+import type {
+  Account,
+  AccountPlatform,
+  AnalysisProgress,
+  AppSource,
+  DeepLinkEvent,
+  EngineStatus,
+  GameQuery,
+  ImportOutcome,
+  LibraryRow,
+  LinkHostReport,
+  Platform,
+  RequestOutcome,
+  SealedLiveWarning,
+  SyncOutcome,
+  Unsubscribe,
+} from './appTypes';
+import { buildCoachNotes, buildSummaryLine } from './coachGen';
+import { accuracyReports } from './derive';
+import { FixtureSource } from './fixtureSource';
+import type { SetSettingsOptions } from './source';
+import {
+  type Color,
+  type Game,
+  type GameAnalysis,
+  type GameResult,
+  type MoveClass,
+  type PlyAnalysis,
+  type ReviewBundle,
+  type ReviewSettings,
+  type Speed,
+} from './types';
+
+/**
+ * The browser build's backend: the three real analysed fixtures plus a deterministic synthetic
+ * archive, with an in-memory queue that replays the three analysis passes. It exists so the whole
+ * app (library, import, accounts, settings, live refinement) can be designed and tested without
+ * the desktop shell. Nothing here is product grading, and nothing in the Tauri build uses it.
+ */
+
+/** Verbatim copy of `SEALED_LIVE_WARNING` in apps/openply/src-tauri/src/sealed_live.rs. */
+export const PREVIEW_SEALED_LIVE_WARNING = `Turning this on lets OpenPly analyse games while they are still being played. Nothing from a running game is ever shown: no evaluation, no best move, no arrow, no class, no sound, no figure that moves with the position. The review opens, already analysed, once the game has ended.
+
+chess.com's Fair Play Policy says, verbatim:
+
+"Do not use chess engines, software of any kind, bots, plugins, browser extensions, or any tools that analyze positions during play."
+
+"Do not perform any automated analysis or "blunder checking" of your games in progress."
+
+Games against chess.com's bots are explicitly exempt from that rule.
+
+Enabling this is your own decision, not OpenPly's. You are responsible for how you use it, and a platform may close an account it finds breaking its own policy. OpenPly keeps the setting off until you confirm this warning.`;
+
+const TEMPLATES = ['game-1', 'game-2', 'game-3'] as const;
+const USER = 'thibault';
+const SETTINGS_KEY = 'openply.preview.settings.v2';
+const ACCOUNTS_KEY = 'openply.preview.accounts.v1';
+const FAVS_KEY = 'openply.preview.favourites.v1';
+
+const OPPONENTS = [
+  'brile50', 'alainping', 'Revontuli82', 'subziiro98', 'knightfall77', 'e4e5fan', 'QueenGambitX', 'pawnstorm',
+  'rookendgame', 'blitzbaron', 'zugzwang_zed', 'FianchettoFox', 'lazy_bishop', 'mate_in_three', 'tempo_tim', 'IsolatedPawn',
+  'castle_kate', 'sicilian_sam', 'dragon_dan', 'london_larry',
+];
+
+const OPENINGS: { eco: string; name: string }[] = [
+  { eco: 'B01', name: 'Scandinavian Defense: Mieses-Kotroc Variation' },
+  { eco: 'B23', name: 'Sicilian Defense: Grand Prix Attack' },
+  { eco: 'B90', name: 'Sicilian Defense: Najdorf Variation' },
+  { eco: 'C50', name: 'Italian Game: Giuoco Piano' },
+  { eco: 'D02', name: 'Queen\u2019s Pawn Game: London System' },
+  { eco: 'C00', name: 'French Defense: Exchange Variation' },
+  { eco: 'E60', name: 'King\u2019s Indian Defense' },
+  { eco: 'A45', name: 'Indian Defense: Normal Variation' },
+  { eco: 'B12', name: 'Caro-Kann Defense: Advance Variation' },
+  { eco: 'C42', name: 'Russian Game: Classical Attack' },
+  { eco: 'A10', name: 'English Opening' },
+  { eco: 'D35', name: 'Queen\u2019s Gambit Declined: Exchange Variation' },
+];
+
+/** Same generator everywhere so screenshots are reproducible. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface PreviewGame {
+  id: string;
+  /** Fixture the review is built from; null for games imported in the browser (no engine). */
+  template: (typeof TEMPLATES)[number] | null;
+  platform: Platform;
+  white: { name: string; rating: number | null; title: string | null };
+  black: { name: string; rating: number | null; title: string | null };
+  result: GameResult;
+  startedAt: number;
+  opening: { eco: string; name: string } | null;
+  analysed: boolean;
+  favourite: boolean;
+  /** Imported games: the real PGN-derived record. */
+  imported?: Game;
+}
+
+type Level = 0 | 1 | 2;
+
+const DEGRADE: Record<MoveClass, MoveClass> = {
+  brilliant: 'great',
+  great: 'best',
+  best: 'excellent',
+  excellent: 'good',
+  good: 'excellent',
+  book: 'book',
+  inaccuracy: 'good',
+  mistake: 'inaccuracy',
+  miss: 'good',
+  blunder: 'mistake',
+  forced: 'forced',
+};
+
+const PASS_DEPTHS = [12, 18, 24];
+
+function hash(n: number): number {
+  let h = (n * 2654435761) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995) >>> 0;
+  return (h ^ (h >>> 15)) >>> 0;
+}
+
+/** A shallower pass of the same game: a share of the plies grade one step off, then converge. */
+function shallower(analysis: GameAnalysis, level: Level, salt: number): GameAnalysis {
+  if (level === 0) return analysis;
+  const share = level === 2 ? 26 : 10;
+  const plies: PlyAnalysis[] = analysis.plies.map((p) => {
+    if (hash(p.ply * 31 + salt) % 100 >= share) return p;
+    const cls = DEGRADE[p.class];
+    if (cls === p.class) return p;
+    return { ...p, class: cls, ep_loss: p.ep_loss * 0.55, move_accuracy: Math.min(100, p.move_accuracy + 9) };
+  });
+  const reports = accuracyReports(plies);
+  const method = analysis.accuracy.method;
+  return {
+    ...analysis,
+    status: 'partial',
+    depth: PASS_DEPTHS[2 - level] ?? 12,
+    plies,
+    accuracy: method === 'lichess' ? reports.lichess : reports.ep,
+    alt_accuracy: method === 'lichess' ? reports.ep : reports.lichess,
+  };
+}
+
+interface Job {
+  id: string;
+  timers: ReturnType<typeof setTimeout>[];
+  pass: number;
+}
+
+export class PreviewSource extends FixtureSource implements AppSource {
+  readonly kind = 'preview' as const;
+
+  private games: PreviewGame[] = [];
+  private bundles = new Map<string, ReviewBundle>();
+  /** Analysis progress per game id: how many passes are stored (0..3). */
+  private passesDone = new Map<string, number>();
+  private jobs = new Map<string, Job>();
+  private queueOrder: string[] = [];
+  private progressHandlers = new Set<(p: AnalysisProgress) => void>();
+  private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
+  private settingsCache: ReviewSettings | null = null;
+  private linkInstalled = false;
+  private ready: Promise<void>;
+  private extraSeed = 1;
+
+  constructor(
+    total = 240,
+    private readonly latencyMs = 60,
+  ) {
+    super();
+    this.ready = this.seed(total);
+  }
+
+  private async seed(total: number): Promise<void> {
+    const rand = mulberry32(20261123);
+    const templates = await Promise.all(TEMPLATES.map((id) => this.templateBundle(id)));
+    const now = Date.now();
+    const favs = new Set<string>(this.readJson<string[]>(FAVS_KEY, []));
+    const games: PreviewGame[] = [];
+    for (let i = 0; i < Math.max(3, total); i++) {
+      const t = i % 3;
+      const tpl = templates[t] as ReviewBundle;
+      const userWhite = tpl.game.user_color === 'w';
+      const real = i < 3;
+      const opp = real
+        ? (userWhite ? tpl.game.black : tpl.game.white)
+        : { name: OPPONENTS[Math.floor(rand() * OPPONENTS.length)] as string, rating: null as number | null, title: null as string | null };
+      const base = real ? (userWhite ? tpl.game.white.rating : tpl.game.black.rating) ?? 1750 : 1650 + Math.floor(rand() * 260);
+      const oppRating = real ? opp.rating : base + Math.floor(rand() * 220) - 120;
+      const me = { name: USER, rating: base, title: null };
+      const them = { name: opp.name, rating: oppRating, title: i % 17 === 5 ? 'FM' : null };
+      const platform: Platform = real ? 'lichess' : rand() < 0.62 ? 'lichess' : 'chesscom';
+      const opening = real ? null : (OPENINGS[Math.floor(rand() * OPENINGS.length)] as { eco: string; name: string });
+      const id = real ? TEMPLATES[t] as string : `${platform}:${(0x4a00000 + i * 7919).toString(16)}${i}`;
+      games.push({
+        id,
+        template: TEMPLATES[t] as (typeof TEMPLATES)[number],
+        platform,
+        white: userWhite ? me : them,
+        black: userWhite ? them : me,
+        result: tpl.game.result,
+        startedAt: real ? (tpl.game.started_at ?? now - (i + 1) * 3 * 86400_000) : now - Math.round((i * 0.7 + rand() * 0.6) * 86400_000) - 3_600_000,
+        opening,
+        analysed: real || rand() < 0.72,
+        favourite: favs.has(id),
+        });
+    }
+    this.games = games;
+  }
+
+  /* ---------------------------------------------------------------- persistence */
+
+  private readJson<T>(key: string, fallback: T): T {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) return JSON.parse(raw) as T;
+    } catch {
+      /* unavailable storage: keep the in-memory value */
+    }
+    return fallback;
+  }
+
+  private writeJson(key: string, value: unknown): void {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* storage unavailable (private mode): the value lives for this session only */
+    }
+  }
+
+  /* ---------------------------------------------------------------------- reads */
+
+  private rowOf(g: PreviewGame): LibraryRow {
+    const tpl = g.imported ?? null;
+    const bundle = g.template ? this.bundles.get(g.template) : undefined;
+    const game = tpl ?? bundle?.game;
+    const accSide: Color = game?.user_color ?? 'w';
+    const acc = g.analysed && bundle ? (accSide === 'w' ? bundle.analysis.accuracy.white.overall : bundle.analysis.accuracy.black.overall) : null;
+    const opening = g.opening ?? game?.opening ?? null;
+    return {
+      id: g.id,
+      title: `${g.white.name} vs ${g.black.name}`,
+      subtitle: `${opening?.name ?? 'Game'} \u00b7 ${g.result}`,
+      platform: g.platform,
+      result: g.result,
+      speed: game?.time_control.speed ?? null,
+      started_at: g.startedAt,
+      accuracy: acc,
+      analysed: g.analysed,
+    };
+  }
+
+  override async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
+    await this.ready;
+    return this.games.slice(0, 50).map((g) => {
+      const r = this.rowOf(g);
+      return { id: r.id, title: r.title, subtitle: r.subtitle };
+    });
+  }
+
+  async listLibrary(query: GameQuery): Promise<LibraryRow[]> {
+    await this.ready;
+    await this.latency();
+    // The shell's Game carries ratings/colour/time control; the preview exposes them on the row
+    // the same way a richer `list_games` would, so the lazy path stays covered by the tests.
+    const q = query;
+    const needle = q.player?.trim().toLowerCase();
+    const rows = this.games
+      .filter((g) => !q.platform || g.platform === q.platform)
+      .filter((g) => !q.result || g.result === q.result)
+      .filter((g) => !q.favourite_only || g.favourite)
+      .filter((g) => !q.analysed_only || g.analysed)
+      .filter((g) => !needle || g.white.name.toLowerCase().includes(needle) || g.black.name.toLowerCase().includes(needle))
+      .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
+      .filter((g) => !q.speed || this.speedOf(g) === q.speed)
+      .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
+      .sort((a, b) => (q.sort === 'oldest_first' ? a.startedAt - b.startedAt : b.startedAt - a.startedAt));
+    const offset = q.offset ?? 0;
+    const limit = q.limit ?? rows.length;
+    return rows.slice(offset, offset + limit).map((g) => this.rowOf(g));
+  }
+
+  private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {
+    if (g.opening) return g.opening;
+    const o = g.imported?.opening ?? this.bundles.get(g.template ?? '')?.game.opening ?? null;
+    return o ? { eco: o.eco, name: o.name } : null;
+  }
+
+  private speedOf(g: PreviewGame): Speed | null {
+    return (g.imported?.time_control.speed ?? this.bundles.get(g.template ?? '')?.game.time_control.speed ?? null) as Speed | null;
+  }
+
+  private colourOf(g: PreviewGame): Color | null {
+    return g.imported?.user_color ?? this.bundles.get(g.template ?? '')?.game.user_color ?? null;
+  }
+
+  private latency(): Promise<void> {
+    return this.latencyMs <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, this.latencyMs));
+  }
+
+  private async templateBundle(id: string): Promise<ReviewBundle> {
+    const hit = this.bundles.get(id);
+    if (hit) return hit;
+    const b = await FixtureSource.prototype.getBundle.call(this, id);
+    this.bundles.set(id, b);
+    return b;
+  }
+
+  private find(id: string): PreviewGame {
+    const g = this.games.find((x) => x.id === id);
+    if (!g) throw new Error(`game not found: ${id}`);
+    return g;
+  }
+
+  /** What `get_bundle` returns for the passes stored so far (or the not-analysed error). */
+  override async getBundle(id: string): Promise<ReviewBundle> {
+    await this.ready;
+    const g = this.find(id);
+    if (!g.analysed) throw new Error(`game ${id} has not been analysed yet`);
+    if (!g.template) throw new Error(`game ${id} has not been analysed yet`);
+    const tpl = await this.templateBundle(g.template);
+    const done = this.passesDone.get(id) ?? 3;
+    const game = this.gameFor(g, tpl);
+    const full: GameAnalysis = { ...tpl.analysis, game_id: id, depth: 24, created_at: g.startedAt };
+    const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
+    const coach = buildCoachNotes(game, analysis, tpl.positions);
+    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis) };
+  }
+
+  override async getGame(id: string): Promise<Game> {
+    await this.ready;
+    const g = this.find(id);
+    if (g.imported) return { ...g.imported, favourite: g.favourite };
+    return this.gameFor(g, await this.templateBundle(g.template as string));
+  }
+
+  private gameFor(g: PreviewGame, tpl: ReviewBundle): Game {
+    return {
+      ...tpl.game,
+      id: g.id,
+      platform: g.platform,
+      white: { ...g.white },
+      black: { ...g.black },
+      started_at: g.startedAt,
+      opening: g.opening ? { eco: g.opening.eco, name: g.opening.name, book_plies: tpl.game.opening?.book_plies ?? 6 } : tpl.game.opening,
+      favourite: g.favourite,
+    };
+  }
+
+  override async getAnalysis(id: string): Promise<GameAnalysis> {
+    return (await this.getBundle(id)).analysis;
+  }
+
+  async setFavourite(id: string, favourite: boolean): Promise<void> {
+    await this.ready;
+    this.find(id).favourite = favourite;
+    this.writeJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
+  }
+
+  /* ------------------------------------------------------------------ settings */
+
+  override async getSettings(): Promise<ReviewSettings> {
+    if (!this.settingsCache) {
+      const stored = this.readJson<Partial<ReviewSettings>>(SETTINGS_KEY, {});
+      const base = await super.getSettings();
+      this.settingsCache = { ...base, sealed_live: false, engine_path: null, engine_depths: null, ...stored };
+    }
+    return { ...this.settingsCache };
+  }
+
+  override async setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
+    const current = await this.getSettings();
+    const wantsLive = settings.sealed_live ?? current.sealed_live ?? false;
+    if (wantsLive && !current.sealed_live && options.acknowledgedWarning !== true) {
+      throw new Error('settings: sealed live analysis can only be enabled with acknowledged_warning: true');
+    }
+    this.settingsCache = { ...settings, sealed_live: wantsLive };
+    this.writeJson(SETTINGS_KEY, this.settingsCache);
+    return { ...this.settingsCache };
+  }
+
+  async sealedLiveWarning(): Promise<SealedLiveWarning> {
+    const s = await this.getSettings();
+    return {
+      warning: PREVIEW_SEALED_LIVE_WARNING,
+      enabled: s.sealed_live === true,
+      acknowledgement_required: true,
+      key: 'link.sealed_live',
+    };
+  }
+
+  /* ----------------------------------------------------------------- import/sync */
+
+  async importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome> {
+    await this.ready;
+    await this.latency();
+    const outcome: ImportOutcome = { parsed: 0, inserted: 0, updated: 0, duplicates: 0, errors: [] };
+    const chunks = splitPgn(text);
+    for (const chunk of chunks) {
+      outcome.parsed += 1;
+      try {
+        const chess = new Chess();
+        chess.loadPgn(chunk);
+        const h = chess.getHeaders() as Record<string, string>;
+        const moves = chess.history({ verbose: true });
+        if (moves.length === 0) throw new Error(`game ${outcome.parsed}: no moves`);
+        const white = h['White'] ?? '?';
+        const black = h['Black'] ?? '?';
+        const when = parsePgnDate(h['UTCDate'] ?? h['Date'], h['UTCTime']);
+        const dupe = this.games.find((g) => g.white.name === white && g.black.name === black && g.startedAt === when);
+        if (dupe) {
+          outcome.duplicates += 1;
+          continue;
+        }
+        const result = (['1-0', '0-1', '1/2-1/2'].includes(h['Result'] ?? '') ? h['Result'] : '*') as GameResult;
+        const id = `${platformHint ?? 'unknown'}:import-${this.extraSeed++}`;
+        const game = this.importedGame(id, h, white, black, result, when, moves.map((m) => m.san));
+        this.games.push({
+          id,
+          template: null,
+          platform: platformHint ?? 'unknown',
+          white: { name: white, rating: num(h['WhiteElo']), title: null },
+          black: { name: black, rating: num(h['BlackElo']), title: null },
+          result,
+          startedAt: when,
+          opening: h['Opening'] ? { eco: h['ECO'] ?? '', name: h['Opening'] } : null,
+          analysed: false,
+          favourite: false,
+          imported: game,
+        });
+        outcome.inserted += 1;
+      } catch (e) {
+        outcome.errors.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    return outcome;
+  }
+
+  private importedGame(id: string, h: Record<string, string>, white: string, black: string, result: GameResult, when: number, sans: string[]): Game {
+    const chess = new Chess();
+    const moves = sans.map((san, i) => {
+      const m = chess.move(san);
+      return { ply: i + 1, san, uci: `${m.from}${m.to}${m.promotion ?? ''}`, fen_after: chess.fen(), clock_ms: null, think_ms: null };
+    });
+    const raw = h['TimeControl'] ?? '-';
+    const [base, inc] = raw.split('+').map((x) => Number(x));
+    return {
+      id,
+      platform: 'unknown',
+      external_id: null,
+      url: null,
+      white: { name: white, rating: num(h['WhiteElo']), title: null },
+      black: { name: black, rating: num(h['BlackElo']), title: null },
+      user_color: null,
+      result,
+      termination: h['Termination'] ?? null,
+      time_control: {
+        raw,
+        initial_ms: (base || 0) * 1000,
+        increment_ms: (inc || 0) * 1000,
+        delay_ms: 0,
+        delay_kind: 'none',
+        periods: [],
+        daily_seconds_per_move: null,
+        speed: base ? (base < 180 ? 'bullet' : base < 480 ? 'blitz' : base < 1500 ? 'rapid' : 'classical') : null,
+        speed_origin: 'derived',
+      },
+      rated: null,
+      started_at: when,
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moves,
+      opening: h['Opening'] ? { eco: h['ECO'] ?? null, name: h['Opening'], book_plies: null } : null,
+      favourite: false,
+    };
+  }
+
+  private accounts: Account[] | null = null;
+
+  async listAccounts(): Promise<Account[]> {
+    if (!this.accounts) {
+      this.accounts = this.readJson<Account[]>(ACCOUNTS_KEY, [
+        { platform: 'lichess', username: USER, synced_until: Date.now() - 2 * 86400_000, last_sync_at: Date.now() - 3 * 3600_000, enabled: true },
+      ]);
+    }
+    return this.accounts.map((a) => ({ ...a }));
+  }
+
+  async addAccount(platform: AccountPlatform, username: string): Promise<Account> {
+    const name = username.trim();
+    if (!name) throw new Error('invalid input: a username is required');
+    const list = await this.listAccounts();
+    const existing = list.find((a) => a.platform === platform && a.username.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    const account: Account = { platform, username: name, synced_until: null, last_sync_at: null, enabled: true };
+    this.accounts = [...list, account];
+    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    return account;
+  }
+
+  async removeAccount(platform: string, username: string): Promise<void> {
+    const list = await this.listAccounts();
+    this.accounts = list.filter((a) => !(a.platform === platform && a.username === username));
+    this.writeJson(ACCOUNTS_KEY, this.accounts);
+  }
+
+  async syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {
+    await this.ready;
+    const name = username.trim();
+    if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, 1800));
+    if (/^nosuch|^missing/i.test(name)) {
+      throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
+    }
+    const rand = mulberry32(hash(name.length * 977 + this.games.length));
+    const fresh = 6 + Math.floor(rand() * 7);
+    const now = Date.now();
+    for (let i = 0; i < fresh; i++) {
+      const tpl = TEMPLATES[i % 3] as (typeof TEMPLATES)[number];
+      const bundle = await this.templateBundle(tpl);
+      const userWhite = bundle.game.user_color === 'w';
+      const opp = { name: OPPONENTS[Math.floor(rand() * OPPONENTS.length)] as string, rating: 1600 + Math.floor(rand() * 300), title: null };
+      const me = { name, rating: 1700 + Math.floor(rand() * 120), title: null };
+      this.games.unshift({
+        id: `${platform}:sync-${this.extraSeed++}`,
+        template: tpl,
+        platform,
+        white: userWhite ? me : opp,
+        black: userWhite ? opp : me,
+        result: bundle.game.result,
+        startedAt: now - i * 1_800_000,
+        opening: OPENINGS[Math.floor(rand() * OPENINGS.length)] as { eco: string; name: string },
+        analysed: false,
+        favourite: false,
+      });
+    }
+    const list = await this.listAccounts();
+    this.accounts = list.map((a) => (a.platform === platform && a.username === username ? { ...a, last_sync_at: now, synced_until: now } : a));
+    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    return { platform, username: name, fetched: fresh + 3, inserted: fresh, updated: 0, duplicates: 3, synced_until: now };
+  }
+
+  /* ------------------------------------------------------------ analysis queue */
+
+  async requestAnalysis(id: string): Promise<RequestOutcome> {
+    await this.ready;
+    const g = this.find(id);
+    if (this.jobs.has(id)) return this.jobs.get(id)?.pass === -1 ? 'already_queued' : 'already_running';
+    const job: Job = { id, timers: [], pass: -1 };
+    this.jobs.set(id, job);
+    this.queueOrder.push(id);
+    this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'queued' });
+    const total = (g.imported?.moves.length ?? 50) + 1;
+    const at = (ms: number, fn: () => void) => job.timers.push(globalThis.setTimeout(fn, ms));
+
+    if (!g.template) {
+      // Imported in the browser: there is no engine to run.
+      at(500, () => {
+        this.finish(id);
+        this.emit({ gameId: id, pass: 0, total, depth: 0, status: 'failed' });
+      });
+      return 'queued';
+    }
+
+    let t = 350;
+    for (let pass = 0; pass < 3; pass++) {
+      const steps = 12;
+      at(t, () => (job.pass = pass));
+      for (let k = 0; k < steps; k++) {
+        const index = Math.round(((k + 1) / steps) * (total - 1));
+        at(t + 60 + k * (pass === 0 ? 90 : 140), () => this.emit({ gameId: id, pass, index, total, depth: PASS_DEPTHS[pass] as number, status: 'running' }));
+      }
+      t += 60 + steps * (pass === 0 ? 90 : 140) + 80;
+      at(t, () => {
+        this.passesDone.set(id, pass + 1);
+        g.analysed = true;
+        const complete = pass === 2;
+        if (complete) this.finish(id);
+        this.emit({ gameId: id, pass, total, depth: PASS_DEPTHS[pass] as number, status: complete ? 'complete' : 'partial' });
+      });
+      t += 900;
+    }
+    return 'queued';
+  }
+
+  private finish(id: string): void {
+    const job = this.jobs.get(id);
+    if (job) job.timers.forEach((x) => globalThis.clearTimeout(x));
+    this.jobs.delete(id);
+    this.queueOrder = this.queueOrder.filter((x) => x !== id);
+  }
+
+  async cancelAnalysis(id: string): Promise<boolean> {
+    const job = this.jobs.get(id);
+    if (!job) return false;
+    this.finish(id);
+    this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'cancelled' });
+    return true;
+  }
+
+  private emit(p: AnalysisProgress): void {
+    for (const h of this.progressHandlers) h(p);
+  }
+
+  async engineStatus(): Promise<EngineStatus> {
+    return {
+      path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
+      name: 'Stockfish 19 (preview, not running)',
+      running: this.jobs.size > 0,
+      candidates: [
+        { path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe', name: 'Stockfish 19' },
+        { path: 'C:\\Program Files\\Lichess\\stockfish.exe', name: 'Stockfish 18' },
+      ],
+      threads: 7,
+      hash_mb: 512,
+      queued: Math.max(0, this.queueOrder.length - 1),
+      active: this.queueOrder[0] ?? null,
+    };
+  }
+
+  async installLinkHost(): Promise<LinkHostReport> {
+    await this.latency();
+    this.linkInstalled = true;
+    return { installed: true, host: 'org.openply.link', manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json', registry_key: 'HKCU\\Software\\Mozilla\\NativeMessagingHosts\\org.openply.link' };
+  }
+
+  async uninstallLinkHost(): Promise<LinkHostReport> {
+    await this.latency();
+    this.linkInstalled = false;
+    return { installed: false, host: 'org.openply.link', manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json', registry_key: null };
+  }
+
+  get linkHostInstalled(): boolean {
+    return this.linkInstalled;
+  }
+
+  async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
+    this.progressHandlers.add(handler);
+    return () => this.progressHandlers.delete(handler);
+  }
+
+  async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {
+    this.deepHandlers.add(handler);
+    return () => this.deepHandlers.delete(handler);
+  }
+
+  /** Browser-only hook: behave as if the shell had emitted `deep-link`. */
+  emitDeepLink(link: DeepLinkEvent): void {
+    for (const h of this.deepHandlers) h(link);
+  }
+}
+
+/* --------------------------------------------------------------------- helpers */
+
+export function splitPgn(text: string): string[] {
+  const normalised = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalised) return [];
+  const parts = normalised.split(/\n\s*\n(?=\[Event )/);
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+function num(v: string | undefined): number | null {
+  const n = v ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+function parsePgnDate(date: string | undefined, time: string | undefined): number {
+  const m = /^(\d{4})\.(\d{2}|\?\?)\.(\d{2}|\?\?)$/.exec(date ?? '');
+  if (!m) return Date.now();
+  const [hh, mm, ss] = (time ?? '00:00:00').split(':').map((x) => Number(x) || 0);
+  return Date.UTC(Number(m[1]), (Number(m[2]) || 1) - 1, Number(m[3]) || 1, hh, mm, ss);
+}
