@@ -5,7 +5,7 @@
 .app {
   --top-h: 52px;
   --bar-h: 40px;
-  height: 100dvh;
+  height: 100%;
   display: grid;
   grid-template-rows: var(--top-h) minmax(0, 1fr);
   background: var(--bg);

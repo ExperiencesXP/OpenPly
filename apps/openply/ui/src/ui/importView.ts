@@ -1,0 +1,269 @@
+import type { AppSource, ImportOutcome, Platform } from '../data/appTypes';
+import { formatCount } from '../logic/library';
+import { countGames, formatBytes, mergePgnSources, type PgnFile } from '../logic/pgn';
+import type { Route } from '../logic/router';
+import type { AccountsModel } from '../state/accounts';
+import { AccountsPanel } from './accounts';
+import { escapeHtml, icons } from './icons';
+
+interface Deps {
+  source: AppSource;
+  accounts: AccountsModel;
+  go(route: Route): void;
+  /** Games were stored; the library should reload. */
+  gamesChanged(): void;
+  toast(message: string): void;
+}
+
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+
+/** Paste PGN, drop or choose .pgn files, and link accounts. */
+export class ImportView {
+  private files: PgnFile[] = [];
+  private busy = false;
+  private result: { outcome: ImportOutcome; elapsedMs: number } | { error: string } | null = null;
+  private note = '';
+  private panel: AccountsPanel;
+  private els!: {
+    text: HTMLTextAreaElement;
+    drop: HTMLElement;
+    chips: HTMLElement;
+    meta: HTMLElement;
+    go: HTMLButtonElement;
+    hint: HTMLSelectElement;
+    result: HTMLElement;
+    notice: HTMLElement;
+    file: HTMLInputElement;
+  };
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly deps: Deps,
+  ) {
+    host.setAttribute('aria-labelledby', 'impTitle');
+    host.innerHTML = `
+      <header class="view-head"><div class="vh-title"><h1 id="impTitle" tabindex="-1">Import</h1></div></header>
+      <div class="view-body">
+        <div class="imp-grid">
+          <section class="card imp-pgn" aria-labelledby="impPgnH">
+            <div class="card-head"><h2 id="impPgnH">Paste or drop a PGN</h2><p class="muted">One game or a whole file. Games already in the archive are recognised and skipped.</p></div>
+            <div class="imp-notice" id="impNotice" role="status" hidden></div>
+            <div class="dropzone" id="impDrop">
+              <textarea id="impText" spellcheck="false" autocomplete="off" aria-label="PGN text" placeholder="[Event &quot;Rated blitz game&quot;]&#10;[White &quot;you&quot;]&#10;[Black &quot;opponent&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 ..."></textarea>
+              <div class="dz-hint" aria-hidden="true">${icons.file(26)}<b>Drop a .pgn file here</b><span>or paste text above</span></div>
+            </div>
+            <div class="imp-chips" id="impChips" aria-label="Files to import"></div>
+            <div class="imp-row">
+              <label class="sel sel-inline"><span class="sr-only">Where the games were played</span><select id="impHint" aria-label="Where the games were played"><option value="">Detect the platform</option><option value="chesscom">chess.com</option><option value="lichess">Lichess</option><option value="otb">Over the board</option><option value="unknown">Other</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+              <button class="chip-btn" id="impPick" type="button">${icons.file(14)}<span>Choose files</span></button>
+              <input type="file" id="impFile" accept=".pgn,.txt,text/plain,application/x-chess-pgn" multiple hidden />
+              <span class="imp-meta" id="impMeta" aria-live="polite"></span>
+              <button class="btn-primary" id="impGo" type="button">${icons.importIcon(15)}<span>Import games</span></button>
+            </div>
+            <div id="impResult" aria-live="polite"></div>
+          </section>
+          <section class="card imp-acct" aria-labelledby="impAcctH">
+            <div class="card-head"><h2 id="impAcctH">Link an account</h2><p class="muted">Pulls your public games from chess.com or Lichess. OpenPly only ever reads them; it never signs in.</p></div>
+            <div id="impAcct"></div>
+          </section>
+        </div>
+      </div>`;
+    const q = <T extends HTMLElement>(id: string) => host.querySelector<T>(`#${id}`) as T;
+    this.els = {
+      text: q('impText'),
+      drop: q('impDrop'),
+      chips: q('impChips'),
+      meta: q('impMeta'),
+      go: q('impGo'),
+      hint: q('impHint'),
+      result: q('impResult'),
+      notice: q('impNotice'),
+      file: q('impFile'),
+    };
+    this.panel = new AccountsPanel(q('impAcct'), deps.accounts, { goLibrary: () => deps.go({ name: 'library' }) });
+    this.bind();
+    this.renderMeta();
+  }
+
+  focusTitle(): void {
+    this.host.querySelector<HTMLElement>('#impTitle')?.focus({ preventScroll: true });
+  }
+
+  /** Deep link or navigation: pre-fill, never start anything. */
+  apply(route: Extract<Route, { name: 'import' }>): void {
+    if (route.pgn !== undefined) {
+      this.els.text.value = route.pgn;
+      this.note = 'Pre-filled from a link. Check the games, then import them.';
+      this.result = null;
+      this.render();
+      this.renderMeta();
+    }
+    if (route.source || route.user) {
+      this.panel.prefill(route.source, route.user);
+      this.note = `Opened for ${route.user ? `${route.user} on ` : ''}${route.source === 'lichess' ? 'Lichess' : route.source === 'chesscom' ? 'chess.com' : 'an account'}. Press Link and sync to continue.`;
+      this.render();
+    }
+  }
+
+  private bind(): void {
+    const { text, drop, file, go } = this.els;
+    text.addEventListener('input', () => this.renderMeta());
+    this.host.querySelector('#impPick')?.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => {
+      void this.addFiles([...(file.files ?? [])]);
+      file.value = '';
+    });
+    go.addEventListener('click', () => void this.run());
+    this.els.chips.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-remove]');
+      if (!b) return;
+      this.files.splice(Number(b.dataset['remove']), 1);
+      this.render();
+      this.renderMeta();
+    });
+    this.els.result.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      if (!b) return;
+      if (b.dataset['act'] === 'library') this.deps.go({ name: 'library' });
+      if (b.dataset['act'] === 'again') {
+        this.result = null;
+        this.render();
+        text.focus();
+      }
+    });
+    let depth = 0;
+    const over = (on: boolean) => drop.classList.toggle('is-over', on);
+    this.host.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      depth++;
+      over(true);
+    });
+    this.host.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    });
+    this.host.addEventListener('dragleave', () => {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) over(false);
+    });
+    this.host.addEventListener('drop', (e) => {
+      depth = 0;
+      over(false);
+      const dropped = [...(e.dataTransfer?.files ?? [])];
+      if (dropped.length === 0) return;
+      e.preventDefault();
+      void this.addFiles(dropped);
+    });
+  }
+
+  private async addFiles(list: File[]): Promise<void> {
+    const rejected: string[] = [];
+    for (const f of list) {
+      if (f.size > MAX_FILE_BYTES) {
+        rejected.push(`${f.name} is larger than ${formatBytes(MAX_FILE_BYTES)}`);
+        continue;
+      }
+      if (!/\.(pgn|txt)$/i.test(f.name) && f.type && !f.type.startsWith('text/') && f.type !== 'application/x-chess-pgn') {
+        rejected.push(`${f.name} is not a PGN file`);
+        continue;
+      }
+      try {
+        const text = await f.text();
+        if (!/\[\w+\s+"/.test(text) && !/\b1\.\s*\S/.test(text)) {
+          rejected.push(`${f.name} does not look like a PGN`);
+          continue;
+        }
+        this.files.push({ name: f.name, size: f.size, text });
+      } catch {
+        rejected.push(`${f.name} could not be read`);
+      }
+    }
+    this.result = null;
+    this.note = rejected.length ? rejected.join('. ') + '.' : '';
+    this.render();
+    this.renderMeta();
+  }
+
+  private renderMeta(): void {
+    const pasted = this.els.text.value;
+    const games = countGames(mergePgnSources(pasted, this.files));
+    this.els.meta.textContent = games === 0 ? 'Nothing to import yet' : `${formatCount(games)} game${games === 1 ? '' : 's'} ready`;
+    this.els.go.disabled = this.busy || games === 0;
+  }
+
+  private render(): void {
+    const { chips, result, notice, go } = this.els;
+    chips.innerHTML = this.files
+      .map(
+        (f, i) =>
+          `<span class="fchip is-file">${icons.file(13)}<span>${escapeHtml(f.name)}</span><small>${formatCount(countGames(f.text))} games \u00b7 ${formatBytes(f.size)}</small><button type="button" data-remove="${i}" aria-label="Remove ${escapeHtml(f.name)}">${icons.close(12)}</button></span>`,
+      )
+      .join('');
+    notice.hidden = !this.note;
+    notice.textContent = this.note;
+    notice.classList.toggle('is-warn', /not|larger|could not|does not/.test(this.note));
+    go.disabled = this.busy;
+    go.innerHTML = this.busy ? `<i class="an-spin on-primary"></i><span>Importing\u2026</span>` : `${icons.importIcon(15)}<span>Import games</span>`;
+    result.innerHTML = this.resultHtml();
+    this.host.classList.toggle('is-busy', this.busy);
+  }
+
+  private resultHtml(): string {
+    const r = this.result;
+    if (this.busy) {
+      return `<div class="imp-progress" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>Parsing and storing the games. Large files take a few seconds.</span></div>`;
+    }
+    if (!r) return '';
+    if ('error' in r) {
+      return `<div class="imp-result is-warn" role="alert"><div class="ir-head">${icons.warn(18)}<h3>Nothing was imported</h3></div><p>${escapeHtml(r.error)}</p></div>`;
+    }
+    const o = r.outcome;
+    const tile = (n: number, label: string, tone = '') => `<div class="ir-tile ${tone}"><b>${formatCount(n)}</b><span>${label}</span></div>`;
+    const errors = o.errors.length
+      ? `<details class="ir-errors"><summary>${formatCount(o.errors.length)} game${o.errors.length === 1 ? '' : 's'} could not be imported</summary><ul>${o.errors
+          .slice(0, 25)
+          .map((e) => `<li>${escapeHtml(e)}</li>`)
+          .join('')}${o.errors.length > 25 ? `<li class="muted">and ${o.errors.length - 25} more</li>` : ''}</ul></details>`
+      : '';
+    const stored = o.inserted + o.updated;
+    const head =
+      stored > 0
+        ? `Imported ${formatCount(o.inserted)} new game${o.inserted === 1 ? '' : 's'}`
+        : o.duplicates > 0 && o.errors.length === 0
+          ? 'Everything was already in the archive'
+          : 'No games were imported';
+    return `<div class="imp-result ${stored > 0 ? 'is-ok' : o.errors.length ? 'is-warn' : ''}" role="status">
+      <div class="ir-head">${stored > 0 ? icons.check(18) : icons.info(18)}<h3>${head}</h3><span class="muted">${(r.elapsedMs / 1000).toFixed(1)} s</span></div>
+      <div class="ir-tiles">${tile(o.parsed, 'found')}${tile(o.inserted, 'new', o.inserted ? 'is-good' : '')}${tile(o.updated, 'updated')}${tile(o.duplicates, 'duplicates')}${tile(o.errors.length, 'failed', o.errors.length ? 'is-bad' : '')}</div>
+      ${errors}
+      <div class="ir-actions">${stored > 0 ? `<button class="chip-btn" data-act="library" data-primary>${icons.library(14)}<span>View in the library</span></button>` : ''}<button class="chip-btn" data-act="again">Import more</button></div>
+    </div>`;
+  }
+
+  private async run(): Promise<void> {
+    if (this.busy) return;
+    const text = mergePgnSources(this.els.text.value, this.files);
+    if (countGames(text) === 0) return;
+    this.busy = true;
+    this.result = null;
+    this.render();
+    const started = performance.now();
+    try {
+      const hint = (this.els.hint.value || null) as Platform | null;
+      const outcome = await this.deps.source.importPgn(text, hint);
+      this.result = { outcome, elapsedMs: performance.now() - started };
+      if (outcome.inserted + outcome.updated > 0) {
+        this.deps.gamesChanged();
+        this.els.text.value = '';
+        this.files = [];
+        this.note = '';
+      }
+    } catch (e) {
+      this.result = { error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      this.busy = false;
+      this.render();
+      this.renderMeta();
+      this.els.result.querySelector<HTMLElement>('.imp-result')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+}

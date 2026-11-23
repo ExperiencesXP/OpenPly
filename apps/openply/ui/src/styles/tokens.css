@@ -64,6 +64,12 @@
   --board-light: #eeeed2;
   --board-dark: #769656;
 
+  /* Outcomes and states */
+  --win: #81b64c;
+  --loss: #e5503f;
+  --draw: #a09e9b;
+  --warn: #f0a030;
+
   --primary: #81b64c;
   --primary-hover: #95c75f;
   --primary-press: #6a9a3d;

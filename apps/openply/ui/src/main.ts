@@ -5,13 +5,26 @@ import './styles/board.css';
 import './styles/layout.css';
 import './styles/components.css';
 import './styles/summary.css';
-import { FixtureSource } from './data/fixtureSource';
+import './styles/shell.css';
+import './styles/library.css';
+import './styles/screens.css';
+import type { AppSource } from './data/appTypes';
+import { PreviewSource } from './data/previewSource';
 import { TauriSource, isTauri } from './data/tauriSource';
-import { App } from './ui/app';
+import { Shell } from './ui/shell';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');
-const app = new App(host, isTauri() ? new TauriSource() : new FixtureSource());
-void app.start();
-// Handy for the browser console while reviewing the design.
-(window as unknown as { openply: App }).openply = app;
+
+/** Browser build only: `?games=2400` sizes the preview archive (virtualisation checks). */
+function previewSize(): number {
+  const n = Number(new URLSearchParams(location.search).get('games'));
+  return Number.isFinite(n) && n >= 3 && n <= 20000 ? Math.floor(n) : 240;
+}
+
+const source: AppSource = isTauri() ? new TauriSource() : new PreviewSource(previewSize());
+const shell = new Shell(host, source);
+void shell.start();
+
+// Handy for the browser console while reviewing the design; the preview also feeds deep links here.
+(window as unknown as { openply: Shell }).openply = shell;
