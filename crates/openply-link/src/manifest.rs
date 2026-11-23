@@ -112,15 +112,10 @@ pub fn manifest_path(host: NativeHost) -> PathBuf {
     }
 }
 
-fn project_dirs() -> Option<directories::ProjectDirs> {
-    directories::ProjectDirs::from("org", "OpenPly", "OpenPly")
-}
-
-/// OpenPly's per-user data directory (archive, logs, host manifest).
+/// OpenPly's per-user data directory (archive, logs, host manifest). Shared with the desktop app
+/// through `openply_core::paths`, so both open the same archive.
 pub fn data_dir() -> PathBuf {
-    project_dirs()
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
+    openply_core::paths::default_data_dir()
 }
 
 fn home_dir() -> PathBuf {

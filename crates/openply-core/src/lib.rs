@@ -14,6 +14,7 @@ pub mod envelope;
 pub mod error;
 pub mod ids;
 pub mod model;
+pub mod paths;
 pub mod timecontrol;
 
 pub use analysis::*;
