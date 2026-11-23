@@ -34,6 +34,8 @@ pub(crate) struct PlyCtx {
     pub moved: Piece,
     /// The move was castling.
     pub castled: bool,
+    /// The move delivered checkmate.
+    pub is_mate: bool,
     /// A piece the played line gives up, found by walking the PV.
     pub sacrifice: Option<(Role, Square)>,
     pub played_motifs: Vec<Motif>,
@@ -91,6 +93,7 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
     let record = game.moves.get(index);
 
     let played_motifs = motifs::detect(&fen_before, std::slice::from_ref(&ply.uci), 1);
+    let is_mate = after.is_checkmate();
     let best_motifs = if ply.best_pv.is_empty() {
         ply.best_uci
             .as_ref()
@@ -99,6 +102,11 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
     } else {
         motifs::detect(&fen_before, &ply.best_pv, 2)
     };
+    let mut played_motifs = played_motifs;
+    // A move that mates forks nothing worth talking about.
+    if is_mate {
+        played_motifs.retain(|m| m.id != "fork");
+    }
     let threats = motifs::detect_threats(&fen_after);
     let mut own_loose = helpers::loose_piece(&after, ply.color);
     // A piece that was just traded for something at least as valuable is not "lost", and a move
@@ -139,6 +147,7 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
         to,
         moved,
         castled: moved.role == Role::King && from.file().distance(to.file()) == 2,
+        is_mate,
         sacrifice,
         played_motifs,
         best_motifs,
@@ -351,6 +360,10 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
 fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'static str], Slots) {
     let mut slots = base_slots(ctx);
     match situation {
+        Situation::Best if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
+        Situation::Excellent if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
+        Situation::Good if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
+        Situation::Great if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
         Situation::Best if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
         Situation::Excellent if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
         Situation::Good if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
@@ -432,6 +445,10 @@ fn base_slots(ctx: &PlyCtx) -> Slots {
 }
 
 fn better_eval_text(ctx: &PlyCtx) -> String {
+    // A mate is a mate: the expected-points inversion would print a meaningless +8.0.
+    if let Score::Mate(_) = ctx.score_before {
+        return helpers::score_text(ctx.score_before);
+    }
     match ctx.ep_if_best {
         Some(ep) => helpers::ep_eval_text(ep),
         None => helpers::score_text(ctx.score_before),
@@ -480,14 +497,20 @@ fn better(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
             }
         }
     }
-    if motifs::contains(&ctx.best_motifs, "fork").is_some() {
+    if ctx.mate_available {
+        // Nothing else is worth saying when the better move mates.
+        pool.clear();
+        pool.push(copy::ACHIEVEMENT_MATE);
+    } else if motifs::contains(&ctx.best_motifs, "fork").is_some() {
         pool.push(copy::ACHIEVEMENT_FORK);
     }
-    pool.extend(match ctx.phase {
-        Phase::Opening => copy::ACHIEVEMENTS_OPENING,
-        Phase::Middlegame => copy::ACHIEVEMENTS_MIDDLEGAME,
-        Phase::Endgame => copy::ACHIEVEMENTS_ENDGAME,
-    });
+    if !ctx.mate_available {
+        pool.extend(match ctx.phase {
+            Phase::Opening => copy::ACHIEVEMENTS_OPENING,
+            Phase::Middlegame => copy::ACHIEVEMENTS_MIDDLEGAME,
+            Phase::Endgame => copy::ACHIEVEMENTS_ENDGAME,
+        });
+    }
     let usable: Vec<&'static str> = pool
         .into_iter()
         .filter(|t| copy::render(t, &slots).is_some())
@@ -1010,8 +1033,12 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
 
     if let Some((role, victim, attacker)) = ctx.own_loose {
         let mut line = vec![ctx.uci.clone()];
-        if let Some((_, uci)) = ctx.punish.as_ref() {
-            line.push(uci.clone());
+        if let Some((_, uci)) = ctx
+            .punish
+            .clone()
+            .or_else(|| helpers::capture_on(&ctx.after, victim))
+        {
+            line.push(uci);
         }
         buttons.push(VisualButton {
             action: VisualAction::ShowLostPiece,

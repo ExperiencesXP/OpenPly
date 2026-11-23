@@ -114,6 +114,19 @@ pub(crate) fn punishing_reply(pos: &Chess) -> Option<(String, String)> {
     Some((san, uci))
 }
 
+/// The side to move's first legal capture on `square`, in SAN: the move that takes the piece a
+/// sentence just called loose.
+pub(crate) fn capture_on(pos: &Chess, square: Square) -> Option<(String, String)> {
+    for mv in pos.legal_moves() {
+        if mv.to() != square || !mv.is_capture() {
+            continue;
+        }
+        let uci = uci_of(mv);
+        return san_of(pos, &uci);
+    }
+    None
+}
+
 /// A piece of `owner` that is attacked and not adequately defended after the move: the piece the
 /// player just left hanging. Returns the piece, its square and the square of the cheapest attacker.
 pub(crate) fn loose_piece(
