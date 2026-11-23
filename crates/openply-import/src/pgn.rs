@@ -35,10 +35,10 @@ pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Ve
 /// Render a game back to PGN: original headers, SAN moves, `%clk` comments, and (when given)
 /// class annotations as NAG glyphs.
 ///
-/// `annotations` is indexed by ply (0 = first move) and holds a class name as
-/// `openply_core::MoveClass` renders it. `brilliant`/`great` become `!!`/`!`,
-/// `inaccuracy`/`mistake`/`blunder` become `?!`/`?`/`??`; the other classes have no glyph in PGN's
-/// standard NAG set and render without one.
+/// `annotations` is indexed by ply (0 = first move) and holds a
+/// [`openply_core::MoveClass::id`]; the glyph is [`openply_core::MoveClass::annotation`], so
+/// `brilliant`/`great` become `!!`/`!`, `inaccuracy`/`mistake`/`blunder` become `?!`/`?`/`??` and
+/// the other classes render without a glyph.
 pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> String {
     let headers = Headers::scan(&game.pgn);
     let mut out = String::new();
@@ -843,14 +843,7 @@ fn render_movetext(game: &Game, annotations: Option<&[Option<&'static str>]>) ->
 }
 
 fn nag_glyph(class: &str) -> Option<&'static str> {
-    match class.to_ascii_lowercase().as_str() {
-        "brilliant" => Some("!!"),
-        "great" => Some("!"),
-        "inaccuracy" => Some("?!"),
-        "mistake" => Some("?"),
-        "blunder" => Some("??"),
-        _ => None,
-    }
+    openply_core::MoveClass::from_id(class).and_then(openply_core::MoveClass::annotation)
 }
 
 fn format_clock(ms: u64) -> String {
