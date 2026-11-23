@@ -1,0 +1,464 @@
+//! Engine discovery state and the one engine process the app keeps.
+//!
+//! `openply_engine::discover` probes candidates at startup; the result is kept here so the settings
+//! UI can offer it and the worker can start the engine lazily, on the first game that needs one.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use openply_core::{Backend, EngineProfile, GameEvals};
+use openply_engine::analyze::{Progress, analyse_game};
+use openply_engine::discover::Candidate;
+use openply_engine::process::{Engine, EngineConfig, EngineIdentity};
+use openply_engine::{EngineError, Result as EngineResult};
+use serde::Serialize;
+use tokio::sync::{mpsc, watch};
+
+use crate::queue::{AnalyseRequest, BoxFuture, Runner};
+
+/// Hash size for the app's single engine process.
+pub const HASH_MB: u32 = 512;
+
+/// Leave one core to the webview, never fewer than one.
+pub fn default_threads() -> u16 {
+    let cores = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(2);
+    u16::try_from(cores.saturating_sub(1).max(1)).unwrap_or(u16::MAX)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CandidateInfo {
+    pub path: String,
+    pub name: String,
+}
+
+/// What `engine_status` reports to the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EngineStatus {
+    /// Path of the engine the next analysis will use, if any.
+    pub path: Option<String>,
+    /// `id name` of the engine, when it is running.
+    pub name: Option<String>,
+    pub running: bool,
+    pub candidates: Vec<CandidateInfo>,
+    pub threads: u16,
+    pub hash_mb: u32,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    candidates: Vec<Candidate>,
+    /// Explicit setting, else the first discovered candidate.
+    chosen: Option<PathBuf>,
+    running: bool,
+    name: Option<String>,
+}
+
+/// Shared engine state: discovery results, the resolved binary, and whether the process is up.
+#[derive(Debug, Default)]
+pub struct EngineState {
+    inner: Mutex<Inner>,
+}
+
+impl EngineState {
+    pub fn new() -> EngineState {
+        EngineState::default()
+    }
+
+    /// Replace the discovered candidates and keep an explicit choice if it is still valid.
+    pub fn set_candidates(&self, candidates: Vec<Candidate>) {
+        let mut inner = self.lock();
+        inner.chosen = inner
+            .chosen
+            .clone()
+            .filter(|chosen| candidates.iter().any(|candidate| &candidate.path == chosen))
+            .or_else(|| candidates.first().map(|candidate| candidate.path.clone()));
+        inner.candidates = candidates;
+    }
+
+    pub fn candidates(&self) -> Vec<CandidateInfo> {
+        self.lock()
+            .candidates
+            .iter()
+            .map(|candidate| CandidateInfo {
+                path: candidate.path.to_string_lossy().to_string(),
+                name: candidate.name.clone(),
+            })
+            .collect()
+    }
+
+    /// Choose an explicit binary (from settings). `None` falls back to the first candidate.
+    pub fn choose(&self, path: Option<PathBuf>) {
+        let mut inner = self.lock();
+        inner.chosen = path.or_else(|| inner.candidates.first().map(|c| c.path.clone()));
+    }
+
+    pub fn chosen(&self) -> Option<PathBuf> {
+        self.lock().chosen.clone()
+    }
+
+    pub fn set_running(&self, running: bool, name: Option<String>) {
+        let mut inner = self.lock();
+        inner.running = running;
+        if !running {
+            inner.name = None;
+        } else if name.is_some() {
+            inner.name = name;
+        }
+    }
+
+    pub fn status(&self, threads: u16, hash_mb: u32) -> EngineStatus {
+        let inner = self.lock();
+        EngineStatus {
+            path: inner
+                .chosen
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string()),
+            name: inner.name.clone(),
+            running: inner.running,
+            candidates: inner
+                .candidates
+                .iter()
+                .map(|candidate| CandidateInfo {
+                    path: candidate.path.to_string_lossy().to_string(),
+                    name: candidate.name.clone(),
+                })
+                .collect(),
+            threads,
+            hash_mb,
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+/// The engine's identity split into the profile's `id` and `version` fields.
+pub fn identity_parts(name: &str) -> (String, String) {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return ("engine".to_string(), "unknown".to_string());
+    }
+    let mut parts = trimmed.splitn(2, char::is_whitespace);
+    let id = slug(parts.next().unwrap_or(trimmed));
+    let version = parts
+        .next()
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .unwrap_or("unknown")
+        .to_string();
+    (id, version)
+}
+
+/// Lowercase, with anything that is not a word character collapsed to `-`.
+pub fn slug(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut last_dash = false;
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            out.push(character.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// The profile stamp every analysis this app produces carries.
+pub fn profile_for(identity: &EngineIdentity, threads: u16, hash_mb: u32) -> EngineProfile {
+    let (id, version) = identity_parts(&identity.name);
+    EngineProfile {
+        id,
+        version,
+        weights_hash: identity.weights_hash.clone(),
+        backend: Backend::Desktop,
+        threads,
+        hash_mb,
+        skill_limit: None,
+        ep_curve_version: "1".to_string(),
+        protocol_version: 1,
+    }
+}
+
+/// Owns the app's single engine process and restarts it after a crash.
+pub struct EngineRunner {
+    state: Arc<EngineState>,
+    threads: u16,
+    hash_mb: u32,
+    engine: Option<Engine>,
+    identity: Option<EngineIdentity>,
+}
+
+impl EngineRunner {
+    pub fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> EngineRunner {
+        EngineRunner {
+            state,
+            threads,
+            hash_mb,
+            engine: None,
+            identity: None,
+        }
+    }
+
+    /// Profile of the running engine, if it has started.
+    pub fn profile(&self) -> Option<EngineProfile> {
+        self.identity
+            .as_ref()
+            .map(|identity| profile_for(identity, self.threads, self.hash_mb))
+    }
+
+    pub fn threads(&self) -> u16 {
+        self.threads
+    }
+
+    pub fn hash_mb(&self) -> u32 {
+        self.hash_mb
+    }
+
+    async fn ensure_started(&mut self, path: &Path) -> EngineResult<()> {
+        if self.engine.is_some() {
+            return Ok(());
+        }
+        let config = EngineConfig {
+            path: path.to_path_buf(),
+            threads: self.threads,
+            hash_mb: self.hash_mb,
+            options: Vec::new(),
+        };
+        let engine = Engine::start(config).await?;
+        self.identity = Some(engine.identity().clone());
+        self.state
+            .set_running(true, Some(engine.identity().name.clone()));
+        self.engine = Some(engine);
+        Ok(())
+    }
+
+    fn stop_tracking(&mut self) {
+        self.engine = None;
+        self.identity = None;
+        self.state.set_running(false, None);
+    }
+}
+
+impl Runner for EngineRunner {
+    fn analyse<'a>(
+        &'a mut self,
+        request: AnalyseRequest<'a>,
+        progress: mpsc::UnboundedSender<Progress>,
+        cancel: watch::Receiver<bool>,
+    ) -> BoxFuture<'a, EngineResult<GameEvals>> {
+        Box::pin(async move {
+            let Some(path) = request.engine_path else {
+                return Err(EngineError::NotFound(
+                    "no engine is configured and none was discovered".to_string(),
+                ));
+            };
+            self.ensure_started(path).await?;
+            let profile = self
+                .profile()
+                .ok_or_else(|| EngineError::Spawn("the engine reported no identity".to_string()))?;
+            let result = {
+                let engine = self
+                    .engine
+                    .as_mut()
+                    .ok_or_else(|| EngineError::Spawn("engine is not running".to_string()))?;
+                analyse_game(
+                    engine,
+                    &profile,
+                    request.game,
+                    request.passes,
+                    request.seed,
+                    progress,
+                    cancel,
+                )
+                .await
+            };
+            if let Err(
+                EngineError::Crashed
+                | EngineError::Protocol(_)
+                | EngineError::Timeout(_)
+                | EngineError::Io(_),
+            ) = &result
+            {
+                // A dead or confused process must not be reused for the next job.
+                self.stop_tracking();
+            }
+            result
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn identity(name: &str) -> EngineIdentity {
+        EngineIdentity {
+            name: name.to_string(),
+            author: "the Stockfish developers".to_string(),
+            weights_hash: "abc123".to_string(),
+        }
+    }
+
+    #[test]
+    fn one_core_is_left_for_the_ui() {
+        let cores = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(2);
+        let expected = u16::try_from(cores.saturating_sub(1).max(1)).unwrap();
+        assert_eq!(default_threads(), expected);
+        assert!(default_threads() >= 1);
+    }
+
+    #[test]
+    fn identity_splits_into_a_profile_stamp() {
+        assert_eq!(
+            identity_parts("Stockfish 18"),
+            ("stockfish".to_string(), "18".to_string())
+        );
+        assert_eq!(
+            identity_parts("Lc0 v0.31.2"),
+            ("lc0".to_string(), "v0.31.2".to_string())
+        );
+        assert_eq!(
+            identity_parts("Stockfish dev-2026-01-01"),
+            ("stockfish".to_string(), "dev-2026-01-01".to_string())
+        );
+        assert_eq!(
+            identity_parts("Stockfish"),
+            ("stockfish".to_string(), "unknown".to_string())
+        );
+        assert_eq!(
+            identity_parts("   "),
+            ("engine".to_string(), "unknown".to_string())
+        );
+    }
+
+    #[test]
+    fn slugs_are_safe_for_storage() {
+        assert_eq!(slug("Stockfish 18"), "stockfish-18");
+        assert_eq!(slug("  Fighter (NNUE)  "), "fighter-nnue");
+        assert_eq!(slug(""), "");
+    }
+
+    #[test]
+    fn the_profile_stamp_is_the_desktop_backend_with_our_thread_and_hash_budget() {
+        let profile = profile_for(&identity("Stockfish 18"), 7, HASH_MB);
+        assert_eq!(profile.id, "stockfish");
+        assert_eq!(profile.version, "18");
+        assert_eq!(profile.weights_hash, "abc123");
+        assert_eq!(profile.backend, Backend::Desktop);
+        assert_eq!(profile.threads, 7);
+        assert_eq!(profile.hash_mb, 512);
+        assert_eq!(profile.skill_limit, None);
+    }
+
+    #[test]
+    fn discovery_results_are_offered_in_order_and_the_first_is_chosen() {
+        let state = EngineState::new();
+        assert_eq!(state.chosen(), None);
+        state.set_candidates(vec![
+            Candidate {
+                path: PathBuf::from("C:/a/stockfish.exe"),
+                name: "Stockfish 18".into(),
+            },
+            Candidate {
+                path: PathBuf::from("C:/b/stockfish.exe"),
+                name: "Stockfish 17".into(),
+            },
+        ]);
+        assert_eq!(state.chosen(), Some(PathBuf::from("C:/a/stockfish.exe")));
+        assert_eq!(state.candidates().len(), 2);
+        assert_eq!(state.candidates()[1].name, "Stockfish 17");
+    }
+
+    #[test]
+    fn an_explicit_choice_survives_rediscovery_and_a_stale_one_does_not() {
+        let state = EngineState::new();
+        state.set_candidates(vec![Candidate {
+            path: PathBuf::from("C:/a/stockfish.exe"),
+            name: "Stockfish 18".into(),
+        }]);
+        state.choose(Some(PathBuf::from("C:/b/stockfish.exe")));
+        assert_eq!(state.chosen(), Some(PathBuf::from("C:/b/stockfish.exe")));
+
+        // Rediscovery finds it: the choice is kept.
+        state.set_candidates(vec![
+            Candidate {
+                path: PathBuf::from("C:/a/stockfish.exe"),
+                name: "Stockfish 18".into(),
+            },
+            Candidate {
+                path: PathBuf::from("C:/b/stockfish.exe"),
+                name: "Stockfish 18".into(),
+            },
+        ]);
+        assert_eq!(state.chosen(), Some(PathBuf::from("C:/b/stockfish.exe")));
+
+        // Rediscovery does not: fall back to the first candidate.
+        state.set_candidates(vec![Candidate {
+            path: PathBuf::from("C:/a/stockfish.exe"),
+            name: "Stockfish 18".into(),
+        }]);
+        assert_eq!(state.chosen(), Some(PathBuf::from("C:/a/stockfish.exe")));
+    }
+
+    #[test]
+    fn the_status_reports_only_a_live_engine_as_running() {
+        let state = EngineState::new();
+        state.set_candidates(vec![Candidate {
+            path: PathBuf::from("C:/a/stockfish.exe"),
+            name: "Stockfish 18".into(),
+        }]);
+        let status = state.status(3, HASH_MB);
+        assert!(!status.running);
+        assert_eq!(status.name, None);
+        assert_eq!(status.path.as_deref(), Some("C:/a/stockfish.exe"));
+        assert_eq!(status.threads, 3);
+
+        state.set_running(true, Some("Stockfish 18".into()));
+        let status = state.status(3, HASH_MB);
+        assert!(status.running);
+        assert_eq!(status.name.as_deref(), Some("Stockfish 18"));
+    }
+
+    #[tokio::test]
+    async fn without_an_engine_the_runner_reports_that_plainly() {
+        let state = Arc::new(EngineState::new());
+        let mut runner = EngineRunner::new(state.clone(), 2, HASH_MB);
+        let game = crate::testing::game();
+        let passes = crate::testing::evals(&game);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        let request = AnalyseRequest {
+            game: &game,
+            passes: &[],
+            seed: &passes.positions,
+            engine_path: None,
+        };
+        let error = runner.analyse(request, tx, cancel_rx).await.unwrap_err();
+        assert!(matches!(error, EngineError::NotFound(_)), "{error}");
+        assert!(!state.status(1, HASH_MB).running);
+    }
+
+    #[tokio::test]
+    async fn a_missing_binary_is_not_reported_as_running() {
+        let state = Arc::new(EngineState::new());
+        let mut runner = EngineRunner::new(state.clone(), 2, HASH_MB);
+        let game = crate::testing::game();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        let request = AnalyseRequest {
+            game: &game,
+            passes: &[],
+            seed: &[],
+            engine_path: Some(Path::new("C:/no/such/stockfish.exe")),
+        };
+        assert!(runner.analyse(request, tx, cancel_rx).await.is_err());
+        assert!(!state.status(1, HASH_MB).running);
+    }
+}

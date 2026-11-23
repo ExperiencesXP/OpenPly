@@ -1,0 +1,231 @@
+//! OpenPly desktop shell: the archive, the analysis queue, the command surface and `openply://`
+//! deep links around the review UI.
+//!
+//! Layout:
+//! * [`commands`]: the whole command surface as plain, testable methods on [`commands::Backend`].
+//! * [`ipc`]: the `#[tauri::command]` wrappers over it.
+//! * [`queue`]: the single analysis worker (progressive passes, grading, `analysis-progress`).
+//! * [`engine`]: discovery state and the one engine process.
+//! * [`bundle`]: what `get_bundle` returns, in the UI's `ReviewBundle` shape.
+//! * [`settings`], [`sealed_live`], [`deeplink`]: settings store, the sealed-live opt-in and the
+//!   link parser.
+//!
+//! The app is single-instance: a second launch (including an `openply://` click) focuses the running
+//! window and the link is delivered to the webview as a `deep-link` event.
+
+pub mod bundle;
+pub mod commands;
+pub mod deeplink;
+pub mod engine;
+pub mod error;
+pub mod ipc;
+pub mod queue;
+pub mod sealed_live;
+pub mod settings;
+#[cfg(test)]
+mod testing;
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_deep_link::DeepLinkExt;
+
+use crate::commands::Backend;
+use crate::deeplink::DeepLink;
+use crate::queue::{AnalysisProgress, EventSink};
+
+/// Event name for analysis progress (`{gameId, pass, total, depth, status}`).
+pub const EVENT_ANALYSIS_PROGRESS: &str = "analysis-progress";
+/// Event name for a validated `openply://` route.
+pub const EVENT_DEEP_LINK: &str = "deep-link";
+/// Scheme the app registers.
+pub const SCHEME: &str = "openply";
+
+/// Wall clock in Unix milliseconds, the unit every stored analysis uses.
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+/// Forwards progress events to the webview.
+struct WebviewEvents {
+    app: AppHandle,
+}
+
+impl EventSink for WebviewEvents {
+    fn analysis_progress(&self, progress: &AnalysisProgress) {
+        if let Err(error) = self.app.emit(EVENT_ANALYSIS_PROGRESS, progress) {
+            tracing::warn!(%error, "could not emit analysis progress");
+        }
+    }
+}
+
+fn focus_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Validate and deliver one link. Invalid links are logged and dropped, never acted on.
+fn dispatch_link(app: &AppHandle, raw: &str) {
+    match deeplink::parse(raw) {
+        Ok(link) => emit_link(app, link),
+        Err(error) => tracing::warn!(url = %raw, %error, "ignored an invalid deep link"),
+    }
+}
+
+fn emit_link(app: &AppHandle, link: DeepLink) {
+    tracing::info!(url = %link.url, "deep link");
+    if let Err(error) = app.emit(EVENT_DEEP_LINK, &link) {
+        tracing::warn!(%error, "could not emit the deep link");
+    }
+    focus_main(app);
+}
+
+/// Start the shell. Blocks until the last window closes.
+pub fn run() {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("OPENPLY_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,openply_app=debug"));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+
+    tauri::Builder::default()
+        // Registered first: the single-instance plugin must see a second launch before anything
+        // else does, and it forwards the new arguments to the deep-link plugin itself.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            tracing::info!("second instance asked for the window");
+            focus_main(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+
+            // ---- archive, settings, queue ------------------------------------------------
+            let archive_path = commands::archive_path();
+            let (threads, hash_mb) = commands::engine_budget();
+            let engine_state = Arc::new(engine::EngineState::new());
+            let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
+            let events = Arc::new(WebviewEvents {
+                app: handle.clone(),
+            });
+            let backend = Arc::new(Backend::open(
+                &archive_path,
+                engine_state.clone(),
+                Box::new(runner),
+                threads,
+                hash_mb,
+                events,
+            )?);
+            tracing::info!(
+                archive = %archive_path.display(),
+                threads,
+                hash_mb,
+                "OpenPly shell starting"
+            );
+            if let Some(worker) = backend.worker() {
+                tauri::async_runtime::spawn(worker);
+            }
+            app.manage(backend.clone());
+
+            // ---- engine discovery (once, in the background) -------------------------------
+            let discovery = backend.clone();
+            tauri::async_runtime::spawn(async move {
+                let exe_dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(|parent| parent.to_path_buf()));
+                let explicit = discovery
+                    .get_settings()
+                    .engine_path
+                    .map(std::path::PathBuf::from);
+                let candidates =
+                    openply_engine::discover::discover(explicit.as_deref(), exe_dir.as_deref())
+                        .await;
+                let summary: Vec<String> = candidates
+                    .iter()
+                    .map(|candidate| format!("{} ({})", candidate.name, candidate.path.display()))
+                    .collect();
+                match discovery.adopt_engine(candidates) {
+                    Some(path) => tracing::info!(
+                        found = summary.len(),
+                        engine = %path.display(),
+                        candidates = ?summary,
+                        "engine discovered"
+                    ),
+                    None => tracing::warn!(
+                        "no engine discovered; analysis stays unavailable until one is installed"
+                    ),
+                }
+            });
+
+            // ---- deep links ---------------------------------------------------------------
+            let links = handle.clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    dispatch_link(&links, url.as_str());
+                }
+            });
+            // A link that started this process is reported here rather than through the event.
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for url in urls {
+                    dispatch_link(&handle, url.as_str());
+                }
+            }
+            // On Windows and Linux the scheme registration is a registry/desktop entry for a built
+            // binary, so development registers the configured schemes for the running executable.
+            #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
+            if let Err(error) = app.deep_link().register_all() {
+                tracing::warn!(%error, "could not register the openply:// scheme for development");
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            ipc::list_games,
+            ipc::get_game,
+            ipc::get_analysis,
+            ipc::get_coach_notes,
+            ipc::get_summary_line,
+            ipc::get_bundle,
+            ipc::get_settings,
+            ipc::set_settings,
+            ipc::get_sealed_live_warning,
+            ipc::import_pgn,
+            ipc::sync_account,
+            ipc::list_accounts,
+            ipc::add_account,
+            ipc::remove_account,
+            ipc::request_analysis,
+            ipc::cancel_analysis,
+            ipc::engine_status,
+            ipc::install_link_host,
+            ipc::uninstall_link_host,
+        ])
+        .run(tauri::generate_context!())
+        .expect("OpenPly could not start");
+
+    tracing::info!("OpenPly shut down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn now_is_in_unix_milliseconds() {
+        let now = now_ms();
+        // Later than 2024-01-01 and before 2100: a millisecond clock, not seconds.
+        assert!(now > 1_704_067_200_000, "{now}");
+        assert!(now < 4_102_444_800_000, "{now}");
+    }
+
+    #[test]
+    fn the_event_names_are_the_ones_the_ui_subscribes_to() {
+        assert_eq!(EVENT_ANALYSIS_PROGRESS, "analysis-progress");
+        assert_eq!(EVENT_DEEP_LINK, "deep-link");
+        assert_eq!(SCHEME, "openply");
+    }
+}
