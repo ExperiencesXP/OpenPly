@@ -158,6 +158,15 @@ describe('PreviewSource settings and the during-game warning', () => {
     expect(s.theme).toBe(DEFAULT_SETTINGS.theme);
     expect(s.sealed_live).toBe(false);
   });
+
+  it('reads the current Ply Link registration before and after explicit changes', async () => {
+    const src = new PreviewSource(5, 0);
+    expect((await src.linkHostStatus()).installed).toBe(false);
+    await src.installLinkHost();
+    expect((await src.linkHostStatus()).installed).toBe(true);
+    await src.uninstallLinkHost();
+    expect((await src.linkHostStatus()).installed).toBe(false);
+  });
 });
 
 describe('PreviewSource import and accounts', () => {
@@ -205,5 +214,15 @@ describe('PreviewSource import and accounts', () => {
     await src.removeAccount('chesscom', 'hikaru');
     expect((await src.listAccounts()).length).toBe(before.length);
     await expect(src.addAccount('chesscom', '  ')).rejects.toThrow(/username/);
+  });
+
+  it('emits live sync totals for the account being imported', async () => {
+    const src = new PreviewSource(5, 0);
+    const events: { platform: string; username: string; fetched: number; inserted: number }[] = [];
+    await src.onSyncProgress((progress) => events.push(progress));
+    const outcome = await src.syncAccount('lichess', 'DrNykterstein');
+    expect(events.length).toBeGreaterThan(2);
+    expect(events[0]).toEqual({ platform: 'lichess', username: 'DrNykterstein', fetched: 0, inserted: 0 });
+    expect(events.at(-1)).toEqual({ platform: 'lichess', username: 'DrNykterstein', fetched: outcome.fetched, inserted: outcome.inserted });
   });
 });

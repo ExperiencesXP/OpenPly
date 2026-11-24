@@ -139,6 +139,14 @@ export interface SyncOutcome {
   synced_until: number | null;
 }
 
+/** Running totals delivered by the desktop `sync-progress` event. */
+export interface SyncProgress {
+  platform: string;
+  username: string;
+  fetched: number;
+  inserted: number;
+}
+
 export interface LinkHostReport {
   installed: boolean;
   host: string;
@@ -172,8 +180,10 @@ export interface AppSource extends ReviewSource {
   sealedLiveWarning(): Promise<SealedLiveWarning>;
   installLinkHost(): Promise<LinkHostReport>;
   uninstallLinkHost(): Promise<LinkHostReport>;
+  linkHostStatus(): Promise<LinkHostReport>;
 
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;
+  onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe>;
   onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe>;
 }
 
