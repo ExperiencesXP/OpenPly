@@ -1,0 +1,159 @@
+import { Chess } from 'chess.js';
+import { playUci } from '../data/chessutil';
+import { buildCoachNotes } from '../data/coachGen';
+import type {
+  CoachNote,
+  Game,
+  GameAnalysis,
+  MoveClass,
+  PlyAnalysis,
+  PlyPosition,
+  PositionEvaluation,
+  ReviewBundle,
+  Score,
+} from '../data/types';
+import { lichessMoveAccuracy } from './accuracy';
+import { scoreToEp } from './evalmath';
+
+export interface BranchFeedback {
+  uci: string;
+  san: string;
+  fenBefore: string;
+  status: 'ready' | 'analysing' | 'unavailable';
+  analysis: PlyAnalysis | null;
+  note: CoachNote | null;
+  message: string | null;
+}
+
+function negate(score: Score): Score {
+  return { kind: score.kind, value: -score.value };
+}
+
+function fromPlyLines(fen: string, depth: number, lines: PlyPosition['lines']): PositionEvaluation {
+  return {
+    fen,
+    depth,
+    lines: lines.map((line) => ({ uci: line.uci, score: line.score, pv: line.pv, depth, nodes: null })),
+  };
+}
+
+/** Existing analysis of a mainline FEN, including the terminal position when it has no lines. */
+export function positionEvaluationAt(bundle: ReviewBundle, fen: string): PositionEvaluation | null {
+  for (const [i, pos] of bundle.positions.entries()) {
+    if (pos.fen_before === fen) return fromPlyLines(fen, bundle.analysis.depth, pos.lines);
+    if (pos.fen_after === fen && i === bundle.positions.length - 1) {
+      return { fen, depth: bundle.analysis.depth, lines: [] };
+    }
+  }
+  return null;
+}
+
+/** Evaluation of the position after a cached root line, from the new side to move's point of view. */
+export function positionEvaluationAfterLine(
+  fen: string,
+  line: PositionEvaluation['lines'][number],
+  depth: number,
+): PositionEvaluation {
+  const pv = line.pv.slice(1);
+  return {
+    fen,
+    depth,
+    lines: [{ uci: pv[0] ?? '', score: negate(line.score), pv, depth: line.depth, nodes: null }],
+  };
+}
+
+function sanLine(fen: string, pv: string[]): string[] {
+  let chess = new Chess(fen);
+  const sans: string[] = [];
+  for (const uci of pv) {
+    const played = playUci(chess.fen(), uci);
+    if (!played) break;
+    sans.push(played.move.san);
+    chess = played.chess;
+  }
+  return sans;
+}
+
+function plyPosition(fenBefore: string, after: PositionEvaluation, before: PositionEvaluation): PlyPosition {
+  return {
+    ply: 0,
+    fen_before: fenBefore,
+    fen_after: after.fen,
+    legal_moves: new Chess(fenBefore).moves().length,
+    sacrifice: false,
+    lines: before.lines.map((line) => ({
+      uci: line.uci,
+      score: line.score,
+      pv: line.pv,
+      pv_san: sanLine(fenBefore, line.pv),
+    })),
+  };
+}
+
+function classForLoss(loss: number, legalMoves: number): MoveClass {
+  if (legalMoves === 1) return 'forced';
+  if (loss === 0) return 'best';
+  if (loss <= 0.02) return 'excellent';
+  if (loss <= 0.05) return 'good';
+  if (loss <= 0.1) return 'inaccuracy';
+  if (loss <= 0.2) return 'mistake';
+  return 'blunder';
+}
+
+export interface BranchFeedbackInput {
+  game: Game;
+  ply: number;
+  uci: string;
+  san: string;
+  fenBefore: string;
+  before: PositionEvaluation | null;
+  after: PositionEvaluation;
+}
+
+/** Grade a branch move only from actual cached/backend evaluations on both sides of the move. */
+export function makeBranchFeedback(input: BranchFeedbackInput): BranchFeedback {
+  const best = input.before?.lines[0];
+  const after = input.after.lines[0];
+  if (!best || !after) {
+    return {
+      uci: input.uci,
+      san: input.san,
+      fenBefore: input.fenBefore,
+      status: 'ready',
+      analysis: null,
+      note: null,
+      message: 'The new position has an engine evaluation, but this move cannot be classified until both sides of the move have been analysed.',
+    };
+  }
+
+  const scoreAfter = negate(after.score);
+  const epBefore = scoreToEp(best.score);
+  const epAfter = scoreToEp(scoreAfter);
+  const loss = Math.max(0, epBefore - epAfter);
+  const position = plyPosition(input.fenBefore, input.after, input.before!);
+  const analysis: PlyAnalysis = {
+    ply: input.ply,
+    color: input.fenBefore.split(' ')[1] === 'b' ? 'b' : 'w',
+    san: input.san,
+    uci: input.uci,
+    phase: input.ply <= Math.max(8, input.game.opening?.book_plies ?? 0) ? 'opening' : 'middlegame',
+    score_before: best.score,
+    score_after: scoreAfter,
+    ep_before: epBefore,
+    ep_after: epAfter,
+    ep_loss: loss,
+    class: classForLoss(loss, position.legal_moves),
+    overridden_band: null,
+    turning_point: false,
+    best_uci: best.uci || null,
+    best_pv: best.pv,
+    ep_if_best: epBefore,
+    think_ms: null,
+    pressure: null,
+    motifs: [],
+    blunder_cause: null,
+    move_accuracy: lichessMoveAccuracy(epBefore * 100, epAfter * 100),
+  };
+  const note = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [position])[0] ?? null;
+  return { uci: input.uci, san: input.san, fenBefore: input.fenBefore, status: 'ready', analysis, note, message: null };
+}

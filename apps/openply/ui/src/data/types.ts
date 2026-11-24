@@ -329,3 +329,17 @@ export interface PlyPosition {
   legal_moves: number;
   sacrifice: boolean;
 }
+
+/** `openply_core::PositionEval`: a bounded engine analysis of one FEN. */
+export interface PositionEvaluation {
+  fen: string;
+  depth: number;
+  lines: {
+    uci: string;
+    /** Score from the side to move in `fen`. */
+    score: Score;
+    pv: string[];
+    depth: number;
+    nodes: number | null;
+  }[];
+}

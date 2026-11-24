@@ -43,9 +43,16 @@ describe('boardModel', async () => {
     expect(m.badge).toBeNull();
   });
 
+  it('lets the normal review board try a legal move without entering Explorer first', () => {
+    const m = boardModel({ ...base, ply: 0 });
+    expect(m.mode).toBe('explore');
+    expect(m.movableColor).toBe('w');
+    expect(m.dests.get('g1')).toEqual(expect.arrayContaining(['f3', 'h3']));
+  });
+
   it('explore starts as a free board with legal moves for the side to move', () => {
     const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
-    const m = boardModel({ ...base, explore: { fen, lastMove: null, history: [], from: 1 } });
+    const m = boardModel({ ...base, explore: { fen, lastMove: null, history: [], from: 1, evaluation: null, feedback: null } });
     expect(m.mode).toBe('explore');
     expect(m.movableColor).toBe('b');
     expect(m.dests.get('e7')).toEqual(expect.arrayContaining(['e6', 'e5']));

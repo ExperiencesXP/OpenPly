@@ -19,7 +19,7 @@ import type {
 } from './appTypes';
 import { withBookExplanations } from './coachGen';
 import type { SetSettingsOptions } from './source';
-import type { CoachNote, Game, GameAnalysis, ReviewBundle, ReviewSettings, Span } from './types';
+import type { CoachNote, Game, GameAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -95,6 +95,10 @@ export class TauriSource implements AppSource {
 
   async getBundle(id: string): Promise<ReviewBundle> {
     return withBookExplanations(await call<ReviewBundle>('get_bundle', { id }));
+  }
+
+  analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
+    return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
 
   getSettings(): Promise<ReviewSettings> {
