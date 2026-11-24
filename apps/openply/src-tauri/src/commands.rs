@@ -14,7 +14,7 @@ use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
 use openply_core::archive::{Archive, GameQuery, GameSummary, UpsertOutcome};
 use openply_core::{
     Color, Game, GameAnalysis, GameId, GradingContext, LinkedAccount, Opening, Platform, Player,
-    Result as CoreResult, Speed,
+    PositionEval, Result as CoreResult, Speed,
 };
 use openply_import::ImportError;
 use openply_import::chesscom::{ChessComClient, SyncOptions};
@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::bundle::{ReviewBundle, build_bundle};
 use openply_engine::discover::Candidate;
 
-use crate::engine::{EngineState, EngineStatus, HASH_MB, default_threads};
+use crate::engine::{EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads};
 use crate::error::AppError;
 use crate::queue::{
     AnalysisPhase, AnalysisQueue, EventSink, Jobs, RequestOutcome, Runner, SettingsSource, Worker,
@@ -228,6 +228,7 @@ pub struct Backend {
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
     events: Arc<dyn EventSink>,
+    position: Option<Arc<dyn PositionAnalyser>>,
     runner: Mutex<Option<Box<dyn Runner>>>,
     jobs: Mutex<Option<Jobs>>,
     threads: u16,
@@ -261,11 +262,18 @@ impl Backend {
             engine,
             queue: Arc::new(queue),
             events,
+            position: None,
             runner: Mutex::new(Some(runner)),
             jobs: Mutex::new(Some(jobs)),
             threads,
             hash_mb,
         })
+    }
+
+    /// Attach the shared engine's bounded branch-search handle without changing the queue contract.
+    pub fn with_position_analyser(mut self, analyser: Arc<dyn PositionAnalyser>) -> Backend {
+        self.position = Some(analyser);
+        self
     }
 
     /// The worker future, once. `None` when it was already taken.
@@ -393,6 +401,14 @@ impl Backend {
 
     pub fn cancel_analysis(&self, id: &str) -> bool {
         self.queue.cancel(id)
+    }
+
+    /// Analyse one branch position through the app's shared engine, with scores from the side to move.
+    pub async fn analyse_position(&self, fen: &str, depth: u16) -> Result<PositionEval, AppError> {
+        let analyser = self.position.as_ref().ok_or_else(|| {
+            AppError::Engine("position analysis is not available".to_string())
+        })?;
+        Ok(analyser.analyse_position(fen, depth).await?)
     }
 
     /// Queue status, or - for a game that is not queued any more - the stored analysis' status.

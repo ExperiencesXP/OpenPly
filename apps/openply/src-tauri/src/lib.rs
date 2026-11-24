@@ -209,6 +209,7 @@ pub fn run() {
             ipc::remove_account,
             ipc::request_analysis,
             ipc::cancel_analysis,
+            ipc::analyse_position,
             ipc::engine_status,
             ipc::install_link_host,
             ipc::uninstall_link_host,
