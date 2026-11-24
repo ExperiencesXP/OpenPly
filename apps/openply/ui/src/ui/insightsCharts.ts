@@ -56,7 +56,7 @@ export function niceTicks(min: number, max: number, count: number): number[] {
   const raw = span / Math.max(1, count - 1);
   const pow = Math.pow(10, Math.floor(Math.log10(raw)));
   const frac = raw / pow;
-  const step = (frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 5 ? 5 : 10) * pow;
+  const step = (frac <= 1.5 ? 1 : frac <= 3 ? 2 : frac <= 7 ? 5 : 10) * pow;
   const first = Math.ceil(min / step) * step;
   const out: number[] = [];
   for (let v = first; v <= max + step * 1e-9; v += step) out.push(Number(v.toFixed(10)));

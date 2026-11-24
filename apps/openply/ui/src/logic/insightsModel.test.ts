@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import type { AnalysisProgress } from '../data/appTypes';
+import type { Claim, OpeningRow } from '../data/insightsTypes';
+import {
+  AnalyseQueue,
+  DEFAULT_INSIGHTS_FILTERS,
+  analysedShare,
+  claimCounts,
+  formatEffect,
+  formatImpact,
+  formatInterval,
+  formatN,
+  gamesUntilGate,
+  matchesClaimFilter,
+  needsMoreText,
+  nextSort,
+  sortOpenings,
+  viewKind,
+  wireFilter,
+} from './insightsModel';
+
+const NOW = 1_800_000_000_000;
+
+function claim(over: Partial<Claim> = {}): Claim {
+  return {
+    id: 'openings:result:w:x',
+    family: 'openings',
+    kind: 'weakness',
+    status: 'established',
+    basis: 'tested',
+    title: 't',
+    body: 'b',
+    action: 'a',
+    n: 40,
+    n_unit: 'games',
+    needs_more: 0,
+    unit: 'share',
+    effect: -0.3,
+    ci_low: -0.5,
+    ci_high: -0.1,
+    baseline: 0.55,
+    value: 0.25,
+    p_value: 0.001,
+    q_value: 0.01,
+    impact: null,
+    game_ids: ['a'],
+    example_ids: ['a'],
+    first_game_at: 1,
+    last_game_at: 2,
+    focus_rank: null,
+    ...over,
+  };
+}
+
+function row(name: string, over: Partial<OpeningRow> = {}): OpeningRow {
+  return {
+    color: 'w',
+    name,
+    eco: null,
+    games: 10,
+    wins: 5,
+    draws: 0,
+    losses: 5,
+    score: 0.5,
+    score_low: 0.2,
+    score_high: 0.8,
+    opening_accuracy: 80,
+    analysed: 5,
+    game_ids: [],
+    example_ids: [],
+    ...over,
+  };
+}
+
+describe('wireFilter', () => {
+  it('maps the screen filters to the command filter', () => {
+    expect(wireFilter(DEFAULT_INSIGHTS_FILTERS, NOW, -60)).toEqual({
+      speed: null,
+      color: null,
+      platform: null,
+      since_ms: null,
+      tz_offset_min: -60,
+    });
+    const w = wireFilter({ speed: 'blitz', colour: 'b', period: '90d' }, NOW, 300);
+    expect(w.speed).toBe('blitz');
+    expect(w.color).toBe('b');
+    expect(w.since_ms).toBe(NOW - 90 * 86_400_000);
+    expect(w.tz_offset_min).toBe(300);
+  });
+});
+
+describe('viewKind', () => {
+  const base = { archive_total: 10, games_considered: 10, games_analysed: 10 };
+  it('names every state of the screen', () => {
+    expect(viewKind(null, true, null)).toBe('loading');
+    expect(viewKind(null, false, 'boom')).toBe('error');
+    expect(viewKind({ ...base, archive_total: 0, games_considered: 0, games_analysed: 0 } as never, false, null)).toBe('empty-archive');
+    expect(viewKind({ ...base, games_considered: 0, games_analysed: 0 } as never, false, null)).toBe('no-match');
+    expect(viewKind({ ...base, games_analysed: 0 } as never, false, null)).toBe('nothing-analysed');
+    expect(viewKind(base as never, false, null)).toBe('ready');
+  });
+  it('keeps showing the last report when a refresh fails', () => {
+    expect(viewKind(base as never, false, 'boom')).toBe('ready');
+  });
+});
+
+describe('analysed counts', () => {
+  it('reports share and how many are missing', () => {
+    expect(analysedShare({ games_analysed: 142, games_considered: 312 })).toEqual({ analysed: 142, total: 312, percent: 46, missing: 170 });
+    expect(analysedShare({ games_analysed: 0, games_considered: 0 }).percent).toBe(0);
+  });
+  it('counts the games still needed for the first established claim', () => {
+    expect(gamesUntilGate({ games_analysed: 8, min_established_n: 20 })).toBe(12);
+    expect(gamesUntilGate({ games_analysed: 30, min_established_n: 20 })).toBe(0);
+  });
+});
+
+describe('claim wording', () => {
+  it('formats the effect and interval in the claim unit', () => {
+    expect(formatEffect(claim())).toBe('\u221230 pts');
+    expect(formatInterval(claim())).toBe('95% interval \u221250 to \u221210 pts');
+    const acc = claim({ unit: 'accuracy_points', effect: -9.4, ci_low: -13, ci_high: -5.8 });
+    expect(formatEffect(acc)).toBe('\u22129.4 acc');
+    expect(formatInterval(acc)).toBe('95% interval \u221213.0 to \u22125.8 acc');
+  });
+  it('shows counted facts as plain shares and drops intervals that are not intervals', () => {
+    const d = claim({ basis: 'descriptive', effect: 0.42, ci_low: 0.3, ci_high: 0.55, baseline: null });
+    expect(formatEffect(d)).toBe('42%');
+    expect(formatInterval(d)).toBe('95% interval 30% to 55%');
+    expect(formatInterval(claim({ unit: 'rating_points', basis: 'descriptive', effect: 80, ci_low: 80, ci_high: 80 }))).toBeNull();
+  });
+  it('says how big the sample is, and how many more an emerging claim needs', () => {
+    expect(formatN(claim())).toBe('40 games');
+    expect(formatN(claim({ n: 1 }))).toBe('1 game');
+    expect(needsMoreText(claim({ status: 'emerging', n: 8, needs_more: 12 }))).toBe('12 more games needed before this can be established');
+    expect(needsMoreText(claim({ status: 'emerging', needs_more: 1, n_unit: 'losses' }))).toBe('1 more loss needed before this can be established');
+    expect(needsMoreText(claim())).toBeNull();
+  });
+  it('rounds the rating impact honestly', () => {
+    expect(formatImpact(43.2)).toBe('about +45 rating');
+    expect(formatImpact(6.4)).toBe('about +6 rating');
+    expect(formatImpact(0.2)).toBe('about +1 rating');
+    expect(formatImpact(0)).toBeNull();
+    expect(formatImpact(null)).toBeNull();
+  });
+});
+
+describe('claim filters', () => {
+  const claims = [
+    claim({ id: 'a' }),
+    claim({ id: 'b', kind: 'strength' }),
+    claim({ id: 'c', status: 'resolved' }),
+    claim({ id: 'd', kind: 'strength', status: 'emerging' }),
+  ];
+  it('splits weaknesses, strengths and resolved ones', () => {
+    expect(claims.filter((c) => matchesClaimFilter(c, 'weakness')).map((c) => c.id)).toEqual(['a']);
+    expect(claims.filter((c) => matchesClaimFilter(c, 'strength')).map((c) => c.id)).toEqual(['b', 'd']);
+    expect(claims.filter((c) => matchesClaimFilter(c, 'resolved')).map((c) => c.id)).toEqual(['c']);
+    expect(claimCounts(claims)).toEqual({ all: 4, weakness: 1, strength: 2, resolved: 1 });
+  });
+});
+
+describe('opening table sorting', () => {
+  const rows = [row('B', { games: 30, score: 0.4 }), row('A', { games: 12, score: 0.7, opening_accuracy: null }), row('C', { games: 12, score: 0.55, color: 'b' })];
+  it('sorts by the chosen key and keeps missing values last', () => {
+    expect(sortOpenings([...rows], { key: 'games', dir: 'desc' }, '').map((r) => r.name)).toEqual(['B', 'A', 'C']);
+    expect(sortOpenings([...rows], { key: 'score', dir: 'asc' }, '').map((r) => r.name)).toEqual(['B', 'C', 'A']);
+    expect(sortOpenings([...rows], { key: 'accuracy', dir: 'desc' }, '').map((r) => r.name)).toEqual(['B', 'C', 'A']);
+    expect(sortOpenings([...rows], { key: 'name', dir: 'asc' }, '').map((r) => r.name)).toEqual(['A', 'B', 'C']);
+  });
+  it('filters by colour', () => {
+    expect(sortOpenings([...rows], { key: 'name', dir: 'asc' }, 'b').map((r) => r.name)).toEqual(['C']);
+  });
+  it('flips direction on the same key and starts names ascending, numbers descending', () => {
+    expect(nextSort({ key: 'games', dir: 'desc' }, 'games')).toEqual({ key: 'games', dir: 'asc' });
+    expect(nextSort({ key: 'games', dir: 'desc' }, 'name')).toEqual({ key: 'name', dir: 'asc' });
+    expect(nextSort({ key: 'name', dir: 'asc' }, 'score')).toEqual({ key: 'score', dir: 'desc' });
+  });
+});
+
+describe('AnalyseQueue', () => {
+  const ids = Array.from({ length: 10 }, (_, i) => `g${i}`);
+  const done = (id: string, status: AnalysisProgress['status'] = 'complete'): AnalysisProgress => ({ gameId: id, pass: 3, total: 40, depth: 24, status });
+
+  it('never has more than three games waiting and refills as games finish', () => {
+    const requested: string[] = [];
+    const q = new AnalyseQueue(ids, async (id) => {
+      requested.push(id);
+      return 'queued' as const;
+    }, () => undefined);
+    q.start();
+    expect(requested).toEqual(['g0', 'g1', 'g2']);
+    q.onProgress(done('g0'));
+    expect(requested).toEqual(['g0', 'g1', 'g2', 'g3']);
+    // A per-pass event is not a finish.
+    q.onProgress({ ...done('g1'), index: 5, status: 'running' });
+    q.onProgress({ ...done('g1', 'partial'), index: undefined as never });
+    expect(requested.length).toBe(4);
+    expect(q.finished).toBe(1);
+    expect(q.pending).toBe(3);
+  });
+
+  it('runs to the end, counts failures and reports when it stops', () => {
+    let changes = 0;
+    const q = new AnalyseQueue(['a', 'b'], async () => 'queued' as const, () => changes++, 3);
+    q.start();
+    expect(q.running).toBe(true);
+    q.onProgress(done('a'));
+    q.onProgress(done('b', 'failed'));
+    expect([q.finished, q.failed, q.running]).toEqual([1, 1, false]);
+    expect(changes).toBeGreaterThan(0);
+  });
+
+  it('counts a game that cannot be queued and moves on', async () => {
+    const q = new AnalyseQueue(['a', 'b', 'c', 'd'], async (id) => {
+      if (id === 'a') throw new Error('no engine');
+      return 'queued' as const;
+    }, () => undefined, 2);
+    q.start();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(q.failed).toBe(1);
+    expect(q.pending).toBe(2);
+  });
+
+  it('stops handing out games after stop()', () => {
+    const requested: string[] = [];
+    const q = new AnalyseQueue(ids, async (id) => {
+      requested.push(id);
+      return 'queued' as const;
+    }, () => undefined);
+    q.start();
+    q.stop();
+    q.onProgress(done('g0'));
+    expect(requested).toEqual(['g0', 'g1', 'g2']);
+    expect(q.running).toBe(false);
+  });
+
+  it('ignores games it did not ask for', () => {
+    const q = new AnalyseQueue(['a'], async () => 'queued' as const, () => undefined);
+    q.start();
+    q.onProgress(done('zzz'));
+    expect(q.finished).toBe(0);
+  });
+});
