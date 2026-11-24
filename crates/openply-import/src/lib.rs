@@ -8,6 +8,7 @@
 pub mod chesscom;
 pub mod lichess;
 pub mod pgn;
+pub mod server_evals;
 
 use thiserror::Error;
 

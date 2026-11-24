@@ -1,6 +1,10 @@
 //! Lichess export API: `GET /api/games/user/{user}` as NDJSON with `pgnInJson=true`,
 //! `clocks=true`, `opening=true`. Keeps `speed` as the platform speed.
 //!
+//! [`LichessClient::with_evals`] adds `evals=true`, which makes Lichess write its own server
+//! analysis into the PGN as `[%eval …]` comments for every game it analysed; the comments stay in
+//! `Game::pgn` and [`crate::server_evals`] turns them into an analysis seed.
+//!
 //! The body is newline-delimited JSON and is read incrementally, so a long export starts arriving
 //! in the first batch instead of after the whole download.
 
@@ -23,6 +27,8 @@ const BATCH_SIZE: usize = 50;
 pub struct LichessClient {
     base: String,
     http: reqwest::Client,
+    /// Ask for Lichess's own analysis in the export (`evals=true`).
+    evals: bool,
 }
 
 impl LichessClient {
@@ -38,7 +44,20 @@ impl LichessClient {
         LichessClient {
             base: base.trim_end_matches('/').to_string(),
             http,
+            evals: false,
         }
+    }
+
+    /// Include Lichess's server analysis (`evals=true`) in the export. Off by default: the setting
+    /// that turns it on is the user's, and the annotations are only useful to an analysis run.
+    pub fn with_evals(mut self, evals: bool) -> LichessClient {
+        self.evals = evals;
+        self
+    }
+
+    /// Whether this client asks for `evals=true`.
+    pub fn wants_evals(&self) -> bool {
+        self.evals
     }
 
     /// The API root this client talks to.
@@ -127,6 +146,9 @@ impl LichessClient {
         }
         if let Some(max) = options.max_games {
             url.push_str(&format!("&max={max}"));
+        }
+        if self.evals {
+            url.push_str("&evals=true");
         }
         url
     }
