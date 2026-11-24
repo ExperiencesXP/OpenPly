@@ -17,6 +17,7 @@ import type {
   SyncOutcome,
   Unsubscribe,
 } from './appTypes';
+import { withBookExplanations } from './coachGen';
 import type { SetSettingsOptions } from './source';
 import type { CoachNote, Game, GameAnalysis, ReviewBundle, ReviewSettings, Span } from './types';
 
@@ -84,16 +85,16 @@ export class TauriSource implements AppSource {
     return call<GameAnalysis>('get_analysis', { id });
   }
 
-  getCoachNotes(id: string): Promise<CoachNote[]> {
-    return call<CoachNote[]>('get_coach_notes', { id });
+  async getCoachNotes(id: string): Promise<CoachNote[]> {
+    return (await this.getBundle(id)).coach;
   }
 
   getSummaryLine(id: string): Promise<Span[]> {
     return call<Span[]>('get_summary_line', { id });
   }
 
-  getBundle(id: string): Promise<ReviewBundle> {
-    return call<ReviewBundle>('get_bundle', { id });
+  async getBundle(id: string): Promise<ReviewBundle> {
+    return withBookExplanations(await call<ReviewBundle>('get_bundle', { id }));
   }
 
   getSettings(): Promise<ReviewSettings> {

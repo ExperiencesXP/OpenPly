@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { FixtureSource } from './fixtureSource';
+import { spansToText, withBookExplanations } from './coachGen';
+import type { ReviewBundle } from './types';
+
+const source = new FixtureSource();
+const textAt = (bundle: ReviewBundle, ply: number): string => spansToText(bundle.coach[ply - 1]?.why ?? []);
+
+describe('position-aware book coaching', () => {
+  it('explains central pawn moves with their actual squares and opened piece lines', async () => {
+    const b = await source.getBundle('game-1');
+    const e4 = textAt(b, 1);
+    const c5 = textAt(b, 2);
+
+    expect(e4).toContain('e4');
+    expect(e4).toContain('d5');
+    expect(e4).toContain('f5');
+    expect(e4).toContain('queen');
+    expect(e4).toContain('f1-bishop');
+    expect(c5).toContain('c5');
+    expect(c5).toContain('b4');
+    expect(c5).toContain('d4');
+    expect(c5).toContain('d8');
+    expect(c5).not.toBe(e4);
+    expect(e4).not.toMatch(/well-known opening move|Still in theory/i);
+    expect(c5).not.toMatch(/well-known opening move|Still in theory/i);
+  });
+
+  it('explains knight development by its new controls and castling effect', async () => {
+    const b = await source.getBundle('game-3');
+    const nf3 = textAt(b, 3);
+    const nc6 = textAt(await source.getBundle('game-1'), 6);
+
+    expect(nf3).toContain('knight');
+    expect(nf3).toContain('g1');
+    expect(nf3).toContain('f3');
+    expect(nf3).toContain('d4');
+    expect(nf3).toContain('e5');
+    expect(nf3).toContain('castl');
+    expect(nc6).toContain('b8');
+    expect(nc6).toContain('c6');
+    expect(nc6).toContain('d4');
+    expect(nc6).toContain('e5');
+    expect(nc6).not.toBe(nf3);
+  });
+
+  it('explains central exchanges from the captured piece and resulting structure', async () => {
+    const b = await source.getBundle('game-3');
+    const cxd4 = textAt(b, 6);
+    const nxd4 = textAt(b, 7);
+
+    expect(cxd4).toContain('c-pawn');
+    expect(cxd4).toContain('d4');
+    expect(cxd4).toContain('c-file');
+    expect(cxd4).toContain('half-open');
+    expect(cxd4).toContain('flank pawn');
+    expect(nxd4).toContain('knight');
+    expect(nxd4).toContain('pawn');
+    expect(nxd4).toContain('d4');
+    expect(nxd4).toContain('central');
+  });
+
+  it('marks the transition out of book and never falls back to empty book filler', async () => {
+    for (const id of ['game-1', 'game-2', 'game-3']) {
+      const b = await source.getBundle(id);
+      const books = b.analysis.plies.filter((p) => p.class === 'book');
+      for (const p of books) {
+        const text = textAt(b, p.ply);
+        expect(text.length).toBeGreaterThan(45);
+        expect(text).not.toMatch(/well-known opening move|Still in theory|^This follows /i);
+      }
+      const last = books.at(-1);
+      if (last) {
+        expect(textAt(b, last.ply)).toContain('last book move');
+        expect(textAt(b, last.ply)).toContain(b.game.opening?.name ?? '');
+      }
+    }
+  });
+
+  it('upgrades generic backend notes while preserving non-book coaching', async () => {
+    const b = await source.getBundle('game-1');
+    const generic: ReviewBundle = {
+      ...b,
+      coach: b.coach.map((note) => note.class === 'book' ? { ...note, why: [{ kind: 'text', text: 'A well-known opening move.' }] } : note),
+    };
+    const enhanced = withBookExplanations(generic);
+
+    expect(spansToText(enhanced.coach[0]!.why)).toContain('f1-bishop');
+    const other = generic.coach.findIndex((note) => note.class !== 'book');
+    expect(enhanced.coach[other]).toBe(generic.coach[other]);
+    expect(enhanced.analysis).toBe(b.analysis);
+    expect(enhanced.game).toBe(b.game);
+  });
+});
