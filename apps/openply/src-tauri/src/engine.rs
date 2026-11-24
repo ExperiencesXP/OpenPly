@@ -27,6 +27,11 @@ pub fn default_threads() -> u16 {
     2
 }
 
+/// Try-a-move searches stay responsive even if a caller asks for a full-game depth.
+fn position_depth(depth: u16) -> u16 {
+    depth.clamp(1, 20)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CandidateInfo {
     pub path: String,
@@ -316,6 +321,14 @@ mod tests {
     #[test]
     fn the_default_engine_budget_is_conservative() {
         assert_eq!(default_threads(), 2);
+    }
+
+    #[test]
+    fn branch_searches_are_clamped_to_the_bounded_depth() {
+        assert_eq!(position_depth(0), 1);
+        assert_eq!(position_depth(10), 10);
+        assert_eq!(position_depth(20), 20);
+        assert_eq!(position_depth(99), 20);
     }
 
     #[test]
