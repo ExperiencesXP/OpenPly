@@ -6,10 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use openply_core::{Backend, EngineProfile, GameEvals};
-use openply_engine::analyze::{Progress, analyse_game};
+use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
+use openply_engine::analyze::{GameEngine, Progress, SearchFuture, analyse_game_with};
 use openply_engine::discover::Candidate;
-use openply_engine::process::{Engine, EngineConfig, EngineIdentity};
+use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
 use openply_engine::{EngineError, Result as EngineResult};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
@@ -25,6 +25,11 @@ pub const HASH_MB: u32 = 512;
 /// explicitly; never default to all-but-one logical CPU.
 pub fn default_threads() -> u16 {
     2
+}
+
+/// Try-a-move searches stay responsive even if a caller asks for a full-game depth.
+fn position_depth(depth: u16) -> u16 {
+    depth.clamp(1, 20)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -184,45 +189,59 @@ pub fn profile_for(identity: &EngineIdentity, threads: u16, hash_mb: u32) -> Eng
     }
 }
 
-/// Owns the app's single engine process and restarts it after a crash.
-pub struct EngineRunner {
+/// One bounded branch-position search. Implementations share the same UCI process as game analysis.
+pub trait PositionAnalyser: Send + Sync {
+    fn analyse_position<'a>(
+        &'a self,
+        fen: &'a str,
+        depth: u16,
+    ) -> BoxFuture<'a, EngineResult<PositionEval>>;
+}
+
+const POSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The process behind both queue searches and branch searches. The async lock is acquired for one
+/// UCI search at a time, never for a whole game, so queued branch work interleaves at position
+/// boundaries without a second engine or overlapping commands on one protocol stream.
+#[derive(Clone)]
+struct SharedEngine {
     state: Arc<EngineState>,
     threads: u16,
     hash_mb: u32,
-    engine: Option<Engine>,
-    identity: Option<EngineIdentity>,
+    engine: Arc<tokio::sync::Mutex<Option<Engine>>>,
+    identity: Arc<Mutex<Option<EngineIdentity>>>,
 }
 
-impl EngineRunner {
-    pub fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> EngineRunner {
-        EngineRunner {
+impl SharedEngine {
+    fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> SharedEngine {
+        SharedEngine {
             state,
             threads,
             hash_mb,
-            engine: None,
-            identity: None,
+            engine: Arc::new(tokio::sync::Mutex::new(None)),
+            identity: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Profile of the running engine, if it has started.
-    pub fn profile(&self) -> Option<EngineProfile> {
+    fn profile(&self) -> Option<EngineProfile> {
         self.identity
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
             .as_ref()
             .map(|identity| profile_for(identity, self.threads, self.hash_mb))
     }
 
-    pub fn threads(&self) -> u16 {
-        self.threads
-    }
-
-    pub fn hash_mb(&self) -> u32 {
-        self.hash_mb
-    }
-
-    async fn ensure_started(&mut self, path: &Path) -> EngineResult<()> {
-        if self.engine.is_some() {
+    async fn ensure_started(
+        &self,
+        slot: &mut Option<Engine>,
+        path: Option<&Path>,
+    ) -> EngineResult<()> {
+        if slot.is_some() {
             return Ok(());
         }
+        let path = path.ok_or_else(|| {
+            EngineError::NotFound("no engine is configured and none was discovered".to_string())
+        })?;
         let config = EngineConfig {
             path: path.to_path_buf(),
             threads: self.threads,
@@ -230,17 +249,155 @@ impl EngineRunner {
             options: Vec::new(),
         };
         let engine = Engine::start(config).await?;
-        self.identity = Some(engine.identity().clone());
+        *self
+            .identity
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(engine.identity().clone());
         self.state
             .set_running(true, Some(engine.identity().name.clone()));
-        self.engine = Some(engine);
+        *slot = Some(engine);
         Ok(())
     }
 
-    fn stop_tracking(&mut self) {
-        self.engine = None;
-        self.identity = None;
-        self.state.set_running(false, None);
+    async fn recover<T>(&self, result: &EngineResult<T>) {
+        if matches!(
+            result,
+            Err(EngineError::Crashed
+                | EngineError::Protocol(_)
+                | EngineError::Timeout(_)
+                | EngineError::Io(_))
+        ) {
+            // A dead or confused process must not be reused for the next job.
+            *self.engine.lock().await = None;
+            *self
+                .identity
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = None;
+            self.state.set_running(false, None);
+        }
+    }
+
+    async fn start_game(&self) -> EngineResult<()> {
+        let path = self.state.chosen();
+        let result = {
+            let mut slot = self.engine.lock().await;
+            self.ensure_started(&mut slot, path.as_deref()).await?;
+            GameEngine::new_game(slot.as_mut().expect("engine started")).await
+        };
+        self.recover(&result).await;
+        result
+    }
+
+    async fn search_one(
+        &self,
+        fen: &str,
+        limit: SearchLimit,
+        multipv: u16,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> EngineResult<PositionEval> {
+        let path = self.state.chosen();
+        let result = {
+            let mut slot = self.engine.lock().await;
+            self.ensure_started(&mut slot, path.as_deref()).await?;
+            GameEngine::analyse_one(
+                slot.as_mut().expect("engine started"),
+                fen,
+                limit,
+                multipv,
+                cancel,
+            )
+            .await
+        };
+        self.recover(&result).await;
+        result
+    }
+}
+
+impl GameEngine for SharedEngine {
+    fn new_game<'a>(&'a mut self) -> SearchFuture<'a, EngineResult<()>> {
+        Box::pin(self.start_game())
+    }
+
+    fn analyse_one<'a>(
+        &'a mut self,
+        fen: &'a str,
+        limit: SearchLimit,
+        multipv: u16,
+        cancel: &'a mut watch::Receiver<bool>,
+    ) -> SearchFuture<'a, EngineResult<PositionEval>> {
+        Box::pin(self.search_one(fen, limit, multipv, cancel))
+    }
+}
+
+impl PositionAnalyser for SharedEngine {
+    fn analyse_position<'a>(
+        &'a self,
+        fen: &'a str,
+        depth: u16,
+    ) -> BoxFuture<'a, EngineResult<PositionEval>> {
+        Box::pin(async move {
+            let path = self.state.chosen();
+            let result = {
+                let mut slot = self.engine.lock().await;
+                self.ensure_started(&mut slot, path.as_deref()).await?;
+                bounded_position(slot.as_mut().expect("engine started"), fen, depth).await
+            };
+            self.recover(&result).await;
+            result
+        })
+    }
+}
+
+/// Stop and drain a branch search at the timeout so the UCI stream stays synchronized for the
+/// queued game. Multi-PV 3 is part of the branch command's contract.
+async fn bounded_position(
+    engine: &mut Engine,
+    fen: &str,
+    depth: u16,
+) -> EngineResult<PositionEval> {
+    let handle = engine.handle();
+    let future = engine.analyse(fen, SearchLimit::Depth(position_depth(depth)), 3);
+    tokio::pin!(future);
+    tokio::select! {
+        result = &mut future => result,
+        _ = tokio::time::sleep(POSITION_TIMEOUT) => {
+            handle.stop();
+            match future.await {
+                Ok(_) | Err(EngineError::Cancelled) => Err(EngineError::Timeout(15_000)),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+
+/// Owns the app's single engine process and restarts it after a crash.
+pub struct EngineRunner {
+    shared: SharedEngine,
+}
+
+impl EngineRunner {
+    pub fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> EngineRunner {
+        EngineRunner {
+            shared: SharedEngine::new(state, threads, hash_mb),
+        }
+    }
+
+    /// A cloneable handle to the same process the queue uses, not a second engine.
+    pub fn position_analyser(&self) -> Arc<dyn PositionAnalyser> {
+        Arc::new(self.shared.clone())
+    }
+
+    /// Profile of the running engine, if it has started.
+    pub fn profile(&self) -> Option<EngineProfile> {
+        self.shared.profile()
+    }
+
+    pub fn threads(&self) -> u16 {
+        self.shared.threads
+    }
+
+    pub fn hash_mb(&self) -> u32 {
+        self.shared.hash_mb
     }
 }
 
@@ -257,36 +414,24 @@ impl Runner for EngineRunner {
                     "no engine is configured and none was discovered".to_string(),
                 ));
             };
-            self.ensure_started(path).await?;
+            {
+                let mut slot = self.shared.engine.lock().await;
+                self.shared.ensure_started(&mut slot, Some(path)).await?;
+            }
             let profile = self
                 .profile()
                 .ok_or_else(|| EngineError::Spawn("the engine reported no identity".to_string()))?;
-            let result = {
-                let engine = self
-                    .engine
-                    .as_mut()
-                    .ok_or_else(|| EngineError::Spawn("engine is not running".to_string()))?;
-                analyse_game(
-                    engine,
-                    &profile,
-                    request.game,
-                    request.passes,
-                    request.seed,
-                    progress,
-                    cancel,
-                )
-                .await
-            };
-            if let Err(
-                EngineError::Crashed
-                | EngineError::Protocol(_)
-                | EngineError::Timeout(_)
-                | EngineError::Io(_),
-            ) = &result
-            {
-                // A dead or confused process must not be reused for the next job.
-                self.stop_tracking();
-            }
+            let result = analyse_game_with(
+                &mut self.shared,
+                &profile,
+                request.game,
+                request.passes,
+                request.seed,
+                progress,
+                cancel,
+            )
+            .await;
+            self.shared.recover(&result).await;
             result
         })
     }
@@ -307,6 +452,14 @@ mod tests {
     #[test]
     fn the_default_engine_budget_is_conservative() {
         assert_eq!(default_threads(), 2);
+    }
+
+    #[test]
+    fn branch_searches_are_clamped_to_the_bounded_depth() {
+        assert_eq!(position_depth(0), 1);
+        assert_eq!(position_depth(10), 10);
+        assert_eq!(position_depth(20), 20);
+        assert_eq!(position_depth(99), 20);
     }
 
     #[test]
@@ -455,5 +608,75 @@ mod tests {
         };
         assert!(runner.analyse(request, tx, cancel_rx).await.is_err());
         assert!(!state.status(1, HASH_MB).running);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_branch_search_interleaves_with_a_real_game_on_one_two_thread_engine() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        use openply_core::START_FEN;
+        use openply_engine::analyze::Pass;
+        use openply_engine::process::SearchLimit;
+
+        let Some(path) = std::env::var_os("OPENPLY_TEST_STOCKFISH") else {
+            println!("skipping: OPENPLY_TEST_STOCKFISH is not set (no local Stockfish configured)");
+            return;
+        };
+        let path = PathBuf::from(path);
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(path.clone()));
+        let mut runner = EngineRunner::new(state, 2, 32);
+        let positions = runner.position_analyser();
+        let finished = Arc::new(AtomicBool::new(false));
+        let game = crate::testing::game();
+        let passes = vec![Pass {
+            limit: SearchLimit::Depth(24),
+            multipv: 2,
+        }];
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        let done = finished.clone();
+        let game_task = tokio::spawn(async move {
+            let request = AnalyseRequest {
+                game: &game,
+                passes: &passes,
+                seed: &[],
+                engine_path: Some(path.as_path()),
+            };
+            let result = runner.analyse(request, progress_tx, cancel_rx).await;
+            done.store(true, Ordering::SeqCst);
+            result
+        });
+
+        // The first position is done and the depth-24 pass is still running. The branch must get
+        // the shared process next, not after the remaining positions, and must be capped at 20.
+        let first = tokio::time::timeout(Duration::from_secs(30), progress_rx.recv())
+            .await
+            .expect("first game progress timed out");
+        assert!(first.is_some());
+        let branch = tokio::time::timeout(
+            Duration::from_secs(20),
+            positions.analyse_position(START_FEN, 99),
+        )
+        .await
+        .expect("branch waited for the whole game")
+        .unwrap();
+        assert!(!finished.load(Ordering::SeqCst));
+        assert_eq!(branch.fen, START_FEN);
+        assert!(branch.depth <= 20, "branch depth {}", branch.depth);
+        assert_eq!(branch.lines.len(), 3, "{branch:?}");
+
+        let game = tokio::time::timeout(Duration::from_secs(90), game_task)
+            .await
+            .expect("game did not resume after the branch")
+            .unwrap()
+            .unwrap();
+        assert_eq!(game.positions.len(), 5);
+        assert!(
+            game.positions
+                .iter()
+                .all(|position| !position.fen.is_empty())
+        );
     }
 }

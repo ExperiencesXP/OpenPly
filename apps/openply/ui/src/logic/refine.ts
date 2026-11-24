@@ -60,6 +60,11 @@ export function analysisSummary(
     const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
     return { text: `Refining · pass ${passLabel(live)} · depth ${live.depth || '…'} · ${pct}%`, busy: true, tone: 'busy', resumable: false };
   }
+  // A pass-level partial event means the next configured pass is still queued or starting, even
+  // when the grader calls the depth-18 stored analysis "complete".
+  if (live?.status === 'partial') {
+    return { text: `Refining · pass ${passLabel(live)} · depth ${live.depth || '…'}`, busy: true, tone: 'busy', resumable: false };
+  }
   // A stopped job stays visible even when a usable stored review remains on screen.
   if ((live?.status === 'failed' || live?.status === 'cancelled') && stored) {
     const why = live.status === 'failed' ? 'Analysis failed' : 'Analysis stopped';

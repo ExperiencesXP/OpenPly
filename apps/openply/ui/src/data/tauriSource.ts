@@ -15,6 +15,7 @@ import type {
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
+  SyncProgress,
   Unsubscribe,
 } from './appTypes';
 import { withBookExplanations } from './coachGen';
@@ -162,8 +163,16 @@ export class TauriSource implements AppSource {
     return call<LinkHostReport>('uninstall_link_host');
   }
 
+  linkHostStatus(): Promise<LinkHostReport> {
+    return call<LinkHostReport>('link_host_status');
+  }
+
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     return listen<AnalysisProgress>('analysis-progress', (event) => handler(event.payload));
+  }
+
+  async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {
+    return listen<SyncProgress>('sync-progress', (event) => handler(event.payload));
   }
 
   async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {

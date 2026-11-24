@@ -14,6 +14,7 @@ import type {
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
+  SyncProgress,
   Unsubscribe,
 } from './appTypes';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
@@ -172,6 +173,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private jobs = new Map<string, Job>();
   private queueOrder: string[] = [];
   private progressHandlers = new Set<(p: AnalysisProgress) => void>();
+  private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
   private settingsCache: ReviewSettings | null = null;
   private linkInstalled = false;
@@ -252,16 +254,25 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const accSide: Color = game?.user_color ?? 'w';
     const acc = g.analysed && bundle ? (accSide === 'w' ? bundle.analysis.accuracy.white.overall : bundle.analysis.accuracy.black.overall) : null;
     const opening = g.opening ?? game?.opening ?? null;
+    const pass = this.passesDone.get(g.id) ?? 3;
     return {
       id: g.id,
       title: `${g.white.name} vs ${g.black.name}`,
-      subtitle: `${opening?.name ?? 'Game'} \u00b7 ${g.result}`,
+      subtitle: `${opening?.name ?? 'Game'} · ${g.result}`,
       platform: g.platform,
       result: g.result,
       speed: game?.time_control.speed ?? null,
       started_at: g.startedAt,
       accuracy: acc,
       analysed: g.analysed,
+      white: { ...g.white },
+      black: { ...g.black },
+      user_color: game?.user_color ?? null,
+      time_control_raw: game?.time_control.raw ?? null,
+      opening,
+      favourite: g.favourite,
+      analysis_depth: g.analysed ? (PASS_DEPTHS[Math.max(0, pass - 1)] ?? 24) : null,
+      ply_count: game?.moves.length ?? 0,
     };
   }
 
@@ -289,10 +300,25 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
       .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
-      .sort((a, b) => (q.sort === 'oldest_first' ? a.startedAt - b.startedAt : b.startedAt - a.startedAt));
+      .map((g) => ({ game: g, row: this.rowOf(g) }));
+    const dateDesc = (a: LibraryRow, b: LibraryRow): number =>
+      (b.started_at ?? -1) - (a.started_at ?? -1) || a.id.localeCompare(b.id);
+    const descending = (a: number | null, b: number | null, ar: LibraryRow, br: LibraryRow): number =>
+      Number(a == null) - Number(b == null) || (b ?? 0) - (a ?? 0) || dateDesc(ar, br);
+    rows.sort((a, b) => {
+      if (q.sort === 'accuracy_first') return descending(a.row.accuracy, b.row.accuracy, a.row, b.row);
+      if (q.sort === 'rating_first') {
+        const ar = (a.row.user_color === 'b' ? a.row.black : a.row.white)?.rating ?? null;
+        const br = (b.row.user_color === 'b' ? b.row.black : b.row.white)?.rating ?? null;
+        return descending(ar, br, a.row, b.row);
+      }
+      return q.sort === 'oldest_first'
+        ? (a.row.started_at ?? Number.MAX_SAFE_INTEGER) - (b.row.started_at ?? Number.MAX_SAFE_INTEGER) || a.row.id.localeCompare(b.row.id)
+        : dateDesc(a.row, b.row);
+    });
     const offset = q.offset ?? 0;
     const limit = q.limit ?? rows.length;
-    return rows.slice(offset, offset + limit).map((g) => this.rowOf(g));
+    return rows.slice(offset, offset + limit).map(({ row }) => row);
   }
 
   private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {
@@ -531,6 +557,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {
     await this.ready;
     const name = username.trim();
+    this.emitSync({ platform, username: name, fetched: 0, inserted: 0 });
     if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, 1800));
     if (/^nosuch|^missing/i.test(name)) {
       throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
@@ -556,10 +583,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
         analysed: false,
         favourite: false,
       });
+      this.emitSync({ platform, username: name, fetched: i + 1, inserted: i + 1 });
     }
     const list = await this.listAccounts();
     this.accounts = list.map((a) => (a.platform === platform && a.username === username ? { ...a, last_sync_at: now, synced_until: now } : a));
     this.writeJson(ACCOUNTS_KEY, this.accounts);
+    this.emitSync({ platform, username: name, fetched: fresh + 3, inserted: fresh });
     return { platform, username: name, fetched: fresh + 3, inserted: fresh, updated: 0, duplicates: 3, synced_until: now };
   }
 
@@ -625,6 +654,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     for (const h of this.progressHandlers) h(p);
   }
 
+  private emitSync(p: SyncProgress): void {
+    for (const h of this.syncHandlers) h(p);
+  }
+
   async engineStatus(): Promise<EngineStatus> {
     return {
       path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
@@ -653,6 +686,16 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return { installed: false, host: 'org.openply.link', manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json', registry_key: null };
   }
 
+  async linkHostStatus(): Promise<LinkHostReport> {
+    await this.latency();
+    return {
+      installed: this.linkInstalled,
+      host: 'org.openply.link',
+      manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json',
+      registry_key: this.linkInstalled ? 'HKCU\\Software\\Mozilla\\NativeMessagingHosts\\org.openply.link' : null,
+    };
+  }
+
   get linkHostInstalled(): boolean {
     return this.linkInstalled;
   }
@@ -660,6 +703,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     this.progressHandlers.add(handler);
     return () => this.progressHandlers.delete(handler);
+  }
+
+  async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {
+    this.syncHandlers.add(handler);
+    return () => this.syncHandlers.delete(handler);
   }
 
   async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {
