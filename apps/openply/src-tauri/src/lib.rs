@@ -117,17 +117,21 @@ pub fn run() {
             let (threads, hash_mb) = commands::engine_budget();
             let engine_state = Arc::new(engine::EngineState::new());
             let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
+            let position_analyser = runner.position_analyser();
             let events = Arc::new(WebviewEvents {
                 app: handle.clone(),
             });
-            let backend = Arc::new(Backend::open(
-                &archive_path,
-                engine_state.clone(),
-                Box::new(runner),
-                threads,
-                hash_mb,
-                events,
-            )?);
+            let backend = Arc::new(
+                Backend::open(
+                    &archive_path,
+                    engine_state.clone(),
+                    Box::new(runner),
+                    threads,
+                    hash_mb,
+                    events,
+                )?
+                .with_position_analyser(position_analyser),
+            );
             tracing::info!(
                 archive = %archive_path.display(),
                 threads,
