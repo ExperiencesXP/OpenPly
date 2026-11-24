@@ -162,16 +162,21 @@ export function formatInterval(c: Pick<Claim, 'unit' | 'ci_low' | 'ci_high' | 'b
   return `95% interval ${f(c.ci_low)} to ${f(c.ci_high)}${unit}`;
 }
 
-/** `n = 40 games`. */
+/** `games` -> `game`, `losses` -> `loss`. */
+export function singular(unit: string): string {
+  return unit.endsWith('sses') ? unit.slice(0, -2) : unit.replace(/s$/, '');
+}
+
+/** `40 games`. */
 export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
-  const unit = c.n === 1 ? c.n_unit.replace(/s$/, '').replace(/ses$/, 'ss') : c.n_unit;
+  const unit = c.n === 1 ? singular(c.n_unit) : c.n_unit;
   return `${c.n.toLocaleString('en-US')} ${unit}`;
 }
 
 /** One line telling what is missing before a claim can be established, or null. */
 export function needsMoreText(c: Pick<Claim, 'needs_more' | 'n_unit' | 'status'>): string | null {
   if (c.status !== 'emerging' || c.needs_more <= 0) return null;
-  const unit = c.needs_more === 1 ? c.n_unit.replace(/s$/, '') : c.n_unit;
+  const unit = c.needs_more === 1 ? singular(c.n_unit) : c.n_unit;
   return `${c.needs_more} more ${unit} needed before this can be established`;
 }
 
