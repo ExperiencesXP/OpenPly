@@ -36,8 +36,8 @@ describe('deep links', () => {
     expect(routeFromDeepLink({ kind: 'open', pgn: '1. e4 e5' })).toEqual({ name: 'import', pgn: '1. e4 e5' });
   });
 
-  it('sends insights and player links to the library for now', () => {
-    expect(routeFromDeepLink({ kind: 'insights' })).toEqual({ name: 'library' });
+  it('sends the insights link to the Insights screen and player links to the library', () => {
+    expect(routeFromDeepLink({ kind: 'insights' })).toEqual({ name: 'insights' });
     expect(routeFromDeepLink({ kind: 'player', platform: 'lichess', username: 'thibault' })).toEqual({ name: 'library', player: 'thibault' });
   });
 
