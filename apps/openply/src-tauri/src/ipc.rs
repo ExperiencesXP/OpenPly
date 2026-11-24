@@ -40,6 +40,12 @@ pub async fn get_analysis(state: Shared<'_>, id: String) -> Result<GameAnalysis,
     state.get_analysis(&id)
 }
 
+/// The library star. Rejects when the game is not in the archive, so the UI can revert the click.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_favourite(state: Shared<'_>, id: String, favourite: bool) -> Result<(), AppError> {
+    state.set_favourite(&id, favourite)
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn get_coach_notes(state: Shared<'_>, id: String) -> Result<Vec<CoachNote>, AppError> {
     state.get_coach_notes(&id)
@@ -141,4 +147,10 @@ pub async fn install_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppE
 #[tauri::command(rename_all = "snake_case")]
 pub async fn uninstall_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
     state.uninstall_link_host()
+}
+
+/// The registration that exists on disk right now (settings shows it without installing first).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn link_host_status(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
+    Ok(state.link_host_status())
 }
