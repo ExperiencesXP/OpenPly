@@ -273,7 +273,9 @@ export class Controller {
 
   startReview(filter: NavFilter | null = null, ply?: number): void {
     this.cancelPendingNavigation();
-    const first = ply ?? this.firstTarget(filter);
+    // A plain "Start review" opens on the start position, like chess.com; only a class tour
+    // ("show me my blunders") jumps straight to its first match.
+    const first = ply ?? (filter ? this.firstTarget(filter) : 0);
     this.store.set({
       ...this.clearTransient(),
       screen: 'review',

@@ -84,6 +84,24 @@ describe('Controller navigation scheduling', () => {
     expect(set).toHaveBeenCalledTimes(2);
   });
 
+  it('starts the review from the start position, not the first key move', () => {
+    store.set({ screen: 'summary', ply: totalPlies(store.state) });
+    vi.spyOn(ctl, 'speakCard').mockImplementation(() => undefined);
+    ctl.startReview();
+    expect(store.state.screen).toBe('review');
+    expect(store.state.ply).toBe(0);
+    expect(store.state.filter).toBeNull();
+  });
+
+  it('a filtered tour still opens on the first matching move', () => {
+    vi.spyOn(ctl, 'speakCard').mockImplementation(() => undefined);
+    const target = bundle.analysis.plies.find((p) => p.class === 'blunder' || p.class === 'mistake');
+    expect(target).toBeDefined();
+    ctl.startReview({ cls: target!.class, color: null });
+    expect(store.state.ply).toBeGreaterThan(0);
+    expect(bundle.analysis.plies[store.state.ply - 1]?.class).toBe(target!.class);
+  });
+
   it('drops repeated requests at a boundary instead of rendering forever while held', async () => {
     store.set({ ply: 0 });
     await Promise.resolve();
