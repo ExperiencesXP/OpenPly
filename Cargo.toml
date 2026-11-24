@@ -6,6 +6,7 @@ members = [
   "crates/openply-coach",
   "crates/openply-engine",
   "crates/openply-import",
+  "crates/openply-insights",
   "crates/openply-link",
   "apps/openply/src-tauri",
 ]
@@ -25,6 +26,7 @@ openply-analysis = { path = "crates/openply-analysis" }
 openply-coach = { path = "crates/openply-coach" }
 openply-engine = { path = "crates/openply-engine" }
 openply-import = { path = "crates/openply-import" }
+openply-insights = { path = "crates/openply-insights" }
 openply-link = { path = "crates/openply-link" }
 
 serde = { version = "1", features = ["derive"] }
