@@ -110,7 +110,8 @@ export function renderAnalysedBar(s: RenderState): string {
   if (a?.running) {
     const done = a.finished + a.failed;
     action = `<span class="ins-run" role="status">Analysing ${done.toLocaleString('en-US')} of ${a.total.toLocaleString('en-US')}</span><button class="chip-btn" data-action="stop-analyse">Stop</button>`;
-  } else if (share.missing > 0) {
+  } else if (share.missing > 0 && s.kind !== 'nothing-analysed') {
+    // With nothing analysed the hero card below carries the one button.
     const why = s.engineReady ? '' : ' title="No chess engine found yet; the games queue until one is available"';
     action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${share.missing.toLocaleString('en-US')} more</span></button>`;
   }

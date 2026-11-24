@@ -87,6 +87,8 @@ describe('view states', () => {
     const html = renderBody(s);
     expect(html).toContain('Your games are not analysed yet');
     expect(html).toContain('data-action="analyse-rest"');
+    expect((html.match(/data-action="analyse-rest"/g) ?? []).length).toBe(1);
+    expect(renderAnalysedBar(s)).not.toContain('analyse-rest');
     expect(html).toContain('Results by opening');
     expect(html).not.toContain('Accuracy by phase');
     expect(html).not.toContain('class="ins-chart"');

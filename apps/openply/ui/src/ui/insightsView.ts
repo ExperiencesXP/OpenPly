@@ -89,7 +89,7 @@ export class InsightsView {
         <div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div>
         <div id="insAnalysed"></div>
       </div>
-      <div class="view-body ins-body" id="insBody" tabindex="-1" aria-live="polite" aria-busy="false"></div>`;
+      <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
     this.els = { head: q('.ins-head'), filters: q('#insFilters'), analysed: q('#insAnalysed'), body: q('#insBody') };
     this.host.setAttribute('aria-labelledby', 'insTitle');
