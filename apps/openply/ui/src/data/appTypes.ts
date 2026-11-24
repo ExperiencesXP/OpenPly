@@ -1,3 +1,4 @@
+import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type { Color, Game, GameResult, Player, ReviewSettings, Speed } from './types';
 import type { ReviewSource } from './source';
 
@@ -172,6 +173,9 @@ export interface AppSource extends ReviewSource {
   addAccount(platform: AccountPlatform, username: string): Promise<Account>;
   removeAccount(platform: string, username: string): Promise<void>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
+
+  /** The insights report (claims, focus list, trend series) for the archive owner's games. Desktop command: `get_insights`. */
+  getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
 
   requestAnalysis(id: string): Promise<RequestOutcome>;
   cancelAnalysis(id: string): Promise<boolean>;

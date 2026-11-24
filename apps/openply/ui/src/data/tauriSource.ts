@@ -19,6 +19,7 @@ import type {
   Unsubscribe,
 } from './appTypes';
 import { withBookExplanations } from './coachGen';
+import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type { SetSettingsOptions } from './source';
 import type { CoachNote, Game, GameAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
@@ -136,6 +137,10 @@ export class TauriSource implements AppSource {
 
   async removeAccount(platform: string, username: string): Promise<void> {
     await call<void>('remove_account', { platform, username });
+  }
+
+  getInsights(filter: InsightsFilterWire): Promise<InsightsReport> {
+    return call<InsightsReport>('get_insights', { filter });
   }
 
   requestAnalysis(id: string): Promise<RequestOutcome> {

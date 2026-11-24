@@ -1,0 +1,808 @@
+//! Detector and engine tests over synthetic archives.
+
+use openply_core::Color;
+
+use crate::model::*;
+use crate::testkit::*;
+
+fn opening_games(
+    prefix: &str,
+    name: &str,
+    color: Color,
+    n: usize,
+    wins: usize,
+    day0: i64,
+) -> Vec<GameFacts> {
+    results(n, wins)
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| game(&format!("{prefix}{i}"), day0 + i as i64, color, o, name))
+        .collect()
+}
+
+fn id(prefix: &str, i: usize) -> String {
+    format!("{prefix}{i}")
+}
+
+// ---- openings ----------------------------------------------------------------------------
+
+#[test]
+fn a_poor_opening_is_established_with_its_evidence_games() {
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 10, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let report = compute_default(games);
+    let c = claim(&report, "openings:result:w:scandinavian-defense").expect("claim");
+    assert_eq!(c.status, Status::Established);
+    assert_eq!(c.kind, Kind::Weakness);
+    assert_eq!(c.n, 40);
+    assert_eq!(
+        c.game_ids.len(),
+        40,
+        "every game the claim stands on is listed"
+    );
+    assert!(c.game_ids.iter().all(|g| g.starts_with("scan")));
+    assert!((c.value.unwrap() - 0.25).abs() < 1e-9);
+    assert!((c.baseline.unwrap() - 0.55).abs() < 1e-9);
+    assert!(c.ci_high < 0.0, "the whole interval is below zero: {c:?}");
+    assert!(c.q_value.unwrap() < 0.05);
+    assert!(!c.example_ids.is_empty() && c.example_ids.iter().all(|e| c.game_ids.contains(e)));
+    // Examples of a weakness are losses.
+    let lost: std::collections::HashSet<_> = (0..40)
+        .filter(|i| results(40, 10)[*i] == Outcome::Loss)
+        .map(|i| id("scan", i))
+        .collect();
+    assert!(c.example_ids.iter().all(|e| lost.contains(e)));
+    assert!(
+        c.body.contains("25%") && c.body.contains("40 games"),
+        "{}",
+        c.body
+    );
+    assert!(c.impact.as_ref().unwrap().rating_points > 0.0);
+}
+
+#[test]
+fn a_strong_opening_is_reported_as_a_strength() {
+    let mut games = opening_games("lon", "London System", Color::Black, 40, 30, 0);
+    games.extend(opening_games(
+        "rest",
+        "Sicilian Defense",
+        Color::Black,
+        100,
+        50,
+        0,
+    ));
+    let report = compute_default(games);
+    let c = claim(&report, "openings:result:b:london-system").expect("claim");
+    assert_eq!(c.kind, Kind::Strength);
+    assert_eq!(c.status, Status::Established);
+    assert!(c.action.is_empty(), "strengths carry no homework");
+}
+
+#[test]
+fn an_opening_that_scores_like_the_rest_makes_no_claim() {
+    let mut games = opening_games("a", "Italian Game", Color::White, 40, 20, 0);
+    games.extend(opening_games("b", "Ruy Lopez", Color::White, 100, 50, 0));
+    let report = compute_default(games);
+    assert!(
+        report.claims.iter().all(|c| !c.id.starts_with("openings:")),
+        "{:?}",
+        report.claims
+    );
+}
+
+#[test]
+fn below_twenty_games_a_claim_stays_emerging_and_says_how_many_more() {
+    let mut games = opening_games("few", "Scandinavian Defense", Color::White, 8, 1, 90);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        60,
+        0,
+    ));
+    let report = compute_default(games);
+    let c =
+        claim(&report, "openings:result:w:scandinavian-defense").expect("promising claim is shown");
+    assert_eq!(c.status, Status::Emerging);
+    assert_eq!(c.n, 8);
+    assert_eq!(c.needs_more, 12);
+    assert!(
+        report
+            .claims
+            .iter()
+            .all(|c| c.n >= MIN_ESTABLISHED_N || c.status != Status::Established)
+    );
+}
+
+#[test]
+fn an_unremarkable_small_sample_is_not_shown_at_all() {
+    let mut games = opening_games("few", "Scandinavian Defense", Color::White, 8, 4, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let report = compute_default(games);
+    assert!(claim(&report, "openings:result:w:scandinavian-defense").is_none());
+}
+
+#[test]
+fn screening_many_openings_of_pure_noise_establishes_nothing() {
+    // 30 openings of 20 games each, every one scoring 45-55% by chance alone.
+    let mut rng = Rng(7);
+    let mut games = Vec::new();
+    for o in 0..30 {
+        let name = format!("Opening Number {o}");
+        for i in 0..20 {
+            let outcome = if rng.chance(0.5) {
+                Outcome::Win
+            } else {
+                Outcome::Loss
+            };
+            games.push(game(
+                &format!("n{o}-{i}"),
+                (o * 20 + i) as i64,
+                Color::White,
+                outcome,
+                &name,
+            ));
+        }
+    }
+    let report = compute_default(games);
+    let established = report
+        .claims
+        .iter()
+        .filter(|c| c.status == Status::Established)
+        .count();
+    assert_eq!(
+        established, 0,
+        "false discoveries slipped through: {:?}",
+        report.claims
+    );
+}
+
+#[test]
+fn a_real_effect_survives_screening_among_noise() {
+    let mut rng = Rng(11);
+    let mut games = Vec::new();
+    for o in 0..20 {
+        let name = format!("Opening Number {o}");
+        for i in 0..20 {
+            let outcome = if rng.chance(0.5) {
+                Outcome::Win
+            } else {
+                Outcome::Loss
+            };
+            games.push(game(
+                &format!("n{o}-{i}"),
+                (o * 20 + i) as i64,
+                Color::White,
+                outcome,
+                &name,
+            ));
+        }
+    }
+    games.extend(opening_games(
+        "bad",
+        "Grob Attack",
+        Color::White,
+        30,
+        3,
+        370,
+    ));
+    let report = compute_default(games);
+    let est: Vec<_> = report
+        .claims
+        .iter()
+        .filter(|c| c.status == Status::Established)
+        .map(|c| c.id.as_str())
+        .collect();
+    assert_eq!(est, vec!["openings:result:w:grob-attack"]);
+}
+
+#[test]
+fn a_weakness_that_went_away_is_resolved() {
+    // Lost the Scandinavian for 25 games, then scored 60% over the next 25.
+    let mut games: Vec<GameFacts> = results(25, 4)
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| {
+            game(
+                &format!("old{i}"),
+                i as i64,
+                Color::White,
+                o,
+                "Scandinavian Defense",
+            )
+        })
+        .collect();
+    games.extend(results(25, 15).into_iter().enumerate().map(|(i, o)| {
+        game(
+            &format!("new{i}"),
+            100 + i as i64,
+            Color::White,
+            o,
+            "Scandinavian Defense",
+        )
+    }));
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        120,
+        66,
+        0,
+    ));
+    let report = compute_default(games);
+    let c = claim(&report, "openings:result:w:scandinavian-defense").expect("claim");
+    assert_eq!(c.status, Status::Resolved, "{c:?}");
+    assert!(c.body.contains("no longer holds"));
+    assert!(c.action.is_empty());
+}
+
+#[test]
+fn evidence_that_stopped_long_ago_goes_stale() {
+    // The bad opening was last played 200 days before the newest game.
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 8, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        300,
+    ));
+    let report = compute_default(games);
+    let c = claim(&report, "openings:result:w:scandinavian-defense").expect("claim");
+    assert_eq!(c.status, Status::Stale);
+    assert!(c.impact.is_none(), "a stale claim is not homework");
+}
+
+// ---- phases ------------------------------------------------------------------------------
+
+fn analysed_set(
+    n: usize,
+    profile: &Profile,
+    seed: u64,
+    id_prefix: &str,
+    day0: i64,
+) -> Vec<GameFacts> {
+    let mut rng = Rng(seed);
+    results(n, n / 2)
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| {
+            analysed(
+                game(
+                    &format!("{id_prefix}{i}"),
+                    day0 + i as i64,
+                    Color::White,
+                    o,
+                    "Italian Game",
+                ),
+                &mut rng,
+                profile,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_weak_endgame_is_found_from_the_players_own_phase_levels() {
+    let profile = Profile {
+        error: [0.02, 0.05, 0.20],
+        ..Profile::default()
+    };
+    let report = compute_default(analysed_set(40, &profile, 3, "g", 0));
+    let c = claim(&report, "phases:accuracy:endgame").expect("claim");
+    assert_eq!(c.kind, Kind::Weakness);
+    assert_eq!(c.status, Status::Established);
+    assert_eq!(c.unit, Unit::AccuracyPoints);
+    assert!(c.effect < -5.0, "{}", c.effect);
+    assert!(c.impact.as_ref().is_some_and(|i| i.rating_points > 0.0));
+    let o = claim(&report, "phases:accuracy:opening").expect("the mirror is reported too");
+    assert_eq!(o.kind, Kind::Strength);
+}
+
+#[test]
+fn even_phases_produce_no_phase_claim() {
+    let profile = Profile {
+        error: [0.06, 0.06, 0.06],
+        ..Profile::default()
+    };
+    let report = compute_default(analysed_set(40, &profile, 5, "g", 0));
+    assert!(report.claims.iter().all(|c| c.family != Family::Phases));
+}
+
+// ---- errors and time ---------------------------------------------------------------------
+
+#[test]
+fn errors_that_cluster_on_a_low_clock_are_found() {
+    let profile = Profile {
+        low_clock: 0.4,
+        low_clock_extra: 0.30,
+        ..Profile::default()
+    };
+    let report = compute_default(analysed_set(60, &profile, 9, "g", 0));
+    let c = claim(&report, "errors:pressure:low_clock").expect("claim");
+    assert_eq!(c.kind, Kind::Weakness);
+    assert_eq!(c.status, Status::Established);
+    assert!(c.value.unwrap() > c.baseline.unwrap() + 0.15);
+    assert!(c.body.contains("low clock"));
+}
+
+#[test]
+fn a_flat_error_rate_across_the_clock_makes_no_pressure_claim() {
+    let report = compute_default(analysed_set(60, &Profile::default(), 13, "g", 0));
+    assert!(claim(&report, "errors:pressure:low_clock").is_none());
+}
+
+#[test]
+fn hung_pieces_are_reported_as_a_descriptive_cause() {
+    let profile = Profile {
+        error: [0.05, 0.12, 0.12],
+        ..Profile::default()
+    };
+    let report = compute_default(analysed_set(40, &profile, 17, "g", 0));
+    let c = claim(&report, "errors:cause:hung_piece").expect("claim");
+    assert_eq!(c.basis, Basis::Descriptive);
+    assert_eq!(c.status, Status::Established);
+    assert!(
+        (c.value.unwrap() - 1.0).abs() < 1e-9,
+        "all synthetic blunders are hung pieces"
+    );
+    assert!(c.p_value.is_none(), "a counted fact has no p-value");
+}
+
+#[test]
+fn losing_on_the_clock_is_called_out_with_the_games() {
+    let mut games = Vec::new();
+    let mut rng = Rng(21);
+    for i in 0..30 {
+        let mut g = game(
+            &format!("l{i}"),
+            i,
+            Color::White,
+            Outcome::Loss,
+            "Italian Game",
+        );
+        g.lost_on_time = i % 2 == 0;
+        games.push(analysed(g, &mut rng, &Profile::default()));
+    }
+    for i in 0..30 {
+        games.push(game(
+            &format!("w{i}"),
+            40 + i,
+            Color::White,
+            Outcome::Win,
+            "Italian Game",
+        ));
+    }
+    let report = compute_default(games);
+    let c = claim(&report, "time:flag:losses").expect("claim");
+    assert_eq!(c.n, 30);
+    assert_eq!(c.game_ids.len(), 15);
+    assert_eq!(c.status, Status::Established);
+    assert!(c.body.starts_with("15 of your 30 losses"));
+    assert_eq!(report.trends.time.losses_on_time, 15);
+}
+
+#[test]
+fn a_handful_of_flags_is_not_a_pattern() {
+    let mut games = Vec::new();
+    for i in 0..30 {
+        let mut g = game(
+            &format!("l{i}"),
+            i,
+            Color::White,
+            Outcome::Loss,
+            "Italian Game",
+        );
+        g.lost_on_time = i < 3;
+        games.push(g);
+    }
+    assert!(claim(&compute_default(games), "time:flag:losses").is_none());
+}
+
+// ---- conversion --------------------------------------------------------------------------
+
+fn winning_game(id: &str, day: i64, outcome: Outcome) -> GameFacts {
+    let mut rng = Rng(day as u64 + 1);
+    let mut g = analysed(
+        game(id, day, Color::White, outcome, "Italian Game"),
+        &mut rng,
+        &Profile::default(),
+    );
+    // Force a clearly winning stretch of two moves.
+    if let Some(a) = g.analysis.as_mut() {
+        for p in a.plies.iter_mut().skip(10).take(3) {
+            p.ep_before = 0.85;
+            p.ep_after = 0.85;
+        }
+    }
+    g
+}
+
+#[test]
+fn throwing_away_winning_positions_is_a_weakness_against_the_engine_curve() {
+    let games: Vec<GameFacts> = results(40, 22)
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| winning_game(&format!("c{i}"), i as i64, o))
+        .collect();
+    let report = compute_default(games);
+    let c = claim(&report, "conversion:winning:score").expect("claim");
+    assert_eq!(c.kind, Kind::Weakness);
+    assert_eq!(c.status, Status::Established);
+    assert!((c.baseline.unwrap() - 0.85).abs() < 1e-9);
+    assert!(c.impact.as_ref().unwrap().rating_points > 0.0);
+    assert_eq!(report.trends.conversion.winning_games, 40);
+    assert_eq!(report.trends.conversion.winning_won, 22);
+}
+
+#[test]
+fn converting_as_expected_is_no_finding() {
+    let games: Vec<GameFacts> = results(40, 34)
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| winning_game(&format!("c{i}"), i as i64, o))
+        .collect();
+    let report = compute_default(games);
+    assert!(claim(&report, "conversion:winning:score").is_none());
+}
+
+// ---- splits and trends -------------------------------------------------------------------
+
+#[test]
+fn the_weaker_colour_is_named_once() {
+    let mut games = opening_games("w", "Italian Game", Color::White, 60, 36, 0);
+    games.extend(opening_games(
+        "b",
+        "Sicilian Defense",
+        Color::Black,
+        60,
+        18,
+        0,
+    ));
+    let report = compute_default(games);
+    let colour: Vec<_> = report
+        .claims
+        .iter()
+        .filter(|c| c.id.starts_with("splits:color"))
+        .collect();
+    assert_eq!(colour.len(), 1, "{colour:?}");
+    assert_eq!(colour[0].id, "splits:color:b");
+    assert_eq!(colour[0].kind, Kind::Weakness);
+}
+
+#[test]
+fn an_accuracy_climb_is_reported_as_a_strength() {
+    let mut rng = Rng(31);
+    let mut games = Vec::new();
+    for i in 0..60 {
+        let profile = Profile {
+            accuracy: 70.0 + i as f64 * 0.25,
+            ..Profile::default()
+        };
+        games.push(analysed(
+            game(
+                &format!("g{i}"),
+                i,
+                Color::White,
+                if i % 2 == 0 {
+                    Outcome::Win
+                } else {
+                    Outcome::Loss
+                },
+                "Italian Game",
+            ),
+            &mut rng,
+            &profile,
+        ));
+    }
+    let report = compute_default(games);
+    let c = claim(&report, "trends:accuracy:blitz").expect("claim");
+    assert_eq!(c.kind, Kind::Strength);
+    assert_eq!(c.status, Status::Established);
+    assert!(c.effect > 10.0 && c.effect < 20.0, "{}", c.effect);
+    assert_eq!(report.trends.accuracy[0].speed, "blitz");
+    assert_eq!(report.trends.accuracy[0].points.len(), 60);
+    assert!(
+        report.trends.accuracy[0].points[59].rolling > report.trends.accuracy[0].points[0].rolling
+    );
+}
+
+#[test]
+fn a_rating_drop_is_described() {
+    let mut games = Vec::new();
+    for i in 0..40 {
+        let mut g = game(
+            &format!("g{i}"),
+            i,
+            Color::White,
+            Outcome::Win,
+            "Italian Game",
+        );
+        g.user_rating = Some(1600 - (i as u16) * 4);
+        games.push(g);
+    }
+    let report = compute_default(games);
+    let c = claim(&report, "trends:rating:blitz").expect("claim");
+    assert_eq!(c.kind, Kind::Weakness);
+    assert_eq!(c.unit, Unit::RatingPoints);
+    assert!(c.effect < -100.0);
+}
+
+// ---- the report --------------------------------------------------------------------------
+
+#[test]
+fn the_focus_list_ranks_established_weaknesses_by_rating_impact() {
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 10, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let report = compute_default(games);
+    assert!(!report.focus.is_empty());
+    let first = &report.focus[0];
+    assert_eq!(first.rank, 1);
+    assert_eq!(first.claim_id, "openings:result:w:scandinavian-defense");
+    assert!(first.rating_points.unwrap() > 0.0);
+    assert!(!first.action.is_empty());
+    let c = claim(&report, &first.claim_id).unwrap();
+    assert_eq!(c.focus_rank, Some(1));
+    for pair in report.focus.windows(2) {
+        assert!(pair[0].rating_points >= pair[1].rating_points);
+    }
+}
+
+#[test]
+fn no_family_takes_more_than_two_focus_slots() {
+    let mut games = Vec::new();
+    for (k, name) in ["A Opening", "B Opening", "C Opening", "D Opening"]
+        .iter()
+        .enumerate()
+    {
+        games.extend(opening_games(
+            &format!("bad{k}-"),
+            name,
+            Color::White,
+            30,
+            6,
+            0,
+        ));
+    }
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        60,
+        0,
+    ));
+    let report = compute_default(games);
+    let openings = report
+        .focus
+        .iter()
+        .filter(|f| f.claim_id.starts_with("openings:"))
+        .count();
+    assert!(openings <= 2, "{:?}", report.focus);
+}
+
+#[test]
+fn the_report_counts_games_and_lists_the_unanalysed_ones() {
+    let mut rng = Rng(1);
+    let mut games = vec![
+        analysed(
+            game("a1", 1, Color::White, Outcome::Win, "Italian Game"),
+            &mut rng,
+            &Profile::default(),
+        ),
+        game("u1", 2, Color::White, Outcome::Loss, "Italian Game"),
+        game("u2", 3, Color::Black, Outcome::Draw, "Sicilian Defense"),
+    ];
+    let mut partial = analysed(
+        game("p1", 4, Color::White, Outcome::Win, "Italian Game"),
+        &mut rng,
+        &Profile::default(),
+    );
+    partial.analysis.as_mut().unwrap().partial = true;
+    games.push(partial);
+    let report = compute_default(games);
+    assert_eq!(report.games_considered, 4);
+    assert_eq!(report.games_analysed, 2);
+    assert_eq!(report.games_partial, 1);
+    assert_eq!(
+        report.unanalysed_ids,
+        vec!["u2".to_string(), "u1".to_string()],
+        "newest first"
+    );
+    assert_eq!(
+        (
+            report.summary.wins,
+            report.summary.draws,
+            report.summary.losses
+        ),
+        (2, 1, 1)
+    );
+    assert!(
+        report.claims.is_empty(),
+        "four games say nothing: {:?}",
+        report.claims.iter().map(|c| &c.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn an_empty_archive_gives_an_empty_report() {
+    let report = compute_default(vec![]);
+    assert_eq!(report.games_considered, 0);
+    assert!(report.claims.is_empty() && report.focus.is_empty());
+    assert!(report.trends.accuracy.is_empty());
+    assert_eq!(report.summary.score, None);
+}
+
+#[test]
+fn the_report_does_not_depend_on_input_order() {
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 10, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let a = compute_default(games.clone());
+    games.reverse();
+    let b = compute_default(games);
+    assert_eq!(
+        serde_json::to_string(&a).unwrap(),
+        serde_json::to_string(&b).unwrap()
+    );
+}
+
+#[test]
+fn every_claim_is_traceable_and_its_examples_come_from_its_games() {
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 10, 0);
+    games.extend(analysed_set(
+        40,
+        &Profile {
+            error: [0.02, 0.05, 0.2],
+            ..Profile::default()
+        },
+        3,
+        "g",
+        0,
+    ));
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let report = compute_default(games);
+    assert!(!report.claims.is_empty());
+    for c in &report.claims {
+        assert!(!c.game_ids.is_empty(), "{} lists no games", c.id);
+        assert!(
+            c.example_ids.iter().all(|e| c.game_ids.contains(e)),
+            "{}",
+            c.id
+        );
+        assert!(c.example_ids.len() <= 5);
+        if c.status == Status::Established {
+            assert!(
+                c.n >= MIN_ESTABLISHED_N,
+                "{} established below the gate",
+                c.id
+            );
+            assert_eq!(c.needs_more, 0, "{}", c.id);
+        } else {
+            assert!(c.status != Status::Established);
+        }
+        assert!(
+            c.ci_low <= c.effect + 1e-9 && c.effect <= c.ci_high + 1e-9,
+            "{}: {} not in [{}, {}]",
+            c.id,
+            c.effect,
+            c.ci_low,
+            c.ci_high
+        );
+    }
+}
+
+#[test]
+fn the_filter_is_echoed_and_the_timezone_moves_the_hour_buckets() {
+    // 30 evening games lost, 30 morning games won, all UTC-evening; Copenhagen (UTC+1) shifts nothing here
+    // but a +10 h zone moves "evening" into the next morning.
+    let evening = 20 * 3600 * 1000; // 20:00 UTC
+    let mk = |i: i64, o: Outcome, h: i64| {
+        let mut g = game(&format!("g{i}"), i, Color::White, o, "Italian Game");
+        g.started_at = Some(T0 + i * DAY + h);
+        g
+    };
+    let mut games = Vec::new();
+    for i in 0..30 {
+        games.push(mk(
+            i,
+            if i % 6 == 0 {
+                Outcome::Win
+            } else {
+                Outcome::Loss
+            },
+            evening,
+        ));
+        games.push(mk(
+            100 + i,
+            if i % 6 == 0 {
+                Outcome::Loss
+            } else {
+                Outcome::Win
+            },
+            9 * 3600 * 1000,
+        ));
+    }
+    let utc = compute_default(games.clone());
+    assert!(
+        claim(&utc, "splits:hour:evening").is_some(),
+        "{:?}",
+        utc.claims.iter().map(|c| &c.id).collect::<Vec<_>>()
+    );
+    let filter = InsightsFilter {
+        tz_offset_min: Some(-600),
+        ..InsightsFilter::default()
+    };
+    let shifted = crate::compute(games, &filter, crate::Meta::default());
+    assert_eq!(shifted.filter.tz_offset_min, Some(-600));
+    // 20:00 UTC is 06:00 the next day at UTC+10: morning, and 09:00 UTC is 19:00 evening.
+    assert!(claim(&shifted, "splits:hour:morning").is_some());
+}
+
+#[test]
+fn every_linked_game_has_a_label() {
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 10, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let report = compute_default(games);
+    assert!(!report.claims.is_empty());
+    for c in &report.claims {
+        for id in c.example_ids.iter().chain(c.game_ids.iter().take(200)) {
+            let b = report
+                .games
+                .get(id)
+                .unwrap_or_else(|| panic!("no label for {id}"));
+            assert_eq!(&b.id, id);
+            assert!(b.opponent.starts_with("opp-"));
+        }
+    }
+    for row in &report.trends.openings {
+        assert!(
+            row.example_ids
+                .iter()
+                .all(|id| report.games.contains_key(id))
+        );
+    }
+}

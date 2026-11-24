@@ -21,6 +21,8 @@ import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { positionEvaluationAt } from '../logic/branch';
 import { accuracyReports } from './derive';
 import { FixtureSource } from './fixtureSource';
+import type { InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
+import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './previewInsights';
 import type { SetSettingsOptions } from './source';
 import {
   type Color,
@@ -593,6 +595,43 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   /* ------------------------------------------------------------ analysis queue */
+
+  /** Browser build only: `?insights=empty|unanalysed|few|error|slow` forces a state for design checks. */
+  async getInsights(filter: InsightsFilterWire): Promise<InsightsReport> {
+    await this.ready;
+    const mode = (new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('insights') ?? '') as PreviewMode;
+    if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1800));
+    else await this.latency();
+    if (mode === 'error') throw new Error('The archive could not be read: database is locked (preview error state).');
+    const span = Math.max(1, this.games.length);
+    const facts: PreviewFact[] = this.games.map((g, i) => {
+      const color: Color = this.colourOf(g) ?? 'w';
+      const white = g.result === '1-0';
+      const black = g.result === '0-1';
+      const outcome: Outcome | null = g.result === '1/2-1/2' ? 'draw' : g.result === '*' ? null : (white && color === 'w') || (black && color === 'b') ? 'win' : 'loss';
+      const op = this.openingOf(g);
+      const me = color === 'w' ? g.white : g.black;
+      const them = color === 'w' ? g.black : g.white;
+      // A steady climb with game-to-game noise, newest game last in time.
+      const rating = Math.round(1660 + (1 - i / span) * 170 + ((hash(i * 13 + 5) % 41) - 20));
+      void me;
+      return {
+        id: g.id,
+        t: g.startedAt,
+        color,
+        outcome,
+        opening: op?.name ?? null,
+        eco: op?.eco ?? null,
+        speed: this.speedOf(g),
+        platform: g.platform,
+        analysed: g.analysed,
+        opponent: them.name,
+        opponentRating: them.rating,
+        rating,
+      };
+    });
+    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length);
+  }
 
   async requestAnalysis(id: string): Promise<RequestOutcome> {
     await this.ready;

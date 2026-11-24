@@ -18,6 +18,7 @@ pub mod commands;
 pub mod deeplink;
 pub mod engine;
 pub mod error;
+pub mod insights;
 pub mod ipc;
 pub mod queue;
 pub mod sealed_live;
@@ -218,6 +219,7 @@ pub fn run() {
             ipc::install_link_host,
             ipc::uninstall_link_host,
             ipc::link_host_status,
+            ipc::get_insights,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");

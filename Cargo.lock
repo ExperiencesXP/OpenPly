@@ -2784,6 +2784,7 @@ dependencies = [
  "openply-core",
  "openply-engine",
  "openply-import",
+ "openply-insights",
  "openply-link",
  "serde",
  "serde_json",
@@ -2852,6 +2853,16 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "openply-insights"
+version = "0.1.0"
+dependencies = [
+ "openply-analysis",
+ "openply-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

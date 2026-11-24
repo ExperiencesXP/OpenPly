@@ -1,0 +1,170 @@
+//! Reads the archive into [`GameFacts`]. The loader goes through [`ArchiveReader`] so the desktop
+//! shell can take its archive lock one call at a time instead of holding it for the whole read.
+
+use openply_analysis::clock::even_pace_budget_ms;
+use openply_core::archive::{Archive, GameQuery, GameSummary};
+use openply_core::timecontrol::parse_pgn_time_control;
+use openply_core::{
+    AccuracyMethod, AccuracyReport, Color, Game, GameAnalysis, GameId, GameResult, Result,
+    SideAccuracy,
+};
+
+use crate::model::*;
+
+/// The three reads the loader needs. `Archive` implements it directly.
+pub trait ArchiveReader {
+    fn list(&self, query: &GameQuery) -> Result<Vec<GameSummary>>;
+    fn game(&self, id: &GameId) -> Result<Option<Game>>;
+    fn analysis(&self, id: &GameId) -> Result<Option<GameAnalysis>>;
+    fn count(&self) -> Result<u64>;
+}
+
+impl ArchiveReader for Archive {
+    fn list(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
+        self.list_games(query)
+    }
+    fn game(&self, id: &GameId) -> Result<Option<Game>> {
+        self.get_game(id)
+    }
+    fn analysis(&self, id: &GameId) -> Result<Option<GameAnalysis>> {
+        self.get_analysis(id, None)
+    }
+    fn count(&self) -> Result<u64> {
+        self.count_games(&GameQuery::default())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub games: Vec<GameFacts>,
+    pub unattributed: u32,
+    pub archive_total: u32,
+}
+
+/// The query the filter maps to (colour is the archive owner's colour).
+pub fn query_for(filter: &InsightsFilter) -> GameQuery {
+    GameQuery {
+        platform: filter.platform,
+        speed: filter.speed,
+        user_color: filter.color,
+        started_after: filter.since_ms,
+        ..GameQuery::default()
+    }
+}
+
+fn outcome(result: GameResult, color: Color) -> Option<Outcome> {
+    match (result, color) {
+        (GameResult::Draw, _) => Some(Outcome::Draw),
+        (GameResult::WhiteWins, Color::White) | (GameResult::BlackWins, Color::Black) => {
+            Some(Outcome::Win)
+        }
+        (GameResult::WhiteWins, Color::Black) | (GameResult::BlackWins, Color::White) => {
+            Some(Outcome::Loss)
+        }
+        (GameResult::Unknown, _) => None,
+    }
+}
+
+fn side(report: &AccuracyReport, color: Color) -> SideAccuracy {
+    match color {
+        Color::White => report.white,
+        Color::Black => report.black,
+    }
+}
+
+pub fn analysis_facts(
+    analysis: &GameAnalysis,
+    color: Color,
+    method: AccuracyMethod,
+) -> AnalysisFacts {
+    let report = if analysis.accuracy.method == method {
+        &analysis.accuracy
+    } else {
+        &analysis.alt_accuracy
+    };
+    let acc = side(report, color);
+    AnalysisFacts {
+        accuracy: acc.overall,
+        phase_accuracy: [acc.opening, acc.middlegame, acc.endgame],
+        partial: analysis.status == openply_core::AnalysisStatus::Partial,
+        plies: analysis
+            .plies
+            .iter()
+            .filter(|p| p.color == color)
+            .map(|p| PlyFacts {
+                ply: p.ply,
+                phase: p.phase,
+                class: p.class,
+                ep_before: p.ep_before,
+                ep_after: p.ep_after,
+                ep_loss: p.ep_loss,
+                think_ms: p.think_ms,
+                pressure: p.pressure,
+                cause: p.blunder_cause,
+            })
+            .collect(),
+    }
+}
+
+fn is_time_forfeit(termination: Option<&str>) -> bool {
+    let Some(t) = termination else { return false };
+    let t = t.to_lowercase();
+    t.contains("time") && !t.contains("abandon")
+}
+
+/// Load every game that matches `filter` and belongs to the archive owner.
+pub fn load(
+    reader: &dyn ArchiveReader,
+    filter: &InsightsFilter,
+    method: AccuracyMethod,
+) -> Result<Loaded> {
+    let summaries = reader.list(&query_for(filter))?;
+    let mut games = Vec::with_capacity(summaries.len());
+    let mut unattributed = 0u32;
+    for s in summaries {
+        let Some(color) = s.user_color else {
+            unattributed += 1;
+            continue;
+        };
+        let outcome = outcome(s.result, color);
+        let tc = parse_pgn_time_control(&s.time_control_raw);
+        let (user, opp) = match color {
+            Color::White => (&s.white, &s.black),
+            Color::Black => (&s.black, &s.white),
+        };
+        // Termination lives in the full game record; only a loss can be a loss on time.
+        let lost_on_time = outcome == Some(Outcome::Loss)
+            && !tc.is_correspondence()
+            && reader
+                .game(&s.id)?
+                .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
+        let analysis = if s.analysis_depth.is_some() {
+            reader
+                .analysis(&s.id)?
+                .map(|a| analysis_facts(&a, color, method))
+        } else {
+            None
+        };
+        games.push(GameFacts {
+            id: s.id.as_str().to_string(),
+            started_at: s.started_at,
+            speed: s.speed,
+            platform: s.platform,
+            color,
+            outcome,
+            lost_on_time,
+            user_rating: user.rating,
+            opponent_rating: opp.rating,
+            opponent: opp.name.clone(),
+            eco: s.opening.as_ref().and_then(|o| o.eco.clone()),
+            opening_name: s.opening.as_ref().map(|o| o.name.clone()),
+            budget_ms: even_pace_budget_ms(&tc),
+            analysis,
+        });
+    }
+    Ok(Loaded {
+        games,
+        unattributed,
+        archive_total: u32::try_from(reader.count()?).unwrap_or(u32::MAX),
+    })
+}

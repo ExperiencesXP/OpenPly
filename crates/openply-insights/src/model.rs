@@ -1,0 +1,438 @@
+//! Wire types of the insights report (serde JSON, snake_case) and the compact per-game facts the
+//! detectors read. The report shape is what `get_insights` returns to the UI.
+
+use openply_core::{BlunderCause, Color, MoveClass, Phase, Platform, Pressure, Speed};
+use serde::{Deserialize, Serialize};
+
+/// No claim is established below this many observations (design rule, OpenSkak section 12).
+pub const MIN_ESTABLISHED_N: u32 = 20;
+/// A claim whose newest evidence game is older than this, measured against the newest game in the
+/// archive, decays to `stale`.
+pub const STALE_AFTER_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+/// False discovery rate the screening holds.
+pub const FDR_Q: f64 = 0.05;
+
+// ---------------------------------------------------------------------------------------------
+// Request
+// ---------------------------------------------------------------------------------------------
+
+/// `get_insights(filter)`. Every field is optional; they combine with AND.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct InsightsFilter {
+    pub speed: Option<Speed>,
+    pub color: Option<Color>,
+    pub platform: Option<Platform>,
+    /// Only games that started at or after this Unix-ms instant.
+    pub since_ms: Option<i64>,
+    /// Minutes WEST of UTC (JavaScript's `getTimezoneOffset()`), so time-of-day splits use the
+    /// player's clock. Defaults to UTC.
+    pub tz_offset_min: Option<i32>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Facts (input to the detectors)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Win,
+    Draw,
+    Loss,
+}
+
+impl Outcome {
+    pub fn score(self) -> f64 {
+        match self {
+            Outcome::Win => 1.0,
+            Outcome::Draw => 0.5,
+            Outcome::Loss => 0.0,
+        }
+    }
+}
+
+/// One of the archive owner's moves, reduced to what the detectors need.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlyFacts {
+    pub ply: u16,
+    pub phase: Phase,
+    pub class: MoveClass,
+    pub ep_before: f64,
+    pub ep_after: f64,
+    pub ep_loss: f64,
+    pub think_ms: Option<u64>,
+    pub pressure: Option<Pressure>,
+    pub cause: Option<BlunderCause>,
+}
+
+impl PlyFacts {
+    /// A mistake, miss or blunder (inaccuracies are too small to count as errors here).
+    pub fn is_error(&self) -> bool {
+        matches!(
+            self.class,
+            MoveClass::Mistake | MoveClass::Miss | MoveClass::Blunder
+        )
+    }
+
+    /// Moves that carry a decision: not book, not forced.
+    pub fn is_decision(&self) -> bool {
+        !matches!(self.class, MoveClass::Book | MoveClass::Forced)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnalysisFacts {
+    /// Accuracy of the owner's side (method chosen by the loader).
+    pub accuracy: Option<f64>,
+    /// Opening, middlegame, endgame accuracy of the owner's side.
+    pub phase_accuracy: [Option<f64>; 3],
+    /// Only a fast pass is stored.
+    pub partial: bool,
+    pub plies: Vec<PlyFacts>,
+}
+
+/// Everything the engine knows about one game of the archive owner.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GameFacts {
+    pub id: String,
+    pub started_at: Option<i64>,
+    pub speed: Option<Speed>,
+    pub platform: Platform,
+    pub color: Color,
+    /// `None` when the result is unknown (`*`).
+    pub outcome: Option<Outcome>,
+    pub lost_on_time: bool,
+    pub user_rating: Option<u16>,
+    pub opponent_rating: Option<u16>,
+    pub opponent: String,
+    pub eco: Option<String>,
+    pub opening_name: Option<String>,
+    /// Even-pace per-move budget, 0 when the control is unknown or daily.
+    pub budget_ms: u64,
+    pub analysis: Option<AnalysisFacts>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Report
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Family {
+    Openings,
+    Phases,
+    Errors,
+    Time,
+    Conversion,
+    Splits,
+    Trends,
+}
+
+impl Family {
+    pub fn label(self) -> &'static str {
+        match self {
+            Family::Openings => "Openings",
+            Family::Phases => "Game phases",
+            Family::Errors => "Errors",
+            Family::Time => "Time",
+            Family::Conversion => "Conversion",
+            Family::Splits => "Colour, speed and hour",
+            Family::Trends => "Progress",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Weakness,
+    Strength,
+    /// A neutral fact the player should know (a count or a share), not a comparison.
+    Observation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// Too few observations (n below 20) or not yet significant.
+    Emerging,
+    /// n >= 20 and it survived false-discovery screening (or it is a counted fact with n >= 20).
+    Established,
+    /// Was established on the older games and has gone away in the recent ones.
+    Resolved,
+    /// Not seen for 90 days of archive time.
+    Stale,
+}
+
+/// What `effect`, `ci_low`, `ci_high` and `baseline` are measured in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    /// A difference of shares or scores, 0..1 (0.12 = twelve percentage points).
+    Share,
+    /// Accuracy points (0..100).
+    AccuracyPoints,
+    /// Rating points.
+    RatingPoints,
+    /// Expected points (0..1) per game.
+    Points,
+}
+
+/// How the claim was tested.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// Compared against an explicit baseline and screened with Benjamini-Hochberg.
+    Tested,
+    /// A count or a share reported as it is; never ranked by significance.
+    Descriptive,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Impact {
+    /// Expected score per game gained if the gap closed (0..1).
+    pub score_per_game: f64,
+    /// The same in rating points (rough, linearised Elo).
+    pub rating_points: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Claim {
+    /// Stable between runs: `<family>:<detector>:<segment>`.
+    pub id: String,
+    pub family: Family,
+    pub kind: Kind,
+    pub status: Status,
+    pub basis: Basis,
+    pub title: String,
+    /// Plain-English sentence(s) with the numbers and the sample size.
+    pub body: String,
+    /// What to do about it. Empty for strengths.
+    pub action: String,
+    /// Sample size the claim stands on (games, moves or blunders, see `n_unit`).
+    pub n: u32,
+    pub n_unit: String,
+    /// More observations needed before it can be established (0 once n >= 20).
+    pub needs_more: u32,
+    pub unit: Unit,
+    /// Segment value minus baseline, in `unit`.
+    pub effect: f64,
+    pub ci_low: f64,
+    pub ci_high: f64,
+    /// The comparison value (the rest of the games, the player's own average, ...).
+    pub baseline: Option<f64>,
+    /// The segment's own value.
+    pub value: Option<f64>,
+    pub p_value: Option<f64>,
+    /// Benjamini-Hochberg adjusted p-value over every claim that could be established.
+    pub q_value: Option<f64>,
+    pub impact: Option<Impact>,
+    /// Every game the claim is computed from, newest first.
+    pub game_ids: Vec<String>,
+    /// The most telling games, worst (or best, for strengths) first. Always a subset of `game_ids`.
+    pub example_ids: Vec<String>,
+    pub first_game_at: Option<i64>,
+    pub last_game_at: Option<i64>,
+    /// 1-based rank in the "work on next" list when the claim is in it.
+    pub focus_rank: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Focus {
+    pub rank: u32,
+    pub claim_id: String,
+    pub headline: String,
+    pub reason: String,
+    pub action: String,
+    pub rating_points: Option<f64>,
+    pub example_ids: Vec<String>,
+}
+
+// ---- trends and tables --------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SeriesPoint {
+    pub game_id: String,
+    pub t: i64,
+    pub value: f64,
+    /// Trailing mean over the last 15 games of the same series.
+    pub rolling: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Series {
+    pub speed: String,
+    pub points: Vec<SeriesPoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpeningRow {
+    pub color: Color,
+    pub name: String,
+    pub eco: Option<String>,
+    pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub score: f64,
+    pub score_low: f64,
+    pub score_high: f64,
+    /// Mean accuracy of the opening phase in these games, when analysed.
+    pub opening_accuracy: Option<f64>,
+    pub analysed: u32,
+    pub game_ids: Vec<String>,
+    pub example_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhaseRow {
+    pub phase: Phase,
+    pub accuracy: Option<f64>,
+    pub acc_low: Option<f64>,
+    pub acc_high: Option<f64>,
+    pub games: u32,
+    /// Mean expected points lost per move.
+    pub ep_loss_per_move: Option<f64>,
+    /// Errors (mistake, miss, blunder) per 100 decision moves.
+    pub errors_per_100: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CauseRow {
+    /// `hung_piece`, `one_move_tactic`, `mate`, `endgame_technique`, `other`.
+    pub cause: String,
+    pub label: String,
+    pub count: u32,
+    pub share: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PressureRow {
+    /// `comfortable`, `moderate`, `low`, `scramble`, `forced`.
+    pub pressure: String,
+    pub label: String,
+    pub moves: u32,
+    pub errors: u32,
+    pub error_rate: f64,
+    pub error_low: f64,
+    pub error_high: f64,
+    pub mean_ep_loss: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThinkRow {
+    pub phase: Phase,
+    pub median_seconds: f64,
+    pub moves: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SplitRow {
+    /// `color`, `speed`, `hour`, `platform`.
+    pub dimension: String,
+    pub key: String,
+    pub label: String,
+    pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub score: f64,
+    pub score_low: f64,
+    pub score_high: f64,
+    pub accuracy: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Conversion {
+    /// Games where the owner reached a clearly winning position (sustained, 2+ moves).
+    pub winning_games: u32,
+    pub winning_won: u32,
+    pub winning_drawn: u32,
+    pub winning_lost: u32,
+    /// Mean expected score the engine curve gives those positions.
+    pub winning_expected: Option<f64>,
+    pub losing_games: u32,
+    pub losing_saved_points: f64,
+    pub losing_expected: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimeProfile {
+    pub games_with_clock: u32,
+    pub median_think_by_phase: Vec<ThinkRow>,
+    pub losses: u32,
+    pub losses_on_time: u32,
+    /// Lost on time while the last known evaluation was at least equal.
+    pub flagged_from_equal: u32,
+    /// Share of the clock spent on book moves (games with clocks).
+    pub book_time_share: Option<f64>,
+    /// Games in which the owner reached scramble or forced pressure for 3+ moves.
+    pub scramble_games: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Summary {
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub score: Option<f64>,
+    pub mean_accuracy: Option<f64>,
+    /// Mean accuracy of the most recent 20 analysed games and of the 20 before them.
+    pub recent_accuracy: Option<f64>,
+    pub previous_accuracy: Option<f64>,
+    pub first_game_at: Option<i64>,
+    pub last_game_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trends {
+    pub accuracy: Vec<Series>,
+    pub rating: Vec<Series>,
+    pub openings: Vec<OpeningRow>,
+    pub phases: Vec<PhaseRow>,
+    pub causes: Vec<CauseRow>,
+    pub pressure: Vec<PressureRow>,
+    pub time: TimeProfile,
+    pub splits: Vec<SplitRow>,
+    pub conversion: Conversion,
+}
+
+/// What the UI needs to label a game it links to, without a round trip per game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameBrief {
+    pub id: String,
+    pub opponent: String,
+    pub opponent_rating: Option<u16>,
+    pub outcome: Option<Outcome>,
+    pub color: Color,
+    pub started_at: Option<i64>,
+    pub speed: Option<Speed>,
+    pub opening: Option<String>,
+    pub accuracy: Option<f64>,
+    pub analysed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InsightsReport {
+    pub generated_at: i64,
+    pub filter: InsightsFilter,
+    /// Games that match the filter and belong to the archive owner (colour known).
+    pub games_considered: u32,
+    /// Of those, games with a stored engine analysis.
+    pub games_analysed: u32,
+    /// Of the analysed, games where only the fast pass is stored.
+    pub games_partial: u32,
+    /// Games that match the filter but cannot be attributed to a side.
+    pub games_unattributed: u32,
+    /// Every game in the archive, ignoring the filter (tells an empty archive from an empty filter).
+    pub archive_total: u32,
+    /// Ids of considered games without an analysis, newest first (capped at 5000).
+    pub unanalysed_ids: Vec<String>,
+    pub min_established_n: u32,
+    pub summary: Summary,
+    pub claims: Vec<Claim>,
+    pub focus: Vec<Focus>,
+    pub trends: Trends,
+    /// Labels for the games the claims and tables link to (keyed by game id).
+    pub games: std::collections::BTreeMap<String, GameBrief>,
+}
