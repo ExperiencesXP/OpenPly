@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Chess } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
+import { playUci } from '../data/chessutil';
 import { FixtureSource } from '../data/fixtureSource';
-import type { ReviewBundle } from '../data/types';
+import type { PositionEvaluation, ReviewBundle } from '../data/types';
 import { boardModel } from './boardModel';
 import { Controller } from './actions';
 import { LiveModel } from './live';
 import { fenAtPly, totalPlies } from './selectors';
 import { Store, initialState } from './store';
+import { renderCoach } from '../ui/coach';
 
 describe('Controller navigation scheduling', () => {
   let bundle: ReviewBundle;
@@ -125,5 +128,100 @@ describe('Controller navigation scheduling', () => {
 
     expect(source.requestAnalysis).toHaveBeenCalledTimes(1);
     expect(source.requestAnalysis).toHaveBeenCalledWith('game-1');
+  });
+
+  it('enters a branch directly from review with immediate feedback and no mainline mutation', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    const mainline = store.state.bundle;
+    const position = bundle.positions[0]!;
+    const line = position.lines[0]!;
+    const played = playUci(position.fen_before, line.uci)!;
+    source.analysePosition = vi.fn();
+
+    ctl.exploreMove(line.uci);
+
+    const state = store.state;
+    expect(state.ply).toBe(0);
+    expect(state.bundle).toBe(mainline);
+    expect(state.bundle?.game.moves[0]?.uci).toBe('e2e4');
+    expect(state.explore?.history).toHaveLength(2);
+    expect(state.explore?.fen).toBe(played.chess.fen());
+    expect(state.explore?.feedback?.status).toBe('ready');
+    expect(state.explore?.feedback?.analysis?.class).toBe('best');
+    expect(state.explore?.feedback?.analysis?.san).toBe(played.move.san);
+    expect(state.explore?.feedback?.note?.why.length).toBeGreaterThan(0);
+    expect(boardModel(state).fen).toBe(played.chess.fen());
+    expect(renderCoach(state).html).toContain('Branch');
+    expect(renderCoach(state).html).toContain('mainline unchanged');
+    expect(source.analysePosition).not.toHaveBeenCalled();
+
+    ctl.exploreUndo();
+    ctl.exploreMove(line.uci);
+    expect(source.analysePosition).not.toHaveBeenCalled();
+  });
+
+  it('uses the exact mainline grade and coach when the tried move matches it', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    source.analysePosition = vi.fn();
+
+    ctl.exploreMove('e2e4');
+
+    expect(store.state.explore?.feedback?.analysis?.class).toBe('book');
+    expect(store.state.explore?.feedback?.analysis?.think_ms).toBeNull();
+    expect(store.state.explore?.feedback?.note?.time).toEqual([]);
+    expect(store.state.explore?.feedback?.note?.why).toEqual(bundle.coach[0]?.why);
+    expect(source.analysePosition).not.toHaveBeenCalled();
+  });
+
+  it('bounds uncached branch analysis, ignores stale responses and reuses cached results', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    const pending: ((evaluation: PositionEvaluation) => void)[] = [];
+    source.analysePosition = vi.fn((_fen: string, _depth: number) => new Promise<PositionEvaluation>((resolve) => pending.push(resolve)));
+    const evaluation = (fen: string): PositionEvaluation => ({
+      fen,
+      depth: 10,
+      lines: [{ uci: '', score: { kind: 'cp', value: 15 }, pv: [], depth: 10, nodes: null }],
+    });
+    const legalMove = (fen: string): string => {
+      const move = new Chess(fen).moves({ verbose: true })[0]!;
+      return `${move.from}${move.to}${move.promotion ?? ''}`;
+    };
+
+    ctl.exploreMove(bundle.positions[0]!.lines[0]!.uci);
+    const firstBranchFen = store.state.explore!.fen;
+    ctl.exploreMove(legalMove(firstBranchFen));
+    const secondBranchFen = store.state.explore!.fen;
+    expect(source.analysePosition).toHaveBeenCalledTimes(1);
+    expect(source.analysePosition).toHaveBeenLastCalledWith(secondBranchFen, 10);
+    expect(store.state.explore?.feedback?.status).toBe('analysing');
+
+    ctl.exploreMove(legalMove(secondBranchFen));
+    const thirdBranchFen = store.state.explore!.fen;
+    expect(source.analysePosition).toHaveBeenCalledTimes(1);
+
+    pending.shift()!(evaluation(secondBranchFen));
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(source.analysePosition).toHaveBeenCalledTimes(2);
+    expect(source.analysePosition).toHaveBeenLastCalledWith(thirdBranchFen, 10);
+    expect(store.state.explore?.feedback?.status).toBe('analysing');
+
+    pending.shift()!(evaluation(thirdBranchFen));
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(store.state.explore?.feedback?.status).toBe('ready');
+    expect(store.state.explore?.evaluation?.fen).toBe(thirdBranchFen);
+
+    ctl.exploreUndo();
+    ctl.exploreUndo();
+    ctl.exploreMove(legalMove(firstBranchFen));
+    ctl.exploreMove(legalMove(secondBranchFen));
+    expect(source.analysePosition).toHaveBeenCalledTimes(2);
+    expect(store.state.explore?.feedback?.status).toBe('ready');
+
+    ctl.exitExplore();
+    expect(store.state.explore).toBeNull();
+    expect(store.state.ply).toBe(0);
   });
 });

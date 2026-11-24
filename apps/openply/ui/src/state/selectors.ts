@@ -49,9 +49,15 @@ export function fenAtPly(s: AppState, ply: number): string {
   return s.bundle.positions[ply - 1]?.fen_after ?? START_FEN;
 }
 
-/** White-POV score of the position currently on screen, or null in explore mode. */
+/** White-POV score of the position currently on screen, including a branch evaluation. */
 export function displayedScore(s: AppState): Score | null {
-  if (!s.bundle || s.explore) return null;
+  if (!s.bundle) return null;
+  if (s.explore) {
+    const p = s.explore.feedback?.analysis;
+    if (p) return toWhitePov(p.score_after, p.color);
+    const line = s.explore.evaluation?.lines[0];
+    return line ? toWhitePov(line.score, turnOf(s.explore.fen)) : null;
+  }
   const plies = s.bundle.analysis.plies;
   if (s.retry && s.retry.status !== 'solved') {
     const p = plies[s.retry.ply - 1];
