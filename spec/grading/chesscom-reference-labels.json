@@ -1,0 +1,21 @@
+{
+  "about": "Move labels read from chess.com's own Game Review of real games, supplied by the maintainer. Each case points into chesscom-reference-games.json (same name) and records what chess.com called the played move and, where it said so, the engine's best alternative. This is the calibration set for Brilliant/Great/Miss: OpenPly must reproduce these labels, and its over-call rate on every other move is measured separately. Add a case for every reported disagreement.",
+  "cases": [
+    {
+      "name": "missed-brilliant-bxf7",
+      "ply": 15,
+      "move_number": "8.",
+      "played_san": "Qxd8+",
+      "best_san": "Bxf7+",
+      "chesscom": {
+        "best_move_label": "brilliant"
+      },
+      "openply_before_fix": {
+        "played_label": "mistake",
+        "best_move_label": "not shown"
+      },
+      "why": "Bxf7+ takes a pawn with check and leaves the bishop en prise. If Kxf7, Qxd8 wins the queen because the king no longer guards d8 (a decoy). Stockfish: Bxf7+ +4.77, Qxd8+ +2.20. OpenPly's sacrifice test walks the PV and nets material at its end; the PV ends a queen up, so it saw no sacrifice. chess.com counts the piece offered.",
+      "reported": "2026-11-25"
+    }
+  ]
+}
