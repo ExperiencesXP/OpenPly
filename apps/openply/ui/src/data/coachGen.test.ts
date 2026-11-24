@@ -81,11 +81,16 @@ describe('position-aware book coaching', () => {
     const b = await source.getBundle('game-1');
     const generic: ReviewBundle = {
       ...b,
-      coach: b.coach.map((note) => note.class === 'book' ? { ...note, why: [{ kind: 'text', text: 'A well-known opening move.' }] } : note),
+      coach: b.coach.map((note, index) => note.class === 'book' ? {
+        ...note,
+        headline: [{ kind: 'move', san: b.analysis.plies[index]!.san, uci: b.analysis.plies[index]!.uci }, { kind: 'text', text: ' is ' }],
+        why: [{ kind: 'text', text: 'A well-known opening move.' }],
+      } : note),
     };
     const enhanced = withBookExplanations(generic);
 
     expect(spansToText(enhanced.coach[0]!.why)).toContain('f1-bishop');
+    expect(spansToText(enhanced.coach[0]!.headline)).toBe('e4 is {class}');
     const other = generic.coach.findIndex((note) => note.class !== 'book');
     expect(enhanced.coach[other]).toBe(generic.coach[other]);
     expect(enhanced.analysis).toBe(b.analysis);
