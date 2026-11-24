@@ -14,12 +14,13 @@ import type {
   MoveClass,
   PlyAnalysis,
   PlyPosition,
+  ReviewBundle,
   Score,
   Span,
   VisualButton,
 } from './types';
 import { retryEligible } from './types';
-import type { Square } from 'chess.js';
+import type { Chess, Square } from 'chess.js';
 
 const t = (text: string): Span => ({ kind: 'text', text });
 const mv = (san: string, uci: string): Span => ({ kind: 'move', san, uci });
@@ -46,12 +47,165 @@ function describeMove(uci: string, fen: string, san: string) {
   };
 }
 
+function pawnControls(square: string, color: 'w' | 'b'): string[] {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]);
+  const next = rank + (color === 'w' ? 1 : -1);
+  if (next < 1 || next > 8) return [];
+  return [file - 1, file + 1]
+    .filter((f) => f >= 0 && f < 8)
+    .map((f) => `${String.fromCharCode(97 + f)}${next}`);
+}
+
+function knightControls(square: string): string[] {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  const controls = [
+    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+    [1, -2], [1, 2], [2, -1], [2, 1],
+  ]
+    .map(([df, dr]) => [file + (df as number), rank + (dr as number)] as const)
+    .filter(([f, r]) => f >= 0 && f < 8 && r >= 0 && r < 8)
+    .map(([f, r]) => `${String.fromCharCode(97 + f)}${r + 1}`);
+  const central = ['d4', 'e4', 'd5', 'e5'].filter((sq) => controls.includes(sq));
+  return central.length ? central : controls.slice(0, 3);
+}
+
+function squareSpans(squares: string[]): Span[] {
+  const out: Span[] = [];
+  squares.forEach((square, i) => {
+    if (i > 0) out.push(t(i === squares.length - 1 ? ' and ' : ', '));
+    out.push(sq(square, square));
+  });
+  return out;
+}
+
+function rayControls(chess: Chess, square: string, piece: 'b' | 'r' | 'q'): string[] {
+  const directions: Record<typeof piece, [number, number][]> = {
+    b: [[-1, -1], [-1, 1], [1, -1], [1, 1]],
+    r: [[-1, 0], [1, 0], [0, -1], [0, 1]],
+    q: [[-1, -1], [-1, 1], [1, -1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]],
+  };
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  const out: string[] = [];
+  for (const [df, dr] of directions[piece]) {
+    for (let n = 1; n < 8; n++) {
+      const f = file + df * n;
+      const r = rank + dr * n;
+      if (f < 0 || f >= 8 || r < 0 || r >= 8) break;
+      const target = `${String.fromCharCode(97 + f)}${r + 1}`;
+      out.push(target);
+      if (chess.get(target as Square)) break;
+    }
+  }
+  const central = ['d4', 'e4', 'd5', 'e5'].filter((sq) => out.includes(sq));
+  return [...central, ...out.filter((sq) => !central.includes(sq))].slice(0, 3);
+}
+
+function bookWhy(
+  game: Game,
+  p: PlyAnalysis,
+  played: NonNullable<ReturnType<typeof describeMove>>,
+): Span[] {
+  const from = p.uci.slice(0, 2);
+  const to = p.uci.slice(2, 4);
+  const why: Span[] = [];
+  const central = ['d4', 'e4', 'd5', 'e5'].includes(to);
+  const side = p.color === 'w' ? 'White' : 'Black';
+  const done = (): Span[] => {
+    if (game.opening?.book_plies === p.ply) {
+      const eco = game.opening.eco ? ` (${game.opening.eco})` : '';
+      why.push(t(` This is the last book move in ${game.opening.name}${eco}; the next move leaves recognised opening theory.`));
+    }
+    return why;
+  };
+
+  if (played.move.piece === 'p') {
+    if (played.move.captured) {
+      why.push(
+        t(`The ${from[0]}-pawn captures the ${played.capturedName} on `),
+        sq(to, to),
+        t(central && !['d', 'e'].includes(from[0] as string) ? ', trading a flank pawn for a central pawn' : ', changing the pawn structure'),
+        t(` and leaving the ${from[0]}-file half-open for ${side}.`),
+      );
+      return done();
+    }
+    const controls = pawnControls(to, p.color);
+    why.push(t(`The ${from[0]}-pawn ${central ? 'occupies the centre on ' : 'takes space on '}`), sq(to, to));
+    if (controls.length) why.push(t(' and controls '), ...squareSpans(controls));
+    why.push(t('.'));
+    const queen = p.color === 'w' ? 'd1' : 'd8';
+    if (from[0] === 'e') {
+      const bishop = p.color === 'w' ? 'f1' : 'f8';
+      why.push(t(` Moving off ${from} opens lines for the ${queen} queen and ${bishop}-bishop.`));
+    } else if (from[0] === 'd') {
+      const bishop = p.color === 'w' ? 'c1' : 'c8';
+      why.push(t(` Moving off ${from} opens the ${bishop}-bishop’s diagonal.`));
+    } else if (from[0] === 'c') {
+      why.push(t(` Moving off ${from} opens the ${queen} queen’s queenside diagonal.`));
+    } else if (from[0] === 'g') {
+      const bishop = p.color === 'w' ? 'f1' : 'f8';
+      why.push(t(` The vacated ${from} square is available if the ${bishop}-bishop fianchettoes.`));
+    }
+    return done();
+  }
+
+  const moved = PIECE_NAMES[played.move.piece];
+  if (played.move.captured) {
+    why.push(t(`The ${moved} captures the ${played.capturedName} on `), sq(to, to));
+    if (played.move.piece === 'n') {
+      why.push(t(central ? ', taking a central post and contesting ' : ' and contesting '), ...squareSpans(knightControls(to)));
+    } else if (played.move.piece === 'b' || played.move.piece === 'r' || played.move.piece === 'q') {
+      why.push(t(' and controlling '), ...squareSpans(rayControls(played.chess, to, played.move.piece)));
+    }
+    why.push(t('.'));
+    return done();
+  }
+
+  if (played.move.piece === 'n') {
+    why.push(t('The knight develops from '), sq(from, from), t(' to '), sq(to, to), t(', contesting '), ...squareSpans(knightControls(to)), t('.'));
+    if (from === 'g1' || from === 'g8') why.push(t(` Clearing ${from} also makes room for the king to castle.`));
+  } else if (played.move.piece === 'b') {
+    why.push(t('The bishop develops from '), sq(from, from), t(' to '), sq(to, to), t(', controlling '), ...squareSpans(rayControls(played.chess, to, 'b')), t('.'));
+    if (from === 'f1' || from === 'f8') why.push(t(` Clearing ${from} also makes castling possible.`));
+  } else if (played.move.piece === 'r') {
+    const filePieces = played.chess.board().flat().filter((piece) => piece?.square[0] === to[0]);
+    const ownPawn = filePieces.some((piece) => piece?.type === 'p' && piece.color === p.color);
+    const anyPawn = filePieces.some((piece) => piece?.type === 'p');
+    const fileKind = anyPawn ? (ownPawn ? `the ${to[0]}-file` : `a half-open ${to[0]}-file`) : `an open ${to[0]}-file`;
+    why.push(t('The rook moves from '), sq(from, from), t(' to '), sq(to, to), t(`, taking ${fileKind} and controlling `), ...squareSpans(rayControls(played.chess, to, 'r')), t('.'));
+  } else if (played.move.piece === 'q') {
+    why.push(t('The queen develops from '), sq(from, from), t(' to '), sq(to, to), t(', controlling '), ...squareSpans(rayControls(played.chess, to, 'q')), t('.'));
+  } else if (played.move.flags.includes('k') || played.move.flags.includes('q')) {
+    const kingside = played.move.flags.includes('k');
+    const rookFrom = `${kingside ? 'h' : 'a'}${from[1]}`;
+    const rookTo = `${kingside ? 'f' : 'd'}${from[1]}`;
+    why.push(t('Castling moves the king to '), sq(to, to), t(` and brings the rook from ${rookFrom} to ${rookTo}, taking the king off the ${from[0]}-file and activating the rook.`));
+  } else {
+    why.push(t('The king relocates from '), sq(from, from), t(' to '), sq(to, to), t('; castling is no longer available, so its safety on this square is now part of the plan.'));
+  }
+  return done();
+}
+
 export function buildCoachNotes(
   game: Game,
   analysis: GameAnalysis,
   positions: PlyPosition[],
 ): CoachNote[] {
   return analysis.plies.map((p, i) => noteFor(game, analysis, positions, p, i));
+}
+
+/** Add the same concrete book coaching to notes supplied by the desktop backend. */
+export function withBookExplanations(bundle: ReviewBundle): ReviewBundle {
+  const coach = bundle.coach.map((note, i) => {
+    const p = bundle.analysis.plies[i];
+    const pos = bundle.positions[i];
+    if (!p || p.class !== 'book' || !pos) return note;
+    const played = describeMove(p.uci, pos.fen_before, p.san);
+    return played ? { ...note, why: bookWhy(bundle.game, p, played) } : note;
+  });
+  return { ...bundle, coach };
 }
 
 function noteFor(
@@ -226,12 +380,8 @@ function noteFor(
     );
     if (bestMoveSpan && bestUci !== p.uci) better.push(t('The engine slightly preferred '), bestMoveSpan, t('.'));
   } else if (cls === 'book') {
-    const isLastBook = game.opening?.book_plies === p.ply;
-    if (isLastBook && game.opening) {
-      why.push(t(`Still in theory. This is the ${game.opening.name}${game.opening.eco ? ` (${game.opening.eco})` : ''}.`));
-    } else {
-      why.push(t('A well-known opening move.'));
-    }
+    if (played) why.push(...bookWhy(game, p, played));
+    else why.push(t(`This follows ${game.opening?.name ?? 'the opening book'}.`));
   } else if (cls === 'forced') {
     why.push(t('The only legal move.'));
   }
