@@ -13,7 +13,7 @@
 //! Comparisons carry [`EDGE_EPS`] of slack so that an intended exact edge (0.60 - 0.58 = 0.02000…)
 //! lands in the band it reads as, instead of the next one down because of binary rounding.
 
-use openply_core::MoveClass;
+use openply_core::{MoveClass, Score};
 
 /// Slack used on every band edge, in expected points. One part in a billion is far below anything
 /// a player or an engine can express (1e-9 EP = 0.0001 centipawns) and far above f64 subtraction
@@ -65,6 +65,125 @@ pub const MISS_GIVE_BACK_MIN: f64 = 0.70;
 /// `Miss`: and at most this share of it.
 pub const MISS_GIVE_BACK_MAX: f64 = 1.40;
 
+/// Forced mates and scores beyond the Lichess ceiling (+-1000 cp) all map to the same expected
+/// points, so EP alone cannot see a move that allows mate from -14 or throws a forced mate away.
+/// Lichess handles exactly these cases with explicit mate rules (`MateAdvice`,
+/// `lila/modules/tree/src/main/Advice.scala`, fetched 2026-11-24); OpenPly ports them below.
+///
+/// Allowing a forced mate this short is always a Blunder, whatever the evaluation before. This is
+/// OpenPly's rule (Alexander, 2026-11-24: a move that allows mate in one "is a blunder, very
+/// obviously not the best move"); Lichess would only call it an inaccuracy from below -9.99.
+pub const MATE_CREATED_ALWAYS_BLUNDER_WITHIN: u32 = 3;
+/// Lichess `MateCreated`: a longer mate created from below this (mover's cp) is an Inaccuracy.
+pub const MATE_CREATED_INACCURACY_BELOW_CP: i32 = -999;
+/// Lichess `MateCreated`: …and from below this a Mistake; otherwise a Blunder.
+pub const MATE_CREATED_MISTAKE_BELOW_CP: i32 = -700;
+/// Lichess `MateLost`: a forced mate given up while still above this (mover's cp) is an Inaccuracy.
+pub const MATE_LOST_INACCURACY_ABOVE_CP: i32 = 999;
+/// Lichess `MateLost`: …above this a Mistake. Below it Lichess says Blunder; OpenPly says Miss,
+/// chess.com's class for "missed a forced mate or a decisive win".
+pub const MATE_LOST_MISTAKE_ABOVE_CP: i32 = 700;
+/// Beyond the ceiling EP cannot tell scores apart, so a non-engine move only ties for `Best` when
+/// the raw engine score drops by at most this many centipawns (ours).
+pub const SATURATED_TIE_CP: i64 = 25;
+
+/// How a move changed a forced-mate evaluation, mover's view (before = best play, after = played).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MateChange {
+    /// No forced mate changed hands.
+    None,
+    /// The mover was not being mated with best play, and after the move is mated in `mate_in`.
+    /// `before_cp` is the evaluation before, when it was a centipawn score.
+    Created {
+        mate_in: u32,
+        before_cp: Option<i32>,
+    },
+    /// The mover had a forced mate and the move gives it up; `after_cp` is what is left.
+    Lost { after_cp: i32 },
+    /// Still a forced mate for the mover, but `by` moves slower than the best line.
+    Delayed { by: u32 },
+    /// Still mated, but `by` moves sooner than with the toughest defence.
+    Shortened { by: u32 },
+}
+
+/// Classify the forced-mate transition of one move. Both scores are the mover's view.
+pub fn mate_change(before: Score, after: Score) -> MateChange {
+    match (before, after) {
+        // Mated after the move without having been mated before (Lichess `MateCreated`, and its
+        // `MateLost` into a mate against you, which is the same catastrophe).
+        (before, Score::Mate(after))
+            if after <= 0 && !matches!(before, Score::Mate(m) if m <= 0) =>
+        {
+            MateChange::Created {
+                mate_in: after.unsigned_abs().max(1),
+                before_cp: match before {
+                    Score::Cp(cp) => Some(cp),
+                    Score::Mate(_) => None,
+                },
+            }
+        }
+        (Score::Mate(before), Score::Cp(after_cp)) if before > 0 => MateChange::Lost { after_cp },
+        // The mating line counts down by one per move; one move of slack absorbs depth noise and
+        // the mating move itself (its terminal successor is synthesized as mate in one).
+        (Score::Mate(before), Score::Mate(after)) if before > 0 && after > before => {
+            MateChange::Delayed {
+                by: after.abs_diff(before),
+            }
+        }
+        (Score::Mate(before), Score::Mate(after))
+            if before <= 0 && after <= 0 && after.abs() < before.abs() =>
+        {
+            MateChange::Shortened {
+                by: before.abs_diff(after),
+            }
+        }
+        _ => MateChange::None,
+    }
+}
+
+/// A strict ordering of engine scores that keeps the resolution EP loses: mates rank beyond every
+/// centipawn score, a faster mate above a slower one, a longer defence above a shorter one.
+pub fn score_rank(score: Score) -> i64 {
+    const MATE_RANK: i64 = 1_000_000;
+    match score {
+        Score::Cp(cp) => i64::from(cp),
+        Score::Mate(m) if m > 0 => MATE_RANK - i64::from(m),
+        Score::Mate(m) => -MATE_RANK - i64::from(m),
+    }
+}
+
+/// Whether EP's tie for `Best` must be refused: at least one score is a mate or beyond the
+/// ceiling (where EP saturates) and the raw score drops by more than [`SATURATED_TIE_CP`].
+pub fn tie_refused(before: Score, after: Score) -> bool {
+    let saturated = |score: Score| match score {
+        Score::Mate(_) => true,
+        Score::Cp(cp) => f64::from(cp).abs() >= crate::winprob::CP_CEILING,
+    };
+    (saturated(before) || saturated(after))
+        && score_rank(before) - score_rank(after) > SATURATED_TIE_CP
+}
+
+fn mate_created_class(mate_in: u32, before_cp: Option<i32>) -> MoveClass {
+    if mate_in <= MATE_CREATED_ALWAYS_BLUNDER_WITHIN {
+        return MoveClass::Blunder;
+    }
+    match before_cp {
+        Some(cp) if cp < MATE_CREATED_INACCURACY_BELOW_CP => MoveClass::Inaccuracy,
+        Some(cp) if cp < MATE_CREATED_MISTAKE_BELOW_CP => MoveClass::Mistake,
+        _ => MoveClass::Blunder,
+    }
+}
+
+fn mate_lost_class(after_cp: i32) -> MoveClass {
+    if after_cp > MATE_LOST_INACCURACY_ABOVE_CP {
+        MoveClass::Inaccuracy
+    } else if after_cp > MATE_LOST_MISTAKE_ABOVE_CP {
+        MoveClass::Mistake
+    } else {
+        MoveClass::Miss
+    }
+}
+
 /// Outcome-band edges in expected points, mover's view. chess.com's "losing / equal / winning"
 /// cut-offs are unpublished and rating-dependent (R3 §1.1: "The engine evaluation required to
 /// determine a winning, equal, or losing position varies according to the player's rating"); these
@@ -78,7 +197,16 @@ pub const WINNING_ABOVE_EP: f64 = 0.65;
 pub struct MoveFacts {
     pub legal_moves: u32,
     pub in_book: bool,
+    /// The engine's first choice, or a move tied with it (EP within [`BEST_TIE_EP`] and, where EP
+    /// saturates, a raw score within [`SATURATED_TIE_CP`]).
     pub is_engine_best: bool,
+    /// The played move is literally the engine's first choice (the mate rules never penalise it:
+    /// a disagreement there is the engine's horizon, not the player's error).
+    pub engine_choice: bool,
+    /// The forced-mate transition, mover's view.
+    pub mate_change: MateChange,
+    /// EP shows no loss but the raw engine score does (see [`tie_refused`]): not `Best`.
+    pub tie_refused: bool,
     /// Mover's expected points before (with best play) and after the played move.
     pub ep_before: f64,
     pub ep_after: f64,
@@ -151,13 +279,28 @@ pub fn classify(facts: &MoveFacts) -> Classification {
         class,
         overridden_band: Some(band),
     };
+    // The mate rules produce band classes; when one agrees with the loss band nothing was overridden.
+    let mate_rule = |class: MoveClass| Classification {
+        class,
+        overridden_band: (class != band).then_some(band),
+    };
 
-    // Precedence (spec 3.1/3.3): Forced -> Book -> Brilliant -> Great -> Miss -> loss bands.
+    // Precedence (spec 3.1/3.3): Forced -> Book -> mate created/lost -> Brilliant -> Great -> Miss
+    // -> mate delayed/shortened -> loss bands.
     if facts.legal_moves <= 1 {
         return overridden(MoveClass::Forced);
     }
     if facts.in_book {
         return overridden(MoveClass::Book);
+    }
+    if !facts.engine_choice {
+        match facts.mate_change {
+            MateChange::Created { mate_in, before_cp } => {
+                return mate_rule(mate_created_class(mate_in, before_cp));
+            }
+            MateChange::Lost { after_cp } => return mate_rule(mate_lost_class(after_cp)),
+            _ => {}
+        }
     }
     if is_brilliant(facts, loss) {
         return overridden(MoveClass::Brilliant);
@@ -167,6 +310,29 @@ pub fn classify(facts: &MoveFacts) -> Classification {
     }
     if is_miss(facts, loss) {
         return overridden(MoveClass::Miss);
+    }
+    if !facts.engine_choice {
+        match facts.mate_change {
+            // Still mating, just slower: no practical loss, but not the engine's line.
+            MateChange::Delayed { .. } => return mate_rule(MoveClass::Excellent),
+            // Still being mated, sooner than the toughest defence allowed.
+            MateChange::Shortened { by } => {
+                return mate_rule(if by >= 2 {
+                    MoveClass::Good
+                } else {
+                    MoveClass::Excellent
+                });
+            }
+            _ => {}
+        }
+    }
+    if !facts.is_engine_best && facts.tie_refused && band == MoveClass::Best {
+        // EP is saturated: no measurable loss, but the raw score fell and it is not the engine's
+        // move, so the best it can be is Excellent.
+        return Classification {
+            class: MoveClass::Excellent,
+            overridden_band: None,
+        };
     }
     Classification {
         class: band,
@@ -247,6 +413,9 @@ mod tests {
             legal_moves: 30,
             in_book: false,
             is_engine_best: false,
+            engine_choice: false,
+            mate_change: MateChange::None,
+            tie_refused: false,
             ep_before,
             ep_after,
             ep_second_best: None,
@@ -478,6 +647,202 @@ mod tests {
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Good);
         assert_eq!(c.overridden_band, None);
+    }
+
+    fn mate_facts(before: Score, after: Score) -> MoveFacts {
+        let mut f = facts(
+            crate::winprob::expected_points(before),
+            crate::winprob::expected_points(after),
+        );
+        f.mate_change = mate_change(before, after);
+        f.tie_refused = tie_refused(before, after);
+        f
+    }
+
+    #[test]
+    fn mate_transitions_are_named_from_the_movers_view() {
+        use Score::{Cp, Mate};
+        assert_eq!(
+            mate_change(Cp(-1399), Mate(-1)),
+            MateChange::Created {
+                mate_in: 1,
+                before_cp: Some(-1399)
+            }
+        );
+        // Having a mate and walking into one is still a created mate (and the worst kind).
+        assert_eq!(
+            mate_change(Mate(4), Mate(-2)),
+            MateChange::Created {
+                mate_in: 2,
+                before_cp: None
+            }
+        );
+        assert_eq!(
+            mate_change(Mate(10), Cp(1911)),
+            MateChange::Lost { after_cp: 1911 }
+        );
+        assert_eq!(mate_change(Mate(3), Mate(8)), MateChange::Delayed { by: 5 });
+        assert_eq!(
+            mate_change(Mate(-12), Mate(-7)),
+            MateChange::Shortened { by: 5 }
+        );
+        // Following the mating line (one move closer), the mating move itself (terminal mate is
+        // synthesized as mate in one), the toughest defence, escaping, and finding a mate.
+        assert_eq!(mate_change(Mate(13), Mate(12)), MateChange::None);
+        assert_eq!(mate_change(Mate(1), Mate(1)), MateChange::None);
+        assert_eq!(mate_change(Mate(-12), Mate(-12)), MateChange::None);
+        assert_eq!(mate_change(Mate(-5), Cp(-900)), MateChange::None);
+        assert_eq!(mate_change(Cp(400), Mate(6)), MateChange::None);
+    }
+
+    #[test]
+    fn allowing_a_short_mate_is_a_blunder_from_any_evaluation() {
+        use Score::{Cp, Mate};
+        for before in [Cp(150), Cp(-800), Cp(-1399), Cp(-5000)] {
+            for mate_in in 1..=MATE_CREATED_ALWAYS_BLUNDER_WITHIN as i32 {
+                let c = classify(&mate_facts(before, Mate(-mate_in)));
+                assert_eq!(
+                    c.class,
+                    MoveClass::Blunder,
+                    "{before:?} -> mated in {mate_in}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_longer_created_mate_follows_lichess_by_the_evaluation_before() {
+        use Score::{Cp, Mate};
+        assert_eq!(
+            classify(&mate_facts(Cp(-1000), Mate(-8))).class,
+            MoveClass::Inaccuracy
+        );
+        assert_eq!(
+            classify(&mate_facts(Cp(-999), Mate(-8))).class,
+            MoveClass::Mistake
+        );
+        assert_eq!(
+            classify(&mate_facts(Cp(-701), Mate(-8))).class,
+            MoveClass::Mistake
+        );
+        assert_eq!(
+            classify(&mate_facts(Cp(-700), Mate(-8))).class,
+            MoveClass::Blunder
+        );
+        assert_eq!(
+            classify(&mate_facts(Cp(50), Mate(-8))).class,
+            MoveClass::Blunder
+        );
+    }
+
+    #[test]
+    fn giving_up_a_forced_mate_is_graded_by_what_is_left() {
+        use Score::{Cp, Mate};
+        assert_eq!(
+            classify(&mate_facts(Mate(10), Cp(1911))).class,
+            MoveClass::Inaccuracy
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(10), Cp(1000))).class,
+            MoveClass::Inaccuracy
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(10), Cp(999))).class,
+            MoveClass::Mistake
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(10), Cp(701))).class,
+            MoveClass::Mistake
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(2), Cp(700))).class,
+            MoveClass::Miss
+        );
+        assert_eq!(classify(&mate_facts(Mate(2), Cp(0))).class, MoveClass::Miss);
+    }
+
+    #[test]
+    fn slower_mates_and_shorter_defences_are_never_best() {
+        use Score::Mate;
+        assert_eq!(
+            classify(&mate_facts(Mate(3), Mate(8))).class,
+            MoveClass::Excellent
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(-12), Mate(-11))).class,
+            MoveClass::Excellent
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(-12), Mate(-7))).class,
+            MoveClass::Good
+        );
+        // The best defence and the mating line itself stay Best.
+        assert_eq!(
+            classify(&mate_facts(Mate(-12), Mate(-12))).class,
+            MoveClass::Best
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(13), Mate(12))).class,
+            MoveClass::Best
+        );
+    }
+
+    #[test]
+    fn the_engines_own_move_is_never_penalised_by_the_mate_rules() {
+        use Score::{Cp, Mate};
+        // The engine chose it; a mate the next search sees is its horizon, not the player's error.
+        let mut f = mate_facts(Cp(-1399), Mate(-1));
+        f.engine_choice = true;
+        f.is_engine_best = true;
+        assert_eq!(classify(&f).class, MoveClass::Best);
+        let mut f = mate_facts(Mate(10), Cp(1911));
+        f.engine_choice = true;
+        f.is_engine_best = true;
+        assert_eq!(classify(&f).class, MoveClass::Best);
+    }
+
+    #[test]
+    fn forced_and_book_keep_their_precedence_over_the_mate_rules() {
+        use Score::{Cp, Mate};
+        let mut f = mate_facts(Cp(-300), Mate(-1));
+        f.legal_moves = 1;
+        assert_eq!(classify(&f).class, MoveClass::Forced);
+        let mut f = mate_facts(Cp(-300), Mate(-1));
+        f.in_book = true;
+        assert_eq!(classify(&f).class, MoveClass::Book);
+    }
+
+    #[test]
+    fn the_best_tie_needs_the_raw_score_where_expected_points_saturate() {
+        use Score::{Cp, Mate};
+        // Inside the curve EP already tells moves apart: no raw check.
+        assert!(!tie_refused(Cp(40), Cp(-200)));
+        // Beyond the ceiling a 25 cp slip still ties, a bigger one does not.
+        assert!(!tie_refused(Cp(1500), Cp(1475)));
+        assert!(tie_refused(Cp(1500), Cp(1474)));
+        assert!(tie_refused(Cp(-1053), Cp(-1152)));
+        // One side beyond the ceiling is enough; gains never refuse.
+        assert!(tie_refused(Cp(1100), Cp(990)));
+        assert!(!tie_refused(Cp(1313), Cp(1399)));
+        assert!(!tie_refused(Cp(900), Mate(5)));
+        // Refused ties are Excellent, not Best.
+        let c = classify(&mate_facts(Cp(-1053), Cp(-1152)));
+        assert_eq!(c.class, MoveClass::Excellent);
+        assert_eq!(c.overridden_band, None);
+    }
+
+    #[test]
+    fn mate_rules_record_an_override_only_when_they_change_the_band() {
+        use Score::{Cp, Mate};
+        // -0.80 -> mated in one: the loss band is already Blunder.
+        let c = classify(&mate_facts(Cp(-80), Mate(-1)));
+        assert_eq!((c.class, c.overridden_band), (MoveClass::Blunder, None));
+        // -13.99 -> mated in one: the band says Best (EP saturated); the mate rule overrides it.
+        let c = classify(&mate_facts(Cp(-1399), Mate(-1)));
+        assert_eq!(
+            (c.class, c.overridden_band),
+            (MoveClass::Blunder, Some(MoveClass::Best))
+        );
     }
 
     #[test]

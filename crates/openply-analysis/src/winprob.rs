@@ -14,7 +14,7 @@ pub const EP_CURVE_VERSION: &str = "lichess-win-percent-v1";
 /// Lichess's centipawn ceiling, `Eval.Cp.CEILING` in the same file. Centipawn scores are clamped
 /// to +-1000 before the logistic and a forced mate is scored *at* the ceiling, not at infinity —
 /// which is why a mate-in-one reads 97.54 %, not 100 %.
-const CP_CEILING: f64 = 1000.0;
+pub const CP_CEILING: f64 = 1000.0;
 
 /// Logistic coefficient from `WinPercent.winningChances`
 /// (`MULTIPLIER = -0.00368208`), a regression over tens of thousands of lila games:
