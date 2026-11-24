@@ -19,7 +19,7 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
   unknown: 'Other',
 };
 
-export type GameSort = 'newest_first' | 'oldest_first';
+export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
 export interface GameQuery {
