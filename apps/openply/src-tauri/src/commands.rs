@@ -13,7 +13,8 @@ use openply_analysis::RULES_VERSION;
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
 use openply_core::archive::{Archive, GameQuery, GameSummary, UpsertOutcome};
 use openply_core::{
-    Game, GameAnalysis, GameId, GradingContext, LinkedAccount, Platform, Result as CoreResult,
+    Color, Game, GameAnalysis, GameId, GradingContext, LinkedAccount, Opening, Platform, Player,
+    Result as CoreResult, Speed,
 };
 use openply_import::ImportError;
 use openply_import::chesscom::{ChessComClient, SyncOptions};
@@ -38,7 +39,10 @@ pub const LINK_EXE_ENV: &str = "OPENPLY_LINK_PATH";
 /// The worker task the app spawns at startup. It owns everything it touches, so it is `'static`.
 pub type WorkerFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
-/// One row of the game list the UI shows (`ReviewSource.listGames`).
+/// One row of the game list the UI shows (`AppSource.listLibrary`). The first block is what the
+/// command has always returned; the second carries the facts the library screen needs, so it no
+/// longer has to follow every visible row with `get_game` + `get_analysis` (UI README, "Backend
+/// gaps"). Every added field is optional in `appTypes.ts#LibraryRow`, so old and new agree.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GameListItem {
     pub id: String,
@@ -48,12 +52,26 @@ pub struct GameListItem {
     pub result: String,
     pub speed: Option<String>,
     pub started_at: Option<i64>,
+    /// Accuracy of the archive owner's side (white's when the colour is unknown), default method.
     pub accuracy: Option<f64>,
     pub analysed: bool,
+    pub white: Player,
+    pub black: Player,
+    pub user_color: Option<Color>,
+    /// The time control exactly as the source wrote it (`"180+2"`, `"1/86400"`), never re-formatted.
+    pub time_control_raw: String,
+    pub opening: Option<Opening>,
+    pub favourite: bool,
+    /// Depth of the best stored analysis; `None` when the game has none.
+    pub analysis_depth: Option<u16>,
+    /// Plies played (moves, not move pairs).
+    pub ply_count: u16,
 }
 
 impl GameListItem {
-    pub fn from_summary(summary: &GameSummary, analysed: bool) -> GameListItem {
+    /// `analysed` and `analysis_depth` both come from the analysis left join the list query already
+    /// makes, so listing a page costs one query instead of one per row.
+    pub fn from_summary(summary: &GameSummary) -> GameListItem {
         let opening = summary
             .opening
             .as_ref()
@@ -65,14 +83,38 @@ impl GameListItem {
             subtitle: format!("{opening} \u{b7} {}", summary.result.as_pgn()),
             platform: summary.platform,
             result: summary.result.as_pgn().to_string(),
-            speed: summary
-                .speed
-                .map(|speed| format!("{speed:?}").to_lowercase()),
+            speed: speed_wire(summary.speed),
             started_at: summary.started_at,
             accuracy: summary.accuracy,
-            analysed,
+            analysed: summary.analysis_depth.is_some(),
+            white: summary.white.clone(),
+            black: summary.black.clone(),
+            user_color: summary.user_color,
+            time_control_raw: summary.time_control_raw.clone(),
+            opening: summary.opening.clone(),
+            favourite: summary.favourite,
+            analysis_depth: summary.analysis_depth,
+            ply_count: summary.ply_count,
         }
     }
+}
+
+/// The text serde writes for a speed (`blitz`, `ultrabullet`, ...), which is what `Speed` in the UI
+/// is unioned over.
+fn speed_wire(speed: Option<Speed>) -> Option<String> {
+    let value = serde_json::to_value(speed?).ok()?;
+    value.as_str().map(str::to_string)
+}
+
+/// The `sync-progress` event payload: how much of an account sync has landed so far. One event per
+/// stored batch, plus a final one with the totals (which is how a sync that found nothing reports).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SyncProgress {
+    pub platform: String,
+    pub username: String,
+    /// Games the platform returned so far.
+    pub fetched: usize,
+    pub inserted: usize,
 }
 
 /// What `import_pgn` did, per game.
@@ -265,16 +307,18 @@ impl Backend {
         let query = query.unwrap_or_default();
         let archive = lock(&self.archive);
         let summaries = archive.list_games(&query)?;
-        let mut items = Vec::with_capacity(summaries.len());
-        for summary in summaries {
-            let analysed = archive.get_analysis(&summary.id, None)?.is_some();
-            items.push(GameListItem::from_summary(&summary, analysed));
-        }
-        Ok(items)
+        Ok(summaries.iter().map(GameListItem::from_summary).collect())
     }
 
     pub fn get_game(&self, id: &str) -> Result<Game, AppError> {
         self.game(id)
+    }
+
+    /// Flip the library star. Any id the game is known under is accepted; a game that is not in the
+    /// archive is `GameNotFound` rather than a silent no-op, so the UI can revert the star honestly.
+    pub fn set_favourite(&self, id: &str, favourite: bool) -> Result<(), AppError> {
+        lock(&self.archive).set_favourite(&GameId(id.to_string()), favourite)?;
+        Ok(())
     }
 
     pub fn get_analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
@@ -438,7 +482,7 @@ impl Backend {
             Platform::ChessCom => {
                 let client = ChessComClient::new();
                 let mut on_batch = |games: Vec<Game>| {
-                    outcome.record(self.store_games(&games));
+                    self.report_sync_batch(username, &games, &mut outcome);
                 };
                 client
                     .fetch_games(username, &options, now, &mut on_batch)
@@ -447,7 +491,7 @@ impl Backend {
             Platform::Lichess => {
                 let client = LichessClient::new();
                 let mut on_batch = |games: Vec<Game>| {
-                    outcome.record(self.store_games(&games));
+                    self.report_sync_batch(username, &games, &mut outcome);
                 };
                 client
                     .fetch_games(username, &options, now, &mut on_batch)
@@ -455,6 +499,15 @@ impl Backend {
             }
             Platform::Otb | Platform::Unknown => unreachable!("rejected above"),
         }
+
+        // The closing event: a sync that found nothing still has to say so, and the UI stops its
+        // "elapsed" clock on the totals rather than on the call's return.
+        self.events.sync_progress(&SyncProgress {
+            platform: outcome.platform.clone(),
+            username: username.to_string(),
+            fetched: outcome.fetched,
+            inserted: outcome.inserted,
+        });
 
         let synced = LinkedAccount {
             platform,
@@ -571,6 +624,15 @@ impl Backend {
         })
     }
 
+    /// Whether the Ply Link host is registered for this user *right now*, read back from disk.
+    /// Settings could otherwise only show what this session installed.
+    pub fn link_host_status(&self) -> LinkHostReport {
+        link_host_status_at(
+            NativeHost::OpenPly,
+            &openply_link::manifest::manifest_path(NativeHost::OpenPly),
+        )
+    }
+
     // ---- internals ---------------------------------------------------------------------------
 
     fn game(&self, id: &str) -> Result<Game, AppError> {
@@ -619,6 +681,17 @@ impl Backend {
         }
         counts
     }
+
+    /// Store one synced batch and report the running totals, so the import screen can count along.
+    fn report_sync_batch(&self, username: &str, games: &[Game], outcome: &mut SyncOutcome) {
+        outcome.record(self.store_games(games));
+        self.events.sync_progress(&SyncProgress {
+            platform: outcome.platform.clone(),
+            username: username.to_string(),
+            fetched: outcome.fetched,
+            inserted: outcome.inserted,
+        });
+    }
 }
 
 impl SyncOutcome {
@@ -636,6 +709,43 @@ fn link_host_report(report: InstallReport, installed: bool) -> LinkHostReport {
         host: report.host.name().to_string(),
         manifest_path: report.manifest_path.to_string_lossy().to_string(),
         registry_key: report.registry_key,
+    }
+}
+
+/// Read a native-messaging manifest back. `installed` means the file parses, names this host, and
+/// points at a binary that is still there: a manifest whose executable moved cannot receive links,
+/// and reporting it as installed would hide a broken bridge.
+fn link_host_status_at(host: NativeHost, manifest: &Path) -> LinkHostReport {
+    let parsed = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let named = parsed
+        .as_ref()
+        .and_then(|value| value.get("name"))
+        .and_then(|name| name.as_str())
+        == Some(host.name());
+    let executable = parsed
+        .as_ref()
+        .and_then(|value| value.get("path"))
+        .and_then(|path| path.as_str())
+        .map(Path::new)
+        .filter(|path| path.is_file());
+    if named && executable.is_none() {
+        tracing::warn!(
+            manifest = %manifest.display(),
+            "the Ply Link manifest is registered but its binary is missing"
+        );
+    }
+    let installed = named && executable.is_some();
+    LinkHostReport {
+        installed,
+        host: host.name().to_string(),
+        manifest_path: manifest.to_string_lossy().to_string(),
+        registry_key: if installed && cfg!(target_os = "windows") {
+            Some(openply_link::manifest::registry_key(host.name()))
+        } else {
+            None
+        },
     }
 }
 
@@ -1224,5 +1334,260 @@ mod tests {
         assert_eq!(context.white_rating, game.white.rating);
         assert_eq!(context.black_rating, game.black.rating);
         assert_eq!(context.rules_version, RULES_VERSION);
+    }
+
+    /// A sink that keeps every event, so a command test can assert what the UI would have seen.
+    #[derive(Default)]
+    struct Recorded {
+        analysis: Mutex<Vec<crate::queue::AnalysisProgress>>,
+        sync: Mutex<Vec<SyncProgress>>,
+    }
+
+    impl EventSink for Recorded {
+        fn analysis_progress(&self, progress: &crate::queue::AnalysisProgress) {
+            lock(&self.analysis).push(progress.clone());
+        }
+
+        fn sync_progress(&self, progress: &SyncProgress) {
+            lock(&self.sync).push(progress.clone());
+        }
+    }
+
+    fn backend_listening(path: &Path, events: Arc<Recorded>) -> Backend {
+        Backend::open(
+            path,
+            Arc::new(EngineState::new()),
+            Box::new(IdleRunner),
+            default_threads(),
+            HASH_MB,
+            events,
+        )
+        .expect("backend opens")
+    }
+
+    #[test]
+    fn list_games_carries_every_field_the_library_rows_need() {
+        let (_dir, backend, game) = with_fixture_game();
+        let stored_depth = backend.get_analysis(game.id.as_str()).unwrap().depth;
+        let item = backend.list_games(None).unwrap().remove(0);
+
+        assert_eq!(item.white.name, testing::WHITE);
+        assert_eq!(item.black.name, testing::BLACK);
+        assert_eq!(item.user_color, Some(openply_core::Color::White));
+        assert_eq!(
+            item.time_control_raw, "180+0",
+            "the raw control, not a re-format"
+        );
+        assert!(!item.favourite);
+        assert_eq!(item.ply_count, 4);
+        assert!(item.analysed);
+        assert_eq!(item.analysis_depth, Some(stored_depth));
+
+        let json = serde_json::to_value(&item).unwrap();
+        for key in [
+            "white",
+            "black",
+            "user_color",
+            "time_control_raw",
+            "opening",
+            "favourite",
+            "analysis_depth",
+            "ply_count",
+        ] {
+            assert!(json.get(key).is_some(), "missing {key} in {json}");
+        }
+        assert_eq!(json["user_color"], "w");
+        assert_eq!(json["ply_count"], 4);
+        assert_eq!(json["favourite"], false);
+        assert_eq!(json["speed"], "blitz");
+        assert_eq!(json["white"]["name"], testing::WHITE);
+        assert_eq!(json["white"]["rating"], 1500);
+        assert_eq!(json["white"]["title"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn an_opening_and_the_star_reach_the_row() {
+        let (_dir, backend) = backend();
+        let (mut game, _evals) = testing::analysed_fixture();
+        game.opening = Some(openply_core::Opening {
+            eco: Some("C20".into()),
+            name: "King's Pawn Game".into(),
+            book_plies: Some(2),
+        });
+        game.favourite = true;
+        backend.store_parsed(vec![Ok(game)]);
+
+        let json = serde_json::to_value(&backend.list_games(None).unwrap()[0]).unwrap();
+        assert_eq!(json["opening"]["eco"], "C20");
+        assert_eq!(json["opening"]["name"], "King's Pawn Game");
+        assert_eq!(json["favourite"], true);
+    }
+
+    #[test]
+    fn a_game_without_analysis_has_no_depth_and_is_not_analysed() {
+        let (_dir, backend) = backend();
+        let (game, _evals) = testing::analysed_fixture();
+        backend.store_parsed(vec![Ok(game)]);
+
+        let item = &backend.list_games(None).unwrap()[0];
+        assert!(!item.analysed);
+        assert_eq!(item.analysis_depth, None);
+        assert_eq!(item.accuracy, None);
+    }
+
+    #[test]
+    fn the_star_is_set_and_cleared_through_the_list() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        assert!(!backend.list_games(None).unwrap()[0].favourite);
+
+        backend.set_favourite(id, true).unwrap();
+        assert!(backend.list_games(None).unwrap()[0].favourite);
+        assert!(
+            backend.get_game(id).unwrap().favourite,
+            "the stored game carries the flag too"
+        );
+
+        // Any id the archive knows resolves to the same game.
+        backend
+            .set_favourite(game.alternate_ids[0].as_str(), false)
+            .unwrap();
+        assert!(!backend.list_games(None).unwrap()[0].favourite);
+    }
+
+    #[test]
+    fn starring_a_game_that_is_not_stored_is_reported() {
+        let (_dir, backend) = backend();
+        assert!(matches!(
+            backend.set_favourite("chesscom:none", true),
+            Err(AppError::GameNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn sync_batches_report_running_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let events = Arc::new(Recorded::default());
+        let backend = backend_listening(&archive_in(dir.path()), events.clone());
+
+        let (game, _evals) = testing::analysed_fixture();
+        let mut outcome = SyncOutcome {
+            platform: "chesscom".to_string(),
+            username: "Alexander".to_string(),
+            ..SyncOutcome::default()
+        };
+        backend.report_sync_batch("Alexander", std::slice::from_ref(&game), &mut outcome);
+        backend.report_sync_batch("Alexander", std::slice::from_ref(&game), &mut outcome);
+
+        let seen = lock(&events.sync).clone();
+        assert_eq!(seen.len(), 2, "one event per stored batch: {seen:?}");
+        assert_eq!(
+            seen[0],
+            SyncProgress {
+                platform: "chesscom".to_string(),
+                username: "Alexander".to_string(),
+                fetched: 1,
+                inserted: 1,
+            }
+        );
+        assert_eq!(seen[1].fetched, 2);
+        assert_eq!(seen[1].inserted, 1, "the second copy is a duplicate");
+        assert_eq!(outcome.fetched, 2);
+        assert_eq!(outcome.duplicates, 1);
+        assert_eq!(backend.list_games(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_sync_event_payload_is_the_shape_the_ui_reads() {
+        let json = serde_json::to_value(SyncProgress {
+            platform: "lichess".to_string(),
+            username: "Thibault".to_string(),
+            fetched: 12,
+            inserted: 3,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "platform": "lichess",
+                "username": "Thibault",
+                "fetched": 12,
+                "inserted": 3
+            })
+        );
+    }
+
+    /// Writes a native-messaging manifest for `host` that points at `exe`.
+    fn write_manifest(dir: &Path, host: NativeHost, exe: &Path) -> PathBuf {
+        let path = dir.join(format!("{}.json", host.name()));
+        let manifest = openply_link::manifest::HostManifest::new(host, exe);
+        std::fs::write(&path, manifest.to_json_pretty()).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_link_host_status_reads_a_live_registration() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("openply-link.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let manifest = write_manifest(dir.path(), NativeHost::OpenPly, &exe);
+
+        let report = link_host_status_at(NativeHost::OpenPly, &manifest);
+        assert!(report.installed);
+        assert_eq!(report.host, "openply_link");
+        assert_eq!(report.manifest_path, manifest.to_string_lossy());
+        assert_eq!(
+            report.registry_key.is_some(),
+            cfg!(target_os = "windows"),
+            "Windows registers through HKCU, the other platforms through the file"
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_its_binary_is_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let installed = write_manifest(
+            dir.path(),
+            NativeHost::OpenPly,
+            &dir.path().join("openply-link.exe"),
+        );
+
+        let report = link_host_status_at(NativeHost::OpenPly, &installed);
+        assert!(
+            !report.installed,
+            "a registration whose executable moved cannot receive links"
+        );
+        assert_eq!(report.registry_key, None);
+    }
+
+    #[test]
+    fn no_manifest_means_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = link_host_status_at(NativeHost::OpenPly, &dir.path().join("absent.json"));
+        assert!(!report.installed);
+        assert_eq!(report.host, "openply_link");
+        assert_eq!(report.registry_key, None);
+        assert!(report.manifest_path.ends_with("absent.json"));
+    }
+
+    #[test]
+    fn another_hosts_manifest_is_not_ours() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("openply-link.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let legacy = write_manifest(dir.path(), NativeHost::LegacyCompat, &exe);
+
+        assert!(!link_host_status_at(NativeHost::OpenPly, &legacy).installed);
+    }
+
+    #[test]
+    fn the_status_command_reads_the_shared_manifest_path() {
+        let (_dir, backend) = backend();
+        let report = backend.link_host_status();
+        assert_eq!(report.host, NativeHost::OpenPly.name());
+        assert_eq!(
+            report.manifest_path,
+            openply_link::manifest::manifest_path(NativeHost::OpenPly).to_string_lossy()
+        );
     }
 }

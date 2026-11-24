@@ -73,6 +73,10 @@ impl AnalysisProgress {
 /// Where progress events go. The app forwards them to the webview; tests collect them.
 pub trait EventSink: Send + Sync {
     fn analysis_progress(&self, progress: &AnalysisProgress);
+
+    /// Running counts while `sync_account` stores batches. The default sink ignores them: only the
+    /// desktop webview subscribes to `sync-progress`.
+    fn sync_progress(&self, _progress: &crate::commands::SyncProgress) {}
 }
 
 /// The settings the worker reads for every job (accuracy method, turning points, pass depths).
