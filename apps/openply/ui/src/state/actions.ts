@@ -24,6 +24,16 @@ import type { PendingGame, Store, Variation } from './store';
 const AUTOPLAY_MS = 1250;
 const VARIATION_MS = 850;
 
+function requestFrame(fn: () => void): number {
+  if (typeof globalThis.requestAnimationFrame === 'function') return globalThis.requestAnimationFrame(fn);
+  return globalThis.setTimeout(fn, 16) as unknown as number;
+}
+
+function cancelFrame(id: number): void {
+  if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(id);
+  else globalThis.clearTimeout(id);
+}
+
 const t = (text: string): Span => ({ kind: 'text', text });
 
 /** All user intents. The DOM layer calls these; they only touch the store. */
@@ -36,6 +46,9 @@ export class Controller {
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
+  private navFrame: number | null = null;
+  private pendingPly: number | null = null;
+  private navGeneration = 0;
 
   constructor(
     readonly store: Store,
@@ -252,6 +265,7 @@ export class Controller {
   }
 
   startReview(filter: NavFilter | null = null, ply?: number): void {
+    this.cancelPendingNavigation();
     const first = ply ?? this.firstTarget(filter);
     this.store.set({
       ...this.clearTransient(),
@@ -282,15 +296,48 @@ export class Controller {
     if (!this.s.bundle) return;
     if (!opts.keepAutoplay) this.stopAutoplay();
     const next = clampPly(ply, totalPlies(this.s));
-    this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: false });
-    this.speakCard();
+    if (
+      next === this.navigationPly() &&
+      this.s.screen === 'review' &&
+      !this.s.variation &&
+      !this.s.retry &&
+      !this.s.explore &&
+      !this.s.promotion &&
+      !this.s.hover &&
+      !this.s.deeperOpen
+    ) {
+      return;
+    }
+    this.pendingPly = next;
+    if (this.navFrame != null) return;
+    const generation = this.navGeneration;
+    this.navFrame = requestFrame(() => {
+      if (generation !== this.navGeneration) return;
+      this.navFrame = null;
+      const next = this.pendingPly;
+      this.pendingPly = null;
+      if (next == null || !this.s.bundle) return;
+      this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: false });
+      this.speakCard();
+    });
+  }
+
+  private cancelPendingNavigation(): void {
+    this.navGeneration++;
+    if (this.navFrame != null) cancelFrame(this.navFrame);
+    this.navFrame = null;
+    this.pendingPly = null;
+  }
+
+  private navigationPly(): number {
+    return this.pendingPly ?? this.s.ply;
   }
 
   next(): void {
-    this.goto(this.s.ply + 1);
+    this.goto(this.navigationPly() + 1);
   }
   prev(): void {
-    this.goto(this.s.ply - 1);
+    this.goto(this.navigationPly() - 1);
   }
   first(): void {
     this.goto(0);
@@ -300,13 +347,13 @@ export class Controller {
   }
 
   nextKey(): void {
-    const tgt = nextTarget(this.targets(), this.s.ply);
+    const tgt = nextTarget(this.targets(), this.navigationPly());
     if (tgt != null) this.goto(tgt);
     else this.toast(this.s.filter ? 'That was the last one' : 'No more key moves');
   }
 
   prevKey(): void {
-    const tgt = prevTarget(this.targets(), this.s.ply);
+    const tgt = prevTarget(this.targets(), this.navigationPly());
     if (tgt != null) this.goto(tgt);
     else this.toast('No earlier key move');
   }
@@ -328,7 +375,7 @@ export class Controller {
 
   private startAutoplay(): void {
     if (this.s.screen !== 'review') this.store.set({ screen: 'review' });
-    if (this.s.ply >= totalPlies(this.s)) this.goto(0, { keepAutoplay: true });
+    if (this.navigationPly() >= totalPlies(this.s)) this.goto(0, { keepAutoplay: true });
     this.store.set({ autoplay: true });
     this.scheduleAutoplay();
   }
@@ -338,12 +385,12 @@ export class Controller {
     if (!this.s.autoplay) return;
     const step = () => {
       if (!this.s.autoplay) return;
-      if (this.s.ply >= totalPlies(this.s)) {
+      if (this.navigationPly() >= totalPlies(this.s)) {
         this.stopAutoplay();
         return;
       }
-      this.goto(this.s.ply + 1, { keepAutoplay: true });
-      if (this.s.ply >= totalPlies(this.s)) this.stopAutoplay();
+      this.goto(this.navigationPly() + 1, { keepAutoplay: true });
+      if (this.navigationPly() >= totalPlies(this.s)) this.stopAutoplay();
       else if (!this.s.settings.voice) this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
     };
     if (this.s.settings.voice && this.voice.supported) {
@@ -381,6 +428,7 @@ export class Controller {
   }
 
   stopAll(): void {
+    this.cancelPendingNavigation();
     this.stopAutoplay();
     this.clearVariationTimer();
   }
@@ -388,6 +436,7 @@ export class Controller {
   /* ---------------------------------------------------------- coach variations */
 
   private setVariation(v: Variation | null, animate = true): void {
+    this.cancelPendingNavigation();
     this.clearVariationTimer();
     this.store.set({ variation: v, retry: null, explore: null, promotion: null });
     if (v && animate && v.ucis.length > 0) {
@@ -494,6 +543,7 @@ export class Controller {
       this.toast('Retry is available for inaccuracies, mistakes, misses and blunders');
       return;
     }
+    this.cancelPendingNavigation();
     this.clearVariationTimer();
     this.store.set({
       variation: null,
@@ -548,6 +598,7 @@ export class Controller {
   /* ------------------------------------------------------------------ explore */
 
   startExplore(): void {
+    this.cancelPendingNavigation();
     this.clearVariationTimer();
     this.stopAutoplay();
     const fen = this.s.retry && this.s.retry.status !== 'solved'

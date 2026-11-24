@@ -28,6 +28,8 @@ abstract class Chart {
   protected total = 0;
   protected w = 0;
   protected h = 0;
+  private tipFrame: number | null = null;
+  private pendingTip: { x: number; ply: number } | null = null;
 
   constructor(
     protected readonly el: HTMLElement,
@@ -45,7 +47,7 @@ abstract class Chart {
     el.addEventListener('pointermove', (e) => {
       const ply = pickPly(e, this.svgHost, this.total);
       if (dragging) this.opts.onPick(ply);
-      this.showTip(e, ply);
+      this.queueTip(e.clientX, ply);
     });
     const end = () => {
       dragging = false;
@@ -53,6 +55,9 @@ abstract class Chart {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('pointerleave', () => {
+      if (this.tipFrame != null) cancelAnimationFrame(this.tipFrame);
+      this.tipFrame = null;
+      this.pendingTip = null;
       this.tip.hidden = true;
     });
     this.ro = new ResizeObserver(() => {
@@ -65,13 +70,25 @@ abstract class Chart {
   private ro: ResizeObserver;
 
   destroy(): void {
+    if (this.tipFrame != null) cancelAnimationFrame(this.tipFrame);
     this.ro.disconnect();
   }
 
   protected lastState: AppState | null = null;
   protected describe: (ply: number) => string = () => '';
 
-  protected showTip(e: PointerEvent, ply: number): void {
+  private queueTip(x: number, ply: number): void {
+    this.pendingTip = { x, ply };
+    if (this.tipFrame != null) return;
+    this.tipFrame = requestAnimationFrame(() => {
+      this.tipFrame = null;
+      const next = this.pendingTip;
+      this.pendingTip = null;
+      if (next) this.showTip(next.x, next.ply);
+    });
+  }
+
+  protected showTip(clientX: number, ply: number): void {
     const text = this.describe(ply);
     if (!text) {
       this.tip.hidden = true;
@@ -80,7 +97,7 @@ abstract class Chart {
     const r = this.el.getBoundingClientRect();
     this.tip.textContent = text;
     this.tip.hidden = false;
-    const x = Math.max(8, Math.min(r.width - this.tip.offsetWidth - 8, e.clientX - r.left - this.tip.offsetWidth / 2));
+    const x = Math.max(8, Math.min(r.width - this.tip.offsetWidth - 8, clientX - r.left - this.tip.offsetWidth / 2));
     this.tip.style.left = `${x}px`;
   }
 
