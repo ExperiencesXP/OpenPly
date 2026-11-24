@@ -14,8 +14,9 @@
 //!    `ep_before - ep_after`, both from the mover's point of view: "after" is the *next* position's
 //!    score negated, because the side to move flipped. Terminal positions with no engine line get a
 //!    synthetic score (checkmate, stalemate, dead material) instead of failing the whole game.
-//! 2. **Classification** ([`grade`]) from those facts, with the sacrifice test walking the PV and
-//!    counting material that is never recovered.
+//! 2. **Classification** ([`grade`]) from those facts, with two sacrifice signals: the PV walk
+//!    (material never recovered along the line) and the static exchange offer ([`sacrifice`], a
+//!    piece left en prise after the move). Either qualifies.
 //! 3. **Phases.** The opening ends at the first non-book ply, clamped to plies 8..=20; a game still
 //!    in theory at ply 20 leaves the opening at ply 21. The endgame starts at the first later ply
 //!    where both sides' combined non-pawn material is at most 13 pawn units — the same threshold
@@ -30,6 +31,8 @@ pub mod book;
 pub mod clock;
 pub mod grade;
 pub mod rating;
+pub mod sacrifice;
+pub mod see;
 pub mod winprob;
 
 use std::cmp::Ordering;
@@ -48,7 +51,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// Blunder") and no `Best` tie where EP saturates.
 /// `-3`: `Best` is the engine's choice or an identical same-search score (no EP tie); a move's
 /// class loss comes from the same multi-PV search when the move is among its lines.
-pub const RULES_VERSION: &str = "openply-grading-3";
+/// `-4`: the sacrifice test also counts a piece left en prise after the move by static exchange
+/// (decoys and deflections the PV walk cannot see, §3.5), a second-best line that wins anyway
+/// blocks Brilliant, and `best_class` records what the engine's own move would have been graded as.
+pub const RULES_VERSION: &str = "openply-grading-4";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -200,7 +206,31 @@ pub fn grade_game(
             forced_win_available && !is_engine_best && ep_after < MISSED_WIN_EP_AFTER;
 
         let pv = pv_of_played(before_eval, &record.uci, after_eval);
-        let sacrificed_material = unrecovered_sacrifice(&position, mover, &pv);
+        let sacrificed_material = sacrifice_of(
+            &position,
+            played,
+            unrecovered_sacrifice(&position, mover, &pv),
+        );
+
+        // What the engine's own move would have been graded as, when it was not played (grading-4).
+        let best_class = if engine_choice || in_book || legal_moves <= 1 {
+            None
+        } else {
+            best_line.and_then(|line| {
+                counterfactual_class(
+                    &position,
+                    mover,
+                    line,
+                    ep_before,
+                    ep_second_best,
+                    previous_loss,
+                    match mover {
+                        shakmaty::Color::White => context.white_rating,
+                        shakmaty::Color::Black => context.black_rating,
+                    },
+                )
+            })
+        };
 
         pending.push(PendingPly {
             ply,
@@ -220,6 +250,7 @@ pub fn grade_game(
             tie_refused,
             ep_second_best,
             sacrificed_material,
+            best_class,
             opponent_prev_loss: previous_loss,
             missed_forced_win,
             best_uci,
@@ -305,7 +336,7 @@ pub fn grade_game(
             motifs: Vec::new(),
             blunder_cause,
             sacrificed_material: item.sacrificed_material,
-            best_class: None,
+            best_class: item.best_class,
             move_accuracy: accuracy::lichess_move_accuracy(
                 winprob::win_percent(item.score_before),
                 winprob::win_percent(item.score_after),
@@ -369,6 +400,7 @@ struct PendingPly {
     tie_refused: bool,
     ep_second_best: Option<f64>,
     sacrificed_material: u32,
+    best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
     best_uci: Option<String>,
@@ -437,6 +469,69 @@ fn classification_loss(before: &PositionEval, played: &str, ep_before: f64, ep_a
             ))
         }
     }
+}
+
+/// Material a move gives up, combining the two signals (rules `openply-grading-4`).
+///
+/// The static signal is the gate: a move only sacrifices if it leaves material en prise *now*, with
+/// the opponent able to take it. That is what chess.com describes ("the piece must be sacrificed in
+/// a way that the opponent cannot just take it, or if they do, you gain an advantage"). A piece that
+/// is offered and *refuted* by a concrete follow-up — a decoy, a mate, a winning capture — counts
+/// for the full amount of whichever signal is larger. An offer with no visible refutation only
+/// counts when the engine's own line still never recovers the material: otherwise it is a tactic
+/// that wins the piece back (4...Nxe4 5.Nxe4 d5), not a sacrifice.
+///
+/// A move that offers nothing statically scores 0 however much the PV appears to lose: the PV is a
+/// truncated line, and a quiet move whose line runs into a lost piece later is not a sacrifice.
+fn sacrifice_of(position: &Chess, mv: shakmaty::Move, pv_sacrifice: u32) -> u32 {
+    match sacrifice::offered_by(position, mv) {
+        None => 0,
+        Some(offered) if offered.idea != sacrifice::Idea::Sound => {
+            pv_sacrifice.max(offered.material)
+        }
+        Some(_) => pv_sacrifice,
+    }
+}
+
+/// What the engine's first choice would have been graded as, had it been played (rules
+/// `openply-grading-4`).
+///
+/// No new search is needed: the engine's line already gives the position's best-play score, so the
+/// move is best by construction (loss 0, no mate transition), and its sacrifice signals, the second
+/// line and the rating all come from the same before-position facts the played move was graded
+/// from. Only the two classes that are *missing* an opportunity are returned — anything else would
+/// add noise to every ply.
+#[allow(clippy::too_many_arguments)]
+fn counterfactual_class(
+    position: &Chess,
+    mover: shakmaty::Color,
+    line: &openply_core::Line,
+    ep_before: f64,
+    ep_second_best: Option<f64>,
+    opponent_prev_loss: f64,
+    rating: Option<u16>,
+) -> Option<MoveClass> {
+    let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
+    let mv = uci.to_move(position).ok()?;
+    let pv_sacrifice = unrecovered_sacrifice(position, mover, &line.pv);
+    let sacrificed_material = sacrifice_of(position, mv, pv_sacrifice);
+    let facts = grade::MoveFacts {
+        legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
+        in_book: false,
+        is_engine_best: true,
+        engine_choice: true,
+        mate_change: grade::MateChange::None,
+        tie_refused: false,
+        ep_before,
+        ep_after: ep_before,
+        ep_second_best,
+        sacrificed_material,
+        opponent_prev_loss,
+        missed_forced_win: false,
+        rating,
+    };
+    let class = grade::classify(&facts).class;
+    matches!(class, MoveClass::Brilliant | MoveClass::Great).then_some(class)
 }
 
 /// A non-engine move ties for `Best` only when the same search scores it exactly like the first
@@ -956,6 +1051,7 @@ mod tests {
                 tie_refused: false,
                 ep_second_best: None,
                 sacrificed_material: 0,
+                best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,
                 best_uci: None,
