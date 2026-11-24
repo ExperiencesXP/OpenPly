@@ -1,6 +1,7 @@
 import type { AppSource, EngineStatus, LinkHostReport } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
 import { DEFAULT_DEPTHS, baseName, engineHealth, validateDepths } from '../logic/engine';
+import { currentSection, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
 import type { AccountsModel } from '../state/accounts';
@@ -60,6 +61,7 @@ export class SettingsView {
   private panel: AccountsPanel | null = null;
   private active = false;
   private refreshTimer: number | null = null;
+  private scrollFrame: number | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -108,9 +110,50 @@ export class SettingsView {
   }
 
   private jump(id: string): void {
+    const body = this.host.querySelector<HTMLElement>('.set-body');
     const el = this.host.querySelector<HTMLElement>(`#set-${id}`);
-    el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    this.host.querySelectorAll('.set-nav a').forEach((a) => a.classList.toggle('is-current', (a as HTMLElement).dataset['jump'] === id));
+    if (!body || !el) return;
+    // scrollIntoView also scrolls every scrollable ancestor. On the real app that moved the whole
+    // view and carried the section navigation off screen. Only the settings body owns this jump.
+    body.scrollTo({
+      top: sectionScrollTop({
+        cardTop: el.getBoundingClientRect().top,
+        bodyTop: body.getBoundingClientRect().top,
+        scrollTop: body.scrollTop,
+        maxScroll: Math.max(0, body.scrollHeight - body.clientHeight),
+        stickyOffset: this.stickyNavHeight(),
+      }),
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+    this.markCurrentSection(id);
+  }
+
+  private stickyNavHeight(): number {
+    const nav = this.host.querySelector<HTMLElement>('.set-nav');
+    return nav && getComputedStyle(nav).flexDirection === 'row' ? nav.getBoundingClientRect().height : 0;
+  }
+
+  private markCurrentSection(id: string): void {
+    this.host.querySelectorAll('.set-nav a').forEach((a) => {
+      a.classList.toggle('is-current', (a as HTMLElement).dataset['jump'] === id);
+    });
+  }
+
+  private scheduleSectionUpdate(): void {
+    if (this.scrollFrame != null) return;
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = null;
+      if (!this.active) return;
+      const body = this.host.querySelector<HTMLElement>('.set-body');
+      if (!body) return;
+      const edge = body.getBoundingClientRect().top + this.stickyNavHeight() + 8;
+      const tops = this.sections.map((sec) => ({
+        id: sec.id,
+        top: this.host.querySelector<HTMLElement>(`#set-${sec.id}`)?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+      }));
+      const id = currentSection(tops, edge, body.scrollTop + body.clientHeight >= body.scrollHeight - 1);
+      if (id) this.markCurrentSection(id);
+    });
   }
 
   private render(): void {
@@ -238,6 +281,7 @@ export class SettingsView {
 
   private bind(): void {
     const ctl = this.deps.ctl;
+    this.host.querySelector<HTMLElement>('.set-body')?.addEventListener('scroll', () => this.scheduleSectionUpdate(), { passive: true });
     this.host.addEventListener('click', (e) => {
       const nav = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]');
       if (nav) {
