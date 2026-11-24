@@ -34,9 +34,17 @@ TypeScript (OpenSkak): parse the same JSON, build the equivalent signals object,
 ids. Class ids are the canonical lowercase names in `openply_core::MoveClass::id` (`brilliant`,
 `great`, `best`, `excellent`, `good`, `book`, `inaccuracy`, `mistake`, `miss`, `blunder`, `forced`).
 
+## Real-game mate cases
+
+`real-mate-cases.json` holds two real chess.com games (names removed) with their stored Stockfish
+evaluations, graded end to end by `crates/openply-analysis/tests/mate_rules_real_games.rs`. They pin
+the forced-mate rules of `docs/review-spec.md` §3.5: allowing mate in one from -13.99 is a Blunder,
+throwing away a forced mate is never Best, and a non-engine move that loses raw score beyond the
+EP ceiling is Excellent, not Best. OpenSkak should replay the same file.
+
 ## Versioning
 
-`rules_version` is `openply-grading-1` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-2` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 

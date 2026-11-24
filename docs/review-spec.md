@@ -87,7 +87,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or within 0.02 EP of best, **and** a sound piece sacrifice found by walking the PV (not a hanging-piece count), **and** not worse afterwards, **and** not already completely winning beforehand; how generous the sacrifice test is depends on rating | no | Coach names the material given and why it works |
 | Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning). Never punished | no | "The only move" phrasing; best arrow shown |
-| Best | star | `#81B64C` | The engine's first choice (ties within 0.005) | no | Usually silent |
+| Best | star | `#81B64C` | The engine's first choice, or a tie with it: within 0.005 EP **and**, where EP saturates (a mate, or a score beyond ±10.00), within 25 cp on the raw score. A move that changes a forced mate is never a tie (§3.5) | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | 0 < loss ≤ 0.02 | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
 | Book | book shape | `#D5A47D` | Position in the curated opening book (ECO-tagged) | no | Shows the opening name and line |
@@ -114,8 +114,9 @@ inclusive" (as in the Criterion column) and documents it.
 
 - The rating used for the curve and for Brilliant/Great/Miss generosity is part of the analysis
   stamp, so an old review stays reproducible (R3 §10.1).
-- Precedence: Forced → Book → Brilliant → Great → Miss → loss bands. Each override records the
-  band it replaced, so the coach can say "technically an inaccuracy, but …".
+- Precedence: Forced → Book → mate created / mate lost → Brilliant → Great → Miss → mate delayed /
+  shortened → loss bands (§3.5). Each override records the band it replaced, so the coach can say
+  "technically an inaccuracy, but …"; a mate rule that lands on the same band records nothing.
 - **Benchmarked**: a fixed corpus of positions with expected classes runs in CI, reporting precision
   and the over-call rate per 1,000 moves for Brilliant, Great and Miss (R2 rec 13).
 - **Shared fixtures** keep OpenPly (Rust) and OpenSkak (TypeScript) grading identically (PLAN §3.4).
@@ -131,6 +132,29 @@ inclusive" (as in the Criterion column) and documents it.
 - **Retry** produces an adjusted accuracy next to the original, never replacing it (R1 §5).
 - **Game rating**: an estimate per player, anchored to both players' ratings, using a documented
   formula (Chesskit's published shape as the starting point, R3 §10.6) and labelled "estimate".
+
+### 3.5 Forced mates and decided positions (rules `openply-grading-2`)
+
+The win-percent curve clamps scores to ±10.00 and scores every mate at that ceiling, so beyond it
+every move has an EP loss of 0. Left alone, a move that allows mate in one from −13.99 grades as
+Best (found in a real game, 2026-11-24). These rules sit on top of the curve, mover's view, with
+*before* = the engine's best line and *after* = the played move. None of them applies to the
+engine's own first choice: if its move runs into a mate the next search finds, that is the engine's
+horizon, not the player's error.
+
+| Transition | Class | Source |
+| --- | --- | --- |
+| Not mated before, mated in 1–3 after | Blunder, whatever the evaluation before | OpenPly (the maintainer: allowing mate in one "is a blunder, very obviously not the best move") |
+| Not mated before, mated in 4+ after | Inaccuracy from below −9.99, Mistake from below −7.00, else Blunder | Lichess `MateAdvice` (`MateCreated`) |
+| Had a forced mate, no mate after | Inaccuracy while still above +9.99, Mistake above +7.00, else Miss | Lichess `MateLost` (which says Blunder where OpenPly says Miss, chess.com's class for a missed forced mate) |
+| Still mating, slower than the best line | Excellent | OpenPly (Lichess leaves `MateDelayed` unjudged) |
+| Still mated, sooner than the toughest defence | Excellent if one move sooner, Good if two or more | OpenPly |
+| No mate involved, EP saturated, raw score down by more than 25 cp | Excellent (never Best) | OpenPly |
+
+Source for the Lichess rows: `lila/modules/tree/src/main/Advice.scala` (`MateSequence`,
+`MateAdvice`), fetched 2026-11-24. Accuracy is unchanged: it keeps the clamped curve exactly as
+Lichess computes it. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names
+removed).
 
 ---
 

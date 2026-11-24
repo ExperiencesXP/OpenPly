@@ -44,7 +44,9 @@ use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 
 /// Version of the grading rules. Bump on any threshold or rule change.
-pub const RULES_VERSION: &str = "openply-grading-1";
+/// `-2`: explicit forced-mate rules (Lichess `MateAdvice` plus "allowing mate in <= 3 is a
+/// Blunder") and no `Best` tie where EP saturates.
+pub const RULES_VERSION: &str = "openply-grading-2";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -177,8 +179,14 @@ pub fn grade_game(
         let best_line = before_eval.best();
         let best_uci = best_line.map(|line| line.uci.clone());
         let best_pv = best_line.map(|line| line.pv.clone()).unwrap_or_default();
-        let is_engine_best = best_uci.as_deref() == Some(record.uci.as_str())
-            || loss <= grade::BEST_TIE_EP + grade::EDGE_EPS;
+        let engine_choice = best_uci.as_deref() == Some(record.uci.as_str());
+        let mate_change = grade::mate_change(score_before, score_after);
+        // EP saturates at the ceiling, so a tie there must also hold on the raw score.
+        let tie_refused = grade::tie_refused(score_before, score_after);
+        let is_engine_best = engine_choice
+            || (loss <= grade::BEST_TIE_EP + grade::EDGE_EPS
+                && !tie_refused
+                && mate_change == grade::MateChange::None);
         let ep_second_best = before_eval
             .lines
             .get(1)
@@ -205,6 +213,9 @@ pub fn grade_game(
             legal_moves,
             in_book,
             is_engine_best,
+            engine_choice,
+            mate_change,
+            tie_refused,
             ep_second_best,
             sacrificed_material,
             opponent_prev_loss: previous_loss,
@@ -244,6 +255,9 @@ pub fn grade_game(
             legal_moves: item.legal_moves,
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
+            engine_choice: item.engine_choice,
+            mate_change: item.mate_change,
+            tie_refused: item.tie_refused,
             ep_before: item.ep_before,
             ep_after: item.ep_after,
             ep_second_best: item.ep_second_best,
@@ -347,6 +361,9 @@ struct PendingPly {
     legal_moves: u32,
     in_book: bool,
     is_engine_best: bool,
+    engine_choice: bool,
+    mate_change: grade::MateChange,
+    tie_refused: bool,
     ep_second_best: Option<f64>,
     sacrificed_material: u32,
     opponent_prev_loss: f64,
@@ -891,6 +908,9 @@ mod tests {
                 legal_moves: 20,
                 in_book: false,
                 is_engine_best: false,
+                engine_choice: false,
+                mate_change: grade::MateChange::None,
+                tie_refused: false,
                 ep_second_best: None,
                 sacrificed_material: 0,
                 opponent_prev_loss: 0.0,
