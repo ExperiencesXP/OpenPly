@@ -76,7 +76,7 @@ export function renderCoach(s: AppState): { html: string; key: string } {
     const p = f.analysis;
     const note = f.note;
     const head = p && note
-      ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)} <span class="tag">Branch</span></h2>`
+      ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`
       : `<span class="mode-ico">${icons.explore(20)}</span><h2>${escapeHtml(f.san)} · Branch</h2>`;
     const parts = [tag];
     if (f.message) parts.push(`<p>${escapeHtml(f.message)}</p>`);

@@ -390,7 +390,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 .coach-title h2 {
   font-size: var(--fs-lg);
