@@ -5,7 +5,9 @@ import {
   evenPaceBudget,
   evenPaceRemaining,
   formatClock,
+  describeTimeControl,
   formatDelta,
+  formatThink,
   hasClockData,
 } from './clock';
 
@@ -61,13 +63,35 @@ describe('formatting', () => {
   it('formats clocks', () => {
     expect(formatClock(591_000)).toBe('9:51');
     expect(formatClock(7_400)).toBe('0:07.4');
+    expect(formatClock(42_300)).toBe('0:42.3');
+    expect(formatClock(59_990)).toBe('0:59.9');
+    expect(formatClock(60_000)).toBe('1:00');
     expect(formatClock(3_725_000)).toBe('1:02:05');
     expect(formatClock(null)).toBe('\u2013:\u2013\u2013');
   });
-  it('formats deltas with a typographic minus', () => {
-    expect(formatDelta(-4000)).toBe('\u22124');
-    expect(formatDelta(12_400)).toBe('+12');
-    expect(formatDelta(100)).toBe('\u00b10');
+  it('formats deltas with a typographic minus and one decimal', () => {
+    expect(formatDelta(-4000)).toBe('\u22124.0');
+    expect(formatDelta(12_400)).toBe('+12.4');
+    expect(formatDelta(40)).toBe('\u00b10.0');
+    expect(formatDelta(100)).toBe('+0.1');
+  });
+  it('shows think times below a minute with one decimal', () => {
+    expect(formatThink(700)).toBe('0.7s');
+    expect(formatThink(5_240)).toBe('5.2s');
+    expect(formatThink(12_800)).toBe('12.8s');
+    expect(formatThink(0)).toBe('0.0s');
+    expect(formatThink(59_940)).toBe('59.9s');
+    expect(formatThink(59_960)).toBe('1m00s');
+    expect(formatThink(72_400)).toBe('1m12s');
+    expect(formatThink(null)).toBe('');
+  });
+  it('describes the time control from its fields, never from the raw string', () => {
+    const tc = { initial_ms: 180_000, increment_ms: 2000, delay_ms: 0, delay_kind: 'fischer' as const, daily_seconds_per_move: null };
+    expect(describeTimeControl(tc)).toBe('3 min + 2 s');
+    expect(describeTimeControl({ ...tc, initial_ms: 30_000, increment_ms: 500 })).toBe('30 s + 0.5 s');
+    expect(describeTimeControl({ ...tc, initial_ms: 90_000, increment_ms: 0 })).toBe('1.5 min');
+    expect(describeTimeControl({ ...tc, initial_ms: 0, increment_ms: 0, daily_seconds_per_move: 172_800 })).toBe('2 days per move');
+    expect(describeTimeControl({ ...tc, initial_ms: 0, increment_ms: 0 })).toBe('');
   });
 });
 

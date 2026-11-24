@@ -1,12 +1,13 @@
 import { Chess } from 'chess.js';
 import type { AnalysisProgress, AppSource } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import { retryEligible, type Arrow, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { retryEligible, type Arrow, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import type { KeyAction } from '../logic/keyboard';
 import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
-import { changedPlies, isNotAnalysed } from '../logic/refine';
+import { changedPlies, isNotAnalysed, needsRefinement } from '../logic/refine';
 import { evaluateRetry } from '../logic/retry';
 import { Voice } from '../ui/voice';
 import {
@@ -19,10 +20,21 @@ import {
   userColor,
 } from './selectors';
 import type { LiveModel } from './live';
-import type { PendingGame, Store, Variation } from './store';
+import type { ExploreState, PendingGame, Store, Variation } from './store';
 
 const AUTOPLAY_MS = 1250;
 const VARIATION_MS = 850;
+const BRANCH_DEPTH = 10;
+
+function requestFrame(fn: () => void): number {
+  if (typeof globalThis.requestAnimationFrame === 'function') return globalThis.requestAnimationFrame(fn);
+  return globalThis.setTimeout(fn, 16) as unknown as number;
+}
+
+function cancelFrame(id: number): void {
+  if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(id);
+  else globalThis.clearTimeout(id);
+}
 
 const t = (text: string): Span => ({ kind: 'text', text });
 
@@ -36,6 +48,13 @@ export class Controller {
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
+  private navFrame: number | null = null;
+  private pendingPly: number | null = null;
+  private navGeneration = 0;
+  private branchGeneration = 0;
+  private branchInFlight = false;
+  private branchQueued: { fen: string; generation: number } | null = null;
+  private branchCache = new Map<string, PositionEvaluation>();
 
   constructor(
     readonly store: Store,
@@ -93,7 +112,7 @@ export class Controller {
       const bundle = await this.source.getBundle(id);
       if (token !== this.loadToken) return;
       this.showBundle(id, bundle);
-      if (bundle.analysis.status === 'partial') await this.ensureRefining(id, token);
+      if (needsRefinement(bundle.analysis, this.s.settings.engine_depths?.maximum)) await this.ensureRefining(id, token);
     } catch (e) {
       if (token !== this.loadToken) return;
       if (isNotAnalysed(e)) await this.startAnalysis(id, token);
@@ -247,11 +266,13 @@ export class Controller {
   /* --------------------------------------------------------------- navigation */
 
   private clearTransient(): Partial<ReturnType<() => typeof this.store.state>> {
+    this.cancelBranchAnalysis();
     this.clearVariationTimer();
     return { variation: null, retry: null, explore: null, promotion: null, hover: null };
   }
 
   startReview(filter: NavFilter | null = null, ply?: number): void {
+    this.cancelPendingNavigation();
     const first = ply ?? this.firstTarget(filter);
     this.store.set({
       ...this.clearTransient(),
@@ -282,15 +303,48 @@ export class Controller {
     if (!this.s.bundle) return;
     if (!opts.keepAutoplay) this.stopAutoplay();
     const next = clampPly(ply, totalPlies(this.s));
-    this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: false });
-    this.speakCard();
+    if (
+      next === this.navigationPly() &&
+      this.s.screen === 'review' &&
+      !this.s.variation &&
+      !this.s.retry &&
+      !this.s.explore &&
+      !this.s.promotion &&
+      !this.s.hover &&
+      !this.s.deeperOpen
+    ) {
+      return;
+    }
+    this.pendingPly = next;
+    if (this.navFrame != null) return;
+    const generation = this.navGeneration;
+    this.navFrame = requestFrame(() => {
+      if (generation !== this.navGeneration) return;
+      this.navFrame = null;
+      const next = this.pendingPly;
+      this.pendingPly = null;
+      if (next == null || !this.s.bundle) return;
+      this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: false });
+      this.speakCard();
+    });
+  }
+
+  private cancelPendingNavigation(): void {
+    this.navGeneration++;
+    if (this.navFrame != null) cancelFrame(this.navFrame);
+    this.navFrame = null;
+    this.pendingPly = null;
+  }
+
+  private navigationPly(): number {
+    return this.pendingPly ?? this.s.ply;
   }
 
   next(): void {
-    this.goto(this.s.ply + 1);
+    this.goto(this.navigationPly() + 1);
   }
   prev(): void {
-    this.goto(this.s.ply - 1);
+    this.goto(this.navigationPly() - 1);
   }
   first(): void {
     this.goto(0);
@@ -300,13 +354,13 @@ export class Controller {
   }
 
   nextKey(): void {
-    const tgt = nextTarget(this.targets(), this.s.ply);
+    const tgt = nextTarget(this.targets(), this.navigationPly());
     if (tgt != null) this.goto(tgt);
     else this.toast(this.s.filter ? 'That was the last one' : 'No more key moves');
   }
 
   prevKey(): void {
-    const tgt = prevTarget(this.targets(), this.s.ply);
+    const tgt = prevTarget(this.targets(), this.navigationPly());
     if (tgt != null) this.goto(tgt);
     else this.toast('No earlier key move');
   }
@@ -328,7 +382,7 @@ export class Controller {
 
   private startAutoplay(): void {
     if (this.s.screen !== 'review') this.store.set({ screen: 'review' });
-    if (this.s.ply >= totalPlies(this.s)) this.goto(0, { keepAutoplay: true });
+    if (this.navigationPly() >= totalPlies(this.s)) this.goto(0, { keepAutoplay: true });
     this.store.set({ autoplay: true });
     this.scheduleAutoplay();
   }
@@ -338,12 +392,12 @@ export class Controller {
     if (!this.s.autoplay) return;
     const step = () => {
       if (!this.s.autoplay) return;
-      if (this.s.ply >= totalPlies(this.s)) {
+      if (this.navigationPly() >= totalPlies(this.s)) {
         this.stopAutoplay();
         return;
       }
-      this.goto(this.s.ply + 1, { keepAutoplay: true });
-      if (this.s.ply >= totalPlies(this.s)) this.stopAutoplay();
+      this.goto(this.navigationPly() + 1, { keepAutoplay: true });
+      if (this.navigationPly() >= totalPlies(this.s)) this.stopAutoplay();
       else if (!this.s.settings.voice) this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
     };
     if (this.s.settings.voice && this.voice.supported) {
@@ -381,6 +435,8 @@ export class Controller {
   }
 
   stopAll(): void {
+    this.cancelPendingNavigation();
+    this.cancelBranchAnalysis();
     this.stopAutoplay();
     this.clearVariationTimer();
   }
@@ -388,6 +444,8 @@ export class Controller {
   /* ---------------------------------------------------------- coach variations */
 
   private setVariation(v: Variation | null, animate = true): void {
+    this.cancelPendingNavigation();
+    this.cancelBranchAnalysis();
     this.clearVariationTimer();
     this.store.set({ variation: v, retry: null, explore: null, promotion: null });
     if (v && animate && v.ucis.length > 0) {
@@ -494,6 +552,8 @@ export class Controller {
       this.toast('Retry is available for inaccuracies, mistakes, misses and blunders');
       return;
     }
+    this.cancelPendingNavigation();
+    this.cancelBranchAnalysis();
     this.clearVariationTimer();
     this.store.set({
       variation: null,
@@ -548,6 +608,8 @@ export class Controller {
   /* ------------------------------------------------------------------ explore */
 
   startExplore(): void {
+    this.cancelPendingNavigation();
+    this.cancelBranchAnalysis();
     this.clearVariationTimer();
     this.stopAutoplay();
     const fen = this.s.retry && this.s.retry.status !== 'solved'
@@ -555,37 +617,182 @@ export class Controller {
       : fenAtPly(this.s, this.s.ply);
     const p = plyAnalysis(this.s);
     const last: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
+    const evaluation = this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null;
     this.store.set({
       variation: null,
       retry: null,
       promotion: null,
-      explore: { fen, lastMove: last, history: [{ fen, lastMove: last }], from: this.s.ply },
+      explore: {
+        fen,
+        lastMove: last,
+        history: [{ fen, lastMove: last, evaluation, feedback: null }],
+        from: this.s.ply,
+        evaluation,
+        feedback: null,
+      },
     });
   }
 
+  private mainlineBranch(ex: ExploreState, uci: string): { feedback: BranchFeedback; evaluation: PositionEvaluation } | null {
+    const bundle = this.s.bundle;
+    if (!bundle || ex.history.length !== 1 || ex.from !== this.s.ply) return null;
+    const p = bundle.analysis.plies[ex.from];
+    const pos = bundle.positions[ex.from];
+    const note = bundle.coach[ex.from];
+    if (!p || !pos || !note || p.uci !== uci || pos.fen_before !== ex.fen) return null;
+    const line = ex.evaluation?.lines.find((candidate) => candidate.uci === uci);
+    const evaluation = positionEvaluationAt(bundle, pos.fen_after)
+      ?? (line && ex.evaluation ? positionEvaluationAfterLine(pos.fen_after, line, ex.evaluation.depth) : null);
+    if (!evaluation) return null;
+    return {
+      evaluation,
+      feedback: {
+        uci,
+        san: p.san,
+        fenBefore: pos.fen_before,
+        status: 'ready',
+        analysis: { ...p, think_ms: null, pressure: null },
+        note: { ...note, time: [] },
+        message: null,
+      },
+    };
+  }
+
   exploreMove(uci: string): void {
+    this.cancelPendingNavigation();
+    if (!this.s.explore) this.startExplore();
     const ex = this.s.explore;
     if (!ex) return;
     const r = playUci(ex.fen, uci);
     if (!r) return;
+    this.cancelBranchAnalysis();
+    const fenBefore = ex.fen;
     const lastMove: [string, string] = [uci.slice(0, 2), uci.slice(2, 4)];
     const fen = r.chess.fen();
+    const mainline = this.mainlineBranch(ex, uci);
+    const cachedLine = ex.evaluation?.lines.find((line) => line.uci.toLowerCase() === uci.toLowerCase());
+    const evaluation = mainline?.evaluation
+      ?? (cachedLine && ex.evaluation ? positionEvaluationAfterLine(fen, cachedLine, ex.evaluation.depth) : null)
+      ?? this.branchCache.get(fen)
+      ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null);
+    const feedback: BranchFeedback = mainline?.feedback ?? (evaluation
+      ? makeBranchFeedback({
+          game: this.s.bundle!.game,
+          ply: ex.from + ex.history.length,
+          uci,
+          san: r.move.san,
+          fenBefore,
+          before: ex.evaluation,
+          after: evaluation,
+        })
+      : {
+          uci,
+          san: r.move.san,
+          fenBefore,
+          status: 'analysing',
+          analysis: null,
+          note: null,
+          message: `Analysing branch at depth ${BRANCH_DEPTH}…`,
+        });
+    const history = [...ex.history, { fen, lastMove, evaluation: evaluation ?? null, feedback }];
     this.store.set({
       promotion: null,
-      explore: { ...ex, fen, lastMove, history: [...ex.history, { fen, lastMove }] },
+      explore: { ...ex, fen, lastMove, history, evaluation: evaluation ?? null, feedback },
     });
+    if (evaluation) this.branchCache.set(fen, evaluation);
+    else this.queueBranchAnalysis(fen);
   }
 
   exploreUndo(): void {
     const ex = this.s.explore;
     if (!ex || ex.history.length <= 1) return;
+    this.cancelBranchAnalysis();
     const history = ex.history.slice(0, -1);
     const top = history[history.length - 1]!;
-    this.store.set({ explore: { ...ex, history, fen: top.fen, lastMove: top.lastMove } });
+    this.store.set({
+      explore: {
+        ...ex,
+        history,
+        fen: top.fen,
+        lastMove: top.lastMove,
+        evaluation: top.evaluation,
+        feedback: top.feedback,
+      },
+    });
   }
 
   exitExplore(): void {
+    this.cancelBranchAnalysis();
     this.store.set({ explore: null, promotion: null });
+  }
+
+  private cancelBranchAnalysis(): void {
+    this.branchGeneration++;
+    this.branchQueued = null;
+  }
+
+  /** One request in flight and only the latest FEN queued: branch play cannot create an engine backlog. */
+  private queueBranchAnalysis(fen: string): void {
+    this.branchQueued = { fen, generation: this.branchGeneration };
+    void this.pumpBranchAnalysis();
+  }
+
+  private async pumpBranchAnalysis(): Promise<void> {
+    if (this.branchInFlight) return;
+    const job = this.branchQueued;
+    if (!job) return;
+    this.branchQueued = null;
+    this.branchInFlight = true;
+    try {
+      const analyse = this.source.analysePosition;
+      if (!analyse) throw new Error('This backend does not provide bounded position analysis (analyse_position).');
+      const evaluation = await analyse.call(this.source, job.fen, BRANCH_DEPTH);
+      this.branchCache.set(job.fen, evaluation);
+      if (job.generation === this.branchGeneration) this.completeBranchAnalysis(job.fen, evaluation);
+    } catch (e) {
+      if (job.generation === this.branchGeneration) this.failBranchAnalysis(job.fen, errorText(e));
+    } finally {
+      this.branchInFlight = false;
+      if (this.branchQueued) void this.pumpBranchAnalysis();
+    }
+  }
+
+  private completeBranchAnalysis(fen: string, evaluation: PositionEvaluation): void {
+    const ex = this.s.explore;
+    const last = ex?.history.at(-1);
+    const previous = ex?.history.at(-2);
+    if (!ex || !last || ex.fen !== fen || last.fen !== fen || !last.feedback || !this.s.bundle) return;
+    const feedback = makeBranchFeedback({
+      game: this.s.bundle.game,
+      ply: ex.from + ex.history.length - 1,
+      uci: last.feedback.uci,
+      san: last.feedback.san,
+      fenBefore: last.feedback.fenBefore,
+      before: previous?.evaluation ?? null,
+      after: evaluation,
+    });
+    this.store.set({
+      explore: {
+        ...ex,
+        evaluation,
+        feedback,
+        history: [...ex.history.slice(0, -1), { ...last, evaluation, feedback }],
+      },
+    });
+  }
+
+  private failBranchAnalysis(fen: string, message: string): void {
+    const ex = this.s.explore;
+    const last = ex?.history.at(-1);
+    if (!ex || !last?.feedback || ex.fen !== fen || last.fen !== fen) return;
+    const feedback: BranchFeedback = {
+      ...last.feedback,
+      status: 'unavailable',
+      message: `Branch analysis is unavailable: ${message}`,
+    };
+    this.store.set({
+      explore: { ...ex, feedback, history: [...ex.history.slice(0, -1), { ...last, feedback }] },
+    });
   }
 
   /* ---------------------------------------------------------------- promotion */

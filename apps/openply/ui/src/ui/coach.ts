@@ -46,15 +46,45 @@ export function renderCoach(s: AppState): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
 
   if (s.explore) {
-    return shell(
-      s,
-      'explore',
-      `<span class="mode-ico">${icons.explore(20)}</span><h2>Explore</h2>`,
-      `<p>Free board from this position: move any piece, both sides. <kbd>Esc</kbd> returns to the review.</p>`,
-      `${btn('exploreUndo', icons.prev(14), 'Undo', s.explore.history.length <= 1 ? 'disabled' : '')}${btn('exitExplore', icons.back(14), 'Back to review', 'data-primary')}`,
-      '',
-      `explore|${s.explore.history.length}`,
-    );
+    const ex = s.explore;
+    const f = ex.feedback;
+    const actions = `${btn('exploreUndo', icons.prev(14), 'Undo', ex.history.length <= 1 ? 'disabled' : '')}${btn('exitExplore', icons.back(14), 'Back to review', 'data-primary')}`;
+    const key = `explore|${ex.history.length}|${f?.status ?? 'root'}|${f?.analysis?.class ?? 'none'}|${f?.message ?? ''}`;
+    if (!f) {
+      return shell(
+        s,
+        'explore',
+        `<span class="mode-ico">${icons.explore(20)}</span><h2>Explore</h2>`,
+        `<p>Free board from this position. Play a legal move for branch feedback, or keep the mainline unchanged and return here later. <kbd>Esc</kbd> returns to the review.</p>`,
+        actions,
+        '',
+        key,
+      );
+    }
+    const tag = '<p class="variation-label"><span class="tag">Branch · mainline unchanged</span></p>';
+    if (f.status !== 'ready') {
+      return shell(
+        s,
+        'explore',
+        `<span class="mode-ico">${icons.explore(20)}</span><h2>${escapeHtml(f.san)} · Branch</h2>`,
+        `${tag}<p${f.status === 'unavailable' ? ' class="is-wrong"' : ''}>${escapeHtml(f.message ?? '')}</p>`,
+        actions,
+        evalChip(s),
+        key,
+      );
+    }
+    const p = f.analysis;
+    const note = f.note;
+    const head = p && note
+      ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`
+      : `<span class="mode-ico">${icons.explore(20)}</span><h2>${escapeHtml(f.san)} · Branch</h2>`;
+    const parts = [tag];
+    if (f.message) parts.push(`<p>${escapeHtml(f.message)}</p>`);
+    if (p && note) {
+      if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
+      if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+    }
+    return shell(s, p?.class ?? 'explore', head, parts.join(''), actions, evalChip(s), key);
   }
 
   if (s.retry) {

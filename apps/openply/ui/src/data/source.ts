@@ -1,4 +1,4 @@
-import type { CoachNote, GameAnalysis, Game, ReviewBundle, ReviewSettings, Span } from './types';
+import type { CoachNote, GameAnalysis, Game, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * Everything the review UI needs from its backend. The FixtureSource below it implements this
@@ -26,6 +26,8 @@ export interface ReviewSource {
   getSummaryLine(id: string): Promise<Span[]>;
   /** The review bundle in one round trip (game + analysis + coach + positions). */
   getBundle(id: string): Promise<ReviewBundle>;
+  /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
+  analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
   getSettings(): Promise<ReviewSettings>;
   /**
    * Saves the settings and resolves with the effective values the backend stored. Turning the

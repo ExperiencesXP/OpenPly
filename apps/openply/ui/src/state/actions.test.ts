@@ -1,0 +1,227 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Chess } from 'chess.js';
+import type { AppSource } from '../data/appTypes';
+import { playUci } from '../data/chessutil';
+import { FixtureSource } from '../data/fixtureSource';
+import type { PositionEvaluation, ReviewBundle } from '../data/types';
+import { boardModel } from './boardModel';
+import { Controller } from './actions';
+import { LiveModel } from './live';
+import { fenAtPly, totalPlies } from './selectors';
+import { Store, initialState } from './store';
+import { renderCoach } from '../ui/coach';
+
+describe('Controller navigation scheduling', () => {
+  let bundle: ReviewBundle;
+  let store: Store;
+  let ctl: Controller;
+  let live: LiveModel;
+  let source: AppSource;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(16), 16));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    bundle = await new FixtureSource().getBundle('game-1');
+    store = new Store({ ...initialState(1440, 900), bundle, screen: 'review', ply: 20 });
+    source = {
+      requestAnalysis: vi.fn(),
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+    } as unknown as AppSource;
+    live = new LiveModel(source);
+    ctl = new Controller(store, source, live);
+  });
+
+  afterEach(() => {
+    ctl.dispose();
+    live.dispose();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('coalesces 100 held-arrow requests to one frame of work and the final ply', async () => {
+    const set = vi.spyOn(store, 'set');
+    const render = vi.fn();
+    store.subscribe(render);
+    const speak = vi.spyOn(ctl, 'speakCard').mockImplementation(() => undefined);
+
+    for (let i = 0; i < 100; i++) {
+      ctl.next();
+      // Browser key events are separate tasks: the old microtask batching rendered every one.
+      await Promise.resolve();
+    }
+
+    expect(store.state.ply).toBe(20);
+    expect(set).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(16);
+
+    expect(store.state.ply).toBe(totalPlies(store.state));
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(boardModel(store.state).fen).toBe(fenAtPly(store.state, totalPlies(store.state)));
+    expect(source.requestAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the latest graph scrub target but renders the first frame promptly', async () => {
+    const set = vi.spyOn(store, 'set');
+    for (let i = 0; i < 100; i++) {
+      ctl.goto(i % 37);
+      await Promise.resolve();
+    }
+    expect(set).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.state.ply).toBe(25);
+    expect(set).toHaveBeenCalledTimes(1);
+
+    ctl.prev();
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.state.ply).toBe(24);
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops repeated requests at a boundary instead of rendering forever while held', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    const set = vi.spyOn(store, 'set');
+    const speak = vi.spyOn(ctl, 'speakCard').mockImplementation(() => undefined);
+
+    for (let i = 0; i < 100; i++) {
+      ctl.prev();
+      await Promise.resolve();
+    }
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(store.state.ply).toBe(0);
+    expect(set).not.toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('cancels a stale navigation frame when another mode takes over', async () => {
+    const originalPly = store.state.ply;
+    ctl.goto(3);
+    ctl.startExplore();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(store.state.ply).toBe(originalPly);
+    expect(store.state.explore?.from).toBe(originalPly);
+  });
+
+  it('does not request analysis when a maximum-depth review is opened', async () => {
+    const complete = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 24 } };
+    source.getBundle = vi.fn(async () => complete);
+
+    await ctl.loadGame('game-1');
+
+    expect(source.requestAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('continues a complete deep pass until the configured maximum', async () => {
+    const deep = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 18 } };
+    source.getBundle = vi.fn(async () => deep);
+
+    await ctl.loadGame('game-1');
+
+    expect(source.requestAnalysis).toHaveBeenCalledTimes(1);
+    expect(source.requestAnalysis).toHaveBeenCalledWith('game-1');
+  });
+
+  it('enters a branch directly from review with immediate feedback and no mainline mutation', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    const mainline = store.state.bundle;
+    const position = bundle.positions[0]!;
+    const line = position.lines[0]!;
+    const played = playUci(position.fen_before, line.uci)!;
+    source.analysePosition = vi.fn();
+
+    ctl.exploreMove(line.uci);
+
+    const state = store.state;
+    expect(state.ply).toBe(0);
+    expect(state.bundle).toBe(mainline);
+    expect(state.bundle?.game.moves[0]?.uci).toBe('e2e4');
+    expect(state.explore?.history).toHaveLength(2);
+    expect(state.explore?.fen).toBe(played.chess.fen());
+    expect(state.explore?.feedback?.status).toBe('ready');
+    expect(state.explore?.feedback?.analysis?.class).toBe('best');
+    expect(state.explore?.feedback?.analysis?.san).toBe(played.move.san);
+    expect(state.explore?.feedback?.note?.why.length).toBeGreaterThan(0);
+    expect(boardModel(state).fen).toBe(played.chess.fen());
+    expect(renderCoach(state).html).toContain('Branch');
+    expect(renderCoach(state).html).toContain('mainline unchanged');
+    expect(source.analysePosition).not.toHaveBeenCalled();
+
+    ctl.exploreUndo();
+    ctl.exploreMove(line.uci);
+    expect(source.analysePosition).not.toHaveBeenCalled();
+  });
+
+  it('uses the exact mainline grade and coach when the tried move matches it', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    source.analysePosition = vi.fn();
+
+    ctl.exploreMove('e2e4');
+
+    expect(store.state.explore?.feedback?.analysis?.class).toBe('book');
+    expect(store.state.explore?.feedback?.analysis?.think_ms).toBeNull();
+    expect(store.state.explore?.feedback?.note?.time).toEqual([]);
+    expect(store.state.explore?.feedback?.note?.why).toEqual(bundle.coach[0]?.why);
+    expect(source.analysePosition).not.toHaveBeenCalled();
+  });
+
+  it('bounds uncached branch analysis, ignores stale responses and reuses cached results', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    const pending: ((evaluation: PositionEvaluation) => void)[] = [];
+    source.analysePosition = vi.fn((_fen: string, _depth: number) => new Promise<PositionEvaluation>((resolve) => pending.push(resolve)));
+    const evaluation = (fen: string): PositionEvaluation => ({
+      fen,
+      depth: 10,
+      lines: [{ uci: '', score: { kind: 'cp', value: 15 }, pv: [], depth: 10, nodes: null }],
+    });
+    const legalMove = (fen: string): string => {
+      const move = new Chess(fen).moves({ verbose: true })[0]!;
+      return `${move.from}${move.to}${move.promotion ?? ''}`;
+    };
+
+    ctl.exploreMove(bundle.positions[0]!.lines[0]!.uci);
+    const firstBranchFen = store.state.explore!.fen;
+    ctl.exploreMove(legalMove(firstBranchFen));
+    const secondBranchFen = store.state.explore!.fen;
+    expect(source.analysePosition).toHaveBeenCalledTimes(1);
+    expect(source.analysePosition).toHaveBeenLastCalledWith(secondBranchFen, 10);
+    expect(store.state.explore?.feedback?.status).toBe('analysing');
+
+    ctl.exploreMove(legalMove(secondBranchFen));
+    const thirdBranchFen = store.state.explore!.fen;
+    expect(source.analysePosition).toHaveBeenCalledTimes(1);
+
+    pending.shift()!(evaluation(secondBranchFen));
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(source.analysePosition).toHaveBeenCalledTimes(2);
+    expect(source.analysePosition).toHaveBeenLastCalledWith(thirdBranchFen, 10);
+    expect(store.state.explore?.feedback?.status).toBe('analysing');
+
+    pending.shift()!(evaluation(thirdBranchFen));
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(store.state.explore?.feedback?.status).toBe('ready');
+    expect(store.state.explore?.evaluation?.fen).toBe(thirdBranchFen);
+
+    ctl.exploreUndo();
+    ctl.exploreUndo();
+    ctl.exploreMove(legalMove(firstBranchFen));
+    ctl.exploreMove(legalMove(secondBranchFen));
+    expect(source.analysePosition).toHaveBeenCalledTimes(2);
+    expect(store.state.explore?.feedback?.status).toBe('ready');
+
+    ctl.exitExplore();
+    expect(store.state.explore).toBeNull();
+    expect(store.state.ply).toBe(0);
+  });
+});
