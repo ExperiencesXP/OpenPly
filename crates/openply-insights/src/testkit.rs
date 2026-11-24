@@ -37,6 +37,7 @@ pub fn game(id: &str, day: i64, color: Color, outcome: Outcome, opening: &str) -
         lost_on_time: false,
         user_rating: Some(1500),
         opponent_rating: Some(1500),
+        opponent: format!("opp-{id}"),
         eco: Some("B01".to_string()),
         opening_name: Some(opening.to_string()),
         budget_ms: 4500,

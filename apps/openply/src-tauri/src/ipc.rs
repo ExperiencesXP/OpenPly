@@ -9,6 +9,7 @@ use std::sync::Arc;
 use openply_coach::{CoachNote, Span};
 use openply_core::archive::GameQuery;
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform};
+use openply_insights::{InsightsFilter, InsightsReport};
 use tauri::State;
 
 use crate::bundle::ReviewBundle;
@@ -153,4 +154,17 @@ pub async fn uninstall_link_host(state: Shared<'_>) -> Result<LinkHostReport, Ap
 #[tauri::command(rename_all = "snake_case")]
 pub async fn link_host_status(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
     Ok(state.link_host_status())
+}
+
+/// The insights report (claims, focus list, trend series) for the archive owner's games. Runs on
+/// the blocking pool: a report over thousands of games is seconds of CPU, not an async wait.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_insights(
+    state: Shared<'_>,
+    filter: Option<InsightsFilter>,
+) -> Result<InsightsReport, AppError> {
+    let backend = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || backend.get_insights(filter))
+        .await
+        .map_err(|error| AppError::Archive(error.to_string()))?
 }

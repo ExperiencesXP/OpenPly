@@ -81,6 +81,8 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         conversion: detect::conversion::summary(&ctx),
     };
 
+    let briefs = briefs(&games, &claims, &trends);
+
     InsightsReport {
         generated_at: meta.generated_at,
         filter: filter.clone(),
@@ -95,6 +97,48 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         claims,
         focus,
         trends,
+        games: briefs,
+    }
+}
+
+/// Most evidence games a single claim contributes labels for.
+const BRIEFS_PER_CLAIM: usize = 200;
+
+/// Labels for every game the UI can link to from a claim or an opening row.
+fn briefs(
+    games: &[GameFacts],
+    claims: &[Claim],
+    trends: &Trends,
+) -> std::collections::BTreeMap<String, GameBrief> {
+    let by_id: std::collections::HashMap<&str, &GameFacts> =
+        games.iter().map(|g| (g.id.as_str(), g)).collect();
+    let mut wanted: std::collections::BTreeSet<&str> = Default::default();
+    for c in claims {
+        wanted.extend(c.game_ids.iter().take(BRIEFS_PER_CLAIM).map(String::as_str));
+        wanted.extend(c.example_ids.iter().map(String::as_str));
+    }
+    for r in &trends.openings {
+        wanted.extend(r.game_ids.iter().take(BRIEFS_PER_CLAIM).map(String::as_str));
+        wanted.extend(r.example_ids.iter().map(String::as_str));
+    }
+    wanted
+        .into_iter()
+        .filter_map(|id| by_id.get(id).map(|g| (id.to_string(), brief(g))))
+        .collect()
+}
+
+fn brief(g: &GameFacts) -> GameBrief {
+    GameBrief {
+        id: g.id.clone(),
+        opponent: g.opponent.clone(),
+        opponent_rating: g.opponent_rating,
+        outcome: g.outcome,
+        color: g.color,
+        started_at: g.started_at,
+        speed: g.speed,
+        opening: g.opening_name.clone(),
+        accuracy: g.analysis.as_ref().and_then(|a| a.accuracy),
+        analysed: g.analysis.is_some(),
     }
 }
 

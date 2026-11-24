@@ -774,3 +774,35 @@ fn the_filter_is_echoed_and_the_timezone_moves_the_hour_buckets() {
     // 20:00 UTC is 06:00 the next day at UTC+10: morning, and 09:00 UTC is 19:00 evening.
     assert!(claim(&shifted, "splits:hour:morning").is_some());
 }
+
+#[test]
+fn every_linked_game_has_a_label() {
+    let mut games = opening_games("scan", "Scandinavian Defense", Color::White, 40, 10, 0);
+    games.extend(opening_games(
+        "rest",
+        "Italian Game",
+        Color::White,
+        100,
+        55,
+        0,
+    ));
+    let report = compute_default(games);
+    assert!(!report.claims.is_empty());
+    for c in &report.claims {
+        for id in c.example_ids.iter().chain(c.game_ids.iter().take(200)) {
+            let b = report
+                .games
+                .get(id)
+                .unwrap_or_else(|| panic!("no label for {id}"));
+            assert_eq!(&b.id, id);
+            assert!(b.opponent.starts_with("opp-"));
+        }
+    }
+    for row in &report.trends.openings {
+        assert!(
+            row.example_ids
+                .iter()
+                .all(|id| report.games.contains_key(id))
+        );
+    }
+}
