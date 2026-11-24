@@ -87,6 +87,17 @@ fn throwing_away_a_forced_mate_is_not_best() {
 }
 
 #[test]
+fn the_engines_own_move_is_best_even_when_the_next_search_loses_the_mate() {
+    let analysis = graded("mate-lost");
+    // Ply 21, white exd5: the engine's first choice with mate in 15, but the search from the new
+    // position only finds +32.01. That is the engine's horizon, not the player's error.
+    let ply = analysis.plies.iter().find(|p| p.ply == 21).unwrap();
+    assert_eq!(ply.san, "exd5");
+    assert_eq!(ply.best_uci.as_deref(), Some(ply.uci.as_str()));
+    assert_eq!(ply.class, MoveClass::Best, "{ply:?}");
+}
+
+#[test]
 fn walking_into_a_long_mate_from_a_hopeless_position_follows_lichess() {
     let analysis = graded("mate-lost");
     // Ply 24, black Be6: -19.11 -> mated in 11. Lichess grades a created mate from below -9.99
