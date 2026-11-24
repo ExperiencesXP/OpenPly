@@ -46,6 +46,15 @@ fn the_window_is_the_documented_one() {
     assert!(window["height"].as_u64().unwrap_or(0) >= 560);
 }
 
+/// WebView2 swallows file drops into the shell unless the window opts out, and the Import screen
+/// takes drops in the DOM. The default (true) would make drag-and-drop silently do nothing.
+#[test]
+fn the_window_leaves_file_drops_to_the_page() {
+    let config = config();
+    let window = &config["app"]["windows"][0];
+    assert_eq!(window["dragDropEnabled"], serde_json::json!(false));
+}
+
 #[test]
 fn the_ui_is_served_from_the_vite_project() {
     let config = config();

@@ -48,6 +48,12 @@ pub struct UpsertResult {
 pub enum GameSort {
     NewestFirst,
     OldestFirst,
+    /// Highest accuracy of the archive owner's side first; games without one go last. Both added
+    /// sorts keep the numeric case `read_summary` uses, so a row never ranks differently from the
+    /// accuracy the list shows (white's when the owning colour is unknown).
+    AccuracyFirst,
+    /// Highest rating of the archive owner's side in the game first; games without ratings last.
+    RatingFirst,
 }
 
 /// Filter for the game list. All fields are optional and combine with AND.
@@ -301,10 +307,7 @@ impl Archive {
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
         let (filter, mut params) = filter_clause(query);
-        let order = match query.sort.unwrap_or(GameSort::NewestFirst) {
-            GameSort::NewestFirst => "(g.started_at IS NULL), g.started_at DESC, g.id ASC",
-            GameSort::OldestFirst => "(g.started_at IS NULL), g.started_at ASC, g.id ASC",
-        };
+        let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
             "SELECT {SUMMARY_COLUMNS}, an.json
              FROM games g
@@ -923,6 +926,35 @@ fn enum_from_text<T: DeserializeOwned>(text: &str) -> Result<T> {
     Ok(serde_json::from_value(serde_json::Value::String(
         text.to_string(),
     ))?)
+}
+
+/// SQL for the archive owner's accuracy on a row: the stored default-method accuracy of the side
+/// the owner played, white's when the colour is unknown. [`read_summary`] reads the same field in
+/// Rust, so a row never ranks differently from the accuracy it shows.
+const OWN_ACCURACY_SQL: &str = "CASE WHEN g.user_color = 'b' \
+    THEN json_extract(an.json, '$.accuracy.black.overall') \
+    ELSE json_extract(an.json, '$.accuracy.white.overall') END";
+
+/// SQL for the archive owner's rating in a game (white's when the colour is unknown).
+const OWN_RATING_SQL: &str =
+    "CASE WHEN g.user_color = 'b' THEN g.black_rating ELSE g.white_rating END";
+
+/// ORDER BY for a [`GameSort`]. Rows the sort cannot rank (no analysis, no rating, no date) go
+/// last, then descend, then the id, so successive pages never repeat or drop a game.
+fn order_clause(sort: GameSort) -> String {
+    let newest = "(g.started_at IS NULL), g.started_at DESC, g.id ASC";
+    match sort {
+        GameSort::NewestFirst => newest.to_string(),
+        GameSort::OldestFirst => "(g.started_at IS NULL), g.started_at ASC, g.id ASC".to_string(),
+        GameSort::AccuracyFirst => format!(
+            "({OWN_ACCURACY_SQL} IS NULL), {OWN_ACCURACY_SQL} DESC, \
+             (g.started_at IS NULL), g.started_at DESC, g.id ASC"
+        ),
+        GameSort::RatingFirst => format!(
+            "({OWN_RATING_SQL} IS NULL), {OWN_RATING_SQL} DESC, \
+             (g.started_at IS NULL), g.started_at DESC, g.id ASC"
+        ),
+    }
 }
 
 /// WHERE clause plus bound values for every [`GameQuery`] filter.

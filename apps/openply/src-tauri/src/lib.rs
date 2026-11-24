@@ -37,6 +37,8 @@ use crate::queue::{AnalysisProgress, EventSink};
 
 /// Event name for analysis progress (`{gameId, pass, total, depth, status}`).
 pub const EVENT_ANALYSIS_PROGRESS: &str = "analysis-progress";
+/// Event name for account-sync counts (`{platform, username, fetched, inserted}`).
+pub const EVENT_SYNC_PROGRESS: &str = "sync-progress";
 /// Event name for a validated `openply://` route.
 pub const EVENT_DEEP_LINK: &str = "deep-link";
 /// Scheme the app registers.
@@ -59,6 +61,12 @@ impl EventSink for WebviewEvents {
     fn analysis_progress(&self, progress: &AnalysisProgress) {
         if let Err(error) = self.app.emit(EVENT_ANALYSIS_PROGRESS, progress) {
             tracing::warn!(%error, "could not emit analysis progress");
+        }
+    }
+
+    fn sync_progress(&self, progress: &crate::commands::SyncProgress) {
+        if let Err(error) = self.app.emit(EVENT_SYNC_PROGRESS, progress) {
+            tracing::warn!(%error, "could not emit sync progress");
         }
     }
 }
@@ -187,6 +195,7 @@ pub fn run() {
             ipc::list_games,
             ipc::get_game,
             ipc::get_analysis,
+            ipc::set_favourite,
             ipc::get_coach_notes,
             ipc::get_summary_line,
             ipc::get_bundle,
@@ -203,6 +212,7 @@ pub fn run() {
             ipc::engine_status,
             ipc::install_link_host,
             ipc::uninstall_link_host,
+            ipc::link_host_status,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");
@@ -225,6 +235,7 @@ mod tests {
     #[test]
     fn the_event_names_are_the_ones_the_ui_subscribes_to() {
         assert_eq!(EVENT_ANALYSIS_PROGRESS, "analysis-progress");
+        assert_eq!(EVENT_SYNC_PROGRESS, "sync-progress");
         assert_eq!(EVENT_DEEP_LINK, "deep-link");
         assert_eq!(SCHEME, "openply");
     }

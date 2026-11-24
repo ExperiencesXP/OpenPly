@@ -932,3 +932,132 @@ fn undated_games_sort_last_and_are_excluded_from_range_filters() {
         2
     );
 }
+
+/// Three games that separate the accuracy sort from the rating sort: the user's own side is what
+/// both rank, and a game with no analysis and no ratings must land last either way.
+fn ranked() -> (tempfile::TempDir, Archive) {
+    let (dir, archive) = open_temp();
+
+    // White to play for the archive owner, accuracy 60, own rating 2000.
+    let mut own_white = game("chesscom:10");
+    own_white.user_color = Some(Color::White);
+    own_white.started_at = Some(T0);
+    // Black for the archive owner, accuracy 95, own rating 2400.
+    let mut own_black = game("lichess:11");
+    own_black.platform = Platform::Lichess;
+    own_black.source = openply_core::Source::Lichess;
+    own_black.user_color = Some(Color::Black);
+    own_black.black.rating = Some(2400);
+    own_black.started_at = Some(T0 + DAY);
+    // No colour and no ratings: the sort must not invent a rank for it.
+    let mut unknown = game("pgn:12");
+    unknown.id = GameId("pgn:12".into());
+    unknown.user_color = None;
+    unknown.white.rating = None;
+    unknown.black.rating = None;
+    unknown.started_at = Some(T0 + 2 * DAY);
+
+    for fixture in [&own_white, &own_black, &unknown] {
+        archive.upsert_game(fixture).unwrap();
+    }
+    archive
+        .put_analysis(&analysis(
+            "chesscom:10",
+            AnalysisStatus::Complete,
+            18,
+            Some(60.0),
+            Some(40.0),
+        ))
+        .unwrap();
+    archive
+        .put_analysis(&analysis(
+            "lichess:11",
+            AnalysisStatus::Complete,
+            18,
+            Some(50.0),
+            Some(95.0),
+        ))
+        .unwrap();
+
+    (dir, archive)
+}
+
+#[test]
+fn the_sort_names_are_the_wire_names() {
+    for (sort, name) in [
+        (GameSort::NewestFirst, "newest_first"),
+        (GameSort::OldestFirst, "oldest_first"),
+        (GameSort::AccuracyFirst, "accuracy_first"),
+        (GameSort::RatingFirst, "rating_first"),
+    ] {
+        assert_eq!(serde_json::to_value(sort).unwrap(), name);
+        let parsed: GameSort = serde_json::from_str(&format!("\"{name}\"")).unwrap();
+        assert_eq!(parsed, sort);
+    }
+    assert!(
+        serde_json::from_str::<GameSort>("\"opponent_first\"").is_err(),
+        "an undeclared sort stays a wire error"
+    );
+}
+
+#[test]
+fn accuracy_sort_ranks_the_archive_owners_side_and_puts_unknowns_last() {
+    let (_dir, archive) = ranked();
+    let ids: Vec<String> = archive
+        .list_games(&GameQuery {
+            sort: Some(GameSort::AccuracyFirst),
+            ..GameQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|row| row.id.0)
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["lichess:11", "chesscom:10", "pgn:12"],
+        "95 (black) before 60 (white): the user's side decides, not white's"
+    );
+}
+
+#[test]
+fn rating_sort_ranks_the_archive_owners_rating_and_puts_unknowns_last() {
+    let (_dir, archive) = ranked();
+    let ids: Vec<String> = archive
+        .list_games(&GameQuery {
+            sort: Some(GameSort::RatingFirst),
+            ..GameQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|row| row.id.0)
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["lichess:11", "chesscom:10", "pgn:12"],
+        "2400 (black) before 2000 (white); the game without ratings goes last"
+    );
+}
+
+#[test]
+fn the_new_sorts_still_page_and_filter() {
+    let (_dir, archive) = ranked();
+    let page = archive
+        .list_games(&GameQuery {
+            sort: Some(GameSort::AccuracyFirst),
+            limit: Some(1),
+            offset: Some(1),
+            ..GameQuery::default()
+        })
+        .unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].id.0, "chesscom:10");
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                platform: Some(Platform::Lichess),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+}

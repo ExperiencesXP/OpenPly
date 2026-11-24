@@ -66,19 +66,34 @@ the analysis, then emits `analysis-progress`:
 stops the search (`EngineHandle::stop` through the watch channel `analyse_game` already honours) and
 reports `cancelled`; cancelling a queued game drops it before the engine sees it.
 
+`sync_account` is one long call, so it also reports counts as it goes: one `sync-progress` event per
+stored batch, then one closing event with the totals (which is how a sync that found nothing reports).
+
+```jsonc
+{ "platform": "chesscom", "username": "Alexander", "fetched": 120, "inserted": 118 }
+```
+
 The engine starts on the first job, with `Threads = available_parallelism - 1` (minimum 1) and
 `Hash = 512`. A crashed engine is dropped so the next job starts a fresh process.
 
 ## Commands
 
-`list_games`, `get_game`, `get_analysis`, `get_coach_notes`, `get_summary_line`, `get_bundle`,
-`get_settings`, `set_settings`, `get_sealed_live_warning`, `import_pgn`, `sync_account`,
-`list_accounts`, `add_account`, `remove_account`, `request_analysis`, `cancel_analysis`,
-`engine_status`, `install_link_host`, `uninstall_link_host`.
+`list_games`, `get_game`, `get_analysis`, `set_favourite`, `get_coach_notes`, `get_summary_line`,
+`get_bundle`, `get_settings`, `set_settings`, `get_sealed_live_warning`, `import_pgn`,
+`sync_account`, `list_accounts`, `add_account`, `remove_account`, `request_analysis`,
+`cancel_analysis`, `engine_status`, `install_link_host`, `uninstall_link_host`, `link_host_status`.
 
 Arguments are snake_case (`invoke('get_bundle', { id })`,
-`invoke('set_settings', { settings, acknowledged_warning })`); return values are the Rust serde JSON
-the UI types in `../ui/src/data/types.ts` describe.
+`invoke('set_settings', { settings, acknowledged_warning })`,
+`invoke('set_favourite', { id, favourite })`); return values are the Rust serde JSON the UI types in
+`../ui/src/data/types.ts` describe.
+
+`list_games` returns one row per game: the display pair `title`/`subtitle` plus `white`, `black`,
+`user_color`, `time_control_raw` (the raw control, never re-formatted), `opening`, `favourite`,
+`analysis_depth`, `ply_count`, `analysed` and `accuracy`. All of it comes from the one query
+(including the analysis left join), so the library does not follow a page with per-row reads.
+`GameQuery.sort` is `newest_first | oldest_first | accuracy_first | rating_first`; the last two rank
+the side the archive owner played and put rows without an accuracy or rating last.
 
 `get_bundle` returns `{game, analysis, coach, summaryLine, positions}`. `positions` is the one part
 no crate stores: per ply the FEN before/after, up to three engine alternatives in the position
@@ -118,6 +133,17 @@ decision). Turning it off, or saving other settings while it is on, needs no ack
 `install_link_host` / `uninstall_link_host` call `openply_link::manifest` for `openply_link` and are
 only ever reached from an explicit settings action. The binary is looked up next to the app
 (`openply-link.exe`), overridable with `OPENPLY_LINK_PATH`.
+
+`link_host_status` reads that registration back from disk, so settings can show the state without
+installing anything first. `installed` means the manifest parses, names `openply_link` and still
+points at a binary that exists; a manifest whose executable moved is reported as not installed, and
+`registry_key` is only filled in on Windows when the registration is live.
+
+## Window
+
+`tauri.conf.json` sets `dragDropEnabled: false`: with the default, WebView2 swallows a file dropped
+on the window and the page never sees the `drop` event, so the Import screen's drop target would
+silently do nothing. The file picker works either way.
 
 ## Tests
 
