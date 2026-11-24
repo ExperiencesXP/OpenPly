@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use openply_core::{Backend, EngineProfile, GameEvals};
+use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
 use openply_engine::analyze::{Progress, analyse_game};
 use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, EngineIdentity};
@@ -182,6 +182,15 @@ pub fn profile_for(identity: &EngineIdentity, threads: u16, hash_mb: u32) -> Eng
         ep_curve_version: "1".to_string(),
         protocol_version: 1,
     }
+}
+
+/// One bounded branch-position search. Implementations share the same UCI process as game analysis.
+pub trait PositionAnalyser: Send + Sync {
+    fn analyse_position<'a>(
+        &'a self,
+        fen: &'a str,
+        depth: u16,
+    ) -> BoxFuture<'a, EngineResult<PositionEval>>;
 }
 
 /// Owns the app's single engine process and restarts it after a crash.
