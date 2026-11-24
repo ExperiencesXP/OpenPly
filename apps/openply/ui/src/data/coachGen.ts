@@ -203,7 +203,11 @@ export function withBookExplanations(bundle: ReviewBundle): ReviewBundle {
     const pos = bundle.positions[i];
     if (!p || p.class !== 'book' || !pos) return note;
     const played = describeMove(p.uci, pos.fen_before, p.san);
-    return played ? { ...note, why: bookWhy(bundle.game, p, played) } : note;
+    return played ? {
+      ...note,
+      headline: [mv(p.san, p.uci), t(' is {class}')],
+      why: bookWhy(bundle.game, p, played),
+    } : note;
   });
   return { ...bundle, coach };
 }
