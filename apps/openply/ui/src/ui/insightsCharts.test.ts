@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import type { Series } from '../data/insightsTypes';
+import { drawLineChart, intervalBar, nearestPoint, niceTicks, timeTicks } from './insightsCharts';
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 0, 1);
+
+function series(speed: string, n: number, base = 70): Series {
+  return {
+    speed,
+    points: Array.from({ length: n }, (_, i) => ({ game_id: `${speed}-${i}`, t: T0 + i * 3 * DAY, value: base + (i % 7), rolling: base + 3 })),
+  };
+}
+
+describe('niceTicks', () => {
+  it('returns round numbers inside the range', () => {
+    expect(niceTicks(0, 100, 5)).toEqual([0, 20, 40, 60, 80, 100]);
+    const t = niceTicks(71.3, 88.9, 5);
+    expect(t.every((v) => v >= 71.3 && v <= 88.9)).toBe(true);
+    expect(t.length).toBeGreaterThanOrEqual(3);
+  });
+  it('handles a flat range', () => {
+    expect(niceTicks(5, 5, 5)).toEqual([5]);
+  });
+});
+
+describe('timeTicks', () => {
+  it('labels months across a year and the year on January', () => {
+    const ticks = timeTicks(T0 + 20 * DAY, T0 + 400 * DAY, 6);
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks.length).toBeLessThanOrEqual(6);
+    expect(ticks.some((t) => /^\d{4}$/.test(t.label))).toBe(true);
+  });
+  it('labels days over a short span', () => {
+    const ticks = timeTicks(T0, T0 + 10 * DAY, 5);
+    expect(ticks[0]?.label).toMatch(/^\d+ [A-Z][a-z]{2}$/);
+  });
+});
+
+describe('drawLineChart', () => {
+  it('draws every series and returns x-sorted hit points for the active series', () => {
+    const draw = drawLineChart([series('blitz', 30), series('rapid', 10, 80)], {
+      width: 600,
+      height: 220,
+      fmtY: (v) => String(Math.round(v)),
+      label: 'Accuracy',
+      active: 'blitz',
+    });
+    expect(draw.svg).toContain('data-series="blitz"');
+    expect(draw.svg).toContain('data-series="rapid"');
+    expect(draw.svg).toContain('is-muted');
+    expect(draw.points).toHaveLength(30);
+    for (let i = 1; i < draw.points.length; i++) expect((draw.points[i] as { x: number }).x).toBeGreaterThanOrEqual((draw.points[i - 1] as { x: number }).x);
+    for (const p of draw.points) {
+      expect(p.x).toBeGreaterThanOrEqual(draw.plot.left - 0.01);
+      expect(p.x).toBeLessThanOrEqual(draw.plot.right + 0.01);
+      expect(p.y).toBeGreaterThanOrEqual(draw.plot.top - 0.01);
+      expect(p.y).toBeLessThanOrEqual(draw.plot.bottom + 0.01);
+    }
+  });
+
+  it('uses the frame width it is given, so a resize redraws at the new width', () => {
+    const a = drawLineChart([series('blitz', 20)], { width: 360, height: 200, fmtY: String, label: 'x' });
+    const b = drawLineChart([series('blitz', 20)], { width: 900, height: 200, fmtY: String, label: 'x' });
+    expect(a.svg).toContain('width="360"');
+    expect(b.svg).toContain('width="900"');
+    expect(b.plot.right - b.plot.left).toBeGreaterThan(a.plot.right - a.plot.left);
+  });
+
+  it('an empty series gives an empty, labelled chart', () => {
+    const d = drawLineChart([], { width: 300, height: 160, fmtY: String, label: 'Accuracy' });
+    expect(d.points).toEqual([]);
+    expect(d.svg).toContain('no data');
+  });
+});
+
+describe('nearestPoint', () => {
+  const draw = drawLineChart([series('blitz', 40)], { width: 800, height: 200, fmtY: String, label: 'x' });
+  it('finds the closest point to a pixel x', () => {
+    const target = draw.points[17] as { x: number; gameId: string };
+    expect(nearestPoint(draw.points, target.x + 1)?.gameId).toBe(target.gameId);
+    expect(nearestPoint(draw.points, -50)?.gameId).toBe((draw.points[0] as { gameId: string }).gameId);
+    expect(nearestPoint(draw.points, 5000)?.gameId).toBe((draw.points[39] as { gameId: string }).gameId);
+    expect(nearestPoint([], 10)).toBeNull();
+  });
+});
+
+describe('intervalBar', () => {
+  it('centres the zero line and keeps the dot inside the interval', () => {
+    const html = intervalBar(-0.2, -0.35, -0.05);
+    expect(html).toContain('left:50%');
+    const dot = Number(/ci-dot" style="left:([\d.]+)%/.exec(html)?.[1]);
+    expect(dot).toBeLessThan(50);
+  });
+});

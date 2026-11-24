@@ -8,6 +8,7 @@ import './styles/summary.css';
 import './styles/shell.css';
 import './styles/library.css';
 import './styles/screens.css';
+import './styles/insights.css';
 import type { AppSource } from './data/appTypes';
 import { PreviewSource } from './data/previewSource';
 import { TauriSource, isTauri } from './data/tauriSource';

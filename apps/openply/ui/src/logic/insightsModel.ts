@@ -1,0 +1,336 @@
+import type { AnalysisProgress, RequestOutcome } from '../data/appTypes';
+import type {
+  Claim,
+  ClaimFamily,
+  ClaimKind,
+  ClaimStatus,
+  GameBrief,
+  InsightsFilterWire,
+  InsightsReport,
+  OpeningRow,
+} from '../data/insightsTypes';
+import type { Color, Speed } from '../data/types';
+import { isTerminal } from './library';
+
+/** Pure logic of the Insights screen: filters, view state, claim wording, table sorting, the analyse-rest queue. */
+
+/* ----------------------------------------------------------------------- filters */
+
+export type PeriodKey = 'all' | '30d' | '90d' | '365d';
+
+export interface InsightsFilters {
+  speed: Speed | '';
+  colour: Color | '';
+  period: PeriodKey;
+}
+
+export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = { speed: '', colour: '', period: 'all' };
+
+export const PERIODS: { key: PeriodKey; label: string; days: number | null }[] = [
+  { key: 'all', label: 'All time', days: null },
+  { key: '30d', label: 'Last 30 days', days: 30 },
+  { key: '90d', label: 'Last 90 days', days: 90 },
+  { key: '365d', label: 'Last year', days: 365 },
+];
+
+export function activeInsightsFilters(f: InsightsFilters): number {
+  return (f.speed ? 1 : 0) + (f.colour ? 1 : 0) + (f.period !== 'all' ? 1 : 0);
+}
+
+/** The wire filter for the screen's filters. `now` and the timezone offset are explicit for tests. */
+export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin: number): InsightsFilterWire {
+  const days = PERIODS.find((p) => p.key === f.period)?.days ?? null;
+  return {
+    speed: f.speed || null,
+    color: f.colour || null,
+    platform: null,
+    since_ms: days == null ? null : now - days * 86_400_000,
+    tz_offset_min: tzOffsetMin,
+  };
+}
+
+/* ------------------------------------------------------------------- view state */
+
+export type InsightsViewKind =
+  | 'loading'
+  | 'error'
+  | 'empty-archive'
+  | 'no-match'
+  | 'nothing-analysed'
+  | 'ready';
+
+/** Which of the screen's states a loaded (or failed, or pending) report is in. */
+export function viewKind(report: InsightsReport | null, loading: boolean, error: string | null): InsightsViewKind {
+  if (error && !report) return 'error';
+  if (!report) return loading ? 'loading' : 'loading';
+  if (report.archive_total === 0) return 'empty-archive';
+  if (report.games_considered === 0) return 'no-match';
+  if (report.games_analysed === 0) return 'nothing-analysed';
+  return 'ready';
+}
+
+export interface AnalysedShare {
+  analysed: number;
+  total: number;
+  /** 0..100 */
+  percent: number;
+  missing: number;
+}
+
+export function analysedShare(r: Pick<InsightsReport, 'games_analysed' | 'games_considered'>): AnalysedShare {
+  const total = r.games_considered;
+  return {
+    analysed: r.games_analysed,
+    total,
+    percent: total === 0 ? 0 : Math.round((r.games_analysed / total) * 100),
+    missing: Math.max(0, total - r.games_analysed),
+  };
+}
+
+/** How many more analysed games the first claim needs, or 0 when the gate is passed. */
+export function gamesUntilGate(r: Pick<InsightsReport, 'games_analysed' | 'min_established_n'>): number {
+  return Math.max(0, r.min_established_n - r.games_analysed);
+}
+
+/* ---------------------------------------------------------------------- wording */
+
+const FAMILY_LABEL: Record<ClaimFamily, string> = {
+  openings: 'Openings',
+  phases: 'Game phases',
+  errors: 'Errors',
+  time: 'Time',
+  conversion: 'Conversion',
+  splits: 'Colour, speed, hour',
+  trends: 'Progress',
+};
+
+export const familyLabel = (f: ClaimFamily): string => FAMILY_LABEL[f] ?? f;
+
+export const STATUS_LABEL: Record<ClaimStatus, string> = {
+  established: 'Established',
+  emerging: 'Emerging',
+  resolved: 'Resolved',
+  stale: 'Stale',
+};
+
+export const STATUS_HINT: Record<ClaimStatus, string> = {
+  established: 'At least 20 observations in 20 games, and it survived the false-discovery screen.',
+  emerging: 'Fewer than 20 observations so far, so it can not be established yet.',
+  resolved: 'It held on your older games and has gone away in the recent ones.',
+  stale: 'The newest game behind it is more than 90 days older than your latest game.',
+};
+
+const MINUS = '\u2212';
+
+function signed(n: number, digits: number, suffix: string): string {
+  const v = Number(n.toFixed(digits));
+  if (v === 0) return `0${suffix}`;
+  return `${v > 0 ? '+' : MINUS}${Math.abs(v).toFixed(digits)}${suffix}`;
+}
+
+/** The effect in the claim's own unit: a difference for tested claims, the value itself for counted facts. */
+export function formatEffect(c: Pick<Claim, 'unit' | 'effect' | 'basis'>): string {
+  const descriptive = c.basis === 'descriptive';
+  switch (c.unit) {
+    case 'share':
+      return descriptive ? `${Math.round(c.effect * 100)}%` : signed(c.effect * 100, 0, ' pts');
+    case 'accuracy_points':
+      return signed(c.effect, 1, ' acc');
+    case 'rating_points':
+      return signed(c.effect, 0, ' rating');
+    case 'points':
+      return signed(c.effect, 2, '');
+  }
+}
+
+/** `95% interval −31 to −9 pts`, or null when the claim carries no interval. */
+export function formatInterval(c: Pick<Claim, 'unit' | 'ci_low' | 'ci_high' | 'basis' | 'effect'>): string | null {
+  if (c.ci_low === c.ci_high) return null;
+  const f = (n: number): string => {
+    switch (c.unit) {
+      case 'share':
+        return c.basis === 'descriptive' ? `${Math.round(n * 100)}%` : signed(n * 100, 0, '');
+      case 'accuracy_points':
+        return signed(n, 1, '');
+      case 'rating_points':
+        return signed(n, 0, '');
+      case 'points':
+        return signed(n, 2, '');
+    }
+  };
+  const unit = c.unit === 'share' && c.basis !== 'descriptive' ? ' pts' : c.unit === 'accuracy_points' ? ' acc' : '';
+  return `95% interval ${f(c.ci_low)} to ${f(c.ci_high)}${unit}`;
+}
+
+/** `games` -> `game`, `losses` -> `loss`. */
+export function singular(unit: string): string {
+  return unit.endsWith('sses') ? unit.slice(0, -2) : unit.replace(/s$/, '');
+}
+
+/** `40 games`. */
+export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
+  const unit = c.n === 1 ? singular(c.n_unit) : c.n_unit;
+  return `${c.n.toLocaleString('en-US')} ${unit}`;
+}
+
+/** One line telling what is missing before a claim can be established, or null. */
+export function needsMoreText(c: Pick<Claim, 'needs_more' | 'n_unit' | 'status'>): string | null {
+  if (c.status !== 'emerging' || c.needs_more <= 0) return null;
+  const unit = c.needs_more === 1 ? singular(c.n_unit) : c.n_unit;
+  return `${c.needs_more} more ${unit} needed before this can be established`;
+}
+
+export function formatImpact(points: number | null | undefined): string | null {
+  if (points == null || !Number.isFinite(points) || points <= 0) return null;
+  const rounded = points >= 20 ? Math.round(points / 5) * 5 : Math.max(1, Math.round(points));
+  return `about +${rounded} rating`;
+}
+
+export function kindLabel(k: ClaimKind): string {
+  return k === 'weakness' ? 'Weakness' : k === 'strength' ? 'Strength' : 'Observation';
+}
+
+/* ------------------------------------------------------------------- claim lists */
+
+export type ClaimFilter = 'all' | 'weakness' | 'strength' | 'resolved';
+
+export function matchesClaimFilter(c: Claim, f: ClaimFilter): boolean {
+  switch (f) {
+    case 'all':
+      return true;
+    case 'weakness':
+      return c.kind === 'weakness' && c.status !== 'resolved';
+    case 'strength':
+      return c.kind === 'strength' && c.status !== 'resolved';
+    case 'resolved':
+      return c.status === 'resolved';
+  }
+}
+
+export function claimCounts(claims: Claim[]): Record<ClaimFilter, number> {
+  const out: Record<ClaimFilter, number> = { all: 0, weakness: 0, strength: 0, resolved: 0 };
+  for (const c of claims) for (const f of Object.keys(out) as ClaimFilter[]) if (matchesClaimFilter(c, f)) out[f] += 1;
+  return out;
+}
+
+/* --------------------------------------------------------------------- openings */
+
+export type OpeningSortKey = 'name' | 'games' | 'score' | 'accuracy';
+export interface OpeningSort {
+  key: OpeningSortKey;
+  dir: 'asc' | 'desc';
+}
+
+export const DEFAULT_OPENING_SORT: OpeningSort = { key: 'games', dir: 'desc' };
+
+export function sortOpenings(rows: OpeningRow[], sort: OpeningSort, colour: Color | ''): OpeningRow[] {
+  const dir = sort.dir === 'asc' ? 1 : -1;
+  const value = (r: OpeningRow): number | string | null => {
+    switch (sort.key) {
+      case 'name':
+        return r.name.toLowerCase();
+      case 'games':
+        return r.games;
+      case 'score':
+        return r.score;
+      case 'accuracy':
+        return r.opening_accuracy;
+    }
+  };
+  return rows
+    .filter((r) => !colour || r.color === colour)
+    .sort((a, b) => {
+      const va = value(a);
+      const vb = value(b);
+      if (va == null && vb == null) return a.name.localeCompare(b.name);
+      if (va == null) return 1; // missing values always last
+      if (vb == null) return -1;
+      const c = typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number);
+      return c !== 0 ? c * dir : a.name.localeCompare(b.name) || (a.color < b.color ? -1 : 1);
+    });
+}
+
+/** Header click: same key flips the direction, a new key starts at its natural direction. */
+export function nextSort(current: OpeningSort, key: OpeningSortKey): OpeningSort {
+  if (current.key === key) return { key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+  return { key, dir: key === 'name' ? 'asc' : 'desc' };
+}
+
+/* ------------------------------------------------------------------ game labels */
+
+export function briefLabel(b: GameBrief | undefined, id: string): string {
+  if (!b) return id;
+  const result = b.outcome === 'win' ? 'Won' : b.outcome === 'loss' ? 'Lost' : b.outcome === 'draw' ? 'Drew' : '';
+  const colour = b.color === 'w' ? 'White' : 'Black';
+  return `${result ? `${result} as ${colour}` : colour} vs ${b.opponent}`;
+}
+
+/* ------------------------------------------------------------ analyse the rest */
+
+/**
+ * Hands the unanalysed games to `request_analysis` a few at a time. The shell's queue already
+ * serialises the engine; this only keeps the number of games *waiting* small so cancelling and
+ * the engine status stay meaningful, and so a thousand-game archive does not enqueue a thousand
+ * jobs in one tick.
+ */
+export class AnalyseQueue {
+  private next = 0;
+  private readonly waiting = new Set<string>();
+  private stopped = false;
+  finished = 0;
+  failed = 0;
+
+  constructor(
+    private readonly ids: readonly string[],
+    private readonly request: (id: string) => Promise<RequestOutcome>,
+    private readonly onChange: () => void,
+    private readonly maxWaiting = 3,
+  ) {}
+
+  get total(): number {
+    return this.ids.length;
+  }
+  get pending(): number {
+    return this.waiting.size;
+  }
+  get running(): boolean {
+    return !this.stopped && (this.waiting.size > 0 || this.next < this.ids.length);
+  }
+
+  start(): void {
+    this.stopped = false;
+    this.pump();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.onChange();
+  }
+
+  /** Feed `analysis-progress` events; a terminal one frees a slot. */
+  onProgress(p: AnalysisProgress): void {
+    if (!this.waiting.has(p.gameId)) return;
+    if (p.index != null || !isTerminal(p.status)) return;
+    this.waiting.delete(p.gameId);
+    if (p.status === 'failed') this.failed += 1;
+    else this.finished += 1;
+    this.pump();
+    this.onChange();
+  }
+
+  private pump(): void {
+    while (!this.stopped && this.waiting.size < this.maxWaiting && this.next < this.ids.length) {
+      const id = this.ids[this.next++] as string;
+      this.waiting.add(id);
+      void this.request(id).catch(() => {
+        // The game could not be queued (no engine, not in the archive): count it and move on.
+        if (this.waiting.delete(id)) {
+          this.failed += 1;
+          this.pump();
+          this.onChange();
+        }
+      });
+    }
+    this.onChange();
+  }
+}

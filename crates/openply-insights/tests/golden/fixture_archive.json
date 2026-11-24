@@ -1,0 +1,51 @@
+{
+  "analysed": 180,
+  "claims": [
+    {
+      "effect": 1.0,
+      "focus": 1,
+      "games": 172,
+      "id": "errors:cause:hung_piece",
+      "kind": "weakness",
+      "n": 524,
+      "status": "established"
+    },
+    {
+      "effect": -0.35,
+      "focus": 2,
+      "games": 40,
+      "id": "openings:result:b:scandinavian-defense",
+      "kind": "weakness",
+      "n": 40,
+      "status": "established"
+    },
+    {
+      "effect": 7.955,
+      "focus": null,
+      "games": 180,
+      "id": "trends:accuracy:blitz",
+      "kind": "strength",
+      "n": 180,
+      "status": "established"
+    },
+    {
+      "effect": 0.307,
+      "focus": null,
+      "games": 180,
+      "id": "conversion:losing:score",
+      "kind": "strength",
+      "n": 180,
+      "status": "established"
+    },
+    {
+      "effect": 0.252,
+      "focus": null,
+      "games": 35,
+      "id": "time:flag:losses",
+      "kind": "weakness",
+      "n": 139,
+      "status": "established"
+    }
+  ],
+  "considered": 240
+}

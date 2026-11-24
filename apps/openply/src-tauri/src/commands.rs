@@ -329,6 +329,21 @@ impl Backend {
         Ok(())
     }
 
+    /// The insights report for the archive owner's games under `filter`. Reads through the shared
+    /// archive one record at a time (see [`crate::insights`]).
+    pub fn get_insights(
+        &self,
+        filter: Option<openply_insights::InsightsFilter>,
+    ) -> Result<openply_insights::InsightsReport, AppError> {
+        let method = self.settings.get().accuracy_method;
+        crate::insights::get_insights(
+            &self.archive,
+            &filter.unwrap_or_default(),
+            method,
+            crate::now_ms(),
+        )
+    }
+
     pub fn get_analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
         self.analysis(id)
     }
