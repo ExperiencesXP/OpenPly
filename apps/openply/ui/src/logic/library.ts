@@ -1,4 +1,4 @@
-import type { AnalysisPhase, AnalysisProgress, GameQuery, LibraryRow, Platform } from '../data/appTypes';
+import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, Platform } from '../data/appTypes';
 import type { Color, GameResult, Speed } from '../data/types';
 
 /** Pure library logic: filters to queries, row facts, formatting, the virtual window. */
@@ -12,7 +12,7 @@ export interface LibraryFilters {
   eco: string;
   favourite: boolean;
   analysed: boolean;
-  sort: 'newest_first' | 'oldest_first';
+  sort: GameSort;
 }
 
 export const DEFAULT_FILTERS: LibraryFilters = {

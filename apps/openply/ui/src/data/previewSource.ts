@@ -252,16 +252,25 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const accSide: Color = game?.user_color ?? 'w';
     const acc = g.analysed && bundle ? (accSide === 'w' ? bundle.analysis.accuracy.white.overall : bundle.analysis.accuracy.black.overall) : null;
     const opening = g.opening ?? game?.opening ?? null;
+    const pass = this.passesDone.get(g.id) ?? 3;
     return {
       id: g.id,
       title: `${g.white.name} vs ${g.black.name}`,
-      subtitle: `${opening?.name ?? 'Game'} \u00b7 ${g.result}`,
+      subtitle: `${opening?.name ?? 'Game'} · ${g.result}`,
       platform: g.platform,
       result: g.result,
       speed: game?.time_control.speed ?? null,
       started_at: g.startedAt,
       accuracy: acc,
       analysed: g.analysed,
+      white: { ...g.white },
+      black: { ...g.black },
+      user_color: game?.user_color ?? null,
+      time_control_raw: game?.time_control.raw ?? null,
+      opening,
+      favourite: g.favourite,
+      analysis_depth: g.analysed ? (PASS_DEPTHS[Math.max(0, pass - 1)] ?? 24) : null,
+      ply_count: game?.moves.length ?? 0,
     };
   }
 
@@ -289,10 +298,25 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
       .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
-      .sort((a, b) => (q.sort === 'oldest_first' ? a.startedAt - b.startedAt : b.startedAt - a.startedAt));
+      .map((g) => ({ game: g, row: this.rowOf(g) }));
+    const dateDesc = (a: LibraryRow, b: LibraryRow): number =>
+      (b.started_at ?? -1) - (a.started_at ?? -1) || a.id.localeCompare(b.id);
+    const descending = (a: number | null, b: number | null, ar: LibraryRow, br: LibraryRow): number =>
+      Number(a == null) - Number(b == null) || (b ?? 0) - (a ?? 0) || dateDesc(ar, br);
+    rows.sort((a, b) => {
+      if (q.sort === 'accuracy_first') return descending(a.row.accuracy, b.row.accuracy, a.row, b.row);
+      if (q.sort === 'rating_first') {
+        const ar = (a.row.user_color === 'b' ? a.row.black : a.row.white)?.rating ?? null;
+        const br = (b.row.user_color === 'b' ? b.row.black : b.row.white)?.rating ?? null;
+        return descending(ar, br, a.row, b.row);
+      }
+      return q.sort === 'oldest_first'
+        ? (a.row.started_at ?? Number.MAX_SAFE_INTEGER) - (b.row.started_at ?? Number.MAX_SAFE_INTEGER) || a.row.id.localeCompare(b.row.id)
+        : dateDesc(a.row, b.row);
+    });
     const offset = q.offset ?? 0;
     const limit = q.limit ?? rows.length;
-    return rows.slice(offset, offset + limit).map((g) => this.rowOf(g));
+    return rows.slice(offset, offset + limit).map(({ row }) => row);
   }
 
   private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {

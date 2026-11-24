@@ -119,7 +119,7 @@ export class LibraryView {
           <button class="tgl" data-action="toggleFav" aria-pressed="false">${icons.star(14)}<span>Favourites</span></button>
           <button class="tgl" data-action="toggleAnalysed" aria-pressed="false">${icons.check(14)}<span>Analysed</span></button>
         </div>
-        <label class="sel sel-sort"><span class="sr-only">Sort</span><select data-filter="sort" aria-label="Sort games"><option value="newest_first">Newest first</option><option value="oldest_first">Oldest first</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+        <label class="sel sel-sort"><span class="sr-only">Sort</span><select data-filter="sort" aria-label="Sort games"><option value="newest_first">Newest first</option><option value="oldest_first">Oldest first</option><option value="accuracy_first">Highest accuracy</option><option value="rating_first">Highest rated</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
       </div>
       <div class="lib-active" id="libActive" hidden></div>
       <div class="lib-list">
