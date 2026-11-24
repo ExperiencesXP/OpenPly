@@ -1,5 +1,6 @@
 import type { AppSource } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
+import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
 import { analysisSummary } from '../logic/refine';
@@ -206,7 +207,7 @@ export class ReviewApp {
 
   private analysisChip(s: AppState): string {
     if (!s.bundle) return '';
-    const sum = analysisSummary(s.analysis, s.bundle.analysis);
+    const sum = analysisSummary(s.analysis, s.bundle.analysis, s.settings.engine_depths?.maximum);
     if (!sum.text) return '';
     const stop = sum.busy
       ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`
@@ -223,7 +224,7 @@ export class ReviewApp {
     const acc = s.bundle ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const sub = g
-      ? [g.opening?.name, tc ? `${tc.raw} ${tc.speed ?? ''}`.trim() : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
+      ? [g.opening?.name, tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
           .filter(Boolean)
           .join(' \u00b7 ')
       : '';

@@ -47,9 +47,18 @@ export function boardModel(s: AppState): BoardModel {
   };
   const resetKey = `${s.retry?.attempts ?? 0}|${s.promotion ? 1 : 0}|${s.explore?.history.length ?? 0}`;
 
-  // Explore: a free board with legal moves for the side to move.
+  // Explore and review branches: legal moves for the side to move, with branch feedback.
   if (s.explore) {
     const turn = turnOf(s.explore.fen);
+    const p = s.explore.feedback?.analysis ?? null;
+    const note = s.explore.feedback?.note ?? null;
+    const shapes: DrawShape[] = [];
+    if (p && (s.settings.arrows === 'coach' || s.settings.arrows === 'both') && note) {
+      shapes.push(...note.arrows.map(toShape));
+    }
+    if (p?.best_uci && p.best_uci !== p.uci && (s.settings.arrows === 'best' || s.settings.arrows === 'both')) {
+      shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));
+    }
     return {
       ...base,
       fen: s.explore.fen,
@@ -58,6 +67,8 @@ export function boardModel(s: AppState): BoardModel {
       mode: 'explore',
       movableColor: turn,
       dests: destsFor(s.explore.fen),
+      shapes,
+      badge: p && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.class } : null,
       resetKey,
     };
   }
@@ -141,11 +152,15 @@ export function boardModel(s: AppState): BoardModel {
       shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));
     }
   }
+  const canTryMove = s.screen === 'review';
   return {
     ...base,
     fen,
     lastMove: lastOf(p?.uci),
     check: checkOf(fen),
+    mode: canTryMove ? 'explore' : 'view',
+    movableColor: canTryMove ? turnOf(fen) : undefined,
+    dests: canTryMove ? destsFor(fen) : new Map<string, string[]>(),
     shapes: [...shapes, ...hoverShapes],
     badge: s.screen === 'review' && p && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.class } : null,
     resetKey,

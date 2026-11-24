@@ -1,12 +1,14 @@
 import type { AnalysisPhase, AnalysisProgress } from '../data/appTypes';
 import type { NavFilter } from '../logic/nav';
 import type { LayoutMetrics } from '../logic/layout';
+import type { BranchFeedback } from '../logic/branch';
 import { computeLayout } from '../logic/layout';
 import {
   DEFAULT_SETTINGS,
   type Arrow,
   type Color,
   type Game,
+  type PositionEvaluation,
   type ReviewBundle,
   type ReviewSettings,
   type Span,
@@ -39,12 +41,23 @@ export interface RetryState {
   solvedWith: string | null;
 }
 
+export interface ExploreStep {
+  fen: string;
+  lastMove: [string, string] | null;
+  /** Evaluation of this FEN; null until a new branch position has been analysed. */
+  evaluation: PositionEvaluation | null;
+  /** Move feedback; null for the mainline root or an explicit Explorer board with no move. */
+  feedback: BranchFeedback | null;
+}
+
 export interface ExploreState {
   fen: string;
   lastMove: [string, string] | null;
-  history: { fen: string; lastMove: [string, string] | null }[];
+  history: ExploreStep[];
   /** Ply of the review the board was branched from. */
   from: number;
+  evaluation: PositionEvaluation | null;
+  feedback: BranchFeedback | null;
 }
 
 export interface PendingPromotion {

@@ -5,7 +5,7 @@ import {
   type Phase,
   type SideAccuracy,
 } from '../data/types';
-import { formatClock, hasClockData, timeCard } from '../logic/clock';
+import { describeTimeControl, formatClock, hasClockData, timeCard } from '../logic/clock';
 import {
   blunderCauses,
   classCounts,
@@ -145,9 +145,9 @@ function timeBlock(s: AppState): string {
     `<div class="stat-row">
       <div class="stat"><span class="stat-n">${onset}</span><span class="stat-l">Time pressure began</span></div>
       <div class="stat"><span class="stat-n">${card.epLostUnder10s.toFixed(2)}</span><span class="stat-l">Points lost under 10 s</span></div>
-      <div class="stat"><span class="stat-n">${card.trivialSeconds}s</span><span class="stat-l">On book and forced moves</span></div>
+      <div class="stat"><span class="stat-n">${card.trivialSeconds.toFixed(1)}s</span><span class="stat-l">On book and forced moves</span></div>
     </div>
-    <p class="muted small">${escapeHtml(tc.raw)} \u00b7 ${tc.speed ?? 'unknown speed'} \u00b7 final clocks ${formatClock(b.game.moves.at(-2)?.clock_ms ?? null)} / ${formatClock(b.game.moves.at(-1)?.clock_ms ?? null)}</p>`,
+    <p class="muted small">${escapeHtml(describeTimeControl(tc) || tc.raw)} \u00b7 ${tc.speed ?? 'unknown speed'} \u00b7 final clocks ${formatClock(b.game.moves.at(-2)?.clock_ms ?? null)} / ${formatClock(b.game.moves.at(-1)?.clock_ms ?? null)}</p>`,
   );
 }
 

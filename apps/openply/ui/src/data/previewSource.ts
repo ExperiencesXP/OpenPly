@@ -17,6 +17,7 @@ import type {
   Unsubscribe,
 } from './appTypes';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
+import { positionEvaluationAt } from '../logic/branch';
 import { accuracyReports } from './derive';
 import { FixtureSource } from './fixtureSource';
 import type { SetSettingsOptions } from './source';
@@ -27,6 +28,7 @@ import {
   type GameResult,
   type MoveClass,
   type PlyAnalysis,
+  type PositionEvaluation,
   type ReviewBundle,
   type ReviewSettings,
   type Speed,
@@ -338,6 +340,16 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
     const coach = buildCoachNotes(game, analysis, tpl.positions);
     return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis) };
+  }
+
+  /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */
+  async analysePosition(fen: string, _depth: number): Promise<PositionEvaluation> {
+    await this.ready;
+    for (const template of TEMPLATES) {
+      const hit = positionEvaluationAt(await this.templateBundle(template), fen);
+      if (hit) return hit;
+    }
+    throw new Error('No cached engine analysis exists for this branch position in the browser preview.');
   }
 
   override async getGame(id: string): Promise<Game> {
