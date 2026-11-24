@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-use openply_analysis::RULES_VERSION;
+use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
 use openply_core::archive::{Archive, GameQuery, GameSummary, UpsertOutcome};
 use openply_core::{
@@ -642,11 +642,66 @@ impl Backend {
             .ok_or_else(|| AppError::GameNotFound(id.to_string()))
     }
 
+    /// The stored analysis, regraded first when it predates the current grading rules. Every
+    /// review read (analysis, bundle, coach notes, summary line) goes through here.
     fn analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
+        let stored = {
+            let archive = lock(&self.archive);
+            archive
+                .get_analysis(&GameId(id.to_string()), None)?
+                .ok_or_else(|| AppError::NotAnalysed(id.to_string()))?
+        };
+        if stored.grading.rules_version == RULES_VERSION {
+            return Ok(stored);
+        }
+        Ok(self.regrade(id, stored))
+    }
+
+    /// Re-grade an analysis stored under older rules from its stored evals (no engine run, a few
+    /// milliseconds) and keep the result. On any failure the stored analysis is served unchanged:
+    /// a review must never stop opening because of a rules upgrade.
+    fn regrade(&self, id: &str, stored: GameAnalysis) -> GameAnalysis {
+        let Ok(game) = self.game(id) else {
+            return stored;
+        };
         let archive = lock(&self.archive);
-        archive
-            .get_analysis(&GameId(id.to_string()), None)?
-            .ok_or_else(|| AppError::NotAnalysed(id.to_string()))
+        let evals = match archive.get_evals(&game.id, None) {
+            Ok(Some(evals)) => evals,
+            Ok(None) => return stored,
+            Err(error) => {
+                tracing::warn!(game = %id, %error, "could not read evals to regrade");
+                return stored;
+            }
+        };
+        let settings = self.settings.get();
+        let options = GradeOptions {
+            accuracy_method: settings.accuracy_method,
+            turning_points: settings.turning_point_layer,
+        };
+        match grade_game(
+            &game,
+            &evals,
+            &grade_context(&game),
+            &options,
+            crate::now_ms(),
+        ) {
+            Ok(regraded) => {
+                if let Err(error) = archive.put_analysis(&regraded) {
+                    tracing::warn!(game = %id, %error, "could not store the regraded analysis");
+                }
+                tracing::info!(
+                    game = %id,
+                    from = %stored.grading.rules_version,
+                    to = RULES_VERSION,
+                    "regraded under the current rules"
+                );
+                regraded
+            }
+            Err(error) => {
+                tracing::warn!(game = %id, %error, "regrading failed; serving the stored analysis");
+                stored
+            }
+        }
     }
 
     fn account(
@@ -882,6 +937,45 @@ mod tests {
             archive.put_analysis(&analysis).unwrap();
         }
         (dir, backend, game)
+    }
+
+    #[test]
+    fn an_analysis_graded_under_older_rules_is_regraded_from_its_evals_on_read() {
+        let (_dir, backend, game) = with_fixture_game();
+        // Pretend the stored analysis predates the current grading rules.
+        {
+            let archive = lock(&backend.archive);
+            let mut stale = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            stale.grading.rules_version = "openply-grading-1".to_string();
+            archive.put_analysis(&stale).unwrap();
+        }
+        let bundle = backend.get_bundle(game.id.as_str()).unwrap();
+        assert_eq!(bundle.analysis.grading.rules_version, RULES_VERSION);
+        // Kept, so the next read (and the library) sees the new grades without regrading again.
+        let stored = lock(&backend.archive)
+            .get_analysis(&game.id, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.grading.rules_version, RULES_VERSION);
+        assert_eq!(stored.plies.len(), bundle.analysis.plies.len());
+        assert_eq!(stored.depth, bundle.analysis.depth);
+        assert_eq!(stored.status, bundle.analysis.status);
+    }
+
+    #[test]
+    fn an_analysis_without_stored_evals_is_returned_as_stored() {
+        let (_dir, backend) = backend();
+        let (game, evals) = testing::analysed_fixture();
+        let mut stale = testing::grade(&game, &evals);
+        stale.grading.rules_version = "openply-grading-1".to_string();
+        {
+            let archive = lock(&backend.archive);
+            archive.upsert_game(&game).unwrap();
+            // No evals stored: nothing to regrade from, so the stored grades are served.
+            archive.put_analysis(&stale).unwrap();
+        }
+        let analysis = backend.get_analysis(game.id.as_str()).unwrap();
+        assert_eq!(analysis.grading.rules_version, "openply-grading-1");
     }
 
     #[test]
