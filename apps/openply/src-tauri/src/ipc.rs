@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use openply_coach::{CoachNote, Span};
 use openply_core::archive::GameQuery;
-use openply_core::{Game, GameAnalysis, LinkedAccount, Platform};
+use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use tauri::State;
 
 use crate::bundle::ReviewBundle;
@@ -131,6 +131,16 @@ pub async fn request_analysis(state: Shared<'_>, id: String) -> Result<RequestOu
 #[tauri::command(rename_all = "snake_case")]
 pub async fn cancel_analysis(state: Shared<'_>, id: String) -> Result<bool, AppError> {
     Ok(state.cancel_analysis(&id))
+}
+
+/// Bounded Multi-PV 3 analysis of one try-a-move position, sharing the queue's UCI process.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn analyse_position(
+    state: Shared<'_>,
+    fen: String,
+    depth: u16,
+) -> Result<PositionEval, AppError> {
+    state.analyse_position(&fen, depth).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

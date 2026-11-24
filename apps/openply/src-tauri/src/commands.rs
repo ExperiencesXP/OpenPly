@@ -14,7 +14,7 @@ use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
 use openply_core::archive::{Archive, GameQuery, GameSummary, UpsertOutcome};
 use openply_core::{
     Color, Game, GameAnalysis, GameId, GradingContext, LinkedAccount, Opening, Platform, Player,
-    Result as CoreResult, Speed,
+    PositionEval, Result as CoreResult, Speed,
 };
 use openply_import::ImportError;
 use openply_import::chesscom::{ChessComClient, SyncOptions};
@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::bundle::{ReviewBundle, build_bundle};
 use openply_engine::discover::Candidate;
 
-use crate::engine::{EngineState, EngineStatus, HASH_MB, default_threads};
+use crate::engine::{EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads};
 use crate::error::AppError;
 use crate::queue::{
     AnalysisPhase, AnalysisQueue, EventSink, Jobs, RequestOutcome, Runner, SettingsSource, Worker,
@@ -228,6 +228,7 @@ pub struct Backend {
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
     events: Arc<dyn EventSink>,
+    position: Option<Arc<dyn PositionAnalyser>>,
     runner: Mutex<Option<Box<dyn Runner>>>,
     jobs: Mutex<Option<Jobs>>,
     threads: u16,
@@ -261,11 +262,18 @@ impl Backend {
             engine,
             queue: Arc::new(queue),
             events,
+            position: None,
             runner: Mutex::new(Some(runner)),
             jobs: Mutex::new(Some(jobs)),
             threads,
             hash_mb,
         })
+    }
+
+    /// Attach the shared engine's bounded branch-search handle without changing the queue contract.
+    pub fn with_position_analyser(mut self, analyser: Arc<dyn PositionAnalyser>) -> Backend {
+        self.position = Some(analyser);
+        self
     }
 
     /// The worker future, once. `None` when it was already taken.
@@ -395,6 +403,15 @@ impl Backend {
         self.queue.cancel(id)
     }
 
+    /// Analyse one branch position through the app's shared engine, with scores from the side to move.
+    pub async fn analyse_position(&self, fen: &str, depth: u16) -> Result<PositionEval, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
     /// Queue status, or - for a game that is not queued any more - the stored analysis' status.
     pub fn analysis_status(&self, id: &str) -> Option<AnalysisPhase> {
         let state = self.queue.state();
@@ -405,9 +422,19 @@ impl Backend {
             .get_analysis(&GameId(id.to_string()), None)
             .ok()
             .flatten()?;
+        let maximum = self
+            .settings
+            .get()
+            .engine_depths
+            .unwrap_or_default()
+            .maximum;
         Some(match stored.status {
-            openply_core::AnalysisStatus::Complete => AnalysisPhase::Complete,
-            openply_core::AnalysisStatus::Partial => AnalysisPhase::Partial,
+            openply_core::AnalysisStatus::Complete if stored.depth >= maximum => {
+                AnalysisPhase::Complete
+            }
+            openply_core::AnalysisStatus::Complete | openply_core::AnalysisStatus::Partial => {
+                AnalysisPhase::Partial
+            }
         })
     }
 
@@ -875,10 +902,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::PositionAnalyser;
     use crate::queue::{AnalyseRequest, BoxFuture, EventSink, Runner};
     use crate::settings::ThemeName;
     use crate::testing;
-    use openply_core::{AccuracyMethod, GameEvals, MoveClass, MoveRecord};
+    use openply_core::{
+        AccuracyMethod, GameEvals, Line, MoveClass, MoveRecord, PositionEval, START_FEN, Score,
+    };
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
     use tokio::sync::{mpsc, watch};
@@ -894,6 +924,35 @@ mod tests {
             _cancel: watch::Receiver<bool>,
         ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
             Box::pin(async { Err(EngineError::Cancelled) })
+        }
+    }
+
+    #[derive(Default)]
+    struct ScriptedPositions {
+        calls: Mutex<Vec<(String, u16)>>,
+    }
+
+    impl PositionAnalyser for ScriptedPositions {
+        fn analyse_position<'a>(
+            &'a self,
+            fen: &'a str,
+            depth: u16,
+        ) -> BoxFuture<'a, Result<PositionEval, EngineError>> {
+            Box::pin(async move {
+                lock(&self.calls).push((fen.to_string(), depth));
+                let line = |uci: &str| Line {
+                    uci: uci.to_string(),
+                    score: Score::Cp(20),
+                    pv: vec![uci.to_string()],
+                    depth,
+                    nodes: None,
+                };
+                Ok(PositionEval {
+                    fen: fen.to_string(),
+                    depth,
+                    lines: vec![line("e2e4"), line("d2d4"), line("g1f3")],
+                })
+            })
         }
     }
 
@@ -1299,6 +1358,24 @@ mod tests {
         assert_eq!(lock(&backend.queue.state()).pending(), 0);
     }
 
+    #[tokio::test]
+    async fn analyse_position_returns_the_scripted_engines_side_to_move_lines() {
+        let (_dir, backend) = backend();
+        let scripted = Arc::new(ScriptedPositions::default());
+        let backend = backend.with_position_analyser(scripted.clone());
+
+        let eval = backend.analyse_position(START_FEN, 10).await.unwrap();
+
+        assert_eq!(eval.fen, START_FEN);
+        assert_eq!(eval.depth, 10);
+        assert_eq!(eval.lines.len(), 3);
+        assert!(eval.lines.iter().all(|line| line.score == Score::Cp(20)));
+        assert_eq!(
+            lock(&scripted.calls).as_slice(),
+            &[(START_FEN.to_string(), 10)]
+        );
+    }
+
     #[test]
     fn requesting_analysis_queues_a_real_game_and_cancels() {
         let (_dir, backend, game) = with_fixture_game();
@@ -1311,6 +1388,37 @@ mod tests {
         assert!(backend.cancel_analysis(id));
         assert!(!backend.cancel_analysis(id), "already cancelled");
         assert_eq!(backend.analysis_status(id), Some(AnalysisPhase::Cancelled));
+    }
+
+    #[test]
+    fn stored_depth_18_is_not_complete_while_the_configured_maximum_is_24() {
+        let (_dir, backend, game) = with_fixture_game();
+        {
+            let archive = lock(&backend.archive);
+            let mut stored = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            stored.depth = 18;
+            stored.status = openply_core::AnalysisStatus::Complete;
+            archive.put_analysis(&stored).unwrap();
+        }
+
+        assert_eq!(
+            backend.analysis_status(game.id.as_str()),
+            Some(AnalysisPhase::Partial),
+            "the grader's depth-18 completeness is not the configured pass ladder's completeness"
+        );
+
+        let mut settings = backend.get_settings();
+        settings.engine_depths = Some(crate::settings::EngineDepths {
+            fast: 12,
+            deep: 18,
+            maximum: 18,
+        });
+        backend.set_settings(settings, None).unwrap();
+        assert_eq!(
+            backend.analysis_status(game.id.as_str()),
+            Some(AnalysisPhase::Complete),
+            "a deepest pass skipped as already deep enough is complete"
+        );
     }
 
     #[test]

@@ -30,6 +30,28 @@ describe('PreviewSource archive', () => {
     expect(await src.listLibrary({ player: 'nobody-here', limit: 5 })).toHaveLength(0);
   });
 
+  it('returns complete library rows and sorts by accuracy and owning-side rating', async () => {
+    const src = new PreviewSource(120, 0);
+    const rows = await src.listLibrary({ limit: 120 });
+    const analysed = rows.find((r) => r.analysed && r.accuracy != null)!;
+    expect(analysed.white?.name).toBeTruthy();
+    expect(analysed.black?.name).toBeTruthy();
+    expect(analysed.time_control_raw).toBeTruthy();
+    expect(analysed.favourite).toBe(false);
+    expect(analysed.analysis_depth).toBe(24);
+    expect(analysed.ply_count).toBeGreaterThan(0);
+
+    const byAccuracy = await src.listLibrary({ sort: 'accuracy_first', limit: 120 });
+    const accuracies = byAccuracy.map((r) => r.accuracy).filter((a): a is number => a != null);
+    expect([...accuracies].sort((a, b) => b - a)).toEqual(accuracies);
+    expect(byAccuracy.at(-1)?.accuracy).toBeNull();
+
+    const byRating = await src.listLibrary({ sort: 'rating_first', limit: 120 });
+    const ratings = byRating.map((r) => (r.user_color === 'b' ? r.black?.rating : r.white?.rating));
+    const rated = ratings.filter((r): r is number => r != null);
+    expect([...rated].sort((a, b) => b - a)).toEqual(rated);
+  });
+
   it('toggles favourites and filters on them', async () => {
     const src = new PreviewSource(10, 0);
     const [first] = await src.listLibrary({ limit: 1 });
@@ -136,6 +158,15 @@ describe('PreviewSource settings and the during-game warning', () => {
     expect(s.theme).toBe(DEFAULT_SETTINGS.theme);
     expect(s.sealed_live).toBe(false);
   });
+
+  it('reads the current Ply Link registration before and after explicit changes', async () => {
+    const src = new PreviewSource(5, 0);
+    expect((await src.linkHostStatus()).installed).toBe(false);
+    await src.installLinkHost();
+    expect((await src.linkHostStatus()).installed).toBe(true);
+    await src.uninstallLinkHost();
+    expect((await src.linkHostStatus()).installed).toBe(false);
+  });
 });
 
 describe('PreviewSource import and accounts', () => {
@@ -183,5 +214,15 @@ describe('PreviewSource import and accounts', () => {
     await src.removeAccount('chesscom', 'hikaru');
     expect((await src.listAccounts()).length).toBe(before.length);
     await expect(src.addAccount('chesscom', '  ')).rejects.toThrow(/username/);
+  });
+
+  it('emits live sync totals for the account being imported', async () => {
+    const src = new PreviewSource(5, 0);
+    const events: { platform: string; username: string; fetched: number; inserted: number }[] = [];
+    await src.onSyncProgress((progress) => events.push(progress));
+    const outcome = await src.syncAccount('lichess', 'DrNykterstein');
+    expect(events.length).toBeGreaterThan(2);
+    expect(events[0]).toEqual({ platform: 'lichess', username: 'DrNykterstein', fetched: 0, inserted: 0 });
+    expect(events.at(-1)).toEqual({ platform: 'lichess', username: 'DrNykterstein', fetched: outcome.fetched, inserted: outcome.inserted });
   });
 });

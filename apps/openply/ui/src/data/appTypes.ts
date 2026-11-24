@@ -19,7 +19,7 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
   unknown: 'Other',
 };
 
-export type GameSort = 'newest_first' | 'oldest_first';
+export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
 export interface GameQuery {
@@ -139,6 +139,14 @@ export interface SyncOutcome {
   synced_until: number | null;
 }
 
+/** Running totals delivered by the desktop `sync-progress` event. */
+export interface SyncProgress {
+  platform: string;
+  username: string;
+  fetched: number;
+  inserted: number;
+}
+
 export interface LinkHostReport {
   installed: boolean;
   host: string;
@@ -172,8 +180,10 @@ export interface AppSource extends ReviewSource {
   sealedLiveWarning(): Promise<SealedLiveWarning>;
   installLinkHost(): Promise<LinkHostReport>;
   uninstallLinkHost(): Promise<LinkHostReport>;
+  linkHostStatus(): Promise<LinkHostReport>;
 
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;
+  onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe>;
   onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe>;
 }
 

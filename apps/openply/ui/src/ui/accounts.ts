@@ -158,7 +158,8 @@ export class AccountsPanel {
       : 'Not synced yet';
     let detail = `<span class="muted">${escapeHtml(last)}</span>`;
     if (sync) {
-      detail = `<span class="acct-prog" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>Fetching games from ${escapeHtml(label)}\u2026 <b data-since="${sync.startedAt}">${Math.max(0, Math.round((Date.now() - sync.startedAt) / 1000))} s</b></span></span>`;
+      const counts = `${formatCount(sync.fetched)} fetched · ${formatCount(sync.inserted)} new`;
+      detail = `<span class="acct-prog" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>Fetching games from ${escapeHtml(label)}… <b data-sync-count>${escapeHtml(counts)}</b> · <b data-since="${sync.startedAt}">${Math.max(0, Math.round((Date.now() - sync.startedAt) / 1000))} s</b></span></span>`;
     } else if (result && 'error' in result) {
       detail = `<span class="acct-res is-warn" role="alert">${icons.warn(14)}<span>${escapeHtml(result.error)}</span></span>`;
     } else if (result && 'outcome' in result) {

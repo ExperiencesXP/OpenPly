@@ -105,6 +105,7 @@ export class SettingsView {
     this.active = active;
     if (!active) return;
     void this.refreshEngine();
+    void this.refreshLink();
     this.render();
     if (route?.section) this.jump(route.section);
   }
@@ -343,6 +344,16 @@ export class SettingsView {
         void this.saveEngine({ engine_depths: check.depths }, `Depths saved: ${check.depths.fast}, ${check.depths.deep}, ${check.depths.maximum}.`);
       }
     });
+  }
+
+  private async refreshLink(): Promise<void> {
+    try {
+      const report = await this.deps.source.linkHostStatus();
+      this.link = { report, busy: null, error: null };
+    } catch (e) {
+      this.link = { ...this.link, error: `Could not read the Ply Link host state: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    this.render();
   }
 
   private async runLink(kind: 'install' | 'uninstall'): Promise<void> {
