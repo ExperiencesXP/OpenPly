@@ -45,6 +45,10 @@ pub fn insights(
 }
 
 #[cfg(test)]
+mod archive_tests;
+#[cfg(test)]
+mod testarchive;
+#[cfg(test)]
 mod testkit;
 #[cfg(test)]
 mod tests;
