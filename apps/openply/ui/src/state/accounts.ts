@@ -1,9 +1,11 @@
-import type { Account, AccountPlatform, AppSource, SyncOutcome } from '../data/appTypes';
+import type { Account, AccountPlatform, AppSource, SyncOutcome, SyncProgress } from '../data/appTypes';
 
 export interface SyncState {
   platform: string;
   username: string;
   startedAt: number;
+  fetched: number;
+  inserted: number;
 }
 
 export interface AccountsState {
@@ -27,7 +29,20 @@ export class AccountsModel {
   /** Called after any sync that stored games, so the library can reload. */
   onGamesChanged: (() => void) | null = null;
 
-  constructor(private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'removeAccount' | 'syncAccount'>) {}
+  constructor(private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'removeAccount' | 'syncAccount' | 'onSyncProgress'>) {
+    void this.source.onSyncProgress((progress) => this.onProgress(progress));
+  }
+
+  private onProgress(progress: SyncProgress): void {
+    const key = accountKey(progress.platform, progress.username);
+    if (!this.state.syncing.some((sync) => accountKey(sync.platform, sync.username) === key)) return;
+    this.set({
+      syncing: this.state.syncing.map((sync) =>
+        accountKey(sync.platform, sync.username) === key
+          ? { ...sync, fetched: progress.fetched, inserted: progress.inserted }
+          : sync),
+    });
+  }
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -75,7 +90,7 @@ export class AccountsModel {
     const key = accountKey(platform, username);
     const results = { ...this.state.results };
     delete results[key];
-    this.set({ syncing: [...this.state.syncing, { platform, username, startedAt: Date.now() }], results });
+    this.set({ syncing: [...this.state.syncing, { platform, username, startedAt: Date.now(), fetched: 0, inserted: 0 }], results });
     try {
       const outcome = await this.source.syncAccount(platform, username);
       this.set({ results: { ...this.state.results, [key]: { outcome } } });

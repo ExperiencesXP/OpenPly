@@ -14,6 +14,7 @@ import type {
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
+  SyncProgress,
   Unsubscribe,
 } from './appTypes';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
@@ -172,6 +173,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private jobs = new Map<string, Job>();
   private queueOrder: string[] = [];
   private progressHandlers = new Set<(p: AnalysisProgress) => void>();
+  private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
   private settingsCache: ReviewSettings | null = null;
   private linkInstalled = false;
@@ -555,6 +557,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {
     await this.ready;
     const name = username.trim();
+    this.emitSync({ platform, username: name, fetched: 0, inserted: 0 });
     if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, 1800));
     if (/^nosuch|^missing/i.test(name)) {
       throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
@@ -580,10 +583,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
         analysed: false,
         favourite: false,
       });
+      this.emitSync({ platform, username: name, fetched: i + 1, inserted: i + 1 });
     }
     const list = await this.listAccounts();
     this.accounts = list.map((a) => (a.platform === platform && a.username === username ? { ...a, last_sync_at: now, synced_until: now } : a));
     this.writeJson(ACCOUNTS_KEY, this.accounts);
+    this.emitSync({ platform, username: name, fetched: fresh + 3, inserted: fresh });
     return { platform, username: name, fetched: fresh + 3, inserted: fresh, updated: 0, duplicates: 3, synced_until: now };
   }
 
@@ -649,6 +654,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     for (const h of this.progressHandlers) h(p);
   }
 
+  private emitSync(p: SyncProgress): void {
+    for (const h of this.syncHandlers) h(p);
+  }
+
   async engineStatus(): Promise<EngineStatus> {
     return {
       path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
@@ -677,6 +686,16 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return { installed: false, host: 'org.openply.link', manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json', registry_key: null };
   }
 
+  async linkHostStatus(): Promise<LinkHostReport> {
+    await this.latency();
+    return {
+      installed: this.linkInstalled,
+      host: 'org.openply.link',
+      manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json',
+      registry_key: this.linkInstalled ? 'HKCU\\Software\\Mozilla\\NativeMessagingHosts\\org.openply.link' : null,
+    };
+  }
+
   get linkHostInstalled(): boolean {
     return this.linkInstalled;
   }
@@ -684,6 +703,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     this.progressHandlers.add(handler);
     return () => this.progressHandlers.delete(handler);
+  }
+
+  async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {
+    this.syncHandlers.add(handler);
+    return () => this.syncHandlers.delete(handler);
   }
 
   async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Account, AnalysisProgress, SyncOutcome } from '../data/appTypes';
+import type { Account, AnalysisProgress, SyncOutcome, SyncProgress } from '../data/appTypes';
 import { AccountsModel, accountKey } from './accounts';
 import { LiveModel } from './live';
 
@@ -7,8 +7,10 @@ const outcome: SyncOutcome = { platform: 'lichess', username: 'thibault', fetche
 
 function fakeAccounts() {
   let list: Account[] = [];
+  let progressHandler: ((progress: SyncProgress) => void) | undefined;
   return {
     list: () => list,
+    emitProgress: (progress: SyncProgress) => progressHandler?.(progress),
     source: {
       listAccounts: vi.fn(async () => list.map((a) => ({ ...a }))),
       addAccount: vi.fn(async (platform: string, username: string) => {
@@ -20,6 +22,10 @@ function fakeAccounts() {
         list = list.filter((a) => !(a.platform === platform && a.username === username));
       }),
       syncAccount: vi.fn(async () => outcome),
+      onSyncProgress: vi.fn(async (handler: (progress: SyncProgress) => void) => {
+        progressHandler = handler;
+        return () => undefined;
+      }),
     },
   };
 }
@@ -52,6 +58,23 @@ describe('AccountsModel', () => {
     await run;
     expect(model.isSyncing('lichess', 'thibault')).toBe(false);
     expect(source.syncAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates the visible sync with live fetched and inserted counts', async () => {
+    const { source, emitProgress } = fakeAccounts();
+    let release!: (o: SyncOutcome) => void;
+    source.syncAccount.mockImplementationOnce(() => new Promise<SyncOutcome>((r) => (release = r)));
+    const model = new AccountsModel(source);
+    await model.link('lichess', 'thibault', false);
+    const run = model.sync('lichess', 'thibault');
+
+    emitProgress({ platform: 'lichess', username: 'thibault', fetched: 4, inserted: 2 });
+    expect(model.state.syncing[0]).toMatchObject({ fetched: 4, inserted: 2 });
+    emitProgress({ platform: 'lichess', username: 'someone-else', fetched: 99, inserted: 99 });
+    expect(model.state.syncing[0]).toMatchObject({ fetched: 4, inserted: 2 });
+
+    release(outcome);
+    await run;
   });
 
   it('keeps the error of a failed sync and does not reload the library', async () => {
