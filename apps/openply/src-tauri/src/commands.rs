@@ -405,9 +405,14 @@ impl Backend {
             .get_analysis(&GameId(id.to_string()), None)
             .ok()
             .flatten()?;
+        let maximum = self.settings.get().engine_depths.unwrap_or_default().maximum;
         Some(match stored.status {
-            openply_core::AnalysisStatus::Complete => AnalysisPhase::Complete,
-            openply_core::AnalysisStatus::Partial => AnalysisPhase::Partial,
+            openply_core::AnalysisStatus::Complete if stored.depth >= maximum => {
+                AnalysisPhase::Complete
+            }
+            openply_core::AnalysisStatus::Complete | openply_core::AnalysisStatus::Partial => {
+                AnalysisPhase::Partial
+            }
         })
     }
 
