@@ -1,6 +1,6 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-2",
+  "rules_version": "openply-grading-3",
   "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
   "precedence": "Forced -> Book -> Brilliant -> Great -> Miss -> loss bands",
   "sources": {
@@ -30,8 +30,8 @@
       "expected_overridden_band": null
     },
     {
-      "name": "best_tie_within_five_thousandths",
-      "rationale": "A tie inside 0.005 EP of the engine's move is Best (spec 3.1).",
+      "name": "no_ep_tie_for_a_move_that_is_not_the_engines",
+      "rationale": "Since openply-grading-3 there is no EP tie: a move that is not the engine's first choice is at most Excellent however small its loss (spec 3.1, chess.com: 'Best: the chess engine's top choice').",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -44,7 +44,7 @@
         "missed_forced_win": false,
         "rating": 1500
       },
-      "expected_class": "best",
+      "expected_class": "excellent",
       "expected_overridden_band": null
     },
     {
@@ -269,7 +269,7 @@
       "facts": {
         "legal_moves": 0,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.5,
         "ep_after": 0.5,
         "ep_second_best": null,
@@ -287,7 +287,7 @@
       "facts": {
         "legal_moves": 1,
         "in_book": true,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.5,
         "ep_after": 0.5,
         "ep_second_best": null,
@@ -341,7 +341,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": true,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.6,
         "ep_after": 0.6,
         "ep_second_best": null,
@@ -359,7 +359,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.6,
         "ep_after": 0.6,
         "ep_second_best": null,
@@ -377,7 +377,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.6,
         "ep_after": 0.6,
         "ep_second_best": null,
@@ -395,7 +395,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.55,
         "ep_after": 0.55,
         "ep_second_best": null,
@@ -413,7 +413,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.55,
         "ep_after": 0.55,
         "ep_second_best": null,
@@ -431,7 +431,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.55,
         "ep_after": 0.55,
         "ep_second_best": null,
@@ -503,7 +503,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.95,
         "ep_after": 0.95,
         "ep_second_best": null,
@@ -557,7 +557,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.7,
         "ep_after": 0.7,
         "ep_second_best": 0.6,
@@ -575,7 +575,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.8,
         "ep_after": 0.8,
         "ep_second_best": 0.7,
@@ -593,7 +593,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.6,
         "ep_after": 0.6,
         "ep_second_best": 0.55,
@@ -611,7 +611,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.7,
         "ep_after": 0.7,
         "ep_second_best": 0.61,
@@ -629,7 +629,7 @@
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
+        "is_engine_best": true,
         "ep_before": 0.7,
         "ep_after": 0.7,
         "ep_second_best": null,

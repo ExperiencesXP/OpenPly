@@ -46,7 +46,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// Version of the grading rules. Bump on any threshold or rule change.
 /// `-2`: explicit forced-mate rules (Lichess `MateAdvice` plus "allowing mate in <= 3 is a
 /// Blunder") and no `Best` tie where EP saturates.
-pub const RULES_VERSION: &str = "openply-grading-2";
+/// `-3`: `Best` is the engine's choice or an identical same-search score (no EP tie); a move's
+/// class loss comes from the same multi-PV search when the move is among its lines.
+pub const RULES_VERSION: &str = "openply-grading-3";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -169,7 +171,7 @@ pub fn grade_game(
         let score_after = after_score.negate();
         let ep_before = winprob::expected_points(score_before);
         let ep_after = winprob::expected_points(score_after);
-        let loss = grade::ep_loss(ep_before, ep_after);
+        let loss = classification_loss(before_eval, &record.uci, ep_before, ep_after);
 
         let fen_after = fen_of(&after);
         let is_named = book.contains(&fen_after);
@@ -181,11 +183,11 @@ pub fn grade_game(
         let best_pv = best_line.map(|line| line.pv.clone()).unwrap_or_default();
         let engine_choice = best_uci.as_deref() == Some(record.uci.as_str());
         let mate_change = grade::mate_change(score_before, score_after);
-        // EP saturates at the ceiling, so a tie there must also hold on the raw score.
+        // Kept for the saturated-tie record; with grading-3 a non-engine move can only tie through
+        // an identical same-search score, so this no longer decides Best on its own.
         let tie_refused = grade::tie_refused(score_before, score_after);
         let is_engine_best = engine_choice
-            || (loss <= grade::BEST_TIE_EP + grade::EDGE_EPS
-                && !tie_refused
+            || (scored_identically(before_eval, &record.uci)
                 && mate_change == grade::MateChange::None);
         let ep_second_best = before_eval
             .lines
@@ -407,6 +409,46 @@ fn map_color(color: shakmaty::Color) -> Color {
 /// book's key convention.
 fn fen_of(position: &Chess) -> String {
     Fen::from_position(position, EnPassantMode::Legal).to_string()
+}
+
+/// The EP a move lost, as used for its class (rules `openply-grading-3`).
+///
+/// - Played move among the engine's lines: best line minus its line, both from the **same search**.
+///   Comparing against a fresh search of the position after the move mixes two searches; that one is
+///   a ply deeper, often scores the move equal or better, and the floored loss then read 0.
+/// - Played move absent from the lines: the engine ranked it below every line it kept, so it lost at
+///   least as much as the last line did. Take the larger of that floor and the after-move search.
+///
+/// Accuracy is unaffected: it keeps Lichess's before/after win percentages.
+fn classification_loss(before: &PositionEval, played: &str, ep_before: f64, ep_after: f64) -> f64 {
+    let after_search = grade::ep_loss(ep_before, ep_after);
+    let Some(best) = before.lines.first() else {
+        return after_search;
+    };
+    let ep_best = winprob::expected_points(best.score);
+    match before.lines.iter().find(|line| line.uci == played) {
+        Some(line) => grade::ep_loss(ep_best, winprob::expected_points(line.score)),
+        None => {
+            let last = before.lines.last().unwrap_or(best);
+            after_search.max(grade::ep_loss(
+                ep_best,
+                winprob::expected_points(last.score),
+            ))
+        }
+    }
+}
+
+/// A non-engine move ties for `Best` only when the same search scores it exactly like the first
+/// line (a transposition or an equal alternative), never on a small EP gap.
+fn scored_identically(before: &PositionEval, played: &str) -> bool {
+    let Some(best) = before.lines.first() else {
+        return false;
+    };
+    before
+        .lines
+        .iter()
+        .find(|line| line.uci == played)
+        .is_some_and(|line| line.score == best.score)
 }
 
 /// Score for a position that has no engine line because the game is over, in the side-to-move's
