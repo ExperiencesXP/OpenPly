@@ -880,10 +880,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::PositionAnalyser;
     use crate::queue::{AnalyseRequest, BoxFuture, EventSink, Runner};
     use crate::settings::ThemeName;
     use crate::testing;
-    use openply_core::{AccuracyMethod, GameEvals, MoveClass, MoveRecord};
+    use openply_core::{
+        AccuracyMethod, GameEvals, Line, MoveClass, MoveRecord, PositionEval, START_FEN, Score,
+    };
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
     use tokio::sync::{mpsc, watch};
@@ -899,6 +902,35 @@ mod tests {
             _cancel: watch::Receiver<bool>,
         ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
             Box::pin(async { Err(EngineError::Cancelled) })
+        }
+    }
+
+    #[derive(Default)]
+    struct ScriptedPositions {
+        calls: Mutex<Vec<(String, u16)>>,
+    }
+
+    impl PositionAnalyser for ScriptedPositions {
+        fn analyse_position<'a>(
+            &'a self,
+            fen: &'a str,
+            depth: u16,
+        ) -> BoxFuture<'a, Result<PositionEval, EngineError>> {
+            Box::pin(async move {
+                lock(&self.calls).push((fen.to_string(), depth));
+                let line = |uci: &str| Line {
+                    uci: uci.to_string(),
+                    score: Score::Cp(20),
+                    pv: vec![uci.to_string()],
+                    depth,
+                    nodes: None,
+                };
+                Ok(PositionEval {
+                    fen: fen.to_string(),
+                    depth,
+                    lines: vec![line("e2e4"), line("d2d4"), line("g1f3")],
+                })
+            })
         }
     }
 
@@ -1302,6 +1334,24 @@ mod tests {
             Err(AppError::GameNotFound(_))
         ));
         assert_eq!(lock(&backend.queue.state()).pending(), 0);
+    }
+
+    #[tokio::test]
+    async fn analyse_position_returns_the_scripted_engines_side_to_move_lines() {
+        let (_dir, backend) = backend();
+        let scripted = Arc::new(ScriptedPositions::default());
+        let backend = backend.with_position_analyser(scripted.clone());
+
+        let eval = backend.analyse_position(START_FEN, 10).await.unwrap();
+
+        assert_eq!(eval.fen, START_FEN);
+        assert_eq!(eval.depth, 10);
+        assert_eq!(eval.lines.len(), 3);
+        assert!(eval.lines.iter().all(|line| line.score == Score::Cp(20)));
+        assert_eq!(
+            lock(&scripted.calls).as_slice(),
+            &[(START_FEN.to_string(), 10)]
+        );
     }
 
     #[test]
