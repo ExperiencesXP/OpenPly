@@ -405,9 +405,10 @@ impl Backend {
 
     /// Analyse one branch position through the app's shared engine, with scores from the side to move.
     pub async fn analyse_position(&self, fen: &str, depth: u16) -> Result<PositionEval, AppError> {
-        let analyser = self.position.as_ref().ok_or_else(|| {
-            AppError::Engine("position analysis is not available".to_string())
-        })?;
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
     }
 
@@ -421,7 +422,12 @@ impl Backend {
             .get_analysis(&GameId(id.to_string()), None)
             .ok()
             .flatten()?;
-        let maximum = self.settings.get().engine_depths.unwrap_or_default().maximum;
+        let maximum = self
+            .settings
+            .get()
+            .engine_depths
+            .unwrap_or_default()
+            .maximum;
         Some(match stored.status {
             openply_core::AnalysisStatus::Complete if stored.depth >= maximum => {
                 AnalysisPhase::Complete

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
-use openply_engine::analyze::{Progress, analyse_game};
+use openply_engine::analyze::{GameEngine, Progress, SearchFuture, analyse_game_with};
 use openply_engine::discover::Candidate;
-use openply_engine::process::{Engine, EngineConfig, EngineIdentity};
+use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
 use openply_engine::{EngineError, Result as EngineResult};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
@@ -198,45 +198,50 @@ pub trait PositionAnalyser: Send + Sync {
     ) -> BoxFuture<'a, EngineResult<PositionEval>>;
 }
 
-/// Owns the app's single engine process and restarts it after a crash.
-pub struct EngineRunner {
+const POSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The process behind both queue searches and branch searches. The async lock is acquired for one
+/// UCI search at a time, never for a whole game, so queued branch work interleaves at position
+/// boundaries without a second engine or overlapping commands on one protocol stream.
+#[derive(Clone)]
+struct SharedEngine {
     state: Arc<EngineState>,
     threads: u16,
     hash_mb: u32,
-    engine: Option<Engine>,
-    identity: Option<EngineIdentity>,
+    engine: Arc<tokio::sync::Mutex<Option<Engine>>>,
+    identity: Arc<Mutex<Option<EngineIdentity>>>,
 }
 
-impl EngineRunner {
-    pub fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> EngineRunner {
-        EngineRunner {
+impl SharedEngine {
+    fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> SharedEngine {
+        SharedEngine {
             state,
             threads,
             hash_mb,
-            engine: None,
-            identity: None,
+            engine: Arc::new(tokio::sync::Mutex::new(None)),
+            identity: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Profile of the running engine, if it has started.
-    pub fn profile(&self) -> Option<EngineProfile> {
+    fn profile(&self) -> Option<EngineProfile> {
         self.identity
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
             .as_ref()
             .map(|identity| profile_for(identity, self.threads, self.hash_mb))
     }
 
-    pub fn threads(&self) -> u16 {
-        self.threads
-    }
-
-    pub fn hash_mb(&self) -> u32 {
-        self.hash_mb
-    }
-
-    async fn ensure_started(&mut self, path: &Path) -> EngineResult<()> {
-        if self.engine.is_some() {
+    async fn ensure_started(
+        &self,
+        slot: &mut Option<Engine>,
+        path: Option<&Path>,
+    ) -> EngineResult<()> {
+        if slot.is_some() {
             return Ok(());
         }
+        let path = path.ok_or_else(|| {
+            EngineError::NotFound("no engine is configured and none was discovered".to_string())
+        })?;
         let config = EngineConfig {
             path: path.to_path_buf(),
             threads: self.threads,
@@ -244,17 +249,155 @@ impl EngineRunner {
             options: Vec::new(),
         };
         let engine = Engine::start(config).await?;
-        self.identity = Some(engine.identity().clone());
+        *self
+            .identity
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(engine.identity().clone());
         self.state
             .set_running(true, Some(engine.identity().name.clone()));
-        self.engine = Some(engine);
+        *slot = Some(engine);
         Ok(())
     }
 
-    fn stop_tracking(&mut self) {
-        self.engine = None;
-        self.identity = None;
-        self.state.set_running(false, None);
+    async fn recover<T>(&self, result: &EngineResult<T>) {
+        if matches!(
+            result,
+            Err(EngineError::Crashed
+                | EngineError::Protocol(_)
+                | EngineError::Timeout(_)
+                | EngineError::Io(_))
+        ) {
+            // A dead or confused process must not be reused for the next job.
+            *self.engine.lock().await = None;
+            *self
+                .identity
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = None;
+            self.state.set_running(false, None);
+        }
+    }
+
+    async fn start_game(&self) -> EngineResult<()> {
+        let path = self.state.chosen();
+        let result = {
+            let mut slot = self.engine.lock().await;
+            self.ensure_started(&mut slot, path.as_deref()).await?;
+            GameEngine::new_game(slot.as_mut().expect("engine started")).await
+        };
+        self.recover(&result).await;
+        result
+    }
+
+    async fn search_one(
+        &self,
+        fen: &str,
+        limit: SearchLimit,
+        multipv: u16,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> EngineResult<PositionEval> {
+        let path = self.state.chosen();
+        let result = {
+            let mut slot = self.engine.lock().await;
+            self.ensure_started(&mut slot, path.as_deref()).await?;
+            GameEngine::analyse_one(
+                slot.as_mut().expect("engine started"),
+                fen,
+                limit,
+                multipv,
+                cancel,
+            )
+            .await
+        };
+        self.recover(&result).await;
+        result
+    }
+}
+
+impl GameEngine for SharedEngine {
+    fn new_game<'a>(&'a mut self) -> SearchFuture<'a, EngineResult<()>> {
+        Box::pin(self.start_game())
+    }
+
+    fn analyse_one<'a>(
+        &'a mut self,
+        fen: &'a str,
+        limit: SearchLimit,
+        multipv: u16,
+        cancel: &'a mut watch::Receiver<bool>,
+    ) -> SearchFuture<'a, EngineResult<PositionEval>> {
+        Box::pin(self.search_one(fen, limit, multipv, cancel))
+    }
+}
+
+impl PositionAnalyser for SharedEngine {
+    fn analyse_position<'a>(
+        &'a self,
+        fen: &'a str,
+        depth: u16,
+    ) -> BoxFuture<'a, EngineResult<PositionEval>> {
+        Box::pin(async move {
+            let path = self.state.chosen();
+            let result = {
+                let mut slot = self.engine.lock().await;
+                self.ensure_started(&mut slot, path.as_deref()).await?;
+                bounded_position(slot.as_mut().expect("engine started"), fen, depth).await
+            };
+            self.recover(&result).await;
+            result
+        })
+    }
+}
+
+/// Stop and drain a branch search at the timeout so the UCI stream stays synchronized for the
+/// queued game. Multi-PV 3 is part of the branch command's contract.
+async fn bounded_position(
+    engine: &mut Engine,
+    fen: &str,
+    depth: u16,
+) -> EngineResult<PositionEval> {
+    let handle = engine.handle();
+    let future = engine.analyse(fen, SearchLimit::Depth(position_depth(depth)), 3);
+    tokio::pin!(future);
+    tokio::select! {
+        result = &mut future => result,
+        _ = tokio::time::sleep(POSITION_TIMEOUT) => {
+            handle.stop();
+            match future.await {
+                Ok(_) | Err(EngineError::Cancelled) => Err(EngineError::Timeout(15_000)),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+
+/// Owns the app's single engine process and restarts it after a crash.
+pub struct EngineRunner {
+    shared: SharedEngine,
+}
+
+impl EngineRunner {
+    pub fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> EngineRunner {
+        EngineRunner {
+            shared: SharedEngine::new(state, threads, hash_mb),
+        }
+    }
+
+    /// A cloneable handle to the same process the queue uses, not a second engine.
+    pub fn position_analyser(&self) -> Arc<dyn PositionAnalyser> {
+        Arc::new(self.shared.clone())
+    }
+
+    /// Profile of the running engine, if it has started.
+    pub fn profile(&self) -> Option<EngineProfile> {
+        self.shared.profile()
+    }
+
+    pub fn threads(&self) -> u16 {
+        self.shared.threads
+    }
+
+    pub fn hash_mb(&self) -> u32 {
+        self.shared.hash_mb
     }
 }
 
@@ -271,36 +414,24 @@ impl Runner for EngineRunner {
                     "no engine is configured and none was discovered".to_string(),
                 ));
             };
-            self.ensure_started(path).await?;
+            {
+                let mut slot = self.shared.engine.lock().await;
+                self.shared.ensure_started(&mut slot, Some(path)).await?;
+            }
             let profile = self
                 .profile()
                 .ok_or_else(|| EngineError::Spawn("the engine reported no identity".to_string()))?;
-            let result = {
-                let engine = self
-                    .engine
-                    .as_mut()
-                    .ok_or_else(|| EngineError::Spawn("engine is not running".to_string()))?;
-                analyse_game(
-                    engine,
-                    &profile,
-                    request.game,
-                    request.passes,
-                    request.seed,
-                    progress,
-                    cancel,
-                )
-                .await
-            };
-            if let Err(
-                EngineError::Crashed
-                | EngineError::Protocol(_)
-                | EngineError::Timeout(_)
-                | EngineError::Io(_),
-            ) = &result
-            {
-                // A dead or confused process must not be reused for the next job.
-                self.stop_tracking();
-            }
+            let result = analyse_game_with(
+                &mut self.shared,
+                &profile,
+                request.game,
+                request.passes,
+                request.seed,
+                progress,
+                cancel,
+            )
+            .await;
+            self.shared.recover(&result).await;
             result
         })
     }
@@ -542,6 +673,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(game.positions.len(), 5);
-        assert!(game.positions.iter().all(|position| !position.fen.is_empty()));
+        assert!(
+            game.positions
+                .iter()
+                .all(|position| !position.fen.is_empty())
+        );
     }
 }

@@ -3,6 +3,8 @@
 //! caller can grade and show a full review after the fast pass and refine after each deeper one.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 
 use openply_core::{EngineProfile, Game, GameEvals, PositionEval, START_FEN};
 use tokio::sync::{mpsc, watch};
@@ -49,11 +51,58 @@ pub enum Progress {
     PassDone { pass: usize, evals: GameEvals },
 }
 
+pub type SearchFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// The per-position engine boundary. A shared implementation can hold its process lock only for
+/// one search, allowing a bounded branch request to interleave between game positions.
+pub trait GameEngine: Send {
+    fn new_game<'a>(&'a mut self) -> SearchFuture<'a, Result<()>>;
+
+    fn analyse_one<'a>(
+        &'a mut self,
+        fen: &'a str,
+        limit: SearchLimit,
+        multipv: u16,
+        cancel: &'a mut watch::Receiver<bool>,
+    ) -> SearchFuture<'a, Result<PositionEval>>;
+}
+
+impl GameEngine for Engine {
+    fn new_game<'a>(&'a mut self) -> SearchFuture<'a, Result<()>> {
+        Box::pin(Engine::new_game(self))
+    }
+
+    fn analyse_one<'a>(
+        &'a mut self,
+        fen: &'a str,
+        limit: SearchLimit,
+        multipv: u16,
+        cancel: &'a mut watch::Receiver<bool>,
+    ) -> SearchFuture<'a, Result<PositionEval>> {
+        let handle = self.handle();
+        Box::pin(async move { analyse_one(self, &handle, fen, limit, multipv, cancel).await })
+    }
+}
+
 /// Analyse `game` with each pass in order, reusing `seed` evals (e.g. from the sealed live store)
 /// for any position already analysed at least as deep. Sends progress on `progress`; stops early
 /// with `EngineError::Cancelled` when `cancel` becomes true. Returns the deepest evals.
 pub async fn analyse_game(
     engine: &mut Engine,
+    profile: &EngineProfile,
+    game: &Game,
+    passes: &[Pass],
+    seed: &[PositionEval],
+    progress: mpsc::UnboundedSender<Progress>,
+    cancel: watch::Receiver<bool>,
+) -> Result<GameEvals> {
+    analyse_game_with(engine, profile, game, passes, seed, progress, cancel).await
+}
+
+/// [`analyse_game`] over a per-position engine boundary, so a shared engine can release its lock
+/// between positions without running two UCI searches at once.
+pub async fn analyse_game_with<E: GameEngine>(
+    engine: &mut E,
     profile: &EngineProfile,
     game: &Game,
     passes: &[Pass],
@@ -67,7 +116,6 @@ pub async fn analyse_game(
     // `ucinewgame` once per game, before the first position of the first pass.
     engine.new_game().await?;
 
-    let handle = engine.handle();
     let mut cancel = cancel;
 
     // Working evals: seeded where the store already knows the position at some depth.
@@ -92,15 +140,9 @@ pub async fn analyse_game(
                 _ => false,
             };
             if !already_deep_enough {
-                let eval = analyse_one(
-                    engine,
-                    &handle,
-                    &positions[index],
-                    pass.limit,
-                    pass.multipv,
-                    &mut cancel,
-                )
-                .await?;
+                let eval = engine
+                    .analyse_one(&positions[index], pass.limit, pass.multipv, &mut cancel)
+                    .await?;
                 current[index] = Some(eval);
             }
             let _ = progress.send(Progress::Position {
