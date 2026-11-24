@@ -104,6 +104,7 @@ pub struct GameFacts {
     pub lost_on_time: bool,
     pub user_rating: Option<u16>,
     pub opponent_rating: Option<u16>,
+    pub opponent: String,
     pub eco: Option<String>,
     pub opening_name: Option<String>,
     /// Even-pace per-move budget, 0 when the control is unknown or daily.
@@ -396,6 +397,21 @@ pub struct Trends {
     pub conversion: Conversion,
 }
 
+/// What the UI needs to label a game it links to, without a round trip per game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameBrief {
+    pub id: String,
+    pub opponent: String,
+    pub opponent_rating: Option<u16>,
+    pub outcome: Option<Outcome>,
+    pub color: Color,
+    pub started_at: Option<i64>,
+    pub speed: Option<Speed>,
+    pub opening: Option<String>,
+    pub accuracy: Option<f64>,
+    pub analysed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InsightsReport {
     pub generated_at: i64,
@@ -417,4 +433,6 @@ pub struct InsightsReport {
     pub claims: Vec<Claim>,
     pub focus: Vec<Focus>,
     pub trends: Trends,
+    /// Labels for the games the claims and tables link to (keyed by game id).
+    pub games: std::collections::BTreeMap<String, GameBrief>,
 }

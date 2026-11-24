@@ -155,6 +155,7 @@ pub fn load(
             lost_on_time,
             user_rating: user.rating,
             opponent_rating: opp.rating,
+            opponent: opp.name.clone(),
             eco: s.opening.as_ref().and_then(|o| o.eco.clone()),
             opening_name: s.opening.as_ref().map(|o| o.name.clone()),
             budget_ms: even_pace_budget_ms(&tc),

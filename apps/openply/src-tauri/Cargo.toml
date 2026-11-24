@@ -23,6 +23,7 @@ openply-analysis = { workspace = true }
 openply-coach = { workspace = true }
 openply-engine = { workspace = true }
 openply-import = { workspace = true }
+openply-insights = { workspace = true }
 openply-link = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

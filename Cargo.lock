@@ -2784,6 +2784,7 @@ dependencies = [
  "openply-core",
  "openply-engine",
  "openply-import",
+ "openply-insights",
  "openply-link",
  "serde",
  "serde_json",
