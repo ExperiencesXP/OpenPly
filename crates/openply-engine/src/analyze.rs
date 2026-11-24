@@ -173,6 +173,39 @@ pub async fn analyse_game_with<E: GameEngine>(
     })
 }
 
+/// Index of the first pass that still has work to do for `positions`, given what `seed` already
+/// knows; `passes.len()` when every pass is covered.
+///
+/// A pass is covered when every position the engine would search is already analysed at least as
+/// deep as the pass asks for. A closing position without lines (a checkmate or stalemate carries
+/// none) is not counted: it can never be searched deeper. Passes after the first uncovered one are
+/// never skipped, because a deeper pass builds on the shallower ones.
+pub fn first_missing_pass(positions: &[String], passes: &[Pass], seed: &[PositionEval]) -> usize {
+    let mut known: HashMap<String, &PositionEval> = HashMap::new();
+    for eval in seed {
+        known.insert(canonical_key(&eval.fen), eval);
+    }
+    let last = positions.len().saturating_sub(1);
+    for (pass_index, pass) in passes.iter().enumerate() {
+        let SearchLimit::Depth(limit) = pass.limit else {
+            return pass_index;
+        };
+        let covered =
+            positions
+                .iter()
+                .enumerate()
+                .all(|(index, fen)| match known.get(&canonical_key(fen)) {
+                    Some(eval) if eval.depth >= limit => true,
+                    Some(eval) => index == last && eval.lines.is_empty(),
+                    None => false,
+                });
+        if !covered {
+            return pass_index;
+        }
+    }
+    passes.len()
+}
+
 /// FENs of every position of a game: index 0 = start, index i = after ply i.
 pub fn game_positions(game: &Game) -> Result<Vec<String>> {
     let initial = if game.initial_fen.trim().is_empty() {
@@ -403,6 +436,90 @@ mod tests {
         assert_eq!(evals[1].fen, "fen-b");
         assert_eq!(evals[1].depth, 0);
         assert!(evals[1].lines.is_empty());
+    }
+
+    fn eval_at(fen: &str, depth: u16, with_line: bool) -> PositionEval {
+        PositionEval {
+            fen: fen.to_string(),
+            depth,
+            lines: if with_line {
+                vec![openply_core::Line {
+                    uci: "e2e4".into(),
+                    score: openply_core::Score::Cp(10),
+                    pv: vec!["e2e4".into()],
+                    depth,
+                    nodes: None,
+                }]
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    fn ladder() -> Vec<Pass> {
+        default_passes()
+    }
+
+    fn three_positions() -> Vec<String> {
+        let game = game_with(&[("e4", "e2e4"), ("e5", "e7e5")], START_FEN);
+        game_positions(&game).unwrap()
+    }
+
+    #[test]
+    fn with_nothing_stored_the_first_pass_is_missing() {
+        assert_eq!(first_missing_pass(&three_positions(), &ladder(), &[]), 0);
+    }
+
+    #[test]
+    fn a_stored_fast_pass_leaves_the_deeper_passes_missing() {
+        let fens = three_positions();
+        let seed: Vec<PositionEval> = fens.iter().map(|f| eval_at(f, 12, true)).collect();
+        assert_eq!(first_missing_pass(&fens, &ladder(), &seed), 1);
+    }
+
+    #[test]
+    fn a_stored_deep_pass_leaves_only_the_maximum_pass() {
+        let fens = three_positions();
+        let seed: Vec<PositionEval> = fens.iter().map(|f| eval_at(f, 18, true)).collect();
+        assert_eq!(first_missing_pass(&fens, &ladder(), &seed), 2);
+    }
+
+    #[test]
+    fn a_fully_deep_game_has_no_missing_pass() {
+        let fens = three_positions();
+        let seed: Vec<PositionEval> = fens.iter().map(|f| eval_at(f, 24, true)).collect();
+        assert_eq!(first_missing_pass(&fens, &ladder(), &seed), 3);
+    }
+
+    #[test]
+    fn one_shallow_position_keeps_its_pass_missing() {
+        let fens = three_positions();
+        let mut seed: Vec<PositionEval> = fens.iter().map(|f| eval_at(f, 18, true)).collect();
+        seed[1] = eval_at(&fens[1], 12, true);
+        assert_eq!(first_missing_pass(&fens, &ladder(), &seed), 1);
+    }
+
+    #[test]
+    fn a_terminal_last_position_without_lines_does_not_block_a_pass() {
+        let fens = three_positions();
+        let mut seed: Vec<PositionEval> = fens.iter().map(|f| eval_at(f, 24, true)).collect();
+        seed[2] = eval_at(&fens[2], 0, false);
+        assert_eq!(first_missing_pass(&fens, &ladder(), &seed), 3);
+        // ... but an unanalysed middle position still does.
+        let mut gap = seed.clone();
+        gap[1] = eval_at(&fens[1], 0, false);
+        assert_eq!(first_missing_pass(&fens, &ladder(), &gap), 0);
+    }
+
+    #[test]
+    fn a_time_limited_pass_is_never_covered() {
+        let fens = three_positions();
+        let seed: Vec<PositionEval> = fens.iter().map(|f| eval_at(f, 40, true)).collect();
+        let passes = vec![Pass {
+            limit: SearchLimit::MoveTimeMs(500),
+            multipv: 2,
+        }];
+        assert_eq!(first_missing_pass(&fens, &passes, &seed), 0);
     }
 
     #[test]
