@@ -51,7 +51,7 @@ pub fn median(values: &[f64]) -> Option<f64> {
 /// counts as half a point); `n` is the effective sample size. `n = 0` gives the uninformative
 /// `[0, 1]`.
 pub fn wilson(successes: f64, n: f64) -> (f64, f64) {
-    if !(n > 0.0) {
+    if n.is_nan() || n <= 0.0 {
         return (0.0, 1.0);
     }
     let wins = successes.clamp(0.0, n);
@@ -170,7 +170,7 @@ fn beta_cf(a: f64, b: f64, x: f64) -> f64 {
 
 /// Two-sided p-value of a Student t statistic with `df` degrees of freedom.
 pub fn t_two_sided_p(t: f64, df: f64) -> f64 {
-    if !t.is_finite() || !(df > 0.0) {
+    if !t.is_finite() || df.is_nan() || df <= 0.0 {
         return 1.0;
     }
     clamp01(inc_beta(df / 2.0, 0.5, df / (df + t * t)))
@@ -344,7 +344,7 @@ pub fn compare(
             (effect, se, if binary { f64::INFINITY } else { n1 - 1.0 })
         }
     };
-    if !(se > 0.0) || !se.is_finite() {
+    if se.is_nan() || se <= 0.0 || !se.is_finite() {
         // No variation at all: an exact tie is not a finding, a constant gap is not testable.
         return (effect == 0.0).then_some(Difference {
             effect,
@@ -477,7 +477,9 @@ mod tests {
 
     #[test]
     fn benjamini_hochberg_controls_the_false_discovery_rate() {
-        let ps = [0.001, 0.008, 0.039, 0.041, 0.042, 0.06, 0.074, 0.205, 0.212, 0.216];
+        let ps = [
+            0.001, 0.008, 0.039, 0.041, 0.042, 0.06, 0.074, 0.205, 0.212, 0.216,
+        ];
         let bh = benjamini_hochberg(&ps, 0.05);
         // Only the two smallest survive (0.008 <= 2/10 * 0.05 = 0.01).
         assert_eq!(bh.rejected.iter().filter(|r| **r).count(), 2);
@@ -554,11 +556,17 @@ mod tests {
     #[test]
     fn regression_finds_the_slope_and_its_significance() {
         let xs: Vec<f64> = (0..40).map(f64::from).collect();
-        let ys: Vec<f64> = xs.iter().map(|x| 70.0 + 0.2 * x + ((*x as i64 % 5) as f64 - 2.0)).collect();
+        let ys: Vec<f64> = xs
+            .iter()
+            .map(|x| 70.0 + 0.2 * x + ((*x as i64 % 5) as f64 - 2.0))
+            .collect();
         let r = linear_regression(&xs, &ys).unwrap();
         close(r.slope, 0.2, 0.03);
         assert!(r.p < 0.001);
-        let flat: Vec<f64> = xs.iter().map(|x| 70.0 + ((*x as i64 % 5) as f64 - 2.0)).collect();
+        let flat: Vec<f64> = xs
+            .iter()
+            .map(|x| 70.0 + ((*x as i64 % 5) as f64 - 2.0))
+            .collect();
         assert!(linear_regression(&xs, &flat).unwrap().p > 0.1);
         assert!(linear_regression(&[1.0, 2.0], &[1.0, 2.0]).is_none());
     }
