@@ -1,5 +1,6 @@
 import type { AnalysisProgress } from '../data/appTypes';
 import type { GameAnalysis } from '../data/types';
+import { DEFAULT_DEPTHS } from './engine';
 
 /** Pure helpers for refining an open review while deeper analysis passes land. */
 
@@ -32,6 +33,14 @@ export function passLabel(p: Pick<AnalysisProgress, 'pass'>): string {
   return `${Math.min(PASS_COUNT, p.pass + 1)} of ${PASS_COUNT}`;
 }
 
+/** Stored depth, not the backend's depth-18 `complete` flag, decides whether a deeper pass remains. */
+export function needsRefinement(
+  stored: Pick<GameAnalysis, 'status' | 'depth'> | null,
+  maximum = DEFAULT_DEPTHS.maximum,
+): boolean {
+  return stored != null && stored.depth < maximum;
+}
+
 /** One-line status for the analysis indicator; empty when there is nothing to say. */
 export interface LiveLike {
   status: AnalysisProgress['status'];
@@ -44,19 +53,23 @@ export interface LiveLike {
 export function analysisSummary(
   live: LiveLike | null,
   stored: Pick<GameAnalysis, 'status' | 'depth'> | null,
+  maximum = DEFAULT_DEPTHS.maximum,
 ): { text: string; busy: boolean; tone: 'busy' | 'done' | 'warn' | 'idle'; resumable: boolean } {
   if (live && (live.status === 'queued' || live.status === 'running')) {
-    if (live.status === 'queued') return { text: 'Queued for deeper analysis', busy: true, tone: 'busy', resumable: false };
+    if (live.status === 'queued') return { text: `Queued · pass ${passLabel(live)}`, busy: true, tone: 'busy', resumable: false };
     const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
-    return { text: `Refining \u00b7 depth ${live.depth || '\u2026'} \u00b7 ${pct}%`, busy: true, tone: 'busy', resumable: false };
+    return { text: `Refining · pass ${passLabel(live)} · depth ${live.depth || '…'} · ${pct}%`, busy: true, tone: 'busy', resumable: false };
   }
-  // Stopped (by the user, or by the engine) before the deepest pass: say so and offer to continue.
-  if ((live?.status === 'failed' || live?.status === 'cancelled') && stored?.status === 'partial') {
+  // A stopped job stays visible even when a usable stored review remains on screen.
+  if ((live?.status === 'failed' || live?.status === 'cancelled') && stored) {
     const why = live.status === 'failed' ? 'Analysis failed' : 'Analysis stopped';
-    return { text: `${why} at depth ${stored.depth}`, busy: false, tone: 'warn', resumable: true };
+    return { text: `${why} at depth ${stored.depth}`, busy: false, tone: 'warn', resumable: needsRefinement(stored, maximum) };
   }
   if (live?.status === 'failed') return { text: 'Analysis failed', busy: false, tone: 'warn', resumable: false };
-  if (stored?.status === 'partial') return { text: `Depth ${stored.depth} so far`, busy: false, tone: 'idle', resumable: false };
-  if (stored) return { text: stored.depth > 0 ? `Depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done', resumable: false };
+  if (live?.status === 'cancelled') return { text: 'Analysis stopped', busy: false, tone: 'warn', resumable: false };
+  if (stored?.status === 'partial' || (stored && needsRefinement(stored, maximum))) {
+    return { text: `Depth ${stored.depth} so far`, busy: false, tone: 'idle', resumable: false };
+  }
+  if (stored) return { text: stored.depth > 0 ? `Complete · depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done', resumable: false };
   return { text: '', busy: false, tone: 'idle', resumable: false };
 }

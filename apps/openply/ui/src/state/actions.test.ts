@@ -107,4 +107,23 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.ply).toBe(originalPly);
     expect(store.state.explore?.from).toBe(originalPly);
   });
+
+  it('does not request analysis when a maximum-depth review is opened', async () => {
+    const complete = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 24 } };
+    source.getBundle = vi.fn(async () => complete);
+
+    await ctl.loadGame('game-1');
+
+    expect(source.requestAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('continues a complete deep pass until the configured maximum', async () => {
+    const deep = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 18 } };
+    source.getBundle = vi.fn(async () => deep);
+
+    await ctl.loadGame('game-1');
+
+    expect(source.requestAnalysis).toHaveBeenCalledTimes(1);
+    expect(source.requestAnalysis).toHaveBeenCalledWith('game-1');
+  });
 });
