@@ -305,6 +305,7 @@ pub fn grade_game(
             motifs: Vec::new(),
             blunder_cause,
             sacrificed_material: item.sacrificed_material,
+            best_class: None,
             move_accuracy: accuracy::lichess_move_accuracy(
                 winprob::win_percent(item.score_before),
                 winprob::win_percent(item.score_after),

@@ -158,6 +158,7 @@ mod tests {
             motifs: Vec::new(),
             blunder_cause: None,
             sacrificed_material: 0,
+            best_class: None,
             move_accuracy: 100.0,
         }
     }

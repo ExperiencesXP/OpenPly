@@ -125,6 +125,12 @@ pub struct PlyAnalysis {
     /// sacrifice (the Brilliant test and the UI's sacrifice marker).
     #[serde(default)]
     pub sacrificed_material: u32,
+    /// The class the engine's first choice would have received had it been played (rules
+    /// `openply-grading-4`), when that differs from the class of the move actually played. A
+    /// `Brilliant` or `Great` value is a missed opportunity: the review marks the best-move arrow
+    /// with it and the coach says what the move would have achieved.
+    #[serde(default)]
+    pub best_class: Option<MoveClass>,
     /// Lichess per-move accuracy (0..100) for this move.
     pub move_accuracy: f64,
 }
