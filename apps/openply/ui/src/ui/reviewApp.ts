@@ -207,7 +207,7 @@ export class ReviewApp {
 
   private analysisChip(s: AppState): string {
     if (!s.bundle) return '';
-    const sum = analysisSummary(s.analysis, s.bundle.analysis);
+    const sum = analysisSummary(s.analysis, s.bundle.analysis, s.settings.engine_depths?.maximum);
     if (!sum.text) return '';
     const stop = sum.busy
       ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`

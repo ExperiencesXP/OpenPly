@@ -6,7 +6,7 @@ import { formatScore, toWhitePov } from '../logic/evalmath';
 import type { KeyAction } from '../logic/keyboard';
 import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
-import { changedPlies, isNotAnalysed } from '../logic/refine';
+import { changedPlies, isNotAnalysed, needsRefinement } from '../logic/refine';
 import { evaluateRetry } from '../logic/retry';
 import { Voice } from '../ui/voice';
 import {
@@ -106,7 +106,7 @@ export class Controller {
       const bundle = await this.source.getBundle(id);
       if (token !== this.loadToken) return;
       this.showBundle(id, bundle);
-      if (bundle.analysis.status === 'partial') await this.ensureRefining(id, token);
+      if (needsRefinement(bundle.analysis, this.s.settings.engine_depths?.maximum)) await this.ensureRefining(id, token);
     } catch (e) {
       if (token !== this.loadToken) return;
       if (isNotAnalysed(e)) await this.startAnalysis(id, token);
