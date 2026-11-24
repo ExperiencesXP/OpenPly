@@ -317,9 +317,11 @@
 .set-nav {
   position: sticky;
   top: 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  background: var(--bg);
 }
 .set-nav a {
   padding: 7px 12px;
@@ -541,11 +543,11 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .shell[data-nav='bar'] .set-nav {
-  position: static;
+  position: sticky;
   flex-direction: row;
   overflow-x: auto;
   gap: 6px;
-  padding-bottom: var(--sp-1);
+  padding: var(--sp-2) 0 var(--sp-1);
 }
 .shell[data-nav='bar'] .set-nav a {
   white-space: nowrap;
@@ -565,10 +567,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .set-nav {
-    position: static;
+    position: sticky;
     flex-direction: row;
     overflow-x: auto;
     gap: 6px;
+    padding: var(--sp-2) 0 var(--sp-1);
   }
   .set-nav a {
     white-space: nowrap;
