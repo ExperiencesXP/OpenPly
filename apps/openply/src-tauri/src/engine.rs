@@ -478,4 +478,70 @@ mod tests {
         assert!(runner.analyse(request, tx, cancel_rx).await.is_err());
         assert!(!state.status(1, HASH_MB).running);
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_branch_search_interleaves_with_a_real_game_on_one_two_thread_engine() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        use openply_core::START_FEN;
+        use openply_engine::analyze::Pass;
+        use openply_engine::process::SearchLimit;
+
+        let Some(path) = std::env::var_os("OPENPLY_TEST_STOCKFISH") else {
+            println!("skipping: OPENPLY_TEST_STOCKFISH is not set (no local Stockfish configured)");
+            return;
+        };
+        let path = PathBuf::from(path);
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(path.clone()));
+        let mut runner = EngineRunner::new(state, 2, 32);
+        let positions = runner.position_analyser();
+        let finished = Arc::new(AtomicBool::new(false));
+        let game = crate::testing::game();
+        let passes = vec![Pass {
+            limit: SearchLimit::Depth(24),
+            multipv: 2,
+        }];
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        let done = finished.clone();
+        let game_task = tokio::spawn(async move {
+            let request = AnalyseRequest {
+                game: &game,
+                passes: &passes,
+                seed: &[],
+                engine_path: Some(path.as_path()),
+            };
+            let result = runner.analyse(request, progress_tx, cancel_rx).await;
+            done.store(true, Ordering::SeqCst);
+            result
+        });
+
+        // The first position is done and the depth-24 pass is still running. The branch must get
+        // the shared process next, not after the remaining positions, and must be capped at 20.
+        let first = tokio::time::timeout(Duration::from_secs(30), progress_rx.recv())
+            .await
+            .expect("first game progress timed out");
+        assert!(first.is_some());
+        let branch = tokio::time::timeout(
+            Duration::from_secs(20),
+            positions.analyse_position(START_FEN, 99),
+        )
+        .await
+        .expect("branch waited for the whole game")
+        .unwrap();
+        assert!(!finished.load(Ordering::SeqCst));
+        assert_eq!(branch.fen, START_FEN);
+        assert!(branch.depth <= 20, "branch depth {}", branch.depth);
+        assert_eq!(branch.lines.len(), 3, "{branch:?}");
+
+        let game = tokio::time::timeout(Duration::from_secs(90), game_task)
+            .await
+            .expect("game did not resume after the branch")
+            .unwrap()
+            .unwrap();
+        assert_eq!(game.positions.len(), 5);
+        assert!(game.positions.iter().all(|position| !position.fen.is_empty()));
+    }
 }
