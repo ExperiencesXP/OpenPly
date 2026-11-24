@@ -1,0 +1,491 @@
+import type {
+  Claim,
+  FocusItem,
+  GameBrief,
+  InsightsReport,
+  OpeningRow,
+  PhaseRow,
+  PressureRow,
+  Series,
+  SplitRow,
+} from '../data/insightsTypes';
+import {
+  PERIODS,
+  STATUS_HINT,
+  STATUS_LABEL,
+  analysedShare,
+  briefLabel,
+  claimCounts,
+  familyLabel,
+  formatEffect,
+  formatImpact,
+  formatInterval,
+  formatN,
+  gamesUntilGate,
+  kindLabel,
+  matchesClaimFilter,
+  needsMoreText,
+  sortOpenings,
+  type ClaimFilter,
+  type InsightsFilters,
+  type InsightsViewKind,
+  type OpeningSort,
+} from '../logic/insightsModel';
+import { formatPlayed, speedLabel } from '../logic/library';
+import { formatRoute } from '../logic/router';
+import { intervalBar, speedColor } from './insightsCharts';
+import { escapeHtml as esc, icons } from './icons';
+
+/**
+ * Markup of the Insights screen. Everything here is a pure function of its input (the report, the
+ * filters and a few view switches) so the states can be asserted without a DOM; the view only
+ * assigns the strings and wires events by delegation (`data-action`).
+ */
+
+export interface AnalyseStatus {
+  running: boolean;
+  finished: number;
+  failed: number;
+  total: number;
+  pending: number;
+}
+
+export interface RenderState {
+  report: InsightsReport | null;
+  kind: InsightsViewKind;
+  error: string | null;
+  refreshing: boolean;
+  filters: InsightsFilters;
+  openingSort: OpeningSort;
+  claimFilter: ClaimFilter;
+  expanded: ReadonlySet<string>;
+  speedTab: string;
+  ratingTab: string;
+  analyse: AnalyseStatus | null;
+  engineReady: boolean;
+  now: number;
+}
+
+const fmt1 = (n: number): string => n.toFixed(1);
+const pctText = (x: number): string => `${Math.round(x * 100)}%`;
+const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/* ------------------------------------------------------------------ header bits */
+
+const SPEED_OPTIONS: [string, string][] = [
+  ['', 'Any speed'],
+  ['bullet', 'Bullet'],
+  ['blitz', 'Blitz'],
+  ['rapid', 'Rapid'],
+  ['classical', 'Classical'],
+  ['daily', 'Daily'],
+];
+const COLOUR_OPTIONS: [string, string][] = [
+  ['', 'Either colour'],
+  ['w', 'As White'],
+  ['b', 'As Black'],
+];
+
+function select(key: string, label: string, options: [string, string][], value: string): string {
+  return `<label class="sel"><span class="sr-only">${label}</span><select data-ins-filter="${key}" aria-label="${label}">${options
+    .map(([v, l]) => `<option value="${v}"${v === value ? ' selected' : ''}>${esc(l)}</option>`)
+    .join('')}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
+}
+
+export function renderFilters(f: InsightsFilters): string {
+  return [
+    select('speed', 'Speed', SPEED_OPTIONS, f.speed),
+    select('colour', 'Colour', COLOUR_OPTIONS, f.colour),
+    select('period', 'Period', PERIODS.map((p) => [p.key, p.label] as [string, string]), f.period),
+  ].join('');
+}
+
+/** The analysed count with its progress bar, and the one button that analyses the rest. */
+export function renderAnalysedBar(s: RenderState): string {
+  const r = s.report;
+  if (!r || r.games_considered === 0) return '';
+  const share = analysedShare(r);
+  const a = s.analyse;
+  let action = '';
+  if (a?.running) {
+    const done = a.finished + a.failed;
+    action = `<span class="ins-run" role="status">Analysing ${done.toLocaleString('en-US')} of ${a.total.toLocaleString('en-US')}</span><button class="chip-btn" data-action="stop-analyse">Stop</button>`;
+  } else if (share.missing > 0) {
+    const why = s.engineReady ? '' : ' title="No chess engine found yet; the games queue until one is available"';
+    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${share.missing.toLocaleString('en-US')} more</span></button>`;
+  }
+  const partial = r.games_partial > 0 ? ` <span class="ins-faint">${plural(r.games_partial, 'game has only a fast pass', 'games have only a fast pass')}</span>` : '';
+  return `<div class="ins-analysed"><div class="ins-an-text"><b>${share.analysed.toLocaleString('en-US')}</b> of <b>${share.total.toLocaleString('en-US')}</b> games analysed${partial}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="Games analysed"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
+}
+
+/* ----------------------------------------------------------------------- states */
+
+export function renderState(s: RenderState): string {
+  switch (s.kind) {
+    case 'loading':
+      return `<div class="ins-state" role="status" aria-live="polite"><div class="ins-skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="ins-state-title">Reading your archive</p><p class="ins-state-body">Counting games, openings and clock use.</p></div>`;
+    case 'error':
+      return `<div class="ins-state" role="alert"><span class="ins-state-icon is-warn">${icons.warn(26)}</span><p class="ins-state-title">Insights could not be computed</p><p class="ins-state-body">${esc(s.error ?? 'Unknown error')}</p><div class="btn-row"><button class="btn-primary" data-action="reload">Try again</button></div></div>`;
+    case 'empty-archive':
+      return `<div class="ins-state"><span class="ins-state-icon">${icons.importIcon(26)}</span><p class="ins-state-title">No games to learn from yet</p><p class="ins-state-body">Insights are built from your own games. Import your chess.com or Lichess history, or a PGN file, and OpenPly will show where you win and lose points.</p><div class="btn-row"><button class="btn-primary" data-action="go-import">Import games</button></div></div>`;
+    case 'no-match':
+      return `<div class="ins-state"><span class="ins-state-icon">${icons.filter(26)}</span><p class="ins-state-title">No games match these filters</p><p class="ins-state-body">${s.report ? `${plural(s.report.archive_total, 'game is', 'games are')} in the archive, none with this speed, colour and period.` : ''}</p><div class="btn-row"><button class="chip-btn" data-action="reset-filters">Clear filters</button></div></div>`;
+    case 'nothing-analysed':
+      return '';
+    case 'ready':
+      return '';
+  }
+}
+
+/** Shown above the content when games exist but none has been analysed. */
+export function renderNothingAnalysed(s: RenderState): string {
+  const r = s.report;
+  if (!r) return '';
+  const missing = r.games_considered - r.games_analysed;
+  const engine = s.engineReady
+    ? 'The engine is ready.'
+    : 'No chess engine is set up yet; the games wait in the queue until one is. You can choose one in Settings.';
+  return `<section class="ins-card ins-hero" aria-labelledby="insNothing"><span class="ins-state-icon">${icons.cpu(26)}</span><div><h2 id="insNothing">Your games are not analysed yet</h2><p>${plural(r.games_considered, 'game is', 'games are')} here, and Insights is mostly about moves: where the evaluation fell, under what clock and why. Results by opening and colour work now; the rest needs the engine to go through your games once. ${esc(engine)}</p><div class="btn-row"><button class="btn-primary" data-action="analyse-rest">Analyse ${missing.toLocaleString('en-US')} ${missing === 1 ? 'game' : 'games'}</button></div></div></section>`;
+}
+
+/** Shown when some games are analysed but not enough for a claim to be established. */
+export function renderGate(r: InsightsReport, analyseBtn: boolean): string {
+  const need = gamesUntilGate(r);
+  if (need <= 0) return '';
+  const missing = r.games_considered - r.games_analysed;
+  const can = analyseBtn && missing > 0;
+  return `<div class="ins-gate" role="note"><span class="ins-gate-icon">${icons.info(18)}</span><p><b>${plural(r.games_analysed, 'game', 'games')} analysed.</b> A finding needs at least ${r.min_established_n} observations in ${r.min_established_n} games before OpenPly calls it established, so ${plural(need, 'more game', 'more games')} ${need === 1 ? 'is' : 'are'} needed. Smaller samples are shown as emerging, with how many more they need.${can ? '' : ''}</p></div>`;
+}
+
+/* ------------------------------------------------------------------ game chips */
+
+const OUTCOME_CLASS: Record<string, string> = { win: 'win', loss: 'loss', draw: 'draw' };
+
+export function gameChip(id: string, brief: GameBrief | undefined, now: number): string {
+  const href = formatRoute({ name: 'review', gameId: id });
+  const o = brief?.outcome ? OUTCOME_CLASS[brief.outcome] : 'unknown';
+  const when = brief?.started_at != null ? formatPlayed(brief.started_at, now) : '';
+  const meta = [when, brief?.speed ? speedLabel(brief.speed) : '', brief?.accuracy != null ? `${fmt1(brief.accuracy)}%` : '']
+    .filter(Boolean)
+    .join(' \u00b7 ');
+  const label = briefLabel(brief, id);
+  return `<a class="gchip" href="${esc(href)}" data-game="${esc(id)}" aria-label="Open in Review: ${esc(label)}${meta ? `, ${esc(meta)}` : ''}"><i class="gchip-dot" data-o="${o}" aria-hidden="true"></i><span class="gchip-main"><span class="gchip-name">${esc(label)}</span>${meta ? `<small>${esc(meta)}</small>` : ''}</span><span class="gchip-go" aria-hidden="true">${icons.chevronRight(14)}</span></a>`;
+}
+
+function gameChips(ids: string[], r: InsightsReport, now: number, limit: number): string {
+  return ids
+    .slice(0, limit)
+    .map((id) => gameChip(id, r.games[id], now))
+    .join('');
+}
+
+/* ------------------------------------------------------------------ focus next */
+
+function evidenceLine(c: Claim): string {
+  const interval = formatInterval(c);
+  const bits = [formatN(c), interval, c.q_value != null ? `q = ${c.q_value < 0.001 ? '<0.001' : c.q_value.toFixed(3)}` : null].filter(Boolean);
+  return bits.join(' \u00b7 ');
+}
+
+function focusCard(f: FocusItem, claim: Claim | undefined, r: InsightsReport, now: number): string {
+  const impact = formatImpact(f.rating_points);
+  const emerging = claim?.status === 'emerging';
+  return `<article class="ins-focus" data-rank="${f.rank}" data-status="${claim?.status ?? ''}">
+    <header class="ins-focus-head"><span class="ins-rank" aria-hidden="true">${f.rank}</span><div class="ins-focus-title"><h3>${esc(f.headline)}</h3><div class="ins-tags">${impact ? `<span class="ins-impact" title="A rough estimate: the expected score this gap costs per game, converted with the Elo curve">${esc(impact)}</span>` : ''}${emerging ? `<span class="ins-status" data-status="emerging" title="${esc(STATUS_HINT.emerging)}">Emerging</span>` : ''}</div></div></header>
+    <p class="ins-focus-why">${esc(f.reason)}</p>
+    ${f.action ? `<div class="ins-do"><b>What to do</b><p>${esc(f.action)}</p></div>` : ''}
+    ${claim ? `<div class="ins-evidence">${claim.baseline != null || claim.basis === 'tested' ? intervalBar(claim.effect, claim.ci_low, claim.ci_high) : ''}<span>${esc(evidenceLine(claim))}</span></div>` : ''}
+    <div class="ins-focus-games"><span class="ins-label">Example games</span>${gameChips(f.example_ids, r, now, 3)}</div>
+    <button class="chip-btn ins-focus-more" data-action="goto-claim" data-id="${esc(f.claim_id)}">See all ${claim ? claim.game_ids.length.toLocaleString('en-US') : ''} games behind it</button>
+  </article>`;
+}
+
+export function renderFocus(r: InsightsReport, s: RenderState): string {
+  const byId = new Map(r.claims.map((c) => [c.id, c] as const));
+  let body: string;
+  if (r.focus.length === 0) {
+    const need = gamesUntilGate(r);
+    body = `<p class="ins-empty">${
+      r.games_analysed === 0
+        ? 'Nothing to rank yet. The list appears once games are analysed.'
+        : need > 0
+          ? `Nothing stands out yet. With ${plural(r.games_analysed, 'analysed game', 'analysed games')}, ${need} more would let a pattern be established.`
+          : 'Nothing stands out in these games. That is a result: no opening, phase, clock habit or error type is costing you points beyond what chance explains.'
+    }</p>`;
+  } else {
+    body = `<div class="ins-focus-grid">${r.focus.map((f) => focusCard(f, byId.get(f.claim_id), r, s.now)).join('')}</div>`;
+  }
+  return `<section class="ins-sec" aria-labelledby="insFocusH"><div class="ins-sec-head"><h2 id="insFocusH">Focus next</h2><p>Weaknesses ranked by the rating they are likely costing you. Open the example games, then fix one at a time.</p></div>${body}</section>`;
+}
+
+/* --------------------------------------------------------------------- progress */
+
+function tabs(series: Series[], active: string, action: string): string {
+  if (series.length < 2) return '';
+  return `<div class="ins-tabs" role="tablist">${series
+    .map(
+      (sr) =>
+        `<button role="tab" class="ins-tab" data-action="${action}" data-speed="${esc(sr.speed)}" aria-selected="${sr.speed === active}"><i style="background:${speedColor(sr.speed)}"></i>${esc(speedLabel(sr.speed) || sr.speed)}<small>${sr.points.length}</small></button>`,
+    )
+    .join('')}</div>`;
+}
+
+function chartCard(id: string, title: string, sub: string, series: Series[], active: string, tabAction: string, emptyText: string): string {
+  const has = series.some((x) => x.points.length >= 3);
+  return `<section class="ins-card ins-chart-card" aria-labelledby="${id}H"><div class="ins-card-head"><div><h3 id="${id}H">${title}</h3><p>${sub}</p></div>${tabs(series, active, tabAction)}</div>${
+    has
+      ? `<div class="ins-chart" data-chart="${id}"><div class="ins-chart-host"></div><div class="ins-tip" hidden role="status"></div></div><div class="ins-legend"><span><i class="lg-dot"></i>one game</span><span><i class="lg-line"></i>average of the last 15</span></div>`
+      : `<p class="ins-empty">${emptyText}</p>`
+  }</section>`;
+}
+
+export function renderProgress(r: InsightsReport, s: RenderState): string {
+  const summary = r.summary;
+  let delta = '';
+  if (summary.recent_accuracy != null && summary.previous_accuracy != null) {
+    const d = summary.recent_accuracy - summary.previous_accuracy;
+    delta = ` Your last 20 analysed games average ${fmt1(summary.recent_accuracy)}%, ${Math.abs(d) < 0.05 ? 'level with' : d > 0 ? `${fmt1(d)} points above` : `${fmt1(-d)} points below`} the 20 before.`;
+  }
+  return `<section class="ins-sec" aria-labelledby="insProgH"><div class="ins-sec-head"><h2 id="insProgH">Progress</h2><p>How your accuracy and rating move over time, per time control.${delta}</p></div><div class="ins-two">${chartCard(
+    'accuracy',
+    'Accuracy',
+    'Per analysed game, with a running average. Ties to the accuracy method in Settings.',
+    r.trends.accuracy,
+    s.speedTab,
+    'accuracy-tab',
+    'An accuracy trend needs at least 3 analysed games with dates in one time control.',
+  )}${chartCard(
+    'rating',
+    'Rating',
+    'Your rating at the start of each game, from the platform.',
+    r.trends.rating,
+    s.ratingTab,
+    'rating-tab',
+    'A rating line needs at least 3 dated games with ratings in one time control.',
+  )}</div></section>`;
+}
+
+/* --------------------------------------------------------------------- openings */
+
+function recordBar(w: number, d: number, l: number): string {
+  const n = Math.max(1, w + d + l);
+  const p = (x: number): string => ((x / n) * 100).toFixed(1);
+  return `<span class="rec" role="img" aria-label="${w} wins, ${d} draws, ${l} losses"><i class="rec-w" style="width:${p(w)}%"></i><i class="rec-d" style="width:${p(d)}%"></i><i class="rec-l" style="width:${p(l)}%"></i></span>`;
+}
+
+function scoreBar(score: number, low: number, high: number): string {
+  return `<span class="sbar" aria-hidden="true"><i class="sbar-mid"></i><i class="sbar-ci" style="left:${(low * 100).toFixed(1)}%;width:${Math.max(1, (high - low) * 100).toFixed(1)}%"></i><i class="sbar-dot" style="left:${(score * 100).toFixed(1)}%"></i></span>`;
+}
+
+function openingRow(o: OpeningRow, key: string, open: boolean, r: InsightsReport, now: number): string {
+  const examples = open ? `<tr class="ins-row-more"><td colspan="5"><div class="ins-games"><span class="ins-label">Games in this opening, worst results first</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
+  const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
+  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small></td></tr>${examples}`;
+}
+
+export function renderOpenings(r: InsightsReport, s: RenderState): string {
+  const rows = sortOpenings([...r.trends.openings], s.openingSort, s.filters.colour);
+  const th = (key: string, label: string, align = ''): string => {
+    const on = s.openingSort.key === key;
+    return `<th scope="col" class="${align}" aria-sort="${on ? (s.openingSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button class="ins-sort" data-action="sort-openings" data-key="${key}">${label}<span class="ins-sort-ind" aria-hidden="true">${on ? (s.openingSort.dir === 'asc' ? icons.chevronUp(12) : icons.chevronDown(12)) : ''}</span></button></th>`;
+  };
+  let body: string;
+  if (rows.length === 0) {
+    body = `<p class="ins-empty">No opening has been played twice yet in these games, so there is nothing to compare.</p>`;
+  } else {
+    body = `<div class="ins-table-wrap"><table class="ins-table"><thead><tr>${th('name', 'Opening')}${th('games', 'Games', 'num')}<th scope="col">Record</th>${th('score', 'Score')}${th('accuracy', 'Opening accuracy', 'num')}</tr></thead><tbody>${rows
+      .map((o) => {
+        const key = `${o.color}:${o.name}`;
+        return openingRow(o, key, s.expanded.has(`op:${key}`), r, s.now);
+      })
+      .join('')}</tbody></table></div>`;
+  }
+  return `<section class="ins-sec" aria-labelledby="insOpenH"><div class="ins-sec-head"><h2 id="insOpenH">Results by opening</h2><p>Score is wins plus half the draws, with its 95% interval; the dot is your result, the bar is how sure that number is. Openings are grouped by family.</p></div><div class="ins-card ins-card-flush">${body}</div></section>`;
+}
+
+/* ----------------------------------------------------------- phases and errors */
+
+const PHASE_LABEL: Record<string, string> = { opening: 'Opening', middlegame: 'Middlegame', endgame: 'Endgame' };
+
+function phaseRow(p: PhaseRow, mean: number | null): string {
+  if (p.accuracy == null) {
+    return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ins-faint">not enough analysed games</span></li>`;
+  }
+  const pos = (v: number): number => Math.max(0, Math.min(100, ((v - 50) / 50) * 100));
+  const range = p.acc_low != null && p.acc_high != null ? `<i class="ph-ci" style="left:${pos(p.acc_low).toFixed(1)}%;width:${Math.max(1, pos(p.acc_high) - pos(p.acc_low)).toFixed(1)}%"></i>` : '';
+  const mark = mean != null ? `<i class="ph-mean" style="left:${pos(mean).toFixed(1)}%" title="Your average ${fmt1(mean)}%"></i>` : '';
+  return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ph-track" aria-hidden="true"><i class="ph-fill" style="width:${pos(p.accuracy).toFixed(1)}%"></i>${range}${mark}</span><span class="ph-val"><b>${fmt1(p.accuracy)}%</b><small>${p.games} games${p.errors_per_100 != null ? ` \u00b7 ${fmt1(p.errors_per_100)} errors per 100 moves` : ''}</small></span></li>`;
+}
+
+export function renderPhases(r: InsightsReport): string {
+  const mean = r.summary.mean_accuracy;
+  const rows = r.trends.phases;
+  const any = rows.some((p) => p.accuracy != null);
+  return `<section class="ins-card" aria-labelledby="insPhaseH"><div class="ins-card-head"><div><h3 id="insPhaseH">Accuracy by phase</h3><p>Mean accuracy of your moves in each phase. The marker is your average over whole games; the bar scale starts at 50%.</p></div></div>${any ? `<ul class="ph-list">${rows.map((p) => phaseRow(p, mean)).join('')}</ul>` : '<p class="ins-empty">Needs analysed games.</p>'}</section>`;
+}
+
+export function renderCauses(r: InsightsReport): string {
+  const rows = r.trends.causes;
+  const total = rows.reduce((a, c) => a + c.count, 0);
+  const body =
+    rows.length === 0
+      ? '<p class="ins-empty">No blunders with a recorded cause in these games.</p>'
+      : `<ul class="cause-list">${rows
+          .map(
+            (c) =>
+              `<li><span class="cause-name">${esc(c.label)}</span><span class="cause-track" aria-hidden="true"><i style="width:${(c.share * 100).toFixed(1)}%"></i></span><span class="cause-val"><b>${pctText(c.share)}</b><small>${c.count}</small></span></li>`,
+          )
+          .join('')}</ul><p class="ins-note">${plural(total, 'blunder', 'blunders')} with a cause, from your analysed games.</p>`;
+  return `<section class="ins-card" aria-labelledby="insCauseH"><div class="ins-card-head"><div><h3 id="insCauseH">Why the blunders happen</h3><p>The cause the grader tagged on each blunder.</p></div></div>${body}</section>`;
+}
+
+function pressureCol(p: PressureRow, max: number): string {
+  const h = (v: number): string => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
+  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(p.label)}</span><small>${p.moves.toLocaleString('en-US')} moves</small></li>`;
+}
+
+export function renderPressure(r: InsightsReport): string {
+  const rows = r.trends.pressure;
+  const max = Math.max(0.05, ...rows.map((p) => p.error_high));
+  const body =
+    rows.length === 0
+      ? '<p class="ins-empty">Needs analysed games that have clock times.</p>'
+      : `<ol class="pr-list" aria-label="Error rate by clock pressure">${rows.map((p) => pressureCol(p, max)).join('')}</ol><p class="ins-note">Share of decision moves that were a mistake, miss or blunder. The thin bar is the 95% interval.</p>`;
+  return `<section class="ins-card" aria-labelledby="insPressH"><div class="ins-card-head"><div><h3 id="insPressH">Errors against the clock</h3><p>Do you play worse when time runs down?</p></div></div>${body}</section>`;
+}
+
+/* ------------------------------------------------------------------------ time */
+
+function tile(label: string, value: string, sub: string, tone = ''): string {
+  return `<div class="ins-tile"${tone ? ` data-tone="${tone}"` : ''}><span class="ins-tile-label">${label}</span><b>${value}</b><small>${sub}</small></div>`;
+}
+
+export function renderTime(r: InsightsReport): string {
+  const t = r.trends.time;
+  const c = r.trends.conversion;
+  const tiles: string[] = [];
+  if (t.games_with_clock > 0) {
+    for (const row of t.median_think_by_phase) {
+      tiles.push(tile(`${PHASE_LABEL[row.phase]} think time`, `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, `median per move, ${row.moves.toLocaleString('en-US')} moves`));
+    }
+    if (t.book_time_share != null) tiles.push(tile('Clock on book moves', pctText(t.book_time_share), `of the time you used, in ${t.games_with_clock} games`));
+    tiles.push(tile('Scrambles', String(t.scramble_games), `games with 3+ moves in the last seconds`));
+  }
+  if (t.losses > 0) {
+    tiles.push(tile('Lost on time', `${t.losses_on_time} of ${t.losses}`, t.flagged_from_equal > 0 ? `${t.flagged_from_equal} when the position was at least equal` : 'losses ended on the clock', t.losses_on_time > 0 && t.losses_on_time / t.losses >= 0.2 ? 'warn' : ''));
+  }
+  const timeBody = tiles.length === 0 ? '<p class="ins-empty">Clock times are not stored for these games, or none has been analysed.</p>' : `<div class="ins-tiles">${tiles.join('')}</div>`;
+
+  const conv: string[] = [];
+  if (c.winning_games > 0) {
+    const won = c.winning_won + c.winning_drawn / 2;
+    conv.push(tile('Winning positions', `${c.winning_won} of ${c.winning_games} won`, `${c.winning_drawn} drawn, ${c.winning_lost} lost${c.winning_expected != null ? ` \u00b7 the engine curve expects ${pctText(c.winning_expected)} (you scored ${pctText(won / c.winning_games)})` : ''}`));
+  }
+  if (c.losing_games > 0) {
+    conv.push(tile('Bad positions saved', `${c.losing_saved_points % 1 === 0 ? c.losing_saved_points : c.losing_saved_points.toFixed(1)} of ${c.losing_games} points`, c.losing_expected != null ? `the engine curve expects ${pctText(c.losing_expected)}` : 'from clearly worse positions'));
+  }
+  const convBody = conv.length === 0 ? '<p class="ins-empty">No game reached a clearly winning or losing position for two moves in a row yet.</p>' : `<div class="ins-tiles">${conv.join('')}</div>`;
+  return `<section class="ins-sec" aria-labelledby="insTimeH"><div class="ins-sec-head"><h2 id="insTimeH">Time and conversion</h2><p>How you spend the clock, and what you do with winning and losing positions.</p></div><div class="ins-two"><section class="ins-card" aria-label="Time"><div class="ins-card-head"><div><h3>Clock</h3><p>Think times and time trouble.</p></div></div>${timeBody}</section><section class="ins-card" aria-label="Conversion"><div class="ins-card-head"><div><h3>Conversion</h3><p>Winning means 75% or more expected points for two of your moves in a row; losing is 25% or less.</p></div></div>${convBody}</section></div></section>`;
+}
+
+/* ------------------------------------------------------------------------ splits */
+
+function splitGroup(title: string, rows: SplitRow[]): string {
+  if (rows.length < 2) return '';
+  return `<div class="sp-group"><h4>${title}</h4><ul class="sp-list">${rows
+    .map(
+      (x) =>
+        `<li><span class="sp-name">${esc(x.label)}</span><span class="sp-n">${x.games}</span><span class="sc"><b>${pctText(x.score)}</b>${scoreBar(x.score, x.score_low, x.score_high)}</span>${x.accuracy != null ? `<span class="sp-acc">${fmt1(x.accuracy)}%</span>` : '<span class="sp-acc ins-faint">\u2013</span>'}</li>`,
+    )
+    .join('')}</ul></div>`;
+}
+
+const HOUR_ORDER = ['night', 'morning', 'afternoon', 'evening'];
+const HOUR_NAME: Record<string, string> = { night: 'Night 00-06', morning: 'Morning 06-12', afternoon: 'Afternoon 12-18', evening: 'Evening 18-24' };
+
+export function renderSplits(r: InsightsReport): string {
+  const by = (d: string): SplitRow[] => r.trends.splits.filter((x) => x.dimension === d);
+  const hours = by('hour')
+    .map((x) => ({ ...x, label: HOUR_NAME[x.key] ?? x.label }))
+    .sort((a, b) => HOUR_ORDER.indexOf(a.key) - HOUR_ORDER.indexOf(b.key));
+  const speeds = by('speed').map((x) => ({ ...x, label: speedLabel(x.key) || x.label }));
+  const platforms = by('platform');
+  const groups = [splitGroup('Colour', by('color')), splitGroup('Time control', speeds), splitGroup('Hour of day', hours), splitGroup('Platform', platforms)].filter(Boolean);
+  const body =
+    groups.length === 0
+      ? '<p class="ins-empty">Splits appear once there are games in at least two colours, speeds or times of day.</p>'
+      : `<div class="sp-grid"><div class="sp-head" aria-hidden="true"><span></span><span>Games</span><span>Score</span><span>Accuracy</span></div>${groups.join('')}</div>`;
+  return `<section class="ins-sec" aria-labelledby="insSplitH"><div class="ins-sec-head"><h2 id="insSplitH">Colour, speed and hour</h2><p>Your score in each slice of your games.</p></div><div class="ins-card">${body}</div></section>`;
+}
+
+/* ---------------------------------------------------------------------- findings */
+
+function claimCard(c: Claim, r: InsightsReport, s: RenderState): string {
+  const open = s.expanded.has(`cl:${c.id}`);
+  const interval = formatInterval(c);
+  const need = needsMoreText(c);
+  const impact = formatImpact(c.impact?.rating_points);
+  const ids = open ? c.game_ids.slice(0, 200) : c.example_ids;
+  const more = c.game_ids.length > c.example_ids.length;
+  return `<article class="ins-claim" id="claim-${esc(c.id.replace(/[^a-z0-9]+/gi, '-'))}" data-claim="${esc(c.id)}" data-kind="${c.kind}" data-status="${c.status}">
+    <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span><span class="ins-status" data-status="${c.status}" title="${esc(STATUS_HINT[c.status])}">${STATUS_LABEL[c.status]}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(c.title)}</h3></header>
+    <p class="ins-claim-body">${esc(c.body)}</p>
+    ${c.action ? `<div class="ins-do"><b>What to do</b><p>${esc(c.action)}</p></div>` : ''}
+    <div class="ins-evidence">${c.basis === 'tested' ? intervalBar(c.effect, c.ci_low, c.ci_high) : ''}<span class="ins-ev-main"><b>${esc(formatEffect(c))}</b>${c.basis === 'tested' && c.baseline != null ? ' against the rest' : ''}</span><span class="ins-ev-meta">${esc(formatN(c))}${interval ? ` \u00b7 ${esc(interval)}` : ''}${c.basis === 'descriptive' ? ' \u00b7 counted, not tested' : ''}</span></div>
+    ${need ? `<p class="ins-need">${esc(need)}.</p>` : ''}
+    <div class="ins-games"><span class="ins-label">${open ? `${Math.min(200, c.game_ids.length)} of ${c.game_ids.length.toLocaleString('en-US')} games` : 'Example games'}</span><div class="ins-chips">${gameChips(ids, r, s.now, 200)}</div>${more ? `<button class="chip-btn" data-action="toggle-games" data-id="${esc(c.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${c.game_ids.length.toLocaleString('en-US')} games`}</button>` : ''}</div>
+  </article>`;
+}
+
+const GROUPS: { status: Claim['status']; title: string; hint: string }[] = [
+  { status: 'established', title: 'Established', hint: 'At least 20 observations and a surviving false-discovery screen.' },
+  { status: 'emerging', title: 'Emerging', hint: 'Not enough games yet. Treat as a lead, not a verdict.' },
+  { status: 'resolved', title: 'Resolved', hint: 'True of your older games, gone in the recent ones.' },
+  { status: 'stale', title: 'Stale', hint: 'Not seen in your last three months of games.' },
+];
+
+export function renderFindings(r: InsightsReport, s: RenderState): string {
+  const counts = claimCounts(r.claims);
+  const chips: [ClaimFilter, string][] = [
+    ['all', 'All'],
+    ['weakness', 'Weaknesses'],
+    ['strength', 'Strengths'],
+    ['resolved', 'Resolved'],
+  ];
+  const filterBar = `<div class="ins-filter" role="group" aria-label="Filter findings">${chips
+    .map(([k, l]) => `<button class="tgl" data-action="claim-filter" data-filter="${k}" aria-pressed="${s.claimFilter === k}">${l}<small>${counts[k]}</small></button>`)
+    .join('')}</div>`;
+  const visible = r.claims.filter((c) => matchesClaimFilter(c, s.claimFilter));
+  const sections = GROUPS.map((g) => {
+    const list = visible.filter((c) => c.status === g.status);
+    if (list.length === 0) return '';
+    return `<div class="ins-group" data-status="${g.status}"><h3 class="ins-group-h">${g.title}<small>${list.length}</small></h3><p class="ins-group-hint">${g.hint}</p><div class="ins-claims">${list.map((c) => claimCard(c, r, s)).join('')}</div></div>`;
+  }).join('');
+  const body =
+    r.claims.length === 0
+      ? `<p class="ins-empty">No findings yet. ${r.games_analysed < r.min_established_n ? 'They appear as more games are analysed.' : 'Nothing in these games differs from the rest of your play by more than chance would.'}</p>`
+      : sections || '<p class="ins-empty">No findings in this group.</p>';
+  return `<section class="ins-sec" aria-labelledby="insFindH"><div class="ins-sec-head"><h2 id="insFindH">All findings</h2><p>Every claim lists the games it is built from. An established claim has at least ${r.min_established_n} observations in ${r.min_established_n} games and survived screening for chance findings (false discovery rate 5%).</p></div>${r.claims.length > 0 ? filterBar : ''}${body}</section>`;
+}
+
+/* ------------------------------------------------------------------------- page */
+
+/** The whole scrolling body for a given state. */
+export function renderBody(s: RenderState): string {
+  if (s.kind === 'loading' || s.kind === 'error' || s.kind === 'empty-archive' || s.kind === 'no-match') return renderState(s);
+  const r = s.report as InsightsReport;
+  const parts: string[] = [];
+  if (s.kind === 'nothing-analysed') parts.push(renderNothingAnalysed(s));
+  else parts.push(renderGate(r, true));
+  parts.push(renderFocus(r, s));
+  if (s.kind === 'ready') parts.push(renderProgress(r, s));
+  parts.push(renderOpenings(r, s));
+  if (s.kind === 'ready') {
+    parts.push(`<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
+    parts.push(renderTime(r));
+  }
+  parts.push(renderSplits(r));
+  parts.push(renderFindings(r, s));
+  parts.push(`<footer class="ins-foot">Generated ${esc(formatPlayed(r.generated_at, s.now))} from ${plural(r.games_considered, 'game', 'games')}${r.games_unattributed > 0 ? `; ${plural(r.games_unattributed, 'game', 'games')} could not be matched to one of your accounts and are left out` : ''}. Everything is computed on this computer.</footer>`);
+  return parts.join('');
+}

@@ -1,0 +1,229 @@
+import type { Color, Phase, Speed } from './types';
+
+/**
+ * Wire types of `get_insights`: the serde JSON of `openply_insights::InsightsReport`
+ * (crates/openply-insights/src/model.rs). Field names are snake_case as on the wire.
+ */
+
+export type InsightsPlatform = 'chesscom' | 'lichess' | 'otb' | 'unknown';
+
+/** `get_insights(filter)`. Every field is optional; they combine with AND. */
+export interface InsightsFilterWire {
+  speed?: Speed | null;
+  color?: Color | null;
+  platform?: InsightsPlatform | null;
+  /** Only games that started at or after this Unix-ms instant. */
+  since_ms?: number | null;
+  /** JavaScript's `getTimezoneOffset()` (minutes west of UTC), so hour-of-day splits use local time. */
+  tz_offset_min?: number | null;
+}
+
+export type ClaimFamily = 'openings' | 'phases' | 'errors' | 'time' | 'conversion' | 'splits' | 'trends';
+export type ClaimKind = 'weakness' | 'strength' | 'observation';
+export type ClaimStatus = 'emerging' | 'established' | 'resolved' | 'stale';
+export type ClaimUnit = 'share' | 'accuracy_points' | 'rating_points' | 'points';
+export type ClaimBasis = 'tested' | 'descriptive';
+export type Outcome = 'win' | 'draw' | 'loss';
+
+export interface ClaimImpact {
+  /** Expected score per game gained if the gap closed (0..1). */
+  score_per_game: number;
+  /** The same in rating points (rough, linearised Elo). */
+  rating_points: number;
+}
+
+export interface Claim {
+  id: string;
+  family: ClaimFamily;
+  kind: ClaimKind;
+  status: ClaimStatus;
+  basis: ClaimBasis;
+  title: string;
+  body: string;
+  /** What to do about it. Empty for strengths. */
+  action: string;
+  n: number;
+  /** `games`, `moves`, `blunders` or `losses`. */
+  n_unit: string;
+  /** Observations still missing before it can be established (0 once n >= 20). */
+  needs_more: number;
+  unit: ClaimUnit;
+  effect: number;
+  ci_low: number;
+  ci_high: number;
+  baseline: number | null;
+  value: number | null;
+  p_value: number | null;
+  q_value: number | null;
+  impact: ClaimImpact | null;
+  /** Every game the claim is computed from, newest first. */
+  game_ids: string[];
+  /** The most telling games, a subset of `game_ids`. */
+  example_ids: string[];
+  first_game_at: number | null;
+  last_game_at: number | null;
+  focus_rank: number | null;
+}
+
+export interface FocusItem {
+  rank: number;
+  claim_id: string;
+  headline: string;
+  reason: string;
+  action: string;
+  rating_points: number | null;
+  example_ids: string[];
+}
+
+export interface SeriesPoint {
+  game_id: string;
+  t: number;
+  value: number;
+  rolling: number;
+}
+
+export interface Series {
+  speed: string;
+  points: SeriesPoint[];
+}
+
+export interface OpeningRow {
+  color: Color;
+  name: string;
+  eco: string | null;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score: number;
+  score_low: number;
+  score_high: number;
+  opening_accuracy: number | null;
+  analysed: number;
+  game_ids: string[];
+  example_ids: string[];
+}
+
+export interface PhaseRow {
+  phase: Phase;
+  accuracy: number | null;
+  acc_low: number | null;
+  acc_high: number | null;
+  games: number;
+  ep_loss_per_move: number | null;
+  errors_per_100: number | null;
+}
+
+export interface CauseRow {
+  cause: string;
+  label: string;
+  count: number;
+  share: number;
+}
+
+export interface PressureRow {
+  pressure: string;
+  label: string;
+  moves: number;
+  errors: number;
+  error_rate: number;
+  error_low: number;
+  error_high: number;
+  mean_ep_loss: number;
+}
+
+export interface ThinkRow {
+  phase: Phase;
+  median_seconds: number;
+  moves: number;
+}
+
+export interface SplitRow {
+  /** `color`, `speed`, `hour` or `platform`. */
+  dimension: string;
+  key: string;
+  label: string;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score: number;
+  score_low: number;
+  score_high: number;
+  accuracy: number | null;
+}
+
+export interface ConversionSummary {
+  winning_games: number;
+  winning_won: number;
+  winning_drawn: number;
+  winning_lost: number;
+  winning_expected: number | null;
+  losing_games: number;
+  losing_saved_points: number;
+  losing_expected: number | null;
+}
+
+export interface TimeProfile {
+  games_with_clock: number;
+  median_think_by_phase: ThinkRow[];
+  losses: number;
+  losses_on_time: number;
+  flagged_from_equal: number;
+  book_time_share: number | null;
+  scramble_games: number;
+}
+
+export interface InsightsSummary {
+  wins: number;
+  draws: number;
+  losses: number;
+  score: number | null;
+  mean_accuracy: number | null;
+  recent_accuracy: number | null;
+  previous_accuracy: number | null;
+  first_game_at: number | null;
+  last_game_at: number | null;
+}
+
+export interface InsightsTrends {
+  accuracy: Series[];
+  rating: Series[];
+  openings: OpeningRow[];
+  phases: PhaseRow[];
+  causes: CauseRow[];
+  pressure: PressureRow[];
+  time: TimeProfile;
+  splits: SplitRow[];
+  conversion: ConversionSummary;
+}
+
+export interface GameBrief {
+  id: string;
+  opponent: string;
+  opponent_rating: number | null;
+  outcome: Outcome | null;
+  color: Color;
+  started_at: number | null;
+  speed: Speed | null;
+  opening: string | null;
+  accuracy: number | null;
+  analysed: boolean;
+}
+
+export interface InsightsReport {
+  generated_at: number;
+  filter: InsightsFilterWire;
+  games_considered: number;
+  games_analysed: number;
+  games_partial: number;
+  games_unattributed: number;
+  archive_total: number;
+  unanalysed_ids: string[];
+  min_established_n: number;
+  summary: InsightsSummary;
+  claims: Claim[];
+  focus: FocusItem[];
+  trends: InsightsTrends;
+  games: Record<string, GameBrief>;
+}
