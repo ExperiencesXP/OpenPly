@@ -20,8 +20,10 @@ use openply_core::{MoveClass, Score};
 /// error on values in 0..1.
 pub const EDGE_EPS: f64 = 1e-9;
 
-/// `Best`: the engine's first choice, or any move within this much EP of it (spec 3.1, "ties
-/// within 0.005"). chess.com publishes no tie width; the spec fixes this one.
+/// Retired with rules `openply-grading-3`: an EP tie made near-best moves `Best` (0.005 EP is about
+/// 5 cp near equality), so Excellent almost never appeared. `Best` now needs the engine's choice or
+/// an identical score in the same search; kept only so older references still compile.
+#[deprecated(note = "Best is the engine's choice or an identical same-search score (grading-3)")]
 pub const BEST_TIE_EP: f64 = 0.005;
 /// `Excellent` upper bound (chess.com EP table).
 pub const EXCELLENT_MAX_EP: f64 = 0.02;
@@ -197,8 +199,7 @@ pub const WINNING_ABOVE_EP: f64 = 0.65;
 pub struct MoveFacts {
     pub legal_moves: u32,
     pub in_book: bool,
-    /// The engine's first choice, or a move tied with it (EP within [`BEST_TIE_EP`] and, where EP
-    /// saturates, a raw score within [`SATURATED_TIE_CP`]).
+    /// The engine's first choice, or a move its own search scores identically (rules grading-3).
     pub is_engine_best: bool,
     /// The played move is literally the engine's first choice (the mate rules never penalise it:
     /// a disagreement there is the engine's horizon, not the player's error).
@@ -254,10 +255,12 @@ pub fn ep_loss(ep_before: f64, ep_after: f64) -> f64 {
     (ep_before - ep_after).max(0.0)
 }
 
-/// The pure loss-band class for an EP loss (no special rules).
+/// The pure loss-band class for an EP loss (no special rules). `Best` is reserved for the engine's
+/// first choice or a move its own search scores identically (chess.com: "Best: the chess engine's
+/// top choice"); any other move is at most `Excellent`, however small its measured loss.
 pub fn loss_band(ep_loss: f64, is_engine_best: bool) -> MoveClass {
     let loss = ep_loss.max(0.0);
-    if is_engine_best || loss <= BEST_TIE_EP + EDGE_EPS {
+    if is_engine_best {
         MoveClass::Best
     } else if loss <= EXCELLENT_MAX_EP + EDGE_EPS {
         MoveClass::Excellent
@@ -428,8 +431,9 @@ mod tests {
 
     #[test]
     fn bands_are_upper_bound_inclusive() {
-        assert_eq!(loss_band(0.0, false), MoveClass::Best);
-        assert_eq!(loss_band(0.005, false), MoveClass::Best);
+        // grading-3: no EP tie. A move that is not the engine's is at most Excellent.
+        assert_eq!(loss_band(0.0, false), MoveClass::Excellent);
+        assert_eq!(loss_band(0.005, false), MoveClass::Excellent);
         assert_eq!(loss_band(0.0051, false), MoveClass::Excellent);
         assert_eq!(loss_band(0.02, false), MoveClass::Excellent);
         assert_eq!(loss_band(0.021, false), MoveClass::Good);
@@ -464,7 +468,9 @@ mod tests {
     #[test]
     fn negative_loss_is_never_a_gain() {
         assert_eq!(ep_loss(0.4, 0.6), 0.0);
-        assert_eq!(loss_band(ep_loss(0.4, 0.6), false), MoveClass::Best);
+        // A deeper search liking the move better is not a gain, and not a tie with the engine.
+        assert_eq!(loss_band(ep_loss(0.4, 0.6), false), MoveClass::Excellent);
+        assert_eq!(loss_band(ep_loss(0.4, 0.6), true), MoveClass::Best);
     }
 
     #[test]
@@ -504,6 +510,8 @@ mod tests {
     #[test]
     fn brilliant_needs_a_two_pawn_sacrifice_for_an_unknown_rating() {
         let mut f = facts(0.6, 0.6);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.sacrificed_material = 2;
         f.rating = None;
         let c = classify(&f);
@@ -517,6 +525,8 @@ mod tests {
     #[test]
     fn brilliant_is_more_generous_below_2000() {
         let mut f = facts(0.6, 0.6);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.sacrificed_material = 2;
         f.rating = Some(1999);
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
@@ -560,6 +570,8 @@ mod tests {
     #[test]
     fn great_needs_the_only_good_move() {
         let mut f = facts(0.70, 0.70);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.ep_second_best = Some(0.60);
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Great);
@@ -567,6 +579,8 @@ mod tests {
 
         // A second best within 0.10 and in the same outcome band keeps it a plain band class.
         let mut f = facts(0.60, 0.60);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.ep_second_best = Some(0.55);
         assert_eq!(classify(&f).class, MoveClass::Best);
     }
@@ -582,6 +596,8 @@ mod tests {
     #[test]
     fn great_needs_a_second_line() {
         let mut f = facts(0.70, 0.70);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.ep_second_best = None;
         assert_eq!(classify(&f).class, MoveClass::Best);
     }
@@ -776,14 +792,24 @@ mod tests {
             classify(&mate_facts(Mate(-12), Mate(-7))).class,
             MoveClass::Good
         );
-        // The best defence and the mating line itself stay Best.
+        // The best defence and the mating line itself stay Best when they are the engine's move
+        // (or score identically), and are Excellent otherwise: no EP tie since grading-3.
+        let engine = |mut f: MoveFacts| {
+            f.is_engine_best = true;
+            f.engine_choice = true;
+            f
+        };
         assert_eq!(
-            classify(&mate_facts(Mate(-12), Mate(-12))).class,
+            classify(&engine(mate_facts(Mate(-12), Mate(-12)))).class,
+            MoveClass::Best
+        );
+        assert_eq!(
+            classify(&engine(mate_facts(Mate(13), Mate(12)))).class,
             MoveClass::Best
         );
         assert_eq!(
             classify(&mate_facts(Mate(13), Mate(12))).class,
-            MoveClass::Best
+            MoveClass::Excellent
         );
     }
 
@@ -837,11 +863,12 @@ mod tests {
         // -0.80 -> mated in one: the loss band is already Blunder.
         let c = classify(&mate_facts(Cp(-80), Mate(-1)));
         assert_eq!((c.class, c.overridden_band), (MoveClass::Blunder, None));
-        // -13.99 -> mated in one: the band says Best (EP saturated); the mate rule overrides it.
+        // -13.99 -> mated in one: EP is saturated, so the band only says Excellent (not the
+        // engine's move, no measurable loss); the mate rule overrides it.
         let c = classify(&mate_facts(Cp(-1399), Mate(-1)));
         assert_eq!(
             (c.class, c.overridden_band),
-            (MoveClass::Blunder, Some(MoveClass::Best))
+            (MoveClass::Blunder, Some(MoveClass::Excellent))
         );
     }
 

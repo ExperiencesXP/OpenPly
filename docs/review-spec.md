@@ -87,8 +87,8 @@ light-theme and a dark-theme colour (R3 §10.10).
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or within 0.02 EP of best, **and** a sound piece sacrifice found by walking the PV (not a hanging-piece count), **and** not worse afterwards, **and** not already completely winning beforehand; how generous the sacrifice test is depends on rating | no | Coach names the material given and why it works |
 | Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning). Never punished | no | "The only move" phrasing; best arrow shown |
-| Best | star | `#81B64C` | The engine's first choice, or a tie with it: within 0.005 EP **and**, where EP saturates (a mate, or a score beyond ±10.00), within 25 cp on the raw score. A move that changes a forced mate is never a tie (§3.5) | no | Usually silent |
-| Excellent | thumbs-up shape | `#81B64C` | 0 < loss ≤ 0.02 | no | |
+| Best | star | `#81B64C` | The engine's first choice, or a move the same search scores identically (a transposition or an exactly equal alternative). No EP tie: chess.com defines Best as "the chess engine's top choice" (rules `openply-grading-3`) | no | Usually silent |
+| Excellent | thumbs-up shape | `#81B64C` | Not the engine's move, loss ≤ 0.02. The loss is measured inside the engine's own multi-PV search when the move is among its lines (both scores from one search); otherwise it is at least the loss of the last line the engine kept, since it ranked below all of them | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
 | Book | book shape | `#D5A47D` | Position in the curated opening book (ECO-tagged) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
@@ -149,7 +149,7 @@ horizon, not the player's error.
 | Had a forced mate, no mate after | Inaccuracy while still above +9.99, Mistake above +7.00, else Miss | Lichess `MateLost` (which says Blunder where OpenPly says Miss, chess.com's class for a missed forced mate) |
 | Still mating, slower than the best line | Excellent | OpenPly (Lichess leaves `MateDelayed` unjudged) |
 | Still mated, sooner than the toughest defence | Excellent if one move sooner, Good if two or more | OpenPly |
-| No mate involved, EP saturated, raw score down by more than 25 cp | Excellent (never Best) | OpenPly |
+| No mate involved, EP saturated, not the engine's move | Excellent at best (grading-3 has no EP tie at all, §3.1) | OpenPly |
 
 Source for the Lichess rows: `lila/modules/tree/src/main/Advice.scala` (`MateSequence`,
 `MateAdvice`), fetched 2026-11-24. Accuracy is unchanged: it keeps the clamped curve exactly as

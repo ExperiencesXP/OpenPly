@@ -44,7 +44,7 @@ EP ceiling is Excellent, not Best. OpenSkak should replay the same file.
 
 ## Versioning
 
-`rules_version` is `openply-grading-2` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-3` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 

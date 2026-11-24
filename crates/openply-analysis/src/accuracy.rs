@@ -551,7 +551,12 @@ mod tests {
     #[test]
     fn chesscom_style_scores_buckets_with_book_as_best() {
         approx(chesscom_move_score(0.5, false, true), CHESSCOM_BEST_SCORE);
-        approx(chesscom_move_score(0.0, false, false), CHESSCOM_BEST_SCORE);
+        approx(chesscom_move_score(0.0, true, false), CHESSCOM_BEST_SCORE);
+        // Not the engine's move: Excellent at best since grading-3, even at zero measured loss.
+        approx(
+            chesscom_move_score(0.0, false, false),
+            CHESSCOM_EXCELLENT_SCORE,
+        );
         approx(
             chesscom_move_score(0.01, false, false),
             CHESSCOM_EXCELLENT_SCORE,
