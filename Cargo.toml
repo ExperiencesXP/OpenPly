@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/openply-core",
   "crates/openply-analysis",
+  "crates/openply-cloud",
   "crates/openply-coach",
   "crates/openply-engine",
   "crates/openply-import",
@@ -23,6 +24,7 @@ repository = "https://github.com/ExperiencesXP/OpenPly"
 [workspace.dependencies]
 openply-core = { path = "crates/openply-core" }
 openply-analysis = { path = "crates/openply-analysis" }
+openply-cloud = { path = "crates/openply-cloud" }
 openply-coach = { path = "crates/openply-coach" }
 openply-engine = { path = "crates/openply-engine" }
 openply-import = { path = "crates/openply-import" }

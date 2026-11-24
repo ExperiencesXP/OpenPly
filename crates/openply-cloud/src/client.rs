@@ -1,0 +1,271 @@
+//! The `/api/cloud-eval` client: one request at a time, spaced, with an identifying User-Agent.
+//!
+//! Rules taken from the Lichess API introduction and honoured here:
+//!
+//! * every request names the app, its repository and (through the repository) a contact:
+//!   `OpenPly/<version> (+https://github.com/ExperiencesXP/OpenPly)`;
+//! * "only make one request at a time": a [`tokio::sync::Mutex`] is held around the whole
+//!   request/response, so two lookups can never be in flight, whatever the caller does;
+//! * a 429 pauses lookups for at least a minute ([`crate::throttle`]);
+//! * a position that is not in the database is a 404 and is reported as [`Lookup::Miss`], not as an
+//!   error: it is the normal case for anything outside the opening.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use reqwest::header::ACCEPT;
+use serde::Deserialize;
+
+use crate::eval::CloudEval;
+use crate::throttle::{Clock, RateLimiter, RatePolicy, SystemClock};
+
+/// Lichess API root.
+pub const DEFAULT_BASE_URL: &str = "https://lichess.org";
+
+/// User agent for every request, as the Lichess API asks for.
+pub const USER_AGENT: &str = concat!(
+    "OpenPly/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/ExperiencesXP/OpenPly)"
+);
+
+/// Widest `multiPv` the server serves (larger values are clamped to this by Lichess itself).
+pub const MAX_MULTIPV: u16 = 5;
+
+/// What one lookup found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lookup {
+    /// The position is in Lichess's cloud database.
+    Hit(CloudEval),
+    /// HTTP 404: nobody has analysed this position on lichess.org yet.
+    Miss,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CloudError {
+    #[error("cloud eval request failed: {0}")]
+    Network(String),
+    #[error("lichess.org answered {status} for the cloud eval request")]
+    Http { status: u16 },
+    #[error("lichess.org rate limited cloud lookups; lookups are paused")]
+    RateLimited,
+    #[error("could not read the cloud eval answer: {0}")]
+    Format(String),
+}
+
+pub type Result<T> = std::result::Result<T, CloudError>;
+
+/// The shape of the 404 body (`{"error": "No cloud evaluation available for that position"}`).
+#[derive(Debug, Deserialize)]
+struct ErrorBody {
+    #[serde(default)]
+    #[allow(dead_code)]
+    error: Option<String>,
+}
+
+/// Async access to one position's cloud eval. A trait so the seeding logic can be tested without
+/// HTTP; [`CloudClient`] is the real implementation.
+pub trait EvalSource: Send + Sync {
+    fn lookup<'a>(
+        &'a self,
+        fen: &'a str,
+        multipv: u16,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Lookup>> + Send + 'a>>;
+
+    /// How long a request issued right now would have to wait before it is sent. A source with no
+    /// pacing of its own answers 0. The seeder asks this so a 429 pause skips lookups instead of
+    /// sleeping through them while local analysis waits.
+    fn wait_ms(&self) -> i64 {
+        0
+    }
+}
+
+pub struct CloudClient {
+    base: String,
+    http: reqwest::Client,
+    limiter: Arc<RateLimiter>,
+    /// Held for the whole request: the "one at a time" rule.
+    gate: tokio::sync::Mutex<()>,
+    clock: Arc<dyn Clock>,
+}
+
+impl CloudClient {
+    pub fn new() -> CloudClient {
+        CloudClient::with_base_url(DEFAULT_BASE_URL)
+    }
+
+    /// Point the client at another root (the fixture server in tests).
+    pub fn with_base_url(base: &str) -> CloudClient {
+        let http = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .build()
+            .unwrap_or_default();
+        CloudClient {
+            base: base.trim_end_matches('/').to_string(),
+            http,
+            limiter: Arc::new(RateLimiter::new(RatePolicy::default())),
+            gate: tokio::sync::Mutex::new(()),
+            clock: Arc::new(SystemClock),
+        }
+    }
+
+    /// Replace the pacing policy (tests use [`RatePolicy::immediate`]; the app keeps the default).
+    pub fn with_policy(mut self, policy: RatePolicy) -> CloudClient {
+        self.limiter = Arc::new(RateLimiter::new(policy));
+        self
+    }
+
+    /// Replace the clock the limiter reads (tests use a [`crate::throttle::ManualClock`]).
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> CloudClient {
+        self.clock = clock;
+        self
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base
+    }
+
+    pub fn limiter(&self) -> &RateLimiter {
+        &self.limiter
+    }
+
+    /// The URL one lookup asks for. `fen` is percent-encoded by the HTTP client's query builder, so
+    /// spaces in the FEN survive.
+    pub fn lookup_url(&self, fen: &str, multipv: u16) -> String {
+        format!(
+            "{}/api/cloud-eval?fen={}&multiPv={}",
+            self.base,
+            encode(fen),
+            multipv.clamp(1, MAX_MULTIPV)
+        )
+    }
+
+    /// Look one position up, waiting for the rate limiter first. Never runs two requests at once.
+    pub async fn lookup(&self, fen: &str, multipv: u16) -> Result<Lookup> {
+        // One at a time, process-wide: the guard lives until the response is read.
+        let _gate = self.gate.lock().await;
+        let wait = self.limiter.wait_for(self.clock.now_ms());
+        if wait > 0 {
+            tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(60_000))).await;
+        }
+        self.limiter.record_request(self.clock.now_ms());
+
+        let url = self.lookup_url(fen, multipv);
+        let response = self
+            .http
+            .get(&url)
+            .header(ACCEPT, "application/json")
+            .send()
+            .await
+            .map_err(|error| CloudError::Network(error.to_string()))?;
+        let status = response.status().as_u16();
+        self.limiter.record_response(self.clock.now_ms(), status);
+
+        match status {
+            200 => {
+                let body = response
+                    .text()
+                    .await
+                    .map_err(|error| CloudError::Network(error.to_string()))?;
+                let eval: CloudEval = serde_json::from_str(&body)
+                    .map_err(|error| CloudError::Format(format!("{error}: {body}")))?;
+                Ok(Lookup::Hit(eval))
+            }
+            // Not in the database. The body is `{"error": …}`; read it so a truncated answer still
+            // leaves the stream in a sane state, but the answer is the miss either way.
+            404 => {
+                let body = response.text().await.unwrap_or_default();
+                if serde_json::from_str::<ErrorBody>(&body).is_err() {
+                    tracing::debug!(body, "cloud eval 404 without the usual body");
+                }
+                Ok(Lookup::Miss)
+            }
+            429 => Err(CloudError::RateLimited),
+            other => Err(CloudError::Http { status: other }),
+        }
+    }
+}
+
+impl Default for CloudClient {
+    fn default() -> CloudClient {
+        CloudClient::new()
+    }
+}
+
+impl EvalSource for CloudClient {
+    fn lookup<'a>(
+        &'a self,
+        fen: &'a str,
+        multipv: u16,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Lookup>> + Send + 'a>> {
+        Box::pin(CloudClient::lookup(self, fen, multipv))
+    }
+
+    fn wait_ms(&self) -> i64 {
+        self.limiter.wait_for(self.clock.now_ms())
+    }
+}
+
+/// Percent-encode a FEN for a query string: everything but the FEN's own safe characters.
+pub fn encode(fen: &str) -> String {
+    let mut out = String::with_capacity(fen.len() + 8);
+    for byte in fen.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(char::from(byte));
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_user_agent_names_the_app_and_the_repository() {
+        assert!(USER_AGENT.starts_with("OpenPly/"));
+        assert!(USER_AGENT.contains("github.com/ExperiencesXP/OpenPly"));
+    }
+
+    #[test]
+    fn the_lookup_url_encodes_the_fen() {
+        let client = CloudClient::new();
+        assert_eq!(
+            client.lookup_url(
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                3
+            ),
+            "https://lichess.org/api/cloud-eval?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201&multiPv=3"
+        );
+    }
+
+    #[test]
+    fn multipv_is_kept_inside_the_servers_range() {
+        let client = CloudClient::with_base_url("http://127.0.0.1:1/");
+        assert!(client.lookup_url("x", 0).ends_with("multiPv=1"));
+        assert!(client.lookup_url("x", 9).ends_with("multiPv=5"));
+        assert_eq!(client.base_url(), "http://127.0.0.1:1");
+    }
+
+    #[test]
+    fn the_default_limiter_is_the_polite_one() {
+        let limiter = CloudClient::new().limiter().policy();
+        assert_eq!(limiter.min_interval_ms, 1_000);
+        assert_eq!(limiter.backoff_ms, 60_000);
+    }
+
+    #[test]
+    fn a_rate_limited_error_says_what_happened() {
+        assert_eq!(
+            CloudError::RateLimited.to_string(),
+            "lichess.org rate limited cloud lookups; lookups are paused"
+        );
+        assert_eq!(
+            CloudError::Http { status: 500 }.to_string(),
+            "lichess.org answered 500 for the cloud eval request"
+        );
+    }
+}
