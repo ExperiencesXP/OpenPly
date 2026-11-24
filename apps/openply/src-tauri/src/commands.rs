@@ -1314,6 +1314,37 @@ mod tests {
     }
 
     #[test]
+    fn stored_depth_18_is_not_complete_while_the_configured_maximum_is_24() {
+        let (_dir, backend, game) = with_fixture_game();
+        {
+            let archive = lock(&backend.archive);
+            let mut stored = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            stored.depth = 18;
+            stored.status = openply_core::AnalysisStatus::Complete;
+            archive.put_analysis(&stored).unwrap();
+        }
+
+        assert_eq!(
+            backend.analysis_status(game.id.as_str()),
+            Some(AnalysisPhase::Partial),
+            "the grader's depth-18 completeness is not the configured pass ladder's completeness"
+        );
+
+        let mut settings = backend.get_settings();
+        settings.engine_depths = Some(crate::settings::EngineDepths {
+            fast: 12,
+            deep: 18,
+            maximum: 18,
+        });
+        backend.set_settings(settings, None).unwrap();
+        assert_eq!(
+            backend.analysis_status(game.id.as_str()),
+            Some(AnalysisPhase::Complete),
+            "a deepest pass skipped as already deep enough is complete"
+        );
+    }
+
+    #[test]
     fn the_engine_report_says_what_is_running_and_what_is_queued() {
         let (_dir, backend, game) = with_fixture_game();
         backend.request_analysis(game.id.as_str()).unwrap();
