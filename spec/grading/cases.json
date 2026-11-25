@@ -769,7 +769,7 @@
     },
     {
       "name": "great_refused_on_a_recapture",
-      "rationale": "chess.com's labels hold 2 Greats in 3,027 engine-best recaptures: a recapture is Best.",
+      "rationale": "chess.com's labels hold 6 Greats in 3,027 engine-best recaptures: a recapture is Best.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
