@@ -1,0 +1,22 @@
+[package]
+name = "openply-practice"
+description = "Endgame lessons, tablebase judging, repertoire drills and practice progress"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+openply-core = { workspace = true }
+openply-analysis = { workspace = true }
+openply-import = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+reqwest = { workspace = true }
+rusqlite = { workspace = true }
+shakmaty = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
