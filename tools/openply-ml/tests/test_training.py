@@ -10,7 +10,13 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from openply_ml.training import cluster_bootstrap, matrix_for, predict_with_best  # noqa: E402
+from openply_ml.training import (  # noqa: E402
+    cluster_bootstrap,
+    fit_with_class_weight,
+    matrix_for,
+    predict_with_best,
+    resolve_class_weight,
+)
 from test_features import row  # noqa: E402
 
 
@@ -48,6 +54,33 @@ class TrainingTests(unittest.TestCase):
             self.assertGreaterEqual(interval[0], 0.0)
             self.assertLessEqual(interval[0], interval[1])
             self.assertLessEqual(interval[1], 1.0)
+
+    def test_soft_balanced_weights_are_geometric_midpoint(self) -> None:
+        target = np.asarray(["a", "a", "a", "a", "b"])
+        weights = resolve_class_weight("soft_balanced", target)
+        self.assertIsInstance(weights, dict)
+        self.assertAlmostEqual(weights["a"], np.sqrt(0.625))
+        self.assertAlmostEqual(weights["b"], np.sqrt(2.5))
+        self.assertEqual(resolve_class_weight("balanced", target), "balanced")
+        self.assertIsNone(resolve_class_weight("none", target))
+
+    def test_soft_weights_fit_histogram_boosting_with_string_labels(self) -> None:
+        from sklearn.ensemble import HistGradientBoostingClassifier
+
+        matrix = np.asarray([[0.0], [0.1], [0.2], [0.3], [1.0]])
+        target = np.asarray(["a", "a", "a", "a", "b"])
+        model = HistGradientBoostingClassifier(
+            max_iter=2, max_leaf_nodes=2, early_stopping=False, random_state=7
+        )
+        resolved = fit_with_class_weight(model, matrix, target, "soft_balanced")
+        self.assertIsInstance(resolved, dict)
+        self.assertEqual(model.predict(matrix).shape, (5,))
+
+    def test_miss_only_weight_leaves_other_classes_unweighted(self) -> None:
+        target = np.asarray(["good", "good", "good", "good", "miss"])
+        weights = resolve_class_weight("miss_balanced", target)
+        self.assertEqual(weights["good"], 1.0)
+        self.assertEqual(weights["miss"], 2.5)
 
 
 if __name__ == "__main__":

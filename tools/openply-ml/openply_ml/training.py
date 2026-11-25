@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 import numpy as np
+from sklearn.utils.class_weight import compute_class_weight, compute_sample_weight
 
 from .features import PLAIN_CLASSES, engineered_features, feature_names, is_deterministic_best
 from .metrics import classification_metrics
@@ -13,6 +14,42 @@ from .metrics import classification_metrics
 
 class Predictor(Protocol):
     def predict(self, matrix: np.ndarray) -> np.ndarray: ...
+
+
+def resolve_class_weight(mode: str, target: np.ndarray) -> str | dict[str, float] | None:
+    """Resolve full or square-root-balanced (geometric-midpoint) class weights."""
+
+    if mode == "none":
+        return None
+    if mode == "balanced":
+        return "balanced"
+    if mode not in {"soft_balanced", "miss_balanced"}:
+        raise ValueError(f"unknown class-weight mode: {mode}")
+    classes = np.unique(target)
+    balanced = compute_class_weight(class_weight="balanced", classes=classes, y=target)
+    if mode == "miss_balanced":
+        return {
+            str(label): float(weight) if label == "miss" else 1.0
+            for label, weight in zip(classes, balanced, strict=True)
+        }
+    return {
+        str(label): float(np.sqrt(weight))
+        for label, weight in zip(classes, balanced, strict=True)
+    }
+
+
+def fit_with_class_weight(
+    model: Any, matrix: np.ndarray, target: np.ndarray, mode: str
+) -> str | dict[str, float] | None:
+    """Fit with explicit sample weights for HGB's encoded-label soft-weight path."""
+
+    resolved = resolve_class_weight(mode, target)
+    if isinstance(resolved, dict):
+        sample_weight = compute_sample_weight(class_weight=resolved, y=target)
+        model.fit(matrix, target, sample_weight=sample_weight)
+    else:
+        model.fit(matrix, target)
+    return resolved
 
 
 def matrix_for(
