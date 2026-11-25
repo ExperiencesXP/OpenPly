@@ -1,0 +1,195 @@
+{
+  "rules_version": "openply-principles-1",
+  "white": [
+    {
+      "id": "develop",
+      "label": "Develop pieces",
+      "phase": "opening",
+      "rule": "Bring each knight and bishop into play before moving a piece twice or sending the queen out.",
+      "status": "kept",
+      "score": 100,
+      "observations": 3,
+      "kept": 3,
+      "violations": []
+    },
+    {
+      "id": "centre",
+      "label": "Control the centre",
+      "phase": "opening",
+      "rule": "Fight for d4, e4, d5 and e5 with pawns or with pieces that aim at them, not with flank moves.",
+      "status": "kept",
+      "score": 100,
+      "observations": 6,
+      "kept": 6,
+      "violations": []
+    },
+    {
+      "id": "castle",
+      "label": "Castle early",
+      "phase": "opening",
+      "rule": "Castle once your minor pieces are out, and do not give up castling for nothing.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "activity",
+      "label": "Active pieces",
+      "phase": "middlegame",
+      "rule": "Keep knights, bishops and rooks on squares where they have room to move.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "king_safety",
+      "label": "Guard your king",
+      "phase": "middlegame",
+      "rule": "Do not strip the pawns in front of your king while enemy pieces aim at it.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "trades",
+      "label": "Trade wisely",
+      "phase": "middlegame",
+      "rule": "Only trade when the exchange is sound, and avoid trading down when you are behind.",
+      "status": "kept",
+      "score": 100,
+      "observations": 6,
+      "kept": 6,
+      "violations": []
+    },
+    {
+      "id": "rooks",
+      "label": "Rooks on open files",
+      "phase": "middlegame",
+      "rule": "Put rooks on files without your own pawns, and keep them off closed files.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "pawns",
+      "label": "Keep pawns together",
+      "phase": "middlegame",
+      "rule": "Do not create isolated or doubled pawns, or split your pawns into more islands, for nothing.",
+      "status": "kept",
+      "score": 100,
+      "observations": 2,
+      "kept": 2,
+      "violations": []
+    }
+  ],
+  "black": [
+    {
+      "id": "develop",
+      "label": "Develop pieces",
+      "phase": "opening",
+      "rule": "Bring each knight and bishop into play before moving a piece twice or sending the queen out.",
+      "status": "kept",
+      "score": 100,
+      "observations": 1,
+      "kept": 1,
+      "violations": []
+    },
+    {
+      "id": "centre",
+      "label": "Control the centre",
+      "phase": "opening",
+      "rule": "Fight for d4, e4, d5 and e5 with pawns or with pieces that aim at them, not with flank moves.",
+      "status": "mixed",
+      "score": 67,
+      "observations": 6,
+      "kept": 5,
+      "violations": [
+        {
+          "principle": "centre",
+          "ply": 16,
+          "color": "b",
+          "san": "b5",
+          "severity": "lesson",
+          "title": "Flank move while the opponent takes the centre",
+          "explanation": "8... b5 moves b7-b5 away from the centre: you now control the centre squares 4 to 8, their pawns hold e4, and none of your pawns stands on d4, e4, d5 or e5.",
+          "advice": "Claim the centre with a pawn (d5 was available) or aim a piece at it before a flank move. The engine preferred h5.",
+          "ep_loss": 0.0524
+        }
+      ]
+    },
+    {
+      "id": "castle",
+      "label": "Castle early",
+      "phase": "opening",
+      "rule": "Castle once your minor pieces are out, and do not give up castling for nothing.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "activity",
+      "label": "Active pieces",
+      "phase": "middlegame",
+      "rule": "Keep knights, bishops and rooks on squares where they have room to move.",
+      "status": "kept",
+      "score": 100,
+      "observations": 3,
+      "kept": 3,
+      "violations": []
+    },
+    {
+      "id": "king_safety",
+      "label": "Guard your king",
+      "phase": "middlegame",
+      "rule": "Do not strip the pawns in front of your king while enemy pieces aim at it.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "trades",
+      "label": "Trade wisely",
+      "phase": "middlegame",
+      "rule": "Only trade when the exchange is sound, and avoid trading down when you are behind.",
+      "status": "kept",
+      "score": 100,
+      "observations": 4,
+      "kept": 4,
+      "violations": []
+    },
+    {
+      "id": "rooks",
+      "label": "Rooks on open files",
+      "phase": "middlegame",
+      "rule": "Put rooks on files without your own pawns, and keep them off closed files.",
+      "status": "not_applicable",
+      "score": null,
+      "observations": 0,
+      "kept": 0,
+      "violations": []
+    },
+    {
+      "id": "pawns",
+      "label": "Keep pawns together",
+      "phase": "middlegame",
+      "rule": "Do not create isolated or doubled pawns, or split your pawns into more islands, for nothing.",
+      "status": "kept",
+      "score": 100,
+      "observations": 1,
+      "kept": 1,
+      "violations": []
+    }
+  ]
+}
