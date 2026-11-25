@@ -181,12 +181,12 @@ pub async fn get_insights(
 
 // ---- Practice (append-only command surface) ---------------------------------------------------
 use openply_core::Color;
-use openply_practice::lessons::Lesson;
+use openply_practice::lessons::{Goal, Lesson};
 use openply_practice::repertoire::{MoveStat, Repertoire, ReviewSchedule};
 use openply_practice::session::{MiniReview, PracticeGameInput};
 use openply_practice::store::{LessonProgress, PracticeOverview, ReviewItem};
 use openply_practice::strength::MoveChoice;
-use openply_practice::tablebase::TablebaseResponse;
+use openply_practice::tablebase::{MoveJudgement, TablebaseMove, TablebaseResponse};
 
 use crate::practice::PracticeBackend;
 
@@ -208,6 +208,22 @@ pub async fn practice_tablebase(
     fen: String,
 ) -> Result<TablebaseResponse, AppError> {
     state.tablebase(&fen).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_judge(
+    before: TablebaseResponse,
+    uci: String,
+    goal: Goal,
+) -> Result<MoveJudgement, AppError> {
+    Ok(openply_practice::tablebase::judge_move(&before, &uci, goal)?)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_best_defence(
+    before: TablebaseResponse,
+) -> Result<Option<TablebaseMove>, AppError> {
+    Ok(openply_practice::tablebase::best_defence(&before).cloned())
 }
 
 #[tauri::command(rename_all = "snake_case")]
