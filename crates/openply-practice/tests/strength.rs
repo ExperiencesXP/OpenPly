@@ -56,7 +56,10 @@ fn the_rating_model_makes_more_errors_at_400_than_at_2800() {
     let beginner_rate = beginners_best as f64 / samples as f64;
     let expert_rate = experts_best as f64 / samples as f64;
     assert!(beginner_rate < 0.60, "beginner best rate {beginner_rate}");
-    assert!(beginner_alternatives > samples / 4, "alternatives must be reachable");
+    assert!(
+        beginner_alternatives > samples / 4,
+        "alternatives must be reachable"
+    );
     assert!(expert_rate > 0.85, "expert best rate {expert_rate}");
     assert!(expert_rate > beginner_rate + 0.25);
 }

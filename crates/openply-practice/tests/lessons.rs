@@ -53,7 +53,13 @@ fn every_lesson_is_legal_and_matches_its_recorded_tablebase_result() {
 #[test]
 fn categories_cover_the_complete_requested_endgame_curriculum() {
     let categories: BTreeSet<_> = lessons().iter().map(|lesson| lesson.category).collect();
-    for expected in ["basic_mates", "pawn_endings", "rook_endings", "minor_piece_endings", "queen_endings"] {
+    for expected in [
+        "basic_mates",
+        "pawn_endings",
+        "rook_endings",
+        "minor_piece_endings",
+        "queen_endings",
+    ] {
         assert!(categories.contains(&expected), "missing {expected}");
     }
 }

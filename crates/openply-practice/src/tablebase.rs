@@ -14,8 +14,7 @@ use crate::lessons::Goal;
 
 pub use crate::PracticeError;
 
-pub const TABLEBASE_USER_AGENT: &str =
-    "OpenPly/0.1.0 (+https://github.com/ExperiencesXP/OpenPly)";
+pub const TABLEBASE_USER_AGENT: &str = "OpenPly/0.1.0 (+https://github.com/ExperiencesXP/OpenPly)";
 pub const LICHESS_TABLEBASE_URL: &str = "https://tablebase.lichess.ovh/standard";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,7 +149,9 @@ pub fn best_defence(response: &TablebaseResponse) -> Option<&TablebaseMove> {
         _ => response
             .moves
             .iter()
-            .filter(|candidate| candidate.category == "loss" || candidate.category == "blessed-loss")
+            .filter(|candidate| {
+                candidate.category == "loss" || candidate.category == "blessed-loss"
+            })
             .min_by(|a, b| compare_resistance(a, b).then_with(|| a.uci.cmp(&b.uci))),
     }
 }
@@ -190,8 +191,7 @@ pub fn judge_move(
         .moves
         .iter()
         .filter(|candidate| {
-            candidate.category == wanted
-                || wanted == "loss" && candidate.category == "blessed-loss"
+            candidate.category == wanted || wanted == "loss" && candidate.category == "blessed-loss"
         })
         .filter(|candidate| keeps_goal(candidate, goal))
         .min_by(|a, b| compare_resistance(a, b).then_with(|| a.uci.cmp(&b.uci)));
@@ -206,7 +206,10 @@ pub fn judge_move(
     let feedback = if keeps_result {
         match (goal, dtm_cost) {
             (Goal::Win | Goal::MateIn(_), Some(0)) => {
-                format!("{} keeps the result and makes the fastest progress.", played.san)
+                format!(
+                    "{} keeps the result and makes the fastest progress.",
+                    played.san
+                )
             }
             (_, Some(cost)) if cost > 0 => format!(
                 "{} keeps the result, but adds {cost} moves to the conversion.",

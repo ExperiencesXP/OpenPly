@@ -55,14 +55,15 @@ fn walk(game: &Game) -> Result<(Chess, Vec<String>), PracticeError> {
     let mut position = start_position(&game.initial_fen)?;
     let mut fens = vec![Fen::from_position(&position, EnPassantMode::Legal).to_string()];
     for (index, record) in game.moves.iter().enumerate() {
-        let uci = UciMove::from_ascii(record.uci.as_bytes())
-            .map_err(|_| PracticeError::Invalid(format!("invalid UCI at ply {}: {}", index + 1, record.uci)))?;
-        let played = uci
-            .to_move(&position)
-            .map_err(|_| PracticeError::Invalid(format!("illegal move at ply {}: {}", index + 1, record.uci)))?;
-        position = position
-            .play(played)
-            .map_err(|error| PracticeError::Invalid(format!("could not play practice move: {error}")))?;
+        let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| {
+            PracticeError::Invalid(format!("invalid UCI at ply {}: {}", index + 1, record.uci))
+        })?;
+        let played = uci.to_move(&position).map_err(|_| {
+            PracticeError::Invalid(format!("illegal move at ply {}: {}", index + 1, record.uci))
+        })?;
+        position = position.play(played).map_err(|error| {
+            PracticeError::Invalid(format!("could not play practice move: {error}"))
+        })?;
         fens.push(Fen::from_position(&position, EnPassantMode::Legal).to_string());
     }
     Ok((position, fens))
@@ -75,7 +76,9 @@ pub fn game_fens(game: &Game) -> Result<Vec<String>, PracticeError> {
 fn pgn(game: &Game) -> String {
     let mut text = format!(
         "[Event \"OpenPly Practice\"]\n[Result \"{}\"]\n[White \"{}\"]\n[Black \"{}\"]\n",
-        game.result.as_pgn(), game.white.name, game.black.name
+        game.result.as_pgn(),
+        game.white.name,
+        game.black.name
     );
     if game.initial_fen != openply_core::START_FEN {
         text.push_str(&format!("[SetUp \"1\"]\n[FEN \"{}\"]\n", game.initial_fen));
@@ -100,9 +103,11 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
         input.initial_fen.clone()
     };
     let hash = input.moves.iter().fold(
-        initial_fen.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-        }),
+        initial_fen
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            }),
         |hash, record| {
             record.uci.bytes().fold(hash, |hash, byte| {
                 (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
@@ -126,8 +131,16 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
         platform: Platform::Otb,
         external_id: None,
         url: None,
-        white: if input.user_color == Color::White { user.clone() } else { engine.clone() },
-        black: if input.user_color == Color::Black { user } else { engine },
+        white: if input.user_color == Color::White {
+            user.clone()
+        } else {
+            engine.clone()
+        },
+        black: if input.user_color == Color::Black {
+            user
+        } else {
+            engine
+        },
         user_color: Some(input.user_color),
         result: input.result,
         termination: Some("Practice session".to_string()),
@@ -157,16 +170,17 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
     // Rebuild SAN and FENs from UCI so a caller cannot persist an impossible practice history.
     let mut position = start_position(&game.initial_fen)?;
     for (index, record) in game.moves.iter_mut().enumerate() {
-        let uci = UciMove::from_ascii(record.uci.as_bytes())
-            .map_err(|_| PracticeError::Invalid(format!("invalid UCI at ply {}: {}", index + 1, record.uci)))?;
-        let played = uci
-            .to_move(&position)
-            .map_err(|_| PracticeError::Invalid(format!("illegal move at ply {}: {}", index + 1, record.uci)))?;
+        let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| {
+            PracticeError::Invalid(format!("invalid UCI at ply {}: {}", index + 1, record.uci))
+        })?;
+        let played = uci.to_move(&position).map_err(|_| {
+            PracticeError::Invalid(format!("illegal move at ply {}: {}", index + 1, record.uci))
+        })?;
         record.ply = u16::try_from(index + 1).unwrap_or(u16::MAX);
         record.san = SanPlus::from_move(position.clone(), played).to_string();
-        position = position
-            .play(played)
-            .map_err(|error| PracticeError::Invalid(format!("could not play practice move: {error}")))?;
+        position = position.play(played).map_err(|error| {
+            PracticeError::Invalid(format!("could not play practice move: {error}"))
+        })?;
         record.fen_after = Fen::from_position(&position, EnPassantMode::Legal).to_string();
     }
     if game.result == GameResult::Unknown {
@@ -212,7 +226,12 @@ pub fn practice_evals(
         )));
     }
     for (index, (evaluation, fen)) in positions.iter().zip(expected.iter()).enumerate() {
-        let actual_key = evaluation.fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
+        let actual_key = evaluation
+            .fen
+            .split_whitespace()
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ");
         let expected_key = fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
         if actual_key != expected_key {
             return Err(PracticeError::Grading(format!(
@@ -256,7 +275,12 @@ pub fn mini_review(game: &Game, analysis: &GameAnalysis) -> MiniReview {
         .plies
         .iter()
         .filter(|ply| Some(ply.color) == game.user_color)
-        .filter(|ply| matches!(ply.class, MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Miss | MoveClass::Blunder))
+        .filter(|ply| {
+            matches!(
+                ply.class,
+                MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Miss | MoveClass::Blunder
+            )
+        })
         .map(|ply| PracticeMistake {
             ply: ply.ply,
             san: ply.san.clone(),

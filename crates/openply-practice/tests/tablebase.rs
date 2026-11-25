@@ -30,7 +30,11 @@ fn fixture_server(
             let read = stream.read(&mut buffer).expect("read request");
             let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
             recorded.lock().unwrap().push(request);
-            let reason = if status == 200 { "OK" } else { "Too Many Requests" };
+            let reason = if status == 200 {
+                "OK"
+            } else {
+                "Too Many Requests"
+            };
             let reply = format!(
                 "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
@@ -59,7 +63,11 @@ async fn fetches_the_standard_endpoint_with_the_fen_and_identifying_user_agent()
     server.join().unwrap();
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert!(requests[0].starts_with("GET /standard?fen="), "{}", requests[0]);
+    assert!(
+        requests[0].starts_with("GET /standard?fen="),
+        "{}",
+        requests[0]
+    );
     let header = requests[0].to_lowercase();
     assert!(
         header.contains("user-agent: openply/0.1.0 (+https://github.com/experiencesxp/openply)"),
@@ -72,7 +80,10 @@ async fn fetches_the_standard_endpoint_with_the_fen_and_identifying_user_agent()
 async fn a_429_backs_off_before_one_sequential_retry() {
     let (url, requests, server) = fixture_server(vec![
         (429, "{\"error\":\"slow down\"}".to_string()),
-        (200, include_str!("../fixtures/tablebase-kr.json").to_string()),
+        (
+            200,
+            include_str!("../fixtures/tablebase-kr.json").to_string(),
+        ),
     ]);
     let client = TablebaseClient::new(url, Duration::from_millis(25)).unwrap();
     let started = Instant::now();
@@ -98,9 +109,18 @@ async fn malformed_json_is_an_error_not_a_fabricated_evaluation() {
 fn exact_judgement_keeps_wins_and_names_a_drawing_move() {
     let mut before = response();
     before.moves = vec![
-        serde_json::from_value(serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-24})).unwrap(),
-        serde_json::from_value(serde_json::json!({"uci":"a1a2","san":"Ra2","category":"draw","dtm":0,"dtz":0})).unwrap(),
-        serde_json::from_value(serde_json::json!({"uci":"a1h1","san":"Rh1","category":"win","dtm":30,"dtz":30})).unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-24}),
+        )
+        .unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"uci":"a1a2","san":"Ra2","category":"draw","dtm":0,"dtz":0}),
+        )
+        .unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"uci":"a1h1","san":"Rh1","category":"win","dtm":30,"dtz":30}),
+        )
+        .unwrap(),
     ];
     let best = judge_move(&before, "a1e1", Goal::Win).unwrap();
     assert!(best.keeps_result);
@@ -122,9 +142,18 @@ fn the_best_defence_maximises_resistance_not_the_attackers_mate_speed() {
     defence.category = "loss".to_string();
     defence.dtm = Some(-20);
     defence.moves = vec![
-        serde_json::from_value(serde_json::json!({"uci":"f3e3","san":"Ke3","category":"win","dtm":20,"dtz":20})).unwrap(),
-        serde_json::from_value(serde_json::json!({"uci":"f3g3","san":"Kg3","category":"win","dtm":30,"dtz":18})).unwrap(),
-        serde_json::from_value(serde_json::json!({"uci":"f3f2","san":"Kf2","category":"win","dtm":30,"dtz":22})).unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"uci":"f3e3","san":"Ke3","category":"win","dtm":20,"dtz":20}),
+        )
+        .unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"uci":"f3g3","san":"Kg3","category":"win","dtm":30,"dtz":18}),
+        )
+        .unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"uci":"f3f2","san":"Kf2","category":"win","dtm":30,"dtz":22}),
+        )
+        .unwrap(),
     ];
     let best = best_defence(&defence).unwrap();
     assert_eq!(best.uci, "f3f2");

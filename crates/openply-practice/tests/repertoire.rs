@@ -21,7 +21,11 @@ fn mining_counts_frequency_score_and_opponent_replies_per_position() {
     let start = repertoire
         .positions
         .iter()
-        .find(|position| position.fen.starts_with("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w"))
+        .find(|position| {
+            position
+                .fen
+                .starts_with("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w")
+        })
         .unwrap();
     let e4 = start.moves.iter().find(|mv| mv.uci == "e2e4").unwrap();
     assert_eq!(e4.games, 2);
@@ -39,7 +43,12 @@ fn mining_counts_frequency_score_and_opponent_replies_per_position() {
     assert_eq!(after_e4.moves.iter().map(|mv| mv.games).sum::<u32>(), 2);
     let mut replies = std::collections::BTreeSet::new();
     for seed in 0..100 {
-        replies.insert(opponent_move(&repertoire, &after_e4.fen, seed).unwrap().uci.clone());
+        replies.insert(
+            opponent_move(&repertoire, &after_e4.fen, seed)
+                .unwrap()
+                .uci
+                .clone(),
+        );
     }
     assert!(replies.contains("e7e5"));
     assert!(replies.contains("c7c5"));
@@ -51,7 +60,10 @@ fn pgn_import_builds_a_repertoire_per_colour() {
     let black = repertoire_from_pgn("Black lines", Color::Black, pgn, 4).unwrap();
     assert!(black.positions.iter().any(|position| {
         position.fen.contains(" b ")
-            && position.moves.iter().any(|mv| mv.uci == "d7d5" && mv.games == 1 && mv.wins == 1)
+            && position
+                .moves
+                .iter()
+                .any(|mv| mv.uci == "d7d5" && mv.games == 1 && mv.wins == 1)
     }));
 }
 

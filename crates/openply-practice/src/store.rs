@@ -94,7 +94,8 @@ pub struct PracticeStore {
 impl PracticeStore {
     pub fn open(path: &Path) -> Result<PracticeStore, PracticeError> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| PracticeError::Invalid(error.to_string()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|error| PracticeError::Invalid(error.to_string()))?;
         }
         let conn = Connection::open(path)?;
         PracticeStore::initialize(conn)
@@ -191,7 +192,11 @@ impl PracticeStore {
                 .as_deref()
                 .and_then(|result| result.trim_end_matches(" plies").parse::<u16>().ok())
         };
-        let current_streak = if succeeded { previous.current_streak + 1 } else { 0 };
+        let current_streak = if succeeded {
+            previous.current_streak + 1
+        } else {
+            0
+        };
         let next = LessonProgress {
             lesson_id: id.to_string(),
             attempts: previous.attempts + 1,
@@ -200,7 +205,11 @@ impl PracticeStore {
             current_streak,
             best_streak: previous.best_streak.max(current_streak),
             last_played_at: now,
-            last_completed_at: if succeeded { Some(now) } else { previous.last_completed_at },
+            last_completed_at: if succeeded {
+                Some(now)
+            } else {
+                previous.last_completed_at
+            },
         };
         self.conn.execute(
             "INSERT INTO practice_progress
@@ -229,8 +238,15 @@ impl PracticeStore {
     pub fn category_mastery(&self) -> Result<Vec<CategoryMastery>, PracticeError> {
         let progress = self.all_progress()?;
         let mut categories = Vec::new();
-        for category in lessons().iter().map(|lesson| lesson.category).collect::<std::collections::BTreeSet<_>>() {
-            let catalogue: Vec<_> = lessons().iter().filter(|lesson| lesson.category == category).collect();
+        for category in lessons()
+            .iter()
+            .map(|lesson| lesson.category)
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            let catalogue: Vec<_> = lessons()
+                .iter()
+                .filter(|lesson| lesson.category == category)
+                .collect();
             let relevant: Vec<_> = progress
                 .iter()
                 .filter(|item| catalogue.iter().any(|lesson| lesson.id == item.lesson_id))
@@ -239,8 +255,16 @@ impl PracticeStore {
             let attempts = relevant.iter().map(|item| item.attempts).sum::<u32>();
             let completions = relevant.iter().map(|item| item.completions).sum::<u32>();
             let lessons_count = catalogue.len() as u32;
-            let coverage = if lessons_count == 0 { 0.0 } else { f64::from(completed) / f64::from(lessons_count) };
-            let success = if attempts == 0 { 0.0 } else { f64::from(completions) / f64::from(attempts) };
+            let coverage = if lessons_count == 0 {
+                0.0
+            } else {
+                f64::from(completed) / f64::from(lessons_count)
+            };
+            let success = if attempts == 0 {
+                0.0
+            } else {
+                f64::from(completions) / f64::from(attempts)
+            };
             categories.push(CategoryMastery {
                 category: category.to_string(),
                 lessons: lessons_count,
@@ -255,7 +279,11 @@ impl PracticeStore {
 
     pub fn overview(&self) -> Result<PracticeOverview, PracticeError> {
         let progress = self.all_progress()?;
-        let current_streak = progress.iter().map(|item| item.current_streak).max().unwrap_or(0);
+        let current_streak = progress
+            .iter()
+            .map(|item| item.current_streak)
+            .max()
+            .unwrap_or(0);
         Ok(PracticeOverview {
             progress,
             categories: self.category_mastery()?,
@@ -280,9 +308,14 @@ impl PracticeStore {
     pub fn get_repertoire(&self, id: &str) -> Result<Option<Repertoire>, PracticeError> {
         let json: Option<String> = self
             .conn
-            .query_row("SELECT json FROM practice_repertoires WHERE id = ?1", [id], |row| row.get(0))
+            .query_row(
+                "SELECT json FROM practice_repertoires WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
             .optional()?;
-        json.map(|json| serde_json::from_str(&json).map_err(PracticeError::from)).transpose()
+        json.map(|json| serde_json::from_str(&json).map_err(PracticeError::from))
+            .transpose()
     }
 
     pub fn repertoires(&self) -> Result<Vec<Repertoire>, PracticeError> {
@@ -327,15 +360,24 @@ impl PracticeStore {
                 |row| row.get(0),
             )
             .optional()?;
-        json.map(|json| serde_json::from_str(&json).map_err(PracticeError::from)).transpose()
+        json.map(|json| serde_json::from_str(&json).map_err(PracticeError::from))
+            .transpose()
     }
 
-    pub fn due_reviews(&self, repertoire_id: &str, now: i64) -> Result<Vec<ReviewItem>, PracticeError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT fen, uci, json FROM practice_reviews WHERE repertoire_id=?1 ORDER BY fen, uci")?;
+    pub fn due_reviews(
+        &self,
+        repertoire_id: &str,
+        now: i64,
+    ) -> Result<Vec<ReviewItem>, PracticeError> {
+        let mut statement = self.conn.prepare(
+            "SELECT fen, uci, json FROM practice_reviews WHERE repertoire_id=?1 ORDER BY fen, uci",
+        )?;
         let rows = statement.query_map([repertoire_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })?;
         let mut due = Vec::new();
         for row in rows {
@@ -351,9 +393,14 @@ impl PracticeStore {
     pub fn cached_tablebase(&self, fen: &str) -> Result<Option<TablebaseResponse>, PracticeError> {
         let json: Option<String> = self
             .conn
-            .query_row("SELECT json FROM practice_tablebase WHERE fen=?1", [fen], |row| row.get(0))
+            .query_row(
+                "SELECT json FROM practice_tablebase WHERE fen=?1",
+                [fen],
+                |row| row.get(0),
+            )
             .optional()?;
-        json.map(|json| serde_json::from_str(&json).map_err(PracticeError::from)).transpose()
+        json.map(|json| serde_json::from_str(&json).map_err(PracticeError::from))
+            .transpose()
     }
 
     pub fn cache_tablebase(
@@ -374,7 +421,11 @@ impl PracticeStore {
     pub fn tablebase_enabled(&self) -> Result<bool, PracticeError> {
         let value: Option<String> = self
             .conn
-            .query_row("SELECT value FROM practice_settings WHERE key='tablebase.enabled'", [], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM practice_settings WHERE key='tablebase.enabled'",
+                [],
+                |row| row.get(0),
+            )
             .optional()?;
         match value {
             Some(value) => Ok(serde_json::from_str(&value)?),

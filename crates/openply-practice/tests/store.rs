@@ -9,13 +9,21 @@ fn lesson_results_streaks_and_mastery_survive_reopening() {
     let path = dir.path().join("openply.sqlite");
     {
         let store = PracticeStore::open(&path).unwrap();
-        let first = store.record_lesson("king-rook-mate", true, 19, 1_000).unwrap();
+        let first = store
+            .record_lesson("king-rook-mate", true, 19, 1_000)
+            .unwrap();
         assert_eq!(first.current_streak, 1);
-        store.record_lesson("king-rook-mate", true, 23, 2_000).unwrap();
-        let best = store.record_lesson("king-rook-mate", true, 15, 3_000).unwrap();
+        store
+            .record_lesson("king-rook-mate", true, 23, 2_000)
+            .unwrap();
+        let best = store
+            .record_lesson("king-rook-mate", true, 15, 3_000)
+            .unwrap();
         assert_eq!(best.best_streak, 3);
         assert_eq!(best.best_result.as_deref(), Some("15 plies"));
-        let failed = store.record_lesson("king-rook-mate", false, 8, 4_000).unwrap();
+        let failed = store
+            .record_lesson("king-rook-mate", false, 8, 4_000)
+            .unwrap();
         assert_eq!(failed.current_streak, 0);
         assert_eq!(failed.best_streak, 3);
         assert_eq!(failed.attempts, 4);
@@ -26,7 +34,10 @@ fn lesson_results_streaks_and_mastery_survive_reopening() {
     assert_eq!(progress.best_result.as_deref(), Some("15 plies"));
     assert_eq!(progress.completions, 3);
     let categories = reopened.category_mastery().unwrap();
-    let basic = categories.iter().find(|category| category.category == "basic_mates").unwrap();
+    let basic = categories
+        .iter()
+        .find(|category| category.category == "basic_mates")
+        .unwrap();
     assert_eq!(basic.lessons, 5);
     assert_eq!(basic.completed, 1);
     assert!(basic.mastery > 0.0 && basic.mastery < 100.0);
@@ -51,7 +62,9 @@ fn repertoires_and_due_review_schedules_persist_in_sqlite() {
     assert_eq!(loaded.updated_at, 123);
     let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
     let schedule = ReviewSchedule::new(500).review(false, 500);
-    store.save_review(&repertoire.id, fen, "e2e4", &schedule).unwrap();
+    store
+        .save_review(&repertoire.id, fen, "e2e4", &schedule)
+        .unwrap();
     assert!(store.due_reviews(&repertoire.id, 500).unwrap().is_empty());
     let due = store.due_reviews(&repertoire.id, schedule.due_at).unwrap();
     assert_eq!(due.len(), 1);
@@ -74,5 +87,10 @@ fn tablebase_results_cache_and_network_opt_in_is_off_by_default() {
     assert_eq!(cached.dtm, Some(25));
     assert_eq!(cached.moves.len(), 15);
     drop(store);
-    assert!(PracticeStore::open(&path).unwrap().tablebase_enabled().unwrap());
+    assert!(
+        PracticeStore::open(&path)
+            .unwrap()
+            .tablebase_enabled()
+            .unwrap()
+    );
 }
