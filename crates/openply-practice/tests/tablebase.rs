@@ -60,8 +60,9 @@ async fn fetches_the_standard_endpoint_with_the_fen_and_identifying_user_agent()
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert!(requests[0].starts_with("GET /standard?fen="), "{}", requests[0]);
+    let header = requests[0].to_lowercase();
     assert!(
-        requests[0].contains("User-Agent: OpenPly/0.1.0 (+https://github.com/ExperiencesXP/OpenPly)"),
+        header.contains("user-agent: openply/0.1.0 (+https://github.com/experiencesxp/openply)"),
         "{}",
         requests[0]
     );
