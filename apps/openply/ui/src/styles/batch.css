@@ -1,0 +1,489 @@
+/*
+ * Batch analysis: row selection, the Library's batch bar and queue panel, the nav indicator, the
+ * review's Deepen button and the engine Threads control. Imported after library.css, so a rule here
+ * wins an equal-specificity tie with the library's own.
+ */
+
+/* ---------------------------------------------------------------- selection ---- */
+
+/* One gutter at the left of every row (and the header) holds the checkbox. */
+.lib-row {
+  padding-left: 52px;
+}
+.lib-head {
+  padding-left: 52px;
+}
+.is-compact .lib-row {
+  padding-left: 46px;
+}
+
+.lib-row > .lr-sel {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.lib-row > .lr-sel:hover {
+  background: var(--surface-hover);
+}
+.is-compact .lib-row > .lr-sel {
+  left: 4px;
+  top: 8px;
+  transform: none;
+}
+
+/* The checkbox itself: drawn here so it matches in both themes; the tick is an overlay icon. */
+.lr-selbox,
+.lb-check {
+  appearance: none;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.lr-selbox:hover,
+.lb-check:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+.lr-selbox:checked,
+.lb-check:checked,
+.lb-check:indeterminate {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.lb-check:indeterminate {
+  background: linear-gradient(var(--on-primary), var(--on-primary)) center / 8px 2px no-repeat, var(--primary);
+}
+.lr-selbox:focus-visible,
+.lb-check:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.lb-check:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lr-sel > i,
+.lb-all > i {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--on-primary);
+  opacity: 0;
+  pointer-events: none;
+  font-style: normal;
+}
+.lr-sel > i {
+  left: 8px;
+  top: 8px;
+}
+.lr-selbox:checked + i,
+.lb-check:checked + i {
+  opacity: 1;
+}
+
+.lib-row.is-picked {
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.lib-row.is-picked:hover {
+  background: color-mix(in srgb, var(--primary) 15%, var(--surface));
+}
+
+/* ---------------------------------------------------------------- batch bar ---- */
+
+.lib-batch {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0 var(--sp-6) var(--sp-3);
+  padding: 7px 10px 7px 14px;
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  transition: background var(--dur), border-color var(--dur);
+}
+.lib-batch.has-selection {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+}
+.lb-all {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+.lb-all > i {
+  left: 0;
+  top: 7px;
+}
+.lb-all em {
+  font-style: normal;
+  font-weight: var(--fw-regular);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.lb-all b {
+  font-variant-numeric: tabular-nums;
+}
+.lb-hint {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.lb-clear {
+  font-size: var(--fs-sm);
+}
+.lb-actions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.lb-btn {
+  height: 32px;
+}
+.lb-btn b {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.lb-btn[data-primary] b {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+/* ---------------------------------------------------------------- queue panel ---- */
+
+.lib-queue {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: 0 var(--sp-6) var(--sp-3);
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  border-radius: 10px;
+  background: var(--surface);
+}
+.lib-queue[hidden] {
+  display: none;
+}
+.lq-lead {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--primary);
+}
+.lq-lead .an-spin {
+  width: 16px;
+  height: 16px;
+}
+.lq-lead.is-paused {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+}
+.lq-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.lq-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-3);
+  min-width: 0;
+}
+.lq-head {
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.lq-who {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.lq-detail {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lq-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.lq-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--primary);
+  transition: width 320ms var(--ease);
+}
+.lq-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.lq-pct {
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.lq-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* ---------------------------------------------------------------- row status ---- */
+
+.st-done.is-shallow i {
+  background: color-mix(in srgb, var(--primary) 55%, var(--c-inaccuracy)) !important;
+}
+.lr-act[data-action='deepenRow'] {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+}
+.lr-act[data-action='deepenRow']:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- nav indicator ---- */
+
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 4px);
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--surface);
+  animation: nav-pulse 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+.nav-badge[hidden] {
+  display: none;
+}
+.nav-badge[data-paused='true'] {
+  background: var(--warn);
+  color: #1f1e1c;
+  animation: none;
+}
+@keyframes nav-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--surface), 0 0 0 2px color-mix(in srgb, var(--primary) 0%, transparent); }
+  50% { box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px color-mix(in srgb, var(--primary) 28%, transparent); }
+}
+
+/* ---------------------------------------------------------------- review: Deepen ---- */
+
+.an-source {
+  color: var(--c-great);
+  font-weight: var(--fw-bold);
+}
+
+.an-deepen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin: 0 -5px 0 3px;
+  padding: 0 8px 0 6px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  line-height: 1;
+  transition: background var(--dur-fast);
+}
+.an-deepen:hover {
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.an-deepen svg {
+  color: var(--primary);
+}
+.an-deepen:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------------- engine threads ---- */
+
+.thr {
+  display: grid;
+  grid-template-columns: minmax(140px, 320px) auto;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  width: 100%;
+}
+.thr-range {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: none;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.thr-side {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.thr-read {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.thr-read b {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+}
+.thr-read span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.thr-scale {
+  grid-column: 1;
+  display: flex;
+  justify-content: space-between;
+  margin-top: -8px;
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- narrow containers ---- */
+
+@container (max-width: 900px) {
+  .lb-long,
+  .lb-hint {
+    display: none;
+  }
+}
+@container (max-width: 760px) {
+  .lib-batch {
+    margin: 0 var(--sp-3) var(--sp-2);
+    padding: 6px 10px;
+    min-height: 0;
+  }
+  /* Narrow: the select-all label and the one action that fits beside it share a row; actions that
+     cannot do anything right now stay out of the way until a selection makes them useful. */
+  .lb-actions {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+  .lb-actions .lb-btn:disabled {
+    display: none;
+  }
+  .lib-batch.has-selection .lb-actions {
+    width: 100%;
+  }
+  /* With a selection: the two selection actions share a row, the view-wide one gets its own. */
+  .lib-batch.has-selection .lb-actions .lb-btn {
+    flex: 1 1 130px;
+    justify-content: center;
+  }
+  .lib-batch.has-selection .lb-actions .lb-btn[data-action='batchAnalyseUnanalysed'] {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .lib-queue {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    margin: 0 var(--sp-3) var(--sp-2);
+    gap: var(--sp-3);
+    padding: 9px 10px;
+  }
+  .lq-lead {
+    width: 30px;
+    height: 30px;
+  }
+  .lq-detail {
+    display: none;
+  }
+  .lq-actions {
+    gap: 6px;
+  }
+  .lq-actions .chip-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .lq-actions .chip-btn span {
+    display: none;
+  }
+}
+
+.app[data-layout='stack'] .an-deepen-to {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-badge {
+    animation: none;
+  }
+  .lq-bar > i {
+    transition: none;
+  }
+}

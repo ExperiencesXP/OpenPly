@@ -66,6 +66,7 @@ export const icons = {
   info: (s = 16) => S('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.7" r=".6" fill="currentColor"/>', s),
   eye: (s = 18) => S('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', s),
   star: (s = 18) => S('<path d="M12 4.2l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6-5-2.9-5 2.9 1.2-5.6L4 10l5.6-.6z"/>', s),
+  deepen: (s = 14) => S('<path d="M12 19V8M7 12.6l5-5 5 5M6 4.4h12"/>', s),
   retry: (s = 18) => S('<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4.5v4h4"/>', s),
   explore: (s = 18) => S('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>', s),
   bulb: (s = 18) => S('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>', s),

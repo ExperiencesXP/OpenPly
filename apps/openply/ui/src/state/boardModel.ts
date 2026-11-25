@@ -162,7 +162,7 @@ export function boardModel(s: AppState): BoardModel {
     movableColor: canTryMove ? turnOf(fen) : undefined,
     dests: canTryMove ? destsFor(fen) : new Map<string, string[]>(),
     shapes: [...shapes, ...hoverShapes],
-    badge: s.screen === 'review' && p && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.class } : null,
+    badge: s.screen === 'review' && p && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.best_class ?? p.class } : null,
     resetKey,
   };
 }

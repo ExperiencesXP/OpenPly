@@ -2,8 +2,8 @@
 //!
 //! The queue's worker asks this module for seed evals before it runs a game's passes
 //! ([`crate::queue`]). Everything that talks to lichess.org lives in `openply-cloud`; this module
-//! is the app's half: where the answers are cached (the archive's key/value store), which positions
-//! are worth asking about, and the process-wide seeder that keeps one request in flight.
+//! is the app's half: where the answers are cached (the archive's position-level cache), which
+//! positions are worth asking about, and the process-wide seeder that keeps one request in flight.
 //!
 //! Nothing happens unless `cloud.lichess_evals` is on. When it is on, the only thing that leaves the
 //! machine is the FEN of a position the local engine was about to search anyway.
@@ -19,14 +19,6 @@ use openply_engine::process::SearchLimit;
 
 use crate::settings::Settings;
 
-/// Key prefix for one cached position in the archive's settings table.
-///
-/// The archive has no position-level eval table (its `evals` table is keyed by game), and
-/// `crates/openply-core` is not this lane's to change, so the cache lives in the existing
-/// key/value store: one row per position, keyed by its FEN. See the lane report for the table this
-/// should become.
-pub const CACHE_KEY_PREFIX: &str = "cloud.eval.v1.";
-
 /// The archive-backed cache of cloud answers.
 pub struct ArchiveCache {
     archive: Arc<Mutex<Archive>>,
@@ -35,10 +27,6 @@ pub struct ArchiveCache {
 impl ArchiveCache {
     pub fn new(archive: Arc<Mutex<Archive>>) -> ArchiveCache {
         ArchiveCache { archive }
-    }
-
-    fn key(fen: &str) -> String {
-        format!("{CACHE_KEY_PREFIX}{fen}")
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Archive> {
@@ -50,7 +38,7 @@ impl ArchiveCache {
 
 impl EvalCache for ArchiveCache {
     fn get(&self, fen: &str) -> Option<CachedEntry> {
-        match self.lock().get_setting(&Self::key(fen)) {
+        match self.lock().get_cached_position(fen) {
             Ok(Some(value)) => serde_json::from_value(value).ok(),
             Ok(None) => None,
             Err(error) => {
@@ -64,7 +52,7 @@ impl EvalCache for ArchiveCache {
         let Ok(value) = serde_json::to_value(entry) else {
             return;
         };
-        if let Err(error) = self.lock().set_setting(&Self::key(fen), &value) {
+        if let Err(error) = self.lock().put_cached_position(fen, &value) {
             tracing::debug!(%error, "could not cache a cloud eval");
         }
     }
@@ -187,6 +175,7 @@ mod tests {
                 depth,
                 nodes: None,
             }],
+            source: None,
         }
     }
 
@@ -238,14 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_keys_are_prefixed_and_unique_per_position() {
-        assert_eq!(
-            ArchiveCache::key("8/8/8/8/8/8/8/K6k w - - 0 1"),
-            "cloud.eval.v1.8/8/8/8/8/8/8/K6k w - - 0 1"
-        );
-    }
-
-    #[test]
     fn the_archive_cache_round_trips_an_entry() {
         let dir = tempfile::tempdir().unwrap();
         let archive = Arc::new(Mutex::new(
@@ -258,13 +239,19 @@ mod tests {
         cache.put("fen-a", &entry);
         assert_eq!(cache.get("fen-a"), Some(entry));
 
-        // The entry is one row in the archive's settings table, so it survives a reopen.
+        // The entry is in the archive's position cache, so it survives a reopen.
         let path = dir.path().join("openply.sqlite");
         drop(cache);
         drop(archive);
         let reopened = Archive::open(&path).unwrap();
-        let stored = reopened.get_setting(&ArchiveCache::key("fen-a")).unwrap();
+        let stored = reopened.get_cached_position("fen-a").unwrap();
         assert!(stored.is_some());
+        assert!(
+            reopened
+                .get_setting("cloud.eval.v1.fen-a")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]

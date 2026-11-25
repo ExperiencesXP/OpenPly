@@ -768,6 +768,25 @@ fn settings_store_json_values() {
 }
 
 #[test]
+fn position_cache_stores_json_by_fen_and_survives_reopening() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("positions.sqlite");
+    let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    let entry = serde_json::json!({"fetched_at_ms": 1234, "lookup": "Miss"});
+    {
+        let archive = Archive::open(&path).expect("open");
+        assert!(archive.get_cached_position(fen).unwrap().is_none());
+        archive.put_cached_position(fen, &entry).unwrap();
+        assert_eq!(
+            archive.get_cached_position(fen).unwrap(),
+            Some(entry.clone())
+        );
+    }
+    let reopened = Archive::open(&path).expect("reopen");
+    assert_eq!(reopened.get_cached_position(fen).unwrap(), Some(entry));
+}
+
+#[test]
 fn two_handles_share_one_file() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("shared.sqlite");

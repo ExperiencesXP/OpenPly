@@ -35,6 +35,9 @@ pub struct PlyPosition {
     pub fen_before: String,
     pub fen_after: String,
     pub lines: Vec<PositionLine>,
+    /// Where this position's evaluation came from; absent for legacy/local evals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<openply_core::Backend>,
     pub legal_moves: u32,
     /// Whether the played move gives up at least two pawns of material that the PV never recovers
     /// (`PlyAnalysis::sacrificed_material >= 2`, the same walk the Brilliant test uses).
@@ -140,6 +143,7 @@ pub fn build_positions(
                 fen_before,
                 fen_after,
                 lines,
+                source: positions.get(index).and_then(|position| position.source),
                 sacrifice: candidate_sacrifice,
             }
         })
@@ -275,6 +279,19 @@ mod tests {
             first.legal_moves >= 20,
             "20 legal moves in the start position"
         );
+    }
+
+    #[test]
+    fn positions_carry_the_source_of_their_eval() {
+        let (game, mut evals) = testing::analysed_fixture();
+        evals.positions[0].source = Some(openply_core::Backend::Cloud);
+        let analysis = testing::grade(&game, &evals);
+        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        assert_eq!(
+            bundle.positions[0].source,
+            Some(openply_core::Backend::Cloud)
+        );
+        assert_eq!(bundle.positions[1].source, None);
     }
 
     #[test]

@@ -285,6 +285,8 @@ export interface ReviewSettings {
   engine_path?: string | null;
   /** Desktop shell only: depth of the fast / deep / maximum passes. */
   engine_depths?: EngineDepths | null;
+  /** Desktop shell only: search threads for the engine; `null`/absent = the default (2). */
+  engine_threads?: number | null;
   /** Desktop shell only. Off by default; turning it on needs the acknowledged warning. */
   sealed_live?: boolean | null;
   /**
@@ -335,12 +337,16 @@ export interface ReviewBundle {
   positions: PlyPosition[];
 }
 
+export type EvaluationSource = 'wasm' | 'desktop' | 'cloud';
+
 export interface PlyPosition {
   ply: number;
   fen_before: string;
   fen_after: string;
   /** Engine alternatives in the position before the move, best first (white-POV-free: mover). */
   lines: { uci: string; score: Score; pv_san: string[]; pv: string[] }[];
+  /** Where this position's evaluation came from; absent for legacy/local evals. */
+  source?: EvaluationSource | null;
   legal_moves: number;
   sacrifice: boolean;
 }
