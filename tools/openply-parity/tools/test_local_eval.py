@@ -16,8 +16,12 @@ from local_eval import (
     load_completed_keys,
     mover_eval_cp,
     parse_info,
+    raking_weights,
+    regression,
     score_in_white_pov,
     select_sample,
+    theil_sen,
+    weighted_median,
 )
 
 
@@ -72,6 +76,39 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(load_completed_keys(path), {("1", "2")})
             append_jsonl_record(path, {"game_id": "4", "ply": 5, "value": 6})
             self.assertEqual(load_completed_keys(path), {("1", "2"), ("4", "5")})
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_ols_and_robust_fit_recover_chesscom_from_local_cp(self) -> None:
+        pairs = [(0.0, 10.0), (100.0, 160.0), (200.0, 310.0)]
+        for fit in (regression(pairs), theil_sen(pairs)):
+            self.assertAlmostEqual(fit["slope"], 1.5)
+            self.assertAlmostEqual(fit["intercept_cp"], 10.0)
+            self.assertAlmostEqual(fit["median_absolute_error_cp"], 0.0)
+            self.assertEqual(fit["n"], 3)
+
+    def test_weighted_median_uses_weights_not_row_count(self) -> None:
+        self.assertEqual(weighted_median([1.0, 2.0, 100.0], [1.0, 1.0, 8.0]), 100.0)
+
+    def test_raking_projects_sample_labels_to_public_corpus(self) -> None:
+        records = [
+            {
+                "chesscom_class": label,
+                "time_class": time_class,
+                "mover_elo": 3000,
+                "chesscom": {"is_capture": "0", "is_check": "0"},
+            }
+            for label, time_class in (("a", "bullet"), ("a", "bullet"), ("b", "blitz"), ("b", "blitz"))
+        ]
+        source = {
+            "labels": {"a": 75, "b": 25},
+            "time_classes": {"bullet": 50, "blitz": 50},
+            "rating_buckets": {"2700+": 100},
+            "tactical": {"quiet": 100},
+        }
+        weights = raking_weights(records, source)
+        self.assertAlmostEqual(sum(weights[:2]), 3.0)
+        self.assertAlmostEqual(sum(weights[2:]), 1.0)
 
 
 def synthetic_rows() -> list[dict[str, str]]:
