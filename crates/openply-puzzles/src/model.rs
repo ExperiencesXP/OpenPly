@@ -53,3 +53,27 @@ pub struct Puzzle {
     pub accepted_moves: Vec<String>,
     pub daily_date: Option<i64>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PuzzleQuery {
+    pub source: Option<PuzzleSource>,
+    pub theme: Option<String>,
+    pub min_rating: Option<i32>,
+    pub max_rating: Option<i32>,
+    /// For game-derived puzzles, only rows whose review is due by this Unix-ms timestamp.
+    pub due_before: Option<i64>,
+    pub limit: usize,
+}
+
+impl Default for PuzzleQuery {
+    fn default() -> Self {
+        Self {
+            source: None,
+            theme: None,
+            min_rating: None,
+            max_rating: None,
+            due_before: None,
+            limit: 50,
+        }
+    }
+}

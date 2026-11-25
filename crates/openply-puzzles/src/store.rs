@@ -1,0 +1,452 @@
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde::Serialize;
+use thiserror::Error;
+
+use crate::glicko::GlickoRating;
+use crate::model::{Puzzle, PuzzleQuery, PuzzleSource};
+use crate::starter::starter_puzzles;
+
+const DAY_MS: i64 = 86_400_000;
+const REVIEW_INTERVALS: [i64; 4] = [1, 3, 7, 21];
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS puzzles (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    rating_deviation INTEGER NOT NULL,
+    json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_puzzles_rating ON puzzles(rating);
+CREATE INDEX IF NOT EXISTS idx_puzzles_source ON puzzles(source);
+CREATE TABLE IF NOT EXISTS puzzle_themes (
+    puzzle_id TEXT NOT NULL REFERENCES puzzles(id) ON DELETE CASCADE,
+    theme TEXT NOT NULL,
+    PRIMARY KEY (puzzle_id, theme)
+);
+CREATE INDEX IF NOT EXISTS idx_puzzle_themes_theme ON puzzle_themes(theme);
+CREATE TABLE IF NOT EXISTS puzzle_rating (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    rating REAL NOT NULL,
+    deviation REAL NOT NULL,
+    volatility REAL NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS puzzle_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    puzzle_id TEXT NOT NULL REFERENCES puzzles(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL,
+    solved INTEGER NOT NULL,
+    played_at INTEGER NOT NULL,
+    rating_before REAL NOT NULL,
+    rating_after REAL NOT NULL,
+    deviation_after REAL NOT NULL,
+    volatility_after REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_puzzle_attempts_played ON puzzle_attempts(played_at);
+CREATE TABLE IF NOT EXISTS puzzle_review (
+    puzzle_id TEXT PRIMARY KEY REFERENCES puzzles(id) ON DELETE CASCADE,
+    due_at INTEGER NOT NULL,
+    lapses INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_puzzle_review_due ON puzzle_review(due_at);
+"#;
+
+#[derive(Debug, Error)]
+pub enum PuzzleError {
+    #[error("puzzle CSV: {0}")]
+    Csv(#[from] crate::csv::CsvError),
+    #[error("puzzle archive: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("puzzle archive JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("puzzle archive I/O: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("puzzle archive lock is poisoned")]
+    Lock,
+    #[error("unknown puzzle: {0}")]
+    NotFound(String),
+}
+
+pub type Result<T> = std::result::Result<T, PuzzleError>;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ImportSummary {
+    pub inserted: usize,
+    pub duplicates: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DatabaseStatus {
+    pub starter: usize,
+    pub downloaded: usize,
+    pub game: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AttemptOutcome {
+    pub rating: GlickoRating,
+    pub due_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AttemptRecord {
+    pub puzzle_id: String,
+    pub mode: String,
+    pub solved: bool,
+    pub played_at: i64,
+    pub rating_before: f64,
+    pub rating_after: f64,
+    pub deviation_after: f64,
+    pub volatility_after: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ThemeSolveRate {
+    pub theme: String,
+    pub attempts: usize,
+    pub solved: usize,
+    pub rate: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PuzzleStats {
+    pub rating: GlickoRating,
+    pub attempts: usize,
+    pub solved: usize,
+    pub current_streak: usize,
+}
+
+/// SQLite persistence for local puzzles. Tables are independent and additive to the core archive.
+pub struct PuzzleStore {
+    conn: Mutex<Connection>,
+}
+
+impl PuzzleStore {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.conn.lock().map_err(|_| PuzzleError::Lock)
+    }
+
+    pub fn ensure_starter(&self) -> Result<usize> {
+        Ok(self.import_puzzles(&starter_puzzles()?)?.inserted)
+    }
+
+    pub fn import_puzzles(&self, puzzles: &[Puzzle]) -> Result<ImportSummary> {
+        let conn = self.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let mut summary = ImportSummary::default();
+        for puzzle in puzzles {
+            let inserted = tx.execute(
+                "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, json)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                (
+                    &puzzle.id,
+                    source_name(puzzle.source),
+                    puzzle.rating,
+                    puzzle.rating_deviation,
+                    serde_json::to_string(puzzle)?,
+                ),
+            )?;
+            if inserted == 0 {
+                summary.duplicates += 1;
+                continue;
+            }
+            summary.inserted += 1;
+            for theme in &puzzle.themes {
+                tx.execute(
+                    "INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)",
+                    (&puzzle.id, theme),
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(summary)
+    }
+
+    pub fn get(&self, id: &str) -> Result<Option<Puzzle>> {
+        let conn = self.conn()?;
+        puzzle_at(&conn, id)
+    }
+
+    pub fn list(&self, query: &PuzzleQuery) -> Result<Vec<Puzzle>> {
+        let conn = self.conn()?;
+        let mut sql = "SELECT p.json FROM puzzles p".to_string();
+        if query.due_before.is_some() {
+            sql.push_str(" JOIN puzzle_review r ON r.puzzle_id = p.id");
+        }
+        sql.push_str(" WHERE 1 = 1");
+        let mut values = Vec::new();
+        if let Some(source) = query.source {
+            sql.push_str(" AND p.source = ?");
+            values.push(Value::Text(source_name(source).to_string()));
+        }
+        if let Some(theme) = &query.theme {
+            sql.push_str(" AND EXISTS (SELECT 1 FROM puzzle_themes t WHERE t.puzzle_id = p.id AND t.theme = ?)");
+            values.push(Value::Text(theme.clone()));
+        }
+        if let Some(minimum) = query.min_rating {
+            sql.push_str(" AND p.rating >= ?");
+            values.push(Value::Integer(i64::from(minimum)));
+        }
+        if let Some(maximum) = query.max_rating {
+            sql.push_str(" AND p.rating <= ?");
+            values.push(Value::Integer(i64::from(maximum)));
+        }
+        if let Some(due) = query.due_before {
+            sql.push_str(" AND r.due_at <= ?");
+            values.push(Value::Integer(due));
+        }
+        sql.push_str(" ORDER BY p.rating, p.id LIMIT ?");
+        values.push(Value::Integer(
+            i64::try_from(query.limit.min(1000)).unwrap_or(1000),
+        ));
+        let mut statement = conn.prepare(&sql)?;
+        let rows = statement.query_map(params_from_iter(values.iter()), |row| {
+            let json: String = row.get(0)?;
+            Ok(json)
+        })?;
+        let mut puzzles = Vec::new();
+        for row in rows {
+            puzzles.push(serde_json::from_str(&row?)?);
+        }
+        Ok(puzzles)
+    }
+
+    /// One stable local puzzle per caller-supplied local date (YYYY-MM-DD).
+    pub fn daily(&self, date: &str) -> Result<Option<Puzzle>> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT json FROM puzzles WHERE source IN ('lichess_starter', 'lichess') ORDER BY id",
+        )?;
+        let puzzles = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if puzzles.is_empty() {
+            return Ok(None);
+        }
+        let index = usize::try_from(stable_hash(date) % puzzles.len() as u64).unwrap_or(0);
+        Ok(Some(serde_json::from_str(&puzzles[index])?))
+    }
+
+    pub fn rating(&self) -> Result<GlickoRating> {
+        let conn = self.conn()?;
+        rating_at(&conn)
+    }
+
+    pub fn record_attempt(
+        &self,
+        puzzle_id: &str,
+        solved: bool,
+        played_at: i64,
+        mode: &str,
+    ) -> Result<AttemptOutcome> {
+        let conn = self.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let puzzle =
+            puzzle_at(&tx, puzzle_id)?.ok_or_else(|| PuzzleError::NotFound(puzzle_id.into()))?;
+        let previous = rating_at(&tx)?;
+        let opponent = GlickoRating::new(
+            f64::from(puzzle.rating),
+            f64::from(puzzle.rating_deviation.max(1)),
+            0.06,
+        );
+        let rating = previous.update(&[(opponent, if solved { 1.0 } else { 0.0 })]);
+        tx.execute(
+            "INSERT INTO puzzle_rating (id, rating, deviation, volatility, updated_at)
+             VALUES (1, ?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET rating = excluded.rating,
+               deviation = excluded.deviation, volatility = excluded.volatility,
+               updated_at = excluded.updated_at",
+            (
+                rating.rating,
+                rating.deviation,
+                rating.volatility,
+                played_at,
+            ),
+        )?;
+        tx.execute(
+            "INSERT INTO puzzle_attempts
+             (puzzle_id, mode, solved, played_at, rating_before, rating_after, deviation_after, volatility_after)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            (
+                puzzle_id,
+                mode,
+                solved,
+                played_at,
+                previous.rating,
+                rating.rating,
+                rating.deviation,
+                rating.volatility,
+            ),
+        )?;
+        let due_at = if puzzle.source == PuzzleSource::Game {
+            let previous_lapses = tx
+                .query_row(
+                    "SELECT lapses FROM puzzle_review WHERE puzzle_id = ?1",
+                    [puzzle_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            let lapses = if solved { 0 } else { previous_lapses + 1 };
+            let interval = if solved {
+                21
+            } else {
+                REVIEW_INTERVALS[usize::try_from((lapses - 1).clamp(0, 3)).unwrap_or(0)]
+            };
+            let due = played_at.saturating_add(interval.saturating_mul(DAY_MS));
+            tx.execute(
+                "INSERT INTO puzzle_review (puzzle_id, due_at, lapses, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(puzzle_id) DO UPDATE SET due_at = excluded.due_at,
+                   lapses = excluded.lapses, updated_at = excluded.updated_at",
+                (puzzle_id, due, lapses, played_at),
+            )?;
+            Some(due)
+        } else {
+            None
+        };
+        tx.commit()?;
+        Ok(AttemptOutcome { rating, due_at })
+    }
+
+    pub fn history(&self, limit: usize) -> Result<Vec<AttemptRecord>> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT puzzle_id, mode, solved, played_at, rating_before, rating_after,
+                    deviation_after, volatility_after
+             FROM puzzle_attempts ORDER BY played_at DESC, id DESC LIMIT ?1",
+        )?;
+        let rows =
+            statement.query_map([i64::try_from(limit.min(1000)).unwrap_or(1000)], |row| {
+                Ok(AttemptRecord {
+                    puzzle_id: row.get(0)?,
+                    mode: row.get(1)?,
+                    solved: row.get(2)?,
+                    played_at: row.get(3)?,
+                    rating_before: row.get(4)?,
+                    rating_after: row.get(5)?,
+                    deviation_after: row.get(6)?,
+                    volatility_after: row.get(7)?,
+                })
+            })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Data source for the Insights hook; no Insights files are involved.
+    pub fn theme_rates(&self) -> Result<Vec<ThemeSolveRate>> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT t.theme, COUNT(*), SUM(a.solved)
+             FROM puzzle_attempts a JOIN puzzle_themes t ON t.puzzle_id = a.puzzle_id
+             GROUP BY t.theme ORDER BY COUNT(*) DESC, t.theme",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let attempts = row.get::<_, i64>(1)?;
+            let solved = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
+            Ok(ThemeSolveRate {
+                theme: row.get(0)?,
+                attempts: usize::try_from(attempts).unwrap_or(0),
+                solved: usize::try_from(solved).unwrap_or(0),
+                rate: if attempts == 0 {
+                    0.0
+                } else {
+                    solved as f64 / attempts as f64
+                },
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn stats(&self) -> Result<PuzzleStats> {
+        let rating = self.rating()?;
+        let history = self.history(1000)?;
+        let solved = history.iter().filter(|attempt| attempt.solved).count();
+        let current_streak = history.iter().take_while(|attempt| attempt.solved).count();
+        Ok(PuzzleStats {
+            rating,
+            attempts: history.len(),
+            solved,
+            current_streak,
+        })
+    }
+
+    /// Remove only the optional full import. The bundled starter set remains available offline.
+    pub fn remove_downloaded(&self) -> Result<usize> {
+        let conn = self.conn()?;
+        Ok(conn.execute("DELETE FROM puzzles WHERE source = 'lichess'", [])?)
+    }
+
+    pub fn counts(&self) -> Result<DatabaseStatus> {
+        let conn = self.conn()?;
+        let count = |source: &str| -> Result<usize> {
+            let value = conn.query_row(
+                "SELECT COUNT(*) FROM puzzles WHERE source = ?1",
+                [source],
+                |row| row.get::<_, i64>(0),
+            )?;
+            Ok(usize::try_from(value).unwrap_or(0))
+        };
+        let starter = count("lichess_starter")?;
+        let downloaded = count("lichess")?;
+        let game = count("game")?;
+        Ok(DatabaseStatus {
+            starter,
+            downloaded,
+            game,
+            total: starter + downloaded + game,
+        })
+    }
+}
+
+fn puzzle_at(conn: &Connection, id: &str) -> Result<Option<Puzzle>> {
+    let json = conn
+        .query_row("SELECT json FROM puzzles WHERE id = ?1", [id], |row| {
+            row.get::<_, String>(0)
+        })
+        .optional()?;
+    Ok(json.map(|json| serde_json::from_str(&json)).transpose()?)
+}
+
+fn rating_at(conn: &Connection) -> Result<GlickoRating> {
+    Ok(conn
+        .query_row(
+            "SELECT rating, deviation, volatility FROM puzzle_rating WHERE id = 1",
+            [],
+            |row| Ok(GlickoRating::new(row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+fn source_name(source: PuzzleSource) -> &'static str {
+    match source {
+        PuzzleSource::LichessStarter => "lichess_starter",
+        PuzzleSource::Lichess => "lichess",
+        PuzzleSource::Game => "game",
+    }
+}
+
+fn stable_hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf29ce484222325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    })
+}
