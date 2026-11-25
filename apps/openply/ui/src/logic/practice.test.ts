@@ -120,6 +120,23 @@ describe('PracticeSession', () => {
     expect(session.orientation).toBe('b');
   });
 
+  it('falls back to the shared engine if tablebase becomes unavailable mid-lesson', async () => {
+    const backend = source();
+    const fetch = backend.practiceTablebase;
+    backend.practiceTablebase = vi.fn(async (fen: string) => {
+      if (fen === FEN) return fetch(fen);
+      throw new Error('offline');
+    });
+    backend.practiceChooseMove = vi.fn(async () => ({ uci: 'f3g3', probabilities: [1] }));
+    const session = new PracticeSession(backend, { lesson: LESSON, exact: true });
+    await session.start();
+    await session.play('a1e1');
+    await session.respond();
+    expect(session.judging).toBe('approximate');
+    expect(session.feedback).toContain('approximate');
+    expect(session.moves.map((move) => move.uci)).toEqual(['a1e1', 'f3g3']);
+  });
+
   it('labels engine judging approximate and returns a mini review', async () => {
     const session = new PracticeSession(source(), { fen: FEN, userColor: 'w', rating: 1_200 });
     await session.start();
