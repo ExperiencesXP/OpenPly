@@ -799,6 +799,75 @@ def raking_weights(
     return weights
 
 
+def expected_points_mover(cp: float, rating: int) -> float:
+    """The current grading-6 EP curve, with explicit engine-scale application."""
+
+    rating_factor = math.exp(0.07 * max(0.0, 2300.0 - rating) / 100.0)
+
+    def logistic(scale: float) -> float:
+        value = cp / (scale * rating_factor)
+        if value >= 0:
+            return 1.0 / (1.0 + math.exp(-value))
+        exponential = math.exp(value)
+        return exponential / (1.0 + exponential)
+
+    return 0.85 * logistic(125.0) + 0.15 * logistic(3300.0)
+
+
+def _score_mover_cp(search: dict[str, Any], prefix: str, fen: str) -> float:
+    sign = 1 if fen.split()[1] == "w" else -1
+    cp_white = search.get(f"{prefix}_cp_white")
+    mate_white = search.get(f"{prefix}_mate_white")
+    if cp_white is not None:
+        return sign * float(cp_white)
+    if mate_white is not None:
+        return sign * (7000.0 if mate_white > 0 else -7000.0)
+    raise ValueError(f"local {prefix} score is missing")
+
+
+def gap_for_record(record: dict[str, Any], engine_cp_scale: float = 1.0) -> dict[str, float]:
+    """Best-minus-second gap in mover POV, in raw cp and grading-6 EP."""
+
+    search = record["local_before"]
+    best = _score_mover_cp(search, "best", record["fen_before"])
+    second = _score_mover_cp(search, "second", record["fen_before"])
+    best_ep = expected_points_mover(best * engine_cp_scale, int(record["mover_elo"]))
+    second_ep = expected_points_mover(second * engine_cp_scale, int(record["mover_elo"]))
+    return {
+        "cp": max(0.0, best - second),
+        "ep": max(0.0, best_ep - second_ep),
+        "best_mover_cp": best,
+        "second_mover_cp": second,
+    }
+
+
+def threshold_metrics(
+    great_gaps: list[float], control_gaps: list[float], threshold: float
+) -> dict[str, Any]:
+    tp = sum(gap >= threshold for gap in great_gaps)
+    fn = len(great_gaps) - tp
+    fp = sum(gap >= threshold for gap in control_gaps)
+    tn = len(control_gaps) - fp
+    sensitivity = tp / len(great_gaps) if great_gaps else None
+    specificity = tn / len(control_gaps) if control_gaps else None
+    precision = tp / (tp + fp) if tp + fp else None
+    balanced = (sensitivity + specificity) / 2 if sensitivity is not None and specificity is not None else None
+    return {
+        "threshold": threshold,
+        "n_great": len(great_gaps),
+        "n_controls": len(control_gaps),
+        "tp": tp,
+        "fn": fn,
+        "fp": fp,
+        "tn": tn,
+        "sensitivity": sensitivity,
+        "specificity": specificity,
+        "precision": precision,
+        "accuracy": (tp + tn) / (tp + tn + fp + fn) if tp + tn + fp + fn else None,
+        "balanced_accuracy": balanced,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
