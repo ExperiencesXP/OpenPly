@@ -156,6 +156,13 @@
 .puzzle-promo-card button { width: 68px; height: 68px; padding: 4px; }
 .puzzle-promo-card button:hover { background: rgb(129 182 76 / 25%); }
 .puzzle-promo-card .cg-wrap { display: block; width: 100%; height: 100%; }
+/* Chessground sizes board pieces to 12.5% of their wrapper; picker options fill the button. */
+.puzzle-promo-card .cg-wrap piece {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .puzzles-app[data-mode='stats'] .puzzle-stage, .puzzles-app[data-mode='database'] .puzzle-stage { grid-template-columns: minmax(0, 720px); justify-content: center; }
 .puzzles-app[data-mode='stats'] .puzzle-board-column, .puzzles-app[data-mode='database'] .puzzle-board-column { display: none; }
 .database-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
