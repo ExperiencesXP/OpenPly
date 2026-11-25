@@ -35,11 +35,13 @@ pub struct EpCurve {
     pub mate_base_cp: f64,
     /// See `mate_base_cp`.
     pub mate_per_move_cp: f64,
-    /// Rating at which `scale_cp` applies as written. Unknown ratings use it too.
+    /// Rating at and above which `scale_cp` applies as written (the label table, 2300-3500, wants one
+    /// curve throughout). Unknown ratings use it too.
     pub rating_ref: f64,
-    /// Relative change of the scale per 100 rating points *below* `rating_ref` (positive = a weaker
-    /// player's curve is flatter, as chess.com's rating conditioning implies). `0` = no
-    /// conditioning; unfitted until a corpus spans several rating bands.
+    /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's curve
+    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The only
+    /// evidence is the owner's 763 / 670 game (plateau 0.03-0.07, one ply of difference) and R9's
+    /// +1000 / +2000 Elo experiment; the label table has 92 rows under 1500 and cannot fit it.
     pub rating_scale_per_100: f64,
     /// Multiplier from this engine's centipawns to the centipawns the curve was fitted on
     /// (chess.com's Stockfish runs hotter than a local one on tactical positions, R9 section 4.6).
@@ -55,19 +57,20 @@ impl Default for EpCurve {
             clamp_cp: 0.0,
             mate_base_cp: 7000.0,
             mate_per_move_cp: 0.0,
-            rating_ref: 2800.0,
-            rating_scale_per_100: 0.0,
+            rating_ref: 2300.0,
+            rating_scale_per_100: 0.07,
             engine_cp_scale: 1.0,
         }
     }
 }
 
 impl EpCurve {
-    /// Factor applied to both scales for a mover's rating: `exp(slope * (ref - rating) / 100)`.
+    /// Factor applied to both scales for a mover's rating: `exp(slope * max(0, ref - rating) / 100)`;
+    /// 1 at and above `rating_ref` (chess.com's labels fit one curve from 2300 to 3500).
     pub fn rating_factor(&self, rating: Option<u16>) -> f64 {
         match rating {
             Some(rating) if self.rating_scale_per_100 != 0.0 => {
-                let shift = (self.rating_ref - f64::from(rating)) / 100.0;
+                let shift = (self.rating_ref - f64::from(rating)).max(0.0) / 100.0;
                 (self.rating_scale_per_100 * shift).exp()
             }
             _ => 1.0,
@@ -342,15 +345,30 @@ mod tests {
     }
 
     #[test]
-    fn the_default_curve_without_clamp_is_a_plain_logistic() {
+    fn a_core_weight_of_one_is_a_plain_logistic() {
         let curve = EpCurve {
             clamp_cp: 0.0,
             scale_cp: 100.0,
+            core_weight: 1.0,
+            rating_scale_per_100: 0.0,
             ..EpCurve::default()
         };
         let ep = curve.expected_points(Score::Cp(100), None);
         assert!((ep - 1.0 / (1.0 + (-1.0f64).exp())).abs() < 1e-12);
         assert!((curve.expected_points(Score::Cp(0), None) - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_shipped_curve_keeps_a_slope_where_a_single_logistic_saturates() {
+        let curve = EpCurve::default();
+        let five = curve.expected_points(Score::Cp(500), None);
+        let ten = curve.expected_points(Score::Cp(1000), None);
+        // chess.com calls a 500 cp slip from +10 a Good (0.02-0.05): the tail must price it.
+        assert!((0.02..0.05).contains(&(ten - five)), "{five} {ten}");
+        let eight = curve.expected_points(Score::Cp(800), None);
+        // ...and it is symmetric around an even position.
+        let down = curve.expected_points(Score::Cp(-800), None);
+        assert!((eight + down - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -373,11 +391,16 @@ mod tests {
     }
 
     #[test]
-    fn a_weaker_rating_flattens_the_curve_only_when_asked() {
+    fn a_weaker_rating_flattens_the_curve_and_a_strong_one_is_untouched() {
         let mut curve = EpCurve::default();
-        let base = curve.expected_points(Score::Cp(300), Some(700));
-        assert_eq!(base, curve.expected_points(Score::Cp(300), Some(2300)));
-        curve.rating_scale_per_100 = 0.1;
-        assert!(curve.expected_points(Score::Cp(300), Some(700)) < base);
+        let strong = curve.expected_points(Score::Cp(300), Some(2900));
+        assert_eq!(strong, curve.expected_points(Score::Cp(300), Some(2300)));
+        assert_eq!(strong, curve.expected_points(Score::Cp(300), None));
+        assert!(curve.expected_points(Score::Cp(300), Some(700)) < strong);
+        curve.rating_scale_per_100 = 0.0;
+        assert_eq!(
+            curve.expected_points(Score::Cp(300), Some(700)),
+            curve.expected_points(Score::Cp(300), Some(2900))
+        );
     }
 }

@@ -2,12 +2,12 @@
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
   "rules_version": "openply-grading-6",
   "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
-  "precedence": "Forced -> Book -> Brilliant -> Great -> Miss -> loss bands",
+  "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
     "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
-    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's",
-    "miss": "WintrChess's 70-140 percent give-back rule (R3 4.1) and chess.com's Miss definition (R3 1.2)"
+    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture and not below 0.37 EP from chess.com's own labels (review-spec 3.7)",
+    "miss": "chess.com's own labels (review-spec 3.7): loss >= 0.20 and EP after <= 0.30; chess.com's Miss prose (R3 1.2). WintrChess's give-back rule is retired (GradeTuning::miss_give_back_enabled)."
   },
   "how_to_use": "Build MoveFacts from the facts object, call the classifier, and compare class and overridden_band against the expectation. Every case is a pure function of the facts.",
   "cases": [
@@ -211,13 +211,13 @@
     },
     {
       "name": "blunder_deep",
-      "rationale": "0.80 EP lost is the deepest Blunder band.",
+      "rationale": "0.45 EP lost, landing at an equal position, is a Blunder band loss (landing at or below 0.30 would be a Miss).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.9,
-        "ep_after": 0.1,
+        "ep_after": 0.45,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -229,13 +229,13 @@
     },
     {
       "name": "blunder_total_collapse",
-      "rationale": "Throwing away a forced win is a Blunder like any other loss above 0.20.",
+      "rationale": "Throwing away a win down to an equal position is a Blunder like any other loss above 0.20.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.99,
-        "ep_after": 0.05,
+        "ep_after": 0.4,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -535,13 +535,13 @@
     },
     {
       "name": "brilliant_allowed_at_the_equal_edge",
-      "rationale": "0.35 EP is the first equal position, which the not-worse test accepts.",
+      "rationale": "0.46 EP is the floor of the not-worse test (chess.com labels no Brilliant below about -20 cp).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
-        "ep_before": 0.37,
-        "ep_after": 0.35,
+        "ep_before": 0.48,
+        "ep_after": 0.46,
         "ep_second_best": null,
         "sacrificed_material": 2,
         "opponent_prev_loss": 0.0,
@@ -660,8 +660,80 @@
       "expected_overridden_band": null
     },
     {
-      "name": "miss_give_back_seventy_percent",
-      "rationale": "Giving back 70 percent of the opponent's 0.10 EP error is a Miss.",
+      "name": "miss_landing_zone",
+      "rationale": "A loss of at least 0.20 that leaves the mover at or below 0.30 is a Miss (fitted on chess.com's own labels, review-spec 3.7).",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.25,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "miss_at_the_loss_floor",
+      "rationale": "Loss 0.20 and EP after 0.30 are both inclusive edges of the Miss test.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.5,
+        "ep_after": 0.3,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "mistake"
+    },
+    {
+      "name": "miss_not_while_still_equal",
+      "rationale": "The same loss that stays above 0.30 is a plain Blunder.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.9,
+        "ep_after": 0.4,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_not_below_the_loss_floor",
+      "rationale": "Landing in the losing zone with less than 0.20 lost is only a Mistake.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.45,
+        "ep_after": 0.28,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_ignores_the_opponents_previous_move",
+      "rationale": "The give-back test is retired: an opponent error does not turn a 0.07 loss into a Miss.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -670,61 +742,7 @@
         "ep_after": 0.73,
         "ep_second_best": null,
         "sacrificed_material": 0,
-        "opponent_prev_loss": 0.1,
-        "missed_forced_win": false,
-        "rating": 1500
-      },
-      "expected_class": "miss",
-      "expected_overridden_band": "inaccuracy"
-    },
-    {
-      "name": "miss_give_back_one_forty_percent",
-      "rationale": "Giving back 140 percent of a 0.15 EP gift (0.21) is a Miss, not a Blunder.",
-      "facts": {
-        "legal_moves": 30,
-        "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.8,
-        "ep_after": 0.59,
-        "ep_second_best": null,
-        "sacrificed_material": 0,
-        "opponent_prev_loss": 0.15,
-        "missed_forced_win": false,
-        "rating": 1500
-      },
-      "expected_class": "miss",
-      "expected_overridden_band": "blunder"
-    },
-    {
-      "name": "miss_outside_one_forty_percent",
-      "rationale": "150 percent given back is past the give-back test, so the band rules.",
-      "facts": {
-        "legal_moves": 30,
-        "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.8,
-        "ep_after": 0.65,
-        "ep_second_best": null,
-        "sacrificed_material": 0,
-        "opponent_prev_loss": 0.1,
-        "missed_forced_win": false,
-        "rating": 1500
-      },
-      "expected_class": "mistake",
-      "expected_overridden_band": null
-    },
-    {
-      "name": "miss_below_seventy_percent",
-      "rationale": "69 percent given back is below the give-back test, so the band rules.",
-      "facts": {
-        "legal_moves": 30,
-        "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.8,
-        "ep_after": 0.731,
-        "ep_second_best": null,
-        "sacrificed_material": 0,
-        "opponent_prev_loss": 0.1,
+        "opponent_prev_loss": 0.3,
         "missed_forced_win": false,
         "rating": 1500
       },
@@ -732,44 +750,8 @@
       "expected_overridden_band": null
     },
     {
-      "name": "miss_needs_a_real_opponent_error",
-      "rationale": "0.09 EP is not an opponent error big enough to miss.",
-      "facts": {
-        "legal_moves": 30,
-        "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.8,
-        "ep_after": 0.7,
-        "ep_second_best": null,
-        "sacrificed_material": 0,
-        "opponent_prev_loss": 0.09,
-        "missed_forced_win": false,
-        "rating": 1500
-      },
-      "expected_class": "inaccuracy",
-      "expected_overridden_band": null
-    },
-    {
-      "name": "miss_opponent_error_at_ten_hundredths",
-      "rationale": "0.10 EP is the inclusive floor of the opponent-error test.",
-      "facts": {
-        "legal_moves": 30,
-        "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.8,
-        "ep_after": 0.7,
-        "ep_second_best": null,
-        "sacrificed_material": 0,
-        "opponent_prev_loss": 0.1,
-        "missed_forced_win": false,
-        "rating": 1500
-      },
-      "expected_class": "miss",
-      "expected_overridden_band": "inaccuracy"
-    },
-    {
-      "name": "miss_covers_a_missed_forced_win",
-      "rationale": "A decisive win was available and not played, with no opponent gift needed.",
+      "name": "missed_win_flag_is_a_blunder",
+      "rationale": "chess.com labels a thrown-away forced win a Blunder, not a Miss (review-spec 3.7).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -782,26 +764,63 @@
         "missed_forced_win": true,
         "rating": 1500
       },
-      "expected_class": "miss",
-      "expected_overridden_band": "blunder"
+      "expected_class": "blunder",
+      "expected_overridden_band": null
     },
     {
-      "name": "miss_on_a_missed_win_without_a_band_blunder",
-      "rationale": "A missed forced win is a Miss even when the loss alone is only 0.10 EP.",
+      "name": "great_refused_on_a_recapture",
+      "rationale": "chess.com's labels hold 2 Greats in 3,027 engine-best recaptures: a recapture is Best.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.95,
-        "ep_after": 0.85,
-        "ep_second_best": null,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.5,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
-        "missed_forced_win": true,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "recapture": true
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_refused_when_the_position_is_bad",
+      "rationale": "chess.com labels no Great below about -80 cp (EP 0.37): 4 of 3,686.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.3,
+        "ep_after": 0.3,
+        "ep_second_best": 0.1,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
         "rating": 1500
       },
-      "expected_class": "miss",
-      "expected_overridden_band": "inaccuracy"
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_allowed_at_the_floor",
+      "rationale": "0.37 EP is the inclusive floor of the Great test.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.37,
+        "ep_after": 0.37,
+        "ep_second_best": 0.2,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
     }
   ]
 }

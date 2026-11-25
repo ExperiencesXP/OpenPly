@@ -418,8 +418,8 @@
       {
         "ply": 6,
         "san": "Nf6",
-        "class": "blunder",
-        "overridden_band": null,
+        "class": "miss",
+        "overridden_band": "blunder",
         "ep_before": 0.426886,
         "ep_after": 0.024553
       },
@@ -444,7 +444,7 @@
     "pressure_first_ply": "comfortable",
     "blunder": {
       "ply": 6,
-      "blunder_cause": "mate",
+      "blunder_cause": null,
       "turning_point": true
     },
     "accuracy_lichess": {
