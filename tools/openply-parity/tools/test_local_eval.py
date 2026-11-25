@@ -57,7 +57,7 @@ def synthetic_rows() -> list[dict[str, str]]:
     for label_index, label in enumerate(LABEL_QUOTAS):
         for index in range(180):
             side = "w" if index % 2 == 0 else "b"
-            mover_cp = -1100 + ((index * 37 + label_index * 11) % 2200)
+            mover_cp = -1100 + (((index % 90) * 37) % 2200)
             eval_white = mover_cp if side == "w" else -mover_cp
             played_best = label in {"best", "book", "forced", "great", "brilliant"}
             rows.append(
