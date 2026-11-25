@@ -381,6 +381,26 @@ class SearchResult:
     lines: list[InfoLine]
     bestmove: str
     elapsed_ms: int
+    terminal: bool = False
+    terminal_reason: str | None = None
+
+
+def search_result_from_output(output: list[str], elapsed_ms: int) -> SearchResult:
+    """Build a result even when a terminal position has no scored PV."""
+
+    bestmove_line = next(line for line in reversed(output) if line.startswith("bestmove "))
+    bestmove_fields = bestmove_line.split()
+    bestmove = bestmove_fields[1] if len(bestmove_fields) > 1 else "0000"
+    infos = [parsed for line in output if (parsed := parse_info(line)) is not None]
+    lines = latest_lines(infos)
+    terminal = not lines
+    return SearchResult(
+        lines=lines,
+        bestmove=bestmove,
+        elapsed_ms=elapsed_ms,
+        terminal=terminal,
+        terminal_reason="no_scored_pv" if terminal else None,
+    )
 
 
 class Stockfish:
@@ -473,12 +493,7 @@ class Stockfish:
         self._send(f"go depth {depth}")
         output = self._read_through("bestmove ")
         elapsed_ms = round((time.perf_counter() - started) * 1000)
-        infos = [parsed for line in output if (parsed := parse_info(line)) is not None]
-        lines = latest_lines(infos)
-        if not lines:
-            raise RuntimeError("Stockfish search returned no scored principal variation")
-        bestmove = next(line for line in reversed(output) if line.startswith("bestmove ")).split()[1]
-        return SearchResult(lines=lines, bestmove=bestmove, elapsed_ms=elapsed_ms)
+        return search_result_from_output(output, elapsed_ms)
 
     def close(self) -> None:
         if self._process.poll() is None:
@@ -508,6 +523,9 @@ class Stockfish:
 def search_to_json(result: SearchResult, fen: str, depth: int, multipv: int) -> dict[str, Any]:
     lines = [info_to_dict(info, fen) for info in result.lines]
     search: dict[str, Any] = {
+        "status": "terminal" if result.terminal else "ok",
+        "terminal": result.terminal,
+        "terminal_reason": result.terminal_reason,
         "depth": depth,
         "multipv": multipv,
         "bestmove": result.bestmove,
@@ -531,10 +549,30 @@ def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str,
         (line for line in before["lines"] if line["uci"] == row["uci"]), None
     )
 
-    fen_after = engine.prepare(row["fen_before"], [row["uci"]], 1, show_board=True)
-    assert fen_after is not None
-    after_result = engine.search(depth)
-    after = search_to_json(after_result, fen_after, depth, 1)
+    fen_after: str | None = None
+    after_skipped_reason: str | None = None
+    if before_result.terminal:
+        after_skipped_reason = "before_position_terminal"
+        after = {
+            "status": "not_searched",
+            "reason": after_skipped_reason,
+            "terminal": None,
+            "terminal_reason": None,
+            "depth": depth,
+            "multipv": 1,
+            "bestmove": None,
+            "elapsed_ms": 0,
+            "lines": [],
+        }
+        for name in ("best", "second", "third"):
+            after[f"{name}_uci"] = None
+            after[f"{name}_cp_white"] = None
+            after[f"{name}_mate_white"] = None
+    else:
+        fen_after = engine.prepare(row["fen_before"], [row["uci"]], 1, show_board=True)
+        assert fen_after is not None
+        after_result = engine.search(depth)
+        after = search_to_json(after_result, fen_after, depth, 1)
     return {
         "schema_version": 1,
         "game_id": row["game_id"],
@@ -547,6 +585,7 @@ def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str,
         "time_class": row["time_class"],
         "fen_before": row["fen_before"],
         "fen_after": fen_after,
+        "after_skipped_reason": after_skipped_reason,
         "chesscom": {key: value for key, value in row.items() if not key.startswith("_")},
         "local_before": before,
         "local_after": after,
@@ -1108,6 +1147,15 @@ def analyse_records(
                 "corpus_raked_ols": regression(after_pairs, after_weights),
                 "corpus_raked_robust": after_robust_raked,
                 "mate_or_missing_excluded_rows": mate_excluded_after,
+                "terminal_before_rows": sum(
+                    record["local_before"].get("status") == "terminal" for record in records
+                ),
+                "terminal_after_rows": sum(
+                    record["local_after"].get("status") == "terminal" for record in records
+                ),
+                "after_not_searched_rows": sum(
+                    record["local_after"].get("status") == "not_searched" for record in records
+                ),
                 "raked_pair_effective_sample_size": effective_sample_size(after_weights),
                 "by_eval_bucket": {
                     bucket: regression(pairs) for bucket, pairs in sorted(by_bucket.items())
