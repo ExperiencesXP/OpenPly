@@ -3,8 +3,8 @@ import type { AppSource, OpeningRepertoire, RepertoireMoveStat } from '../data/a
 import { RepertoireDrill, repertoireScore } from './practiceRepertoire';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
-const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3';
-const AFTER_E4_E5 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6';
+const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -';
+const AFTER_E4_E5 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -';
 const stat = (uci: string, san: string, games = 2): RepertoireMoveStat => ({
   uci,
   san,
@@ -37,7 +37,7 @@ function source(): AppSource {
 describe('RepertoireDrill', () => {
   it('drills two prepared moves with a frequency-weighted opponent reply', async () => {
     const backend = source();
-    const drill = new RepertoireDrill(backend, repertoire);
+    const drill = new RepertoireDrill(backend, repertoire, 3);
     expect(drill.expected?.uci).toBe('e2e4');
     expect(await drill.play('e2e4')).toBe(true);
     expect(backend.practiceReviewMove).toHaveBeenCalledWith(repertoire.id, START, 'e2e4', true);
