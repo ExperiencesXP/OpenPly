@@ -1,7 +1,7 @@
 //! One sentence for the top of the summary screen: who was better and when, where the game
 //! turned, and how it ended.
 
-use openply_core::{Color, Game, GameAnalysis, GameResult};
+use openply_core::{Color, Game, GameAnalysis, GameResult, MoveClass, PlyAnalysis};
 
 use crate::Span;
 use crate::copy::{self, Slots};
@@ -10,6 +10,8 @@ use crate::copy::{self, Slots};
 const TURNING_POINT_SWING: f64 = 0.15;
 /// Above this average expected score the lead is worth calling.
 const LEANING_EP: f64 = 0.58;
+/// At most this many missed brilliants are named in the summary line; the rest are counted.
+const MISSED_NAMED_LIMIT: usize = 3;
 
 pub(crate) fn summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
     if analysis.plies.len() < 4 {
@@ -26,12 +28,14 @@ pub(crate) fn summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
     };
 
     let Some((ply, san, uci)) = turning_point(analysis, &white_ep) else {
-        return vec![Span::Text {
+        let mut spans = vec![Span::Text {
             text: format!(
                 "{}, with no single turning point, and {}.",
                 slots.leader, slots.ending
             ),
         }];
+        spans.extend(missed_brilliants(analysis, game));
+        return spans;
     };
     slots.san = Some((san, uci));
     slots.n = u64::from(ply.div_ceil(2));
@@ -46,7 +50,81 @@ pub(crate) fn summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
     let template = varier
         .pick("summary", &usable, hash)
         .unwrap_or(copy::SUMMARY[0]);
-    copy::render(template, &slots).unwrap_or_default()
+    let mut spans = copy::render(template, &slots).unwrap_or_default();
+    spans.extend(missed_brilliants(analysis, game));
+    spans
+}
+
+/// The SAN of a move in the position before ply `ply`.
+fn best_san(game: &Game, ply: u16, uci: &str) -> Option<String> {
+    let index = usize::from(ply.saturating_sub(1));
+    let fen = if index == 0 {
+        game.initial_fen.clone()
+    } else {
+        game.moves.get(index - 1)?.fen_after.clone()
+    };
+    let position = crate::motifs::parse_position(&fen)?;
+    crate::helpers::san_of(&position, uci).map(|(san, _)| san)
+}
+
+/// "White had a brilliant in hand (8.Bxf7+).": the engine's move would have been Brilliant, per
+/// side. This is the count chess.com's review leaves out — the played move is graded, the move that
+/// was there is not. Rules `openply-grading-4`.
+fn missed_brilliants(analysis: &GameAnalysis, game: &Game) -> Vec<Span> {
+    let side = |color: Color| -> Vec<&PlyAnalysis> {
+        analysis
+            .plies
+            .iter()
+            .filter(|ply| ply.color == color && ply.best_class == Some(MoveClass::Brilliant))
+            .collect()
+    };
+    let white = side(Color::White);
+    let black = side(Color::Black);
+    if white.is_empty() && black.is_empty() {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    for (color, missed) in [(Color::White, &white), (Color::Black, &black)] {
+        if missed.is_empty() {
+            continue;
+        }
+        let name = match color {
+            Color::White => game.white.name.as_str(),
+            Color::Black => game.black.name.as_str(),
+        };
+        let count = if missed.len() == 1 {
+            "a brilliant".to_string()
+        } else {
+            format!("{} brilliants", missed.len())
+        };
+        let moves: Vec<String> = missed
+            .iter()
+            .take(MISSED_NAMED_LIMIT)
+            .map(|ply| {
+                let number = ply.ply.div_ceil(2);
+                let dots = if ply.color == Color::White {
+                    "."
+                } else {
+                    "…"
+                };
+                let san = ply
+                    .best_uci
+                    .as_deref()
+                    .and_then(|uci| best_san(game, ply.ply, uci))
+                    .unwrap_or_else(|| ply.san.clone());
+                format!("{number}{dots}{san}")
+            })
+            .collect();
+        let listed = if missed.len() > MISSED_NAMED_LIMIT {
+            format!(", starting with {}", moves[0])
+        } else {
+            format!(" ({})", moves.join(", "))
+        };
+        spans.push(Span::Text {
+            text: format!(" {name} had {count} in hand{listed}."),
+        });
+    }
+    spans
 }
 
 /// White's expected score after every ply, so one series describes the whole game.

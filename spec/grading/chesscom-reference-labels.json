@@ -1,21 +1,48 @@
 {
-  "about": "Move labels read from chess.com's own Game Review of real games, supplied by the maintainer. Each case points into chesscom-reference-games.json (same name) and records what chess.com called the played move and, where it said so, the engine's best alternative. This is the calibration set for Brilliant/Great/Miss: OpenPly must reproduce these labels, and its over-call rate on every other move is measured separately. Add a case for every reported disagreement.",
-  "cases": [
+ "about": "Move labels read from chess.com's own Game Review of real games, supplied by the maintainer. Each case points into chesscom-reference-games.json (same name) and records what chess.com called the played move and, where it said so, the engine's best alternative. This is the calibration set for Brilliant/Great/Miss: OpenPly must reproduce these labels, and its over-call rate on every other move is measured separately. Add a case for every reported disagreement.",
+ "cases": [
+  {
+   "name": "missed-brilliant-bxf7",
+   "ply": 15,
+   "move_number": "8.",
+   "played_san": "Qxd8+",
+   "best_san": "Bxf7+",
+   "chesscom": {
+    "best_move_label": "brilliant"
+   },
+   "openply_before_fix": {
+    "played_label": "mistake",
+    "best_move_label": "not shown"
+   },
+   "why": "Bxf7+ takes a pawn with check and leaves the bishop en prise. If Kxf7, Qxd8 wins the queen because the king no longer guards d8 (a decoy). Stockfish: Bxf7+ +4.77, Qxd8+ +2.20. OpenPly's sacrifice test walks the PV and nets material at its end; the PV ends a queen up, so it saw no sacrifice. chess.com counts the piece offered.",
+   "reported": "2026-11-25"
+  },
+  {
+   "name": "chessigma-bf7-already-winning",
+   "ply": 25,
+   "move_number": "13.",
+   "played_san": "Bf7+",
+   "label_source": "chessigma",
+   "chessigma": {
+    "played_label": "brilliant",
+    "note": "Chessigma's coach said \"Brilliant idea: you leave your bishop hanging and stay no worse\". chess.com's label for this move is unknown to us; its published rule excludes moves where the player was already completely winning, and here the second-best move wins by the same margin, so a chess.com review would not call it brilliant."
+   },
+   "target": {
+    "played_label": "best"
+   },
+   "checks": [
     {
-      "name": "missed-brilliant-bxf7",
-      "ply": 15,
-      "move_number": "8.",
-      "played_san": "Qxd8+",
-      "best_san": "Bxf7+",
-      "chesscom": {
-        "best_move_label": "brilliant"
-      },
-      "openply_before_fix": {
-        "played_label": "mistake",
-        "best_move_label": "not shown"
-      },
-      "why": "Bxf7+ takes a pawn with check and leaves the bishop en prise. If Kxf7, Qxd8 wins the queen because the king no longer guards d8 (a decoy). Stockfish: Bxf7+ +4.77, Qxd8+ +2.20. OpenPly's sacrifice test walks the PV and nets material at its end; the PV ends a queen up, so it saw no sacrifice. chess.com counts the piece offered.",
-      "reported": "2026-11-25"
+     "ply": 29,
+     "san": "Bxf6+",
+     "not": [
+      "brilliant",
+      "great"
+     ],
+     "sacrifice": false
     }
-  ]
+   ],
+   "why": "Bf7+ (the engine's own move, +9.26 at depth 20) offers the bishop and is a decoy: after Kxf7 the queen falls on d8. But White was already completely winning (EP before 0.99 > 0.95) and the second-best move also wins (c3b5 +8.96), so chess.com's published rule refuses Brilliant and it is a plain Best. Chessigma called it brilliant; this case records the disagreement instead of forcing it. Ply 29 (15.Bxf6+) is the failed version of the same lure: it is not in the engine's top three, Nxf6 recaptures, and the h8 rook still guards d8, so it must never count as a sacrifice or a brilliant.",
+   "reported": "2026-11-25"
+  }
+ ]
 }

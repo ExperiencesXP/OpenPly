@@ -174,6 +174,10 @@ export interface PlyAnalysis {
   pressure: Pressure | null;
   motifs: string[];
   blunder_cause: BlunderCause | null;
+  /** Material (pawn units) the mover gives up: PV walk or static exchange offer, whichever is larger. */
+  sacrificed_material?: number;
+  /** The class the engine's own move would have had, when it was not played (Brilliant or Great only). */
+  best_class?: MoveClass | null;
   /** Lichess per-move accuracy, 0..100. */
   move_accuracy: number;
 }
@@ -245,6 +249,8 @@ export interface CoachNote {
   headline: Span[];
   why: Span[];
   better: Span[];
+  /** The engine's move would have been brilliant/great: what it would have done (grading-4). */
+  missed?: Span[];
   time: Span[];
   deeper: Span[][];
   arrows: Arrow[];
