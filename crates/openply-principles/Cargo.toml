@@ -1,0 +1,15 @@
+[package]
+name = "openply-principles"
+description = "Eight practical chess principles evaluated move by move: exact violations, scores and no engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+openply-core = { workspace = true }
+serde = { workspace = true }
+shakmaty = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
