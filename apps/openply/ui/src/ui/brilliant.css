@@ -1,0 +1,35 @@
+/* Missed-opportunity styling (rules openply-grading-4): a move the engine would have played that
+   would have been brilliant or great. Imported from coach.ts so the coach card, the move list and
+   the move strip share one definition and the class colours stay in tokens.css. */
+
+.coach-body .missed {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--c-brilliant) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--c-brilliant);
+  color: var(--text);
+}
+.coach-body .missed.is-great {
+  background: color-mix(in srgb, var(--c-great) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--c-great);
+}
+.coach-body .missed > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.ml-missed {
+  display: inline-flex;
+  margin-left: 2px;
+  vertical-align: middle;
+}
+
+.ms-missed {
+  display: inline-flex;
+  margin-left: 1px;
+  vertical-align: middle;
+  opacity: 0.85;
+}

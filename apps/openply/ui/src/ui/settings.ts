@@ -81,6 +81,21 @@ export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }
   </section>`;
 }
 
+/**
+ * Lichess cloud evaluations: the one opt-in that sends anything off this machine. The text says
+ * exactly what is sent and what the realistic gain is (openings only).
+ */
+export function cloudSection(st: ReviewSettings): string {
+  const on = st.cloud_evals === true;
+  return `<section>
+    <h3>Cloud evaluations</h3>
+    <p class="set-hint pad">Lichess keeps a database of positions its users have already analysed. Looking one up is instant and deep: the start position is stored at depth 75, the position after 1.e4 at depth 60. It is a lookup, not a search, so the database is dense in openings and empty a few moves later.</p>
+    ${toggle(st, 'cloud_evals', 'Use Lichess cloud evaluations', 'Off by default. Mainly speeds up openings: the opening positions of a game are looked up once and remembered in your archive, so analysing many games that share them skips that work. Everything past the opening is still analysed by your engine.')}
+    ${toggle(st, 'cloud_import_evals', 'Keep Lichess’s own analysis when importing Lichess games', 'Off by default. Lichess exports its per-move evaluations for the games it analysed; OpenPly keeps them and seeds the review, so those games need fewer local passes.')}
+    <p class="set-hint pad">${on ? 'On. What is sent to lichess.org is the FEN of each position OpenPly looks up — the board and whose turn it is — one request at a time and at most one per second, and nothing else: no game, no player names, no account, nothing about this computer. Turn it off and OpenPly stops asking.' : 'Off. Nothing about your games leaves this computer; every position is analysed by the engine here.'}</p>
+  </section>`;
+}
+
 export function appearanceSection(st: ReviewSettings): string {
   return `<section>
     <h3>Appearance</h3>

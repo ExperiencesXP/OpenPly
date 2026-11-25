@@ -648,13 +648,28 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
 
     let total = game.moves.len() + 1;
     let seed = {
-        let archive = lock(context.archive);
-        archive
-            .get_evals(&game.id, None)
-            .ok()
-            .flatten()
-            .map(|stored| stored.positions)
-            .unwrap_or_default()
+        let stored = {
+            let archive = lock(context.archive);
+            archive
+                .get_evals(&game.id, None)
+                .ok()
+                .flatten()
+                .map(|stored| stored.positions)
+                .unwrap_or_default()
+        };
+        // Opt-in: positions Lichess already analysed become seeds, so the local passes skip them.
+        // Lichess's own server analysis in an imported PGN seeds first and costs nothing.
+        let server = if settings.cloud_import_evals_enabled() {
+            openply_import::server_evals::server_evals(
+                &game,
+                openply_import::server_evals::SERVER_ANALYSIS_DEPTH,
+            )
+        } else {
+            Vec::new()
+        };
+        let stored = crate::cloud::merge_seed(stored, server);
+        let cloud = crate::cloud::seed_for_game(context.archive, &game, &settings).await;
+        crate::cloud::merge_seed(stored, cloud)
     };
     let engine_path = context.engine.chosen();
 

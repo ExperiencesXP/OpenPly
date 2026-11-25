@@ -108,6 +108,7 @@ pub fn real_analysis(game: &Game, mine: &[PlyFacts], accuracy: f64) -> GameAnaly
         motifs: vec![],
         blunder_cause: f.and_then(|f| f.cause),
         sacrificed_material: 0,
+        best_class: None,
         move_accuracy: 90.0,
     };
     let mut plies = Vec::new();

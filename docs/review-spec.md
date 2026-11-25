@@ -85,7 +85,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 
 | Class | Glyph | Colour | Criterion (EP = expected points, 0..1, mover's view) | Retry | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Brilliant | `!!` | `#26C2A3` | Best or within 0.02 EP of best, **and** a sound piece sacrifice found by walking the PV (not a hanging-piece count), **and** not worse afterwards, **and** not already completely winning beforehand; how generous the sacrifice test is depends on rating | no | Coach names the material given and why it works |
+| Brilliant | `!!` | `#26C2A3` | Best or within 0.02 EP of best, **and** a sound piece sacrifice: a piece the move leaves en prise *now*, which the opponent can win by static exchange (§3.6), or material the engine's line never recovers; **and** not worse afterwards, **and** not already completely winning beforehand, **and** not already won by the second-best line; how generous the sacrifice test is depends on rating | no | Coach names the piece offered, the defender it pulls away and the capture that follows |
 | Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning). Never punished | no | "The only move" phrasing; best arrow shown |
 | Best | star | `#81B64C` | The engine's first choice, or a move the same search scores identically (a transposition or an exactly equal alternative). No EP tie: chess.com defines Best as "the chess engine's top choice" (rules `openply-grading-3`) | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | Not the engine's move, loss ≤ 0.02. The loss is measured inside the engine's own multi-PV search when the move is among its lines (both scores from one search); otherwise it is at least the loss of the last line the engine kept, since it ranked below all of them | no | |
@@ -133,7 +133,7 @@ inclusive" (as in the Criterion column) and documents it.
 - **Game rating**: an estimate per player, anchored to both players' ratings, using a documented
   formula (Chesskit's published shape as the starting point, R3 §10.6) and labelled "estimate".
 
-### 3.5 Forced mates and decided positions (rules `openply-grading-2`)
+### 3.5 Forced mates and decided positions (rules `openply-grading-2`, still current)
 
 The win-percent curve clamps scores to ±10.00 and scores every mate at that ceiling, so beyond it
 every move has an EP loss of 0. Left alone, a move that allows mate in one from −13.99 grades as
@@ -155,6 +155,64 @@ Source for the Lichess rows: `lila/modules/tree/src/main/Advice.scala` (`MateSeq
 `MateAdvice`), fetched 2026-11-24. Accuracy is unchanged: it keeps the clamped curve exactly as
 Lichess computes it. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names
 removed).
+
+### 3.6 The sacrifice signal and missed brilliants (rules `openply-grading-4`)
+
+**Why the PV walk was not enough.** Until `-3`, "a sacrifice" meant material that never comes back
+along the engine's principal variation. That misses every *decoy*: in the reported game
+(`spec/grading/chesscom-reference-labels.json`, `missed-brilliant-bxf7`) White played 8.Qxd8+ and
+the review showed 8.Bxf7+! as the best move with no sacrifice at all, because the PV runs
+`Bxf7+ Ke7 Qxd8+ Kxd8` and ends a pawn up. chess.com calls Bxf7+ brilliant: it takes a pawn, offers
+a bishop, and if `Kxf7` the king has left d8, so `Qxd8` wins the queen. The material is given
+*somewhere else*, not at the end of a line. The same walk also produced the opposite error on quiet
+moves whose truncated PV happens to lose a piece later.
+
+**The static signal.** A move sacrifices when, after it, one of the mover's pieces stands on a
+square the move newly exposed and the opponent wins material by taking it, by static exchange
+evaluation (SEE): the swap algorithm over *legal* captures, so pinned and illegal recaptures do not
+count, with x-rays recomputed after every capture. `crates/openply-analysis/src/see.rs`; the domain
+rule in `src/sacrifice.rs`. The amount given up is the largest such gain **net of what the move
+captured**: `Qxd8+` captures a queen and offers a queen back (a trade, 0), `Bxf7+` takes a pawn and
+offers a bishop (2).
+
+| Knob | Value | Source |
+| --- | --- | --- |
+| Piece value scale | P1 N3 B3 R5 Q9, king excluded | the grading scale (§3.1) |
+| A sacrifice needs | static gain ≥ the rating threshold, net of the move's capture | WintrChess `brilliant-move.ts` (`minimumMaterialLoss: 2`) |
+| The offer must be new | the piece's square must not already have been en prise before the move | WintrChess ("moving a piece to safety cannot be brilliant") |
+| Material en prise must not fall | sum of static gains after ≥ before | WintrChess |
+| Desperado | the moved piece was trapped where it stood → not a sacrifice | WintrChess `isPieceTrapped` |
+| Rating threshold | 2 below 2000, 3 at or above (unknown rating: 2) | chess.com's "more generous for newer players" + OpenPly's choice |
+| A sound offer must have a refutation | decoy, mate or a winning capture after the opponent accepts; without one, only the PV walk can still qualify it | chess.com: "the piece must be sacrificed in a way that the opponent cannot just take it, or if they do, you gain an advantage" |
+| Not already winning | EP before ≤ 0.95, **and** the second-best line < 0.95, **and** EP after ≥ 0.50 (or out of the losing band) | chess.com (R3 §1.1); WintrChess `important-move.ts` for the second-best test |
+| PV walk | kept as a second signal, but only on top of a static offer | research/R3 |
+
+**A lure that fails.** The same machinery explains the other half of the story in the chessigma case:
+15.Bxf6+ is the failed version of a decoy (the opponent recaptures with `Nxf6` and the king on e7
+plus the rook on h8 still guard d8, so `Qxd8` wins nothing). The coach says exactly that on any error
+ply whose move took a piece, was recaptured, and left a defended prize: "It looked like a sacrifice,
+but Nxf6 recaptures and the rook on h8 and the king on e7 still guard d8, so Qxd8+ cannot win the
+queen."
+
+**Missed brilliants.** When the played move is not the engine's first choice, the engine's choice is
+graded too, as if it had been played, from the same stored evals (no extra search: its line *is* the
+best-play score, so the move is best by construction). `PlyAnalysis::best_class` (serde default)
+holds `brilliant` or `great` for that counterfactual and nothing else. The review surfaces it in four
+places: the coach card states what the move would have done and why (`CoachNote::missed`, naming the
+piece, the defender pulled away and the winning capture), the best-move arrow is drawn from the
+coach note so it appears in coach mode too, the move list and the portrait strip mark the ply with
+the class badge, and the summary line counts them per side ("Morphy had a brilliant in hand
+(8.Bxf7+).").
+
+**Calibration.** `crates/openply-analysis/tests/chesscom_reference.rs` replays every label in
+`chesscom-reference-labels.json` and measures the over-call rate of Brilliant and Great per 1000
+moves over every analysed move available: the reference games, the other real games in
+`spec/grading/`, and a scratch copy of a real archive named by `OPENPLY_TEST_ARCHIVE`. Measured at
+`openply-grading-4`, with the scratch archive copy included: **0.0 Brilliant and 64.5 Great per
+1000** over 310 graded moves (nine games: six from `spec/grading`, three analysed games from the
+archive copy), with every Brilliant the rule found listed by the test. The ceilings in the test are 20 and 120 per
+1000. Every Brilliant the rule finds outside the reference cases is printed with its FEN, so a human
+can judge it before the corpus grows.
 
 ---
 

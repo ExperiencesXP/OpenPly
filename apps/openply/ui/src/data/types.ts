@@ -174,6 +174,10 @@ export interface PlyAnalysis {
   pressure: Pressure | null;
   motifs: string[];
   blunder_cause: BlunderCause | null;
+  /** Material (pawn units) the mover gives up: PV walk or static exchange offer, whichever is larger. */
+  sacrificed_material?: number;
+  /** The class the engine's own move would have had, when it was not played (Brilliant or Great only). */
+  best_class?: MoveClass | null;
   /** Lichess per-move accuracy, 0..100. */
   move_accuracy: number;
 }
@@ -245,6 +249,8 @@ export interface CoachNote {
   headline: Span[];
   why: Span[];
   better: Span[];
+  /** The engine's move would have been brilliant/great: what it would have done (grading-4). */
+  missed?: Span[];
   time: Span[];
   deeper: Span[][];
   arrows: Arrow[];
@@ -283,6 +289,13 @@ export interface ReviewSettings {
   engine_threads?: number | null;
   /** Desktop shell only. Off by default; turning it on needs the acknowledged warning. */
   sealed_live?: boolean | null;
+  /**
+   * Desktop shell only, off by default: look positions up in Lichess's cloud database before the
+   * local engine searches them. Only the FEN of each position is sent, and only with this on.
+   */
+  cloud_evals?: boolean | null;
+  /** Desktop shell only, off by default: keep Lichess's own analysis for imported Lichess games. */
+  cloud_import_evals?: boolean | null;
 }
 
 export interface EngineDepths {
@@ -304,6 +317,8 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   accuracy_method: 'lichess',
   turning_point_layer: false,
   class_labels: {},
+  cloud_evals: false,
+  cloud_import_evals: false,
 };
 
 /* ------------------------------------------------------------------ bundle */

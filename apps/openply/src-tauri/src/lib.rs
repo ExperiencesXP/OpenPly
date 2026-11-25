@@ -9,11 +9,13 @@
 //! * [`bundle`]: what `get_bundle` returns, in the UI's `ReviewBundle` shape.
 //! * [`settings`], [`sealed_live`], [`deeplink`]: settings store, the sealed-live opt-in and the
 //!   link parser.
+//! * [`cloud`]: the opt-in Lichess cloud-eval seed for the queue.
 //!
 //! The app is single-instance: a second launch (including an `openply://` click) focuses the running
 //! window and the link is delivered to the webview as a `deep-link` event.
 
 pub mod bundle;
+pub mod cloud;
 pub mod commands;
 pub mod deeplink;
 pub mod engine;
