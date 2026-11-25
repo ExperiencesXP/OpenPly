@@ -2904,6 +2904,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "openply-parity"
+version = "0.1.0"
+dependencies = [
+ "openply-analysis",
+ "openply-core",
+ "openply-engine",
+ "openply-import",
+ "serde",
+ "serde_json",
+ "shakmaty",
+ "tokio",
+]
+
+[[package]]
 name = "openply-practice"
 version = "0.1.0"
 dependencies = [

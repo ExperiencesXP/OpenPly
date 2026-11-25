@@ -12,6 +12,7 @@ members = [
   "crates/openply-link",
   "crates/openply-practice",
   "apps/openply/src-tauri",
+  "tools/openply-parity",
 ]
 
 [workspace.package]
