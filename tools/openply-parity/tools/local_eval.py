@@ -480,6 +480,9 @@ def search_result_from_output(output: list[str], elapsed_ms: int) -> SearchResul
     )
 
 
+MAX_ENGINE_RESTARTS = 3
+
+
 class StockfishDiedError(RuntimeError):
     """Stockfish exited or closed a UCI stream unexpectedly."""
 
@@ -826,21 +829,58 @@ def run_evaluation(args: argparse.Namespace) -> None:
 
     engine: Stockfish | None = None
     status = "complete"
+    consecutive_restarts = 0
+    total_restarts = 0
+    summary["engine_restarts"] = 0
+    summary["consecutive_engine_restarts"] = 0
     try:
-        engine = Stockfish(Path(args.engine), args.threads, args.hash_mb, args.timeout)
-        summary["settings"]["engine_name"] = engine.name
-        summary["settings"]["engine_pid"] = engine.pid
-        print(f"Started {engine.name}, pid {engine.pid}; {len(pending)} rows pending.", flush=True)
-        persist("running")
         processed = 0
         for row in pending:
             if args.max_rows is not None and processed >= args.max_rows:
                 status = "partial"
                 break
-            record = analyse_row(engine, row, args.depth)
+            while True:
+                try:
+                    if engine is None:
+                        engine = Stockfish(Path(args.engine), args.threads, args.hash_mb, args.timeout)
+                        summary["settings"]["engine_name"] = engine.name
+                        summary["settings"]["engine_pid"] = engine.pid
+                        summary["engine_stopped"] = False
+                        print(
+                            f"Started {engine.name}, pid {engine.pid}; "
+                            f"{len(pending) - processed} rows pending.",
+                            flush=True,
+                        )
+                        persist("running")
+                    record = analyse_row(engine, row, args.depth)
+                    break
+                except StockfishDiedError as error:
+                    consecutive_restarts += 1
+                    summary["consecutive_engine_restarts"] = consecutive_restarts
+                    summary["last_engine_error"] = str(error)
+                    if consecutive_restarts > MAX_ENGINE_RESTARTS:
+                        raise RuntimeError(
+                            f"Stockfish failed after {MAX_ENGINE_RESTARTS} consecutive restarts "
+                            f"while processing {row['game_id']}:{row['ply']}: {error}"
+                        ) from error
+                    total_restarts += 1
+                    summary["engine_restarts"] = total_restarts
+                    if engine is not None:
+                        engine.close()
+                    engine = None
+                    summary["settings"]["engine_pid"] = None
+                    summary["engine_stopped"] = True
+                    print(
+                        f"Stockfish died: {error}. Restart {consecutive_restarts}/"
+                        f"{MAX_ENGINE_RESTARTS}; retrying {row['game_id']}:{row['ply']}.",
+                        flush=True,
+                    )
+                    persist("running")
             append_jsonl_record(output, record)
             completed.add(row_key(row))
             processed += 1
+            consecutive_restarts = 0
+            summary["consecutive_engine_restarts"] = 0
             print(
                 f"[{summary['selected_completed'] + 1}/{len(selected)}] "
                 f"{row['game_id']}:{row['ply']} {row['chesscom_class']} "
