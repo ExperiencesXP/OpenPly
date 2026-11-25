@@ -145,6 +145,36 @@ def local_same_search_best(record: Mapping[str, Any], *, policy: str = "same_sea
     )
 
 
+def local_native_input(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the identity-free raw input consumed by native local inference."""
+
+    before = record["local_before"]
+    after = record["local_after"]
+    played = before.get("played_move") or {}
+    chesscom = record["chesscom"]
+    return {
+        "played_is_best": local_same_search_best(record),
+        "engine_choice": before.get("best_uci") == record["uci"],
+        "mover_is_white": _mover_sign(record) == 1,
+        "best_eval_cp_white": before.get("best_cp_white"),
+        "best_mate_white": before.get("best_mate_white"),
+        "played_eval_cp_white": played.get("cp_white"),
+        "played_mate_white": played.get("mate_white"),
+        "second_eval_cp_white": before.get("second_cp_white"),
+        "second_mate_white": before.get("second_mate_white"),
+        "third_eval_cp_white": before.get("third_cp_white"),
+        "third_mate_white": before.get("third_mate_white"),
+        "after_eval_cp_white": after.get("best_cp_white"),
+        "after_mate_white": after.get("best_mate_white"),
+        "played_multipv_rank": played.get("multipv"),
+        "mover_elo": record.get("mover_elo"),
+        "is_capture": chesscom.get("is_capture") == "1",
+        "is_check": chesscom.get("is_check") == "1",
+        "previous_class": chesscom.get("prev_class") or None,
+        "time_class": record.get("time_class") or None,
+    }
+
+
 def local_engineered_features(
     record: Mapping[str, Any], *, include_rating: bool = True
 ) -> dict[str, float]:
