@@ -269,15 +269,19 @@ bands imply near equality (0.02 EP at about 11 cp, 0.05 at 29, 0.10 at 58, in th
 positions); the 3300 cp tail is what keeps a decided position priced (from +9 and above chess.com's Good moves
 lose 470-690 cp, and a logistic cannot tell +9 from +13). A single
 logistic saturates and scores 87.5 %. Alternatives tried: Lichess's curve (73 %), logistic with
-clamp, power and asinh shapes (83-84 %), a free piecewise-linear monotone fit (91-92 %).
+clamp, power and asinh shapes (83-84 %). The previously reported free-form, many-knot monotone fit
+reaches 91-92 %; the small, reproducible monotone-table experiment below did not match that and was
+rejected.
 
 **Rating.** The table spans 2300-3500 and prefers one curve throughout (best scale 123 in every
 rating bucket), so the rating term is anchored at 2300: `scale · exp(0.07 · max(0, 2300 − rating) /
-100)`. The slope is **not** fitted on this table. Evidence for it: the owner's 763 / 670 game
-plateaus at 0.07-0.09 (44/61 there, 43/61 at 0-0.05, 42/61 at 0.06 and 0.10, 40/61 at 0.12;
-`parity_sweep --grid rating_scale_per_100=...`), which is a core scale near 365 cp at 763, and
-chess.com's own text and R9's +1000 / +2000 Elo experiment say that the same eval costs a weaker
-player less in balanced positions. One game cannot pin it; a corpus of 600-1200 rated games can.
+100)`. The slope is **not** fitted on this table. Conditioning below the public table's 2300-3500
+range is an **extrapolation**, not a validated low-rating fit. The heuristic 0.07 slope was previously
+chosen from chess.com's statement that the same eval costs a weaker player less and R9's +1000 /
++2000 Elo experiment. The owner's 763 / 670 game is only a separate domain sanity check, never a
+fitting or model-selection set: it sits at 0.07-0.09 (44/61 there, 43/61 at 0-0.05, 42/61 at 0.06
+and 0.10, 40/61 at 0.12; `parity_sweep --grid rating_scale_per_100=...`). One game cannot validate
+the slope; that needs a corpus of 600-1200 rated games.
 `engine_cp_scale` (default 1) converts a local engine's centipawns to chess.com's; R9 §4.6 measured
 a slope of 1.68 on 4,251 tactical positions, but the parity plateau is flat from 0.6 to 1.3 and no
 default was justified.
@@ -318,6 +322,29 @@ Brilliant, kjsdiweh Best), Lichess accuracy, `PlyAnalysis` shape. `RULES_VERSION
 --detail --plies`. Without `--obf` it grades only `spec/parity` (or `OPENPLY_PARITY_DIR`); `--knobs`
 lists every knob. A larger owner-labelled folder dropped in `spec/parity/<slug>/` is picked up
 automatically and refits the rating term.
+
+**Rejected small monotone-table experiment (grading-6 remains the default).** Run
+`PYTHONDONTWRITEBYTECODE=1 python crates/openply-analysis/tools/fit_parity_curve.py`. The stdlib-only
+script checks the pinned SHA-256, reproduces the Rust grading-6 per-class baseline exactly, uses the
+same FNV-1a `game_hash % 5 == 0` held-out games as `parity_sweep`, and coordinate-ascends symmetric
+piecewise-linear EP knots. Three fixed knot layouts are fitted and selected by training agreement
+only. Held-out games are scored after selection; `spec/parity` is used only as the separate final
+low-rating sanity check, never to choose knots or knobs.
+
+| Curve | Table, train | Table, held out | spec/parity sanity check | Decision |
+| --- | --- | --- | --- | --- |
+| grading-6 baseline | 89.02 % (46,398/52,118) | 89.41 % (11,064/12,374) | 72.1 % (44/61) | current |
+| Small monotone table, tail also fitted | 89.70 % (46,748/52,118) | **90.10 %** (11,149/12,374; +0.69 pp) | 72.1 % (44/61) | **Reject:** forced-mate golden regresses |
+| Same fit with the >=400 cp tail fixed to grading-6 | 88.71 % (46,235/52,118) | 89.11 % (11,027/12,374; −0.30 pp) | not run: public gate failed | **Reject:** held-out agreement falls |
+
+The tail-fitted candidate clears the +0.5 pp public threshold and does not lower the owner's game,
+but it changes the preserved forced-mate transition to +700 cp from **Inaccuracy** to **Good**
+(`grade::tests::giving_up_a_forced_mate_is_graded_by_what_is_left`), so it is not adoptable. Preserving
+the decided-position tail avoids that regression but loses held-out accuracy. `RULES_VERSION`, the
+shipped curve and `MIN_AGREEMENT` therefore stay unchanged. The candidate only moves held-out
+Mistake/Blunder recall from 49.4 %/29.4 % to 50.4 %/32.6 %: the curve does not fix the underlying
+class-confusion problem. This small-table result also does not reproduce the reported 91-92 %
+free-form fit; no ML model was fitted in this lane, and no richer-model generalisation claim is made.
 
 ---
 
