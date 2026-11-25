@@ -2,6 +2,7 @@
 
 pub mod lessons;
 pub mod repertoire;
+pub mod session;
 pub mod store;
 pub mod strength;
 pub mod tablebase;
