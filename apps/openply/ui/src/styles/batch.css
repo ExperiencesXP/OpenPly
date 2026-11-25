@@ -250,15 +250,15 @@
 }
 .lq-bar {
   position: relative;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--surface-3);
   overflow: hidden;
 }
 .lq-bar > i {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--primary);
   transition: width 320ms var(--ease);
 }
@@ -410,28 +410,50 @@
 @container (max-width: 760px) {
   .lib-batch {
     margin: 0 var(--sp-3) var(--sp-2);
-    padding: 8px 10px;
+    padding: 6px 10px;
+    min-height: 0;
   }
+  /* Narrow: the select-all label and the one action that fits beside it share a row; actions that
+     cannot do anything right now stay out of the way until a selection makes them useful. */
   .lb-actions {
-    width: 100%;
+    flex: 1 1 auto;
+    justify-content: flex-end;
     margin-left: 0;
   }
-  .lb-actions .lb-btn {
-    flex: 1 1 130px;
+  .lb-actions .lb-btn:disabled {
+    display: none;
+  }
+  .lib-batch.has-selection .lb-actions {
+    width: 100%;
+  }
+  .lib-batch.has-selection .lb-actions .lb-btn {
+    flex: 1 1 120px;
     justify-content: center;
   }
   .lib-queue {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     margin: 0 var(--sp-3) var(--sp-2);
     gap: var(--sp-3);
-    padding: 10px 12px;
+    padding: 9px 10px;
+  }
+  .lq-lead {
+    width: 30px;
+    height: 30px;
+  }
+  .lq-detail {
+    display: none;
   }
   .lq-actions {
-    grid-column: 1 / -1;
+    gap: 6px;
   }
   .lq-actions .chip-btn {
-    flex: 1;
+    width: 34px;
+    height: 34px;
+    padding: 0;
     justify-content: center;
+  }
+  .lq-actions .chip-btn span {
+    display: none;
   }
 }
 

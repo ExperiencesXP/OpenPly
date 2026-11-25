@@ -892,7 +892,7 @@ export class LibraryView {
         <div class="lq-bar" role="progressbar" aria-label="Queue progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
         <div class="lq-foot"><span class="lq-pct">${pct}%</span><span class="lq-eta">${escapeHtml(eta)}</span></div>
       </div>
-      <div class="lq-actions"><button class="chip-btn" data-action="queuePause" aria-pressed="${v.paused}">${v.paused ? icons.play(12) : icons.pause(12)}<span>${v.paused ? 'Resume' : 'Pause'}</span></button><button class="chip-btn" data-action="queueCancel">${icons.close(12)}<span>Cancel all</span></button></div>`;
+      <div class="lq-actions"><button class="chip-btn" data-action="queuePause" aria-label="${v.paused ? 'Resume the analysis queue' : 'Pause the analysis queue'}" title="${v.paused ? 'Resume the analysis queue' : 'Pause the analysis queue'}">${v.paused ? icons.play(12) : icons.pause(12)}<span>${v.paused ? 'Resume' : 'Pause'}</span></button><button class="chip-btn" data-action="queueCancel" aria-label="Cancel all queued analysis" title="Stop the running game and clear the queue">${icons.close(12)}<span>Cancel all</span></button></div>`;
     el.hidden = false;
     el.setAttribute('role', 'region');
     el.setAttribute('aria-label', 'Analysis queue');
