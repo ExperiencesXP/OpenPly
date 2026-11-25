@@ -156,7 +156,8 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
   const alternativeFinished = isAlternative && !isExpected;
   let reply: ReturnType<typeof move> | null = null;
   if (isExpected && !matingMove && index < state.solverMoves.length) {
-    const replyUci = state.opponentMoves[index];
+    const replyIndex = state.puzzle.convention === 'opponent-first' ? index : index - 1;
+    const replyUci = state.opponentMoves[replyIndex];
     if (replyUci) reply = move(before, replyUci);
   }
   const solved = alternativeFinished || matingMove || index >= state.solverMoves.length;
@@ -166,7 +167,7 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
     index,
     status: solved ? 'solved' : 'active',
     message: solved ? `Solved in ${state.attempts + 1} ${state.attempts === 0 ? 'attempt' : 'attempts'}.` : 'Correct. Keep going.',
-    played: reply ? [...playedMoves, { uci: state.opponentMoves[index] as string, san: reply.san }] : playedMoves,
+    played: reply ? [...playedMoves, { uci: `${reply.from}${reply.to}${reply.promotion ?? ''}`, san: reply.san }] : playedMoves,
     attempts: state.attempts + 1,
     lastMove: reply ? { from: reply.from, to: reply.to } : { from: played.from, to: played.to },
     feedback: 'correct',
@@ -205,7 +206,8 @@ export function showPuzzleSolution(state: PuzzleSolveState): PuzzleSolveState {
   state.solverMoves.forEach((uci, index) => {
     const own = move(board, uci);
     played.push({ uci, san: own.san });
-    const replyUci = state.opponentMoves[index + 1];
+    const replyIndex = state.puzzle.convention === 'opponent-first' ? index + 1 : index;
+    const replyUci = state.opponentMoves[replyIndex];
     if (replyUci && index + 1 < state.solverMoves.length) {
       const reply = move(board, replyUci);
       played.push({ uci: replyUci, san: reply.san });
