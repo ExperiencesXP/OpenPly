@@ -12,7 +12,7 @@ repository imports the other.
 ## Rules the fixtures encode
 
 - **Band edges are upper-bound inclusive** (spec §3.1, chess.com's table overlaps at every seam):
-  `loss <= 0.005` Best, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
+  Best is the engine's choice, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
   otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
   (`0.60 - 0.58`) does not fall through binary rounding.
 - **Precedence**: Forced → Book → Brilliant → Great → Miss → loss bands. Every special rule records
@@ -64,9 +64,15 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-5` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-6` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-6` replaced the classification EP with a chess.com-fitted two-logistic curve, rating-conditioned
+and unclamped, moved every threshold into `GradeTuning` (a parity sweep varies them without
+recompiling), rewrote the mate rules, Miss (a collapse into a losing position) and the Great gates
+(no recapture, not below 0.37 EP) from chess.com's own labels, and retired the give-back Miss
+(docs/review-spec.md §3.7). Cases that changed with it: the `miss_*` family, `blunder_deep`,
+`blunder_total_collapse`, `brilliant_allowed_at_the_equal_edge`, three new `great_*` cases.
 `-4` added the static-exchange sacrifice signal, the second-best "already winning" gate on Brilliant
 and the `best_class` counterfactual (docs/review-spec.md §3.6).
 
