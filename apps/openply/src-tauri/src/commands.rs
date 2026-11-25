@@ -635,7 +635,9 @@ impl Backend {
                     .await?;
             }
             Platform::Lichess => {
-                let client = LichessClient::new();
+                // Opt-in: ask Lichess for its own analysis so the import can seed the review.
+                let client = LichessClient::new()
+                    .with_evals(self.get_settings().cloud_import_evals_enabled());
                 let mut on_batch = |games: Vec<Game>| {
                     self.report_sync_batch(username, &games, &mut outcome);
                 };

@@ -20,6 +20,7 @@
 
 pub mod motifs;
 
+mod brilliant;
 mod copy;
 mod helpers;
 mod ply;
@@ -108,6 +109,10 @@ pub struct CoachNote {
     pub why: Vec<Span>,
     /// Better: what the better move was and what it achieved (empty for best/positive moves).
     pub better: Vec<Span>,
+    /// Missed opportunity: the engine's move would have been Brilliant or Great (rules
+    /// `openply-grading-4`). Names the mechanism, and replaces `better` when present.
+    #[serde(default)]
+    pub missed: Vec<Span>,
     /// Time clause when relevant.
     pub time: Vec<Span>,
     /// Collapsed "deeper" rows: threats, plan, piece activity, concepts.
@@ -179,6 +184,7 @@ fn fallback_note(ply: &openply_core::PlyAnalysis) -> CoachNote {
                 .to_string(),
         }],
         better: Vec::new(),
+        missed: Vec::new(),
         time: Vec::new(),
         deeper: Vec::new(),
         arrows: Vec::new(),
@@ -266,6 +272,145 @@ mod tests {
             assert!(
                 !text.contains("  the "),
                 "doubled article in ply {}: {text}",
+                note.ply
+            );
+        }
+    }
+
+    /// The reported game up to the missed brilliant: 8.Qxd8+ was played, Bxf7+ was the move.
+    fn bxf7_game() -> Game {
+        testkit::game_from_san(
+            "chesscom:bxf7",
+            &[
+                "e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bc4", "a6", "d4", "exd4", "Nxd4", "b5",
+                "Nxc6", "dxc6", "Qxd8+",
+            ],
+        )
+    }
+
+    #[test]
+    fn a_missed_brilliant_names_the_piece_the_decoy_and_the_win() {
+        let game = bxf7_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(15, MoveClass::Mistake, 0.85, 0.77)
+                .best("c4f7", &["c4f7"])
+                .best_class(MoveClass::Brilliant)],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|note| note.ply == 15)
+            .expect("note for the missed brilliant");
+        let text = testkit::plain(&note.missed);
+        assert!(text.starts_with("Bxf7+ was brilliant"), "{text}");
+        assert!(text.contains("bishop"), "names the offered piece: {text}");
+        assert!(text.contains("king"), "names the piece pulled away: {text}");
+        assert!(text.contains("d8"), "names the square it left: {text}");
+        assert!(text.contains("Qxd8"), "names the winning capture: {text}");
+        assert!(text.contains("queen"), "names what it wins: {text}");
+        assert!(note.better.is_empty(), "no duplicate better clause: {text}");
+        assert!(
+            !note.why.is_empty(),
+            "the played move still explains itself"
+        );
+    }
+
+    #[test]
+    fn a_missed_great_says_it_was_the_move_the_position_needed() {
+        let game = bxf7_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(15, MoveClass::Good, 0.70, 0.66)
+                .best("c4f7", &["c4f7"])
+                .best_class(MoveClass::Great)],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|note| note.ply == 15)
+            .expect("note");
+        let text = testkit::plain(&note.missed);
+        assert!(text.contains("Bxf7+ was great"), "{text}");
+    }
+
+    /// The chessigma game up to the failed lure: 15.Bxf6+ instead of 15.exf6+.
+    fn failed_lure_game() -> Game {
+        testkit::game_from_san(
+            "chesscom:failed-lure",
+            &[
+                "e4", "b6", "d4", "Bb7", "Nc3", "g6", "Nf3", "Bg7", "Bf4", "d6", "e5", "dxe5",
+                "Bxe5", "f6", "Bg3", "e5", "Bb5+", "c6", "Bc4", "b5", "Bb3", "c5", "dxe5", "f5",
+                "Bf7+", "Ke7", "Bh4+", "Bf6", "Bxf6+",
+            ],
+        )
+    }
+
+    #[test]
+    fn a_failed_lure_says_which_piece_recaptures_and_which_still_guards() {
+        let game = failed_lure_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(29, MoveClass::Inaccuracy, 0.975, 0.915)
+                    .best("e5f6", &["e5f6"]),
+            ],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|note| note.ply == 29)
+            .expect("note for the failed lure");
+        let text = testkit::plain(&note.why);
+        assert!(text.contains("Nxf6 recaptures"), "{text}");
+        assert!(text.contains("rook on h8"), "{text}");
+        assert!(text.contains("guard d8"), "{text}");
+        assert!(text.contains("Qxd8"), "{text}");
+        assert!(text.contains("cannot win the queen"), "{text}");
+    }
+
+    #[test]
+    fn the_failed_lure_sentence_stays_out_of_quiet_errors() {
+        let game = failed_lure_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(3, MoveClass::Inaccuracy, 0.55, 0.50)],
+        );
+        for note in coach_notes(&game, &analysis) {
+            let text = testkit::plain(&note.why);
+            assert!(
+                !text.contains("looked like a sacrifice"),
+                "ply {}: {text}",
+                note.ply
+            );
+        }
+    }
+
+    #[test]
+    fn the_summary_counts_missed_brilliants_per_side() {
+        let game = bxf7_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(15, MoveClass::Mistake, 0.85, 0.77)
+                .best("c4f7", &["c4f7"])
+                .best_class(MoveClass::Brilliant)],
+        );
+        let text = testkit::plain(&game_summary_line(&game, &analysis));
+        assert!(text.contains("had a brilliant in hand (8.Bxf7+)"), "{text}");
+        // Without a missed class the summary says nothing about it.
+        let plain = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(15, MoveClass::Mistake, 0.85, 0.77)],
+        );
+        let text = testkit::plain(&game_summary_line(&game, &plain));
+        assert!(!text.contains("in hand"), "{text}");
+    }
+
+    #[test]
+    fn a_ply_without_a_missed_class_has_no_missed_clause() {
+        let game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+        for note in coach_notes(&game, &analysis) {
+            assert!(
+                note.missed.is_empty(),
+                "ply {} had nothing missed",
                 note.ply
             );
         }

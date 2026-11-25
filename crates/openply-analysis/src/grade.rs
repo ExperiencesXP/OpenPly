@@ -50,6 +50,11 @@ pub const BRILLIANT_SACRIFICE_BASE: u32 = 2;
 /// `Brilliant`: minimum material given up at or above [`BRILLIANT_STRONG_RATING`]. Our choice of a
 /// stricter, rating-scaled threshold, per chess.com's stated generosity curve.
 pub const BRILLIANT_SACRIFICE_STRONG: u32 = 3;
+/// `Brilliant`: the engine's second-best move must not also win this comfortably. chess.com: "you
+/// should not be completely winning even if you hadn't found the move"; WintrChess's
+/// `important-move.ts` rejects a move whose second-best line already wins. Ours: the same 0.95 the
+/// before-gate uses, so the two "already winning" tests agree.
+pub const BRILLIANT_ALT_WINS_ANYWAY_EP: f64 = 0.95;
 /// Rating at and above which the strict sacrifice threshold applies (our choice).
 pub const BRILLIANT_STRONG_RATING: u16 = 2000;
 
@@ -213,8 +218,9 @@ pub struct MoveFacts {
     pub ep_after: f64,
     /// Expected points after the second-best engine move, if multi-PV gave one.
     pub ep_second_best: Option<f64>,
-    /// Material the mover gives up along the PV that is never recovered (pawn units), as found by
-    /// walking the PV, not by counting hanging pieces.
+    /// Material the mover gives up, in pawn units: the larger of the PV walk (material never
+    /// recovered along the line) and the static exchange offer (a piece left en prise after the
+    /// move, net of what the move captured). Rules `openply-grading-4`; either signal can qualify.
     pub sacrificed_material: u32,
     /// EP the opponent lost with their previous move (0 if none / first move).
     pub opponent_prev_loss: f64,
@@ -360,6 +366,14 @@ fn is_brilliant(facts: &MoveFacts, loss: f64) -> bool {
         && facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating)
         && not_worse_after(facts.ep_after)
         && facts.ep_before <= BRILLIANT_MAX_EP_BEFORE + EDGE_EPS
+        && !alternative_wins_anyway(facts)
+}
+
+/// The position was already decided by another move the engine kept: the sacrifice was not needed.
+fn alternative_wins_anyway(facts: &MoveFacts) -> bool {
+    facts
+        .ep_second_best
+        .is_some_and(|second| second >= BRILLIANT_ALT_WINS_ANYWAY_EP - EDGE_EPS)
 }
 
 /// "You should not be in a bad position after a Brilliant move": either comfortably above the
@@ -555,6 +569,19 @@ mod tests {
         // Equal (0.35 and above) passes even though it is below the 0.50 floor.
         f.ep_before = 0.37;
         f.ep_after = 0.35;
+        assert_eq!(classify(&f).class, MoveClass::Brilliant);
+    }
+
+    #[test]
+    fn brilliant_is_refused_when_the_second_best_move_wins_anyway() {
+        let mut f = facts(0.60, 0.60);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.sacrificed_material = 3;
+        f.ep_second_best = Some(0.96);
+        assert_eq!(classify(&f).class, MoveClass::Best);
+        // A second line that only draws is no excuse not to find the sacrifice.
+        f.ep_second_best = Some(0.80);
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
     }
 

@@ -6,6 +6,7 @@ import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { navTargets } from '../logic/nav';
 import { userColor } from '../state/selectors';
+import './brilliant.css';
 
 const btn = (action: string, icon: string, label: string, extra = '', title = '') =>
   `<button class="chip-btn" data-action="${action}" ${extra} ${title ? `title="${escapeHtml(title)}"` : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
@@ -159,6 +160,15 @@ export function renderCoach(s: AppState): { html: string; key: string } {
 
   const parts: string[] = [];
   if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
+  if (note.missed?.length) {
+    // The engine's move would have been brilliant (or great): badge it with that class, not the
+    // played move's, and say what it would have done.
+    const missedClass = p.best_class === 'great' ? 'great' : 'brilliant';
+    const label = classLabel(s.settings, missedClass);
+    parts.push(
+      `<p class="missed is-${missedClass}">${classBadge(missedClass, 18, label)}<span>${spansToHtml(note.missed, missedClass, s.settings)}</span></p>`,
+    );
+  }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (note.time.length) parts.push(`<p class="time-clause">${icons.clock(14)}<span>${spansToHtml(note.time, p.class, s.settings)}</span></p>`);
   if (note.deeper.length) {
