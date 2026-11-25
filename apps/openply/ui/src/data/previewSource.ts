@@ -16,10 +16,14 @@ import type {
   SyncOutcome,
   SyncProgress,
   Unsubscribe,
+  TablebaseResponse,
+  PracticeGoal,
+  PracticeGameInput,
 } from './appTypes';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { positionEvaluationAt } from '../logic/branch';
 import { accuracyReports } from './derive';
+import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './previewInsights';
@@ -181,12 +185,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private linkInstalled = false;
   private ready: Promise<void>;
   private extraSeed = 1;
+  private readonly practiceBackend: PracticePreviewStore;
 
   constructor(
     total = 240,
     private readonly latencyMs = 60,
   ) {
     super();
+    this.practiceBackend = new PracticePreviewStore(async () => {
+      await this.ready;
+      return Promise.all(this.games.map((game) => this.getGame(game.id)));
+    });
     this.ready = this.seed(total);
   }
 
@@ -737,6 +746,39 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   get linkHostInstalled(): boolean {
     return this.linkInstalled;
+  }
+
+  practiceLessons() { return this.practiceBackend.practiceLessons(); }
+  practiceOverview() { return this.practiceBackend.practiceOverview(); }
+  practiceTablebase(fen: string) { return this.practiceBackend.practiceTablebase(fen); }
+  practiceJudge(before: TablebaseResponse, uci: string, goal: PracticeGoal) {
+    return this.practiceBackend.practiceJudge(before, uci, goal);
+  }
+  practiceBestDefence(before: TablebaseResponse) { return this.practiceBackend.practiceBestDefence(before); }
+  practiceSetTablebase(enabled: boolean) { return this.practiceBackend.practiceSetTablebase(enabled); }
+  practiceRecordLesson(lessonId: string, succeeded: boolean, plies: number) {
+    return this.practiceBackend.practiceRecordLesson(lessonId, succeeded, plies);
+  }
+  practiceMineRepertoire(name: string, color: Color, maxPlies: number) {
+    return this.practiceBackend.practiceMineRepertoire(name, color, maxPlies);
+  }
+  practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number) {
+    return this.practiceBackend.practiceImportRepertoire(name, color, pgn, maxPlies);
+  }
+  practiceRepertoires() { return this.practiceBackend.practiceRepertoires(); }
+  practiceOpeningStats(repertoireId: string, fen: string) {
+    return this.practiceBackend.practiceOpeningStats(repertoireId, fen);
+  }
+  practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean) {
+    return this.practiceBackend.practiceReviewMove(repertoireId, fen, uci, correct);
+  }
+  practiceDueReviews(repertoireId: string) { return this.practiceBackend.practiceDueReviews(repertoireId); }
+  practiceChooseMove(fen: string, rating: number | null, seed: number) {
+    return this.practiceBackend.practiceChooseMove(fen, rating, seed);
+  }
+  practiceFromGame(gameId: string, ply: number) { return this.practiceBackend.practiceFromGame(gameId, ply); }
+  practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]) {
+    return this.practiceBackend.practiceFinish(input, evaluations);
   }
 
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
