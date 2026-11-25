@@ -5,7 +5,7 @@
 //! after [`MISS_TTL_MS`] so a position that Lichess fills in later is asked about again.
 //!
 //! The store is a trait because the desktop app keeps the cache in its archive while the crate's
-//! tests use a map; the archive has no position-level eval table today (see the lane report).
+//! tests use a map.
 
 use openply_core::PositionEval;
 use serde::{Deserialize, Serialize};

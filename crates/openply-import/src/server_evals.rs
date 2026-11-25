@@ -101,6 +101,7 @@ pub fn server_evals(game: &Game, depth: u16) -> Vec<PositionEval> {
                 depth,
                 nodes: None,
             }],
+            source: Some(openply_core::Backend::Cloud),
         });
     }
     seeds

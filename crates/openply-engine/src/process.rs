@@ -172,6 +172,7 @@ impl Engine {
                 fen: fen.to_string(),
                 depth: 0,
                 lines: Vec::new(),
+                source: Some(openply_core::Backend::Desktop),
             });
         }
         let multipv = multipv.max(1);
@@ -213,6 +214,7 @@ impl Engine {
             fen: fen.to_string(),
             depth,
             lines,
+            source: Some(openply_core::Backend::Desktop),
         })
     }
 
