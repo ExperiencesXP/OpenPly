@@ -2,8 +2,8 @@
 
 Stdlib only. The input table is read-only and pinned by ``obf_data.SHA256``. Games are split
 exactly like ``examples/parity_sweep.rs``: FNV-1a(game_id) % 5 == 0 is the untouched held-out
-20 percent. Candidate curves are fitted and selected on the training games only; the held-out
-score is printed once for the selected curve.
+20 percent. Candidate curves are fitted and selected on the training games only; each variant's
+held-out score is printed only after that variant's training-only selection.
 
 Run from the repository root:
 
@@ -38,7 +38,7 @@ RATING_SCALE_PER_100 = 0.07
 EDGE_EPS = 1e-9
 
 # Candidate layouts are fixed before looking at held-out games. All are symmetric, contain the
-# mate landing point, and have at most nine non-negative knots (17 including negative knots).
+# mate landing point, and have at most ten non-negative knots (19 including negative knots).
 CANDIDATE_KNOTS = (
     (0.0, 75.0, 200.0, 500.0, 1200.0, 3000.0, MATE_CP),
     (0.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, MATE_CP),
@@ -310,9 +310,17 @@ def verify_baseline(train: list[Row], test: list[Row]) -> tuple[Tally, Tally]:
 
 
 def fit_curve(
-    rows: list[Row], knots: Sequence[float], *, passes_per_step: int = 4
+    rows: list[Row],
+    knots: Sequence[float],
+    *,
+    passes_per_step: int = 4,
+    fit_below: float = math.inf,
 ) -> tuple[MonotoneCurve, Tally]:
-    """Coordinate-ascent a small monotone table, using training rows only."""
+    """Coordinate-ascent a small monotone table, using training rows only.
+
+    Knots at or above ``fit_below`` keep their grading-6 values. The constrained variant uses
+    ``fit_below=400`` to preserve the decided-position tail and every explicit mate landing zone.
+    """
     values = [grading6_at(knot) for knot in knots]
     curve = MonotoneCurve(knots, values)
     best = evaluate(rows, curve.expected_points).agree
@@ -320,6 +328,8 @@ def fit_curve(
         for _ in range(passes_per_step):
             improved = False
             for index in range(1, len(knots)):
+                if knots[index] >= fit_below:
+                    continue
                 lower = values[index - 1]
                 upper = values[index + 1] if index + 1 < len(values) else 1.0
                 original = values[index]
@@ -367,7 +377,10 @@ def main() -> None:
     for knots in CANDIDATE_KNOTS:
         curve, tally = fit_curve(train, knots)
         candidates.append((tally.agree, curve, tally))
-        print(f"candidate knots={knots}: train {tally.rate:.2f}%")
+        print(
+            f"candidate knots={knots}: train {tally.rate:.2f}%; "
+            f"values={tuple(round(value, 9) for value in curve.values)}"
+        )
     _, selected, selected_train = max(candidates, key=lambda item: item[0])
     selected_test = evaluate(test, selected.expected_points)
     print("\nselected on training games only")
@@ -375,6 +388,24 @@ def main() -> None:
     print("values =", ", ".join(f"{value:.9f}" for value in selected.values))
     print_tally("monotone train", selected_train)
     print_tally("monotone held-out", selected_test)
+    print(f"held-out delta: {selected_test.rate - baseline_test.rate:+.2f} percentage points")
+
+    print("\nconstrained variant: knots below 400 cp fitted; decided-position tail preserved")
+    constrained = []
+    for knots in CANDIDATE_KNOTS:
+        curve, tally = fit_curve(train, knots, fit_below=400.0)
+        constrained.append((tally.agree, curve, tally))
+        print(
+            f"candidate knots={knots}: train {tally.rate:.2f}%; "
+            f"values={tuple(round(value, 9) for value in curve.values)}"
+        )
+    _, selected, selected_train = max(constrained, key=lambda item: item[0])
+    selected_test = evaluate(test, selected.expected_points)
+    print("\nconstrained curve selected on training games only")
+    print("knots =", ", ".join(f"{value:g}" for value in selected.knots))
+    print("values =", ", ".join(f"{value:.9f}" for value in selected.values))
+    print_tally("constrained train", selected_train)
+    print_tally("constrained held-out", selected_test)
     print(f"held-out delta: {selected_test.rate - baseline_test.rate:+.2f} percentage points")
 
 
