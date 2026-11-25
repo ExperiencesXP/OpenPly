@@ -267,10 +267,7 @@ pub(crate) fn rooks(steps: &[Step<'_>], side: Color) -> Outcome {
         let board_after = s.after.board();
         let open_now = no_own_pawn(board_after, side, to.file());
         if s.sound() {
-            if open_now
-                && from.file() != to.file()
-                && !no_own_pawn(s.before.board(), side, from.file())
-            {
+            if open_now && from.file() != to.file() {
                 out.kept += 1;
             }
             continue;
@@ -340,7 +337,8 @@ pub(crate) fn pawns(steps: &[Step<'_>], side: Color) -> Outcome {
         if s.sound() {
             let better = after.supported > before.supported
                 || after.islands < before.islands
-                || after.isolated.len() < before.isolated.len();
+                || after.isolated.len() < before.isolated.len()
+                || !after.isolated.contains(&s.mv.to());
             if !worse && better {
                 out.kept += 1;
             }

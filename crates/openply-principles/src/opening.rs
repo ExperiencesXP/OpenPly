@@ -47,7 +47,7 @@ pub(crate) fn develop(steps: &[Step<'_>], side: Color) -> Outcome {
         let first = home[0];
         let develop_hint = format!("Develop the {} on {} first.", role_name(first.1), first.0);
         let hit = match role {
-            Role::Queen => Some((
+            Role::Queen if relative_rank(side, to) >= 2 => Some((
                 "Queen out before the minor pieces",
                 format!(
                     "{} brings the queen from {from} to {to} while {n} of 4 minor pieces still stand at home ({list}).",

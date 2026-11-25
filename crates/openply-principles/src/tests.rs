@@ -48,6 +48,14 @@ fn develop_does_not_flag_a_queen_move_the_grading_found_sound() {
 }
 
 #[test]
+fn develop_does_not_call_a_queen_shuffle_on_the_back_ranks_a_sortie() {
+    let p = Scenario::opening(&["e4", "e5", "Qe2"])
+        .mark(3, MoveClass::Inaccuracy)
+        .run();
+    assert!(plies(&p, W, PrincipleId::Develop).is_empty());
+}
+
+#[test]
 fn develop_counts_minor_piece_moves_as_followed() {
     let p = Scenario::opening(&["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"]).run();
     let r = rule(&p, W, PrincipleId::Develop);
