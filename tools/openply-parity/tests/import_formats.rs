@@ -157,3 +157,28 @@ fn accepts_corpus_shaped_labels_json_and_multi_game_pgn() {
     assert_eq!(multi.rows[0].plies, 2);
     assert_eq!(multi.rows[1].plies, 2);
 }
+
+#[test]
+fn prefers_a_same_stem_label_file_over_embedded_fallback_labels() {
+    let scratch = ScratchDir::new("stem-precedence-import");
+    let input = scratch.join("input");
+    std::fs::create_dir(&input).expect("input directory");
+    std::fs::write(
+        input.join("game.txt"),
+        "1. blunder, blunder\n\n[Event \"One\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 *\n",
+    )
+    .expect("mixed fixture");
+    std::fs::write(
+        input.join("game.json"),
+        "{\"source\":\"chesscom\",\"moves\":[{\"move\":1,\"white\":\"best\",\"black\":\"book\"}]}",
+    )
+    .expect("same-stem labels");
+
+    import_corpus(&input, &scratch.join("corpus"), false).expect("import");
+    let labels: Labels = serde_json::from_str(
+        &std::fs::read_to_string(scratch.join("corpus/game/labels.json")).expect("labels.json"),
+    )
+    .expect("labels parse");
+    assert_eq!(labels.moves[0].white.as_deref(), Some("best"));
+    assert_eq!(labels.moves[0].black.as_deref(), Some("book"));
+}

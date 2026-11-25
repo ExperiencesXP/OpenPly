@@ -276,15 +276,11 @@ fn choose_labels(
         return None;
     }
 
-    if files[file_index].games.len() == 1
-        && files[file_index].labels.is_some()
-        && !used.contains(&file_index)
-    {
-        return Some(file_index);
-    }
-
     let stem = normalized_stem(&files[file_index].stem);
-    let stem_matches = matching_labels(files, used, |file| normalized_stem(&file.stem) == stem);
+    let stem_matches = matching_labels(files, used, |file| normalized_stem(&file.stem) == stem)
+        .into_iter()
+        .filter(|index| *index != file_index)
+        .collect::<Vec<_>>();
     if stem_matches.len() == 1 {
         return Some(stem_matches[0]);
     }
@@ -294,6 +290,13 @@ fn choose_labels(
             files[file_index].path.display()
         ));
         return None;
+    }
+
+    if files[file_index].games.len() == 1
+        && files[file_index].labels.is_some()
+        && !used.contains(&file_index)
+    {
+        return Some(file_index);
     }
 
     let label_count = files.iter().filter(|file| file.labels.is_some()).count();
