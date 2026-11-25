@@ -42,17 +42,43 @@ the forced-mate rules of `docs/review-spec.md` §3.5: allowing mate in one from 
 throwing away a forced mate is never Best, and a non-engine move that loses raw score beyond the
 EP ceiling is Excellent, not Best. OpenSkak should replay the same file.
 
+## The chess.com reference set and calibration
+
+`chesscom-reference-games.json` holds real games (names removed where requested) with the stored
+multi-PV Stockfish evaluations; `chesscom-reference-labels.json` holds what a reviewer called
+specific plies of them:
+
+| Key | Meaning |
+| --- | --- |
+| `label_source` | Who said it: `chesscom` (the reviewer OpenPly reproduces) or, for a recorded disagreement, another one such as `chessigma`. Default `chesscom`. |
+| `chesscom` / `chessigma` | The quoted labels, with a `note` when the quote needs context. Never asserted for a non-`chesscom` source. |
+| `target` | What OpenPly must produce: `played_label` for the move played, `best_move_label` for the engine's alternative (`PlyAnalysis::best_class`). Defaults to the `chesscom` block. |
+| `checks` | Negative assertions on other plies of the same game: `not` (classes the ply must not get) and `sacrifice` (whether the ply counts as a sacrifice). |
+| `why` | Why the case exists, quoted in the failure message. |
+
+`crates/openply-analysis/tests/chesscom_reference.rs` replays every case and also measures the
+over-call rate of Brilliant and Great per 1000 graded moves over the whole `spec/grading` corpus
+plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label_source` is not
+`chesscom` documents a difference between reviewers: the harness prints both and asserts only the
+`target`.
+
 ## Versioning
 
-`rules_version` is `openply-grading-3` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-4` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-4` added the static-exchange sacrifice signal, the second-best "already winning" gate on Brilliant
+and the `best_class` counterfactual (docs/review-spec.md §3.6).
 
 ## Provenance
 
 - Bands and special-class criteria: chess.com's published help pages (research/R3 §1.1, §1.2), which
   are quoted with their URLs in the rationale of every case.
 - Miss give-back range (70–140 %): WintrChess, `wintrchess-lib` (R3 §4.1).
+- Sacrifice guards (moving to safety, desperadoes, already-winning): WintrChess
+  `classify/lib/classifications/brilliant-move.ts`, `lib/important-move.ts` and
+  `utils/analysis/exchanges.ts`, reimplemented on shakmaty; static exchange evaluation per
+  chessprogramming.org.
 - Expected-points curve: Lichess `WinPercent.scala` via `scalachess` `eval.scala`.
 - Accuracy: Lichess `AccuracyPercent.scala` plus `scalalib` `Maths.scala`.
 - The Scholar's Mate miniature in `short-game.json` is a real game; its evaluations and clocks are
