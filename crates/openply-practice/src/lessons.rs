@@ -4,9 +4,9 @@
 //! `fixtures/lessons.json` from Lichess's Syzygy tablebase. The integrity test replays that record
 //! offline and checks FEN legality, piece count and goal agreement.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "moves", rename_all = "snake_case")]
 pub enum Goal {
     Win,
