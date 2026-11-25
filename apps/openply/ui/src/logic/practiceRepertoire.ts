@@ -1,0 +1,139 @@
+import { Chess } from 'chess.js';
+import type {
+  AppSource,
+  OpeningRepertoire,
+  RepertoireMoveStat,
+  RepertoirePosition,
+} from '../data/appTypes';
+import { legalDests, playUci } from '../data/chessutil';
+import type { MoveRecord } from '../data/types';
+
+export function repertoireKey(fen: string): string {
+  return fen.split(/\s+/).slice(0, 4).join(' ');
+}
+
+export function repertoireScore(stat: RepertoireMoveStat): number {
+  return stat.games === 0 ? 0 : (stat.wins + stat.draws * 0.5) / stat.games;
+}
+
+function randomUnit(seed: number, fen: string): number {
+  let hash = seed >>> 0;
+  for (const char of fen) hash = Math.imul(hash ^ char.charCodeAt(0), 16_777_619) >>> 0;
+  hash += 0x6d2b79f5;
+  let value = hash;
+  value = Math.imul(value ^ (value >>> 15), value | 1);
+  value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+  return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+}
+
+export class RepertoireDrill {
+  readonly moves: MoveRecord[] = [];
+  feedback = 'Play your prepared move. Opponent replies are weighted by your own games.';
+  mistakes = 0;
+  awaitingOpponent = false;
+  complete = false;
+  private chess = new Chess();
+  private seed: number;
+
+  constructor(
+    private readonly source: AppSource,
+    readonly repertoire: OpeningRepertoire,
+    seed = 1,
+  ) {
+    this.seed = seed;
+  }
+
+  get fen(): string {
+    return this.chess.fen();
+  }
+
+  get lastMove(): string | null {
+    return this.moves.at(-1)?.uci ?? null;
+  }
+
+  get dests(): Map<string, string[]> {
+    return legalDests(this.chess) as unknown as Map<string, string[]>;
+  }
+
+  private position(): RepertoirePosition | undefined {
+    return this.repertoire.positions.find((position) => position.fen === repertoireKey(this.fen));
+  }
+
+  get expected(): RepertoireMoveStat | null {
+    const turn = this.chess.turn();
+    return turn === this.repertoire.color ? (this.position()?.moves[0] ?? null) : null;
+  }
+
+  statsAt(fen: string): RepertoireMoveStat[] {
+    const key = repertoireKey(fen);
+    return this.repertoire.positions.find((position) => position.fen === key)?.moves ?? [];
+  }
+
+  private record(uci: string, san: string): void {
+    this.moves.push({
+      ply: this.moves.length + 1,
+      san,
+      uci,
+      fen_after: this.fen,
+      clock_ms: null,
+      think_ms: null,
+    });
+  }
+
+  async play(uci: string): Promise<boolean> {
+    const expected = this.expected;
+    const position = this.position();
+    if (!expected || !position) {
+      this.feedback = this.complete ? 'This prepared line is complete.' : 'No prepared move is recorded for this position.';
+      return false;
+    }
+    const played = playUci(this.fen, uci);
+    if (!played) {
+      this.feedback = 'That is not a legal move in this position.';
+      return false;
+    }
+    if (uci !== expected.uci) {
+      this.mistakes += 1;
+      await this.source.practiceReviewMove(this.repertoire.id, position.fen, expected.uci, false);
+      this.feedback = `${played.move.san} is not your prepared move. ${expected.san} is expected; the line is re-queued.`;
+      return false;
+    }
+    await this.source.practiceReviewMove(this.repertoire.id, position.fen, expected.uci, true);
+    this.chess = played.chess;
+    this.record(uci, played.move.san);
+    this.awaitingOpponent = true;
+    this.feedback = `Correct: ${played.move.san}.`;
+    return true;
+  }
+
+  private opponentChoice(): RepertoireMoveStat | null {
+    const position = this.position();
+    if (!position || position.moves.length === 0) return null;
+    const total = position.moves.reduce((sum, move) => sum + move.games + move.book_weight, 0);
+    if (total === 0) return position.moves[0] ?? null;
+    let needle = randomUnit(this.seed++, position.fen) * total;
+    for (const move of position.moves) {
+      const weight = move.games + move.book_weight;
+      if (needle < weight) return move;
+      needle -= weight;
+    }
+    return position.moves.at(-1) ?? null;
+  }
+
+  async respond(): Promise<RepertoireMoveStat | null> {
+    const choice = this.opponentChoice();
+    if (!choice) {
+      this.awaitingOpponent = false;
+      this.complete = true;
+      this.feedback = 'Prepared line complete. Mistakes remain queued for review.';
+      return null;
+    }
+    const played = playUci(this.fen, choice.uci);
+    if (!played) throw new Error(`Repertoire contains an illegal opponent move: ${choice.uci}`);
+    this.chess = played.chess;
+    this.record(choice.uci, played.move.san);
+    this.awaitingOpponent = false;
+    this.feedback = `Opponent reply: ${played.move.san} (${choice.games} of your games).`;
+    return choice;
+  }
+}
