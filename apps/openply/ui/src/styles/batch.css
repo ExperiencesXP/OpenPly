@@ -374,6 +374,14 @@
   accent-color: var(--primary);
   cursor: pointer;
 }
+.thr-side {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
 .thr-read {
   display: inline-flex;
   align-items: baseline;
