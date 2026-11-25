@@ -3,7 +3,7 @@ import type { DeepLinkEvent } from '../data/appTypes';
 /** Where the app is. The hash carries it, so reloads, links and the browser build all agree. */
 export type Route =
   | { name: 'library'; player?: string }
-  | { name: 'review'; gameId: string }
+  | { name: 'review'; gameId: string; ply?: number }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
   | { name: 'train'; section?: string }
@@ -23,7 +23,10 @@ export function parseRoute(hash: string): Route {
   switch (parts[0]) {
     case 'review': {
       const id = parts.slice(1).join('/');
-      return id ? { name: 'review', gameId: safeDecode(id) } : DEFAULT_ROUTE;
+      if (!id) return DEFAULT_ROUTE;
+      // `?ply=N` opens the step-through on that ply (a violation, a key move); plain links do not.
+      const ply = parsePly(params.get('ply'));
+      return ply == null ? { name: 'review', gameId: safeDecode(id) } : { name: 'review', gameId: safeDecode(id), ply };
     }
     case 'import': {
       const source = params.get('source');
@@ -55,7 +58,7 @@ export function parseRoute(hash: string): Route {
 export function formatRoute(route: Route): string {
   switch (route.name) {
     case 'review':
-      return `#/review/${encodeURIComponent(route.gameId)}`;
+      return `#/review/${encodeURIComponent(route.gameId)}${route.ply != null ? `?ply=${route.ply}` : ''}`;
     case 'import': {
       const q = new URLSearchParams();
       if (route.source) q.set('source', route.source);
@@ -72,6 +75,12 @@ export function formatRoute(route: Route): string {
     case 'library':
       return route.player ? `#/library?player=${encodeURIComponent(route.player)}` : '#/library';
   }
+}
+
+/** A ply from the hash: a non-negative integer, anything else is ignored. */
+function parsePly(raw: string | null): number | null {
+  if (raw == null || !/^\d{1,4}$/.test(raw)) return null;
+  return Number(raw);
 }
 
 function safeDecode(s: string): string {

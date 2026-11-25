@@ -121,9 +121,13 @@ export class ReviewApp {
     }
   }
 
-  open(id: string): void {
-    if (this.store.state.gameId === id && (this.store.state.bundle || this.store.state.pending)) return;
-    void this.ctl.loadGame(id);
+  /** Open a game; with `ply` the step-through opens on that move (a link to a violation or key move). */
+  open(id: string, ply?: number): void {
+    if (this.store.state.gameId === id && (this.store.state.bundle || this.store.state.pending)) {
+      if (ply != null) this.ctl.openAt(ply);
+      return;
+    }
+    void this.ctl.loadGame(id, ply ?? null);
   }
 
   get openGameId(): string {

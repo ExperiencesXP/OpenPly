@@ -321,6 +321,69 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_import_evals: false,
 };
 
+/* --------------------------------------------------------- principles::lib */
+
+/** `PrincipleId`, serde snake_case. Display order. */
+export type PrincipleId = 'develop' | 'centre' | 'castle' | 'activity' | 'king_safety' | 'trades' | 'rooks' | 'pawns';
+export const PRINCIPLE_IDS: readonly PrincipleId[] = [
+  'develop',
+  'centre',
+  'castle',
+  'activity',
+  'king_safety',
+  'trades',
+  'rooks',
+  'pawns',
+];
+export const PRINCIPLE_LABELS: Readonly<Record<PrincipleId, string>> = {
+  develop: 'Develop pieces',
+  centre: 'Control the centre',
+  castle: 'Castle early',
+  activity: 'Active pieces',
+  king_safety: 'Guard your king',
+  trades: 'Trade wisely',
+  rooks: 'Rooks on open files',
+  pawns: 'Keep pawns together',
+};
+export type PrincipleStatus = 'kept' | 'mixed' | 'broken' | 'not_applicable';
+export type PrincipleSeverity = 'lesson' | 'serious';
+
+/** One played move that broke a principle (crates/openply-principles). */
+export interface PrincipleViolation {
+  principle: PrincipleId;
+  /** 1-based ply of the move. */
+  ply: number;
+  color: Color;
+  san: string;
+  severity: PrincipleSeverity;
+  title: string;
+  /** What is on the board that makes the rule apply. */
+  explanation: string;
+  advice: string;
+  ep_loss: number;
+}
+
+export interface PrincipleResult {
+  id: PrincipleId;
+  label: string;
+  phase: Phase;
+  /** One sentence the player can follow. */
+  rule: string;
+  status: PrincipleStatus;
+  /** OpenPly's -100..100 rule score; null when not applicable. */
+  score: number | null;
+  /** Moves checked against the rule (followed it or broke it). */
+  observations: number;
+  kept: number;
+  violations: PrincipleViolation[];
+}
+
+export interface GamePrinciples {
+  rules_version: string;
+  white: PrincipleResult[];
+  black: PrincipleResult[];
+}
+
 /* ------------------------------------------------------------------ bundle */
 
 /** Everything the review needs for one game, loaded once. */
@@ -335,6 +398,8 @@ export interface ReviewBundle {
    * it from `GameEvals`.
    */
   positions: PlyPosition[];
+  /** The eight principles for both sides with the exact plies that broke them. */
+  principles: GamePrinciples;
 }
 
 export type EvaluationSource = 'wasm' | 'desktop' | 'cloud';

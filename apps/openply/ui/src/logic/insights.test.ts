@@ -9,7 +9,6 @@ import {
   moveLabel,
   openingReport,
   pliesOfClass,
-  principles,
 } from './insights';
 
 const src = new FixtureSource();
@@ -45,13 +44,6 @@ describe('insights on game-1', () => {
     expect(r.bookPlies).toBe(7);
     expect(r.bookMoves).toBe(4);
     expect(r.firstMistake?.ply).toBe(8);
-  });
-
-  it('computes eight principles per side', async () => {
-    const b = await src.getBundle('game-1');
-    const p = principles(b.game, b.analysis);
-    expect(p).toHaveLength(8);
-    expect(p.find((x) => x.id === 'blunders')?.w).toBe(false);
   });
 
   it('conversion counts reaching a winning position', async () => {

@@ -1,4 +1,4 @@
-import type { Color, Phase, Speed } from './types';
+import type { Color, Phase, PrincipleId, Speed } from './types';
 
 /**
  * Wire types of `get_insights`: the serde JSON of `openply_insights::InsightsReport`
@@ -211,6 +211,43 @@ export interface GameBrief {
   analysed: boolean;
 }
 
+export type PrincipleTrend = 'improving' | 'steady' | 'worsening';
+
+/** One real move that broke a principle, with the game it is in. */
+export interface PrincipleExample {
+  game_id: string;
+  ply: number;
+  san: string;
+  title: string;
+  explanation: string;
+  started_at: number | null;
+}
+
+/** A recurring principle pattern: descriptive counts of the owner's own moves (no population baseline). */
+export interface PrincipleInsight {
+  id: PrincipleId;
+  label: string;
+  phase: Phase;
+  rule: string;
+  /** Games in which the principle was checked at least once. */
+  games: number;
+  observations: number;
+  violations: number;
+  games_with_violations: number;
+  violation_rate: number | null;
+  recent_rate: number | null;
+  previous_rate: number | null;
+  recent_observations: number;
+  previous_observations: number;
+  /** `weakness` / `strength` only from 20 observations. */
+  kind: ClaimKind;
+  /** Only with at least 10 observations in each half. */
+  trend: PrincipleTrend | null;
+  status: ClaimStatus;
+  /** At most three, one per game, serious first. */
+  examples: PrincipleExample[];
+}
+
 export interface InsightsReport {
   generated_at: number;
   filter: InsightsFilterWire;
@@ -224,6 +261,8 @@ export interface InsightsReport {
   summary: InsightsSummary;
   claims: Claim[];
   focus: FocusItem[];
+  /** Principle patterns over the owner's analysed games, in display order; empty when none. */
+  principles: PrincipleInsight[];
   trends: InsightsTrends;
   games: Record<string, GameBrief>;
 }
