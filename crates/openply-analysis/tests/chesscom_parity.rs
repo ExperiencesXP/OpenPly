@@ -13,12 +13,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
+use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game};
 use openply_core::{Game, GameEvals, GradingContext};
 use serde::Deserialize;
 
 /// Agreement floor over every labelled ply of the committed corpus, in percent. Ratchet.
-const MIN_AGREEMENT: f64 = 65.0;
+const MIN_AGREEMENT: f64 = 72.0;
 
 #[derive(Deserialize)]
 struct Labels {
@@ -91,7 +91,10 @@ fn grade_dir(dir: &Path, tally: &mut Tally) {
         game.white.name,
         game.black.name,
     );
-    println!("ply  move        chess.com   openply     ep_before ep_after loss   if_best");
+    println!(
+        "ply  move        chess.com   openply     cls_ep_b cls_ep_a  loss  (classification EP, rating-conditioned; engine scores)"
+    );
+    let tuning = GradeTuning::default();
     let (before_total, before_agree) = (tally.total, tally.agree);
     for row in &labels.moves {
         for (offset, expected) in [(1u16, &row.white), (2u16, &row.black)] {
@@ -110,18 +113,23 @@ fn grade_dir(dir: &Path, tally: &mut Tally) {
                 .confusion
                 .entry((expected.clone(), got.clone()))
                 .or_default() += 1;
+            let rating = match graded.color {
+                openply_core::Color::White => game.white.rating,
+                openply_core::Color::Black => game.black.rating,
+            };
+            let before = tuning.expected_points(graded.score_before, rating);
+            let after = tuning.expected_points(graded.score_after, rating);
             println!(
-                "{:>3}  {:<10}  {:<10}  {:<10}  {:>8.3} {:>8.3} {:>6.3} {}{}",
+                "{:>3}  {:<10}  {:<10}  {:<10}  {:>8.3} {:>8.3} {:>6.3}  {:?} -> {:?}{}",
                 ply,
                 graded.san,
                 expected,
                 got,
-                graded.ep_before,
-                graded.ep_after,
-                graded.ep_loss,
-                graded
-                    .ep_if_best
-                    .map_or("-".to_string(), |ep| format!("{ep:.3}")),
+                before,
+                after,
+                (before - after).max(0.0),
+                graded.score_before,
+                graded.score_after,
                 if same { "" } else { "   <-- differs" },
             );
         }
