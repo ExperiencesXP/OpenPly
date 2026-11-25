@@ -34,3 +34,36 @@ Evals must be produced with the settings the app uses for a standard review (rec
 
 A private corpus with the same layout can be graded too: set `OPENPLY_PARITY_DIR` to its root.
 The committed corpus carries the ratchet floor; the private one is reported only.
+
+## Building a corpus with `openply-parity`
+
+Run the binary through Cargo (`cargo run -p openply-parity -- …`) or invoke the built
+`openply-parity` executable directly:
+
+```text
+openply-parity import INPUT_DIR --out CORPUS_ROOT [--force]
+openply-parity eval CORPUS_ROOT [--depth N] [--multipv N] [--threads N] [--engine PATH] [--force]
+openply-parity report CORPUS_ROOT [--csv FILE] [--json FILE]
+```
+
+`import` recursively accepts chess.com `.pgn` exports (including multi-game files), typed `.txt`
+labels, mixed label/PGN text files, and corpus-shaped `labels.json` files. Typed rows have the form
+`N. white-label, black-label`; class names are case-insensitive and common symbols/synonyms (`!!`,
+`!`, `?!`, `?`, `??`, `star`, `theory`, `missed win`, and `only move`) are normalized.
+Parenthesised notes are retained on the row. A labels file is matched by chess.com game id/Link,
+then by file stem, then by an unambiguous same-file pairing. The importer prints a row per game and
+every summary-count or PGN-count discrepancy as a warning. Existing folders are left untouched
+unless `--force` is passed.
+
+`eval` uses OpenPly's standard depth-18, MultiPV-3 pass by default, with two engine threads and 512
+MiB hash. `--depth` and `--multipv` override those search settings; `--threads` accepts 1 or 2. The
+engine comes from `--engine`, `OPENPLY_TEST_STOCKFISH`, or `OPENPLY_STOCKFISH`, in that order.
+Games with an existing `evals.json` are skipped unless `--force` is passed. Each game's file is
+written through a temporary file and renamed, so an interrupted run can be resumed safely.
+
+`report` grades with `openply_analysis::grade_game` and default grading options, then prints overall
+and per-game agreement, the chess.com-to-OpenPly confusion matrix, and per-class recall. `--json`
+writes the same aggregate data as JSON. `--csv` writes one row per labelled ply with mover POV
+scores as `cp:N` or `mate:N`. `multipv_rank` is 1-based or `none`; `multipv_gap_cp` is blank when
+both leading lines do not have centipawn scores. Missing ratings, clocks, think times, and optional
+expected-points values are blank.
