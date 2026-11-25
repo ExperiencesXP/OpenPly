@@ -10,6 +10,7 @@ members = [
   "crates/openply-insights",
   "crates/openply-puzzles",
   "crates/openply-link",
+  "crates/openply-ml",
   "crates/openply-practice",
   "apps/openply/src-tauri",
   "tools/openply-parity",
@@ -34,6 +35,7 @@ openply-import = { path = "crates/openply-import" }
 openply-insights = { path = "crates/openply-insights" }
 openply-puzzles = { path = "crates/openply-puzzles" }
 openply-link = { path = "crates/openply-link" }
+openply-ml = { path = "crates/openply-ml" }
 openply-practice = { path = "crates/openply-practice" }
 
 serde = { version = "1", features = ["derive"] }

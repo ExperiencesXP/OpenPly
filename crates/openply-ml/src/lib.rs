@@ -1,0 +1,373 @@
+//! Native inference for the compact chess.com plain-label model.
+//!
+//! The runtime uses only `serde`/`serde_json`: no Python, sklearn, engine or ML library is needed.
+//! [`Model::predict`] reserves `Best` for `played_is_best`, then applies the exported multiclass
+//! histogram-gradient-boosting trees. Probabilities are ordered `[Best, *model.classes()]`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+
+const MODEL_FORMAT: &str = "openply-hist-gradient-boosting-v1";
+const EMBEDDED_MODEL: &str = include_str!("../model/chesscom-plain-v1.json");
+const PREVIOUS_CLASSES: [&str; 11] = [
+    "best",
+    "excellent",
+    "good",
+    "inaccuracy",
+    "mistake",
+    "blunder",
+    "miss",
+    "great",
+    "brilliant",
+    "book",
+    "forced",
+];
+const TIME_CLASSES: [&str; 3] = ["bullet", "blitz", "rapid"];
+
+/// Inference-available inputs for one mainline move.
+///
+/// Centipawn and mate scores are white-relative, exactly as in the source table; `mover_is_white`
+/// performs the orientation. For a non-best move, the `best_*` fields describe the engine's choice.
+/// `previous_class` is available because mainline review classifies the preceding move first.
+/// Unknown/missing numeric values take learned missing-value branches; unknown categories map to
+/// explicit unknown indicators. No game id, ply identity, move text, FEN encoding or depth is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Features {
+    pub played_is_best: bool,
+    pub mover_is_white: bool,
+    pub eval_cp_white: Option<i32>,
+    pub mate_white: Option<i32>,
+    pub best_eval_cp_white: Option<i32>,
+    pub best_mate_white: Option<i32>,
+    pub mover_elo: Option<u16>,
+    pub is_capture: bool,
+    pub is_check: bool,
+    pub previous_class: Option<String>,
+    pub time_class: Option<String>,
+}
+
+impl Features {
+    /// Produce the stable feature order used by the trainer (`vector(false)` omits only Elo).
+    pub fn vector(&self, include_rating: bool) -> Vec<f64> {
+        let sign = if self.mover_is_white { 1 } else { -1 };
+        let (before_cp_source, before_mate_source) = if self.played_is_best {
+            (self.eval_cp_white, self.mate_white)
+        } else {
+            (self.best_eval_cp_white, self.best_mate_white)
+        };
+        let (before_cp, before_mate, before_is_mate) =
+            score(before_cp_source, before_mate_source, sign, true);
+        let (after_cp, after_mate, after_is_mate) =
+            score(self.eval_cp_white, self.mate_white, sign, false);
+
+        let (
+            score_loss,
+            abs_before,
+            abs_after,
+            ep_before,
+            ep_after,
+            ep_loss,
+            ep_core_loss,
+            ep_tail_loss,
+        ) = if before_cp.is_nan() || after_cp.is_nan() {
+            (
+                f64::NAN,
+                f64::NAN,
+                f64::NAN,
+                f64::NAN,
+                f64::NAN,
+                f64::NAN,
+                f64::NAN,
+                f64::NAN,
+            )
+        } else {
+            let before_ep = combined_expected_points(before_cp);
+            let after_ep = combined_expected_points(after_cp);
+            (
+                before_cp - after_cp,
+                before_cp.abs(),
+                after_cp.abs(),
+                before_ep,
+                after_ep,
+                before_ep - after_ep,
+                expected_points(before_cp, 125.0) - expected_points(after_cp, 125.0),
+                expected_points(before_cp, 3300.0) - expected_points(after_cp, 3300.0),
+            )
+        };
+
+        let mut vector = vec![
+            before_cp,
+            after_cp,
+            score_loss,
+            abs_before,
+            abs_after,
+            ep_before,
+            ep_after,
+            ep_loss,
+            ep_core_loss,
+            ep_tail_loss,
+            before_mate,
+            after_mate,
+            before_is_mate,
+            after_is_mate,
+            f64::from(self.is_capture),
+            f64::from(self.is_check),
+        ];
+        if include_rating {
+            vector.push(self.mover_elo.map_or(f64::NAN, f64::from));
+        }
+        let previous = self.previous_class.as_deref().unwrap_or("").to_lowercase();
+        for label in PREVIOUS_CLASSES {
+            vector.push(f64::from(previous == label));
+        }
+        vector.push(f64::from(!PREVIOUS_CLASSES.contains(&previous.as_str())));
+        let time_class = self.time_class.as_deref().unwrap_or("").to_lowercase();
+        for label in TIME_CLASSES {
+            vector.push(f64::from(time_class == label));
+        }
+        vector.push(f64::from(!TIME_CLASSES.contains(&time_class.as_str())));
+        vector
+    }
+}
+
+fn score(cp: Option<i32>, mate: Option<i32>, mover_sign: i32, before: bool) -> (f64, f64, f64) {
+    if let Some(mate) = mate {
+        let signed = mover_sign * mate;
+        let distance = if mate == 0 {
+            1
+        } else {
+            signed.abs() + i32::from(before)
+        };
+        let signed_distance = if mate == 0 || signed > 0 {
+            distance
+        } else {
+            -distance
+        };
+        let score_cp = if signed_distance > 0 { 7000.0 } else { -7000.0 };
+        return (score_cp, f64::from(signed_distance), 1.0);
+    }
+    cp.map_or((f64::NAN, 0.0, 0.0), |cp| {
+        (f64::from(mover_sign * cp), 0.0, 0.0)
+    })
+}
+
+fn logistic(value: f64) -> f64 {
+    if value >= 0.0 {
+        1.0 / (1.0 + (-value).exp())
+    } else {
+        let exponential = value.exp();
+        exponential / (1.0 + exponential)
+    }
+}
+
+fn expected_points(score_cp: f64, scale: f64) -> f64 {
+    logistic(score_cp / scale)
+}
+
+fn combined_expected_points(score_cp: f64) -> f64 {
+    0.85 * expected_points(score_cp, 125.0) + 0.15 * expected_points(score_cp, 3300.0)
+}
+
+/// A predicted plain label and probabilities in `[Best, *classes]` order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prediction {
+    pub label: String,
+    pub probabilities: Vec<f64>,
+}
+
+#[derive(Debug, Error)]
+pub enum ModelError {
+    #[error("invalid model JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("invalid model: {0}")]
+    Invalid(String),
+}
+
+#[derive(Debug, Deserialize)]
+struct NodeArray(u8, usize, f64, u8, usize, usize, f64);
+
+#[derive(Debug, Deserialize)]
+#[serde(from = "NodeArray")]
+struct Node {
+    is_leaf: bool,
+    feature: usize,
+    threshold: f64,
+    missing_left: bool,
+    left: usize,
+    right: usize,
+    value: f64,
+}
+
+impl From<NodeArray> for Node {
+    fn from(node: NodeArray) -> Self {
+        Self {
+            is_leaf: node.0 != 0,
+            feature: node.1,
+            threshold: node.2,
+            missing_left: node.3 != 0,
+            left: node.4,
+            right: node.5,
+            value: node.6,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Tree {
+    nodes: Vec<Node>,
+}
+
+/// Parsed compact histogram-gradient-boosting model with its provenance JSON.
+#[derive(Debug, Deserialize)]
+pub struct Model {
+    #[serde(rename = "format")]
+    format: String,
+    feature_names: Vec<String>,
+    classes: Vec<String>,
+    baseline_prediction: Vec<f64>,
+    trees: Vec<Vec<Tree>>,
+    provenance: Value,
+}
+
+impl Model {
+    /// Parse and validate a model, including tree indices and class dimensions.
+    pub fn from_json(json: &str) -> Result<Self, ModelError> {
+        let model: Self = serde_json::from_str(json)?;
+        model.validate()?;
+        Ok(model)
+    }
+
+    /// Load the selected, embedded chess.com plain-label model.
+    pub fn embedded() -> Result<Self, ModelError> {
+        Self::from_json(EMBEDDED_MODEL)
+    }
+
+    pub fn include_rating(&self) -> bool {
+        self.feature_names.iter().any(|name| name == "mover_elo")
+    }
+
+    pub fn feature_names(&self) -> &[String] {
+        &self.feature_names
+    }
+
+    pub fn classes(&self) -> &[String] {
+        &self.classes
+    }
+
+    pub fn provenance(&self) -> &Value {
+        &self.provenance
+    }
+
+    /// Predict from raw inputs; deterministic Best bypasses all learned trees.
+    pub fn predict(&self, features: &Features) -> Prediction {
+        if features.played_is_best {
+            return best_prediction(self.classes.len());
+        }
+        self.predict_inner(&features.vector(self.include_rating()))
+    }
+
+    /// Predict from an already engineered vector in [`Model::feature_names`] order.
+    pub fn predict_vector(&self, vector: &[f64]) -> Result<Prediction, ModelError> {
+        if vector.len() != self.feature_names.len() {
+            return Err(ModelError::Invalid(format!(
+                "feature vector has {}, expected {}",
+                vector.len(),
+                self.feature_names.len()
+            )));
+        }
+        Ok(self.predict_inner(vector))
+    }
+
+    fn predict_inner(&self, vector: &[f64]) -> Prediction {
+        let mut raw = self.baseline_prediction.clone();
+        for class_trees in &self.trees {
+            for (class_index, tree) in class_trees.iter().enumerate() {
+                let mut node = &tree.nodes[0];
+                while !node.is_leaf {
+                    let value = vector[node.feature];
+                    let go_left = if value.is_nan() {
+                        node.missing_left
+                    } else {
+                        value <= node.threshold
+                    };
+                    node = &tree.nodes[if go_left { node.left } else { node.right }];
+                }
+                raw[class_index] += node.value;
+            }
+        }
+
+        let peak = raw.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let exponentials: Vec<f64> = raw.iter().map(|value| (value - peak).exp()).collect();
+        let total: f64 = exponentials.iter().sum();
+        let learned_probabilities: Vec<f64> =
+            exponentials.iter().map(|value| value / total).collect();
+        let mut best_index = 0;
+        for index in 1..learned_probabilities.len() {
+            if learned_probabilities[index] > learned_probabilities[best_index] {
+                best_index = index;
+            }
+        }
+        let mut probabilities = Vec::with_capacity(self.classes.len() + 1);
+        probabilities.push(0.0);
+        probabilities.extend(learned_probabilities);
+        Prediction {
+            label: self.classes[best_index].clone(),
+            probabilities,
+        }
+    }
+
+    fn validate(&self) -> Result<(), ModelError> {
+        if self.format != MODEL_FORMAT {
+            return Err(ModelError::Invalid(format!(
+                "unsupported format {}",
+                self.format
+            )));
+        }
+        if self.feature_names.is_empty() || self.classes.is_empty() {
+            return Err(ModelError::Invalid(
+                "features and classes must not be empty".to_string(),
+            ));
+        }
+        if self.baseline_prediction.len() != self.classes.len() {
+            return Err(ModelError::Invalid(
+                "baseline prediction does not match classes".to_string(),
+            ));
+        }
+        for iteration in &self.trees {
+            if iteration.len() != self.classes.len() {
+                return Err(ModelError::Invalid(
+                    "tree iteration does not match classes".to_string(),
+                ));
+            }
+            for tree in iteration {
+                if tree.nodes.is_empty() {
+                    return Err(ModelError::Invalid("empty tree".to_string()));
+                }
+                for node in &tree.nodes {
+                    if node.is_leaf {
+                        continue;
+                    }
+                    if node.feature >= self.feature_names.len()
+                        || node.left >= tree.nodes.len()
+                        || node.right >= tree.nodes.len()
+                    {
+                        return Err(ModelError::Invalid(
+                            "tree node index out of bounds".to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn best_prediction(learned_classes: usize) -> Prediction {
+    Prediction {
+        label: "best".to_string(),
+        probabilities: std::iter::once(1.0)
+            .chain(std::iter::repeat_n(0.0, learned_classes))
+            .collect(),
+    }
+}
