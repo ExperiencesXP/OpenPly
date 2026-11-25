@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from local_eval import (
     LABEL_QUOTAS,
     Score,
+    analyse_records,
     append_jsonl_record,
     gap_for_record,
     info_to_dict,
@@ -141,6 +142,81 @@ class GreatGapTests(unittest.TestCase):
         self.assertEqual((metrics["tp"], metrics["fn"], metrics["fp"], metrics["tn"]), (1, 1, 1, 1))
         self.assertEqual(metrics["precision"], 0.5)
         self.assertEqual(metrics["balanced_accuracy"], 0.5)
+
+
+class AnalysisTests(unittest.TestCase):
+    def test_report_derives_best_uci_and_fits_public_rows(self) -> None:
+        records = [
+            {
+                "game_id": "1",
+                "ply": 1,
+                "chesscom_class": "best",
+                "time_class": "bullet",
+                "mover_elo": 3000,
+                "sample_role": "best_stratified",
+                "fen_before": "8/8/8/8/8/8/4K3/4k3 w - - 0 1",
+                "chesscom": {
+                    "uci": "e2e4",
+                    "played_is_best": "1",
+                    "best_uci": "",
+                    "eval_cp_white": "50",
+                    "mate_white": "",
+                    "best_eval_cp_white": "",
+                    "best_mate_white": "",
+                    "is_capture": "0",
+                    "is_check": "0",
+                },
+                "local_before": {
+                    "best_uci": "e2e4",
+                    "best_cp_white": 40,
+                    "best_mate_white": None,
+                    "lines": [{"uci": "e2e4"}],
+                },
+                "local_after": {"best_cp_white": 40, "best_mate_white": None},
+                "elapsed_ms": 100,
+                "completed_utc": "2026-01-01T00:00:00+00:00",
+            },
+            {
+                "game_id": "2",
+                "ply": 2,
+                "chesscom_class": "mistake",
+                "time_class": "bullet",
+                "mover_elo": 3000,
+                "sample_role": "mistake_stratified",
+                "fen_before": "8/8/8/8/8/8/4K3/4k3 w - - 0 1",
+                "chesscom": {
+                    "uci": "a2a3",
+                    "played_is_best": "0",
+                    "best_uci": "d2d4",
+                    "eval_cp_white": "-100",
+                    "mate_white": "",
+                    "best_eval_cp_white": "100",
+                    "best_mate_white": "",
+                    "is_capture": "0",
+                    "is_check": "0",
+                },
+                "local_before": {
+                    "best_uci": "d2d4",
+                    "best_cp_white": 80,
+                    "best_mate_white": None,
+                    "lines": [{"uci": "d2d4"}],
+                },
+                "local_after": {"best_cp_white": -80, "best_mate_white": None},
+                "elapsed_ms": 200,
+                "completed_utc": "2026-01-01T00:00:01+00:00",
+            },
+        ]
+        source = {
+            "labels": {"best": 50, "mistake": 50},
+            "time_classes": {"bullet": 100},
+            "rating_buckets": {"2700+": 100},
+            "tactical": {"quiet": 100},
+        }
+        report = analyse_records(records, source)
+        self.assertEqual(report["rows"], 2)
+        self.assertAlmostEqual(report["local_vs_chesscom"]["after_played"]["ols"]["slope"], 1.25)
+        self.assertEqual(report["local_vs_chesscom"]["best_uci"]["exact"], 2)
+        self.assertEqual(report["local_vs_chesscom"]["best_uci"]["agreement"], 1.0)
 
 
 def synthetic_rows() -> list[dict[str, str]]:
