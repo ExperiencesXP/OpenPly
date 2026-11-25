@@ -4,9 +4,11 @@
 //!
 //! 1. **Labels.** Every case in `spec/grading/chesscom-reference-labels.json` is replayed against
 //!    its game in `spec/grading/chesscom-reference-games.json`: OpenPly must produce the class
-//!    chess.com printed for the move played and, where chess.com named the engine's alternative,
-//!    a `best_class` of that class on the same ply. A disagreement is a bug in the rule, not in the
-//!    fixture; the case records what chess.com said and why.
+//!    recorded under `target` for the move played and, where the fixture names the engine's
+//!    alternative, a `best_class` of that class on the same ply. A `label_source` other than
+//!    `chesscom` (Chessigma, say) records another reviewer's opinion: it is printed and explained,
+//!    never imposed — OpenPly targets chess.com, so the case says what OpenPly must do and why the
+//!    two differ.
 //! 2. **Over-calls.** chess.com's Brilliant and Great are rare (single digits per thousand moves).
 //!    The rule is therefore measured, not just spot-checked: every analysable move of the reference
 //!    games, the other `spec/grading/*.json` real games and (when `OPENPLY_TEST_ARCHIVE` points at
@@ -26,9 +28,9 @@ use serde::Deserialize;
 
 /// Ceiling for Brilliant per 1000 graded moves over the calibration corpus. chess.com's own rate is
 /// in the single digits per 1000 (research/R3 §1.1); the corpus is small and contains deliberately
-/// tactical games, so the ceiling is set above the measured value but low enough that a rule which
-/// starts calling ordinary piece offers brilliant fails here. Measured, see `docs/review-spec.md`
-/// §3.5: the calibration corpus runs at 0.0/1000 before the decoy rule and 6.4/1000 after.
+/// tactical games, so the ceiling sits above the measured value but low enough that a rule which
+/// starts calling ordinary piece offers brilliant fails here. Measured values are recorded in
+/// `docs/review-spec.md` §3.5.
 const MAX_BRILLIANT_PER_1000: f64 = 20.0;
 /// Ceiling for Great per 1000 graded moves. Great is the "only good move" class: it appears on a
 /// few percent of moves in a real game, never on tens of percent.
@@ -63,14 +65,43 @@ struct Label {
     name: String,
     ply: u16,
     played_san: String,
+    #[serde(default)]
     best_san: Option<String>,
-    chesscom: ChesscomLabel,
+    /// Where the quoted labels come from. Default: `chesscom`, the reviewer OpenPly reproduces.
+    #[serde(default)]
+    label_source: Option<String>,
+    #[serde(default)]
+    chesscom: Option<Quoted>,
+    #[serde(default)]
+    chessigma: Option<Quoted>,
+    /// What OpenPly must produce. Defaults to the chess.com block for a chess.com case.
+    #[serde(default)]
+    target: Option<Quoted>,
+    #[serde(default)]
+    checks: Vec<Check>,
+    #[serde(default)]
+    why: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct ChesscomLabel {
+#[derive(Debug, Clone, Default, Deserialize)]
+struct Quoted {
+    #[serde(default)]
     played_label: Option<String>,
+    #[serde(default)]
     best_move_label: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// A negative assertion on a ply: what the rule must *not* say.
+#[derive(Debug, Deserialize)]
+struct Check {
+    ply: u16,
+    san: String,
+    #[serde(default)]
+    not: Vec<String>,
+    #[serde(default)]
+    sacrifice: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,7 +161,8 @@ fn corpus() -> Vec<Graded> {
 fn archive_corpus() -> Vec<Graded> {
     let Some(path) = std::env::var_os("OPENPLY_TEST_ARCHIVE") else {
         println!(
-            "OPENPLY_TEST_ARCHIVE is not set: the archive half of the over-call measurement is skipped"
+            "OPENPLY_TEST_ARCHIVE is not set: the archive half of the over-call measurement is \
+             skipped"
         );
         return Vec::new();
     };
@@ -213,32 +245,92 @@ fn every_reference_label_is_reproduced() {
             "{}: ply {} is {} in the fixture",
             label.name, label.ply, label.played_san
         );
+        let source = label.label_source.as_deref().unwrap_or("chesscom");
+        let quoted = match source {
+            "chessigma" => label.chessigma.clone(),
+            _ => label.chesscom.clone(),
+        }
+        .unwrap_or_default();
+        let target = label
+            .target
+            .clone()
+            .or_else(|| label.chesscom.clone())
+            .unwrap_or_default();
 
-        if let Some(expected) = label.chesscom.played_label.as_deref() {
+        if source != "chesscom" {
+            // Another reviewer's opinion: reported, not imposed. OpenPly targets chess.com.
+            println!(
+                "{} (ply {} {}, quoted from {source}): {} / best {} - OpenPly: {} / best {:?}",
+                label.name,
+                label.ply,
+                label.played_san,
+                quoted.played_label.as_deref().unwrap_or("-"),
+                quoted.best_move_label.as_deref().unwrap_or("-"),
+                ply.class.id(),
+                ply.best_class.map(|class| class.id()),
+            );
+            if let Some(note) = &quoted.note {
+                println!("  {note}");
+            }
+        }
+
+        if let Some(expected) = target.played_label.as_deref() {
             let got = ply.class.id();
             if got != expected {
                 failures.push(format!(
-                    "{} ply {} ({}): chess.com says {expected}, OpenPly says {got}",
-                    label.name, label.ply, label.played_san
+                    "{} ply {} ({}): target {expected}, OpenPly says {got}. {}",
+                    label.name, label.ply, label.played_san, label.why
                 ));
             }
         }
-        if let Some(expected) = label.chesscom.best_move_label.as_deref() {
-            let best = ply.best_uci.as_deref();
-            let best_san = label.best_san.as_deref().unwrap_or("<none>");
+        if let Some(expected) = target.best_move_label.as_deref() {
             let got = ply.best_class.map(|class| class.id());
             if got != Some(expected) {
+                let best_san = label.best_san.as_deref().unwrap_or("<none>");
+                let best_uci = ply.best_uci.as_deref().unwrap_or("<none>");
                 failures.push(format!(
-                    "{} ply {} best move {best_san} ({best:?}): chess.com says {expected}, OpenPly says {got:?}",
-                    label.name, label.ply,
+                    "{} ply {} best move {best_san} ({best_uci}): target {expected}, \
+                     OpenPly says {got:?}. {}",
+                    label.name, label.ply, label.why
                 ));
             }
             assert!(
-                best.is_some(),
+                ply.best_uci.is_some(),
                 "{} ply {}: the fixture must carry an engine best move",
                 label.name,
                 label.ply
             );
+        }
+        for check in &label.checks {
+            let checked = ply_at(&graded.analysis, check.ply);
+            assert_eq!(
+                checked.san, check.san,
+                "{}: ply {} is {} in the fixture",
+                label.name, check.ply, check.san
+            );
+            for banned in &check.not {
+                assert_ne!(
+                    checked.class.id(),
+                    banned,
+                    "{} ply {} ({}): must not be {banned}. {}",
+                    label.name,
+                    check.ply,
+                    check.san,
+                    label.why
+                );
+            }
+            if let Some(sacrifice) = check.sacrifice {
+                assert_eq!(
+                    checked.sacrificed_material >= 2,
+                    sacrifice,
+                    "{} ply {} ({}): sacrifice should be {sacrifice} (measured {} pawn units). {}",
+                    label.name,
+                    check.ply,
+                    check.san,
+                    checked.sacrificed_material,
+                    label.why
+                );
+            }
         }
     }
     assert!(
@@ -248,10 +340,10 @@ fn every_reference_label_is_reproduced() {
     );
 }
 
-/// The reference case records the gap this lane closes: Bxf7+ was shown as the best move with no
+/// The reported case records the gap this lane closes: Bxf7+ was shown as the best move with no
 /// sacrifice, because the PV ends a queen up. The static exchange signal must see the bishop.
 #[test]
-fn the_bxf7_decoy_is_a_sacrifice_and_a_brilliant() {
+fn the_bxf7_decoy_is_a_brilliant() {
     let case = reference_games()
         .into_iter()
         .find(|case| case.name == "missed-brilliant-bxf7")
@@ -290,11 +382,10 @@ fn over_call_rate_is_within_the_chesscom_reference_band() {
             }
             if ply.best_class == Some(MoveClass::Brilliant) && ply.class != MoveClass::Brilliant {
                 missed.push(format!(
-                    "{} ply {} played {} best {} ({})  {fen}",
+                    "{} ply {} played {} best {}  {fen}",
                     item.source,
                     ply.ply,
                     ply.san,
-                    ply.best_uci.as_deref().unwrap_or("?"),
                     ply.best_uci.as_deref().unwrap_or("?"),
                 ));
             }
