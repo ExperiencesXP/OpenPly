@@ -22,15 +22,16 @@
 //!
 //! Flags: `--grid knob=v1,v2,...` (repeatable; the grid is the cartesian product), `--set knob=v`
 //! (a fixed override), `--top N` (rows shown, default 10), `--detail` (confusion matrix and
-//! per-class recall of the best setting), `--knobs` (list the knob names and defaults).
+//! per-class recall of the best setting), `--plies` (every mismatching game ply of the best
+//! setting), `--knobs` (list the knob names and defaults).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use openply_analysis::grade::{self, MateChange, MoveFacts};
+use openply_analysis::grade::{self, MoveFacts};
 use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game_with};
-use openply_core::{Game, GameEvals, GradingContext, MoveClass, Score};
+use openply_core::{Game, GameEvals, GradingContext, Score};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -77,6 +78,8 @@ struct MoveFactsInput {
 struct Tally {
     total: usize,
     agree: usize,
+    /// (game, ply, san, expected, got) for every disagreement in the game corpus.
+    misses: Vec<(String, u16, String, String, String)>,
     confusion: BTreeMap<(String, String), usize>,
 }
 
@@ -120,6 +123,7 @@ struct Args {
     fixed: Vec<(String, f64)>,
     top: usize,
     detail: bool,
+    plies: bool,
     list_knobs: bool,
 }
 
@@ -134,6 +138,7 @@ fn parse_args() -> Result<Args, String> {
         fixed: Vec::new(),
         top: 10,
         detail: false,
+        plies: false,
         list_knobs: false,
     };
     let mut it = std::env::args().skip(1);
@@ -148,6 +153,7 @@ fn parse_args() -> Result<Args, String> {
                     .map_err(|_| "--top needs a number".to_string())?
             }
             "--detail" => args.detail = true,
+            "--plies" => args.plies = true,
             "--knobs" => args.list_knobs = true,
             "--grid" => {
                 let spec = value("--grid")?;
@@ -176,7 +182,15 @@ fn parse_args() -> Result<Args, String> {
                 args.fixed.push((name.to_string(), v));
             }
             "--help" | "-h" => {
-                println!("{}", include_str!("parity_sweep.rs").lines().take(33).map(|l| l.trim_start_matches("//! ").trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+                println!(
+                    "{}",
+                    include_str!("parity_sweep.rs")
+                        .lines()
+                        .take(33)
+                        .map(|l| l.trim_start_matches("//! ").trim_start_matches("//!"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
                 std::process::exit(0);
             }
             other => return Err(format!("unknown flag {other}")),
@@ -243,6 +257,15 @@ fn grade_games(cases: &[GameCase], tuning: &GradeTuning) -> Tally {
         for (ply, expected) in &case.labels {
             if let Some(graded) = analysis.plies.iter().find(|p| p.ply == *ply) {
                 tally.add(expected, graded.class.id());
+                if expected != graded.class.id() {
+                    tally.misses.push((
+                        case.name.clone(),
+                        *ply,
+                        graded.san.clone(),
+                        expected.clone(),
+                        graded.class.id().to_string(),
+                    ));
+                }
             }
         }
     }
@@ -282,8 +305,16 @@ fn table_score(cp: &str, mate: &str, mover_sign: i32, before: bool) -> Option<Sc
     if !mate.is_empty() {
         let m: i32 = mate.parse().ok()?;
         let signed = mover_sign * m;
-        let distance = if m == 0 { 1 } else { signed.abs() + i32::from(before) };
-        return Some(Score::Mate(if m == 0 || signed > 0 { distance } else { -distance }));
+        let distance = if m == 0 {
+            1
+        } else {
+            signed.abs() + i32::from(before)
+        };
+        return Some(Score::Mate(if m == 0 || signed > 0 {
+            distance
+        } else {
+            -distance
+        }));
     }
     let cp: f64 = cp.parse().ok()?;
     Some(Score::Cp((cp as i32) * mover_sign))
@@ -311,9 +342,23 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
             .position(|h| h == name)
             .ok_or_else(|| format!("column `{name}` missing; use moves-with-context.csv.gz"))
     };
-    let (c_game, c_ply, c_uci, c_label) = (col("game_id")?, col("ply")?, col("uci")?, col("chesscom_class")?);
-    let (c_cp, c_mate, c_best) = (col("eval_cp_white")?, col("mate_white")?, col("played_is_best")?);
-    let (c_bcp, c_bmate, c_elo, c_cap) = (col("best_eval_cp_white")?, col("best_mate_white")?, col("mover_elo")?, col("is_capture")?);
+    let (c_game, c_ply, c_uci, c_label) = (
+        col("game_id")?,
+        col("ply")?,
+        col("uci")?,
+        col("chesscom_class")?,
+    );
+    let (c_cp, c_mate, c_best) = (
+        col("eval_cp_white")?,
+        col("mate_white")?,
+        col("played_is_best")?,
+    );
+    let (c_bcp, c_bmate, c_elo, c_cap) = (
+        col("best_eval_cp_white")?,
+        col("best_mate_white")?,
+        col("mover_elo")?,
+        col("is_capture")?,
+    );
 
     let mut rows = Vec::new();
     // previous ply of the same game: (uci, was_capture, before, after) for recapture + opponent loss
@@ -326,7 +371,9 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
         let ply: u32 = f[c_ply].parse().map_err(|_| "bad ply".to_string())?;
         let sign = if ply % 2 == 1 { 1 } else { -1 };
         let engine_best = f[c_best] == "1";
-        let Some(after) = table_score(&f[c_cp], &f[c_mate], sign, false) else { continue };
+        let Some(after) = table_score(&f[c_cp], &f[c_mate], sign, false) else {
+            continue;
+        };
         let before = if engine_best {
             table_score(&f[c_cp], &f[c_mate], sign, true)
         } else {
@@ -337,7 +384,10 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
         let prev = previous
             .as_ref()
             .filter(|(game, prev_ply, ..)| *game == f[c_game] && *prev_ply + 1 == ply);
-        let recapture = capture && prev.is_some_and(|(_, _, uci, was_capture, ..)| *was_capture && uci.get(2..4) == f[c_uci].get(2..4));
+        let recapture = capture
+            && prev.is_some_and(|(_, _, uci, was_capture, ..)| {
+                *was_capture && uci.get(2..4) == f[c_uci].get(2..4)
+            });
         let prev_loss_inputs = prev.map(|(_, _, _, _, b, a, best)| (*b, *a, *best));
         rows.push(TableRow {
             game_hash: fnv(&f[c_game]),
@@ -351,21 +401,41 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
                 prev_loss_inputs,
             },
         });
-        previous = Some((f[c_game].clone(), ply, f[c_uci].clone(), capture, before, after, engine_best));
+        previous = Some((
+            f[c_game].clone(),
+            ply,
+            f[c_uci].clone(),
+            capture,
+            before,
+            after,
+            engine_best,
+        ));
     }
     Ok(rows)
 }
 
 /// The label table classes graded here: everything that needs only the two evaluations.
-const TABLE_CLASSES: [&str; 7] = ["best", "excellent", "good", "inaccuracy", "mistake", "blunder", "miss"];
+const TABLE_CLASSES: [&str; 7] = [
+    "best",
+    "excellent",
+    "good",
+    "inaccuracy",
+    "mistake",
+    "blunder",
+    "miss",
+];
 
 fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
     let rating = row.rating;
     let ep = |score: Score| tuning.expected_points(score, rating);
     let (ep_before, ep_after) = (ep(row.before), ep(row.after));
-    let opponent_prev_loss = row
-        .prev_loss_inputs
-        .map_or(0.0, |(b, a, best)| if best { 0.0 } else { grade::ep_loss(ep(b.negate()), ep(a.negate())) });
+    let opponent_prev_loss = row.prev_loss_inputs.map_or(0.0, |(b, a, best)| {
+        if best {
+            0.0
+        } else {
+            grade::ep_loss(ep(b.negate()), ep(a.negate()))
+        }
+    });
     MoveFacts {
         legal_moves: 20,
         in_book: false,
@@ -395,13 +465,25 @@ fn grade_table(rows: &[TableRow], tuning: &GradeTuning) -> (Tally, Tally) {
         let class = grade::classify_with(&facts_of(&row.facts, tuning), tuning).class;
         // Great and Brilliant cannot be decided here: an engine-best move graded Best counts for them.
         let got = class.id();
-        let tally = if row.game_hash % 5 == 0 { &mut test } else { &mut train };
+        let tally = if row.game_hash % 5 == 0 {
+            &mut test
+        } else {
+            &mut train
+        };
         tally.add(&row.label, got);
     }
     (train, test)
 }
 
 // ---------------------------------------------------------------- grid
+
+/// One point of the grid, graded.
+struct SweepResult {
+    games_rate: f64,
+    table_rate: f64,
+    point: Vec<(String, f64)>,
+    tuning: GradeTuning,
+}
 
 fn grid_points(grid: &[(String, Vec<f64>)]) -> Vec<Vec<(String, f64)>> {
     let mut points: Vec<Vec<(String, f64)>> = vec![Vec::new()];
@@ -434,9 +516,16 @@ fn describe(point: &[(String, f64)]) -> String {
 fn print_detail(title: &str, tally: &Tally) {
     println!("\n{title}: recall per chess.com class");
     for (class, (hit, all)) in tally.recall() {
-        println!("  {class:<10} {hit:>6}/{all:<6} {:>5.1}%", 100.0 * hit as f64 / all.max(1) as f64);
+        println!(
+            "  {class:<10} {hit:>6}/{all:<6} {:>5.1}%",
+            100.0 * hit as f64 / all.max(1) as f64
+        );
     }
-    let mut misses: Vec<_> = tally.confusion.iter().filter(|((e, g), _)| e != g).collect();
+    let mut misses: Vec<_> = tally
+        .confusion
+        .iter()
+        .filter(|((e, g), _)| e != g)
+        .collect();
     misses.sort_by(|a, b| b.1.cmp(a.1));
     println!("{title}: biggest confusions (chess.com -> openply)");
     for ((expected, got), count) in misses.into_iter().take(12) {
@@ -493,10 +582,13 @@ fn main() {
         "game corpus: {} game(s) under {}{}",
         games.len(),
         args.root.display(),
-        table.as_ref().map_or(String::new(), |rows| format!("; label table: {} rows", rows.len()))
+        table.as_ref().map_or(String::new(), |rows| format!(
+            "; label table: {} rows",
+            rows.len()
+        ))
     );
 
-    let mut results: Vec<(f64, f64, Vec<(String, f64)>, GradeTuning)> = Vec::new();
+    let mut results: Vec<SweepResult> = Vec::new();
     for point in &points {
         let mut tuning = base.clone();
         let mut valid = true;
@@ -513,48 +605,87 @@ fn main() {
         let table_rate = table
             .as_ref()
             .map_or(0.0, |rows| grade_table(rows, &tuning).0.rate());
-        results.push((games_rate, table_rate, point.clone(), tuning));
+        results.push(SweepResult {
+            games_rate,
+            table_rate,
+            point: point.clone(),
+            tuning,
+        });
     }
     // Rank by the label-table training rate when there is one, else the game corpus; ties by games.
-    let rank = |r: &(f64, f64, Vec<(String, f64)>, GradeTuning)| {
-        if table.is_some() { r.1 * 1000.0 + r.0 } else { r.0 }
+    let rank = |r: &SweepResult| {
+        if table.is_some() {
+            r.table_rate * 1000.0 + r.games_rate
+        } else {
+            r.games_rate
+        }
     };
-    results.sort_by(|a, b| rank(b).partial_cmp(&rank(a)).unwrap_or(std::cmp::Ordering::Equal));
+    results.sort_by(|a, b| {
+        rank(b)
+            .partial_cmp(&rank(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
-    println!("\n{:>8} {:>10} {:>10}   setting", "games %", "table tr %", "table te %");
-    for (games_rate, table_rate, point, tuning) in results.iter().take(args.top) {
-        let test = table
-            .as_ref()
-            .map_or("-".to_string(), |rows| format!("{:.2}", grade_table(rows, tuning).1.rate()));
-        let train = if table.is_some() { format!("{table_rate:.2}") } else { "-".to_string() };
-        println!("{games_rate:>8.1} {train:>10} {test:>10}   {}", describe(point));
+    println!(
+        "\n{:>8} {:>10} {:>10}   setting",
+        "games %", "table tr %", "table te %"
+    );
+    for result in results.iter().take(args.top) {
+        let SweepResult {
+            games_rate,
+            table_rate,
+            point,
+            tuning,
+        } = result;
+        let test = table.as_ref().map_or("-".to_string(), |rows| {
+            format!("{:.2}", grade_table(rows, tuning).1.rate())
+        });
+        let train = if table.is_some() {
+            format!("{table_rate:.2}")
+        } else {
+            "-".to_string()
+        };
+        println!(
+            "{games_rate:>8.1} {train:>10} {test:>10}   {}",
+            describe(point)
+        );
     }
     let shipped = GradeTuning::default();
     if !points.iter().any(Vec::is_empty) || !args.fixed.is_empty() {
         let games_rate = grade_games(&games, &shipped).rate();
-        let (train, test) = table
-            .as_ref()
-            .map_or((None, None), |rows| {
-                let (a, b) = grade_table(rows, &shipped);
-                (Some(a.rate()), Some(b.rate()))
-            });
+        let (train, test) = table.as_ref().map_or((None, None), |rows| {
+            let (a, b) = grade_table(rows, &shipped);
+            (Some(a.rate()), Some(b.rate()))
+        });
         println!(
             "{games_rate:>8.1} {:>10} {:>10}   (shipped defaults, for reference)",
             train.map_or("-".into(), |v| format!("{v:.2}")),
             test.map_or("-".into(), |v| format!("{v:.2}")),
         );
     }
-    if args.detail {
-        if let Some((_, _, point, tuning)) = results.first() {
-            println!("\nbest setting: {}", describe(point));
-            print_detail("game corpus", &grade_games(&games, tuning));
-            if let Some(rows) = &table {
-                let (train, test) = grade_table(rows, tuning);
-                print_detail("label table (train)", &train);
-                print_detail("label table (held out)", &test);
+    if args.detail
+        && let Some(SweepResult { point, tuning, .. }) = results.first()
+    {
+        println!(
+            "
+best setting: {}",
+            describe(point)
+        );
+        let tally = grade_games(&games, tuning);
+        print_detail("game corpus", &tally);
+        if args.plies {
+            println!(
+                "
+game corpus: every disagreement (game ply san: chess.com -> openply)"
+            );
+            for (game, ply, san, expected, got) in &tally.misses {
+                println!("  {game} {ply:>3} {san:<8} {expected:<10} -> {got}");
             }
         }
+        if let Some(rows) = &table {
+            let (train, test) = grade_table(rows, tuning);
+            print_detail("label table (train)", &train);
+            print_detail("label table (held out)", &test);
+        }
     }
-    let _ = MoveClass::ALL;
-    let _ = MateChange::None;
 }

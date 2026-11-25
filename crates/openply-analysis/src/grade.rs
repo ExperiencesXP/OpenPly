@@ -334,10 +334,10 @@ pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification 
     if facts.in_book {
         return overridden(MoveClass::Book);
     }
-    if !facts.engine_choice {
-        if let MateChange::Created { mate_in, before_cp } = facts.mate_change {
-            return mate_rule(mate_created_class(mate_in, before_cp, tuning));
-        }
+    if !facts.engine_choice
+        && let MateChange::Created { mate_in, before_cp } = facts.mate_change
+    {
+        return mate_rule(mate_created_class(mate_in, before_cp, tuning));
     }
     if is_brilliant(facts, loss, tuning) {
         return overridden(MoveClass::Brilliant);
@@ -451,7 +451,10 @@ fn is_miss(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     if t.miss_on_missed_win > 0.0 && facts.missed_forced_win {
         return true;
     }
-    if loss >= t.miss_min_loss_ep - EDGE_EPS
+    // A forced mate thrown away into a lost position is a Blunder in chess.com's labels (15 of 15).
+    let mate_given_up = matches!(facts.mate_change, MateChange::Lost { .. });
+    if !mate_given_up
+        && loss >= t.miss_min_loss_ep - EDGE_EPS
         && facts.ep_after <= t.miss_max_after_ep + EDGE_EPS
         && facts.ep_before >= t.miss_min_before_ep - EDGE_EPS
     {
@@ -611,13 +614,13 @@ mod tests {
     }
 
     #[test]
-    fn brilliant_is_refused_when_the_move_ends_in_a_losing_position() {
-        let mut f = facts(0.36, 0.34);
+    fn brilliant_is_refused_when_the_move_ends_in_a_bad_position() {
+        // chess.com labels no Brilliant below about -20 cp (EP 0.46 on the shipped curve).
+        let mut f = facts(0.47, 0.45);
         f.sacrificed_material = 3;
         assert_eq!(classify(&f).class, MoveClass::Excellent);
-        // Equal (0.35 and above) passes even though it is below the 0.50 floor.
-        f.ep_before = 0.37;
-        f.ep_after = 0.35;
+        f.ep_before = 0.48;
+        f.ep_after = 0.46;
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
     }
 
@@ -696,39 +699,49 @@ mod tests {
     }
 
     #[test]
-    fn miss_gives_back_seventy_to_one_forty_percent() {
-        let mut f = facts(0.80, 0.73);
-        f.opponent_prev_loss = 0.10;
+    fn miss_is_a_big_loss_that_lands_in_a_losing_position() {
+        // Fitted on chess.com's own labels: loss >= 0.20 and EP after <= 0.30.
+        let f = facts(0.80, 0.25);
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Miss);
-        assert_eq!(c.overridden_band, Some(MoveClass::Inaccuracy));
-
-        // 140 % of the gift is still a Miss.
-        f.ep_after = 0.66;
+        assert_eq!(c.overridden_band, Some(MoveClass::Blunder));
+        // The same loss that stays above 0.30 is a Blunder instead.
+        assert_eq!(classify(&facts(0.90, 0.40)).class, MoveClass::Blunder);
+        // Landing in the losing zone with less than 0.20 lost is only a Mistake.
+        assert_eq!(classify(&facts(0.45, 0.28)).class, MoveClass::Mistake);
+        // The opponent's previous move does not matter (71 % of chess.com's Misses follow none).
+        let mut f = facts(0.80, 0.25);
+        f.opponent_prev_loss = 0.0;
         assert_eq!(classify(&f).class, MoveClass::Miss);
-        // 150 % is only a Mistake instead.
-        f.ep_after = 0.65;
-        assert_eq!(classify(&f).class, MoveClass::Mistake);
-        // 69 % is only an Inaccuracy/Mistake.
-        f.ep_after = 0.731;
-        assert_ne!(classify(&f).class, MoveClass::Miss);
     }
 
     #[test]
-    fn miss_needs_a_real_opponent_error() {
-        let mut f = facts(0.80, 0.70);
-        f.opponent_prev_loss = 0.09;
-        assert_eq!(classify(&f).class, MoveClass::Inaccuracy);
+    fn the_give_back_test_is_available_but_off() {
+        let mut f = facts(0.80, 0.73);
         f.opponent_prev_loss = 0.10;
-        assert_eq!(classify(&f).class, MoveClass::Miss);
+        assert_eq!(classify(&f).class, MoveClass::Inaccuracy);
+        let tuning = GradeTuning {
+            miss_give_back_enabled: 1.0,
+            ..GradeTuning::default()
+        };
+        let c = classify_with(&f, &tuning);
+        assert_eq!(c.class, MoveClass::Miss);
+        assert_eq!(c.overridden_band, Some(MoveClass::Inaccuracy));
+        f.ep_after = 0.65;
+        assert_eq!(classify_with(&f, &tuning).class, MoveClass::Mistake);
     }
 
     #[test]
-    fn miss_covers_a_missed_forced_win() {
+    fn a_missed_forced_win_is_a_blunder_unless_asked_otherwise() {
+        // chess.com labels thrown-away mates and decisive wins Blunders, not Misses.
         let mut f = facts(0.92, 0.70);
         f.missed_forced_win = true;
-        f.opponent_prev_loss = 0.0;
-        let c = classify(&f);
+        assert_eq!(classify(&f).class, MoveClass::Blunder);
+        let tuning = GradeTuning {
+            miss_on_missed_win: 1.0,
+            ..GradeTuning::default()
+        };
+        let c = classify_with(&f, &tuning);
         assert_eq!(c.class, MoveClass::Miss);
         assert_eq!(c.overridden_band, Some(MoveClass::Blunder));
     }
@@ -742,12 +755,13 @@ mod tests {
     }
 
     fn mate_facts(before: Score, after: Score) -> MoveFacts {
+        let tuning = GradeTuning::default();
         let mut f = facts(
-            crate::winprob::expected_points(before),
-            crate::winprob::expected_points(after),
+            tuning.expected_points(before, None),
+            tuning.expected_points(after, None),
         );
         f.mate_change = mate_change(before, after);
-        f.tie_refused = tie_refused(before, after);
+        f.tie_refused = tie_refused_with(before, after, &tuning);
         f
     }
 
@@ -788,82 +802,96 @@ mod tests {
     }
 
     #[test]
-    fn allowing_a_short_mate_is_a_blunder_from_any_evaluation() {
+    fn allowing_a_short_mate_is_a_miss_or_a_mistake_never_good() {
         use Score::{Cp, Mate};
-        for before in [Cp(150), Cp(-800), Cp(-1399), Cp(-5000)] {
-            for mate_in in 1..=MATE_CREATED_ALWAYS_BLUNDER_WITHIN as i32 {
+        // From a position that was not lost it is a Miss (chess.com: 100 % of 75 labels).
+        for before in [Cp(150), Cp(-250)] {
+            for mate_in in 1..=3 {
+                let c = classify(&mate_facts(before, Mate(-mate_in)));
+                assert_eq!(c.class, MoveClass::Miss, "{before:?} -> mated in {mate_in}");
+            }
+        }
+        // From a lost one a Mistake, however lost (100 % of 228 labels, -300 to -1600 cp).
+        for before in [Cp(-301), Cp(-800), Cp(-1399), Cp(-5000)] {
+            for mate_in in 1..=3 {
                 let c = classify(&mate_facts(before, Mate(-mate_in)));
                 assert_eq!(
                     c.class,
-                    MoveClass::Blunder,
+                    MoveClass::Mistake,
                     "{before:?} -> mated in {mate_in}"
                 );
             }
         }
+        // Having a mate and walking into the other side's is still a Blunder.
+        assert_eq!(
+            classify(&mate_facts(Mate(4), Mate(-2))).class,
+            MoveClass::Blunder
+        );
     }
 
     #[test]
-    fn a_longer_created_mate_follows_lichess_by_the_evaluation_before() {
+    fn a_longer_created_mate_is_softer_the_more_lost_you_were() {
         use Score::{Cp, Mate};
+        assert_eq!(
+            classify(&mate_facts(Cp(-1001), Mate(-8))).class,
+            MoveClass::Good
+        );
         assert_eq!(
             classify(&mate_facts(Cp(-1000), Mate(-8))).class,
             MoveClass::Inaccuracy
         );
         assert_eq!(
-            classify(&mate_facts(Cp(-999), Mate(-8))).class,
-            MoveClass::Mistake
+            classify(&mate_facts(Cp(-400), Mate(-5))).class,
+            MoveClass::Inaccuracy
         );
         assert_eq!(
-            classify(&mate_facts(Cp(-701), Mate(-8))).class,
-            MoveClass::Mistake
-        );
-        assert_eq!(
-            classify(&mate_facts(Cp(-700), Mate(-8))).class,
-            MoveClass::Blunder
+            classify(&mate_facts(Cp(-300), Mate(-8))).class,
+            MoveClass::Miss
         );
         assert_eq!(
             classify(&mate_facts(Cp(50), Mate(-8))).class,
-            MoveClass::Blunder
+            MoveClass::Miss
         );
     }
 
     #[test]
     fn giving_up_a_forced_mate_is_graded_by_what_is_left() {
         use Score::{Cp, Mate};
-        assert_eq!(
-            classify(&mate_facts(Mate(10), Cp(1911))).class,
-            MoveClass::Inaccuracy
-        );
-        assert_eq!(
-            classify(&mate_facts(Mate(10), Cp(1000))).class,
-            MoveClass::Inaccuracy
-        );
-        assert_eq!(
-            classify(&mate_facts(Mate(10), Cp(999))).class,
-            MoveClass::Mistake
-        );
-        assert_eq!(
-            classify(&mate_facts(Mate(10), Cp(701))).class,
-            MoveClass::Mistake
-        );
-        assert_eq!(
-            classify(&mate_facts(Mate(2), Cp(700))).class,
-            MoveClass::Miss
-        );
-        assert_eq!(classify(&mate_facts(Mate(2), Cp(0))).class, MoveClass::Miss);
+        // The plain EP bands decide (chess.com: Good for 160 of 202 mates thrown away into
+        // +900..+1200, Blunder at +300 and below; never Miss, never Best).
+        for (after, class) in [
+            (Cp(1911), MoveClass::Good),
+            (Cp(1000), MoveClass::Good),
+            (Cp(700), MoveClass::Inaccuracy),
+            (Cp(300), MoveClass::Mistake),
+            (Cp(0), MoveClass::Blunder),
+            (Cp(-600), MoveClass::Blunder),
+        ] {
+            assert_eq!(
+                classify(&mate_facts(Mate(10), after)).class,
+                class,
+                "{after:?}"
+            );
+        }
     }
 
     #[test]
     fn walking_into_mate_in_one_is_an_inaccuracy_not_good() {
         use Score::Mate;
-        // chess.com's Ke6 (mate in 4 -> mate in 1) is an Inaccuracy, not Good.
+        // chess.com's Ke6 (mate in 4 -> mate in 1) is an Inaccuracy, not Good. Only a mate in one
+        // reached from 3 or more away is: every other shortened defence is Excellent in its labels
+        // (3 -> 1: 17 of 17 Inaccuracy; 3 -> 2: 35 of 40 Excellent; 12 -> 7: Excellent).
         assert_eq!(
             classify(&mate_facts(Mate(-4), Mate(-1))).class,
             MoveClass::Inaccuracy
         );
         assert_eq!(
+            classify(&mate_facts(Mate(-4), Mate(-2))).class,
+            MoveClass::Excellent
+        );
+        assert_eq!(
             classify(&mate_facts(Mate(-12), Mate(-7))).class,
-            MoveClass::Good
+            MoveClass::Excellent
         );
     }
 
@@ -880,7 +908,7 @@ mod tests {
         );
         assert_eq!(
             classify(&mate_facts(Mate(-12), Mate(-7))).class,
-            MoveClass::Good
+            MoveClass::Excellent
         );
         // The best defence and the mating line itself stay Best when they are the engine's move
         // (or score identically), and are Excellent otherwise: no EP tie since grading-3.
@@ -950,16 +978,22 @@ mod tests {
     #[test]
     fn mate_rules_record_an_override_only_when_they_change_the_band() {
         use Score::{Cp, Mate};
-        // -0.80 -> mated in one: the loss band is already Blunder.
+        // -0.80 -> mated in one: the band says Blunder, the mate rule says Miss (not lost before).
         let c = classify(&mate_facts(Cp(-80), Mate(-1)));
-        assert_eq!((c.class, c.overridden_band), (MoveClass::Blunder, None));
-        // -13.99 -> mated in one: EP is saturated, so the band only says Excellent (not the
-        // engine's move, no measurable loss); the mate rule overrides it.
+        assert_eq!(
+            (c.class, c.overridden_band),
+            (MoveClass::Miss, Some(MoveClass::Blunder))
+        );
+        // -13.99 -> mated in one: the band only says Good (EP is nearly flat down there); the mate
+        // rule says Mistake.
         let c = classify(&mate_facts(Cp(-1399), Mate(-1)));
         assert_eq!(
             (c.class, c.overridden_band),
-            (MoveClass::Blunder, Some(MoveClass::Excellent))
+            (MoveClass::Mistake, Some(MoveClass::Good))
         );
+        // Having a mate and walking into one: Blunder, and the band agrees.
+        let c = classify(&mate_facts(Mate(4), Mate(-2)));
+        assert_eq!((c.class, c.overridden_band), (MoveClass::Blunder, None));
     }
 
     #[test]
