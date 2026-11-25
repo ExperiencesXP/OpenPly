@@ -10,8 +10,19 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import argparse
+import csv
+import gzip
 import hashlib
-from typing import Iterable
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import threading
+import time
+from typing import Any, Iterable
 
 
 LABEL_QUOTAS = {
@@ -294,3 +305,383 @@ def selection_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
         ),
         "roles": dict(sorted(Counter(row["_sample_role"] for row in rows).items())),
     }
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def info_to_dict(info: InfoLine, fen: str) -> dict[str, Any]:
+    """Serialise one PV with its score converted from side-to-move to White POV."""
+
+    white = score_in_white_pov(info.score, fen)
+    return {
+        "depth": info.depth,
+        "multipv": info.multipv,
+        "uci": info.uci,
+        "cp_white": white.cp,
+        "mate_white": white.mate,
+        "pv": info.pv,
+        "nodes": info.nodes,
+        "time_ms": info.time_ms,
+        "bound": info.bound,
+    }
+
+
+def append_jsonl_record(path: Path, record: dict[str, Any]) -> None:
+    """Append and durably flush exactly one completed result."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def load_completed_keys(path: Path) -> set[tuple[str, str]]:
+    """Load resumable keys; malformed or partial lines fail closed instead of duplicating rows."""
+
+    if not path.exists():
+        return set()
+    completed: set[tuple[str, str]] = set()
+    with path.open(encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+                key = (str(record["game_id"]), str(record["ply"]))
+            except (json.JSONDecodeError, KeyError, TypeError) as error:
+                raise ValueError(f"invalid JSONL record at {path}:{line_number}") from error
+            if key in completed:
+                raise ValueError(f"duplicate game_id+ply {key} in {path}")
+            completed.add(key)
+    return completed
+
+
+def write_json_atomic(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+        json.dump(value, handle, ensure_ascii=False, indent=2, sort_keys=True)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def summary_path_for(output: Path) -> Path:
+    return output.with_name(output.stem + "-summary.json")
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    lines: list[InfoLine]
+    bestmove: str
+    elapsed_ms: int
+
+
+class Stockfish:
+    """One persistent UCI engine with a queued reader and bounded waits."""
+
+    def __init__(self, path: Path, threads: int, hash_mb: int, timeout_seconds: float) -> None:
+        if threads not in {1, 2}:
+            raise ValueError("Stockfish threads must be 1 or 2")
+        if hash_mb not in {256, 384, 512}:
+            raise ValueError("Stockfish hash must be 256, 384, or 512 MiB")
+        self.timeout_seconds = timeout_seconds
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._process = subprocess.Popen(
+            [str(path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        self._reader = threading.Thread(target=self._read_stdout, daemon=True)
+        self._reader.start()
+        self._send("uci")
+        identity = self._read_through("uciok")
+        self.name = next(
+            (line.removeprefix("id name ").strip() for line in identity if line.startswith("id name ")),
+            "Stockfish (unnamed)",
+        )
+        self._send(f"setoption name Threads value {threads}")
+        self._send(f"setoption name Hash value {hash_mb}")
+        self._send("isready")
+        self._read_through("readyok")
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def _read_stdout(self) -> None:
+        assert self._process.stdout is not None
+        for line in self._process.stdout:
+            self._lines.put(line.rstrip("\r\n"))
+        self._lines.put(None)
+
+    def _send(self, command: str) -> None:
+        if self._process.poll() is not None:
+            raise RuntimeError(f"Stockfish exited with code {self._process.returncode}")
+        assert self._process.stdin is not None
+        self._process.stdin.write(command + "\n")
+        self._process.stdin.flush()
+
+    def _read_through(self, prefix: str) -> list[str]:
+        deadline = time.monotonic() + self.timeout_seconds
+        output: list[str] = []
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"timed out waiting for Stockfish {prefix}")
+            try:
+                line = self._lines.get(timeout=remaining)
+            except queue.Empty as error:
+                raise TimeoutError(f"timed out waiting for Stockfish {prefix}") from error
+            if line is None:
+                raise RuntimeError("Stockfish stdout closed")
+            output.append(line)
+            if line.startswith(prefix):
+                return output
+
+    def prepare(self, fen: str, moves: list[str], multipv: int, show_board: bool = False) -> str | None:
+        """Start a new game and optionally return Stockfish's own FEN after the moves."""
+
+        self._send("ucinewgame")
+        self._send(f"setoption name MultiPV value {multipv}")
+        suffix = " moves " + " ".join(moves) if moves else ""
+        self._send(f"position fen {fen}{suffix}")
+        if show_board:
+            self._send("d")
+        self._send("isready")
+        output = self._read_through("readyok")
+        if not show_board:
+            return None
+        fen_after = next((line.removeprefix("Fen: ").strip() for line in output if line.startswith("Fen: ")), None)
+        if fen_after is None:
+            raise RuntimeError("Stockfish d command did not report a FEN")
+        return fen_after
+
+    def search(self, depth: int) -> SearchResult:
+        started = time.perf_counter()
+        self._send(f"go depth {depth}")
+        output = self._read_through("bestmove ")
+        elapsed_ms = round((time.perf_counter() - started) * 1000)
+        infos = [parsed for line in output if (parsed := parse_info(line)) is not None]
+        lines = latest_lines(infos)
+        if not lines:
+            raise RuntimeError("Stockfish search returned no scored principal variation")
+        bestmove = next(line for line in reversed(output) if line.startswith("bestmove ")).split()[1]
+        return SearchResult(lines=lines, bestmove=bestmove, elapsed_ms=elapsed_ms)
+
+    def close(self) -> None:
+        if self._process.poll() is None:
+            try:
+                self._send("quit")
+                self._process.wait(timeout=10)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
+                    self._process.wait(timeout=5)
+        if self._process.stdin is not None:
+            self._process.stdin.close()
+        if self._process.stdout is not None:
+            self._process.stdout.close()
+        self._reader.join(timeout=5)
+
+    def __enter__(self) -> Stockfish:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+def search_to_json(result: SearchResult, fen: str, depth: int, multipv: int) -> dict[str, Any]:
+    lines = [info_to_dict(info, fen) for info in result.lines]
+    search: dict[str, Any] = {
+        "depth": depth,
+        "multipv": multipv,
+        "bestmove": result.bestmove,
+        "elapsed_ms": result.elapsed_ms,
+        "lines": lines,
+    }
+    for index, name in enumerate(("best", "second", "third")):
+        line = lines[index] if index < len(lines) else None
+        search[f"{name}_uci"] = line["uci"] if line else None
+        search[f"{name}_cp_white"] = line["cp_white"] if line else None
+        search[f"{name}_mate_white"] = line["mate_white"] if line else None
+    return search
+
+
+def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str, Any]:
+    started = time.perf_counter()
+    engine.prepare(row["fen_before"], [], 3)
+    before_result = engine.search(depth)
+    before = search_to_json(before_result, row["fen_before"], depth, 3)
+    before["played_move"] = next(
+        (line for line in before["lines"] if line["uci"] == row["uci"]), None
+    )
+
+    fen_after = engine.prepare(row["fen_before"], [row["uci"]], 1, show_board=True)
+    assert fen_after is not None
+    after_result = engine.search(depth)
+    after = search_to_json(after_result, fen_after, depth, 1)
+    return {
+        "schema_version": 1,
+        "game_id": row["game_id"],
+        "ply": int(row["ply"]),
+        "uci": row["uci"],
+        "sample_role": row["_sample_role"],
+        "matched_great_key": row.get("_matched_great_key"),
+        "chesscom_class": row["chesscom_class"],
+        "mover_elo": int(row["mover_elo"]),
+        "time_class": row["time_class"],
+        "fen_before": row["fen_before"],
+        "fen_after": fen_after,
+        "chesscom": {key: value for key, value in row.items() if not key.startswith("_")},
+        "local_before": before,
+        "local_after": after,
+        "elapsed_ms": round((time.perf_counter() - started) * 1000),
+        "completed_utc": utc_now(),
+    }
+
+
+def load_source(path: Path) -> list[dict[str, str]]:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def source_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
+    return {
+        "labels": dict(sorted(Counter(row["chesscom_class"] for row in rows).items())),
+        "time_classes": dict(sorted(Counter(row["time_class"] for row in rows).items())),
+        "rating_buckets": dict(sorted(Counter(rating_bucket(row) for row in rows).items())),
+        "tactical": dict(
+            sorted(Counter("tactical" if is_tactical(row) else "quiet" for row in rows).items())
+        ),
+    }
+
+
+def run_evaluation(args: argparse.Namespace) -> None:
+    output = Path(args.output)
+    summary_path = summary_path_for(output)
+    source_rows = load_source(Path(args.input))
+    selected = select_sample(source_rows, seed=args.seed)
+    completed = load_completed_keys(output)
+    pending = [row for row in selected if row_key(row) not in completed]
+    started_clock = time.perf_counter()
+    summary: dict[str, Any] = {
+        "schema_version": 1,
+        "status": "running",
+        "started_utc": utc_now(),
+        "updated_utc": utc_now(),
+        "input_path": str(Path(args.input)),
+        "output_path": str(output),
+        "source_rows": len(source_rows),
+        "sample_target": len(selected),
+        "rows_completed": len(completed),
+        "selected_completed": len(selected) - len(pending),
+        "pending": len(pending),
+        "seed": args.seed,
+        "selection_rule": SELECTION_RULE,
+        "selection_counts": selection_counts(selected),
+        "source_counts": source_counts(source_rows),
+        "settings": {
+            "engine_path": args.engine,
+            "engine_name": None,
+            "engine_pid": None,
+            "threads": args.threads,
+            "hash_mb": args.hash_mb,
+            "depth": args.depth,
+            "before_multipv": 3,
+            "after_multipv": 1,
+            "new_game_between_positions": True,
+            "score_pov": "White; UCI side-to-move scores are negated when FEN active colour is b",
+            "timeout_seconds": args.timeout,
+        },
+        "engine_stopped": False,
+        "elapsed_seconds": 0.0,
+    }
+
+    def persist(status: str) -> None:
+        summary["status"] = status
+        summary["updated_utc"] = utc_now()
+        summary["rows_completed"] = len(completed)
+        summary["selected_completed"] = sum(row_key(row) in completed for row in selected)
+        summary["pending"] = len(selected) - summary["selected_completed"]
+        summary["elapsed_seconds"] = round(time.perf_counter() - started_clock, 3)
+        write_json_atomic(summary_path, summary)
+
+    if not pending:
+        summary["engine_stopped"] = True
+        persist("complete")
+        print(f"All {len(selected)} selected rows are already complete.", flush=True)
+        return
+
+    engine: Stockfish | None = None
+    status = "complete"
+    try:
+        engine = Stockfish(Path(args.engine), args.threads, args.hash_mb, args.timeout)
+        summary["settings"]["engine_name"] = engine.name
+        summary["settings"]["engine_pid"] = engine.pid
+        print(f"Started {engine.name}, pid {engine.pid}; {len(pending)} rows pending.", flush=True)
+        persist("running")
+        processed = 0
+        for row in pending:
+            if args.max_rows is not None and processed >= args.max_rows:
+                status = "partial"
+                break
+            record = analyse_row(engine, row, args.depth)
+            append_jsonl_record(output, record)
+            completed.add(row_key(row))
+            processed += 1
+            print(
+                f"[{summary['selected_completed'] + 1}/{len(selected)}] "
+                f"{row['game_id']}:{row['ply']} {row['chesscom_class']} "
+                f"{record['elapsed_ms']} ms",
+                flush=True,
+            )
+            persist("running")
+    except BaseException as error:
+        status = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
+        summary["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        if engine is not None:
+            engine.close()
+        summary["engine_stopped"] = True
+        persist(status)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    run = subparsers.add_parser("run", help="select and evaluate the resumable sample")
+    run.add_argument("--input", required=True, help="moves-with-context CSV or CSV.GZ")
+    run.add_argument("--output", required=True, help="destination JSONL")
+    run.add_argument("--engine", required=True, help="Stockfish executable")
+    run.add_argument("--seed", type=int, default=20261125)
+    run.add_argument("--threads", type=int, choices=(1, 2), default=2)
+    run.add_argument("--hash-mb", type=int, choices=(256, 384, 512), default=256)
+    run.add_argument("--depth", type=int, choices=(18,), default=18)
+    run.add_argument("--timeout", type=float, default=180.0)
+    run.add_argument("--max-rows", type=int, default=None, help=argparse.SUPPRESS)
+    run.set_defaults(handler=run_evaluation)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
+    args.handler(args)
+
+
+if __name__ == "__main__":
+    main()

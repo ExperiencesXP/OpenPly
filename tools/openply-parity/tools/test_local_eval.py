@@ -54,9 +54,10 @@ class UciParsingTests(unittest.TestCase):
         self.assertEqual(score_in_white_pov(Score(cp=35), black_fen), Score(cp=-35))
         self.assertEqual(score_in_white_pov(Score(mate=3), black_fen), Score(mate=-3))
         self.assertEqual(score_in_white_pov(Score(mate=-2), black_fen), Score(mate=2))
+
     def test_serialised_info_uses_white_pov(self) -> None:
         info = parse_info("info depth 18 multipv 2 score cp 35 nodes 10 time 4 pv d2d4 d7d5")
-        self.assertIsNotNone(info)
+        assert info is not None
         serialised = info_to_dict(info, "8/8/8/8/8/8/4K3/4k3 b - - 0 1")
         self.assertEqual(serialised["cp_white"], -35)
         self.assertIsNone(serialised["mate_white"])
@@ -131,8 +132,9 @@ class SamplingTests(unittest.TestCase):
         self.assertEqual(len(controls), 96)
         for control in controls:
             self.assertEqual(control["chesscom_class"], "best")
-            great_key = tuple(control["_matched_great_key"].rsplit(":", 1))
-            self.assertLessEqual(abs(mover_eval_cp(control) - mover_eval_cp(by_key[great_key])), 1)
+            great_game, great_ply = control["_matched_great_key"].rsplit(":", 1)
+            great = by_key[(great_game, great_ply)]
+            self.assertLessEqual(abs(mover_eval_cp(control) - mover_eval_cp(great)), 1)
 
 
 if __name__ == "__main__":
