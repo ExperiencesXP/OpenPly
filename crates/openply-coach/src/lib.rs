@@ -332,6 +332,57 @@ mod tests {
         assert!(text.contains("Bxf7+ was great"), "{text}");
     }
 
+    /// The chessigma game up to the failed lure: 15.Bxf6+ instead of 15.exf6+.
+    fn failed_lure_game() -> Game {
+        testkit::game_from_san(
+            "chesscom:failed-lure",
+            &[
+                "e4", "b6", "d4", "Bb7", "Nc3", "g6", "Nf3", "Bg7", "Bf4", "d6", "e5", "dxe5",
+                "Bxe5", "f6", "Bg3", "e5", "Bb5+", "c6", "Bc4", "b5", "Bb3", "c5", "dxe5", "f5",
+                "Bf7+", "Ke7", "Bh4+", "Bf6", "Bxf6+",
+            ],
+        )
+    }
+
+    #[test]
+    fn a_failed_lure_says_which_piece_recaptures_and_which_still_guards() {
+        let game = failed_lure_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(29, MoveClass::Inaccuracy, 0.975, 0.915)
+                    .best("e5f6", &["e5f6"]),
+            ],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|note| note.ply == 29)
+            .expect("note for the failed lure");
+        let text = testkit::plain(&note.why);
+        assert!(text.contains("Nxf6 recaptures"), "{text}");
+        assert!(text.contains("rook on h8"), "{text}");
+        assert!(text.contains("guard d8"), "{text}");
+        assert!(text.contains("Qxd8"), "{text}");
+        assert!(text.contains("cannot win the queen"), "{text}");
+    }
+
+    #[test]
+    fn the_failed_lure_sentence_stays_out_of_quiet_errors() {
+        let game = failed_lure_game();
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(3, MoveClass::Inaccuracy, 0.55, 0.50)],
+        );
+        for note in coach_notes(&game, &analysis) {
+            let text = testkit::plain(&note.why);
+            assert!(
+                !text.contains("looked like a sacrifice"),
+                "ply {}: {text}",
+                note.ply
+            );
+        }
+    }
+
     #[test]
     fn the_summary_counts_missed_brilliants_per_side() {
         let game = bxf7_game();
