@@ -106,6 +106,38 @@ fn walking_into_a_long_mate_from_a_hopeless_position_follows_lichess() {
 }
 
 #[test]
+fn walking_into_mate_in_one_from_mate_in_four_is_an_inaccuracy() {
+    #[derive(Deserialize)]
+    struct Reference {
+        cases: Vec<Case>,
+    }
+    let reference: Reference = serde_json::from_str(include_str!(
+        "../../../spec/grading/chesscom-reference-games.json"
+    ))
+    .expect("reference parses");
+    let case = reference
+        .cases
+        .into_iter()
+        .find(|case| case.name == "missed-brilliant-bxf7")
+        .expect("reference case");
+    let context = GradingContext {
+        white_rating: case.game.white.rating,
+        black_rating: case.game.black.rating,
+        rules_version: RULES_VERSION.to_string(),
+    };
+    let analysis = grade_game(
+        &case.game,
+        &case.evals,
+        &context,
+        &GradeOptions::default(),
+        0,
+    )
+    .expect("grades");
+    // 30... Ke6: the defence shortens mate in four to mate in one. chess.com: Inaccuracy.
+    assert_eq!(class_of(&analysis, 60), MoveClass::Inaccuracy);
+}
+
+#[test]
 fn shortening_a_forced_mate_against_you_is_not_best() {
     let analysis = graded("mate-lost");
     // Ply 30, black Kg6: mated in 12 with Ke7, mated in 7 after Kg6.
