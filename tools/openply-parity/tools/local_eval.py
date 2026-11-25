@@ -480,6 +480,10 @@ def search_result_from_output(output: list[str], elapsed_ms: int) -> SearchResul
     )
 
 
+class StockfishDiedError(RuntimeError):
+    """Stockfish exited or closed a UCI stream unexpectedly."""
+
+
 class Stockfish:
     """One persistent UCI engine with a queued reader and bounded waits."""
 
@@ -524,11 +528,18 @@ class Stockfish:
         self._lines.put(None)
 
     def _send(self, command: str) -> None:
-        if self._process.poll() is not None:
-            raise RuntimeError(f"Stockfish exited with code {self._process.returncode}")
+        return_code = self._process.poll()
+        if return_code is not None:
+            raise StockfishDiedError(f"Stockfish exited with code {return_code}")
         assert self._process.stdin is not None
-        self._process.stdin.write(command + "\n")
-        self._process.stdin.flush()
+        try:
+            self._process.stdin.write(command + "\n")
+            self._process.stdin.flush()
+        except (OSError, ValueError) as error:
+            return_code = self._process.poll()
+            raise StockfishDiedError(
+                f"Stockfish stdin closed (return code: {return_code})"
+            ) from error
 
     def _read_through(self, prefix: str) -> list[str]:
         deadline = time.monotonic() + self.timeout_seconds
@@ -542,7 +553,10 @@ class Stockfish:
             except queue.Empty as error:
                 raise TimeoutError(f"timed out waiting for Stockfish {prefix}") from error
             if line is None:
-                raise RuntimeError("Stockfish stdout closed")
+                return_code = self._process.poll()
+                raise StockfishDiedError(
+                    f"Stockfish stdout closed (return code: {return_code})"
+                )
             output.append(line)
             if line.startswith(prefix):
                 return output
@@ -573,22 +587,41 @@ class Stockfish:
         return search_result_from_output(output, elapsed_ms)
 
     def close(self) -> None:
+        """Best-effort cleanup that cannot replace an active analysis exception."""
+
         if self._process.poll() is None:
             try:
                 self._send("quit")
+            except (OSError, RuntimeError, ValueError):
+                pass
+            try:
                 self._process.wait(timeout=10)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired):
-                self._process.terminate()
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    self._process.terminate()
+                except OSError:
+                    pass
                 try:
                     self._process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self._process.kill()
-                    self._process.wait(timeout=5)
-        if self._process.stdin is not None:
-            self._process.stdin.close()
-        if self._process.stdout is not None:
-            self._process.stdout.close()
-        self._reader.join(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    try:
+                        self._process.kill()
+                    except OSError:
+                        pass
+                    try:
+                        self._process.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+        for stream in (self._process.stdin, self._process.stdout):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
+        try:
+            self._reader.join(timeout=5)
+        except RuntimeError:
+            pass
 
     def __enter__(self) -> Stockfish:
         return self
