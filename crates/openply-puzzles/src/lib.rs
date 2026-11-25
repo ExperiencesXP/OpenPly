@@ -3,3 +3,4 @@
 pub mod csv;
 pub mod glicko;
 pub mod model;
+pub mod starter;
