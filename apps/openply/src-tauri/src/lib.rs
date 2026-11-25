@@ -183,10 +183,15 @@ pub fn run() {
                 }
             });
             // A link that started this process is reported here rather than through the event.
+            // The webview subscribes during Shell.start(), so defer delivery until it has mounted.
             if let Ok(Some(urls)) = app.deep_link().get_current() {
-                for url in urls {
-                    dispatch_link(&handle, url.as_str());
-                }
+                let startup = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                    for url in urls {
+                        dispatch_link(&startup, url.as_str());
+                    }
+                });
             }
             // On Windows and Linux the scheme registration is a registry/desktop entry for a built
             // binary, so development registers the configured schemes for the running executable.
