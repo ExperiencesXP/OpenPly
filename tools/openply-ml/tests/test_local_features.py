@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from openply_ml.local_features import (  # noqa: E402
     local_engineered_features,
     local_feature_names,
+    local_native_input,
     local_same_search_best,
 )
 
@@ -114,6 +115,17 @@ class LocalFeatureTests(unittest.TestCase):
         self.assertEqual(features["after_mate"], -2.0)
         self.assertEqual(features["best_score_cp"], 7000.0)
         self.assertEqual(features["after_score_cp"], -7000.0)
+
+    def test_native_input_preserves_white_pov_scores_and_explicit_missing_lines(self) -> None:
+        value = local_record(fen_before="8/8/8/8/8/8/3PP3/4K3 b - - 0 5")
+        value["local_before"]["played_move"] = None
+        native = local_native_input(value)
+        self.assertFalse(native["mover_is_white"])
+        self.assertEqual(native["after_eval_cp_white"], 70)
+        self.assertIsNone(native["played_eval_cp_white"])
+        self.assertIsNone(native["played_multipv_rank"])
+        self.assertFalse(native["played_is_best"])
+        self.assertEqual(native["previous_class"], "book")
 
     def test_feature_order_excludes_identity_eval_depth_and_san(self) -> None:
         names = local_feature_names(include_rating=True)

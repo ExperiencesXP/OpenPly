@@ -8,8 +8,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+mod local;
+pub use local::LocalFeatures;
+
 const MODEL_FORMAT: &str = "openply-hist-gradient-boosting-v1";
+const LOGISTIC_MODEL_FORMAT: &str = "openply-logistic-regression-v1";
 const EMBEDDED_MODEL: &str = include_str!("../model/chesscom-plain-v1.json");
+const LOCAL_EMBEDDED_MODEL: &str = include_str!("../model/chesscom-local-plain-v1.json");
 const PREVIOUS_CLASSES: [&str; 11] = [
     "best",
     "excellent",
@@ -225,8 +230,22 @@ pub struct Model {
     format: String,
     feature_names: Vec<String>,
     classes: Vec<String>,
+    #[serde(default)]
     baseline_prediction: Vec<f64>,
+    #[serde(default)]
     trees: Vec<Vec<Tree>>,
+    #[serde(default)]
+    imputer_medians: Vec<f64>,
+    #[serde(default)]
+    missing_indicator_features: Vec<usize>,
+    #[serde(default)]
+    scaler_mean: Vec<f64>,
+    #[serde(default)]
+    scaler_scale: Vec<f64>,
+    #[serde(default)]
+    intercept: Vec<f64>,
+    #[serde(default)]
+    coefficients: Vec<Vec<f64>>,
     provenance: Value,
 }
 
@@ -241,6 +260,11 @@ impl Model {
     /// Load the selected, embedded chess.com plain-label model.
     pub fn embedded() -> Result<Self, ModelError> {
         Self::from_json(EMBEDDED_MODEL)
+    }
+
+    /// Load the separate local-trained candidate without changing the previous embedded model.
+    pub fn local_embedded() -> Result<Self, ModelError> {
+        Self::from_json(LOCAL_EMBEDDED_MODEL)
     }
 
     pub fn include_rating(&self) -> bool {
@@ -262,7 +286,15 @@ impl Model {
     /// Predict from raw inputs; deterministic Best bypasses all learned trees.
     pub fn predict(&self, features: &Features) -> Prediction {
         if features.played_is_best {
-            return best_prediction(self.classes.len());
+            return best_prediction(&self.classes);
+        }
+        self.predict_inner(&features.vector(self.include_rating()))
+    }
+
+    /// Predict from raw local-MultiPV inputs; deterministic Best bypasses learned inference.
+    pub fn predict_local(&self, features: &LocalFeatures) -> Prediction {
+        if features.played_is_best {
+            return best_prediction(&self.classes);
         }
         self.predict_inner(&features.vector(self.include_rating()))
     }
@@ -280,22 +312,54 @@ impl Model {
     }
 
     fn predict_inner(&self, vector: &[f64]) -> Prediction {
-        let mut raw = self.baseline_prediction.clone();
-        for class_trees in &self.trees {
-            for (class_index, tree) in class_trees.iter().enumerate() {
-                let mut node = &tree.nodes[0];
-                while !node.is_leaf {
-                    let value = vector[node.feature];
-                    let go_left = if value.is_nan() {
-                        node.missing_left
-                    } else {
-                        value <= node.threshold
-                    };
-                    node = &tree.nodes[if go_left { node.left } else { node.right }];
+        let raw = if self.format == LOGISTIC_MODEL_FORMAT {
+            let mut transformed: Vec<f64> = vector
+                .iter()
+                .zip(&self.imputer_medians)
+                .map(|(value, median)| if value.is_nan() { *median } else { *value })
+                .collect();
+            transformed.extend(
+                self.missing_indicator_features
+                    .iter()
+                    .map(|index| if vector[*index].is_nan() { 1.0 } else { 0.0 }),
+            );
+            let standardized: Vec<f64> = transformed
+                .iter()
+                .zip(&self.scaler_mean)
+                .zip(&self.scaler_scale)
+                .map(|((value, mean), scale)| (value - mean) / scale)
+                .collect();
+            self.intercept
+                .iter()
+                .zip(&self.coefficients)
+                .map(|(intercept, coefficients)| {
+                    intercept
+                        + standardized
+                            .iter()
+                            .zip(coefficients)
+                            .map(|(value, coefficient)| value * coefficient)
+                            .sum::<f64>()
+                })
+                .collect()
+        } else {
+            let mut raw = self.baseline_prediction.clone();
+            for class_trees in &self.trees {
+                for (class_index, tree) in class_trees.iter().enumerate() {
+                    let mut node = &tree.nodes[0];
+                    while !node.is_leaf {
+                        let value = vector[node.feature];
+                        let go_left = if value.is_nan() {
+                            node.missing_left
+                        } else {
+                            value <= node.threshold
+                        };
+                        node = &tree.nodes[if go_left { node.left } else { node.right }];
+                    }
+                    raw[class_index] += node.value;
                 }
-                raw[class_index] += node.value;
             }
-        }
+            raw
+        };
 
         let peak = raw.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let exponentials: Vec<f64> = raw.iter().map(|value| (value - peak).exp()).collect();
@@ -308,6 +372,12 @@ impl Model {
                 best_index = index;
             }
         }
+        if self.classes.iter().any(|class| class == "best") {
+            return Prediction {
+                label: self.classes[best_index].clone(),
+                probabilities: learned_probabilities,
+            };
+        }
         let mut probabilities = Vec::with_capacity(self.classes.len() + 1);
         probabilities.push(0.0);
         probabilities.extend(learned_probabilities);
@@ -318,7 +388,7 @@ impl Model {
     }
 
     fn validate(&self) -> Result<(), ModelError> {
-        if self.format != MODEL_FORMAT {
+        if self.format != MODEL_FORMAT && self.format != LOGISTIC_MODEL_FORMAT {
             return Err(ModelError::Invalid(format!(
                 "unsupported format {}",
                 self.format
@@ -328,6 +398,29 @@ impl Model {
             return Err(ModelError::Invalid(
                 "features and classes must not be empty".to_string(),
             ));
+        }
+        if self.format == LOGISTIC_MODEL_FORMAT {
+            let transformed = self.feature_names.len() + self.missing_indicator_features.len();
+            if self.imputer_medians.len() != self.feature_names.len()
+                || self.scaler_mean.len() != transformed
+                || self.scaler_scale.len() != transformed
+                || self.intercept.len() != self.classes.len()
+                || self.coefficients.len() != self.classes.len()
+                || self
+                    .missing_indicator_features
+                    .iter()
+                    .any(|index| *index >= self.feature_names.len())
+                || self
+                    .scaler_scale
+                    .iter()
+                    .any(|scale| !scale.is_finite() || *scale <= 0.0)
+                || self.coefficients.iter().any(|row| row.len() != transformed)
+            {
+                return Err(ModelError::Invalid(
+                    "logistic dimensions or scales are invalid".to_string(),
+                ));
+            }
+            return Ok(());
         }
         if self.baseline_prediction.len() != self.classes.len() {
             return Err(ModelError::Invalid(
@@ -363,11 +456,12 @@ impl Model {
     }
 }
 
-fn best_prediction(learned_classes: usize) -> Prediction {
+fn best_prediction(classes: &[String]) -> Prediction {
+    let best_index = classes.iter().position(|class| class == "best");
+    let mut probabilities = vec![0.0; classes.len() + usize::from(best_index.is_none())];
+    probabilities[best_index.unwrap_or(0)] = 1.0;
     Prediction {
         label: "best".to_string(),
-        probabilities: std::iter::once(1.0)
-            .chain(std::iter::repeat_n(0.0, learned_classes))
-            .collect(),
+        probabilities,
     }
 }
