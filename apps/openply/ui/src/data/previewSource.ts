@@ -4,6 +4,7 @@ import type {
   AccountPlatform,
   AnalysisProgress,
   AppSource,
+  BatchReport,
   DeepLinkEvent,
   EngineStatus,
   GameQuery,
@@ -11,6 +12,8 @@ import type {
   LibraryRow,
   LinkHostReport,
   Platform,
+  QueueEntry,
+  QueueSnapshot,
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
@@ -24,7 +27,9 @@ import { FixtureSource } from './fixtureSource';
 import type { InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './previewInsights';
 import type { SetSettingsOptions } from './source';
+import { rungOf } from '../logic/queue';
 import {
+  type AnalysisDepth,
   type Color,
   type Game,
   type GameAnalysis,
@@ -159,11 +164,13 @@ function shallower(analysis: GameAnalysis, level: Level, salt: number): GameAnal
   };
 }
 
-interface Job {
-  id: string;
-  timers: ReturnType<typeof setTimeout>[];
-  pass: number;
+/** The game being analysed right now (the preview's single worker). */
+interface RunningJob extends QueueEntry {
+  cancelled: boolean;
 }
+
+/** Most threads the preview's Threads setting accepts (a pretend 8-core machine). */
+const PREVIEW_MAX_THREADS = 7;
 
 export class PreviewSource extends FixtureSource implements AppSource {
   readonly kind = 'preview' as const;
@@ -172,8 +179,13 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private bundles = new Map<string, ReviewBundle>();
   /** Analysis progress per game id: how many passes are stored (0..3). */
   private passesDone = new Map<string, number>();
-  private jobs = new Map<string, Job>();
-  private queueOrder: string[] = [];
+  private waiting: QueueEntry[] = [];
+  private running: RunningJob | null = null;
+  private paused = false;
+  private resumeWaiters: (() => void)[] = [];
+  /** Milliseconds per position the replay used at each rung, like the shell's measured pace. */
+  private rungMs: (number | null)[] = [null, null, null];
+  private queueHandlers = new Set<(s: QueueSnapshot) => void>();
   private progressHandlers = new Set<(p: AnalysisProgress) => void>();
   private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
@@ -225,6 +237,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
         });
     }
     this.games = games;
+    // Real archives hold analyses of every depth: most at the maximum, some stopped at deep or fast.
+    games.forEach((g, i) => {
+      if (i < 3 || !g.analysed) return;
+      const h = hash(i * 7 + 3) % 100;
+      if (h >= 55) this.passesDone.set(g.id, h < 85 ? 2 : 1);
+    });
   }
 
   /* ---------------------------------------------------------------- persistence */
@@ -416,7 +434,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (!this.settingsCache) {
       const stored = this.readJson<Partial<ReviewSettings>>(SETTINGS_KEY, {});
       const base = await super.getSettings();
-      this.settingsCache = { ...base, sealed_live: false, engine_path: null, engine_depths: null, ...stored };
+      this.settingsCache = { ...base, sealed_live: false, engine_path: null, engine_depths: null, engine_threads: null, ...stored };
     }
     return { ...this.settingsCache };
   }
@@ -427,7 +445,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (wantsLive && !current.sealed_live && options.acknowledgedWarning !== true) {
       throw new Error('settings: sealed live analysis can only be enabled with acknowledged_warning: true');
     }
-    this.settingsCache = { ...settings, sealed_live: wantsLive };
+    const threads = settings.engine_threads;
+    this.settingsCache = {
+      ...settings,
+      sealed_live: wantsLive,
+      engine_threads: threads == null ? null : Math.max(1, Math.min(PREVIEW_MAX_THREADS, Math.round(threads))),
+    };
     this.writeJson(SETTINGS_KEY, this.settingsCache);
     return { ...this.settingsCache };
   }
@@ -633,60 +656,179 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length);
   }
 
-  async requestAnalysis(id: string): Promise<RequestOutcome> {
-    await this.ready;
-    const g = this.find(id);
-    if (this.jobs.has(id)) return this.jobs.get(id)?.pass === -1 ? 'already_queued' : 'already_running';
-    const job: Job = { id, timers: [], pass: -1 };
-    this.jobs.set(id, job);
-    this.queueOrder.push(id);
-    this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'queued' });
-    const total = (g.imported?.moves.length ?? 50) + 1;
-    const at = (ms: number, fn: () => void) => job.timers.push(globalThis.setTimeout(fn, ms));
+  /** Stored rungs of a game's analysis: 0 = none, 1 = fast, 2 = deep, 3 = maximum. */
+  private rungsStored(g: PreviewGame): number {
+    return g.analysed ? (this.passesDone.get(g.id) ?? 3) : 0;
+  }
 
-    if (!g.template) {
-      // Imported in the browser: there is no engine to run.
-      at(500, () => {
-        this.finish(id);
-        this.emit({ gameId: id, pass: 0, total, depth: 0, status: 'failed' });
-      });
+  private positionsOf(g: PreviewGame): number {
+    return (g.imported?.moves.length ?? 50) + 1;
+  }
+
+  /** Queue one game; no events besides its own `queued`, so a batch can send one queue event. */
+  private enqueue(id: string, target: AnalysisDepth): RequestOutcome {
+    const g = this.find(id);
+    if (this.running?.id === id) return 'already_running';
+    const waiting = this.waiting.find((w) => w.id === id);
+    if (waiting) {
+      if (rungOf(target) > rungOf(waiting.target)) waiting.target = target;
+      return 'already_queued';
+    }
+    const last = rungOf(target);
+    const stored = this.rungsStored(g);
+    if (stored > last) {
+      // Already at least as deep as asked: nothing to run.
+      this.emit({ gameId: id, pass: last, total: this.positionsOf(g), depth: PASS_DEPTHS[stored - 1] as number, status: 'complete', target, passes: last + 1 });
       return 'queued';
     }
-
-    let t = 350;
-    for (let pass = 0; pass < 3; pass++) {
-      const steps = 12;
-      at(t, () => (job.pass = pass));
-      for (let k = 0; k < steps; k++) {
-        const index = Math.round(((k + 1) / steps) * (total - 1));
-        at(t + 60 + k * (pass === 0 ? 90 : 140), () => this.emit({ gameId: id, pass, index, total, depth: PASS_DEPTHS[pass] as number, status: 'running' }));
-      }
-      t += 60 + steps * (pass === 0 ? 90 : 140) + 80;
-      at(t, () => {
-        this.passesDone.set(id, pass + 1);
-        g.analysed = true;
-        const complete = pass === 2;
-        if (complete) this.finish(id);
-        this.emit({ gameId: id, pass, total, depth: PASS_DEPTHS[pass] as number, status: complete ? 'complete' : 'partial' });
-      });
-      t += 900;
-    }
+    this.waiting.push({ id, target, positions: this.positionsOf(g), firstRung: stored });
+    this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'queued', target, passes: last + 1 });
     return 'queued';
   }
 
-  private finish(id: string): void {
-    const job = this.jobs.get(id);
-    if (job) job.timers.forEach((x) => globalThis.clearTimeout(x));
-    this.jobs.delete(id);
-    this.queueOrder = this.queueOrder.filter((x) => x !== id);
+  async requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome> {
+    await this.ready;
+    const settings = await this.getSettings();
+    const outcome = this.enqueue(id, target ?? settings.analysis_depth);
+    this.emitQueue();
+    this.pump();
+    return outcome;
+  }
+
+  async requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport> {
+    await this.ready;
+    await this.latency();
+    const settings = await this.getSettings();
+    const report: BatchReport = { queued: 0, already_queued: 0, already_running: 0, missing: [] };
+    for (const id of ids) {
+      if (!this.games.some((g) => g.id === id)) {
+        report.missing.push(id);
+        continue;
+      }
+      const outcome = this.enqueue(id, target ?? settings.analysis_depth);
+      if (outcome === 'queued') report.queued++;
+      else if (outcome === 'already_queued') report.already_queued++;
+      else report.already_running++;
+    }
+    this.emitQueue();
+    this.pump();
+    return report;
+  }
+
+  /** Start the next waiting game when the worker is free and the queue is not paused. */
+  private pump(): void {
+    if (this.running || this.paused) return;
+    const next = this.waiting.shift();
+    if (!next) return;
+    const job: RunningJob = { ...next, cancelled: false };
+    this.running = job;
+    this.emitQueue();
+    void this.replay(job).finally(() => {
+      if (this.running === job) this.running = null;
+      this.emitQueue();
+      this.pump();
+    });
+  }
+
+  /** A pause-aware, cancel-aware wait: false when the job was cancelled meanwhile. */
+  private async tick(job: RunningJob, ms: number): Promise<boolean> {
+    while (this.paused && !job.cancelled) await new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
+    if (job.cancelled) return false;
+    await new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+    return !job.cancelled;
+  }
+
+  /** The three-pass replay, from the first missing rung up to the request's target and no further. */
+  private async replay(job: RunningJob): Promise<void> {
+    const g = this.find(job.id);
+    const total = job.positions;
+    const last = rungOf(job.target);
+    const passes = last + 1;
+    if (!(await this.tick(job, 350))) return;
+    if (!g.template) {
+      // Imported in the browser: there is no engine to run.
+      if (!(await this.tick(job, 150))) return;
+      this.emit({ gameId: job.id, pass: 0, total, depth: 0, status: 'failed', target: job.target, passes });
+      return;
+    }
+    this.emit({ gameId: job.id, pass: job.firstRung, total, depth: 0, status: 'running', target: job.target, passes });
+    for (let pass = job.firstRung; pass <= last; pass++) {
+      const steps = 12;
+      const stepMs = pass === 0 ? 90 : 140;
+      for (let k = 0; k < steps; k++) {
+        if (!(await this.tick(job, stepMs))) return;
+        const index = Math.round(((k + 1) / steps) * (total - 1));
+        this.emit({ gameId: job.id, pass, index, total, depth: PASS_DEPTHS[pass] as number, status: 'running', target: job.target, passes });
+      }
+      this.rungMs[pass] = Math.max(1, Math.round((steps * stepMs) / total));
+      if (!(await this.tick(job, 80))) return;
+      this.passesDone.set(job.id, pass + 1);
+      g.analysed = true;
+      this.emit({ gameId: job.id, pass, total, depth: PASS_DEPTHS[pass] as number, status: pass === last ? 'complete' : 'partial', target: job.target, passes });
+      if (pass < last && !(await this.tick(job, 300))) return;
+    }
   }
 
   async cancelAnalysis(id: string): Promise<boolean> {
-    const job = this.jobs.get(id);
-    if (!job) return false;
-    this.finish(id);
+    const stopped = this.stop(id);
+    if (stopped) this.emitQueue();
+    return stopped;
+  }
+
+  private stop(id: string): boolean {
+    if (this.running?.id === id) {
+      if (this.running.cancelled) return false;
+      this.running.cancelled = true;
+      const waiters = this.resumeWaiters.splice(0);
+      waiters.forEach((w) => w());
+      this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'cancelled' });
+      return true;
+    }
+    const at = this.waiting.findIndex((w) => w.id === id);
+    if (at < 0) return false;
+    this.waiting.splice(at, 1);
     this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'cancelled' });
     return true;
+  }
+
+  async cancelAllAnalysis(): Promise<number> {
+    const ids = [...(this.running ? [this.running.id] : []), ...this.waiting.map((w) => w.id)];
+    const stopped = ids.filter((id) => this.stop(id)).length;
+    if (stopped > 0) this.emitQueue();
+    return stopped;
+  }
+
+  async pauseAnalysis(): Promise<void> {
+    this.paused = true;
+    this.emitQueue();
+  }
+
+  async resumeAnalysis(): Promise<void> {
+    this.paused = false;
+    const waiters = this.resumeWaiters.splice(0);
+    waiters.forEach((w) => w());
+    this.emitQueue();
+    this.pump();
+  }
+
+  async analysisQueue(): Promise<QueueSnapshot> {
+    return this.snapshot();
+  }
+
+  private snapshot(): QueueSnapshot {
+    const active = this.running ? { id: this.running.id, target: this.running.target, positions: this.running.positions, firstRung: this.running.firstRung } : null;
+    return {
+      paused: this.paused,
+      active,
+      queued: this.waiting.map((w) => ({ ...w })),
+      queuedCount: this.waiting.length,
+      msPerPosition: [...this.rungMs],
+    };
+  }
+
+  private emitQueue(): void {
+    const snapshot = this.snapshot();
+    for (const h of this.queueHandlers) h(snapshot);
   }
 
   private emit(p: AnalysisProgress): void {
@@ -698,18 +840,20 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async engineStatus(): Promise<EngineStatus> {
+    const threads = (await this.getSettings()).engine_threads ?? 2;
     return {
       path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
       name: 'Stockfish 19 (preview, not running)',
-      running: this.jobs.size > 0,
+      running: this.running != null,
       candidates: [
         { path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe', name: 'Stockfish 19' },
         { path: 'C:\\Program Files\\Lichess\\stockfish.exe', name: 'Stockfish 18' },
       ],
-      threads: 7,
+      threads,
+      max_threads: PREVIEW_MAX_THREADS,
       hash_mb: 512,
-      queued: Math.max(0, this.queueOrder.length - 1),
-      active: this.queueOrder[0] ?? null,
+      queued: this.waiting.length,
+      active: this.running?.id ?? null,
     };
   }
 
@@ -742,6 +886,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     this.progressHandlers.add(handler);
     return () => this.progressHandlers.delete(handler);
+  }
+
+  async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {
+    this.queueHandlers.add(handler);
+    return () => this.queueHandlers.delete(handler);
   }
 
   async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {

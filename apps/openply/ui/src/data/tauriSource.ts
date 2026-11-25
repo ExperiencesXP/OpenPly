@@ -5,6 +5,7 @@ import type {
   AccountPlatform,
   AnalysisProgress,
   AppSource,
+  BatchReport,
   DeepLinkEvent,
   EngineStatus,
   GameQuery,
@@ -12,6 +13,7 @@ import type {
   LibraryRow,
   LinkHostReport,
   Platform,
+  QueueSnapshot,
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
@@ -21,7 +23,7 @@ import type {
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type { SetSettingsOptions } from './source';
-import type { CoachNote, Game, GameAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
+import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -143,12 +145,32 @@ export class TauriSource implements AppSource {
     return call<InsightsReport>('get_insights', { filter });
   }
 
-  requestAnalysis(id: string): Promise<RequestOutcome> {
-    return call<RequestOutcome>('request_analysis', { id });
+  requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome> {
+    return call<RequestOutcome>('request_analysis', { id, target: target ?? null });
+  }
+
+  requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport> {
+    return call<BatchReport>('request_analysis_batch', { ids, target: target ?? null });
   }
 
   cancelAnalysis(id: string): Promise<boolean> {
     return call<boolean>('cancel_analysis', { id });
+  }
+
+  cancelAllAnalysis(): Promise<number> {
+    return call<number>('cancel_all_analysis');
+  }
+
+  async pauseAnalysis(): Promise<void> {
+    await call<void>('pause_analysis');
+  }
+
+  async resumeAnalysis(): Promise<void> {
+    await call<void>('resume_analysis');
+  }
+
+  analysisQueue(): Promise<QueueSnapshot> {
+    return call<QueueSnapshot>('analysis_queue');
   }
 
   engineStatus(): Promise<EngineStatus> {
@@ -174,6 +196,10 @@ export class TauriSource implements AppSource {
 
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     return listen<AnalysisProgress>('analysis-progress', (event) => handler(event.payload));
+  }
+
+  async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {
+    return listen<QueueSnapshot>('analysis-queue', (event) => handler(event.payload));
   }
 
   async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {

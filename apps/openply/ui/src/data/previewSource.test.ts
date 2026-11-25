@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnalysisProgress } from './appTypes';
+import type { AnalysisProgress, QueueSnapshot } from './appTypes';
 import { PreviewSource, PREVIEW_SEALED_LIVE_WARNING, splitPgn } from './previewSource';
 import { isNotAnalysed } from '../logic/refine';
 import { DEFAULT_SETTINGS } from './types';
@@ -38,7 +38,7 @@ describe('PreviewSource archive', () => {
     expect(analysed.black?.name).toBeTruthy();
     expect(analysed.time_control_raw).toBeTruthy();
     expect(analysed.favourite).toBe(false);
-    expect(analysed.analysis_depth).toBe(24);
+    expect(analysed.analysis_depth).toBeGreaterThanOrEqual(12);
     expect(analysed.ply_count).toBeGreaterThan(0);
 
     const byAccuracy = await src.listLibrary({ sort: 'accuracy_first', limit: 120 });
@@ -84,7 +84,7 @@ describe('PreviewSource analysis queue', () => {
     const events: AnalysisProgress[] = [];
     await src.onAnalysisProgress((p) => events.push(p));
 
-    expect(await src.requestAnalysis(target.id)).toBe('queued');
+    expect(await src.requestAnalysis(target.id, 'maximum')).toBe('queued');
     expect(events[0]?.status).toBe('queued');
     await vi.advanceTimersByTimeAsync(30_000);
 
@@ -107,10 +107,94 @@ describe('PreviewSource analysis queue', () => {
         seen.push({ depth: b.analysis.depth, classes: b.analysis.plies.map((x) => x.class).join(',') });
       }
     });
-    await src.requestAnalysis(target.id);
+    await src.requestAnalysis(target.id, 'maximum');
     await vi.advanceTimersByTimeAsync(30_000);
     expect(seen.map((s) => s.depth)).toEqual([12, 18, 24]);
     expect(seen[0]?.classes).not.toBe(seen[2]?.classes);
+  });
+
+  it('stops at the depth the user chose when the request names no target', async () => {
+    const src = new PreviewSource(40, 0);
+    const target = (await src.listLibrary({ limit: 40 })).find((r) => !r.analysed)!;
+    const events: AnalysisProgress[] = [];
+    await src.onAnalysisProgress((p) => events.push(p));
+    // The default setting is Deep: depth 18, never 24.
+    await src.requestAnalysis(target.id);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const done = events.filter((e) => e.index == null && (e.status === 'partial' || e.status === 'complete'));
+    expect(done.map((e) => e.depth)).toEqual([12, 18]);
+    expect(done.at(-1)).toMatchObject({ status: 'complete', target: 'deep', passes: 2 });
+    expect((await src.getBundle(target.id)).analysis.depth).toBe(18);
+    const row = (await src.listLibrary({ limit: 40 })).find((r) => r.id === target.id)!;
+    expect(row.analysis_depth).toBe(18);
+  });
+
+  it('deepens a stored analysis by running only the missing rung', async () => {
+    const src = new PreviewSource(40, 0);
+    const target = (await src.listLibrary({ limit: 40 })).find((r) => !r.analysed)!;
+    await src.requestAnalysis(target.id, 'deep');
+    await vi.advanceTimersByTimeAsync(30_000);
+    const events: AnalysisProgress[] = [];
+    await src.onAnalysisProgress((p) => events.push(p));
+    await src.requestAnalysis(target.id, 'maximum');
+    await vi.advanceTimersByTimeAsync(30_000);
+    const done = events.filter((e) => e.index == null && (e.status === 'partial' || e.status === 'complete'));
+    expect(done.map((e) => [e.pass, e.depth, e.status])).toEqual([[2, 24, 'complete']]);
+    expect((await src.getBundle(target.id)).analysis.depth).toBe(24);
+    // Nothing left to do: a repeat is answered at once.
+    events.length = 0;
+    await src.requestAnalysis(target.id, 'maximum');
+    expect(events.map((e) => e.status)).toEqual(['complete']);
+  });
+
+  it('runs a batch one game at a time, tells the queue apart and measures the pace', async () => {
+    const src = new PreviewSource(40, 0);
+    const rows = (await src.listLibrary({ limit: 40 })).filter((r) => !r.analysed).slice(0, 3);
+    const snapshots: QueueSnapshot[] = [];
+    await src.onAnalysisQueue((s) => snapshots.push(s));
+    const events: AnalysisProgress[] = [];
+    await src.onAnalysisProgress((p) => events.push(p));
+
+    const report = await src.requestAnalysisBatch([...rows.map((r) => r.id), 'nope', rows[0]!.id], 'fast');
+    expect(report).toEqual({ queued: 3, already_queued: 1, already_running: 0, missing: ['nope'] });
+    // One event for the whole batch (everything waiting), then one when the first game starts.
+    expect(snapshots[0]).toMatchObject({ active: null, queuedCount: 3 });
+    expect(snapshots[1]?.active?.id).toBe(rows[0]!.id);
+    expect(snapshots[1]?.queuedCount).toBe(2);
+    expect(await src.analysisQueue()).toMatchObject({ paused: false, queuedCount: 2 });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    const order = events.filter((e) => e.status === 'complete').map((e) => e.gameId);
+    expect(order).toEqual(rows.map((r) => r.id));
+    const last = snapshots.at(-1)!;
+    expect(last.active).toBeNull();
+    expect(last.queuedCount).toBe(0);
+    expect(last.msPerPosition[0]).toBeGreaterThan(0);
+    expect(last.msPerPosition[2]).toBeNull();
+  });
+
+  it('pauses between positions, resumes where it stopped and cancels everything', async () => {
+    const src = new PreviewSource(40, 0);
+    const rows = (await src.listLibrary({ limit: 40 })).filter((r) => !r.analysed).slice(0, 3);
+    const events: AnalysisProgress[] = [];
+    await src.onAnalysisProgress((p) => events.push(p));
+    await src.requestAnalysisBatch(rows.map((r) => r.id), 'deep');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await src.pauseAnalysis();
+    await vi.advanceTimersByTimeAsync(300);
+    const seen = events.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(events.length).toBe(seen);
+    expect((await src.analysisQueue()).paused).toBe(true);
+    await src.resumeAnalysis();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(events.length).toBeGreaterThan(seen);
+
+    expect(await src.cancelAllAnalysis()).toBe(3);
+    expect(await src.cancelAllAnalysis()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events.filter((e) => e.status === 'complete')).toHaveLength(0);
+    expect(await src.analysisQueue()).toMatchObject({ active: null, queuedCount: 0 });
   });
 
   it('cancels a queued game and reports it', async () => {
@@ -157,6 +241,18 @@ describe('PreviewSource settings and the during-game warning', () => {
     const s = await new PreviewSource(5, 0).getSettings();
     expect(s.theme).toBe(DEFAULT_SETTINGS.theme);
     expect(s.sealed_live).toBe(false);
+    expect(s.analysis_depth).toBe('deep');
+    expect(s.engine_threads ?? null).toBeNull();
+  });
+
+  it('keeps the threads setting within the machine and reports it', async () => {
+    const src = new PreviewSource(5, 0);
+    const s = await src.getSettings();
+    expect((await src.engineStatus()).threads).toBe(2);
+    expect((await src.setSettings({ ...s, engine_threads: 4 })).engine_threads).toBe(4);
+    expect((await src.engineStatus()).threads).toBe(4);
+    expect((await src.setSettings({ ...s, engine_threads: 99 })).engine_threads).toBe((await src.engineStatus()).max_threads);
+    expect((await src.setSettings({ ...s, engine_threads: 0 })).engine_threads).toBe(1);
   });
 
   it('reads the current Ply Link registration before and after explicit changes', async () => {
