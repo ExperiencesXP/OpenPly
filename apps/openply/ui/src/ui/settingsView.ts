@@ -210,9 +210,9 @@ export class SettingsView {
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Threads</span><span class="set-hint">More threads analyse faster but use more of your processor, which leaves less for everything else you are doing. The default is ${defaultThreads}; the limit is ${maxThreads}, every core but one. A new count applies from the next game.</span></div>
         <form class="thr" data-form="threads">
           <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="Engine threads" aria-valuetext="${threads} ${threads === 1 ? 'thread' : 'threads'}" ${maxThreads === 1 ? 'disabled' : ''} />
-          <span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? 'thread' : 'threads'}${s.engine_threads == null ? ' \u00b7 default' : ''}</span></span>
           <div class="thr-scale" aria-hidden="true"><span>1</span><span>${maxThreads}</span></div>
-          <button class="chip-btn" type="button" data-action="resetThreads" ${s.engine_threads == null ? 'disabled' : ''}>Back to ${defaultThreads}</button>
+          <div class="thr-side"><span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? 'thread' : 'threads'}${s.engine_threads == null ? ' \u00b7 default' : ''}</span></span>
+            <button class="chip-btn" type="button" data-action="resetThreads" ${s.engine_threads == null ? 'disabled' : ''}>Back to ${defaultThreads}</button></div>
         </form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Search depth per pass</span><span class="set-hint">The three steps of the ladder: fast, deep, maximum. The Depth setting under Analysis picks how far a game climbs; deeper steps take longer and refine the grades.</span></div>
         <form class="inline-form depths" data-form="depths">
