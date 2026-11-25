@@ -1,6 +1,7 @@
 //! Practice training: curated endgames, exact tablebase judging, repertoire drills and progress.
 
 pub mod lessons;
+pub mod strength;
 pub mod tablebase;
 
 #[derive(Debug, thiserror::Error)]
