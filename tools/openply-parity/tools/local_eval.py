@@ -693,16 +693,27 @@ def _fit_metrics(
         "slope": slope,
         "intercept_cp": intercept,
         "median_absolute_error_cp": None,
+        "median_absolute_fit_residual_cp": None,
+        "median_absolute_raw_error_cp": None,
+        "mean_absolute_raw_error_cp": None,
         "mean_absolute_error_cp": None,
         "mean_error_chesscom_minus_local_cp": None,
         "r_squared": None,
     }
-    if not pairs or slope is None or intercept is None:
+    if not pairs:
+        return result
+    total = sum(weights)
+    raw_absolute = [abs(y - x) for x, y in pairs]
+    result["median_absolute_raw_error_cp"] = weighted_median(raw_absolute, weights)
+    result["mean_absolute_raw_error_cp"] = sum(
+        w * error for w, error in zip(weights, raw_absolute)
+    ) / total
+    if slope is None or intercept is None:
         return result
     errors = [y - (slope * x + intercept) for x, y in pairs]
     absolute = [abs(error) for error in errors]
-    total = sum(weights)
     result["median_absolute_error_cp"] = weighted_median(absolute, weights)
+    result["median_absolute_fit_residual_cp"] = result["median_absolute_error_cp"]
     result["mean_absolute_error_cp"] = sum(w * error for w, error in zip(weights, absolute)) / total
     result["mean_error_chesscom_minus_local_cp"] = sum(
         w * (y - x) for w, (x, y) in zip(weights, pairs)
@@ -868,6 +879,335 @@ def threshold_metrics(
     }
 
 
+def _optional_cp(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    return float(value)
+
+
+def after_played_pair(record: dict[str, Any]) -> tuple[float, float] | None:
+    local = _optional_cp(record["local_after"].get("best_cp_white"))
+    chesscom = _optional_cp(record["chesscom"].get("eval_cp_white"))
+    return (local, chesscom) if local is not None and chesscom is not None else None
+
+
+def before_best_pair(record: dict[str, Any]) -> tuple[float, float] | None:
+    local = _optional_cp(record["local_before"].get("best_cp_white"))
+    source = record["chesscom"]
+    chesscom = _optional_cp(source.get("best_eval_cp_white"))
+    if chesscom is None and source.get("played_is_best") == "1":
+        chesscom = _optional_cp(source.get("eval_cp_white"))
+    return (local, chesscom) if local is not None and chesscom is not None else None
+
+
+def effective_chesscom_best_uci(record: dict[str, Any]) -> str | None:
+    source = record["chesscom"]
+    if source.get("played_is_best") == "1":
+        return source.get("uci") or record.get("uci")
+    return source.get("best_uci") or None
+
+
+def eval_bucket(cp: float) -> str:
+    for edge, name in (
+        (-500, "(-inf,-500]"),
+        (-200, "(-500,-200]"),
+        (-50, "(-200,-50]"),
+        (50, "(-50,50]"),
+        (200, "(50,200]"),
+        (500, "(200,500]"),
+    ):
+        if cp <= edge:
+            return name
+    return "(500,inf)"
+
+
+def quantile(values: list[float], probability: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * probability
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    return ordered[lower] * (upper - position) + ordered[upper] * (position - lower)
+
+
+def distribution(values: list[float]) -> dict[str, Any]:
+    return {
+        "n": len(values),
+        "min": min(values) if values else None,
+        "p10": quantile(values, 0.10),
+        "p25": quantile(values, 0.25),
+        "median": quantile(values, 0.50),
+        "p75": quantile(values, 0.75),
+        "p90": quantile(values, 0.90),
+        "max": max(values) if values else None,
+        "mean": statistics.fmean(values) if values else None,
+    }
+
+
+def effective_sample_size(weights: list[float]) -> float:
+    denominator = sum(weight * weight for weight in weights)
+    return sum(weights) ** 2 / denominator if denominator else 0.0
+
+
+def best_uci_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
+    n = exact = top3 = 0
+    by_label: dict[str, dict[str, int]] = {}
+    for record in records:
+        expected = effective_chesscom_best_uci(record)
+        actual = record["local_before"].get("best_uci")
+        if not expected or not actual:
+            continue
+        n += 1
+        label = record["chesscom_class"]
+        by_label.setdefault(label, {"n": 0, "exact": 0})
+        by_label[label]["n"] += 1
+        agrees = expected == actual
+        exact += agrees
+        by_label[label]["exact"] += agrees
+        top3 += any(line.get("uci") == expected for line in record["local_before"].get("lines", []))
+    return {
+        "n": n,
+        "exact": exact,
+        "agreement": exact / n if n else None,
+        "top3": top3,
+        "top3_agreement": top3 / n if n else None,
+        "by_label": {
+            label: {**counts, "agreement": counts["exact"] / counts["n"]}
+            for label, counts in sorted(by_label.items())
+        },
+        "derivation": "For played_is_best=1 the played UCI is chess.com's best; otherwise best_uci is used.",
+    }
+
+
+def best_threshold(
+    great: list[float], controls: list[float], candidates: list[float]
+) -> dict[str, Any] | None:
+    if not great or not controls:
+        return None
+    metrics = [threshold_metrics(great, controls, threshold) for threshold in candidates]
+    return max(
+        metrics,
+        key=lambda item: (
+            item["balanced_accuracy"],
+            item["accuracy"],
+            item["precision"] if item["precision"] is not None else -1,
+            -abs(item["threshold"] - 0.10),
+        ),
+    )
+
+
+def _gap_groups(
+    records: list[dict[str, Any]], engine_cp_scale: float, require_best_agreement: bool = False
+) -> dict[str, Any]:
+    groups: dict[str, Any] = {"great": [], "controls": []}
+    for record in records:
+        if require_best_agreement and effective_chesscom_best_uci(record) != record["local_before"].get(
+            "best_uci"
+        ):
+            continue
+        group = "great" if record["chesscom_class"] == "great" else "controls" if record[
+            "sample_role"
+        ] == "great_control" else None
+        if group is None:
+            continue
+        try:
+            gap = gap_for_record(record, engine_cp_scale)
+        except ValueError:
+            continue
+        groups[group].append({"record": record, **gap})
+    return groups
+
+
+def _gap_distribution_block(groups: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "great_cp": distribution([row["cp"] for row in groups["great"]]),
+        "controls_cp": distribution([row["cp"] for row in groups["controls"]]),
+        "great_ep": distribution([row["ep"] for row in groups["great"]]),
+        "controls_ep": distribution([row["ep"] for row in groups["controls"]]),
+    }
+
+
+def _threshold_block(groups: dict[str, Any]) -> dict[str, Any]:
+    great_ep = [row["ep"] for row in groups["great"]]
+    controls_ep = [row["ep"] for row in groups["controls"]]
+    great_cp = [row["cp"] for row in groups["great"]]
+    controls_cp = [row["cp"] for row in groups["controls"]]
+    return {
+        "current_gap_0_10_ep": threshold_metrics(great_ep, controls_ep, 0.10),
+        "best_ep_threshold": best_threshold(
+            great_ep, controls_ep, [step / 1000 for step in range(0, 501)]
+        ),
+        "best_cp_threshold": best_threshold(great_cp, controls_cp, list(range(0, 1001, 5))),
+    }
+
+
+def matching_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
+    great = {(str(row["game_id"]), str(row["ply"])): row for row in records if row["chesscom_class"] == "great"}
+    differences: list[float] = []
+    for control in records:
+        if control["sample_role"] != "great_control" or not control.get("matched_great_key"):
+            continue
+        game_id, ply = control["matched_great_key"].rsplit(":", 1)
+        matched = great.get((game_id, ply))
+        if matched is not None:
+            differences.append(
+                abs(mover_eval_cp(control["chesscom"]) - mover_eval_cp(matched["chesscom"]))
+            )
+    return {"matched_pairs": len(differences), "absolute_mover_eval_difference_cp": distribution(differences)}
+
+
+def analyse_records(
+    records: list[dict[str, Any]], source_counts: dict[str, dict[str, int]]
+) -> dict[str, Any]:
+    """Build the complete local-vs-chess.com and Great-gap report."""
+
+    all_weights = raking_weights(records, source_counts) if records else []
+    after_indexed = [(index, pair) for index, record in enumerate(records) if (pair := after_played_pair(record))]
+    after_pairs = [pair for _, pair in after_indexed]
+    after_weights = [all_weights[index] for index, _ in after_indexed]
+    before_pairs = [pair for record in records if (pair := before_best_pair(record))]
+    after_robust_raked = theil_sen(after_pairs, after_weights)
+    slope = after_robust_raked["slope"]
+    recommended_scale = round(slope, 3) if slope is not None and 0.25 <= slope <= 4.0 else None
+
+    by_bucket: dict[str, list[tuple[float, float]]] = {}
+    for local, chesscom in after_pairs:
+        by_bucket.setdefault(eval_bucket(chesscom), []).append((local, chesscom))
+    tactical_groups: dict[str, list[tuple[float, float]]] = {"tactical": [], "quiet": []}
+    for record in records:
+        pair = after_played_pair(record)
+        if pair is not None:
+            tactical_groups["tactical" if is_tactical(record["chesscom"]) else "quiet"].append(pair)
+
+    great_current = _gap_groups(records, 1.0)
+    great_calibrated = _gap_groups(records, recommended_scale or 1.0)
+    great_agreement = _gap_groups(records, 1.0, require_best_agreement=True)
+    best_ep_candidate = _threshold_block(great_calibrated)["best_ep_threshold"]
+    if best_ep_candidate is not None and best_ep_candidate["balanced_accuracy"] >= 0.65:
+        recommended_gap = round(best_ep_candidate["threshold"], 3)
+    else:
+        recommended_gap = 0.10
+
+    mate_excluded_after = len(records) - len(after_pairs)
+    return {
+        "schema_version": 1,
+        "generated_utc": utc_now(),
+        "source": "Public 77,696-row chess.com-labelled table only; no owner game is a fitting target.",
+        "rows": len(records),
+        "unique_games": len({str(record["game_id"]) for record in records}),
+        "labels": dict(sorted(Counter(record["chesscom_class"] for record in records).items())),
+        "local_vs_chesscom": {
+            "score_pov": "White",
+            "regression_direction": "chesscom_cp = slope * local_cp + intercept_cp",
+            "after_played": {
+                "ols": regression(after_pairs),
+                "robust": theil_sen(after_pairs),
+                "corpus_raked_ols": regression(after_pairs, after_weights),
+                "corpus_raked_robust": after_robust_raked,
+                "mate_or_missing_excluded_rows": mate_excluded_after,
+                "raked_pair_effective_sample_size": effective_sample_size(after_weights),
+                "by_eval_bucket": {
+                    bucket: regression(pairs) for bucket, pairs in sorted(by_bucket.items())
+                },
+                "by_tactical": {
+                    group: {"ols": regression(pairs), "robust": theil_sen(pairs)}
+                    for group, pairs in tactical_groups.items()
+                },
+            },
+            "before_best": {"ols": regression(before_pairs), "robust": theil_sen(before_pairs)},
+            "best_uci": best_uci_metrics(records),
+        },
+        "great_gap": {
+            "comparison": "Chess.com Great versus distinct eval-matched Best controls; gap-only, not the full Great classifier.",
+            "matching": matching_metrics(records),
+            "current_engine_scale": {
+                "engine_cp_scale": 1.0,
+                **_gap_distribution_block(great_current),
+                **_threshold_block(great_current),
+            },
+            "recommended_engine_scale": {
+                "engine_cp_scale": recommended_scale or 1.0,
+                **_gap_distribution_block(great_calibrated),
+                **_threshold_block(great_calibrated),
+            },
+            "local_best_agreement_subset_current_scale": {
+                **_gap_distribution_block(great_agreement),
+                **_threshold_block(great_agreement),
+            },
+        },
+        "recommendations": {
+            "engine_cp_scale": {
+                "value": recommended_scale,
+                "intercept_cp": after_robust_raked["intercept_cp"],
+                "n": len(after_pairs),
+                "effective_sample_size": effective_sample_size(after_weights),
+                "unweighted_robust_slope": theil_sen(after_pairs)["slope"],
+                "confidence": "low",
+                "basis": "Raked weighted Theil-Sen on public-corpus CP pairs; validate independently before changing defaults.",
+            },
+            "great_only_move_gap_ep": {
+                "value": recommended_gap,
+                "current": 0.10,
+                "best_candidate": best_ep_candidate,
+                "n_great": len(great_calibrated["great"]),
+                "n_controls": len(great_calibrated["controls"]),
+                "confidence": "low",
+                "basis": "Keep 0.10 unless the matched-sample candidate reaches 0.65 balanced accuracy; no grading default was changed.",
+            },
+            "cautions": [
+                "This is a preliminary calibration, not independent validation or a fitted grading model.",
+                "Great/Brilliant and rare strata are enriched; raking corrects marginal composition, not every interaction.",
+                "Stockfish 19 depth 18 differs from chess.com engine versions and per-row depths.",
+                "Mate and missing-CP rows are excluded from CP slopes and errors and counted separately.",
+                "Multiple positions per game are correlated; confidence intervals are not claimed.",
+            ],
+        },
+        "runtime": {
+            "sum_row_elapsed_seconds": sum(record["elapsed_ms"] for record in records) / 1000,
+            "row_elapsed_ms": distribution([float(record["elapsed_ms"]) for record in records]),
+            "first_completed_utc": min((record["completed_utc"] for record in records), default=None),
+            "last_completed_utc": max((record["completed_utc"] for record in records), default=None),
+        },
+    }
+
+
+def analysis_path_for(output: Path) -> Path:
+    return output.with_name(output.stem + "-analysis.json")
+
+
+def run_analysis(args: argparse.Namespace) -> None:
+    input_path = Path(args.input)
+    with input_path.open(encoding="utf-8") as handle:
+        records = [json.loads(line) for line in handle if line.strip()]
+    summary_path = Path(args.summary) if args.summary else summary_path_for(input_path)
+    with summary_path.open(encoding="utf-8") as handle:
+        summary = json.load(handle)
+    report = analyse_records(records, summary["source_counts"])
+    report["settings"] = summary["settings"]
+    report["seed"] = summary["seed"]
+    report["sample_target"] = summary["sample_target"]
+    report["selection_rule"] = summary["selection_rule"]
+    output = Path(args.output) if args.output else analysis_path_for(input_path)
+    write_json_atomic(output, report)
+    print(
+        json.dumps(
+            {
+                "output": str(output),
+                "rows": len(records),
+                "after_played_robust": report["local_vs_chesscom"]["after_played"]["robust"],
+                "after_played_raked_robust": report["local_vs_chesscom"]["after_played"]["corpus_raked_robust"],
+                "best_uci": report["local_vs_chesscom"]["best_uci"],
+                "recommendations": report["recommendations"],
+            },
+            indent=2,
+        ),
+        flush=True,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -882,6 +1222,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--timeout", type=float, default=180.0)
     run.add_argument("--max-rows", type=int, default=None, help=argparse.SUPPRESS)
     run.set_defaults(handler=run_evaluation)
+    analyse = subparsers.add_parser("analyze", help="analyse a completed or partial JSONL sample")
+    analyse.add_argument("--input", required=True, help="local evaluation JSONL")
+    analyse.add_argument("--summary", help="run summary JSON (default: beside --input)")
+    analyse.add_argument("--output", help="analysis JSON (default: beside --input)")
+    analyse.set_defaults(handler=run_analysis)
     return parser
 
 
