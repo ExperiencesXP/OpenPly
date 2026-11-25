@@ -2786,6 +2786,7 @@ dependencies = [
  "openply-import",
  "openply-insights",
  "openply-link",
+ "openply-puzzles",
  "serde",
  "serde_json",
  "shakmaty",
@@ -2889,6 +2890,7 @@ name = "openply-puzzles"
 version = "0.1.0"
 dependencies = [
  "openply-analysis",
+ "openply-coach",
  "openply-core",
  "rusqlite",
  "serde",
