@@ -106,14 +106,13 @@ impl PracticeBackend {
         })?;
         let mut games = Vec::new();
         for summary in summaries {
-            if let Some(game) = archive.get_game(&summary.id)? {
-                if !game
+            if let Some(game) = archive.get_game(&summary.id)?
+                && !game
                     .tags
                     .iter()
                     .any(|tag| tag.eq_ignore_ascii_case("practice"))
-                {
-                    games.push(game);
-                }
+            {
+                games.push(game);
             }
         }
         let mut repertoire = repertoire::mine_repertoire(name, color, &games, max_plies.min(40));
