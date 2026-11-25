@@ -2881,6 +2881,7 @@ version = "0.1.0"
 dependencies = [
  "openply-analysis",
  "openply-core",
+ "openply-principles",
  "serde",
  "serde_json",
 ]

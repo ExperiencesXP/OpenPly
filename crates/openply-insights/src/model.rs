@@ -2,6 +2,7 @@
 //! detectors read. The report shape is what `get_insights` returns to the UI.
 
 use openply_core::{BlunderCause, Color, MoveClass, Phase, Platform, Pressure, Speed};
+use openply_principles::{PrincipleId, Severity};
 use serde::{Deserialize, Serialize};
 
 /// No claim is established below this many observations (design rule, OpenSkak section 12).
@@ -110,6 +111,27 @@ pub struct GameFacts {
     /// Even-pace per-move budget, 0 when the control is unknown or daily.
     pub budget_ms: u64,
     pub analysis: Option<AnalysisFacts>,
+    /// The owner's principle results for this game; empty without an analysis.
+    pub principles: Vec<PrincipleFacts>,
+}
+
+/// One principle for the owner in one game.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrincipleFacts {
+    pub id: PrincipleId,
+    /// Moves checked against the rule (followed it or broke it).
+    pub observations: u32,
+    pub violations: Vec<ViolationFacts>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViolationFacts {
+    pub ply: u16,
+    pub san: String,
+    pub severity: Severity,
+    pub title: String,
+    pub explanation: String,
+    pub ep_loss: f64,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -412,6 +434,55 @@ pub struct GameBrief {
     pub analysed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trend {
+    /// The violation rate fell between the older and the newer half.
+    Improving,
+    Steady,
+    Worsening,
+}
+
+/// One real move that broke a principle, with the game it is in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrincipleExample {
+    pub game_id: String,
+    pub ply: u16,
+    pub san: String,
+    pub title: String,
+    pub explanation: String,
+    pub started_at: Option<i64>,
+}
+
+/// A recurring principle pattern: descriptive counts of the owner's own moves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrincipleInsight {
+    pub id: PrincipleId,
+    pub label: String,
+    pub phase: Phase,
+    pub rule: String,
+    /// Games in which the principle was checked at least once.
+    pub games: u32,
+    /// Moves checked against the rule (followed it or broke it).
+    pub observations: u32,
+    pub violations: u32,
+    pub games_with_violations: u32,
+    /// Violations per observation; `None` without observations.
+    pub violation_rate: Option<f64>,
+    /// The newer and the older half of the games that checked the rule.
+    pub recent_rate: Option<f64>,
+    pub previous_rate: Option<f64>,
+    pub recent_observations: u32,
+    pub previous_observations: u32,
+    /// `weakness` / `strength` only from 20 observations; `observation` otherwise.
+    pub kind: Kind,
+    /// Only with at least 10 observations in each half.
+    pub trend: Option<Trend>,
+    pub status: Status,
+    /// At most three, one per game, serious first.
+    pub examples: Vec<PrincipleExample>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InsightsReport {
     pub generated_at: i64,
@@ -432,6 +503,8 @@ pub struct InsightsReport {
     pub summary: Summary,
     pub claims: Vec<Claim>,
     pub focus: Vec<Focus>,
+    /// Principle patterns over the owner's analysed games, in display order; empty when none.
+    pub principles: Vec<PrincipleInsight>,
     pub trends: Trends,
     /// Labels for the games the claims and tables link to (keyed by game id).
     pub games: std::collections::BTreeMap<String, GameBrief>,

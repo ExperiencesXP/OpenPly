@@ -9,5 +9,6 @@ license.workspace = true
 [dependencies]
 openply-core = { workspace = true }
 openply-analysis = { workspace = true }
+openply-principles = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
