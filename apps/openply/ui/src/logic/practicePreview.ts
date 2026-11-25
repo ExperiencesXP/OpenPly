@@ -1,0 +1,292 @@
+import { Chess } from 'chess.js';
+import type {
+  LessonProgress,
+  OpeningRepertoire,
+  PracticeCategoryMastery,
+  PracticeGameInput,
+  PracticeLesson,
+  PracticeMiniReview,
+  PracticeMoveChoice,
+  PracticeMoveJudgement,
+  PracticeOverview,
+  RepertoireMoveStat,
+  ReviewItem,
+  ReviewSchedule,
+  TablebaseMove,
+  TablebaseResponse,
+} from '../data/appTypes';
+import { playUci } from '../data/chessutil';
+import type { Color, Game, GameResult, MoveRecord } from '../data/types';
+import { repertoireKey } from './practiceRepertoire';
+
+const lesson = (id: string, category: string, title: string, fen: string, goal: PracticeLesson['goal'], text: string): PracticeLesson => ({
+  id,
+  category,
+  title,
+  fen,
+  goal,
+  lesson: text,
+  success_check: goal.kind === 'draw' ? 'Hold the draw.' : goal.kind === 'mate_in' ? `Mate in ${goal.moves}.` : 'Win the position.',
+});
+
+export const PREVIEW_LESSONS: PracticeLesson[] = [
+  lesson('mate-in-one', 'basic_mates', 'Mate in one', '7k/8/5KQ1/8/8/8/8/8 w - - 0 1', { kind: 'mate_in', moves: 1 }, 'Cover g7 with support from your king.'),
+  lesson('king-queen-mate', 'basic_mates', 'King and queen mate', '8/8/8/8/8/5k2/8/Q5K1 w - - 0 1', { kind: 'win' }, 'Shrink the box, then bring your king.'),
+  lesson('king-rook-mate', 'basic_mates', 'King and rook mate', '8/8/8/8/8/5k2/8/R5K1 w - - 0 1', { kind: 'win' }, 'Build a box with the rook and shrink it safely.'),
+  lesson('two-bishops-mate', 'basic_mates', 'Two bishops mate', '8/8/8/8/8/5k2/8/BB5K w - - 0 1', { kind: 'win' }, 'Keep the bishops on adjacent diagonals.'),
+  lesson('bishop-knight-mate', 'basic_mates', 'Bishop and knight mate', '8/8/8/8/8/5k2/8/BN5K w - - 0 1', { kind: 'win' }, 'Drive to a corner of your bishop colour.'),
+  lesson('opposition', 'pawn_endings', 'Hold the opposition', '8/8/8/3k4/8/3K4/3P4/8 w - - 0 1', { kind: 'draw' }, 'Use waiting moves to keep the draw.'),
+  lesson('key-squares', 'pawn_endings', 'Take the key squares', '8/3k4/8/3K4/8/3P4/8/8 w - - 0 1', { kind: 'win' }, 'Lead with the king and escort the pawn.'),
+  lesson('outside-passed-pawn', 'pawn_endings', 'Outside passed pawn', '8/8/8/3k4/8/3K1P2/6P1/8 w - - 0 1', { kind: 'win' }, 'Use the distant pawn as a decoy.'),
+  lesson('square-of-the-pawn', 'pawn_endings', 'Square of the pawn', 'k7/8/8/8/8/8/3KP3/8 w - - 0 1', { kind: 'win' }, 'Race when the king cannot enter the square.'),
+  lesson('pawn-breakthrough', 'pawn_endings', 'Pawn breakthrough', '8/pp6/8/PPP5/8/5k2/8/6K1 w - - 0 1', { kind: 'win' }, 'Sacrifice to split the defenders.'),
+  lesson('lucena', 'rook_endings', 'Lucena: build a bridge', '3K4/3P1k2/8/8/8/8/2r5/3R4 w - - 0 1', { kind: 'win' }, 'Build a bridge against the checks.'),
+  lesson('philidor', 'rook_endings', 'Philidor: sixth-rank defence', '6k1/R7/1r6/4P1K1/8/8/8/8 b - - 0 1', { kind: 'draw' }, 'Blockade, then check from behind.'),
+  lesson('vancura', 'rook_endings', 'Vancura: side checks', '8/8/8/R6k/8/6P1/6K1/1r6 b - - 0 1', { kind: 'draw' }, 'Check from the side at a distance.'),
+  lesson('cutting-king-off', 'rook_endings', 'Cut the king off', '8/8/8/8/8/4k3/8/R3K2R w - - 0 1', { kind: 'win' }, 'Make the cut before bringing your king.'),
+  lesson('wrong-coloured-bishop', 'minor_piece_endings', 'Wrong-coloured bishop', '7k/7P/8/8/8/8/3B4/6K1 w - - 0 1', { kind: 'draw' }, 'The bishop cannot control the promotion square.'),
+  lesson('knight-against-pawn', 'minor_piece_endings', 'Knight against a pawn', '8/8/8/8/3k4/8/3p4/3K1N2 w - - 0 1', { kind: 'draw' }, 'Eliminate the last pawn.'),
+  lesson('queen-against-pawn', 'queen_endings', 'Queen against a seventh-rank pawn', '8/8/8/8/8/3k4/3p4/Q5K1 w - - 0 1', { kind: 'win' }, 'Force the king in front of its pawn.'),
+];
+
+const KR_FEN = '8/8/8/8/8/5k2/8/R5K1 w - - 0 1';
+const KR_MOVES: TablebaseMove[] = [
+  { uci: 'a1e1', san: 'Re1', category: 'loss', dtm: -24, dtz: -24, checkmate: false },
+  { uci: 'a1a2', san: 'Ra2', category: 'draw', dtm: 0, dtz: 0, checkmate: false },
+];
+const FIXTURES = new Map<string, TablebaseResponse>([
+  [KR_FEN, { category: 'win', dtm: 25, dtz: 25, checkmate: false, stalemate: false, insufficient_material: false, moves: KR_MOVES }],
+  ['7k/8/5KQ1/8/8/8/8/8 w - - 0 1', { category: 'win', dtm: 1, dtz: 1, checkmate: false, stalemate: false, insufficient_material: false, moves: [{ uci: 'g6g7', san: 'Qg7#', category: 'loss', dtm: null, dtz: -1, checkmate: true }] }],
+]);
+
+function magnitude(value: number | null): number {
+  return Math.abs(value ?? 0);
+}
+
+function bestDefence(before: TablebaseResponse): TablebaseMove | null {
+  const candidates = before.category === 'loss'
+    ? before.moves.filter((move) => move.category === 'win')
+    : before.category === 'draw'
+      ? before.moves.filter((move) => move.category === 'draw')
+      : before.moves.filter((move) => move.category === 'loss');
+  return [...candidates].sort((a, b) => {
+    const resistance = before.category === 'loss' ? -1 : 1;
+    return resistance * ((magnitude(a.dtm) - magnitude(b.dtm)) || (magnitude(a.dtz) - magnitude(b.dtz))) || a.uci.localeCompare(b.uci);
+  })[0] ?? null;
+}
+
+function scheduleReview(previous: ReviewSchedule | undefined, correct: boolean, now: number): ReviewSchedule {
+  const current = previous ?? { due_at: now, interval_days: 0, ease: 2.5, repetitions: 0, lapses: 0 };
+  if (!correct) return { due_at: now + 600_000, interval_days: 0, ease: Math.max(1.3, current.ease - 0.2), repetitions: 0, lapses: current.lapses + 1 };
+  const days = current.repetitions === 0 ? 1 : current.repetitions === 1 ? 3 : Math.ceil(Math.max(1, current.interval_days) * current.ease);
+  return { due_at: now + days * 86_400_000, interval_days: days, ease: current.ease + 0.02, repetitions: current.repetitions + 1, lapses: current.lapses };
+}
+
+/** Browser-only stand-in. Desktop verification always uses TauriSource, never this class. */
+export class PracticePreviewStore {
+  private enabled = false;
+  private readonly progress = new Map<string, LessonProgress>();
+  private readonly repertoires = new Map<string, OpeningRepertoire>();
+  private readonly reviews = new Map<string, ReviewSchedule>();
+  private readonly tablebaseCache = new Map(FIXTURES);
+
+  constructor(private readonly games: () => Promise<Game[]>) {}
+
+  async practiceLessons(): Promise<PracticeLesson[]> {
+    return PREVIEW_LESSONS;
+  }
+
+  async practiceOverview(): Promise<PracticeOverview> {
+    const progress = [...this.progress.values()];
+    const categories: PracticeCategoryMastery[] = [...new Set(PREVIEW_LESSONS.map((lesson) => lesson.category))].map((category) => {
+      const lessons = PREVIEW_LESSONS.filter((lesson) => lesson.category === category);
+      const relevant = lessons.map((lesson) => this.progress.get(lesson.id)).filter((item): item is LessonProgress => !!item);
+      const completed = relevant.filter((item) => item.completions > 0).length;
+      const attempts = relevant.reduce((sum, item) => sum + item.attempts, 0);
+      const completions = relevant.reduce((sum, item) => sum + item.completions, 0);
+      return {
+        category,
+        lessons: lessons.length,
+        completed,
+        attempts,
+        completions,
+        mastery: 100 * (0.6 * completed / lessons.length + 0.4 * (attempts ? completions / attempts : 0)),
+      };
+    });
+    return { progress, categories, current_streak: Math.max(0, ...progress.map((item) => item.current_streak)) };
+  }
+
+  async practiceTablebase(fen: string): Promise<TablebaseResponse> {
+    const cached = this.tablebaseCache.get(fen);
+    if (cached) return cached;
+    if (!this.enabled) throw new Error('Network judging is off. Only the FEN is sent when you enable it.');
+    const response = await fetch(`https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`);
+    if (!response.ok) throw new Error(`Tablebase returned HTTP ${response.status}`);
+    const parsed = await response.json() as TablebaseResponse;
+    this.tablebaseCache.set(fen, parsed);
+    return parsed;
+  }
+
+  async practiceJudge(before: TablebaseResponse, uci: string, goal: PracticeLesson['goal']): Promise<PracticeMoveJudgement> {
+    const played = before.moves.find((move) => move.uci === uci);
+    if (!played) throw new Error('Illegal tablebase move');
+    const keeps = goal.kind === 'draw' ? played.category === 'draw' : played.category === 'loss';
+    const best = bestDefence({ ...before, category: goal.kind === 'draw' ? 'draw' : 'win' });
+    return {
+      uci,
+      san: played.san,
+      keeps_result: keeps,
+      best_uci: best?.uci ?? null,
+      best_san: best?.san ?? null,
+      drawing_move: played.category === 'draw' ? played.san : null,
+      dtm_cost: best ? Math.max(0, magnitude(played.dtm) - magnitude(best.dtm)) : null,
+      dtz_cost: best ? Math.max(0, magnitude(played.dtz) - magnitude(best.dtz)) : null,
+      feedback: keeps ? `${played.san} keeps the required result.` : goal.kind === 'draw' ? `${played.san} throws away the draw. ${best?.san ?? ''} holds it.` : played.category === 'draw' ? `${played.san} throws away the win. ${best?.san ?? ''} keeps it.` : `${played.san} loses the position. ${best?.san ?? ''} keeps the win.`,
+    };
+  }
+
+  async practiceBestDefence(before: TablebaseResponse): Promise<TablebaseMove | null> {
+    return bestDefence(before);
+  }
+
+  async practiceTablebaseEnabled(): Promise<boolean> {
+    return this.enabled;
+  }
+
+  async practiceSetTablebase(enabled: boolean): Promise<boolean> {
+    this.enabled = enabled;
+    return this.enabled;
+  }
+
+  async practiceRecordLesson(lessonId: string, succeeded: boolean, plies: number): Promise<LessonProgress> {
+    const previous = this.progress.get(lessonId);
+    const bestPlies = succeeded && previous?.best_result ? Math.min(plies, Number(previous.best_result.split(' ')[0])) : plies;
+    const next: LessonProgress = {
+      lesson_id: lessonId,
+      attempts: (previous?.attempts ?? 0) + 1,
+      completions: (previous?.completions ?? 0) + Number(succeeded),
+      best_result: succeeded ? `${bestPlies} plies` : (previous?.best_result ?? null),
+      current_streak: succeeded ? (previous?.current_streak ?? 0) + 1 : 0,
+      best_streak: Math.max(previous?.best_streak ?? 0, succeeded ? (previous?.current_streak ?? 0) + 1 : 0),
+      last_played_at: Date.now(),
+      last_completed_at: succeeded ? Date.now() : (previous?.last_completed_at ?? null),
+    };
+    this.progress.set(lessonId, next);
+    return next;
+  }
+
+  private buildRepertoire(name: string, color: Color, source: string, games: Game[], maxPlies: number): OpeningRepertoire {
+    const positions = new Map<string, Map<string, RepertoireMoveStat>>();
+    for (const game of games) {
+      let chess = new Chess(game.initial_fen || undefined);
+      const outcome = game.result === '1/2-1/2' ? 'draw' : game.result === '*' ? 'unknown' : (game.result === '1-0') === (color === 'w') ? 'win' : 'loss';
+      if (outcome === 'unknown') continue;
+      for (const record of game.moves.slice(0, maxPlies)) {
+        const key = repertoireKey(chess.fen());
+        const played = playUci(chess.fen(), record.uci);
+        if (!played) break;
+        const byMove = positions.get(key) ?? new Map<string, RepertoireMoveStat>();
+        const stat = byMove.get(record.uci) ?? { uci: record.uci, san: record.san, games: 0, wins: 0, draws: 0, losses: 0, book_weight: 0 };
+        stat.games += 1;
+        if (outcome === 'win') stat.wins += 1;
+        else if (outcome === 'draw') stat.draws += 1;
+        else stat.losses += 1;
+        byMove.set(record.uci, stat);
+        positions.set(key, byMove);
+        chess = played.chess;
+      }
+    }
+    return {
+      id: `repertoire:${source}:${name.toLowerCase().replace(/\s+/g, '-')}`,
+      name,
+      color,
+      source,
+      max_plies: maxPlies,
+      updated_at: Date.now(),
+      positions: [...positions].map(([fen, moves]) => ({ fen, moves: [...moves.values()].sort((a, b) => b.games - a.games || a.uci.localeCompare(b.uci)) })),
+    };
+  }
+
+  async practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire> {
+    const repertoire = this.buildRepertoire(name, color, 'games', await this.games(), maxPlies);
+    this.repertoires.set(repertoire.id, repertoire);
+    return repertoire;
+  }
+
+  async practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire> {
+    const chess = new Chess();
+    chess.loadPgn(pgn);
+    const headers = chess.getHeaders();
+    const history = chess.history({ verbose: true });
+    const replay = new Chess();
+    const moves: MoveRecord[] = history.map((move, index) => {
+      replay.move(move);
+      return { ply: index + 1, san: move.san, uci: `${move.from}${move.to}${move.promotion ?? ''}`, fen_after: replay.fen(), clock_ms: null, think_ms: null };
+    });
+    const game = {
+      initial_fen: new Chess().fen(),
+      result: (headers['Result'] ?? '*') as GameResult,
+      moves,
+    } as Game;
+    const repertoire = this.buildRepertoire(name, color, 'pgn', [game], maxPlies);
+    this.repertoires.set(repertoire.id, repertoire);
+    return repertoire;
+  }
+
+  async practiceRepertoires(): Promise<OpeningRepertoire[]> {
+    if (this.repertoires.size === 0) {
+      await this.practiceImportRepertoire('Preview main line', 'w', '[Event "Preview"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0', 12);
+    }
+    return [...this.repertoires.values()];
+  }
+
+  async practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]> {
+    const key = repertoireKey(fen);
+    return this.repertoires.get(repertoireId)?.positions.find((position) => position.fen === key)?.moves ?? [];
+  }
+
+  async practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule> {
+    const key = `${repertoireId}|${repertoireKey(fen)}|${uci}`;
+    const next = scheduleReview(this.reviews.get(key), correct, Date.now());
+    this.reviews.set(key, next);
+    return next;
+  }
+
+  async practiceDueReviews(repertoireId: string): Promise<ReviewItem[]> {
+    const now = Date.now();
+    const due: ReviewItem[] = [];
+    for (const [key, schedule] of this.reviews) {
+      const [id, fen, uci] = key.split('|');
+      if (id === repertoireId && schedule.due_at <= now && fen && uci) due.push({ fen, uci, schedule });
+    }
+    return due;
+  }
+
+  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
+    const chess = new Chess(fen);
+    const moves = chess.moves({ verbose: true });
+    if (moves.length === 0) throw new Error('No legal move');
+    const preferred = [...moves].sort((a, b) => {
+      const score = (move: typeof a) => ['e2e4', 'd2d4', 'g1f3', 'c2c4'].includes(`${move.from}${move.to}`) ? -1 : 0;
+      return score(a) - score(b) || `${a.from}${a.to}`.localeCompare(`${b.from}${b.to}`);
+    });
+    const index = rating == null ? 0 : Math.min(preferred.length - 1, Math.floor((1 - Math.max(400, Math.min(2800, rating)) / 2800) * preferred.length + seed) % preferred.length);
+    return { uci: `${preferred[index]!.from}${preferred[index]!.to}${preferred[index]!.promotion ?? ''}`, probabilities: preferred.map((_, i) => i === index ? 1 : 0) };
+  }
+
+  async practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput> {
+    const game = (await this.games()).find((candidate) => candidate.id === gameId);
+    if (!game) throw new Error('Game not found');
+    let chess = new Chess(game.initial_fen || undefined);
+    for (const record of game.moves.slice(0, ply)) {
+      const played = playUci(chess.fen(), record.uci);
+      if (!played) throw new Error('Illegal archived move');
+      chess = played.chess;
+    }
+    return { initial_fen: chess.fen(), user_color: game.user_color ?? chess.turn(), result: '*', started_at: Date.now(), moves: [] };
+  }
+
+  async practiceFinish(input: PracticeGameInput, _evaluations: unknown): Promise<PracticeMiniReview> {
+    return { game_id: `practice:preview:${input.started_at}`, accuracy: 90, mistakes: [], analysis: null as never };
+  }
+}

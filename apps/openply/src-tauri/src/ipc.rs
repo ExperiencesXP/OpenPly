@@ -178,3 +178,163 @@ pub async fn get_insights(
         .await
         .map_err(|error| AppError::Archive(error.to_string()))?
 }
+
+// ---- Practice (append-only command surface) ---------------------------------------------------
+use openply_core::Color;
+use openply_practice::lessons::{Goal, Lesson};
+use openply_practice::repertoire::{MoveStat, Repertoire, ReviewSchedule};
+use openply_practice::session::{MiniReview, PracticeGameInput};
+use openply_practice::store::{LessonProgress, PracticeOverview, ReviewItem};
+use openply_practice::strength::MoveChoice;
+use openply_practice::tablebase::{MoveJudgement, TablebaseMove, TablebaseResponse};
+
+use crate::practice::PracticeBackend;
+
+type PracticeShared<'a> = State<'a, Arc<PracticeBackend>>;
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_lessons() -> Result<Vec<Lesson>, AppError> {
+    Ok(PracticeBackend::lessons().to_vec())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_overview(state: PracticeShared<'_>) -> Result<PracticeOverview, AppError> {
+    state.overview()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_tablebase(
+    state: PracticeShared<'_>,
+    fen: String,
+) -> Result<TablebaseResponse, AppError> {
+    state.tablebase(&fen).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_judge(
+    before: TablebaseResponse,
+    uci: String,
+    goal: Goal,
+) -> Result<MoveJudgement, AppError> {
+    Ok(openply_practice::tablebase::judge_move(
+        &before, &uci, goal,
+    )?)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_best_defence(
+    before: TablebaseResponse,
+) -> Result<Option<TablebaseMove>, AppError> {
+    Ok(openply_practice::tablebase::best_defence(&before).cloned())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_tablebase_enabled(state: PracticeShared<'_>) -> Result<bool, AppError> {
+    state.tablebase_enabled()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_set_tablebase(
+    state: PracticeShared<'_>,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    state.set_tablebase_enabled(enabled)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_record_lesson(
+    state: PracticeShared<'_>,
+    lesson_id: String,
+    succeeded: bool,
+    plies: u16,
+) -> Result<LessonProgress, AppError> {
+    state.record_lesson(&lesson_id, succeeded, plies)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_mine_repertoire(
+    state: PracticeShared<'_>,
+    name: String,
+    color: Color,
+    max_plies: u16,
+) -> Result<Repertoire, AppError> {
+    state.mine_repertoire(&name, color, max_plies)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_import_repertoire(
+    state: PracticeShared<'_>,
+    name: String,
+    color: Color,
+    pgn: String,
+    max_plies: u16,
+) -> Result<Repertoire, AppError> {
+    state.import_repertoire(&name, color, &pgn, max_plies)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_repertoires(state: PracticeShared<'_>) -> Result<Vec<Repertoire>, AppError> {
+    state.repertoires()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_opening_stats(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+    fen: String,
+) -> Result<Vec<MoveStat>, AppError> {
+    state.opening_stats(&repertoire_id, &fen)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_review_move(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+    fen: String,
+    uci: String,
+    correct: bool,
+) -> Result<ReviewSchedule, AppError> {
+    state.review_move(&repertoire_id, &fen, &uci, correct)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_due_reviews(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+) -> Result<Vec<ReviewItem>, AppError> {
+    state.due_reviews(&repertoire_id)
+}
+
+/// Rated practice opponent: the search itself always goes through the shared engine command.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_choose_move(
+    state: Shared<'_>,
+    practice: PracticeShared<'_>,
+    fen: String,
+    rating: Option<u16>,
+    seed: u64,
+) -> Result<MoveChoice, AppError> {
+    practice
+        .choose_engine_move(&state, &fen, rating, seed)
+        .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_from_game(
+    state: Shared<'_>,
+    practice: PracticeShared<'_>,
+    game_id: String,
+    ply: u16,
+) -> Result<PracticeGameInput, AppError> {
+    practice.position_from_game(&state, &game_id, ply)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_finish(
+    state: Shared<'_>,
+    practice: PracticeShared<'_>,
+    input: PracticeGameInput,
+    evaluations: Vec<PositionEval>,
+) -> Result<MiniReview, AppError> {
+    practice.finish_practice(&state, input, evaluations).await
+}

@@ -17,6 +17,20 @@ import type {
   SyncOutcome,
   SyncProgress,
   Unsubscribe,
+  PracticeLesson,
+  PracticeOverview,
+  TablebaseResponse,
+  PracticeGoal,
+  PracticeMoveJudgement,
+  TablebaseMove,
+  LessonProgress,
+  OpeningRepertoire,
+  RepertoireMoveStat,
+  ReviewSchedule,
+  ReviewItem,
+  PracticeMoveChoice,
+  PracticeGameInput,
+  PracticeMiniReview,
 } from './appTypes';
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
@@ -170,6 +184,74 @@ export class TauriSource implements AppSource {
 
   linkHostStatus(): Promise<LinkHostReport> {
     return call<LinkHostReport>('link_host_status');
+  }
+
+  async practiceLessons(): Promise<PracticeLesson[]> {
+    return call<PracticeLesson[]>('practice_lessons');
+  }
+
+  async practiceOverview(): Promise<PracticeOverview> {
+    return call<PracticeOverview>('practice_overview');
+  }
+
+  async practiceTablebase(fen: string): Promise<TablebaseResponse> {
+    return call<TablebaseResponse>('practice_tablebase', { fen });
+  }
+
+  async practiceJudge(before: TablebaseResponse, uci: string, goal: PracticeGoal): Promise<PracticeMoveJudgement> {
+    return call<PracticeMoveJudgement>('practice_judge', { before, uci, goal });
+  }
+
+  async practiceBestDefence(before: TablebaseResponse): Promise<TablebaseMove | null> {
+    return call<TablebaseMove | null>('practice_best_defence', { before });
+  }
+
+  async practiceTablebaseEnabled(): Promise<boolean> {
+    return call<boolean>('practice_tablebase_enabled');
+  }
+
+  async practiceSetTablebase(enabled: boolean): Promise<boolean> {
+    return call<boolean>('practice_set_tablebase', { enabled });
+  }
+
+  async practiceRecordLesson(lessonId: string, succeeded: boolean, plies: number): Promise<LessonProgress> {
+    return call<LessonProgress>('practice_record_lesson', { lesson_id: lessonId, succeeded, plies });
+  }
+
+  async practiceMineRepertoire(name: string, color: 'w' | 'b', maxPlies: number): Promise<OpeningRepertoire> {
+    return call<OpeningRepertoire>('practice_mine_repertoire', { name, color, max_plies: maxPlies });
+  }
+
+  async practiceImportRepertoire(name: string, color: 'w' | 'b', pgn: string, maxPlies: number): Promise<OpeningRepertoire> {
+    return call<OpeningRepertoire>('practice_import_repertoire', { name, color, pgn, max_plies: maxPlies });
+  }
+
+  async practiceRepertoires(): Promise<OpeningRepertoire[]> {
+    return call<OpeningRepertoire[]>('practice_repertoires');
+  }
+
+  async practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]> {
+    return call<RepertoireMoveStat[]>('practice_opening_stats', { repertoire_id: repertoireId, fen });
+  }
+
+  async practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule> {
+    return call<ReviewSchedule>('practice_review_move', { repertoire_id: repertoireId, fen, uci, correct });
+  }
+
+  async practiceDueReviews(repertoireId: string): Promise<ReviewItem[]> {
+    return call<ReviewItem[]>('practice_due_reviews', { repertoire_id: repertoireId });
+  }
+
+  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
+    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed });
+  }
+
+  async practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput> {
+    return call<PracticeGameInput>('practice_from_game', { game_id: gameId, ply });
+  }
+
+  async practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview> {
+    return call<PracticeMiniReview>('practice_finish', { input, evaluations });
   }
 
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
