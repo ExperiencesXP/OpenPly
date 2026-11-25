@@ -204,6 +204,7 @@ class PromotionUciTests(unittest.TestCase):
         self.assertEqual(record["uci"], "e2e1q")
         self.assertEqual(record["dataset_uci"], "e2e1")
         self.assertEqual(record["local_before"]["played_move"]["uci"], "e2e1q")
+        self.assertEqual(local_eval.effective_chesscom_best_uci(record), "e2e1q")
 
 
 class StockfishRecoveryTests(unittest.TestCase):
