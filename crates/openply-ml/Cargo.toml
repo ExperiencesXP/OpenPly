@@ -1,0 +1,12 @@
+[package]
+name = "openply-ml"
+description = "Native inference for OpenPly's compact chess.com move-label model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
