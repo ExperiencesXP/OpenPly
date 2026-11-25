@@ -33,9 +33,12 @@ pub mod grade;
 pub mod rating;
 pub mod sacrifice;
 pub mod see;
+pub mod tuning;
 pub mod winprob;
 
 use std::cmp::Ordering;
+
+pub use tuning::{EpCurve, GradeTuning, KnobError};
 
 use openply_core::timecontrol::think_times;
 use openply_core::{
@@ -54,7 +57,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-4`: the sacrifice test also counts a piece left en prise after the move by static exchange
 /// (decoys and deflections the PV walk cannot see, §3.5), a second-best line that wins anyway
 /// blocks Brilliant, and `best_class` records what the engine's own move would have been graded as.
-pub const RULES_VERSION: &str = "openply-grading-5";
+/// `-6`: the classifier's EP curve is its own, flatter and unclamped, with mate scores priced by
+/// distance (`tuning`); every threshold is a `GradeTuning` knob a parity sweep can vary.
+pub const RULES_VERSION: &str = "openply-grading-6";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -123,6 +128,26 @@ pub fn grade_game(
     options: &GradeOptions,
     now_ms: i64,
 ) -> Result<GameAnalysis, GradeError> {
+    grade_game_with(
+        game,
+        evals,
+        context,
+        options,
+        &GradeTuning::default(),
+        now_ms,
+    )
+}
+
+/// [`grade_game`] with explicit classifier thresholds ([`GradeTuning`]). `GradeOptions` is built
+/// by struct literal in the app, so the tuning travels as its own argument instead of a new field.
+pub fn grade_game_with(
+    game: &Game,
+    evals: &GameEvals,
+    context: &GradingContext,
+    options: &GradeOptions,
+    tuning: &GradeTuning,
+    now_ms: i64,
+) -> Result<GameAnalysis, GradeError> {
     let want = game.moves.len() + 1;
     if evals.positions.len() != want {
         return Err(GradeError::LengthMismatch {
@@ -150,6 +175,7 @@ pub fn grade_game(
     let mut after_fens: Vec<String> = Vec::with_capacity(game.moves.len());
     let mut in_book_run = true;
     let mut previous_loss = 0.0;
+    let mut previous_capture: Option<shakmaty::Square> = None;
 
     for (index, record) in game.moves.iter().enumerate() {
         let ply = u16::try_from(index + 1).unwrap_or(u16::MAX);
@@ -165,6 +191,8 @@ pub fn grade_game(
         let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| illegal())?;
         let played = uci.to_move(&position).map_err(|_| illegal())?;
         let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
+        let recapture = played.is_capture() && previous_capture == Some(played.to());
+        previous_capture = played.is_capture().then(|| played.to());
         let after = position.clone().play(played).map_err(|_| illegal())?;
 
         let after_score = match after_eval.best() {
@@ -175,9 +203,25 @@ pub fn grade_game(
 
         let score_before = scores.get(index).copied().unwrap_or(Score::Cp(0));
         let score_after = after_score.negate();
+        let mover_rating = match mover {
+            shakmaty::Color::White => context.white_rating,
+            shakmaty::Color::Black => context.black_rating,
+        };
+        // Display EP (Lichess curve): what the UI shows and accuracy uses.
         let ep_before = winprob::expected_points(score_before);
         let ep_after = winprob::expected_points(score_after);
-        let loss = classification_loss(before_eval, &record.uci, ep_before, ep_after);
+        let display_loss = classification_loss(
+            before_eval,
+            &record.uci,
+            &winprob::expected_points,
+            ep_before,
+            ep_after,
+        );
+        // Classification EP: the tuned curve, rating-conditioned.
+        let curve = |score: Score| tuning.expected_points(score, mover_rating);
+        let class_before = curve(score_before);
+        let class_after = curve(score_after);
+        let loss = classification_loss(before_eval, &record.uci, &curve, class_before, class_after);
 
         let fen_after = fen_of(&after);
         let is_named = book.contains(&fen_after);
@@ -191,19 +235,17 @@ pub fn grade_game(
         let mate_change = grade::mate_change(score_before, score_after);
         // Kept for the saturated-tie record; with grading-3 a non-engine move can only tie through
         // an identical same-search score, so this no longer decides Best on its own.
-        let tie_refused = grade::tie_refused(score_before, score_after);
+        let tie_refused = grade::tie_refused_with(score_before, score_after, tuning);
         let is_engine_best = engine_choice
-            || (scored_identically(before_eval, &record.uci)
-                && mate_change == grade::MateChange::None);
-        let ep_second_best = before_eval
-            .lines
-            .get(1)
-            .map(|line| winprob::expected_points(line.score));
+            || (mate_change == grade::MateChange::None
+                && (scored_identically(before_eval, &record.uci)
+                    || raw_tie(best_line, score_after, tuning)));
+        let ep_second_best = before_eval.lines.get(1).map(|line| curve(line.score));
 
         let forced_win_available = matches!(best_line.map(|line| line.score), Some(Score::Mate(m)) if m > 0)
-            || ep_before >= DECISIVE_EP;
+            || class_before >= tuning.decisive_ep;
         let missed_forced_win =
-            forced_win_available && !is_engine_best && ep_after < MISSED_WIN_EP_AFTER;
+            forced_win_available && !is_engine_best && class_after < tuning.missed_win_ep_after;
 
         let pv = pv_of_played(before_eval, &record.uci, after_eval);
         let sacrificed_material = sacrifice_of(
@@ -223,13 +265,11 @@ pub fn grade_game(
                     &position,
                     mover,
                     line,
-                    ep_before,
+                    class_before,
                     ep_second_best,
                     previous_loss,
-                    match mover {
-                        shakmaty::Color::White => context.white_rating,
-                        shakmaty::Color::Black => context.black_rating,
-                    },
+                    mover_rating,
+                    tuning,
                 )
             })
         };
@@ -243,7 +283,9 @@ pub fn grade_game(
             score_after,
             ep_before,
             ep_after,
-            ep_loss: loss,
+            ep_loss: display_loss,
+            class_ep_before: class_before,
+            class_ep_after: class_after,
             legal_moves,
             in_book,
             is_engine_best,
@@ -254,6 +296,7 @@ pub fn grade_game(
             sacrificed_material,
             refuted_sacrifice,
             decoy,
+            recapture,
             best_class,
             opponent_prev_loss: previous_loss,
             missed_forced_win,
@@ -295,11 +338,12 @@ pub fn grade_game(
             engine_choice: item.engine_choice,
             mate_change: item.mate_change,
             tie_refused: item.tie_refused,
-            ep_before: item.ep_before,
-            ep_after: item.ep_after,
+            ep_before: item.class_ep_before,
+            ep_after: item.class_ep_after,
             ep_second_best: item.ep_second_best,
             sacrificed_material: item.sacrificed_material,
             refuted_sacrifice: item.refuted_sacrifice,
+            recapture: item.recapture,
             decoy: item.decoy,
             opponent_prev_loss: item.opponent_prev_loss,
             missed_forced_win: item.missed_forced_win,
@@ -308,7 +352,7 @@ pub fn grade_game(
                 Color::Black => context.black_rating,
             },
         };
-        let classification = grade::classify(&facts);
+        let classification = grade::classify_with(&facts, tuning);
         let blunder_cause = if classification.class == MoveClass::Blunder {
             Some(if item.mate_allowed {
                 BlunderCause::Mate
@@ -398,6 +442,9 @@ struct PendingPly {
     ep_before: f64,
     ep_after: f64,
     ep_loss: f64,
+    /// Classification EP (the tuned curve), what `grade::classify` reads.
+    class_ep_before: f64,
+    class_ep_after: f64,
     legal_moves: u32,
     in_book: bool,
     is_engine_best: bool,
@@ -408,6 +455,7 @@ struct PendingPly {
     sacrificed_material: u32,
     refuted_sacrifice: bool,
     decoy: bool,
+    recapture: bool,
     best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
@@ -461,20 +509,23 @@ fn fen_of(position: &Chess) -> String {
 ///   least as much as the last line did. Take the larger of that floor and the after-move search.
 ///
 /// Accuracy is unaffected: it keeps Lichess's before/after win percentages.
-fn classification_loss(before: &PositionEval, played: &str, ep_before: f64, ep_after: f64) -> f64 {
+fn classification_loss(
+    before: &PositionEval,
+    played: &str,
+    curve: &dyn Fn(Score) -> f64,
+    ep_before: f64,
+    ep_after: f64,
+) -> f64 {
     let after_search = grade::ep_loss(ep_before, ep_after);
     let Some(best) = before.lines.first() else {
         return after_search;
     };
-    let ep_best = winprob::expected_points(best.score);
+    let ep_best = curve(best.score);
     match before.lines.iter().find(|line| line.uci == played) {
-        Some(line) => grade::ep_loss(ep_best, winprob::expected_points(line.score)),
+        Some(line) => grade::ep_loss(ep_best, curve(line.score)),
         None => {
             let last = before.lines.last().unwrap_or(best);
-            after_search.max(grade::ep_loss(
-                ep_best,
-                winprob::expected_points(last.score),
-            ))
+            after_search.max(grade::ep_loss(ep_best, curve(last.score)))
         }
     }
 }
@@ -532,6 +583,7 @@ fn counterfactual_class(
     ep_second_best: Option<f64>,
     opponent_prev_loss: f64,
     rating: Option<u16>,
+    tuning: &GradeTuning,
 ) -> Option<MoveClass> {
     let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
     let mv = uci.to_move(position).ok()?;
@@ -546,6 +598,7 @@ fn counterfactual_class(
         mate_change: grade::MateChange::None,
         tie_refused: false,
         refuted_sacrifice,
+        recapture: false,
         decoy,
         ep_before,
         ep_after: ep_before,
@@ -555,10 +608,24 @@ fn counterfactual_class(
         missed_forced_win: false,
         rating,
     };
-    let class = grade::classify(&facts).class;
+    let class = grade::classify_with(&facts, tuning).class;
     // Only a missed Brilliant is reported. A counterfactual Great is not a chess.com label and
     // made Bxf7+ look like a missed Great even though chess.com calls it Best.
     matches!(class, MoveClass::Brilliant).then_some(class)
+}
+
+/// Search noise, not a worse move: the played move's own after-move score reaches the engine line's
+/// to within `best_raw_tolerance_cp` (centipawn scores only; a mate is never a tie).
+fn raw_tie(best: Option<&openply_core::Line>, score_after: Score, tuning: &GradeTuning) -> bool {
+    if tuning.best_raw_tolerance_cp < 0.0 {
+        return false;
+    }
+    match (best.map(|line| line.score), score_after) {
+        (Some(Score::Cp(best)), Score::Cp(played)) => {
+            f64::from(best) - f64::from(played) <= tuning.best_raw_tolerance_cp
+        }
+        _ => false,
+    }
 }
 
 /// A non-engine move ties for `Best` only when the same search scores it exactly like the first
@@ -1071,6 +1138,8 @@ mod tests {
                 ep_before: before,
                 ep_after: after,
                 ep_loss: before - after,
+                class_ep_before: before,
+                class_ep_after: after,
                 legal_moves: 20,
                 in_book: false,
                 is_engine_best: false,
@@ -1081,6 +1150,7 @@ mod tests {
                 sacrificed_material: 0,
                 refuted_sacrifice: false,
                 decoy: false,
+                recapture: false,
                 best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,
