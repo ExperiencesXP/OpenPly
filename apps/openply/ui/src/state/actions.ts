@@ -46,6 +46,8 @@ export class Controller {
   private toastTimer: number | null = null;
   readonly voice = new Voice();
   private loadToken = 0;
+  /** A ply from a link, applied once the game's summary has loaded. */
+  private openPly: number | null = null;
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
@@ -90,8 +92,9 @@ export class Controller {
    * refining when the stored pass is only the fast one); a game without one is queued and the
    * summary opens as soon as the first pass lands.
    */
-  async loadGame(id: string): Promise<void> {
+  async loadGame(id: string, ply: number | null = null): Promise<void> {
     this.stopAll();
+    this.openPly = ply;
     const token = ++this.loadToken;
     this.store.set({
       gameId: id,
@@ -134,6 +137,22 @@ export class Controller {
       deeperOpen: false,
       changed: { plies: [], stamp: 0 },
     });
+    // A link to a move (a principle violation, a key move) opens the step-through on that ply.
+    if (this.openPly != null) this.openAt(this.openPly);
+  }
+
+  /**
+   * Open the step-through on `ply`. Before the game has loaded the ply is remembered and applied
+   * when the summary appears; a plain open never sets one, so "Start review" still starts at the
+   * start position.
+   */
+  openAt(ply: number): void {
+    if (!this.s.bundle) {
+      this.openPly = ply;
+      return;
+    }
+    this.openPly = null;
+    this.startReview(null, ply);
   }
 
   /** Queue a game that has no analysis and wait for the first pass. */

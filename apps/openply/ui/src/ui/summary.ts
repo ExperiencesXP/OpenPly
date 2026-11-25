@@ -14,7 +14,6 @@ import {
   keyMoments,
   openingReport,
   phaseOfSide,
-  principles,
   tactics,
 } from '../logic/insights';
 import { accuracyFor, userColor } from '../state/selectors';
@@ -24,6 +23,7 @@ import { ClockStrip, EvalGraph } from './charts';
 import { classLabel, fmtAcc, spansToHtml } from './format';
 import { analysisRev } from '../logic/refine';
 import { classBadge, escapeHtml, icons } from './icons';
+import { renderPrinciplesPanel } from './principles';
 
 const CAUSE_LABEL: Record<string, string> = {
   hung_piece: 'Hung a piece',
@@ -184,12 +184,7 @@ function openingBlock(s: AppState): string {
 
 function extras(s: AppState): string {
   const b = s.bundle!;
-  const pr = principles(b.game, b.analysis);
-  const mark = (v: boolean | null) =>
-    v == null ? `<span class="pm-na">n/a</span>` : v ? `<span class="pm-yes" aria-label="Followed">${icons.check(14)}</span>` : `<span class="pm-no" aria-label="Not followed">${icons.close(14)}</span>`;
-  const principlesHtml = `<table class="pt"><thead><tr><th></th><th>${escapeHtml(sideName(s, 'w'))}</th><th>${escapeHtml(sideName(s, 'b'))}</th></tr></thead><tbody>${pr
-    .map((p) => `<tr><th scope="row" title="${escapeHtml(p.hint)}">${escapeHtml(p.label)}</th><td>${mark(p.w)}</td><td>${mark(p.b)}</td></tr>`)
-    .join('')}</tbody></table>`;
+  const principlesHtml = renderPrinciplesPanel(b.principles, { w: sideName(s, 'w'), b: sideName(s, 'b') }, s.expanded);
 
   const conv = (c: Color) => {
     const v = conversion(b.game, b.analysis, c);
@@ -211,7 +206,7 @@ function extras(s: AppState): string {
   };
 
   return `<section class="sum-section"><div class="sum-h"><h3>Deeper insight</h3></div>
-    ${expandable(s, 'principles', 'Principles checklist', principlesHtml)}
+    ${expandable(s, 'principles', 'Principles', principlesHtml)}
     ${expandable(s, 'conversion', 'Conversion', conv('w') + conv('b'))}
     ${expandable(s, 'causes', 'Why the blunders happened', causeRows('w') + causeRows('b'))}
     ${expandable(s, 'tactics', 'Tactics found and missed', tac('w') + tac('b'))}

@@ -113,65 +113,6 @@ export function openingReport(game: Game, analysis: GameAnalysis): OpeningReport
   };
 }
 
-export interface Principle {
-  id: string;
-  label: string;
-  /** null = not applicable (e.g. no clock data). */
-  w: boolean | null;
-  b: boolean | null;
-  hint: string;
-}
-
-const CENTRE_W = new Set(['d4', 'e4']);
-const CENTRE_B = new Set(['d5', 'e5']);
-
-function sideMoves(game: Game, color: Color) {
-  return game.moves.filter((m) => (m.ply % 2 === 1) === (color === 'w'));
-}
-
-export function principles(game: Game, analysis: GameAnalysis): Principle[] {
-  const opening = (c: Color) => sideMoves(game, c).slice(0, 8);
-  const castled = (c: Color) => sideMoves(game, c).slice(0, 10).some((m) => /^O-O/.test(m.san));
-  const developed = (c: Color) =>
-    sideMoves(game, c)
-      .slice(0, 8)
-      .filter((m) => /^[NB]/.test(m.san)).length >= 2;
-  const centre = (c: Color) =>
-    sideMoves(game, c)
-      .slice(0, 6)
-      .some((m) => (c === 'w' ? CENTRE_W : CENTRE_B).has(m.uci.slice(2, 4)) && /^[a-h]/.test(m.san));
-  const repeats = (c: Color) => {
-    const dests = new Set<string>();
-    let rep = 0;
-    for (const m of opening(c)) {
-      const from = m.uci.slice(0, 2);
-      if (dests.has(from) && !/^O-O/.test(m.san) && !m.san.includes('x')) rep += 1;
-      dests.add(m.uci.slice(2, 4));
-    }
-    return rep < 1;
-  };
-  const earlyQueen = (c: Color) => !sideMoves(game, c).slice(0, 6).some((m) => /^Q/.test(m.san) && !m.san.includes('x'));
-  const noHung = (c: Color) => !analysis.plies.some((p) => p.color === c && p.blunder_cause === 'hung_piece');
-  const fewBlunders = (c: Color) => analysis.plies.filter((p) => p.color === c && p.class === 'blunder').length === 0;
-  const timeOk = (c: Color): boolean | null => {
-    if (game.time_control.initial_ms <= 0) return null;
-    return !analysis.plies.some(
-      (p) => p.color === c && (p.class === 'blunder' || p.class === 'mistake') && (p.think_ms ?? 99999) <= 3000,
-    );
-  };
-  const both = <T,>(f: (c: Color) => T) => ({ w: f('w'), b: f('b') });
-  return [
-    { id: 'develop', label: 'Develop the minor pieces', hint: 'Two or more knights/bishops out by move 8', ...both(developed) },
-    { id: 'centre', label: 'Fight for the centre', hint: 'A pawn on d4/e4 (d5/e5) in the first 6 moves', ...both(centre) },
-    { id: 'castle', label: 'Castle early', hint: 'King safe by move 10', ...both(castled) },
-    { id: 'repeat', label: 'Don’t move a piece twice', hint: 'No piece moved twice in the first 8 moves', ...both(repeats) },
-    { id: 'queen', label: 'Keep the queen at home', hint: 'No early queen sortie', ...both(earlyQueen) },
-    { id: 'hang', label: 'Don’t hang pieces', hint: 'No piece given away for nothing', ...both(noHung) },
-    { id: 'blunders', label: 'Avoid blunders', hint: 'No move lost more than 0.20 expected points', ...both(fewBlunders) },
-    { id: 'time', label: 'Think when it matters', hint: 'No error played in under 3 s', ...both(timeOk) },
-  ];
-}
-
 export interface Conversion {
   /** Times the side reached a clearly winning position (>= 75% win chance after its own move). */
   reached: number;

@@ -6,6 +6,7 @@ import type {
   OpeningRow,
   PhaseRow,
   PressureRow,
+  PrincipleInsight,
   Series,
   SplitRow,
 } from '../data/insightsTypes';
@@ -24,14 +25,25 @@ import {
   gamesUntilGate,
   kindLabel,
   matchesClaimFilter,
+  formatRate,
+  hasHalves,
   needsMoreText,
+  principleNeeds,
+  principleProgress,
+  principlesOfPhase,
+  PRINCIPLE_MIN_HALF,
+  PRINCIPLE_STATUS_HINT,
+  PRINCIPLE_STRENGTH_RATE,
+  PRINCIPLE_WEAKNESS_RATE,
   sortOpenings,
+  TREND_LABEL,
   type ClaimFilter,
   type InsightsFilters,
   type InsightsViewKind,
   type OpeningSort,
 } from '../logic/insightsModel';
 import { formatPlayed, speedLabel } from '../logic/library';
+import { moveLabel } from '../logic/insights';
 import { formatRoute } from '../logic/router';
 import { intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, icons } from './icons';
@@ -217,6 +229,86 @@ export function renderFocus(r: InsightsReport, s: RenderState): string {
     body = `<div class="ins-focus-grid">${r.focus.map((f) => focusCard(f, byId.get(f.claim_id), r, s.now)).join('')}</div>`;
   }
   return `<section class="ins-sec" aria-labelledby="insFocusH"><div class="ins-sec-head"><h2 id="insFocusH">Focus next</h2><p>Weaknesses ranked by the rating they are likely costing you. Open the example games, then fix one at a time.</p></div>${body}</section>`;
+}
+
+/* ------------------------------------------------------------------- principles */
+
+function principleExample(e: PrincipleInsight['examples'][number], r: InsightsReport, now: number): string {
+  const brief = r.games[e.game_id];
+  const color = brief?.color ?? (e.ply % 2 === 1 ? 'w' : 'b');
+  const label = moveLabel({ ply: e.ply, san: e.san, color });
+  const href = formatRoute({ name: 'review', gameId: e.game_id, ply: e.ply });
+  const when = brief?.started_at != null ? formatPlayed(brief.started_at, now) : e.started_at != null ? formatPlayed(e.started_at, now) : '';
+  const game = [brief ? briefLabel(brief, e.game_id) : '', when].filter(Boolean).join(' \u00b7 ');
+  return `<a class="prx-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" aria-label="${esc(`Open ${label} in Review: ${e.title}`)}">
+    <span class="prx-ex-top"><b class="prx-ex-move">${esc(label)}</b><span class="prx-ex-title">${esc(e.title)}</span></span>
+    <span class="prx-ex-why">${esc(e.explanation)}</span>
+    ${game ? `<span class="prx-ex-game">${esc(game)}</span>` : ''}
+  </a>`;
+}
+
+function principleHalves(p: PrincipleInsight): string {
+  if (!hasHalves(p)) return '';
+  const half = (title: string, rate: number | null, n: number): string =>
+    `<div class="prx-half"><span>${title}</span><b>${formatRate(rate)}</b><small>${plural(n, 'checked move', 'checked moves')}</small></div>`;
+  const note =
+    p.trend == null
+      ? `<p class="prx-note">A trend needs at least ${PRINCIPLE_MIN_HALF} checked moves in each half, so none is shown yet.</p>`
+      : '';
+  return `<div class="prx-halves" role="group" aria-label="Newer and older games">${half('Newer games', p.recent_rate, p.recent_observations)}${half('Older games', p.previous_rate, p.previous_observations)}</div>${note}`;
+}
+
+function principleCard(p: PrincipleInsight, r: InsightsReport, now: number): string {
+  const min = r.min_established_n;
+  const empty = p.observations === 0;
+  const need = principleNeeds(p, min);
+  const kind = p.kind !== 'observation' ? `<span class="ins-kind" data-kind="${p.kind}">${kindLabel(p.kind)}</span>` : '';
+  const status = empty ? '' : `<span class="ins-status" data-status="${p.status}" title="${esc(PRINCIPLE_STATUS_HINT[p.status])}">${STATUS_LABEL[p.status]}</span>`;
+  const trend = p.trend ? `<span class="ins-trend" data-trend="${p.trend}" title="Newer half of your games against the older half">${TREND_LABEL[p.trend]}</span>` : '';
+  const rate = empty
+    ? `<div class="prx-rate is-none"><b>\u2013</b><span>No checked moves yet</span></div>`
+    : `<div class="prx-rate"><b>${formatRate(p.violation_rate)}</b><span>${p.violations.toLocaleString('en-US')} of ${plural(p.observations, 'checked move', 'checked moves')} broke it</span></div>`;
+  const sample = empty
+    ? `<div class="prx-sample"><small>This rule has not applied in your analysed games yet.</small></div>`
+    : `<div class="prx-sample"><div class="prx-meter" role="progressbar" aria-valuemin="0" aria-valuemax="${min}" aria-valuenow="${Math.min(min, p.observations)}" aria-label="Checked moves towards ${min}"><i style="width:${Math.round(principleProgress(p, min) * 100)}%"></i></div><span>${plural(p.observations, 'checked move', 'checked moves')} in ${plural(p.games, 'game', 'games')}${p.violations > 0 ? `; broken in ${plural(p.games_with_violations, 'game', 'games')}` : ''}</span>${need > 0 ? `<small>${plural(need, 'more checked move', 'more checked moves')} needed before this can count as a pattern.</small>` : ''}</div>`;
+  const examples =
+    p.examples.length > 0
+      ? `<div class="prx-examples"><span class="ins-label">Examples from your games</span>${p.examples.map((e) => principleExample(e, r, now)).join('')}</div>`
+      : p.violations === 0 && !empty
+        ? `<p class="prx-note">No move broke this rule in these games.</p>`
+        : '';
+  return `<article class="prx" data-principle="${p.id}" data-kind="${p.kind}" data-status="${p.status}" data-empty="${empty}">
+    <header><div class="prx-top"><h3>${esc(p.label)}</h3><div class="ins-tags">${kind}${status}${trend}</div></div><p class="prx-rule">${esc(p.rule)}</p></header>
+    <div class="prx-stat">${rate}</div>
+    ${sample}
+    ${principleHalves(p)}
+    ${examples}
+  </article>`;
+}
+
+/** The eight principles over the owner's analysed games: counts, samples, halves, real examples. */
+export function renderPrinciples(r: InsightsReport, s: RenderState): string {
+  const head = `<div class="ins-sec-head"><h2 id="insPrH">Principles</h2><p>Eight practical rules, checked on your own moves in ${plural(r.games_analysed, 'analysed game', 'analysed games')}. Each card counts the moves where a rule applied and how often you broke it, with real examples to open. A move only counts as broken when the engine graded it an inaccuracy or worse and the board shows the pattern.</p></div>`;
+  if (r.principles.length === 0) {
+    const text =
+      r.games_analysed === 0
+        ? 'Principles appear once games are analysed. Each analysed game adds the moves where a rule applied.'
+        : 'No principle data in the analysed games yet. Analysing a game again refreshes it.';
+    return `<section class="ins-sec" aria-labelledby="insPrH" data-section="principles">${head}<p class="ins-empty">${esc(text)}</p></section>`;
+  }
+  const phases = [
+    ['opening', 'Opening', 'The first eight moves: development, the centre and the king.'],
+    ['middlegame', 'Middlegame', 'The rest of the game: piece play, trades, rooks and pawns.'],
+  ] as const;
+  const groups = phases
+    .map(([phase, title, sub]) => {
+      const rows = principlesOfPhase(r.principles, phase);
+      if (rows.length === 0) return '';
+      return `<div class="ins-pr-group" data-phase="${phase}"><h3 class="ins-pr-group-h">${title}<small>${sub}</small></h3><div class="ins-pr-grid">${rows.map((p) => principleCard(p, r, s.now)).join('')}</div></div>`;
+    })
+    .join('');
+  const foot = `<p class="ins-pr-foot">These are counts of your own moves, not a comparison with other players. A rule is called a weakness when at least ${Math.round(PRINCIPLE_WEAKNESS_RATE * 100)}% of 20 or more checked moves broke it, and a strength at ${Math.round(PRINCIPLE_STRENGTH_RATE * 100)}% or less. Newer and older games are the two halves of the games where the rule applied.</p>`;
+  return `<section class="ins-sec" aria-labelledby="insPrH" data-section="principles">${head}${groups}${foot}</section>`;
 }
 
 /* --------------------------------------------------------------------- progress */
@@ -479,6 +571,7 @@ export function renderBody(s: RenderState): string {
   if (s.kind === 'nothing-analysed') parts.push(renderNothingAnalysed(s));
   else parts.push(renderGate(r, true));
   parts.push(renderFocus(r, s));
+  parts.push(renderPrinciples(r, s));
   if (s.kind === 'ready') parts.push(renderProgress(r, s));
   parts.push(renderOpenings(r, s));
   if (s.kind === 'ready') {
