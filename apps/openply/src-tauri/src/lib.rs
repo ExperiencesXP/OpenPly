@@ -20,6 +20,7 @@ pub mod engine;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+pub mod puzzles;
 pub mod queue;
 pub mod sealed_live;
 pub mod settings;
@@ -220,6 +221,16 @@ pub fn run() {
             ipc::uninstall_link_host,
             ipc::link_host_status,
             ipc::get_insights,
+            ipc::puzzle_counts,
+            ipc::list_puzzles,
+            ipc::daily_puzzle,
+            ipc::generate_puzzles,
+            ipc::record_puzzle_attempt,
+            ipc::puzzle_stats,
+            ipc::puzzle_history,
+            ipc::puzzle_theme_rates,
+            ipc::remove_puzzle_database,
+            ipc::lichess_puzzle_info,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");

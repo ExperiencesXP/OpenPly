@@ -10,6 +10,10 @@ use openply_coach::{CoachNote, Span};
 use openply_core::archive::GameQuery;
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
+use openply_puzzles::model::{Puzzle, PuzzleQuery};
+use openply_puzzles::store::{
+    AttemptOutcome, AttemptRecord, DatabaseStatus, PuzzleStats, ThemeSolveRate,
+};
 use tauri::State;
 
 use crate::bundle::ReviewBundle;
@@ -17,6 +21,7 @@ use crate::commands::{
     Backend, EngineReport, GameListItem, ImportOutcome, LinkHostReport, SyncOutcome,
 };
 use crate::error::AppError;
+use crate::puzzles::{LichessPuzzleInfo, PuzzleGeneration};
 use crate::queue::RequestOutcome;
 use crate::sealed_live::SealedLiveWarning;
 use crate::settings::Settings;
@@ -177,4 +182,68 @@ pub async fn get_insights(
     tauri::async_runtime::spawn_blocking(move || backend.get_insights(filter))
         .await
         .map_err(|error| AppError::Archive(error.to_string()))?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn puzzle_counts(state: Shared<'_>) -> Result<DatabaseStatus, AppError> {
+    state.puzzle_counts()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_puzzles(
+    state: Shared<'_>,
+    query: Option<PuzzleQuery>,
+) -> Result<Vec<Puzzle>, AppError> {
+    state.list_puzzles(query)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn daily_puzzle(state: Shared<'_>, date: String) -> Result<Option<Puzzle>, AppError> {
+    state.daily_puzzle(date)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn generate_puzzles(
+    state: Shared<'_>,
+    include_opponent: bool,
+) -> Result<PuzzleGeneration, AppError> {
+    state.generate_puzzles(include_opponent)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn record_puzzle_attempt(
+    state: Shared<'_>,
+    puzzle_id: String,
+    solved: bool,
+    mode: String,
+) -> Result<AttemptOutcome, AppError> {
+    state.record_puzzle_attempt(puzzle_id, solved, mode)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn puzzle_stats(state: Shared<'_>) -> Result<PuzzleStats, AppError> {
+    state.puzzle_stats()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn puzzle_history(
+    state: Shared<'_>,
+    limit: Option<usize>,
+) -> Result<Vec<AttemptRecord>, AppError> {
+    state.puzzle_history(limit)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn puzzle_theme_rates(state: Shared<'_>) -> Result<Vec<ThemeSolveRate>, AppError> {
+    state.puzzle_theme_rates()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn remove_puzzle_database(state: Shared<'_>) -> Result<usize, AppError> {
+    state.remove_puzzle_database()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn lichess_puzzle_info(state: Shared<'_>) -> Result<LichessPuzzleInfo, AppError> {
+    Ok(state.lichess_puzzle_info())
 }

@@ -20,6 +20,7 @@ use openply_import::ImportError;
 use openply_import::chesscom::{ChessComClient, SyncOptions};
 use openply_import::lichess::LichessClient;
 use openply_link::manifest::{InstallReport, NativeHost};
+use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
 
 use crate::bundle::{ReviewBundle, build_bundle};
@@ -224,6 +225,7 @@ impl SettingsSource for SettingsCache {
 /// Everything the commands need.
 pub struct Backend {
     archive: Arc<Mutex<Archive>>,
+    pub(crate) puzzles: PuzzleStore,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -253,11 +255,14 @@ impl Backend {
         }
         let archive = Archive::open(path)?;
         tracing::info!(archive = %path.display(), "archive opened");
+        let puzzles = PuzzleStore::open(path)?;
+        puzzles.ensure_starter()?;
         let archive = Arc::new(Mutex::new(archive));
         let settings = Arc::new(SettingsCache::load(archive.clone()));
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         Ok(Backend {
             archive,
+            puzzles,
             settings,
             engine,
             queue: Arc::new(queue),
