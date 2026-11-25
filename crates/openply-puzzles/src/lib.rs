@@ -1,0 +1,4 @@
+//! OpenPly puzzles: local solving, CC0 Lichess imports and puzzles from analysed games.
+
+pub mod csv;
+pub mod model;
