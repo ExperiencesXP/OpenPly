@@ -53,6 +53,23 @@ SELECTION_RULE = (
     "for identical input rows and seed; labels are deliberately not sampled in corpus "
     "proportion, and Great/Brilliant positions are enriched."
 )
+PLAIN_LABELS = ("best", "excellent", "good", "inaccuracy", "mistake", "blunder", "miss")
+TRAINING_SPECIAL_QUOTAS = {"great": 360, "brilliant": 180, "book": 180, "forced": 180}
+TRAINING_TARGET = 6000
+TRAINING_PLAIN_TARGET = 5100
+TRAINING_SEED = 20261126
+TRAINING_SELECTION_RULE = (
+    "Seed 20261126 by default. Exclude every game_id+ply in the completed 600-row diagnostic. "
+    "Include every otherwise eligible row with mover_elo < 1500 so the diagnostic and training "
+    "profiles jointly preserve all low-rating rows. Reserve 360 Great, 180 Brilliant, 180 Book "
+    "and 180 Forced rows. Allocate the remaining 5100 rows across Best, Excellent, Good, "
+    "Inaccuracy, Mistake, Blunder and Miss in proportion to their eligible corpus counts using "
+    "largest-remainder rounding. Fill each label by seeded round-robin over time_class x "
+    "rating_bucket x tactical/quiet strata, then top up across label x time x rating x tactical "
+    "strata if a source label is short. Emit in seeded hash order. Selection is deterministic "
+    "for identical input rows, exclusions and seed; plain classes hold 85% of requested quotas "
+    "and the sidecar stores full-corpus and eligible-corpus raking marginals."
+)
 
 
 @dataclass(frozen=True)
@@ -295,6 +312,66 @@ def select_sample(rows: list[dict[str, str]], seed: int = 20261125) -> list[dict
     return sorted(selected.values(), key=lambda row: stable_order_key(seed, "output", row))
 
 
+def training_label_quotas(rows: list[dict[str, str]]) -> dict[str, int]:
+    """Allocate training quotas from the eligible corpus's plain-label marginals."""
+
+    counts = Counter(row["chesscom_class"] for row in rows if row["chesscom_class"] in PLAIN_LABELS)
+    total = sum(counts.values())
+    if total == 0:
+        raise ValueError("training selection needs at least one eligible plain-class row")
+    exact = {label: counts[label] * TRAINING_PLAIN_TARGET / total for label in PLAIN_LABELS}
+    quotas = {label: math.floor(exact[label]) for label in PLAIN_LABELS}
+    remainder = TRAINING_PLAIN_TARGET - sum(quotas.values())
+    by_fraction = sorted(PLAIN_LABELS, key=lambda label: (-(exact[label] - quotas[label]), label))
+    for label in by_fraction[:remainder]:
+        quotas[label] += 1
+    quotas.update(TRAINING_SPECIAL_QUOTAS)
+    return quotas
+
+
+def select_training_sample(
+    rows: list[dict[str, str]],
+    excluded_keys: set[tuple[str, str]],
+    seed: int = TRAINING_SEED,
+) -> list[dict[str, str]]:
+    """Select the deterministic 6000-row corpus-aware training profile."""
+
+    if len({row_key(row) for row in rows}) != len(rows):
+        raise ValueError("game_id+ply must be unique in the source corpus")
+    eligible = [row for row in rows if row_key(row) not in excluded_keys]
+    if len(eligible) < TRAINING_TARGET:
+        raise ValueError(
+            f"training profile needs {TRAINING_TARGET} eligible rows, found {len(eligible)}"
+        )
+    quotas = training_label_quotas(eligible)
+    selected: dict[tuple[str, str], dict[str, str]] = {}
+    for source in eligible:
+        if int(source["mover_elo"]) < 1500:
+            row = dict(source)
+            row["_sample_role"] = "low_rating"
+            selected[row_key(source)] = row
+    for label, target in quotas.items():
+        _fill_stratified(
+            selected,
+            eligible,
+            target,
+            seed,
+            f"training-fill-{label}",
+            f"training_{label}_stratified",
+            label,
+        )
+    _fill_stratified(
+        selected,
+        eligible,
+        TRAINING_TARGET,
+        seed,
+        "training-top-up",
+        "training_top_up",
+        include_label_in_strata=True,
+    )
+    return sorted(selected.values(), key=lambda row: stable_order_key(seed, "training-output", row))
+
+
 def selection_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
     """Small, serialisable selection audit for the run summary."""
 
@@ -403,6 +480,13 @@ def search_result_from_output(output: list[str], elapsed_ms: int) -> SearchResul
     )
 
 
+MAX_ENGINE_RESTARTS = 3
+
+
+class StockfishDiedError(RuntimeError):
+    """Stockfish exited or closed a UCI stream unexpectedly."""
+
+
 class Stockfish:
     """One persistent UCI engine with a queued reader and bounded waits."""
 
@@ -447,11 +531,18 @@ class Stockfish:
         self._lines.put(None)
 
     def _send(self, command: str) -> None:
-        if self._process.poll() is not None:
-            raise RuntimeError(f"Stockfish exited with code {self._process.returncode}")
+        return_code = self._process.poll()
+        if return_code is not None:
+            raise StockfishDiedError(f"Stockfish exited with code {return_code}")
         assert self._process.stdin is not None
-        self._process.stdin.write(command + "\n")
-        self._process.stdin.flush()
+        try:
+            self._process.stdin.write(command + "\n")
+            self._process.stdin.flush()
+        except (OSError, ValueError) as error:
+            return_code = self._process.poll()
+            raise StockfishDiedError(
+                f"Stockfish stdin closed (return code: {return_code})"
+            ) from error
 
     def _read_through(self, prefix: str) -> list[str]:
         deadline = time.monotonic() + self.timeout_seconds
@@ -465,7 +556,10 @@ class Stockfish:
             except queue.Empty as error:
                 raise TimeoutError(f"timed out waiting for Stockfish {prefix}") from error
             if line is None:
-                raise RuntimeError("Stockfish stdout closed")
+                return_code = self._process.poll()
+                raise StockfishDiedError(
+                    f"Stockfish stdout closed (return code: {return_code})"
+                )
             output.append(line)
             if line.startswith(prefix):
                 return output
@@ -496,22 +590,41 @@ class Stockfish:
         return search_result_from_output(output, elapsed_ms)
 
     def close(self) -> None:
+        """Best-effort cleanup that cannot replace an active analysis exception."""
+
         if self._process.poll() is None:
             try:
                 self._send("quit")
+            except (OSError, RuntimeError, ValueError):
+                pass
+            try:
                 self._process.wait(timeout=10)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired):
-                self._process.terminate()
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    self._process.terminate()
+                except OSError:
+                    pass
                 try:
                     self._process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self._process.kill()
-                    self._process.wait(timeout=5)
-        if self._process.stdin is not None:
-            self._process.stdin.close()
-        if self._process.stdout is not None:
-            self._process.stdout.close()
-        self._reader.join(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    try:
+                        self._process.kill()
+                    except OSError:
+                        pass
+                    try:
+                        self._process.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+        for stream in (self._process.stdin, self._process.stdout):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
+        try:
+            self._reader.join(timeout=5)
+        except RuntimeError:
+            pass
 
     def __enter__(self) -> Stockfish:
         return self
@@ -540,13 +653,32 @@ def search_to_json(result: SearchResult, fen: str, depth: int, multipv: int) -> 
     return search
 
 
+def normalise_played_uci(row: dict[str, str]) -> str:
+    """Restore the promotion suffix omitted by the joined dataset's four-char UCI."""
+
+    uci = row["uci"]
+    san = row.get("san", "")
+    if len(uci) != 4 or "=" not in san:
+        return uci
+    san_move, promotion = san.rsplit("=", 1)
+    if (
+        not promotion
+        or promotion[0] not in "QRBN"
+        or len(san_move) < 2
+        or uci[2:4] != san_move[-2:]
+    ):
+        raise ValueError(f"played UCI {uci} is inconsistent with SAN {san}")
+    return uci + promotion[0].lower()
+
+
 def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str, Any]:
+    played_uci = normalise_played_uci(row)
     started = time.perf_counter()
     engine.prepare(row["fen_before"], [], 3)
     before_result = engine.search(depth)
     before = search_to_json(before_result, row["fen_before"], depth, 3)
     before["played_move"] = next(
-        (line for line in before["lines"] if line["uci"] == row["uci"]), None
+        (line for line in before["lines"] if line["uci"] == played_uci), None
     )
 
     fen_after: str | None = None
@@ -569,7 +701,7 @@ def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str,
             after[f"{name}_cp_white"] = None
             after[f"{name}_mate_white"] = None
     else:
-        fen_after = engine.prepare(row["fen_before"], [row["uci"]], 1, show_board=True)
+        fen_after = engine.prepare(row["fen_before"], [played_uci], 1, show_board=True)
         assert fen_after is not None
         after_result = engine.search(depth)
         after = search_to_json(after_result, fen_after, depth, 1)
@@ -577,7 +709,8 @@ def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str,
         "schema_version": 1,
         "game_id": row["game_id"],
         "ply": int(row["ply"]),
-        "uci": row["uci"],
+        "uci": played_uci,
+        "dataset_uci": row["uci"],
         "sample_role": row["_sample_role"],
         "matched_great_key": row.get("_matched_great_key"),
         "chesscom_class": row["chesscom_class"],
@@ -614,11 +747,38 @@ def source_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
 def run_evaluation(args: argparse.Namespace) -> None:
     output = Path(args.output)
     summary_path = summary_path_for(output)
+    profile = args.profile
+    exclusion_path = Path(args.exclude) if args.exclude else None
+    if profile == "training":
+        if exclusion_path is None:
+            raise ValueError("training profile requires --exclude with the 600-row diagnostic JSONL")
+        if output.resolve() == exclusion_path.resolve():
+            raise ValueError("training output and excluded diagnostic paths must differ")
+    elif exclusion_path is not None:
+        raise ValueError("--exclude is only valid with --profile training")
+
     source_rows = load_source(Path(args.input))
-    selected = select_sample(source_rows, seed=args.seed)
+    excluded_keys = load_completed_keys(exclusion_path) if exclusion_path is not None else set()
+    eligible_rows = [row for row in source_rows if row_key(row) not in excluded_keys]
+    seed = args.seed if args.seed is not None else TRAINING_SEED if profile == "training" else 20261125
+    if profile == "training":
+        selected = select_training_sample(source_rows, excluded_keys, seed=seed)
+        label_quotas = training_label_quotas(eligible_rows)
+        selection_rule = TRAINING_SELECTION_RULE
+    else:
+        selected = select_sample(source_rows, seed=seed)
+        label_quotas = LABEL_QUOTAS
+        selection_rule = SELECTION_RULE
     completed = load_completed_keys(output)
     pending = [row for row in selected if row_key(row) not in completed]
     started_clock = time.perf_counter()
+    full_corpus_counts = source_counts(source_rows)
+    eligible_corpus_counts = source_counts(eligible_rows)
+    low_rating_source = sum(int(row["mover_elo"]) < 1500 for row in source_rows)
+    low_rating_excluded = sum(
+        int(row["mover_elo"]) < 1500 and row_key(row) in excluded_keys for row in source_rows
+    )
+    low_rating_selected = sum(int(row["mover_elo"]) < 1500 for row in selected)
     summary: dict[str, Any] = {
         "schema_version": 1,
         "status": "running",
@@ -626,15 +786,35 @@ def run_evaluation(args: argparse.Namespace) -> None:
         "updated_utc": utc_now(),
         "input_path": str(Path(args.input)),
         "output_path": str(output),
+        "profile": profile,
         "source_rows": len(source_rows),
+        "eligible_source_rows": len(eligible_rows),
         "sample_target": len(selected),
         "rows_completed": len(completed),
         "selected_completed": len(selected) - len(pending),
         "pending": len(pending),
-        "seed": args.seed,
-        "selection_rule": SELECTION_RULE,
+        "seed": seed,
+        "selection_rule": selection_rule,
+        "label_quotas": dict(label_quotas),
         "selection_counts": selection_counts(selected),
-        "source_counts": source_counts(source_rows),
+        "source_counts": eligible_corpus_counts if profile == "training" else full_corpus_counts,
+        "exclusion": (
+            {"path": str(exclusion_path), "rows": len(excluded_keys)}
+            if exclusion_path is not None
+            else None
+        ),
+        "raking": {
+            "dimensions": ["labels", "time_classes", "rating_buckets", "tactical"],
+            "analysis_target": "eligible_corpus_counts" if profile == "training" else "full_corpus_counts",
+            "full_corpus_counts": full_corpus_counts,
+            "eligible_corpus_counts": eligible_corpus_counts,
+        },
+        "low_rating_preservation": {
+            "source": low_rating_source,
+            "excluded": low_rating_excluded,
+            "selected": low_rating_selected,
+            "covered": low_rating_excluded + low_rating_selected,
+        },
         "settings": {
             "engine_path": args.engine,
             "engine_name": None,
@@ -669,21 +849,58 @@ def run_evaluation(args: argparse.Namespace) -> None:
 
     engine: Stockfish | None = None
     status = "complete"
+    consecutive_restarts = 0
+    total_restarts = 0
+    summary["engine_restarts"] = 0
+    summary["consecutive_engine_restarts"] = 0
     try:
-        engine = Stockfish(Path(args.engine), args.threads, args.hash_mb, args.timeout)
-        summary["settings"]["engine_name"] = engine.name
-        summary["settings"]["engine_pid"] = engine.pid
-        print(f"Started {engine.name}, pid {engine.pid}; {len(pending)} rows pending.", flush=True)
-        persist("running")
         processed = 0
         for row in pending:
             if args.max_rows is not None and processed >= args.max_rows:
                 status = "partial"
                 break
-            record = analyse_row(engine, row, args.depth)
+            while True:
+                try:
+                    if engine is None:
+                        engine = Stockfish(Path(args.engine), args.threads, args.hash_mb, args.timeout)
+                        summary["settings"]["engine_name"] = engine.name
+                        summary["settings"]["engine_pid"] = engine.pid
+                        summary["engine_stopped"] = False
+                        print(
+                            f"Started {engine.name}, pid {engine.pid}; "
+                            f"{len(pending) - processed} rows pending.",
+                            flush=True,
+                        )
+                        persist("running")
+                    record = analyse_row(engine, row, args.depth)
+                    break
+                except StockfishDiedError as error:
+                    consecutive_restarts += 1
+                    summary["consecutive_engine_restarts"] = consecutive_restarts
+                    summary["last_engine_error"] = str(error)
+                    if consecutive_restarts > MAX_ENGINE_RESTARTS:
+                        raise RuntimeError(
+                            f"Stockfish failed after {MAX_ENGINE_RESTARTS} consecutive restarts "
+                            f"while processing {row['game_id']}:{row['ply']}: {error}"
+                        ) from error
+                    total_restarts += 1
+                    summary["engine_restarts"] = total_restarts
+                    if engine is not None:
+                        engine.close()
+                    engine = None
+                    summary["settings"]["engine_pid"] = None
+                    summary["engine_stopped"] = True
+                    print(
+                        f"Stockfish died: {error}. Restart {consecutive_restarts}/"
+                        f"{MAX_ENGINE_RESTARTS}; retrying {row['game_id']}:{row['ply']}.",
+                        flush=True,
+                    )
+                    persist("running")
             append_jsonl_record(output, record)
             completed.add(row_key(row))
             processed += 1
+            consecutive_restarts = 0
+            summary["consecutive_engine_restarts"] = 0
             print(
                 f"[{summary['selected_completed'] + 1}/{len(selected)}] "
                 f"{row['game_id']}:{row['ply']} {row['chesscom_class']} "
@@ -942,7 +1159,7 @@ def before_best_pair(record: dict[str, Any]) -> tuple[float, float] | None:
 def effective_chesscom_best_uci(record: dict[str, Any]) -> str | None:
     source = record["chesscom"]
     if source.get("played_is_best") == "1":
-        return source.get("uci") or record.get("uci")
+        return record.get("uci") or source.get("uci")
     return source.get("best_uci") or None
 
 
@@ -1263,7 +1480,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--input", required=True, help="moves-with-context CSV or CSV.GZ")
     run.add_argument("--output", required=True, help="destination JSONL")
     run.add_argument("--engine", required=True, help="Stockfish executable")
-    run.add_argument("--seed", type=int, default=20261125)
+    run.add_argument("--profile", choices=("diagnostic", "training"), default="diagnostic")
+    run.add_argument(
+        "--exclude",
+        help="completed diagnostic JSONL whose game_id+ply keys are excluded from training",
+    )
+    run.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="selection seed (defaults: diagnostic 20261125, training 20261126)",
+    )
     run.add_argument("--threads", type=int, choices=(1, 2), default=2)
     run.add_argument("--hash-mb", type=int, choices=(256, 384, 512), default=256)
     run.add_argument("--depth", type=int, choices=(18,), default=18)
