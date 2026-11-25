@@ -20,6 +20,7 @@ pub mod engine;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+pub mod practice;
 pub mod queue;
 pub mod sealed_live;
 pub mod settings;
