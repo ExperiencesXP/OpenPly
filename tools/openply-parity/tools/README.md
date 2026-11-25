@@ -19,7 +19,7 @@ The sampler uses seed `20261125` and selects 600 distinct `game_id+ply` rows:
 - one distinct Best control per Great, greedily matched by chess.com mover evaluation (hardest-to-match first);
 - fixed label quotas filled to 600 by seeded round-robin over time-class, rating-bucket, and tactical/quiet strata.
 
-Great, Brilliant, rapid, and low-rating rows are deliberately enriched. The analysis therefore reports both unweighted fits and fits raked to the public corpus's label, time-class, rating-bucket, and tactical marginals. The exact selection rule and all counts are stored in `local-eval-sample-summary.json`.
+Tactical means `is_capture=1` or `is_check=1`; all other rows are quiet. Great, Brilliant, rapid, and low-rating rows are deliberately enriched. The analysis therefore reports both unweighted fits and fits raked to the public corpus's label, time-class, rating-bucket, and tactical marginals. The exact selection rule and all counts are stored in `local-eval-sample-summary.json`.
 
 Re-running the same command resumes by `game_id+ply`. Each completed row is appended and `fsync`ed before the atomic summary update. Existing rows are never reanalysed. Malformed or duplicate JSONL rows fail closed rather than being skipped.
 
