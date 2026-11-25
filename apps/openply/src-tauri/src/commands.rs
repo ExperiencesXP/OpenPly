@@ -24,6 +24,7 @@ use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
 
 use crate::bundle::{ReviewBundle, build_bundle};
+use crate::puzzles::DownloadControl;
 use openply_engine::discover::Candidate;
 
 use crate::engine::{EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads};
@@ -226,6 +227,8 @@ impl SettingsSource for SettingsCache {
 pub struct Backend {
     archive: Arc<Mutex<Archive>>,
     pub(crate) puzzles: PuzzleStore,
+    pub(crate) database_path: PathBuf,
+    pub(crate) puzzle_download: Arc<DownloadControl>,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -263,6 +266,8 @@ impl Backend {
         Ok(Backend {
             archive,
             puzzles,
+            database_path: path.to_path_buf(),
+            puzzle_download: Arc::new(DownloadControl::default()),
             settings,
             engine,
             queue: Arc::new(queue),

@@ -25,6 +25,8 @@ openply-engine = { workspace = true }
 openply-import = { workspace = true }
 openply-insights = { workspace = true }
 openply-puzzles = { workspace = true }
+reqwest = { workspace = true }
+zstd = { workspace = true }
 openply-link = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

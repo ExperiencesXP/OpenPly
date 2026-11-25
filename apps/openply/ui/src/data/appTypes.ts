@@ -1,7 +1,7 @@
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
-  PuzzleQuery, PuzzleStats, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { Color, Game, GameResult, Player, ReviewSettings, Speed } from './types';
 import type { ReviewSource } from './source';
@@ -193,6 +193,9 @@ export interface AppSource extends ReviewSource {
   puzzleThemeRates(): Promise<ThemeSolveRate[]>;
   removePuzzleDatabase(): Promise<number>;
   lichessPuzzleInfo(): Promise<LichessPuzzleInfo>;
+  downloadPuzzleDatabase(): Promise<PuzzleImportReport>;
+  puzzleDownloadStatus(): Promise<PuzzleDownloadStatus>;
+  cancelPuzzleDownload(): Promise<boolean>;
 
   requestAnalysis(id: string): Promise<RequestOutcome>;
   cancelAnalysis(id: string): Promise<boolean>;

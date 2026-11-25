@@ -26,7 +26,7 @@ import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './prev
 import { PreviewPuzzleStore } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
-  PuzzleQuery, PuzzleStats, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
 import {
@@ -679,6 +679,18 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   lichessPuzzleInfo(): Promise<LichessPuzzleInfo> {
     return this.puzzleBackend.lichessInfo();
+  }
+
+  downloadPuzzleDatabase(): Promise<PuzzleImportReport> {
+    return Promise.reject(new Error('The full Lichess database download is available in the desktop app, not the browser preview.'));
+  }
+
+  puzzleDownloadStatus(): Promise<PuzzleDownloadStatus> {
+    return Promise.resolve({ phase: 'idle', url: 'https://database.lichess.org/lichess_db_puzzle.csv.zst', total_bytes: 309751173, downloaded_bytes: 0, imported: 0, rejected: 0, error: null });
+  }
+
+  cancelPuzzleDownload(): Promise<boolean> {
+    return Promise.resolve(false);
   }
 
   async requestAnalysis(id: string): Promise<RequestOutcome> {

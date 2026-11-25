@@ -1,14 +1,14 @@
-import type { AttemptRecord, Puzzle, PuzzleCounts, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
+import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
 import { playPuzzleMove, puzzleHint, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { escapeHtml, icons } from '../../icons';
 import type { TrainSectionDeps } from '../registry';
 import { PuzzleBoard } from './board';
 
-type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats';
+type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats' | 'database';
 const MODES: { id: Mode; label: string }[] = [
   { id: 'rated', label: 'Rated' }, { id: 'rush', label: 'Puzzle Rush' }, { id: 'themes', label: 'Themes' },
-  { id: 'daily', label: 'Daily' }, { id: 'mistakes', label: 'Your mistakes' }, { id: 'stats', label: 'Stats' },
+  { id: 'daily', label: 'Daily' }, { id: 'mistakes', label: 'Your mistakes' }, { id: 'stats', label: 'Stats' }, { id: 'database', label: 'Database' },
 ];
 const THEMES = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate', 'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame'];
 const DEFAULT_STATS: PuzzleStats = { rating: { rating: 1500, deviation: 200, volatility: 0.06 }, attempts: 0, solved: 0, current_streak: 0 };
@@ -25,6 +25,11 @@ function formatClock(ms: number | null): string {
   if (ms === null) return 'Survival';
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} kB`;
+  return `${bytes} B`;
 }
 function lastUci(played: { uci: string }[]): { from: string; to: string } | null {
   const uci = played.at(-1)?.uci;
@@ -47,6 +52,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let stats = DEFAULT_STATS;
   let history: AttemptRecord[] = [];
   let themeRates: ThemeSolveRate[] = [];
+  let info: LichessPuzzleInfo | null = null;
+  let downloadStatus: PuzzleDownloadStatus = { phase: 'idle', url: '', total_bytes: null, downloaded_bytes: 0, imported: 0, rejected: 0, error: null };
+  let downloadPoll: number | null = null;
   let rush: PuzzleRushSession | null = null;
   let rushSnapshot: RushSnapshot | null = null;
   let rushTicker: RushTicker | null = null;
@@ -147,9 +155,54 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     }
   }
 
+  function stopDownloadPoll(): void {
+    if (downloadPoll !== null) window.clearInterval(downloadPoll);
+    downloadPoll = null;
+  }
+
+  function watchDownload(): void {
+    if (!['downloading', 'importing'].includes(downloadStatus.phase) || downloadPoll !== null) return;
+    downloadPoll = window.setInterval(() => {
+      void (async () => {
+        downloadStatus = await deps.source.puzzleDownloadStatus();
+        if (!disposed) paint();
+        if (!['downloading', 'importing'].includes(downloadStatus.phase)) {
+          stopDownloadPoll();
+          await refreshStats();
+          if (!disposed) paint();
+        }
+      })();
+    }, 500);
+  }
+
+  async function startDownload(): Promise<void> {
+    downloadStatus = { ...downloadStatus, phase: 'downloading', error: null };
+    watchDownload();
+    paint();
+    try {
+      await deps.source.downloadPuzzleDatabase();
+    } catch (error) {
+      notice = error instanceof Error ? error.message : String(error);
+    }
+    downloadStatus = await deps.source.puzzleDownloadStatus();
+    await refreshStats();
+    stopDownloadPoll();
+    if (!disposed) paint();
+  }
+
+  async function removeDownload(): Promise<void> {
+    if (!window.confirm('Remove the downloaded Lichess puzzles and archive file? The 300 starter puzzles stay available.')) return;
+    const removed = await deps.source.removePuzzleDatabase();
+    downloadStatus = await deps.source.puzzleDownloadStatus();
+    await refreshStats();
+    notice = `Removed ${removed} downloaded puzzles. The starter set is unchanged.`;
+    paint();
+  }
+
   async function selectMode(next: Mode): Promise<void> {
     if (mode === next && (solve || next === 'rush' || next === 'stats')) return;
     const ticket = ++version;
+    stopDownloadPoll();
     mode = next;
     rush = null;
     rushSnapshot = null;
@@ -181,6 +234,13 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         pool = await deps.source.listPuzzles({ limit: 200 });
         if (ticket !== version) return;
         busy = false;
+        paint();
+      } else if (next === 'database') {
+        [info, downloadStatus] = await Promise.all([deps.source.lichessPuzzleInfo(), deps.source.puzzleDownloadStatus()]);
+        await refreshStats();
+        if (ticket !== version) return;
+        busy = false;
+        watchDownload();
         paint();
       } else {
         await refreshStats();
@@ -291,6 +351,12 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   function sideMarkup(): string {
     if (busy) return '<div class="puzzle-panel"><span class="an-spin"></span><p>Loading local puzzles…</p></div>';
     if (mode === 'stats') return statsMarkup();
+    if (mode === 'database') {
+      const active = ['downloading', 'importing'].includes(downloadStatus.phase);
+      const total = downloadStatus.total_bytes ?? info?.compressed_size ?? 0;
+      const percent = total > 0 ? Math.min(100, Math.round(downloadStatus.downloaded_bytes / total * 100)) : 0;
+      return `<section class="puzzle-panel puzzle-database"><p class="eyebrow">Open data, stored on your device</p><h2>Lichess puzzle database</h2><p>${escapeHtml(info?.licence ?? 'Creative Commons CC0')} Use them for research, commercial purpose, publication, anything you like.</p><p class="puzzle-small">${escapeHtml(info?.url ?? downloadStatus.url)}</p><div class="database-counts"><div><strong>${counts.starter}</strong><span>bundled starter</span></div><div><strong>${counts.downloaded}</strong><span>downloaded puzzles</span></div></div>${active ? `<div class="database-progress"><div><i style="width:${downloadStatus.phase === 'importing' ? 100 : percent}%"></i></div><strong>${downloadStatus.phase === 'importing' ? 'Verifying and importing…' : `${percent}%`}</strong><span>${formatBytes(downloadStatus.downloaded_bytes)} of ${formatBytes(total)}</span></div>` : `<p>Full compressed download: ${formatBytes(info?.compressed_size ?? total)}. Nothing is downloaded until you ask.</p>`}${downloadStatus.imported ? `<p class="puzzle-small">${downloadStatus.imported} imported in this run${downloadStatus.rejected ? ` · ${downloadStatus.rejected} rejected` : ''}</p>` : ''}${downloadStatus.error ? `<p class="database-error">${escapeHtml(downloadStatus.error)}</p>` : ''}<div class="database-actions">${active ? '<button data-action="download-cancel">Cancel</button>' : `<button class="btn-primary" data-action="download-start">${downloadStatus.phase === 'cancelled' || downloadStatus.downloaded_bytes ? 'Resume download' : 'Download puzzle database'}</button>`}<button data-action="download-remove" ${counts.downloaded === 0 ? 'disabled' : ''}>Remove downloaded data</button></div><p class="puzzle-small">Downloads resume from the partial file. Cancellation keeps completed bytes. Import verifies CSV structure and every move before indexing ratings and themes.</p></section>`;
+    }
     if (mode === 'rush') {
       if (!rushSnapshot) {
         return `<section class="puzzle-panel"><p class="eyebrow">Three strikes. No repeats.</p><h2>Puzzle Rush</h2><p>Score by solving as many puzzles as you can. Survival keeps the three strikes but removes the clock.</p><div class="rush-lengths">${([3, 5, null] as RushMinutes[]).map((minutes) => `<button data-action="rush-minutes" data-minutes="${minutes ?? 'survival'}" class="${rushMinutes === minutes ? 'is-active' : ''}">${minutes === null ? 'Survival' : `${minutes} min`}</button>`).join('')}</div><button class="btn-primary puzzle-main-action" data-action="rush-start">Start Puzzle Rush</button></section>`;
@@ -350,6 +416,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       case 'next': if (mode === 'daily') mode = 'rated'; startNext(); break;
       case 'theme': await chooseTheme(target.dataset['theme'] ?? selectedTheme); break;
       case 'generate': await generateMistakes(); break;
+      case 'download-start': await startDownload(); break;
+      case 'download-cancel': await deps.source.cancelPuzzleDownload(); downloadStatus = await deps.source.puzzleDownloadStatus(); paint(); break;
+      case 'download-remove': await removeDownload(); break;
       case 'rush-start': startRush(); break;
       case 'rush-skip': skipRush(); break;
       case 'rush-minutes': rushMinutes = target.dataset['minutes'] === 'survival' ? null : Number(target.dataset['minutes']) as 3 | 5; paint(); break;
@@ -378,6 +447,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   return () => {
     disposed = true;
     version += 1;
+    stopDownloadPoll();
     rushTicker?.stop();
     window.removeEventListener('keydown', onKey);
     board.destroy();

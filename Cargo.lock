@@ -2787,6 +2787,7 @@ dependencies = [
  "openply-insights",
  "openply-link",
  "openply-puzzles",
+ "reqwest",
  "serde",
  "serde_json",
  "shakmaty",
@@ -2799,6 +2800,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zstd",
 ]
 
 [[package]]
