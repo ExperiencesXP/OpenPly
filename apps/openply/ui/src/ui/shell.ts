@@ -3,6 +3,7 @@ import { engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
+import { QueueModel } from '../state/queue';
 import { icons } from './icons';
 import { ImportView } from './importView';
 import { InsightsView } from './insightsView';
@@ -27,6 +28,7 @@ const TITLES: Record<RouteName, string> = {
  */
 export class Shell {
   readonly live: LiveModel;
+  readonly queue: QueueModel;
   readonly accounts: AccountsModel;
   readonly review: ReviewApp;
   private library!: LibraryView;
@@ -46,13 +48,14 @@ export class Shell {
     readonly source: AppSource,
   ) {
     this.live = new LiveModel(source);
+    this.queue = new QueueModel(source, this.live);
     this.accounts = new AccountsModel(source);
     host.innerHTML = `
       <div class="shell" id="shell" data-nav="rail" data-route="library">
         <nav class="nav" id="nav" aria-label="Main">
           <a class="nav-logo" href="#/library" aria-label="OpenPly, Library">${icons.logo(30)}</a>
           <ul class="nav-list">
-            <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>Library</span></a></li>
+            <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>Library</span><b class="nav-badge" id="navQueue" hidden aria-hidden="true"></b></a></li>
             <li><a class="nav-item" data-nav-route="insights" href="#/insights">${insightsIcon(22)}<span>Insights</span></a></li>
             <li id="navReviewItem" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a></li>
             <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>Import</span></a></li>
@@ -78,10 +81,12 @@ export class Shell {
     this.library = new LibraryView(this.view('library'), {
       source,
       live: this.live,
+      queue: this.queue,
       accounts: this.accounts,
       go: (r) => this.navigate(r),
       toast,
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
+      getSettings: () => this.review.store.state.settings,
     });
     this.importView = new ImportView(this.view('import'), {
       source,
@@ -118,6 +123,7 @@ export class Shell {
     new ResizeObserver(() => this.onResize()).observe(this.host);
     window.addEventListener('hashchange', () => this.onHash());
     this.live.on(() => this.scheduleEngine());
+    this.queue.subscribe(() => this.updateQueueBadge());
     this.accounts.subscribe(() => undefined);
     void this.accounts.refresh();
     void this.refreshEngine();
@@ -231,6 +237,20 @@ export class Shell {
     b.setAttribute('aria-label', text);
   }
 
+  /** The Library item carries a small count while games are being analysed (and says so to screen readers). */
+  private updateQueueBadge(): void {
+    const badge = this.host.querySelector<HTMLElement>('#navQueue');
+    const link = this.host.querySelector<HTMLElement>('[data-nav-route="library"]');
+    if (!badge || !link) return;
+    const n = this.queue.count;
+    badge.hidden = n === 0;
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.dataset['paused'] = String(this.queue.paused);
+    const note = n === 0 ? '' : this.queue.paused ? `, analysis paused with ${n} ${n === 1 ? 'game' : 'games'} waiting` : `, analysing ${n} ${n === 1 ? 'game' : 'games'}`;
+    link.setAttribute('aria-label', `Library${note}`);
+    link.title = n === 0 ? '' : this.queue.paused ? `Analysis paused: ${n} ${n === 1 ? 'game' : 'games'} waiting` : `Analysing ${n} ${n === 1 ? 'game' : 'games'}`;
+  }
+
   /** For the browser build's console and the tests. */
   emitDeepLink(link: DeepLinkEvent): void {
     this.onDeepLink(link);
@@ -238,6 +258,7 @@ export class Shell {
 
   dispose(): void {
     this.unlistenDeep?.();
+    this.queue.dispose();
     this.live.dispose();
   }
 }
