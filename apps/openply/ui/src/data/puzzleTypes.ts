@@ -1,4 +1,4 @@
-import type { Color, MoveClass } from './types';
+import type { Color, MoveClass, Speed } from './types';
 
 export type PuzzleSource = 'lichess_starter' | 'lichess' | 'game';
 export type PuzzleConvention = 'opponent-first' | 'solver-first';
@@ -9,7 +9,17 @@ export interface PuzzleOrigin {
   opponent: string;
   player_color: Color;
   mistake_class: MoveClass;
+  time_control?: PuzzleTimeControl | null;
 }
+
+export interface PuzzleTimeControl {
+  raw: string;
+  initial_ms: number;
+  increment_ms: number;
+  speed: Speed | null;
+}
+
+export type PuzzleSpeedFilter = 'any' | 'rapid_classical' | 'blitz' | 'bullet';
 
 export interface Puzzle {
   id: string;
@@ -35,6 +45,7 @@ export interface PuzzleQuery {
   min_rating?: number;
   max_rating?: number;
   due_before?: number;
+  speed_filter?: PuzzleSpeedFilter;
   limit: number;
 }
 

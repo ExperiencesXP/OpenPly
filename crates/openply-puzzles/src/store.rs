@@ -7,7 +7,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::glicko::GlickoRating;
-use crate::model::{Puzzle, PuzzleQuery, PuzzleSource};
+use crate::model::{Puzzle, PuzzleQuery, PuzzleSource, PuzzleSpeedFilter};
 use crate::starter::starter_puzzles;
 
 const DAY_MS: i64 = 86_400_000;
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS puzzles (
     source TEXT NOT NULL,
     rating INTEGER NOT NULL,
     rating_deviation INTEGER NOT NULL,
+    speed_rank INTEGER NOT NULL DEFAULT 3,
     json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_puzzles_rating ON puzzles(rating);
@@ -136,6 +137,7 @@ impl PuzzleStore {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
+        ensure_speed_rank(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -154,27 +156,42 @@ impl PuzzleStore {
         let tx = conn.unchecked_transaction()?;
         let mut summary = ImportSummary::default();
         for puzzle in puzzles {
+            let json = serde_json::to_string(puzzle)?;
             let inserted = tx.execute(
-                "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, json)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, speed_rank, json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 (
                     &puzzle.id,
                     source_name(puzzle.source),
                     puzzle.rating,
                     puzzle.rating_deviation,
-                    serde_json::to_string(puzzle)?,
+                    puzzle.speed_rank(),
+                    &json,
                 ),
             )?;
             if inserted == 0 {
                 summary.duplicates += 1;
-                continue;
+                if puzzle.source == PuzzleSource::Game {
+                    // Regeneration enriches older rows with time-control metadata.
+                    tx.execute(
+                        "UPDATE puzzles SET rating = ?2, rating_deviation = ?3, speed_rank = ?4, json = ?5 WHERE id = ?1",
+                        (&puzzle.id, puzzle.rating, puzzle.rating_deviation, puzzle.speed_rank(), &json),
+                    )?;
+                    tx.execute(
+                        "DELETE FROM puzzle_themes WHERE puzzle_id = ?1",
+                        [&puzzle.id],
+                    )?;
+                }
+            } else {
+                summary.inserted += 1;
             }
-            summary.inserted += 1;
-            for theme in &puzzle.themes {
-                tx.execute(
-                    "INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)",
-                    (&puzzle.id, theme),
-                )?;
+            if inserted == 1 || puzzle.source == PuzzleSource::Game {
+                for theme in &puzzle.themes {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)",
+                        (&puzzle.id, theme),
+                    )?;
+                }
             }
         }
         tx.commit()?;
@@ -214,7 +231,17 @@ impl PuzzleStore {
             sql.push_str(" AND r.due_at <= ?");
             values.push(Value::Integer(due));
         }
-        sql.push_str(" ORDER BY p.rating, p.id LIMIT ?");
+        let speed_rank = match query.speed_filter {
+            PuzzleSpeedFilter::Any => None,
+            PuzzleSpeedFilter::RapidClassical => Some(0),
+            PuzzleSpeedFilter::Blitz => Some(1),
+            PuzzleSpeedFilter::Bullet => Some(2),
+        };
+        if let Some(rank) = speed_rank {
+            sql.push_str(" AND p.speed_rank = ?");
+            values.push(Value::Integer(rank));
+        }
+        sql.push_str(" ORDER BY p.speed_rank, p.rating, p.id LIMIT ?");
         values.push(Value::Integer(
             i64::try_from(query.limit.min(1000)).unwrap_or(1000),
         ));
@@ -307,10 +334,15 @@ impl PuzzleStore {
                 .optional()?
                 .unwrap_or(0);
             let lapses = if solved { 0 } else { previous_lapses + 1 };
-            let interval = if solved {
+            let base_interval = if solved {
                 21
             } else {
                 REVIEW_INTERVALS[usize::try_from((lapses - 1).clamp(0, 3)).unwrap_or(0)]
+            };
+            let interval = match puzzle.speed_rank() {
+                0 => (base_interval / 2).max(1),
+                2 => base_interval * 2,
+                _ => base_interval,
             };
             let due = played_at.saturating_add(interval.saturating_mul(DAY_MS));
             tx.execute(
@@ -415,6 +447,33 @@ impl PuzzleStore {
             total: starter + downloaded + game,
         })
     }
+}
+
+fn ensure_speed_rank(conn: &Connection) -> Result<()> {
+    let mut statement = conn.prepare("PRAGMA table_info(puzzles)")?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if !columns.iter().any(|column| column == "speed_rank") {
+        conn.execute(
+            "ALTER TABLE puzzles ADD COLUMN speed_rank INTEGER NOT NULL DEFAULT 3",
+            [],
+        )?;
+    }
+    let mut statement = conn.prepare("SELECT id, json FROM puzzles WHERE source = 'game'")?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    for (id, json) in rows {
+        let puzzle: Puzzle = serde_json::from_str(&json)?;
+        conn.execute(
+            "UPDATE puzzles SET speed_rank = ?2 WHERE id = ?1",
+            (&id, puzzle.speed_rank()),
+        )?;
+    }
+    Ok(())
 }
 
 fn puzzle_at(conn: &Connection, id: &str) -> Result<Option<Puzzle>> {
