@@ -1,46 +1,34 @@
-//! Move-by-move parity with chess.com Game Review (docs/review-spec.md §3).
+//! Move-by-move parity with chess.com Game Review (docs/review-spec.md §3, spec/parity/README.md).
 //!
-//! `spec/grading/chesscom-parity-*.json` holds chess.com's label for every move of a real game,
-//! read off the review by the user. Each game is graded from its cached Stockfish evals in
-//! `chesscom-reference-games.json` and compared ply by ply. The test prints a mismatch table and a
-//! confusion matrix, and ratchets: agreement may not fall below the recorded floor, so a rule change
-//! that loses parity fails here. Raise the floor when parity improves.
+//! Every folder under `spec/parity/` is one real game: `game.json` (an `openply_core::Game`),
+//! `evals.json` (the cached `GameEvals` OpenPly grades from) and `labels.json` (chess.com's label for
+//! every move, read off its review). The game is graded and compared ply by ply. The test prints a
+//! mismatch table per game, a confusion matrix and per-class recall, and ratchets: agreement over all
+//! labelled plies may not fall below `MIN_AGREEMENT`, so a rule change that loses parity fails here.
+//! Raise the floor when parity improves.
+//!
+//! `OPENPLY_PARITY_DIR` points the test at another corpus root with the same layout (a large private
+//! set that is not committed); the floor applies only to the committed corpus.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_core::{Game, GameEvals, GradingContext};
 use serde::Deserialize;
 
-const GAMES: &str = include_str!("../../../spec/grading/chesscom-reference-games.json");
-const PARITY: &[(&str, &str, &str)] = &[(
-    "kjsdiweh",
-    "missed-brilliant-bxf7",
-    include_str!("../../../spec/grading/chesscom-parity-kjsdiweh.json"),
-)];
-
-/// Agreement floor over every labelled ply, in percent. Ratchet: raise it as parity improves.
-const MIN_AGREEMENT: f64 = 0.0;
+/// Agreement floor over every labelled ply of the committed corpus, in percent. Ratchet.
+const MIN_AGREEMENT: f64 = 65.0;
 
 #[derive(Deserialize)]
-struct GameFile {
-    cases: Vec<GameCase>,
+struct Labels {
+    #[serde(default)]
+    source: Option<String>,
+    moves: Vec<LabelledMove>,
 }
 
 #[derive(Deserialize)]
-struct GameCase {
-    name: String,
-    game: Game,
-    evals: GameEvals,
-}
-
-#[derive(Deserialize)]
-struct ParityFile {
-    moves: Vec<ParityMove>,
-}
-
-#[derive(Deserialize)]
-struct ParityMove {
+struct LabelledMove {
     #[serde(rename = "move")]
     number: u16,
     #[serde(default)]
@@ -49,77 +37,148 @@ struct ParityMove {
     black: Option<String>,
 }
 
-#[test]
-fn chesscom_parity_report() {
-    let games: GameFile = serde_json::from_str(GAMES).expect("reference games parse");
-    let mut total = 0usize;
-    let mut agree = 0usize;
-    let mut confusion: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for (label, case_name, raw) in PARITY {
-        let case = games
-            .cases
-            .iter()
-            .find(|case| case.name == *case_name)
-            .unwrap_or_else(|| panic!("{case_name} is in chesscom-reference-games.json"));
-        let parity: ParityFile = serde_json::from_str(raw).expect("parity labels parse");
-        let context = GradingContext {
-            white_rating: case.game.white.rating,
-            black_rating: case.game.black.rating,
-            rules_version: RULES_VERSION.to_string(),
-        };
-        let analysis = grade_game(
-            &case.game,
-            &case.evals,
-            &context,
-            &GradeOptions::default(),
-            1_766_000_000_000,
-        )
-        .expect("the parity game grades");
-        println!("== {label} ({case_name}) ==");
-        println!("ply  move        chess.com   openply     ep_before ep_after loss   second");
-        for row in &parity.moves {
-            for (offset, expected) in [(1u16, &row.white), (2u16, &row.black)] {
-                let Some(expected) = expected else { continue };
-                let ply = (row.number - 1) * 2 + offset;
-                let Some(graded) = analysis.plies.iter().find(|p| p.ply == ply) else {
-                    continue;
-                };
-                let got = graded.class.id().to_string();
-                total += 1;
-                let same = got == *expected;
-                if same {
-                    agree += 1;
-                }
-                *confusion.entry((expected.clone(), got.clone())).or_default() += 1;
-                println!(
-                    "{:>3}  {:<10}  {:<10}  {:<10}  {:>8.3} {:>8.3} {:>6.3} {}{}",
-                    ply,
-                    graded.san,
-                    expected,
-                    got,
-                    graded.ep_before,
-                    graded.ep_after,
-                    graded.ep_loss,
-                    graded
-                        .ep_if_best
-                        .map_or("-".to_string(), |ep| format!("{ep:.3}")),
-                    if same { "" } else { "   <-- differs" },
-                );
+#[derive(Default)]
+struct Tally {
+    total: usize,
+    agree: usize,
+    confusion: BTreeMap<(String, String), usize>,
+}
+
+fn committed_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/parity")
+}
+
+fn game_dirs(root: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
+        .unwrap_or_else(|error| panic!("{} is readable: {error}", root.display()))
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.join("labels.json").is_file())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> T {
+    let raw = std::fs::read_to_string(path)
+        .unwrap_or_else(|error| panic!("{} is readable: {error}", path.display()));
+    serde_json::from_str(&raw).unwrap_or_else(|error| panic!("{} parses: {error}", path.display()))
+}
+
+fn grade_dir(dir: &Path, tally: &mut Tally) {
+    let game: Game = read(&dir.join("game.json"));
+    let evals: GameEvals = read(&dir.join("evals.json"));
+    let labels: Labels = read(&dir.join("labels.json"));
+    let context = GradingContext {
+        white_rating: game.white.rating,
+        black_rating: game.black.rating,
+        rules_version: RULES_VERSION.to_string(),
+    };
+    let analysis = grade_game(
+        &game,
+        &evals,
+        &context,
+        &GradeOptions::default(),
+        1_766_000_000_000,
+    )
+    .unwrap_or_else(|error| panic!("{} grades: {error}", dir.display()));
+    let name = dir
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into());
+    println!(
+        "== {name} ({}; {} vs {}) ==",
+        labels.source.as_deref().unwrap_or("chesscom"),
+        game.white.name,
+        game.black.name,
+    );
+    println!("ply  move        chess.com   openply     ep_before ep_after loss   if_best");
+    let (before_total, before_agree) = (tally.total, tally.agree);
+    for row in &labels.moves {
+        for (offset, expected) in [(1u16, &row.white), (2u16, &row.black)] {
+            let Some(expected) = expected else { continue };
+            let ply = (row.number - 1) * 2 + offset;
+            let Some(graded) = analysis.plies.iter().find(|p| p.ply == ply) else {
+                continue;
+            };
+            let got = graded.class.id().to_string();
+            tally.total += 1;
+            let same = got == *expected;
+            if same {
+                tally.agree += 1;
             }
+            *tally
+                .confusion
+                .entry((expected.clone(), got.clone()))
+                .or_default() += 1;
+            println!(
+                "{:>3}  {:<10}  {:<10}  {:<10}  {:>8.3} {:>8.3} {:>6.3} {}{}",
+                ply,
+                graded.san,
+                expected,
+                got,
+                graded.ep_before,
+                graded.ep_after,
+                graded.ep_loss,
+                graded
+                    .ep_if_best
+                    .map_or("-".to_string(), |ep| format!("{ep:.3}")),
+                if same { "" } else { "   <-- differs" },
+            );
         }
     }
-    println!("\nconfusion (chess.com -> openply):");
-    for ((expected, got), count) in &confusion {
+    println!(
+        "game agreement: {}/{}",
+        tally.agree - before_agree,
+        tally.total - before_total
+    );
+}
+
+fn report(title: &str, tally: &Tally) -> f64 {
+    println!("\n{title}: confusion (chess.com -> openply), mismatches only:");
+    for ((expected, got), count) in &tally.confusion {
         if expected != got {
             println!("  {expected:<10} -> {got:<10} {count}");
         }
     }
-    let rate = if total == 0 {
+    let mut per_class: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for ((expected, got), count) in &tally.confusion {
+        let entry = per_class.entry(expected.as_str()).or_default();
+        entry.1 += count;
+        if expected == got {
+            entry.0 += count;
+        }
+    }
+    println!("{title}: recall per chess.com class:");
+    for (class, (hit, all)) in per_class {
+        println!("  {class:<10} {hit}/{all}");
+    }
+    let rate = if tally.total == 0 {
         100.0
     } else {
-        100.0 * agree as f64 / total as f64
+        100.0 * tally.agree as f64 / tally.total as f64
     };
-    println!("\nagreement: {agree}/{total} = {rate:.1}%");
+    println!(
+        "{title}: agreement {}/{} = {rate:.1}%",
+        tally.agree, tally.total
+    );
+    rate
+}
+
+#[test]
+fn chesscom_parity_report() {
+    let mut committed = Tally::default();
+    for dir in game_dirs(&committed_root()) {
+        grade_dir(&dir, &mut committed);
+    }
+    let rate = report("committed corpus", &committed);
+    if let Some(extra) = std::env::var_os("OPENPLY_PARITY_DIR") {
+        let mut private = Tally::default();
+        for dir in game_dirs(Path::new(&extra)) {
+            grade_dir(&dir, &mut private);
+        }
+        report("OPENPLY_PARITY_DIR corpus", &private);
+    }
+    assert!(committed.total > 0, "spec/parity holds at least one game");
     assert!(
         rate + 1e-9 >= MIN_AGREEMENT,
         "parity fell below the floor: {rate:.1}% < {MIN_AGREEMENT}%"
