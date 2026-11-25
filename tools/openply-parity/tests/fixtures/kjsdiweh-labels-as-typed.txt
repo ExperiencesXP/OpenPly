@@ -1,0 +1,62 @@
+EXP: 0 brilliant, 4 great, 4 book, 13 best, 7 excellent, 0 good, 2 inaccuracy, 0 mistake, 1 miss, 0 blunder.
+kjsdiweh...: 0 brilliant, 0 great, 3 book, 8 best, 8 excellent, 4 good, 2 inaccuracy, 3 mistake, 0 miss, 1 blunder.
+First is white, EXP, second is black, whatever his name is spelled.
+1. book, book
+2. book, book
+3. book, book
+4. book, good
+5. best, excellent
+6. best, blunder
+7. great, best
+8. miss (if we sacrifice the bishop, simply best), forced
+9. best, best
+10. excellent, inaccuracy
+11. great, mistake
+12. best, mistake
+13. excellent, excellent
+14. best, best
+15. best, excellent
+16. excellent, best
+17. inaccuracy, best
+18. great, good
+19. inaccuracy, best
+20. best, mistake
+21. great, excellent
+22. excellent, excellent
+23. excellent, good
+24. excellent, excellent
+25. best, excellent
+26. best, good (+12 to M10)
+27. best, excellent (M6)
+28. best, best (M5)
+29. excellent, best (M5)
+30. best, inaccuracy (M1)
+31. best (mate)
+
+[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.11.23"]
+[Round "-"]
+[White "ExperiencePoint"]
+[Black "kjsdiwehfiuwehfuew"]
+[Result "1-0"]
+[CurrentPosition "3R1QB1/2p3B1/p3k3/7p/2p4P/8/P1P3P1/1K6 b - - 0 31"]
+[Timezone "UTC"]
+[ECO "C47"]
+[UTCDate "2026.11.23"]
+[UTCTime "11:26:01"]
+[WhiteElo "763"]
+[BlackElo "670"]
+[TimeControl "600"]
+[Termination "ExperiencePoint won by checkmate"]
+[StartTime "11:26:01"]
+[EndDate "2026.11.23"]
+[EndTime "11:31:10"]
+[Link "https://www.chess.com/analysis/game/live/187829337638/review?move=60"]
+
+1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Bc4 a6 5. d4 exd4 6. Nxd4 b5 $4 7. Nxc6 $1 dxc6
+8. Qxd8+ (8. Bxf7+) 8... Kxd8 9. Bxf7 b4 10. e5 bxc3 $6 11. exf6 $1 cxb2 $2 12. Bxb2
+gxf6 $2 13. O-O-O+ Ke7 14. Bc4 Bh6+ 15. Kb1 Bg4 16. Rhe1+ Kf8 17. Bxf6 $6 Bxd1 18.
+Bxh8 $1 Bg4 19. Re4 $6 Bf5 20. Re5 Bg7 $2 21. Rxf5+ $1 Ke7 22. Bxg7 Rg8 23. Bxg8 Ke8
+24. Rf8+ Ke7 25. f4 h5 26. h4 c5 27. f5 c4 28. f6+ Kd6 29. Rd8+ Ke5 30. f7+
+Ke6 $6 31. f8=Q# 1-0
