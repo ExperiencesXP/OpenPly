@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -13,6 +16,7 @@ from local_eval import (
     analyse_records,
     analyse_row,
     append_jsonl_record,
+    build_parser,
     gap_for_record,
     info_to_dict,
     is_tactical,
@@ -22,11 +26,13 @@ from local_eval import (
     parse_info,
     raking_weights,
     regression,
+    run_evaluation,
     score_in_white_pov,
     search_result_from_output,
     search_to_json,
     select_sample,
     select_training_sample,
+    summary_path_for,
     theil_sen,
     threshold_metrics,
     training_label_quotas,
@@ -85,6 +91,24 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(load_completed_keys(path), {("1", "2")})
             append_jsonl_record(path, {"game_id": "4", "ply": 5, "value": 6})
             self.assertEqual(load_completed_keys(path), {("1", "2"), ("4", "5")})
+
+    def test_each_jsonl_append_is_fsynced(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.jsonl"
+            with patch("local_eval.os.fsync", wraps=os.fsync) as fsync:
+                append_jsonl_record(path, {"game_id": "1", "ply": 2})
+            fsync.assert_called_once()
+
+    def test_malformed_and_duplicate_jsonl_rows_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.jsonl"
+            path.write_text("{not-json}\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid JSONL record"):
+                load_completed_keys(path)
+            duplicate = json.dumps({"game_id": "1", "ply": 2}) + "\n"
+            path.write_text(duplicate * 2, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate game_id"):
+                load_completed_keys(path)
 
 
 class FakeEngine:
@@ -395,6 +419,110 @@ class TrainingSamplingTests(unittest.TestCase):
         self.assertEqual({row["time_class"] for row in self.first}, {"bullet", "blitz", "rapid"})
         self.assertTrue(any(is_tactical(row) for row in self.first))
         self.assertTrue(any(not is_tactical(row) for row in self.first))
+
+
+class TrainingRunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rows = training_synthetic_rows()
+        cls.diagnostic = select_sample(cls.rows, seed=20261125)
+        cls.excluded = {(row["game_id"], row["ply"]) for row in cls.diagnostic}
+        cls.eligible = [row for row in cls.rows if (row["game_id"], row["ply"]) not in cls.excluded]
+        cls.selected = select_training_sample(cls.rows, cls.excluded)
+
+    def parser_args(self, output: Path, exclude: Path) -> object:
+        return build_parser().parse_args(
+            [
+                "run",
+                "--profile",
+                "training",
+                "--input",
+                "ignored.csv.gz",
+                "--output",
+                str(output),
+                "--exclude",
+                str(exclude),
+                "--engine",
+                "fake-stockfish",
+                "--max-rows",
+                "1",
+            ]
+        )
+
+    def write_exclusion(self, path: Path) -> None:
+        path.write_text(
+            "".join(
+                json.dumps({"game_id": row["game_id"], "ply": int(row["ply"])}) + "\n"
+                for row in self.diagnostic
+            ),
+            encoding="utf-8",
+        )
+
+    def run_fake(self, args: object) -> list[tuple[str, str]]:
+        analysed: list[tuple[str, str]] = []
+
+        class FakeStockfish:
+            name = "Fake Stockfish"
+            pid = 4242
+
+            def __init__(self, *_: object) -> None:
+                pass
+
+            def close(self) -> None:
+                pass
+
+        def analyse(_engine: object, row: dict[str, str], _depth: int) -> dict[str, object]:
+            analysed.append((row["game_id"], row["ply"]))
+            return {
+                "game_id": row["game_id"],
+                "ply": int(row["ply"]),
+                "chesscom_class": row["chesscom_class"],
+                "elapsed_ms": 1,
+            }
+
+        with (
+            patch("local_eval.load_source", return_value=self.rows),
+            patch("local_eval.Stockfish", FakeStockfish),
+            patch("local_eval.analyse_row", side_effect=analyse),
+        ):
+            run_evaluation(args)  # type: ignore[arg-type]
+        return analysed
+
+    def test_training_profile_resumes_without_reanalysing_completed_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "training.jsonl"
+            exclude = Path(directory) / "diagnostic.jsonl"
+            self.write_exclusion(exclude)
+            first = self.run_fake(self.parser_args(output, exclude))
+            second = self.run_fake(self.parser_args(output, exclude))
+            self.assertEqual(first, [(self.selected[0]["game_id"], self.selected[0]["ply"])])
+            self.assertEqual(second, [(self.selected[1]["game_id"], self.selected[1]["ply"])])
+            self.assertEqual(len(load_completed_keys(output)), 2)
+
+    def test_training_summary_records_quotas_exclusion_and_raking(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "training.jsonl"
+            exclude = Path(directory) / "diagnostic.jsonl"
+            self.write_exclusion(exclude)
+            self.run_fake(self.parser_args(output, exclude))
+            summary = json.loads(summary_path_for(output).read_text(encoding="utf-8"))
+            self.assertEqual(summary["profile"], "training")
+            self.assertEqual(summary["seed"], 20261126)
+            self.assertEqual(summary["label_quotas"], training_label_quotas(self.eligible))
+            self.assertEqual(summary["exclusion"], {"path": str(exclude), "rows": 600})
+            self.assertEqual(summary["source_counts"], summary["raking"]["eligible_corpus_counts"])
+            self.assertEqual(
+                summary["low_rating_preservation"],
+                {"source": 66, "excluded": 66, "selected": 0, "covered": 66},
+            )
+
+    def test_training_profile_refuses_to_overwrite_the_excluded_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            diagnostic = Path(directory) / "diagnostic.jsonl"
+            self.write_exclusion(diagnostic)
+            args = self.parser_args(diagnostic, diagnostic)
+            with self.assertRaisesRegex(ValueError, "must differ"):
+                run_evaluation(args)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":
