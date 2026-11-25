@@ -7,6 +7,7 @@
 
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
 use openply_core::{Game, GameAnalysis, GameEvals, PositionEval, Score};
+use openply_principles::GamePrinciples;
 use serde::Serialize;
 use shakmaty::fen::Fen;
 use shakmaty::san::SanPlus;
@@ -25,6 +26,8 @@ pub struct ReviewBundle {
     #[serde(rename = "summaryLine")]
     pub summary_line: Vec<Span>,
     pub positions: Vec<PlyPosition>,
+    /// The eight principles for both sides, with the exact plies that broke them.
+    pub principles: GamePrinciples,
 }
 
 /// One position of the game, from the mover's side: the FEN before and after the move, and the
@@ -69,6 +72,7 @@ pub fn build_bundle(
         coach: coach_notes(game, analysis),
         summary_line: game_summary_line(game, analysis),
         positions: build_positions(game, analysis, evals),
+        principles: openply_principles::evaluate(game, analysis),
     }
 }
 
@@ -202,7 +206,14 @@ mod tests {
         // apps/openply/ui/src/data/types.ts, interface ReviewBundle
         assert_eq!(
             keys,
-            vec!["analysis", "coach", "game", "positions", "summaryLine"]
+            vec![
+                "analysis",
+                "coach",
+                "game",
+                "positions",
+                "principles",
+                "summaryLine"
+            ]
         );
 
         let position = &json["positions"][0];
@@ -224,6 +235,98 @@ mod tests {
         let mut line_keys: Vec<&String> = line.as_object().unwrap().keys().collect();
         line_keys.sort();
         assert_eq!(line_keys, vec!["pv", "pv_san", "score", "uci"]);
+    }
+
+    #[test]
+    fn the_bundle_principles_have_the_shape_the_ui_type_declares() {
+        let (game, evals) = testing::analysed_fixture();
+        let analysis = testing::grade(&game, &evals);
+        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let json = serde_json::to_value(&bundle).unwrap();
+        let principles = &json["principles"];
+        let mut keys: Vec<&String> = principles.as_object().unwrap().keys().collect();
+        keys.sort();
+        // types.ts, interface GamePrinciples
+        assert_eq!(keys, vec!["black", "rules_version", "white"]);
+        let rows = principles["white"].as_array().unwrap();
+        let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "develop",
+                "centre",
+                "castle",
+                "activity",
+                "king_safety",
+                "trades",
+                "rooks",
+                "pawns"
+            ]
+        );
+        let mut row_keys: Vec<&String> = rows[0].as_object().unwrap().keys().collect();
+        row_keys.sort();
+        // types.ts, interface PrincipleResult
+        assert_eq!(
+            row_keys,
+            vec![
+                "id",
+                "kept",
+                "label",
+                "observations",
+                "phase",
+                "rule",
+                "score",
+                "status",
+                "violations"
+            ]
+        );
+        assert_eq!(
+            bundle.principles,
+            openply_principles::evaluate(&game, &analysis)
+        );
+    }
+
+    #[test]
+    fn a_violation_has_the_keys_the_ui_type_declares() {
+        use openply_core::{Color, MoveClass};
+        let (game, evals) = testing::analysed_fixture();
+        let mut analysis = testing::grade(&game, &evals);
+        // Fool's mate: 2.g4 is a flank move that lets Black keep the centre, and a blunder.
+        let blunder = &mut analysis.plies[2];
+        blunder.class = MoveClass::Blunder;
+        blunder.ep_loss = 0.5;
+        blunder.phase = openply_core::Phase::Opening;
+        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let json = serde_json::to_value(&bundle).unwrap();
+        let violations: Vec<&serde_json::Value> = json["principles"]["white"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r["violations"].as_array().unwrap().iter())
+            .collect();
+        {
+            let v = violations
+                .first()
+                .expect("2.g4 breaks the centre principle");
+            let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+            keys.sort();
+            // types.ts, interface PrincipleViolation
+            assert_eq!(
+                keys,
+                vec![
+                    "advice",
+                    "color",
+                    "ep_loss",
+                    "explanation",
+                    "ply",
+                    "principle",
+                    "san",
+                    "severity",
+                    "title"
+                ]
+            );
+            assert_eq!(v["color"], serde_json::to_value(Color::White).unwrap());
+        }
     }
 
     #[test]

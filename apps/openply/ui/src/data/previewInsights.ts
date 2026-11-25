@@ -9,7 +9,8 @@ import type {
   Series,
   SplitRow,
 } from './insightsTypes';
-import type { Color, Speed } from './types';
+import { aggregatePreviewPrinciples } from './previewPrinciples';
+import type { Color, PrincipleResult, Speed } from './types';
 
 /**
  * Browser-preview insights. The desktop app computes the real report in Rust
@@ -32,6 +33,8 @@ export interface PreviewFact {
   opponent: string;
   opponentRating: number | null;
   rating: number | null;
+  /** The owner's eight principle results for this game (the Rust engine's, from the fixture). */
+  principles?: PrincipleResult[];
 }
 
 export type PreviewMode = '' | 'empty' | 'unanalysed' | 'few' | 'error' | 'slow';
@@ -285,6 +288,11 @@ export function buildPreviewInsights(
     c.focus_rank = focus.length + 1;
     focus.push({ rank: focus.length + 1, claim_id: c.id, headline: c.title, reason: c.body, action: c.action, rating_points: c.impact?.rating_points ?? null, example_ids: c.example_ids });
   }
+  const principles = aggregatePreviewPrinciples(
+    analysedFacts.flatMap((f) => (f.principles ? [{ id: f.id, t: f.t, principles: f.principles }] : [])),
+    facts[0]?.t ?? null,
+  );
+  for (const p of principles) keep(p.examples.map((e) => e.game_id));
   for (const c of claims) keep([...c.game_ids.slice(0, 200), ...c.example_ids]);
   for (const o of openings) keep([...o.game_ids.slice(0, 200), ...o.example_ids]);
 
@@ -373,6 +381,7 @@ export function buildPreviewInsights(
     },
     claims,
     focus,
+    principles,
     trends: {
       accuracy,
       rating,

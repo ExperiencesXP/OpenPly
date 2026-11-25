@@ -8,6 +8,26 @@ describe('route <-> hash', () => {
     }
   });
 
+  it('carries an optional ply on the review route and round-trips it', () => {
+    expect(parseRoute('#/review/chesscom%3A123?ply=16')).toEqual({ name: 'review', gameId: 'chesscom:123', ply: 16 });
+    expect(formatRoute({ name: 'review', gameId: 'chesscom:123', ply: 16 })).toBe('#/review/chesscom%3A123?ply=16');
+    expect(formatRoute(parseRoute('#/review/lichess%3Aabc?ply=0'))).toBe('#/review/lichess%3Aabc?ply=0');
+    // A plain link has no ply, so the review still starts at the start position.
+    expect(parseRoute('#/review/chesscom%3A123')).toEqual({ name: 'review', gameId: 'chesscom:123' });
+    expect(formatRoute({ name: 'review', gameId: 'chesscom:123' })).toBe('#/review/chesscom%3A123');
+  });
+
+  it('ignores a ply that is not a small non-negative integer', () => {
+    for (const bad of ['-1', 'x', '1.5', '', '99999', '3;4']) {
+      expect(parseRoute(`#/review/g1?ply=${bad}`)).toEqual({ name: 'review', gameId: 'g1' });
+    }
+  });
+
+  it('treats the same game at another ply as another route', () => {
+    expect(sameRoute({ name: 'review', gameId: 'g', ply: 4 }, { name: 'review', gameId: 'g', ply: 4 })).toBe(true);
+    expect(sameRoute({ name: 'review', gameId: 'g', ply: 4 }, { name: 'review', gameId: 'g' })).toBe(false);
+  });
+
   it('canonicalises the legacy Puzzles hash to Train', () => {
     expect(parseRoute('#/puzzles')).toEqual({ name: 'train', section: 'puzzles' });
     expect(formatRoute(parseRoute('#/puzzles'))).toBe('#/train/puzzles');

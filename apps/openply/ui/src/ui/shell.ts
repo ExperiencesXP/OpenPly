@@ -176,7 +176,7 @@ export class Shell {
     shell.dataset['route'] = route.name;
     for (const [name, el] of this.views) el.hidden = name !== route.name;
     this.review.setActive(route.name === 'review');
-    if (route.name === 'review') this.review.open(route.gameId);
+    if (route.name === 'review') this.review.open(route.gameId, route.ply);
     this.library.setActive(route.name === 'library', route);
     this.insights.setActive(route.name === 'insights');
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);

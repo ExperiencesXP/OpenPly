@@ -8,6 +8,7 @@ members = [
   "crates/openply-engine",
   "crates/openply-import",
   "crates/openply-insights",
+  "crates/openply-principles",
   "crates/openply-puzzles",
   "crates/openply-link",
   "crates/openply-practice",
@@ -32,6 +33,7 @@ openply-coach = { path = "crates/openply-coach" }
 openply-engine = { path = "crates/openply-engine" }
 openply-import = { path = "crates/openply-import" }
 openply-insights = { path = "crates/openply-insights" }
+openply-principles = { path = "crates/openply-principles" }
 openply-puzzles = { path = "crates/openply-puzzles" }
 openply-link = { path = "crates/openply-link" }
 openply-practice = { path = "crates/openply-practice" }

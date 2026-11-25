@@ -17,6 +17,7 @@ pub mod detect;
 pub mod engine;
 pub mod load;
 pub mod model;
+pub mod principles;
 pub mod stats;
 
 pub use engine::{Meta, compute};
@@ -46,6 +47,8 @@ pub fn insights(
 
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod principles_tests;
 #[cfg(test)]
 mod testarchive;
 #[cfg(test)]

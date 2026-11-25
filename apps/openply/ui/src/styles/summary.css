@@ -402,45 +402,6 @@ button.ct-n:hover {
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
-.pt {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-}
-.pt th,
-.pt td {
-  padding: 6px 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  text-align: center;
-  font-weight: var(--fw-semibold);
-}
-.pt thead th {
-  font-size: var(--fs-2xs);
-  color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  max-width: 80px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pt tbody th {
-  text-align: left;
-  color: var(--text);
-  font-weight: var(--fw-medium);
-}
-.pm-yes {
-  color: var(--primary);
-  display: inline-grid;
-}
-.pm-no {
-  color: var(--c-blunder);
-  display: inline-grid;
-}
-.pm-na {
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-}
 .conv,
 .cause,
 .tac {

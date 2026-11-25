@@ -2788,6 +2788,7 @@ dependencies = [
  "openply-insights",
  "openply-link",
  "openply-practice",
+ "openply-principles",
  "openply-puzzles",
  "reqwest",
  "serde",
@@ -2881,6 +2882,7 @@ version = "0.1.0"
 dependencies = [
  "openply-analysis",
  "openply-core",
+ "openply-principles",
  "serde",
  "serde_json",
 ]
@@ -2932,6 +2934,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "openply-principles"
+version = "0.1.0"
+dependencies = [
+ "openply-core",
+ "serde",
+ "serde_json",
+ "shakmaty",
 ]
 
 [[package]]

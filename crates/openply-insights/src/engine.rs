@@ -3,6 +3,7 @@
 
 use crate::detect::{self, Candidate, Ctx};
 use crate::model::*;
+use crate::principles;
 use crate::stats;
 
 /// Facts the engine cannot know from the games themselves.
@@ -81,7 +82,8 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         conversion: detect::conversion::summary(&ctx),
     };
 
-    let briefs = briefs(&games, &claims, &trends);
+    let principles = principles::aggregate(&games, reference_ms);
+    let briefs = briefs(&games, &claims, &trends, &principles);
 
     InsightsReport {
         generated_at: meta.generated_at,
@@ -96,6 +98,7 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         summary: summarise(&games),
         claims,
         focus,
+        principles,
         trends,
         games: briefs,
     }
@@ -109,6 +112,7 @@ fn briefs(
     games: &[GameFacts],
     claims: &[Claim],
     trends: &Trends,
+    principles: &[PrincipleInsight],
 ) -> std::collections::BTreeMap<String, GameBrief> {
     let by_id: std::collections::HashMap<&str, &GameFacts> =
         games.iter().map(|g| (g.id.as_str(), g)).collect();
@@ -120,6 +124,9 @@ fn briefs(
     for r in &trends.openings {
         wanted.extend(r.game_ids.iter().take(BRIEFS_PER_CLAIM).map(String::as_str));
         wanted.extend(r.example_ids.iter().map(String::as_str));
+    }
+    for p in principles {
+        wanted.extend(p.examples.iter().map(|e| e.game_id.as_str()));
     }
     wanted
         .into_iter()

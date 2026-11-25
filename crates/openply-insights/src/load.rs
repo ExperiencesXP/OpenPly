@@ -145,18 +145,28 @@ pub fn load(
             Color::White => (&s.white, &s.black),
             Color::Black => (&s.black, &s.white),
         };
-        // Termination lives in the full game record; only a loss can be a loss on time.
-        let lost_on_time = outcome == Some(Outcome::Loss)
-            && !tc.is_correspondence()
-            && reader
-                .game(&s.id)?
-                .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
-        let analysis = if s.analysis_depth.is_some() {
-            reader
-                .analysis(&s.id)?
-                .map(|a| analysis_facts(&a, color, method))
+        let has_analysis = s.analysis_depth.is_some();
+        // Termination lives in the full game record; only a loss can be a loss on time. The
+        // principles need the played moves, so an analysed game is read in full as well.
+        let may_have_flagged = outcome == Some(Outcome::Loss) && !tc.is_correspondence();
+        let full_game = if has_analysis || may_have_flagged {
+            reader.game(&s.id)?
         } else {
             None
+        };
+        let lost_on_time = may_have_flagged
+            && full_game
+                .as_ref()
+                .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
+        let stored = if has_analysis {
+            reader.analysis(&s.id)?
+        } else {
+            None
+        };
+        let analysis = stored.as_ref().map(|a| analysis_facts(a, color, method));
+        let principles = match (&full_game, &stored) {
+            (Some(game), Some(a)) => crate::principles::facts_for(game, a, color),
+            _ => Vec::new(),
         };
         games.push(GameFacts {
             id: s.id.as_str().to_string(),
@@ -173,6 +183,7 @@ pub fn load(
             opening_name: s.opening.as_ref().map(|o| o.name.clone()),
             budget_ms: even_pace_budget_ms(&tc),
             analysis,
+            principles,
         });
     }
     Ok(Loaded {

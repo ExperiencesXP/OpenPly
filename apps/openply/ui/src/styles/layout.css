@@ -257,7 +257,12 @@
 }
 .app[data-layout='rail'] .coach {
   flex: none;
-  height: var(--coach-h);
+  /* A move that broke a principle grows the card by the room the principle card needs, so the
+     coach's own words keep theirs; the move list below gives the space back. */
+  height: calc(var(--coach-h) + var(--pr-extra, 0px));
+}
+.app[data-layout='rail'] .coach:has(.pr-card) {
+  --pr-extra: 148px;
 }
 .app[data-layout='rail'] .moves {
   flex: 1;

@@ -212,3 +212,91 @@ fn the_reader_trait_is_object_safe() {
     let reader: &dyn ArchiveReader = &archive;
     assert_eq!(reader.count().unwrap(), 3);
 }
+
+fn queen_sortie_game(i: usize, day: i64) -> (openply_core::Game, openply_core::GameAnalysis) {
+    use openply_core::{MoveClass, MoveRecord, Phase};
+    let mut game = real_game(
+        i,
+        Color::White,
+        GameResult::WhiteWins,
+        "won by resignation",
+        "Italian Game",
+        T0 + day * DAY,
+    );
+    game.moves = [("e2e4", "e4"), ("e7e5", "e5"), ("d1h5", "Qh5")]
+        .iter()
+        .enumerate()
+        .map(|(k, (uci, san))| MoveRecord {
+            ply: k as u16 + 1,
+            san: (*san).into(),
+            uci: (*uci).into(),
+            fen_after: String::new(),
+            clock_ms: None,
+            think_ms: None,
+        })
+        .collect();
+    let ply = |ply: u16, class: MoveClass, loss: f64| PlyFacts {
+        ply,
+        phase: Phase::Opening,
+        class,
+        ep_before: 0.5,
+        ep_after: 0.5 - loss,
+        ep_loss: loss,
+        think_ms: None,
+        pressure: None,
+        cause: None,
+    };
+    let mine = vec![
+        ply(1, MoveClass::Good, 0.0),
+        ply(3, MoveClass::Inaccuracy, 0.06),
+    ];
+    let analysis = real_analysis(&game, &mine, 80.0);
+    (game, analysis)
+}
+
+#[test]
+fn principles_come_from_the_owners_games_and_exclude_practice() {
+    let archive = openply_core::archive::Archive::open_in_memory().unwrap();
+    for i in 0..3 {
+        let (mut game, analysis) = queen_sortie_game(i, i as i64);
+        if i == 2 {
+            game.tags = vec!["practice".to_string()];
+        }
+        archive.upsert_game(&game).unwrap();
+        archive.put_analysis(&analysis).unwrap();
+    }
+    let report = report_for(&archive, &InsightsFilter::default());
+    assert_eq!(report.games_considered, 2);
+    assert_eq!(report.principles.len(), 8);
+    let develop = &report.principles[0];
+    assert_eq!(develop.id, openply_principles::PrincipleId::Develop);
+    assert_eq!((develop.games, develop.violations), (2, 2));
+    assert_eq!(
+        develop.status,
+        Status::Emerging,
+        "two games are far below n = 20"
+    );
+    assert_eq!(develop.examples.len(), 2);
+    assert!(
+        develop
+            .examples
+            .iter()
+            .all(|e| e.ply == 3 && e.san == "Qh5")
+    );
+    assert!(
+        develop
+            .examples
+            .iter()
+            .all(|e| e.game_id != "chesscom:1000002"),
+        "the practice game is never an example"
+    );
+    // The same archive filtered to Black has no owner games, so no rows.
+    let black = report_for(
+        &archive,
+        &InsightsFilter {
+            color: Some(Color::Black),
+            ..InsightsFilter::default()
+        },
+    );
+    assert!(black.principles.is_empty());
+}
