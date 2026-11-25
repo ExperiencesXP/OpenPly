@@ -1,0 +1,42 @@
+/* Train hub: quiet desktop tabs become a full-width segmented control in portrait. */
+#view-train { background: var(--bg); }
+.train-head { padding-bottom: var(--sp-2); }
+.train-tabs {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  padding: 0 var(--sp-6) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.train-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 var(--sp-4);
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+}
+.train-tab:hover { color: var(--text); background: var(--surface-hover); }
+.train-tab[aria-selected='true'] { color: var(--primary); border-bottom-color: var(--primary); }
+.train-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.train-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.puzzles-home { padding: var(--sp-6); }
+.puzzles-home h2 { font-size: var(--fs-xl); margin-bottom: var(--sp-2); }
+.puzzles-home p { color: var(--text-muted); }
+@media (max-width: 600px) and (orientation: portrait) {
+  .train-tabs {
+    margin: 0 var(--sp-3) var(--sp-3);
+    padding: 3px;
+    gap: 3px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .train-tab { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: 7px; }
+  .train-tab[aria-selected='true'] { color: var(--text); background: var(--surface-3); border: 0; }
+}
