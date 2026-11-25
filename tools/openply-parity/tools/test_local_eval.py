@@ -11,6 +11,7 @@ from local_eval import (
     LABEL_QUOTAS,
     Score,
     append_jsonl_record,
+    gap_for_record,
     info_to_dict,
     latest_lines,
     load_completed_keys,
@@ -21,6 +22,7 @@ from local_eval import (
     score_in_white_pov,
     select_sample,
     theil_sen,
+    threshold_metrics,
     weighted_median,
 )
 
@@ -109,6 +111,36 @@ class CalibrationTests(unittest.TestCase):
         weights = raking_weights(records, source)
         self.assertAlmostEqual(sum(weights[:2]), 3.0)
         self.assertAlmostEqual(sum(weights[2:]), 1.0)
+
+
+class GreatGapTests(unittest.TestCase):
+    def test_cp_gap_is_mover_pov_and_mates_rank_beyond_cp(self) -> None:
+        record = {
+            "fen_before": "8/8/8/8/8/8/4K3/4k3 b - - 0 1",
+            "mover_elo": 2300,
+            "local_before": {
+                "best_cp_white": -200,
+                "best_mate_white": None,
+                "second_cp_white": -50,
+                "second_mate_white": None,
+            },
+        }
+        gap = gap_for_record(record)
+        self.assertEqual(gap["cp"], 150)
+        self.assertGreater(gap["ep"], 0)
+        record["local_before"] = {
+            "best_cp_white": None,
+            "best_mate_white": -3,
+            "second_cp_white": -100,
+            "second_mate_white": None,
+        }
+        self.assertEqual(gap_for_record(record)["cp"], 6900)
+
+    def test_threshold_metrics_report_both_classes(self) -> None:
+        metrics = threshold_metrics([0.20, 0.05], [0.15, 0.01], 0.10)
+        self.assertEqual((metrics["tp"], metrics["fn"], metrics["fp"], metrics["tn"]), (1, 1, 1, 1))
+        self.assertEqual(metrics["precision"], 0.5)
+        self.assertEqual(metrics["balanced_accuracy"], 0.5)
 
 
 def synthetic_rows() -> list[dict[str, str]]:
