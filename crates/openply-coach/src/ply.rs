@@ -362,7 +362,70 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
     let Some(template) = varier.pick(key, &usable, hash) else {
         return Vec::new();
     };
-    copy::render(template, &slots).unwrap_or_default()
+    let mut spans = copy::render(template, &slots).unwrap_or_default();
+    // An error that looked like a sacrifice gets one concrete sentence about why it is not one:
+    // which piece recaptures, and which defender is still there.
+    if matches!(situation, Situation::Error(_)) {
+        spans.extend(failed_lure_clause(ctx));
+    }
+    spans
+}
+
+/// "It looked like a sacrifice, but Nxf6 recaptures and the king on e7 and the rook on h8 still
+/// guard d8, so Qxd8 cannot win the queen." Empty unless the move took a piece and the prize
+/// behind it is still defended.
+fn failed_lure_clause(ctx: &PlyCtx) -> Vec<Span> {
+    let Some(mv) = crate::brilliant::move_in(&ctx.before, &ctx.uci) else {
+        return Vec::new();
+    };
+    let Some(lure) = crate::brilliant::failed_lure(&ctx.before, mv) else {
+        return Vec::new();
+    };
+    let mut spans = vec![Span::Text {
+        text: " It looked like a sacrifice, but ".to_string(),
+    }];
+    spans.push(Span::Move {
+        san: lure.recapture.clone(),
+        uci: lure.recapture_uci.clone(),
+    });
+    spans.push(Span::Text {
+        text: " recaptures and ".to_string(),
+    });
+    for (index, (role, square)) in lure.defenders.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::Text {
+                text: " and ".to_string(),
+            });
+        }
+        spans.push(Span::Text {
+            text: format!("the {}", piece_name(*role)),
+        });
+        spans.push(Span::Text {
+            text: " on ".to_string(),
+        });
+        spans.push(Span::Square {
+            text: square.to_string(),
+            square: square.to_string(),
+        });
+    }
+    spans.push(Span::Text {
+        text: " still guard ".to_string(),
+    });
+    spans.push(Span::Square {
+        text: lure.target.to_string(),
+        square: lure.target.to_string(),
+    });
+    spans.push(Span::Text {
+        text: ", so ".to_string(),
+    });
+    spans.push(Span::Move {
+        san: lure.capture.clone(),
+        uci: lure.capture_uci.clone(),
+    });
+    spans.push(Span::Text {
+        text: format!(" cannot win the {}.", piece_name(lure.target_piece)),
+    });
+    spans
 }
 
 fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'static str], Slots) {
