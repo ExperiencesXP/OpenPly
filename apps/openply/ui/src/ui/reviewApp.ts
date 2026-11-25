@@ -3,6 +3,7 @@ import { isKeyClass, MOVE_CLASSES } from '../data/types';
 import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
+import { targetDepth } from '../logic/queue';
 import { analysisSummary } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
@@ -207,15 +208,24 @@ export class ReviewApp {
 
   private analysisChip(s: AppState): string {
     if (!s.bundle) return '';
-    const sum = analysisSummary(s.analysis, s.bundle.analysis, s.settings.engine_depths?.maximum);
+    const sum = analysisSummary(
+      s.analysis,
+      s.bundle.analysis,
+      targetDepth('maximum', s.settings.engine_depths),
+      targetDepth(s.settings.analysis_depth, s.settings.engine_depths),
+    );
     if (!sum.text) return '';
     const stop = sum.busy
       ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`
       : sum.resumable
         ? `<button class="an-stop" data-action="recompute" aria-label="Continue the analysis" title="Continue the analysis">${icons.play(11)}</button>`
         : '';
+    const deepen =
+      sum.deepenTo != null
+        ? `<button class="an-deepen" data-action="deepen" aria-label="Deepen the analysis to depth ${sum.deepenTo}" title="Run the engine deeper, to depth ${sum.deepenTo}. Only the missing passes run, and the grades refine in place.">${icons.chevronUp(12)}<span>Deepen<span class="an-deepen-to"> to ${sum.deepenTo}</span></span></button>`
+        : '';
     const pct = s.analysis && s.analysis.index != null && s.analysis.total > 0 ? Math.round(((s.analysis.index + 1) / s.analysis.total) * 100) : 0;
-    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="Engine depth reached for this review. Deeper passes refine the grades in place.">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}<span class="an-text">${escapeHtml(sum.text)}</span>${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
+    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="Engine depth reached for this review. Deeper passes refine the grades in place.">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}<span class="an-text">${escapeHtml(sum.text)}</span>${deepen}${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
   }
 
   private renderTop(s: AppState): void {
@@ -367,6 +377,7 @@ export class ReviewApp {
       case 'expand': ctl.toggleExpanded(d['key'] as string); break;
       case 'clockOverlay': this.store.set({ clockOverlay: !s.clockOverlay }); break;
       case 'cancelAnalysis': void ctl.cancelAnalysis(); break;
+      case 'deepen': void ctl.deepen(); break;
       case 'retryAnalysis': ctl.retryAnalysis(); break;
       case 'openLibrary': this.nav.go({ name: 'library' }); break;
       case 'goSettings': this.nav.go({ name: 'settings', section: d['section'] }); break;

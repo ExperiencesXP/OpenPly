@@ -1,5 +1,6 @@
 import type { AnalysisProgress, AppSource, LibraryRow } from '../data/appTypes';
 import { PLATFORM_LABEL } from '../data/appTypes';
+import type { AnalysisDepth, ReviewSettings } from '../data/types';
 import {
   DEFAULT_FILTERS,
   OUTCOME_LABEL,
@@ -19,9 +20,11 @@ import {
   type LibraryFilters,
   type RowAnalysis,
 } from '../logic/library';
+import { batchFacts, formatEta, rangeIds, targetDepth, toggled, type BatchFacts } from '../logic/queue';
 import { formatRoute, type Route } from '../logic/router';
 import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
+import type { QueueModel } from '../state/queue';
 import { escapeHtml, icons } from './icons';
 
 export const ROW_HEIGHT = 68;
@@ -36,10 +39,20 @@ type Detail = Pick<LibraryRow, 'white' | 'black' | 'user_color' | 'time_control_
 interface Deps {
   source: AppSource;
   live: LiveModel;
+  queue: QueueModel;
   accounts: AccountsModel;
   go(route: Route): void;
   toast(message: string): void;
   getAccuracyMethod(): 'lichess' | 'chess_com_style';
+  getSettings(): ReviewSettings;
+}
+
+/** What the batch actions need to know about every game in the current view, loaded or not. */
+interface ViewRow {
+  id: string;
+  title: string;
+  analysed: boolean;
+  analysis_depth: number | null;
 }
 
 const SELECTS: { key: keyof LibraryFilters; label: string; options: [string, string][] }[] = [
@@ -76,12 +89,21 @@ export class LibraryView {
   private resizeObserver: ResizeObserver | null = null;
   private loaded = false;
   private filtersOpen = false;
+  private viewRows: ViewRow[] = [];
+  private selected = new Set<string>();
+  private anchor: string | null = null;
+  private batchHtml = '';
+  private queueHtml = '';
+  private queueFrame: number | null = null;
+  private busy = false;
 
   private els!: {
     root: HTMLElement;
     tools: HTMLElement;
     count: HTMLElement;
     active: HTMLElement;
+    batch: HTMLElement;
+    queue: HTMLElement;
     scroll: HTMLElement;
     spacer: HTMLElement;
     rows: HTMLElement;
@@ -95,6 +117,7 @@ export class LibraryView {
   ) {
     this.build();
     deps.live.on((p) => this.onProgress(p));
+    deps.queue.subscribe(() => this.scheduleQueue());
     deps.accounts.subscribe(() => this.refreshVisible(true));
     deps.accounts.onGamesChanged = () => this.reload();
   }
@@ -122,6 +145,8 @@ export class LibraryView {
         <label class="sel sel-sort"><span class="sr-only">Sort</span><select data-filter="sort" aria-label="Sort games"><option value="newest_first">Newest first</option><option value="oldest_first">Oldest first</option><option value="accuracy_first">Highest accuracy</option><option value="rating_first">Highest rated</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
       </div>
       <div class="lib-active" id="libActive" hidden></div>
+      <div class="lib-batch" id="libBatch" role="toolbar" aria-label="Analyse several games at once"></div>
+      <div class="lib-queue" id="libQueue" hidden></div>
       <div class="lib-list">
         <div class="lib-head" aria-hidden="true"><span>Result</span><span>Opponent</span><span>Opening</span><span>Time</span><span>Played</span><span>Acc</span><span>Analysis</span><span></span></div>
         <div class="lib-scroll" id="libScroll" tabindex="-1">
@@ -135,6 +160,8 @@ export class LibraryView {
       tools: q('libTools'),
       count: q('libCount'),
       active: q('libActive'),
+      batch: q('libBatch'),
+      queue: q('libQueue'),
       scroll: q('libScroll'),
       spacer: q('libSpacer'),
       rows: q('libRows'),
@@ -178,6 +205,10 @@ export class LibraryView {
       if (key && key !== 'eco') this.setFilters({ [key]: t.value } as Partial<LibraryFilters>);
     });
     this.host.addEventListener('click', (e) => this.onClick(e));
+    this.host.addEventListener('keydown', (e) => {
+      // Escape drops the selection when focus is in the library's own controls.
+      if (e.key === 'Escape' && this.selected.size > 0 && !(e.target instanceof HTMLInputElement && e.target.type === 'search')) this.clearSelection();
+    });
     this.els.rows.addEventListener('keydown', (e) => this.onKey(e));
     this.els.rows.addEventListener('focusin', (e) => {
       const li = (e.target as HTMLElement).closest<HTMLElement>('.lib-row');
@@ -201,6 +232,7 @@ export class LibraryView {
     } else {
       this.refreshVisible(false);
       this.paint();
+      this.renderQueue();
     }
   }
 
@@ -285,6 +317,11 @@ export class LibraryView {
       this.els.scroll.scrollTop = 0;
       this.focusIndex = 0;
       this.loading = false;
+      // A new view starts with no selection, so nothing is ever selected out of sight.
+      this.selected = new Set();
+      this.anchor = null;
+      this.viewRows = [];
+      void this.loadView(this.version);
       this.syncControls();
     }
     if (this.loading || this.done) return;
@@ -306,6 +343,20 @@ export class LibraryView {
     if (v === this.version) this.paint();
   }
 
+  /** Every game in the view (not just the loaded page): what "select all" and "analyse all" act on. */
+  private async loadView(version: number): Promise<void> {
+    try {
+      const rows = await this.deps.source.listLibrary(queryFromFilters(this.filters, 0, 1_000_000));
+      if (version !== this.version) return;
+      this.viewRows = rows.map((r) => ({ id: r.id, title: r.title, analysed: r.analysed, analysis_depth: r.analysis_depth ?? null }));
+    } catch {
+      // The page list reports read errors; the batch bar just acts on what is loaded.
+      if (version !== this.version) return;
+      this.viewRows = this.items.map((r) => ({ id: r.id, title: r.title, analysed: r.analysed, analysis_depth: r.analysis_depth ?? null }));
+    }
+    this.renderBatch();
+  }
+
   /* -------------------------------------------------------------------- paint */
 
   private get rowH(): number {
@@ -321,6 +372,8 @@ export class LibraryView {
     spacer.style.height = `${w.totalHeight}px`;
     this.renderOverlay();
     this.renderCount();
+    this.renderBatch();
+    this.renderQueue();
 
     const wanted = new Set<string>();
     const accountNames = this.deps.accounts.names();
@@ -366,13 +419,13 @@ export class LibraryView {
     for (const node of this.nodes.values()) {
       const isStop = Number(node.dataset['index']) === this.focusIndex;
       hasStop ||= isStop;
-      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act').forEach((el) => {
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox').forEach((el) => {
         el.tabIndex = isStop ? 0 : -1;
       });
     }
     if (!hasStop) {
       const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act').forEach((el) => (el.tabIndex = 0));
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -395,7 +448,7 @@ export class LibraryView {
 
   private signature(row: LibraryRow, i: number, names: ReadonlySet<string>): string {
     const live = this.deps.live.map.get(row.id);
-    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.pass, names.size, this.compact, i]);
+    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.pass, names.size, this.compact, i, this.selected.has(row.id), this.maximum()]);
   }
 
   private renderCount(): void {
@@ -423,14 +476,23 @@ export class LibraryView {
 
   /* ------------------------------------------------------------- row markup */
 
+  /** The configured maximum search depth: below it, an analysed game can be deepened. */
+  private maximum(): number {
+    return targetDepth('maximum', this.deps.getSettings().engine_depths);
+  }
+
   private statusChip(a: RowAnalysis, row: LibraryRow): string {
     const act = (action: string, label: string, icon: string) =>
       `<button class="lr-act" data-action="${action}" data-id="${escapeHtml(row.id)}" aria-label="${label}" title="${label}">${icon}</button>`;
     switch (a.state) {
-      case 'complete':
-        return `<span class="st st-done" title="Analysed${a.depth ? ` to depth ${a.depth}` : ''}"><i></i>${a.depth ? `Depth ${a.depth}` : 'Analysed'}</span>`;
+      case 'complete': {
+        const max = this.maximum();
+        const title = a.depth ? `Analysed to depth ${a.depth}${a.deepen ? `. Deepen to depth ${max} to refine the grades.` : ' (the maximum).'}` : 'Analysed';
+        const chip = `<span class="st st-done${a.deepen ? ' is-shallow' : ''}" title="${title}"><i></i>${a.depth ? `Depth ${a.depth}` : 'Analysed'}</span>`;
+        return a.deepen ? `${chip}${act('deepenRow', `Deepen to depth ${max}`, icons.deepen(13))}` : chip;
+      }
       case 'partial':
-        return `<span class="st st-part" title="Fast pass stored; deeper passes are running or waiting"><i></i>${a.depth ? `Fast \u00b7 ${a.depth}` : 'Fast pass'}</span>`;
+        return `<span class="st st-part" title="A pass is stored; the next one is running or waiting"><i></i>${a.depth ? `Depth ${a.depth} \u00b7 refining` : 'Refining'}</span>`;
       case 'running':
         return `<span class="st st-run" title="The engine is analysing this game"><i class="an-spin"></i><span>${a.percent}% \u00b7 d${a.depth || '\u2026'}</span><b style="--p:${a.percent}%"></b></span>${act('cancelRow', 'Stop the analysis', icons.close(12))}`;
       case 'queued':
@@ -445,7 +507,7 @@ export class LibraryView {
   private fill(node: HTMLElement, row: LibraryRow, i: number, names: ReadonlySet<string>): void {
     const f = rowFacts(row, names);
     const live = this.deps.live.map.get(row.id);
-    const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map());
+    const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map(), this.maximum());
     const opening = row.opening?.name ?? openingFromSubtitle(row.subtitle);
     const eco = row.opening?.eco ?? '';
     const tcText = formatTimeControl(row.time_control_raw);
@@ -464,7 +526,9 @@ export class LibraryView {
     const title = f.me
       ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${escapeHtml(opp.name || 'Unknown opponent')}${rating(opp.rating)}`
       : `${escapeHtml(row.title)}`;
+    const picked = this.selected.has(row.id);
     const label = [
+      picked ? 'selected' : '',
       OUTCOME_LABEL[out] || row.result,
       f.me ? `against ${opp.name}` : row.title,
       opening ?? '',
@@ -478,7 +542,8 @@ export class LibraryView {
     const fav = !!row.favourite;
     // A live update must not steal the keyboard focus from the control the user is on.
     const focused = node.contains(document.activeElement) ? (document.activeElement as HTMLElement).className.split(' ').find((c) => c.startsWith('lr-')) : undefined;
-    node.className = `lib-row is-${out}`;
+    node.className = `lib-row is-${out}${picked ? ' is-picked' : ''}`;
+    const selBox = `<label class="lr-sel" title="${picked ? 'Deselect' : 'Select'} this game"><input class="lr-selbox" type="checkbox" data-action="selectRow" data-id="${escapeHtml(row.id)}" ${picked ? 'checked' : ''} aria-label="Select ${escapeHtml(row.title)}" /><i aria-hidden="true">${icons.check(12)}</i></label>`;
     const resText = out === 'unknown' ? escapeHtml(row.result === '1/2-1/2' ? '½–½' : row.result) : OUTCOME_LABEL[out];
     const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" title="${fav ? 'Favourite' : 'Add to favourites'}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? 'Your accuracy in this game' : 'Accuracy appears once the game is analysed'}"><b>${acc || '–'}</b><span>acc</span></span>`;
@@ -488,9 +553,9 @@ export class LibraryView {
     const statusHtml = `<span class="lr-status">${this.statusChip(a, row)}</span>`;
     const openName = escapeHtml(opening ?? 'Opening unknown');
     node.innerHTML = this.compact
-      ? `${link}${resHtml}${whoHtml}${accHtml}${favBtn}
+      ? `${link}${selBox}${resHtml}${whoHtml}${accHtml}${favBtn}
       <span class="lr-meta"><span class="lr-open-n">${openName}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
-      : `${link}${resHtml}${whoHtml}
+      : `${link}${selBox}${resHtml}${whoHtml}
       <span class="lr-open" title="${escapeHtml(opening ?? '')}"><span class="lr-open-n">${openName}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
       <span class="lr-tc"><b>${escapeHtml(tcText || '–')}</b><span>${escapeHtml(speed || platform)}</span></span>
       <span class="lr-date"><span>${escapeHtml(date || '–')}</span><span class="lr-plat">${escapeHtml(platform)}</span></span>
@@ -581,8 +646,13 @@ export class LibraryView {
   /* ------------------------------------------------------------------- events */
 
   private onProgress(p: AnalysisProgress): void {
+    this.noteProgress(p);
+    this.scheduleQueue();
     const i = this.items.findIndex((r) => r.id === p.gameId);
-    if (i < 0) return;
+    if (i < 0) {
+      if (this.active && isPassDone(p)) this.renderBatch();
+      return;
+    }
     const row = this.items[i] as LibraryRow;
     if (isPassDone(p)) {
       this.items[i] = { ...row, analysed: true, analysis_depth: p.depth };
@@ -591,6 +661,16 @@ export class LibraryView {
     if (p.status === 'failed' || p.status === 'cancelled') this.deps.live.forget(p.gameId);
     this.sigs.delete(row.id);
     if (this.active) this.paint();
+  }
+
+  /** The games that are not on the loaded page still need their stored depth kept current. */
+  private noteProgress(p: AnalysisProgress): void {
+    if (!isPassDone(p)) return;
+    const v = this.viewRows.find((r) => r.id === p.gameId);
+    if (v) {
+      v.analysed = true;
+      v.analysis_depth = p.depth;
+    }
   }
 
   private onClick(e: MouseEvent): void {
@@ -612,7 +692,213 @@ export class LibraryView {
       case 'retryLoad': void this.load(true); break;
       case 'toggleFavRow': if (id) void this.toggleFavourite(id); break;
       case 'analyseRow': if (id) void this.analyse(id); break;
+      case 'deepenRow': if (id) void this.deepen(id); break;
       case 'cancelRow': if (id) void this.cancel(id); break;
+      case 'selectRow': if (id) this.selectRow(id, e.shiftKey); break;
+      case 'selectAll': this.selectAll(); break;
+      case 'clearSelection': this.clearSelection(); break;
+      case 'batchAnalyseSelected': void this.runBatch('selected'); break;
+      case 'batchAnalyseUnanalysed': void this.runBatch('unanalysed'); break;
+      case 'batchDeepen': void this.runBatch('deepen'); break;
+      case 'queuePause': void this.pauseOrResume(); break;
+      case 'queueCancel': void this.cancelEverything(); break;
+    }
+  }
+
+  /* ------------------------------------------------------------------ selection */
+
+  private viewIds(): string[] {
+    return (this.viewRows.length ? this.viewRows : this.items).map((r) => r.id);
+  }
+
+  private selectRow(id: string, range: boolean): void {
+    const ids = this.viewIds();
+    if (range && this.anchor && this.anchor !== id) {
+      const from = ids.indexOf(this.anchor);
+      const to = ids.indexOf(id);
+      if (from >= 0 && to >= 0) {
+        // The range takes the state of the row that was just clicked.
+        const on = !this.selected.has(id);
+        const next = new Set(this.selected);
+        for (const rid of rangeIds(ids, from, to)) {
+          if (on) next.add(rid);
+          else next.delete(rid);
+        }
+        this.setSelection(next);
+        this.anchor = id;
+        return;
+      }
+    }
+    this.setSelection(toggled(this.selected, id));
+    this.anchor = id;
+  }
+
+  private selectAll(): void {
+    const ids = this.viewIds();
+    const all = ids.length > 0 && ids.every((id) => this.selected.has(id));
+    this.setSelection(all ? new Set() : new Set(ids));
+    this.anchor = null;
+  }
+
+  private clearSelection(): void {
+    this.setSelection(new Set());
+    this.anchor = null;
+  }
+
+  private setSelection(next: Set<string>): void {
+    this.selected = next;
+    this.sigs.clear();
+    this.paint();
+  }
+
+  /* ---------------------------------------------------------------- batch actions */
+
+  private facts(): BatchFacts {
+    const s = this.deps.getSettings();
+    return batchFacts(this.viewRows.length ? this.viewRows : this.items, this.selected, s.analysis_depth, s.engine_depths);
+  }
+
+  private async runBatch(kind: 'selected' | 'unanalysed' | 'deepen'): Promise<void> {
+    if (this.busy) return;
+    const facts = this.facts();
+    const ids = kind === 'selected' ? facts.analyse : kind === 'unanalysed' ? facts.unanalysed : facts.deepen;
+    if (ids.length === 0) return;
+    const target: AnalysisDepth | undefined = kind === 'deepen' ? 'maximum' : undefined;
+    this.busy = true;
+    this.renderBatch();
+    try {
+      const report = await this.deps.source.requestAnalysisBatch(ids, target);
+      const skipped = report.already_queued + report.already_running;
+      const what = kind === 'deepen' ? 'for a deeper analysis' : 'for analysis';
+      this.deps.toast(
+        report.queued > 0
+          ? `Queued ${formatCount(report.queued)} ${report.queued === 1 ? 'game' : 'games'} ${what}${skipped > 0 ? `, ${formatCount(skipped)} already in the queue` : ''}`
+          : skipped > 0
+            ? 'Those games are already in the queue'
+            : 'Nothing to queue',
+      );
+      if (kind !== 'unanalysed') {
+        this.selected = new Set();
+        this.anchor = null;
+        this.sigs.clear();
+      }
+    } catch (e) {
+      this.deps.toast(`Could not queue the games: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      this.busy = false;
+      this.paint();
+    }
+  }
+
+  private async deepen(id: string): Promise<void> {
+    try {
+      await this.deps.source.requestAnalysis(id, 'maximum');
+    } catch (e) {
+      this.deps.toast(`Could not queue the deeper analysis: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async pauseOrResume(): Promise<void> {
+    try {
+      if (this.deps.queue.paused) await this.deps.queue.resume();
+      else await this.deps.queue.pause();
+    } catch (e) {
+      this.deps.toast(`Could not change the queue: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async cancelEverything(): Promise<void> {
+    try {
+      const n = await this.deps.queue.cancelAll();
+      this.deps.toast(n > 0 ? `Stopped ${formatCount(n)} ${n === 1 ? 'game' : 'games'}; the queue is empty` : 'The queue was already empty');
+    } catch (e) {
+      this.deps.toast(`Could not cancel the queue: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /* ------------------------------------------------------------- batch bar + queue */
+
+  private renderBatch(): void {
+    const s = this.deps.getSettings();
+    const facts = this.facts();
+    const view = this.viewIds();
+    const count = this.selected.size;
+    const all = view.length > 0 && view.every((id) => this.selected.has(id));
+    const chosen = targetDepth(s.analysis_depth, s.engine_depths);
+    const max = targetDepth('maximum', s.engine_depths);
+    const btn = (action: string, label: string, n: number, disabled: boolean, title: string, primary = false) =>
+      `<button class="chip-btn lb-btn" data-action="${action}" ${primary && !disabled ? 'data-primary' : ''} ${disabled ? 'disabled' : ''} title="${escapeHtml(title)}">${label}${n > 0 ? ` <b>${formatCount(n)}</b>` : ''}</button>`;
+    const noSel = count === 0;
+    const analyseOff = this.busy || facts.analyse.length === 0;
+    const allOff = this.busy || facts.unanalysed.length === 0;
+    const deepenOff = this.busy || facts.deepen.length === 0;
+    const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${view.length === 0 ? 'disabled' : ''} aria-label="Select every game in this view" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> selected` : `Select all${view.length > 0 ? ` <em>${formatCount(view.length)}</em>` : ''}`}</span></label>${count > 0 ? '<button class="link lb-clear" data-action="clearSelection">Clear</button>' : '<span class="lb-hint">Tick games to analyse or deepen them together. Shift-click selects a range.</span>'}
+      <span class="lb-actions">${btn('batchAnalyseSelected', 'Analyse selected', facts.analyse.length, analyseOff, noSel ? 'Tick the games you want analysed' : analyseOff ? `Everything selected is already analysed to depth ${chosen}` : `Queue ${facts.analyse.length} selected games to depth ${chosen}`, !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', 'Analyse all unanalysed <span class="lb-long">in this view</span>', facts.unanalysed.length, allOff, allOff ? 'Every game in this view is analysed' : `Queue the ${facts.unanalysed.length} games in this view that have no analysis, to depth ${chosen}`, noSel && !allOff)}${btn('batchDeepen', 'Deepen selected <span class="lb-long">to maximum</span>', facts.deepen.length, deepenOff, noSel ? 'Tick analysed games to deepen them' : deepenOff ? `None of the selected games is analysed below depth ${max}` : `Take ${facts.deepen.length} selected games down to depth ${max}`)}</span>`;
+    if (html === this.batchHtml) {
+      const box = this.els.batch.querySelector<HTMLInputElement>('.lb-check');
+      if (box) box.indeterminate = count > 0 && !all;
+      return;
+    }
+    this.batchHtml = html;
+    // Replacing the markup must not drop the keyboard focus from the control the user is on.
+    const focused = this.els.batch.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset['action'] : undefined;
+    this.els.batch.innerHTML = html;
+    if (focused) this.els.batch.querySelector<HTMLElement>(`[data-action="${focused}"]:not(:disabled)`)?.focus({ preventScroll: true });
+    this.els.batch.classList.toggle('has-selection', count > 0);
+    const box = this.els.batch.querySelector<HTMLInputElement>('.lb-check');
+    if (box) box.indeterminate = count > 0 && !all;
+  }
+
+  private scheduleQueue(): void {
+    if (this.queueFrame != null) return;
+    const run = () => {
+      this.queueFrame = null;
+      if (this.active) this.renderQueue();
+    };
+    this.queueFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : (window.setTimeout(run, 16) as unknown as number);
+  }
+
+  private titleOf(id: string): string {
+    return this.viewRows.find((r) => r.id === id)?.title ?? this.items.find((r) => r.id === id)?.title ?? '';
+  }
+
+  /** The queue panel: what is running, how far along the run is, how long it needs, pause and cancel. */
+  private renderQueue(): void {
+    const v = this.deps.queue.view();
+    const el = this.els.queue;
+    if (!v) {
+      if (!el.hidden) {
+        el.hidden = true;
+        el.innerHTML = '';
+        this.queueHtml = '';
+      }
+      return;
+    }
+    const snap = this.deps.queue.snapshot;
+    const who = snap?.active ? this.titleOf(snap.active.id) : '';
+    const headline = v.paused
+      ? snap?.active
+        ? `Paused \u00b7 game ${v.position} of ${formatCount(v.total)}`
+        : `Paused \u00b7 ${formatCount(v.total)} ${v.total === 1 ? 'game' : 'games'} waiting`
+      : snap?.active
+        ? `Analysing game ${v.position} of ${formatCount(v.total)}`
+        : `Starting the next of ${formatCount(v.total)} games`;
+    const pct = Math.round(v.fraction * 100);
+    const eta = v.paused ? 'Paused: the engine is idle' : v.etaMs != null ? `${formatEta(v.etaMs)} left` : 'Estimating the time left';
+    const lead = v.paused ? icons.pause(15) : '<i class="an-spin" aria-hidden="true"></i>';
+    const html = `<div class="lq-lead${v.paused ? ' is-paused' : ''}" aria-hidden="true">${lead}</div>
+      <div class="lq-body">
+        <div class="lq-line"><b class="lq-head">${escapeHtml(headline)}</b>${who ? `<span class="lq-who">${escapeHtml(who)}</span>` : ''}${v.detail && !v.paused ? `<span class="lq-detail">${escapeHtml(v.detail)}</span>` : ''}</div>
+        <div class="lq-bar" role="progressbar" aria-label="Queue progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+        <div class="lq-foot"><span class="lq-pct">${pct}%</span><span class="lq-eta">${escapeHtml(eta)}</span></div>
+      </div>
+      <div class="lq-actions"><button class="chip-btn" data-action="queuePause" aria-pressed="${v.paused}">${v.paused ? icons.play(12) : icons.pause(12)}<span>${v.paused ? 'Resume' : 'Pause'}</span></button><button class="chip-btn" data-action="queueCancel">${icons.close(12)}<span>Cancel all</span></button></div>`;
+    el.hidden = false;
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', 'Analysis queue');
+    if (html !== this.queueHtml) {
+      this.queueHtml = html;
+      el.innerHTML = html;
     }
   }
 

@@ -138,14 +138,57 @@ describe('Controller navigation scheduling', () => {
     expect(source.requestAnalysis).not.toHaveBeenCalled();
   });
 
-  it('continues a complete deep pass until the configured maximum', async () => {
+  it('leaves a finished analysis below the maximum alone: Deepen is the way to go further', async () => {
     const deep = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 18 } };
     source.getBundle = vi.fn(async () => deep);
 
     await ctl.loadGame('game-1');
 
+    expect(source.requestAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('carries an unfinished analysis on to the depth the user chose, and no further', async () => {
+    const fast = { ...bundle, analysis: { ...bundle.analysis, status: 'partial' as const, depth: 12 } };
+    source.getBundle = vi.fn(async () => fast);
+
+    await ctl.loadGame('game-1');
+
+    // A plain request: the backend stops at the user's setting (Deep by default), not at 24.
     expect(source.requestAnalysis).toHaveBeenCalledTimes(1);
     expect(source.requestAnalysis).toHaveBeenCalledWith('game-1');
+  });
+
+  it('does not go on with an unfinished analysis when the user only asked for fast', async () => {
+    const fast = { ...bundle, analysis: { ...bundle.analysis, status: 'partial' as const, depth: 12 } };
+    source.getBundle = vi.fn(async () => fast);
+    store.set({ settings: { ...store.state.settings, analysis_depth: 'fast' } });
+
+    await ctl.loadGame('game-1');
+
+    expect(source.requestAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('deepens the open game to the maximum with an explicit target', async () => {
+    vi.stubGlobal('window', globalThis);
+    store.set({ gameId: 'game-1', settings: { ...store.state.settings, engine_depths: { fast: 12, deep: 18, maximum: 30 } } });
+    (source.requestAnalysis as ReturnType<typeof vi.fn>).mockResolvedValue('queued');
+
+    await ctl.deepen();
+
+    expect(source.requestAnalysis).toHaveBeenCalledWith('game-1', 'maximum');
+    expect(store.state.toast).toBe('Deepening to depth 30');
+    expect(ctl.maximumDepth()).toBe(30);
+  });
+
+  it('says so when a deepen request is already in the queue and when it fails', async () => {
+    vi.stubGlobal('window', globalThis);
+    store.set({ gameId: 'game-1' });
+    (source.requestAnalysis as ReturnType<typeof vi.fn>).mockResolvedValueOnce('already_queued').mockRejectedValueOnce(new Error('no engine'));
+
+    await ctl.deepen();
+    expect(store.state.toast).toBe('Already in the queue');
+    await ctl.deepen();
+    expect(store.state.toast).toBe('Could not deepen the analysis: no engine');
   });
 
   it('enters a branch directly from review with immediate feedback and no mainline mutation', async () => {

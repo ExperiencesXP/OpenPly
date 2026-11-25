@@ -7,7 +7,8 @@ import { formatScore, toWhitePov } from '../logic/evalmath';
 import type { KeyAction } from '../logic/keyboard';
 import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
-import { changedPlies, isNotAnalysed, needsRefinement } from '../logic/refine';
+import { targetDepth } from '../logic/queue';
+import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
 import { evaluateRetry } from '../logic/retry';
 import { Voice } from '../ui/voice';
 import {
@@ -112,7 +113,7 @@ export class Controller {
       const bundle = await this.source.getBundle(id);
       if (token !== this.loadToken) return;
       this.showBundle(id, bundle);
-      if (needsRefinement(bundle.analysis, this.s.settings.engine_depths?.maximum)) await this.ensureRefining(id, token);
+      if (needsContinuing(bundle.analysis, this.chosenDepth())) await this.ensureRefining(id, token);
     } catch (e) {
       if (token !== this.loadToken) return;
       if (isNotAnalysed(e)) await this.startAnalysis(id, token);
@@ -168,7 +169,20 @@ export class Controller {
     return p && p.id === id ? p : null;
   }
 
-  /** A stored fast pass: make sure the deeper passes are queued (the call is idempotent). */
+  /** The depth the user's analysis setting asks for (what a plain request goes to). */
+  private chosenDepth(): number {
+    return targetDepth(this.s.settings.analysis_depth, this.s.settings.engine_depths);
+  }
+
+  /** The configured maximum depth: what Deepen goes to. */
+  maximumDepth(): number {
+    return targetDepth('maximum', this.s.settings.engine_depths);
+  }
+
+  /**
+   * An analysis that stopped short of the depth the user chose: carry it on to that depth, no
+   * further (the call is idempotent, and does nothing for a game that is queued or running).
+   */
   private async ensureRefining(id: string, token: number): Promise<void> {
     try {
       await this.source.requestAnalysis(id);
@@ -177,7 +191,7 @@ export class Controller {
     }
   }
 
-  /** Run the analysis again for the open game (the settings' Recompute). */
+  /** Run the analysis again for the open game (the settings' Recompute), to the chosen depth. */
   async recompute(): Promise<void> {
     const id = this.s.gameId;
     if (!id) return;
@@ -186,6 +200,18 @@ export class Controller {
       this.toast('Analysis queued');
     } catch (e) {
       this.toast(`Could not start the analysis: ${errorText(e)}`);
+    }
+  }
+
+  /** The Deepen button: take the open game's analysis down to the configured maximum depth. */
+  async deepen(): Promise<void> {
+    const id = this.s.gameId;
+    if (!id) return;
+    try {
+      const outcome = await this.source.requestAnalysis(id, 'maximum');
+      this.toast(outcome === 'queued' ? `Deepening to depth ${this.maximumDepth()}` : 'Already in the queue');
+    } catch (e) {
+      this.toast(`Could not deepen the analysis: ${errorText(e)}`);
     }
   }
 
