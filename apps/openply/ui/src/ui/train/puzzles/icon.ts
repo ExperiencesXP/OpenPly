@@ -1,0 +1,2 @@
+export const puzzleIcon = (size = 18): string =>
+  `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8.5 3.5h4v3.2a2.3 2.3 0 1 0 4 1.5V5.5h4v4h-3.2a2.3 2.3 0 1 0 1.5 4h1.7v4h-4v3h-4v-3h-4v-4H5.5a2.3 2.3 0 1 0-1.5-4H2.5v-4h4V3.5z" transform="translate(1 1) scale(.88)"/></svg>`;

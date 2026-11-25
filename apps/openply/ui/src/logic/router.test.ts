@@ -3,9 +3,14 @@ import { formatRoute, parseRoute, routeFromDeepLink, sameRoute } from './router'
 
 describe('route <-> hash', () => {
   it('round-trips every route', () => {
-    for (const hash of ['#/library', '#/import', '#/settings', '#/review/chesscom%3A123', '#/import?source=lichess&user=thibault', '#/library?player=brile50']) {
+    for (const hash of ['#/library', '#/import', '#/settings', '#/train', '#/train/puzzles', '#/review/chesscom%3A123', '#/import?source=lichess&user=thibault', '#/library?player=brile50']) {
       expect(formatRoute(parseRoute(hash))).toBe(hash);
     }
+  });
+
+  it('canonicalises the legacy Puzzles hash to Train', () => {
+    expect(parseRoute('#/puzzles')).toEqual({ name: 'train', section: 'puzzles' });
+    expect(formatRoute(parseRoute('#/puzzles'))).toBe('#/train/puzzles');
   });
 
   it('keeps game ids with colons and slashes intact', () => {
@@ -34,6 +39,12 @@ describe('deep links', () => {
     expect(routeFromDeepLink({ kind: 'import', source: 'chesscom', user: 'hikaru' })).toEqual({ name: 'import', source: 'chesscom', user: 'hikaru' });
     expect(routeFromDeepLink({ kind: 'import', source: 'otb' })).toEqual({ name: 'import' });
     expect(routeFromDeepLink({ kind: 'open', pgn: '1. e4 e5' })).toEqual({ name: 'import', pgn: '1. e4 e5' });
+  });
+
+  it('opens Train sections and keeps the legacy Puzzles link working', () => {
+    expect(routeFromDeepLink({ kind: 'train' })).toEqual({ name: 'train' });
+    expect(routeFromDeepLink({ kind: 'train', section: 'puzzles' })).toEqual({ name: 'train', section: 'puzzles' });
+    expect(routeFromDeepLink({ kind: 'train', section: 'practice' })).toEqual({ name: 'train', section: 'practice' });
   });
 
   it('sends the insights link to the Insights screen and player links to the library', () => {
