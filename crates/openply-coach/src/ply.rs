@@ -34,6 +34,8 @@ pub(crate) struct PlyCtx {
     pub moved: Piece,
     /// The move was castling.
     pub castled: bool,
+    /// What the engine's own move would have been graded as (grading-4), if it was not played.
+    pub best_class: Option<MoveClass>,
     /// The move delivered checkmate.
     pub is_mate: bool,
     /// A piece the played line gives up, found by walking the PV.
@@ -147,6 +149,7 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
         to,
         moved,
         castled: moved.role == Role::King && from.file().distance(to.file()) == 2,
+        best_class: ply.best_class,
         is_mate,
         sacrifice,
         played_motifs,
@@ -316,7 +319,14 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
     ];
 
     let why = why(ctx, situation, varier);
-    let better = better(ctx, varier);
+    // A missed brilliant says what the engine's move would have achieved; the generic "better"
+    // clause would repeat the move and the score, so only one of the two is shown.
+    let missed = missed_clause(ctx);
+    let better = if missed.is_empty() {
+        better(ctx, varier)
+    } else {
+        Vec::new()
+    };
     let time = time_clause(ctx, varier);
     let deeper = deeper(ctx);
     let arrows = arrows(ctx);
@@ -328,6 +338,7 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         headline: header,
         why,
         better,
+        missed,
         time,
         deeper,
         arrows,
@@ -455,6 +466,21 @@ fn better_eval_text(ctx: &PlyCtx) -> String {
 // ---------------------------------------------------------------------------------------------
 // Better, time, deeper
 // ---------------------------------------------------------------------------------------------
+
+/// The missed-opportunity sentence for this ply, empty when the engine had nothing better.
+fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
+    let Some((san, uci)) = ctx.best.as_ref() else {
+        return Vec::new();
+    };
+    crate::brilliant::missed(
+        &ctx.before,
+        ctx.best_class,
+        &ctx.uci,
+        san,
+        uci,
+        better_eval_text(ctx),
+    )
+}
 
 fn better(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     if ctx.class.is_positive() || !ctx.has_better_move() {

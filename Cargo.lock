@@ -2804,6 +2804,7 @@ dependencies = [
 name = "openply-coach"
 version = "0.1.0"
 dependencies = [
+ "openply-analysis",
  "openply-core",
  "serde",
  "serde_json",
