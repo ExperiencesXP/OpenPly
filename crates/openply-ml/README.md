@@ -28,5 +28,19 @@ the other six classes use the embedded histogram-gradient-boosting trees. Probab
 - Validation: 121 fixed Python/Rust cases, zero class or feature mismatches, maximum probability
   difference `1.1102230246251565e-16`.
 
-Run `cargo test -p openply-ml` and
-`cargo test -p openply-ml native_predictions_match_python_on_fixed_rows -- --nocapture`.
+## Separate local-trained candidate
+
+`model/chesscom-local-plain-v1.json` is the measured local-Stockfish candidate. It is not an app
+default and does not replace the previous artifact. Use `LocalFeatures` with
+`Model::local_embedded()` and `Model::predict_local()`; the runtime also supports the candidate's
+compact multiclass logistic format, including imputation, scaling and softmax. See
+[`tools/openply-ml/README-local.md`](../../tools/openply-ml/README-local.md) for the full protocol.
+
+- Raw game-held-out agreement: 65.3983%; grading-6: 62.0690%; previous model: 63.1391%.
+- The gain over the previous model is not decisive and the recommendation is shadow-only.
+- Validation: 120 fixed Python/Rust cases, zero class mismatches, maximum probability difference
+  `1.4432899320127035e-15`.
+
+Run `cargo test -p openply-ml`,
+`cargo test -p openply-ml native_predictions_match_python_on_fixed_rows -- --nocapture`, and
+`cargo test -p openply-ml local_native_predictions_match_python_on_fixed_rows -- --nocapture`.
