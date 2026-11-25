@@ -5,6 +5,7 @@ import type { AppState } from '../state/store';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { navTargets } from '../logic/nav';
+import { renderPrincipleCard, violationsAt } from './principles';
 import { userColor } from '../state/selectors';
 import './brilliant.css';
 
@@ -35,10 +36,11 @@ function shell(
   actions: string,
   chip = '',
   key = '',
+  lead = '',
 ): { html: string; key: string } {
   const html = `<article class="coach-card${s.coachCollapsed ? ' is-collapsed' : ''}" data-cls="${cls}" aria-live="polite" aria-label="Coach">
     <header class="coach-head">${avatar(s)}<div class="coach-title">${head}</div>${chip}${collapseBtn(s)}</header>
-    ${s.coachCollapsed ? '' : `<div class="coach-body">${body}</div><footer class="coach-actions">${actions}</footer>`}
+    ${s.coachCollapsed ? '' : `${lead}<div class="coach-body">${body}</div><footer class="coach-actions">${actions}</footer>`}
   </article>`;
   return { html, key };
 }
@@ -190,7 +192,9 @@ export function renderCoach(s: AppState): { html: string; key: string } {
   }
   acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
 
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}`);
+  // The principle the move broke sits at the top of the card, above the coach's own words.
+  const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */

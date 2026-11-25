@@ -8,6 +8,8 @@ import type {
   InsightsFilterWire,
   InsightsReport,
   OpeningRow,
+  PrincipleInsight,
+  PrincipleTrend,
 } from '../data/insightsTypes';
 import type { Color, Speed } from '../data/types';
 import { isTerminal } from './library';
@@ -335,4 +337,51 @@ export class AnalyseQueue {
     }
     this.onChange();
   }
+}
+
+/* -------------------------------------------------------------------- principles */
+
+/** Cut-offs of the descriptive weakness / strength labels (mirrors `openply_insights::principles`). */
+export const PRINCIPLE_WEAKNESS_RATE = 0.2;
+export const PRINCIPLE_STRENGTH_RATE = 0.05;
+export const PRINCIPLE_MIN_HALF = 10;
+
+export const TREND_LABEL: Record<PrincipleTrend, string> = {
+  improving: 'Improving',
+  steady: 'Steady',
+  worsening: 'Worsening',
+};
+
+export const PRINCIPLE_STATUS_HINT: Record<ClaimStatus, string> = {
+  established: 'At least 20 checked moves: the rate describes a pattern in your play.',
+  emerging: 'Fewer than 20 checked moves so far. Treat it as a lead, not a verdict.',
+  resolved: 'It was a weakness in your older games and is gone in the newer ones.',
+  stale: 'The newest game behind it is more than 90 days older than your latest game.',
+};
+
+/** `12%`; one decimal below 10% so a small rate does not read as zero. */
+export function formatRate(rate: number | null): string {
+  if (rate == null) return '\u2013';
+  const pct = rate * 100;
+  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
+}
+
+/** Checked moves still missing before a row can count as a pattern (0 once it can). */
+export function principleNeeds(p: Pick<PrincipleInsight, 'observations'>, min: number): number {
+  return Math.max(0, min - p.observations);
+}
+
+/** Share of the 20-move gate the row has reached, 0..1. */
+export function principleProgress(p: Pick<PrincipleInsight, 'observations'>, min: number): number {
+  return min <= 0 ? 1 : Math.min(1, p.observations / min);
+}
+
+/** The rows of one phase, in display order. */
+export function principlesOfPhase(rows: PrincipleInsight[], phase: PrincipleInsight['phase']): PrincipleInsight[] {
+  return rows.filter((p) => p.phase === phase);
+}
+
+/** Whether both halves have any checked move (so the two rates can be shown side by side). */
+export function hasHalves(p: Pick<PrincipleInsight, 'recent_observations' | 'previous_observations'>): boolean {
+  return p.recent_observations > 0 && p.previous_observations > 0;
 }

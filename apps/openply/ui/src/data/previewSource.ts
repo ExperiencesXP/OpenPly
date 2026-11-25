@@ -46,6 +46,7 @@ import {
   type MoveClass,
   type PlyAnalysis,
   type PositionEvaluation,
+  type PrincipleResult,
   type ReviewBundle,
   type ReviewSettings,
   type Speed,
@@ -401,7 +402,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const full: GameAnalysis = { ...tpl.analysis, game_id: id, depth: 24, created_at: g.startedAt };
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
     const coach = buildCoachNotes(game, analysis, tpl.positions);
-    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis) };
+    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles };
   }
 
   /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */
@@ -643,6 +644,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
     else await this.latency();
     if (mode === 'error') throw new Error('The archive could not be read: database is locked (preview error state).');
     const span = Math.max(1, this.games.length);
+    const owners = new Map<string, PrincipleResult[]>();
+    for (const g of this.games) {
+      if (!g.template || !g.analysed) continue;
+      const tpl = await this.templateBundle(g.template);
+      owners.set(g.id, this.colourOf(g) === 'b' ? tpl.principles.black : tpl.principles.white);
+    }
     const facts: PreviewFact[] = this.games.map((g, i) => {
       const color: Color = this.colourOf(g) ?? 'w';
       const white = g.result === '1-0';
@@ -667,6 +674,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         opponent: them.name,
         opponentRating: them.rating,
         rating,
+        ...(owners.has(g.id) ? { principles: owners.get(g.id) as PrincipleResult[] } : {}),
       };
     });
     return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length);
