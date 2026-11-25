@@ -223,6 +223,11 @@ pub struct MoveFacts {
     /// recovered along the line) and the static exchange offer (a piece left en prise after the
     /// move, net of what the move captured). Rules `openply-grading-4`; either signal can qualify.
     pub sacrificed_material: u32,
+    /// The decoy was declined and had no follow-up: not Great and not a Brilliant exception.
+    pub refuted_sacrifice: bool,
+    /// A live decoy with a follow-up (Berkcan's Bf7+ -> Bh4+), which may be Brilliant even when
+    /// the player was already winning.
+    pub decoy: bool,
     /// EP the opponent lost with their previous move (0 if none / first move).
     pub opponent_prev_loss: f64,
     /// A forced mate or decisive win was available and not played.
@@ -369,8 +374,9 @@ fn is_brilliant(facts: &MoveFacts, loss: f64) -> bool {
     loss <= BRILLIANT_MAX_LOSS_EP + EDGE_EPS
         && facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating)
         && not_worse_after(facts.ep_after)
-        && facts.ep_before <= BRILLIANT_MAX_EP_BEFORE + EDGE_EPS
-        && !alternative_wins_anyway(facts)
+        && (facts.decoy
+            || (facts.ep_before <= BRILLIANT_MAX_EP_BEFORE + EDGE_EPS
+                && !alternative_wins_anyway(facts)))
 }
 
 /// The position was already decided by another move the engine kept: the sacrifice was not needed.
@@ -396,6 +402,7 @@ fn not_worse_after(ep_after: f64) -> bool {
 /// implemented here, and it needs the second PV line (without one, no band change can be shown).
 fn is_great(facts: &MoveFacts, loss: f64) -> bool {
     loss <= GREAT_MAX_LOSS_EP + EDGE_EPS
+        && !facts.refuted_sacrifice
         && (is_only_good_move(facts) || changes_outcome_band(facts))
 }
 
@@ -441,6 +448,8 @@ mod tests {
             ep_after,
             ep_second_best: None,
             sacrificed_material: 0,
+            refuted_sacrifice: false,
+            decoy: false,
             opponent_prev_loss: 0.0,
             missed_forced_win: false,
             rating: Some(1500),

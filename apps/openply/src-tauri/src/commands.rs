@@ -1277,7 +1277,7 @@ mod tests {
                 after,
             )
             .unwrap();
-        assert_eq!(result.analysis.class, openply_core::MoveClass::Brilliant);
+        assert_eq!(result.analysis.class, openply_core::MoveClass::Best);
         assert!(
             result.note.is_some(),
             "the coach must explain the branch move"

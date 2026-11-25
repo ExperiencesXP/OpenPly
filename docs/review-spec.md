@@ -156,16 +156,23 @@ Source for the Lichess rows: `lila/modules/tree/src/main/Advice.scala` (`MateSeq
 Lichess computes it. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names
 removed).
 
-### 3.6 The sacrifice signal and missed brilliants (rules `openply-grading-4`)
+### 3.6 The sacrifice signal and missed brilliants (rules `openply-grading-5`)
 
 **Why the PV walk was not enough.** Until `-3`, "a sacrifice" meant material that never comes back
-along the engine's principal variation. That misses every *decoy*: in the reported game
-(`spec/grading/chesscom-reference-labels.json`, `missed-brilliant-bxf7`) White played 8.Qxd8+ and
-the review showed 8.Bxf7+! as the best move with no sacrifice at all, because the PV runs
-`Bxf7+ Ke7 Qxd8+ Kxd8` and ends a pawn up. chess.com calls Bxf7+ brilliant: it takes a pawn, offers
-a bishop, and if `Kxf7` the king has left d8, so `Qxd8` wins the queen. The material is given
-*somewhere else*, not at the end of a line. The same walk also produced the opposite error on quiet
-moves whose truncated PV happens to lose a piece later.
+along the engine's principal variation. That misses every *decoy*: in the kjsdiweh game White played
+8.Qxd8+ and the review showed 8.Bxf7+ as the best move with no sacrifice at all, because the PV runs
+`Bxf7+ Ke7 Qxd8+ Kxd8` and ends ahead. chess.com calls that move **Best, not Brilliant**: Black can
+decline with Ke7 and the queen trade follows immediately, with no further idea. In the Berkcan game
+the superficially similar 13.Bf7+ **is Brilliant**: after `...Ke7` White plays `Bh4+`, improving the
+other bishop before taking the queen, and if the knight blocks, `Bd5` is safe because the rook still
+guards the queen. The difference is the follow-up, not the shape of the offer.
+
+**Live versus refuted decoys.** `sacrifice::decoy_refuted` reads the engine's PV: accepting the offer
+is a real sacrifice; declining it and allowing the target capture immediately is not. A declined
+decoy with a follow-up is live and can be Brilliant even when the player was already winning or the
+second-best move also wins (the Berkcan case). A refuted decoy is neither Great nor Brilliant. The
+`best_class` missed-opportunity field is deliberately **Brilliant only**: a counterfactual Great is
+not a chess.com label and produced noise.
 
 **The static signal.** A move sacrifices when, after it, one of the mover's pieces stands on a
 square the move newly exposed and the opponent wins material by taking it, by static exchange
@@ -208,7 +215,7 @@ the class badge, and the summary line counts them per side ("Morphy had a brilli
 `chesscom-reference-labels.json` and measures the over-call rate of Brilliant and Great per 1000
 moves over every analysed move available: the reference games, the other real games in
 `spec/grading/`, and a scratch copy of a real archive named by `OPENPLY_TEST_ARCHIVE`. Measured at
-`openply-grading-4`, with the scratch archive copy included: **0.0 Brilliant and 64.5 Great per
+`openply-grading-5`, with the scratch archive copy included: **0.0 Brilliant and 64.5 Great per
 1000** over 310 graded moves (nine games: six from `spec/grading`, three analysed games from the
 archive copy), with every Brilliant the rule found listed by the test. The ceilings in the test are 20 and 120 per
 1000. Every Brilliant the rule finds outside the reference cases is printed with its FEN, so a human

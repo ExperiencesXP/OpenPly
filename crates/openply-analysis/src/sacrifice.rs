@@ -67,6 +67,23 @@ pub struct Sacrifice {
     pub idea: Idea,
 }
 
+/// Whether a decoy fizzles when the opponent declines it. Accepting the offer is a real sacrifice
+/// and is not refuted. When the engine declines, an immediate capture of the decoy's target ends
+/// the idea with no further maneuver; a follow-up move (Bh4+ in the Berkcan game) keeps it alive.
+pub fn decoy_refuted(offered: &Sacrifice, pv: &[String]) -> bool {
+    let capture = match &offered.idea {
+        Idea::Decoy { capture, .. } | Idea::Material { capture, .. } => capture,
+        Idea::Mate { .. } | Idea::Sound => return false,
+    };
+    let Some(reply) = pv.get(1) else {
+        return false;
+    };
+    if reply.len() >= 4 && reply[2..4] == offered.offer.square.to_string() {
+        return false;
+    }
+    pv.get(2).is_none_or(|next| next == capture)
+}
+
 /// The sacrifice the move `mv` offers, or `None` when it offers nothing (or offers something that
 /// the guards above rule out).
 pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
@@ -117,7 +134,7 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     })
 }
 
-/// What accepting the offer leads to, from the position with the offer standing.
+/// What accepting the offer leads to, and whether that makes the offer unsound to call Brilliant.
 fn idea(after: &Chess, offer: &Offer) -> Idea {
     let Some(capture) = after
         .legal_moves()
@@ -218,6 +235,14 @@ mod tests {
         assert_eq!(sacrifice.offer.square, Square::F7);
         assert_eq!(sacrifice.offer.taker, Role::King);
         assert!(sacrifice.check, "Bxf7+ is a check");
+        assert!(
+            decoy_refuted(&sacrifice, &["c4f7".into(), "e8e7".into(), "d1d8".into()]),
+            "Ke7 declines and Qxd8 follows immediately: no follow-up"
+        );
+        assert!(
+            !decoy_refuted(&sacrifice, &["c4f7".into(), "e8f7".into(), "d1d8".into()]),
+            "Kxf7 accepts the bishop, a real offer"
+        );
         assert_eq!(
             sacrifice.idea,
             Idea::Decoy {
@@ -229,6 +254,26 @@ mod tests {
                 capture: "d1d8".to_string(),
             },
             "the king is pulled off d8, so Qxd8 wins the queen"
+        );
+    }
+
+    #[test]
+    fn the_berkcan_bf7_decoy_is_live_with_the_bh4_followup() {
+        let position = pos("rn1qk1nr/pb4bp/6p1/1pp1Pp2/8/1BN2NB1/PPP2PPP/R2QK2R w KQkq - 0 13");
+        let offered = offered_by(&position, mv(&position, "b3f7")).expect("a sacrifice");
+        assert!(matches!(offered.idea, Idea::Decoy { .. }));
+        assert!(
+            !decoy_refuted(
+                &offered,
+                &[
+                    "b3f7".into(),
+                    "e8e7".into(),
+                    "g3h4".into(),
+                    "g8f6".into(),
+                    "f7d5".into(),
+                ]
+            ),
+            "Bh4+ is a follow-up, not an immediate queen trade"
         );
     }
 
