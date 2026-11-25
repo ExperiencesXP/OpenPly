@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,7 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from local_eval import (
     LABEL_QUOTAS,
     Score,
+    append_jsonl_record,
+    info_to_dict,
     latest_lines,
+    load_completed_keys,
     mover_eval_cp,
     parse_info,
     score_in_white_pov,
@@ -50,6 +54,23 @@ class UciParsingTests(unittest.TestCase):
         self.assertEqual(score_in_white_pov(Score(cp=35), black_fen), Score(cp=-35))
         self.assertEqual(score_in_white_pov(Score(mate=3), black_fen), Score(mate=-3))
         self.assertEqual(score_in_white_pov(Score(mate=-2), black_fen), Score(mate=2))
+    def test_serialised_info_uses_white_pov(self) -> None:
+        info = parse_info("info depth 18 multipv 2 score cp 35 nodes 10 time 4 pv d2d4 d7d5")
+        self.assertIsNotNone(info)
+        serialised = info_to_dict(info, "8/8/8/8/8/8/4K3/4k3 b - - 0 1")
+        self.assertEqual(serialised["cp_white"], -35)
+        self.assertIsNone(serialised["mate_white"])
+        self.assertEqual(serialised["multipv"], 2)
+
+
+class ResumeTests(unittest.TestCase):
+    def test_completed_keys_reload_and_append_without_duplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.jsonl"
+            append_jsonl_record(path, {"game_id": "1", "ply": 2, "value": 3})
+            self.assertEqual(load_completed_keys(path), {("1", "2")})
+            append_jsonl_record(path, {"game_id": "4", "ply": 5, "value": 6})
+            self.assertEqual(load_completed_keys(path), {("1", "2"), ("4", "5")})
 
 
 def synthetic_rows() -> list[dict[str, str]]:
