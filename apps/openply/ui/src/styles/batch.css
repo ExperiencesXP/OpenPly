@@ -434,9 +434,14 @@
   .lib-batch.has-selection .lb-actions {
     width: 100%;
   }
+  /* With a selection: the two selection actions share a row, the view-wide one gets its own. */
   .lib-batch.has-selection .lb-actions .lb-btn {
-    flex: 1 1 120px;
+    flex: 1 1 130px;
     justify-content: center;
+  }
+  .lib-batch.has-selection .lb-actions .lb-btn[data-action='batchAnalyseUnanalysed'] {
+    order: 3;
+    flex-basis: 100%;
   }
   .lib-queue {
     grid-template-columns: auto minmax(0, 1fr) auto;
