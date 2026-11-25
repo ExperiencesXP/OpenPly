@@ -1,7 +1,14 @@
 """Build a GameEvals fixture for one archive game with local Stockfish.
 
-Writes JSON in the exact shape spec/grading/chesscom-reference-games.json uses.
-Usage: python build_evals.py <sqlite> <game_id> <out.json> [depth]
+Every case in spec/grading/chesscom-reference-games.json carries its own stored evaluations, so a
+new reference game has to be analysed exactly once, reproducibly. This script reads the game from a
+*scratch copy* of an OpenPly archive (never the live one) and writes the `evals` object in the shape
+that fixture uses (Stockfish, MultiPV 3, two threads, the depth given).
+
+Usage: python docs/tools/build_reference_evals.py <sqlite-copy> <game-id> <out.json> [depth]
+
+Then paste the file's content as the case's `evals`, rename the players and clear `pgn`/`tags` so
+the fixture stays anonymous, and add the label case with its `label_source`.
 """
 import json
 import re
