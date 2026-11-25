@@ -15,6 +15,7 @@ from local_eval import (
     append_jsonl_record,
     gap_for_record,
     info_to_dict,
+    is_tactical,
     latest_lines,
     load_completed_keys,
     mover_eval_cp,
@@ -25,8 +26,10 @@ from local_eval import (
     search_result_from_output,
     search_to_json,
     select_sample,
+    select_training_sample,
     theil_sen,
     threshold_metrics,
+    training_label_quotas,
     weighted_median,
 )
 
@@ -333,6 +336,65 @@ class SamplingTests(unittest.TestCase):
             great_game, great_ply = control["_matched_great_key"].rsplit(":", 1)
             great = by_key[(great_game, great_ply)]
             self.assertLessEqual(abs(mover_eval_cp(control) - mover_eval_cp(great)), 1)
+
+
+def training_synthetic_rows() -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for copy in range(6):
+        for source in synthetic_rows():
+            row = dict(source)
+            row["game_id"] = f"copy-{copy}-{source['game_id']}"
+            rows.append(row)
+    return rows
+
+
+class TrainingSamplingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rows = training_synthetic_rows()
+        cls.diagnostic = select_sample(cls.rows, seed=20261125)
+        cls.excluded = {(row["game_id"], row["ply"]) for row in cls.diagnostic}
+        eligible = [row for row in cls.rows if (row["game_id"], row["ply"]) not in cls.excluded]
+        cls.quotas = training_label_quotas(eligible)
+        cls.first = select_training_sample(cls.rows, cls.excluded)
+        cls.second = select_training_sample(cls.rows, cls.excluded, seed=20261126)
+        cls.different = select_training_sample(cls.rows, cls.excluded, seed=20261125)
+
+    @staticmethod
+    def keys(sample: list[dict[str, str]]) -> list[tuple[str, str]]:
+        return [(row["game_id"], row["ply"]) for row in sample]
+
+    def test_training_selection_uses_a_deterministic_new_seed(self) -> None:
+        self.assertEqual(self.keys(self.first), self.keys(self.second))
+        self.assertNotEqual(self.keys(self.first), self.keys(self.different))
+
+    def test_training_selection_is_6000_disjoint_rows_and_preserves_low_ratings(self) -> None:
+        first_keys = set(self.keys(self.first))
+        self.assertEqual(len(self.first), 6000)
+        self.assertEqual(len(first_keys), 6000)
+        self.assertTrue(first_keys.isdisjoint(self.excluded))
+        covered = first_keys | self.excluded
+        for row in self.rows:
+            if int(row["mover_elo"]) < 1500:
+                self.assertIn((row["game_id"], row["ply"]), covered)
+
+    def test_training_quotas_cover_every_class_with_a_plain_majority(self) -> None:
+        plain_labels = {"best", "excellent", "good", "inaccuracy", "mistake", "blunder", "miss"}
+        self.assertEqual(sum(self.quotas.values()), 6000)
+        self.assertEqual(sum(self.quotas[label] for label in plain_labels), 5100)
+        self.assertEqual(
+            {label: self.quotas[label] for label in ("great", "brilliant", "book", "forced")},
+            {"great": 360, "brilliant": 180, "book": 180, "forced": 180},
+        )
+        selected_counts = {
+            label: sum(row["chesscom_class"] == label for row in self.first)
+            for label in LABEL_QUOTAS
+        }
+        self.assertEqual(selected_counts, self.quotas)
+        self.assertGreater(sum(selected_counts[label] for label in plain_labels), 3000)
+        self.assertEqual({row["time_class"] for row in self.first}, {"bullet", "blitz", "rapid"})
+        self.assertTrue(any(is_tactical(row) for row in self.first))
+        self.assertTrue(any(not is_tactical(row) for row in self.first))
 
 
 if __name__ == "__main__":
