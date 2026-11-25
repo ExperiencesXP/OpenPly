@@ -53,6 +53,23 @@ SELECTION_RULE = (
     "for identical input rows and seed; labels are deliberately not sampled in corpus "
     "proportion, and Great/Brilliant positions are enriched."
 )
+PLAIN_LABELS = ("best", "excellent", "good", "inaccuracy", "mistake", "blunder", "miss")
+TRAINING_SPECIAL_QUOTAS = {"great": 360, "brilliant": 180, "book": 180, "forced": 180}
+TRAINING_TARGET = 6000
+TRAINING_PLAIN_TARGET = 5100
+TRAINING_SEED = 20261126
+TRAINING_SELECTION_RULE = (
+    "Seed 20261126 by default. Exclude every game_id+ply in the completed 600-row diagnostic. "
+    "Include every otherwise eligible row with mover_elo < 1500 so the diagnostic and training "
+    "profiles jointly preserve all low-rating rows. Reserve 360 Great, 180 Brilliant, 180 Book "
+    "and 180 Forced rows. Allocate the remaining 5100 rows across Best, Excellent, Good, "
+    "Inaccuracy, Mistake, Blunder and Miss in proportion to their eligible corpus counts using "
+    "largest-remainder rounding. Fill each label by seeded round-robin over time_class x "
+    "rating_bucket x tactical/quiet strata, then top up across label x time x rating x tactical "
+    "strata if a source label is short. Emit in seeded hash order. Selection is deterministic "
+    "for identical input rows, exclusions and seed; plain classes hold 85% of requested quotas "
+    "and the sidecar stores full-corpus and eligible-corpus raking marginals."
+)
 
 
 @dataclass(frozen=True)
@@ -293,6 +310,66 @@ def select_sample(rows: list[dict[str, str]], seed: int = 20261125) -> list[dict
         include_label_in_strata=True,
     )
     return sorted(selected.values(), key=lambda row: stable_order_key(seed, "output", row))
+
+
+def training_label_quotas(rows: list[dict[str, str]]) -> dict[str, int]:
+    """Allocate training quotas from the eligible corpus's plain-label marginals."""
+
+    counts = Counter(row["chesscom_class"] for row in rows if row["chesscom_class"] in PLAIN_LABELS)
+    total = sum(counts.values())
+    if total == 0:
+        raise ValueError("training selection needs at least one eligible plain-class row")
+    exact = {label: counts[label] * TRAINING_PLAIN_TARGET / total for label in PLAIN_LABELS}
+    quotas = {label: math.floor(exact[label]) for label in PLAIN_LABELS}
+    remainder = TRAINING_PLAIN_TARGET - sum(quotas.values())
+    by_fraction = sorted(PLAIN_LABELS, key=lambda label: (-(exact[label] - quotas[label]), label))
+    for label in by_fraction[:remainder]:
+        quotas[label] += 1
+    quotas.update(TRAINING_SPECIAL_QUOTAS)
+    return quotas
+
+
+def select_training_sample(
+    rows: list[dict[str, str]],
+    excluded_keys: set[tuple[str, str]],
+    seed: int = TRAINING_SEED,
+) -> list[dict[str, str]]:
+    """Select the deterministic 6000-row corpus-aware training profile."""
+
+    if len({row_key(row) for row in rows}) != len(rows):
+        raise ValueError("game_id+ply must be unique in the source corpus")
+    eligible = [row for row in rows if row_key(row) not in excluded_keys]
+    if len(eligible) < TRAINING_TARGET:
+        raise ValueError(
+            f"training profile needs {TRAINING_TARGET} eligible rows, found {len(eligible)}"
+        )
+    quotas = training_label_quotas(eligible)
+    selected: dict[tuple[str, str], dict[str, str]] = {}
+    for source in eligible:
+        if int(source["mover_elo"]) < 1500:
+            row = dict(source)
+            row["_sample_role"] = "low_rating"
+            selected[row_key(source)] = row
+    for label, target in quotas.items():
+        _fill_stratified(
+            selected,
+            eligible,
+            target,
+            seed,
+            f"training-fill-{label}",
+            f"training_{label}_stratified",
+            label,
+        )
+    _fill_stratified(
+        selected,
+        eligible,
+        TRAINING_TARGET,
+        seed,
+        "training-top-up",
+        "training_top_up",
+        include_label_in_strata=True,
+    )
+    return sorted(selected.values(), key=lambda row: stable_order_key(seed, "training-output", row))
 
 
 def selection_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
