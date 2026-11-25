@@ -56,15 +56,9 @@ pub struct SeedStats {
     pub cached: usize,
     /// Seed evals produced (hits at or above `min_depth`).
     pub evals: usize,
-    /// True when a pause or an error ended the walk early.
+    /// True when a pause, an error, a budget or the edge of the database ended the walk before the
+    /// last position was considered.
     pub stopped_early: bool,
-}
-
-impl SeedStats {
-    /// Millisecond sleeps this seeding did *not* spend: one request needs at least one slot.
-    pub fn requests(&self) -> usize {
-        self.asked
-    }
 }
 
 /// Ask the cloud about a game's positions and return the evals that can seed the local passes.
