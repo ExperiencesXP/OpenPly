@@ -691,11 +691,38 @@ def source_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
 def run_evaluation(args: argparse.Namespace) -> None:
     output = Path(args.output)
     summary_path = summary_path_for(output)
+    profile = args.profile
+    exclusion_path = Path(args.exclude) if args.exclude else None
+    if profile == "training":
+        if exclusion_path is None:
+            raise ValueError("training profile requires --exclude with the 600-row diagnostic JSONL")
+        if output.resolve() == exclusion_path.resolve():
+            raise ValueError("training output and excluded diagnostic paths must differ")
+    elif exclusion_path is not None:
+        raise ValueError("--exclude is only valid with --profile training")
+
     source_rows = load_source(Path(args.input))
-    selected = select_sample(source_rows, seed=args.seed)
+    excluded_keys = load_completed_keys(exclusion_path) if exclusion_path is not None else set()
+    eligible_rows = [row for row in source_rows if row_key(row) not in excluded_keys]
+    seed = args.seed if args.seed is not None else TRAINING_SEED if profile == "training" else 20261125
+    if profile == "training":
+        selected = select_training_sample(source_rows, excluded_keys, seed=seed)
+        label_quotas = training_label_quotas(eligible_rows)
+        selection_rule = TRAINING_SELECTION_RULE
+    else:
+        selected = select_sample(source_rows, seed=seed)
+        label_quotas = LABEL_QUOTAS
+        selection_rule = SELECTION_RULE
     completed = load_completed_keys(output)
     pending = [row for row in selected if row_key(row) not in completed]
     started_clock = time.perf_counter()
+    full_corpus_counts = source_counts(source_rows)
+    eligible_corpus_counts = source_counts(eligible_rows)
+    low_rating_source = sum(int(row["mover_elo"]) < 1500 for row in source_rows)
+    low_rating_excluded = sum(
+        int(row["mover_elo"]) < 1500 and row_key(row) in excluded_keys for row in source_rows
+    )
+    low_rating_selected = sum(int(row["mover_elo"]) < 1500 for row in selected)
     summary: dict[str, Any] = {
         "schema_version": 1,
         "status": "running",
@@ -703,15 +730,35 @@ def run_evaluation(args: argparse.Namespace) -> None:
         "updated_utc": utc_now(),
         "input_path": str(Path(args.input)),
         "output_path": str(output),
+        "profile": profile,
         "source_rows": len(source_rows),
+        "eligible_source_rows": len(eligible_rows),
         "sample_target": len(selected),
         "rows_completed": len(completed),
         "selected_completed": len(selected) - len(pending),
         "pending": len(pending),
-        "seed": args.seed,
-        "selection_rule": SELECTION_RULE,
+        "seed": seed,
+        "selection_rule": selection_rule,
+        "label_quotas": dict(label_quotas),
         "selection_counts": selection_counts(selected),
-        "source_counts": source_counts(source_rows),
+        "source_counts": eligible_corpus_counts if profile == "training" else full_corpus_counts,
+        "exclusion": (
+            {"path": str(exclusion_path), "rows": len(excluded_keys)}
+            if exclusion_path is not None
+            else None
+        ),
+        "raking": {
+            "dimensions": ["labels", "time_classes", "rating_buckets", "tactical"],
+            "analysis_target": "eligible_corpus_counts" if profile == "training" else "full_corpus_counts",
+            "full_corpus_counts": full_corpus_counts,
+            "eligible_corpus_counts": eligible_corpus_counts,
+        },
+        "low_rating_preservation": {
+            "source": low_rating_source,
+            "excluded": low_rating_excluded,
+            "selected": low_rating_selected,
+            "covered": low_rating_excluded + low_rating_selected,
+        },
         "settings": {
             "engine_path": args.engine,
             "engine_name": None,
@@ -1340,7 +1387,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--input", required=True, help="moves-with-context CSV or CSV.GZ")
     run.add_argument("--output", required=True, help="destination JSONL")
     run.add_argument("--engine", required=True, help="Stockfish executable")
-    run.add_argument("--seed", type=int, default=20261125)
+    run.add_argument("--profile", choices=("diagnostic", "training"), default="diagnostic")
+    run.add_argument(
+        "--exclude",
+        help="completed diagnostic JSONL whose game_id+ply keys are excluded from training",
+    )
+    run.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="selection seed (defaults: diagnostic 20261125, training 20261126)",
+    )
     run.add_argument("--threads", type=int, choices=(1, 2), default=2)
     run.add_argument("--hash-mb", type=int, choices=(256, 384, 512), default=256)
     run.add_argument("--depth", type=int, choices=(18,), default=18)
