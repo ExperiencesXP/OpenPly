@@ -287,6 +287,13 @@ export interface ReviewSettings {
   engine_depths?: EngineDepths | null;
   /** Desktop shell only. Off by default; turning it on needs the acknowledged warning. */
   sealed_live?: boolean | null;
+  /**
+   * Desktop shell only, off by default: look positions up in Lichess's cloud database before the
+   * local engine searches them. Only the FEN of each position is sent, and only with this on.
+   */
+  cloud_evals?: boolean | null;
+  /** Desktop shell only, off by default: keep Lichess's own analysis for imported Lichess games. */
+  cloud_import_evals?: boolean | null;
 }
 
 export interface EngineDepths {
@@ -308,6 +315,8 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   accuracy_method: 'lichess',
   turning_point_layer: false,
   class_labels: {},
+  cloud_evals: false,
+  cloud_import_evals: false,
 };
 
 /* ------------------------------------------------------------------ bundle */

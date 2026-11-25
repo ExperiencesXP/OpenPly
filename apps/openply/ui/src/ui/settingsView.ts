@@ -14,6 +14,7 @@ import {
   appearanceSection,
   boardCoachSection,
   classNamesSection,
+  cloudSection,
   handleLabelChange,
   handleSettingsAction,
   layersSection,
@@ -39,6 +40,7 @@ interface Section {
 
 const SECTIONS: [string, string][] = [
   ['engine', 'Engine'],
+  ['cloud', 'Cloud'],
   ['analysis', 'Analysis'],
   ['review', 'Review'],
   ['appearance', 'Appearance'],
@@ -83,6 +85,7 @@ export class SettingsView {
     };
     this.sections = [
       { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths]), html: () => this.engineHtml() },
+      { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },
@@ -199,7 +202,7 @@ export class SettingsView {
     const msg = this.engineMsg ? `<p class="set-msg ${this.engineMsg.ok ? 'is-ok' : 'is-warn'}" role="${this.engineMsg.ok ? 'status' : 'alert'}">${this.engineMsg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(this.engineMsg.text)}</span></p>` : '';
     return `<section>
       <h3>Engine</h3>
-      <p class="set-hint pad">OpenPly analyses games with a UCI engine running on this computer. Nothing is sent anywhere.</p>
+      <p class="set-hint pad">OpenPly analyses games with a UCI engine running on this computer. Nothing is sent anywhere unless you turn on cloud evaluations in the next section.</p>
       ${status}
       ${candidates}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Point OpenPly at a different executable, or leave empty to search automatically.</span></div>
