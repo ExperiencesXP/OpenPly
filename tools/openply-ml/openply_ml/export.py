@@ -1,4 +1,4 @@
-"""Compact, runtime-neutral export for sklearn HistGradientBoostingClassifier."""
+"""Compact, runtime-neutral export for sklearn tree ensembles and logistic pipelines."""
 
 from __future__ import annotations
 
