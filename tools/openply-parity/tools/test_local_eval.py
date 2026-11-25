@@ -11,6 +11,7 @@ from local_eval import (
     LABEL_QUOTAS,
     Score,
     analyse_records,
+    analyse_row,
     append_jsonl_record,
     gap_for_record,
     info_to_dict,
@@ -21,6 +22,8 @@ from local_eval import (
     raking_weights,
     regression,
     score_in_white_pov,
+    search_result_from_output,
+    search_to_json,
     select_sample,
     theil_sen,
     threshold_metrics,
@@ -81,6 +84,55 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(load_completed_keys(path), {("1", "2"), ("4", "5")})
 
 
+class FakeEngine:
+    def __init__(self, results: list[object]) -> None:
+        self.results = iter(results)
+        self.prepare_calls: list[tuple[list[str], int, bool]] = []
+
+    def prepare(self, fen: str, moves: list[str], multipv: int, show_board: bool = False) -> str | None:
+        self.prepare_calls.append((moves, multipv, show_board))
+        return "8/8/8/8/8/8/4K3/4k3 b - - 0 1" if moves else None
+
+    def search(self, depth: int) -> object:
+        return next(self.results)
+
+
+class TerminalSearchTests(unittest.TestCase):
+    def test_no_scored_pv_is_a_terminal_result_with_bestmove(self) -> None:
+        result = search_result_from_output(["info depth 18 currmove a1a2", "bestmove 0000"], 7)
+        self.assertTrue(result.terminal)
+        self.assertEqual(result.terminal_reason, "no_scored_pv")
+        self.assertEqual(result.bestmove, "0000")
+        self.assertEqual(result.lines, [])
+        serialised = search_to_json(result, "8/8/8/8/8/8/4K3/4k3 b - - 0 1", 18, 1)
+        self.assertEqual(serialised["status"], "terminal")
+        self.assertIsNone(serialised["best_uci"])
+
+    def test_before_terminal_records_explicit_after_not_searched(self) -> None:
+        engine = FakeEngine([search_result_from_output(["bestmove 0000"], 1)])
+        row = synthetic_rows()[0]
+        row["_sample_role"] = "test"
+        record = analyse_row(engine, row, 18)  # type: ignore[arg-type]
+        self.assertEqual(len(engine.prepare_calls), 1)
+        self.assertIsNone(record["fen_after"])
+        self.assertEqual(record["local_after"]["status"], "not_searched")
+        self.assertEqual(record["local_after"]["reason"], "before_position_terminal")
+        self.assertEqual(record["chesscom_class"], row["chesscom_class"])
+
+    def test_after_terminal_is_written_with_label_and_context(self) -> None:
+        normal = search_result_from_output(
+            ["info depth 18 multipv 1 score cp 20 pv a1a2", "bestmove a1a2"], 5
+        )
+        engine = FakeEngine([normal, search_result_from_output(["bestmove 0000"], 2)])
+        row = synthetic_rows()[0]
+        row["_sample_role"] = "test"
+        record = analyse_row(engine, row, 18)  # type: ignore[arg-type]
+        self.assertEqual(record["local_after"]["status"], "terminal")
+        self.assertEqual(record["local_after"]["bestmove"], "0000")
+        self.assertEqual(record["chesscom"]["game_id"], row["game_id"])
+        self.assertIsNotNone(record["fen_after"])
+
+
 class CalibrationTests(unittest.TestCase):
     def test_ols_and_robust_fit_recover_chesscom_from_local_cp(self) -> None:
         pairs = [(0.0, 10.0), (100.0, 160.0), (200.0, 310.0)]
@@ -88,6 +140,7 @@ class CalibrationTests(unittest.TestCase):
             self.assertAlmostEqual(fit["slope"], 1.5)
             self.assertAlmostEqual(fit["intercept_cp"], 10.0)
             self.assertAlmostEqual(fit["median_absolute_error_cp"], 0.0)
+            self.assertAlmostEqual(fit["median_absolute_raw_error_cp"], 60.0)
             self.assertEqual(fit["n"], 3)
 
     def test_weighted_median_uses_weights_not_row_count(self) -> None:
