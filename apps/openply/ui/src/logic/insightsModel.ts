@@ -16,7 +16,7 @@ import { isTerminal } from './library';
 
 /* ----------------------------------------------------------------------- filters */
 
-export type PeriodKey = 'all' | '30d' | '90d' | '365d';
+export type PeriodKey = 'all' | '3d' | '7d' | '30d' | '90d' | '365d';
 
 export interface InsightsFilters {
   speed: Speed | '';
@@ -28,6 +28,8 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = { speed: '', colour: ''
 
 export const PERIODS: { key: PeriodKey; label: string; days: number | null }[] = [
   { key: 'all', label: 'All time', days: null },
+  { key: '3d', label: 'Last 3 days', days: 3 },
+  { key: '7d', label: 'Last 7 days', days: 7 },
   { key: '30d', label: 'Last 30 days', days: 30 },
   { key: '90d', label: 'Last 90 days', days: 90 },
   { key: '365d', label: 'Last year', days: 365 },

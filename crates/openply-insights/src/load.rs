@@ -118,10 +118,23 @@ pub fn load(
     filter: &InsightsFilter,
     method: AccuracyMethod,
 ) -> Result<Loaded> {
+    // Practice sessions are training data, not the player's rated history: exclude them from
+    // claims and from the archive total (tagged `practice`, any casing).
+    let practice_ids: std::collections::HashSet<String> = reader
+        .list(&GameQuery {
+            tag: Some("practice".to_string()),
+            ..GameQuery::default()
+        })?
+        .into_iter()
+        .map(|s| s.id.as_str().to_string())
+        .collect();
     let summaries = reader.list(&query_for(filter))?;
     let mut games = Vec::with_capacity(summaries.len());
     let mut unattributed = 0u32;
     for s in summaries {
+        if practice_ids.contains(s.id.as_str()) {
+            continue;
+        }
         let Some(color) = s.user_color else {
             unattributed += 1;
             continue;
@@ -165,6 +178,7 @@ pub fn load(
     Ok(Loaded {
         games,
         unattributed,
-        archive_total: u32::try_from(reader.count()?).unwrap_or(u32::MAX),
+        archive_total: u32::try_from(reader.count()?.saturating_sub(practice_ids.len() as u64))
+            .unwrap_or(u32::MAX),
     })
 }
