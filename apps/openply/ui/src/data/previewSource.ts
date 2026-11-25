@@ -156,7 +156,8 @@ function shallower(analysis: GameAnalysis, level: Level, salt: number): GameAnal
   const method = analysis.accuracy.method;
   return {
     ...analysis,
-    status: 'partial',
+    // Like the real grader: shallower than depth 18 is partial, depth 18 and up is complete.
+    status: level === 2 ? 'partial' : 'complete',
     depth: PASS_DEPTHS[2 - level] ?? 12,
     plies,
     accuracy: method === 'lichess' ? reports.lichess : reports.ep,
