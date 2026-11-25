@@ -30,6 +30,10 @@ pub const KEY_CLASS_LABELS: &str = "class_labels";
 pub const KEY_ENGINE_PATH: &str = "engine.path";
 pub const KEY_ENGINE_DEPTHS: &str = "engine.depths";
 pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
+/// Opt-in use of Lichess's cloud evaluations to seed local analysis (off by default).
+pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
+/// Opt-in keeping of Lichess's own server analysis when importing Lichess games (off by default).
+pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -125,6 +129,15 @@ pub struct Settings {
     /// "leave the stored value alone".
     #[serde(default)]
     pub sealed_live: Option<bool>,
+    /// Look positions up in Lichess's cloud database before the local engine searches them
+    /// (`cloud.lichess_evals`). Off by default: it is the only setting that sends anything about a
+    /// game to a server, and all it sends is the FEN of each position it asks about.
+    #[serde(default)]
+    pub cloud_evals: Option<bool>,
+    /// Keep Lichess's own server analysis (`[%eval …]`) for imported Lichess games as an analysis
+    /// seed (`cloud.lichess_import_evals`). Off by default.
+    #[serde(default)]
+    pub cloud_import_evals: Option<bool>,
 }
 
 impl Default for Settings {
@@ -145,6 +158,8 @@ impl Default for Settings {
             engine_path: None,
             engine_depths: None,
             sealed_live: Some(false),
+            cloud_evals: Some(false),
+            cloud_import_evals: Some(false),
         }
     }
 }
@@ -193,6 +208,8 @@ impl Settings {
         settings.engine_path = read(archive, KEY_ENGINE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
         settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
+        settings.cloud_evals = Some(read(archive, KEY_CLOUD_EVALS).unwrap_or(false));
+        settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
         settings
     }
 
@@ -218,6 +235,12 @@ impl Settings {
         write(archive, KEY_ENGINE_PATH, &self.engine_path)?;
         write(archive, KEY_ENGINE_DEPTHS, &self.engine_depths)?;
         write(archive, KEY_SEALED_LIVE, &self.sealed_live.unwrap_or(false))?;
+        write(archive, KEY_CLOUD_EVALS, &self.cloud_evals.unwrap_or(false))?;
+        write(
+            archive,
+            KEY_CLOUD_IMPORT_EVALS,
+            &self.cloud_import_evals.unwrap_or(false),
+        )?;
         Ok(())
     }
 
@@ -238,6 +261,16 @@ impl Settings {
     /// Whether sealed live analysis is on (default off).
     pub fn sealed_live_enabled(&self) -> bool {
         self.sealed_live.unwrap_or(false)
+    }
+
+    /// Whether Lichess cloud evaluations may seed analysis (default off).
+    pub fn cloud_evals_enabled(&self) -> bool {
+        self.cloud_evals.unwrap_or(false)
+    }
+
+    /// Whether Lichess's own server analysis is kept when importing Lichess games (default off).
+    pub fn cloud_import_evals_enabled(&self) -> bool {
+        self.cloud_import_evals.unwrap_or(false)
     }
 }
 
@@ -282,6 +315,54 @@ mod tests {
             Some(false),
             "sealed live is off by default"
         );
+        assert_eq!(settings.cloud_evals, Some(false), "cloud evals are off");
+        assert_eq!(
+            settings.cloud_import_evals,
+            Some(false),
+            "importing Lichess's analysis is off"
+        );
+        assert!(!settings.cloud_evals_enabled());
+        assert!(!settings.cloud_import_evals_enabled());
+    }
+
+    #[test]
+    fn the_cloud_switches_are_stored_under_their_own_keys_and_survive_a_round_trip() {
+        let (_dir, archive) = archive();
+        assert_eq!(Settings::load(&archive), Settings::default());
+
+        let settings = Settings {
+            cloud_evals: Some(true),
+            cloud_import_evals: Some(true),
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+
+        let stored: serde_json::Value = archive.get_setting(KEY_CLOUD_EVALS).unwrap().unwrap();
+        assert_eq!(stored, serde_json::json!(true));
+        let stored: serde_json::Value = archive
+            .get_setting(KEY_CLOUD_IMPORT_EVALS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored, serde_json::json!(true));
+
+        let loaded = Settings::load(&archive);
+        assert!(loaded.cloud_evals_enabled());
+        assert!(loaded.cloud_import_evals_enabled());
+    }
+
+    #[test]
+    fn an_incoming_payload_without_the_cloud_switches_keeps_them_off() {
+        // `None` means "not sent": the archive default is off, and `save` writes that.
+        let (_dir, archive) = archive();
+        let settings = Settings {
+            cloud_evals: None,
+            cloud_import_evals: None,
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+        let loaded = Settings::load(&archive);
+        assert!(!loaded.cloud_evals_enabled());
+        assert!(!loaded.cloud_import_evals_enabled());
     }
 
     #[test]

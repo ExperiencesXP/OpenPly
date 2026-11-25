@@ -2780,6 +2780,7 @@ name = "openply-app"
 version = "0.1.0"
 dependencies = [
  "openply-analysis",
+ "openply-cloud",
  "openply-coach",
  "openply-core",
  "openply-engine",
@@ -2798,6 +2799,20 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "openply-cloud"
+version = "0.1.0"
+dependencies = [
+ "openply-core",
+ "openply-engine",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
