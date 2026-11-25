@@ -40,6 +40,7 @@
 //!             depth: 20,
 //!             nodes: None,
 //!         }],
+//!         source: None,
 //!     },
 //! );
 //!
@@ -301,6 +302,7 @@ mod tests {
                 depth,
                 nodes: Some(1),
             }],
+            source: None,
         }
     }
 

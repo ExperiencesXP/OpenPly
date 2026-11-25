@@ -271,6 +271,7 @@ fn collect_evals(positions: &[String], current: &[Option<PositionEval>]) -> Vec<
                 fen: fen.clone(),
                 depth: 0,
                 lines: Vec::new(),
+                source: None,
             })
         })
         .collect()
@@ -427,6 +428,7 @@ mod tests {
                 fen: "fen-a".to_string(),
                 depth: 12,
                 lines: Vec::new(),
+                source: None,
             }),
             None,
         ];
@@ -453,6 +455,7 @@ mod tests {
             } else {
                 Vec::new()
             },
+            source: None,
         }
     }
 

@@ -414,6 +414,9 @@ impl Backend {
         .map_err(|error| AppError::Settings(error.message().to_string()))?;
         let mut next = incoming;
         next.sealed_live = Some(requested_live);
+        // Older UI payloads do not know the cloud switches: absent means unchanged, not off.
+        next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
+        next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next
             .engine_threads
@@ -1087,6 +1090,7 @@ mod tests {
                     fen: fen.to_string(),
                     depth,
                     lines: vec![line("e2e4"), line("d2d4"), line("g1f3")],
+                    source: Some(openply_core::Backend::Desktop),
                 })
             })
         }
@@ -1314,6 +1318,26 @@ mod tests {
                 .map(String::as_str),
             Some("Clown")
         );
+    }
+
+    #[test]
+    fn saving_an_older_settings_payload_preserves_the_cloud_switches() {
+        let (_dir, backend) = backend();
+        let mut enabled = backend.get_settings();
+        enabled.cloud_evals = Some(true);
+        enabled.cloud_import_evals = Some(true);
+        backend.set_settings(enabled, None).unwrap();
+
+        let mut older_payload = backend.get_settings();
+        older_payload.cloud_evals = None;
+        older_payload.cloud_import_evals = None;
+        older_payload.voice = true;
+        let saved = backend.set_settings(older_payload, None).unwrap();
+        assert!(saved.cloud_evals_enabled());
+        assert!(saved.cloud_import_evals_enabled());
+        assert!(saved.voice);
+        assert!(backend.get_settings().cloud_evals_enabled());
+        assert!(backend.get_settings().cloud_import_evals_enabled());
     }
 
     #[test]

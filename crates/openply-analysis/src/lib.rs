@@ -834,6 +834,7 @@ mod tests {
                     fen: String::new(),
                     depth,
                     lines,
+                    source: None,
                 })
                 .collect(),
         }

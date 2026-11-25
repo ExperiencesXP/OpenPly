@@ -110,6 +110,7 @@ impl CloudEval {
             fen: fen.to_string(),
             depth: self.depth_u16(),
             lines,
+            source: Some(openply_core::Backend::Cloud),
         }
     }
 
@@ -160,6 +161,7 @@ mod tests {
         let converted = payload.to_position_eval(AFTER_E4, 3);
         assert_eq!(converted.depth, 60);
         assert_eq!(converted.fen, AFTER_E4);
+        assert_eq!(converted.source, Some(openply_core::Backend::Cloud));
         let line = converted.best().expect("one line");
         assert_eq!(line.uci, "e7e5");
         assert_eq!(line.pv, vec!["e7e5", "g1f3", "b8c6"]);

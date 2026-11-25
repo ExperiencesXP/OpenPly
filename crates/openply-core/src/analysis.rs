@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, EngineProfile, GameId, MoveClass};
+use crate::{Backend, Color, EngineProfile, GameId, MoveClass};
 
 /// Engine score from the point of view of the SIDE TO MOVE in the analysed position (UCI native).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +43,9 @@ pub struct PositionEval {
     pub fen: String,
     pub depth: u16,
     pub lines: Vec<Line>,
+    /// Evaluation producer. `None` is a legacy or ordinary local-engine result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Backend>,
 }
 
 impl PositionEval {

@@ -183,6 +183,7 @@ pub fn evals(game_id: &str, profile_id: &str, depth: u16) -> GameEvals {
             fen: START_FEN.into(),
             depth,
             lines: Vec::new(),
+            source: None,
         }],
     }
 }

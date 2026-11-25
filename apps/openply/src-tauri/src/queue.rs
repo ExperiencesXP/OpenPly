@@ -1036,6 +1036,7 @@ mod tests {
                     fen: fen.clone(),
                     depth: if terminal { 0 } else { depth },
                     lines,
+                    source: None,
                 }
             })
             .collect();
