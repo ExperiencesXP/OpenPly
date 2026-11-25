@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import sys
 import tempfile
 import unittest
@@ -10,9 +11,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import local_eval
 from local_eval import (
     LABEL_QUOTAS,
     Score,
+    Stockfish,
     analyse_records,
     analyse_row,
     append_jsonl_record,
@@ -158,6 +161,75 @@ class TerminalSearchTests(unittest.TestCase):
         self.assertEqual(record["local_after"]["bestmove"], "0000")
         self.assertEqual(record["chesscom"]["game_id"], row["game_id"])
         self.assertIsNotNone(record["fen_after"])
+
+
+class StockfishRecoveryTests(unittest.TestCase):
+    def test_eof_diagnostic_includes_process_return_code(self) -> None:
+        class DeadProcess:
+            returncode = 17
+
+            def poll(self) -> int:
+                return self.returncode
+
+        engine = Stockfish.__new__(Stockfish)
+        engine.timeout_seconds = 0.01
+        engine._lines = queue.Queue()
+        engine._lines.put(None)
+        engine._process = DeadProcess()  # type: ignore[assignment]
+        with self.assertRaisesRegex(RuntimeError, "return code: 17"):
+            engine._read_through("readyok")
+
+    def test_close_never_masks_active_error_and_still_reaps_process(self) -> None:
+        class BrokenCloseStream:
+            def __init__(self) -> None:
+                self.closed = False
+
+            def write(self, _text: str) -> None:
+                pass
+
+            def flush(self) -> None:
+                pass
+
+            def close(self) -> None:
+                self.closed = True
+                raise OSError(22, "Invalid argument")
+
+        class RunningProcess:
+            def __init__(self) -> None:
+                self.returncode: int | None = None
+                self.stdin = BrokenCloseStream()
+                self.stdout = BrokenCloseStream()
+                self.wait_calls: list[int] = []
+
+            def poll(self) -> int | None:
+                return self.returncode
+
+            def wait(self, timeout: int) -> int:
+                self.wait_calls.append(timeout)
+                self.returncode = 0
+                return 0
+
+        class FakeReader:
+            def __init__(self) -> None:
+                self.join_calls: list[int] = []
+
+            def join(self, timeout: int) -> None:
+                self.join_calls.append(timeout)
+
+        engine = Stockfish.__new__(Stockfish)
+        process = RunningProcess()
+        reader = FakeReader()
+        engine._process = process  # type: ignore[assignment]
+        engine._reader = reader  # type: ignore[assignment]
+        with self.assertRaisesRegex(ValueError, "active analysis failure"):
+            try:
+                raise ValueError("active analysis failure")
+            finally:
+                engine.close()
+        self.assertEqual(process.wait_calls, [10])
+        self.assertTrue(process.stdin.closed)
+        self.assertTrue(process.stdout.closed)
+        self.assertEqual(reader.join_calls, [5])
 
 
 class CalibrationTests(unittest.TestCase):
@@ -458,21 +530,28 @@ class TrainingRunTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def run_fake(self, args: object) -> list[tuple[str, str]]:
+    def run_fake(self, args: object, failures: int = 0) -> list[tuple[str, str]]:
         analysed: list[tuple[str, str]] = []
+        self.last_attempts = analysed
+        self.created_engines = []
+        test_case = self
 
         class FakeStockfish:
             name = "Fake Stockfish"
-            pid = 4242
 
             def __init__(self, *_: object) -> None:
-                pass
+                self.pid = 4242 + len(test_case.created_engines)
+                self.closed = False
+                test_case.created_engines.append(self)
 
             def close(self) -> None:
-                pass
+                self.closed = True
 
         def analyse(_engine: object, row: dict[str, str], _depth: int) -> dict[str, object]:
             analysed.append((row["game_id"], row["ply"]))
+            if len(analysed) <= failures:
+                error_type = getattr(local_eval, "StockfishDiedError", RuntimeError)
+                raise error_type("Stockfish stdout closed (return code: -9)")
             return {
                 "game_id": row["game_id"],
                 "ply": int(row["ply"]),
@@ -498,6 +577,48 @@ class TrainingRunTests(unittest.TestCase):
             self.assertEqual(first, [(self.selected[0]["game_id"], self.selected[0]["ply"])])
             self.assertEqual(second, [(self.selected[1]["game_id"], self.selected[1]["ply"])])
             self.assertEqual(len(load_completed_keys(output)), 2)
+
+    def test_engine_death_restarts_and_retries_current_row_without_duplicate_append(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "training.jsonl"
+            exclude = Path(directory) / "diagnostic.jsonl"
+            self.write_exclusion(exclude)
+            completed = self.selected[0]
+            current = self.selected[1]
+            append_jsonl_record(
+                output,
+                {"game_id": completed["game_id"], "ply": int(completed["ply"]), "elapsed_ms": 1},
+            )
+            attempts = self.run_fake(self.parser_args(output, exclude), failures=1)
+            current_key = (current["game_id"], current["ply"])
+            self.assertEqual(attempts, [current_key, current_key])
+            self.assertEqual(len(self.created_engines), 2)
+            self.assertTrue(self.created_engines[0].closed)
+            self.assertEqual(len(output.read_text(encoding="utf-8").splitlines()), 2)
+            self.assertEqual(
+                load_completed_keys(output),
+                {(completed["game_id"], completed["ply"]), current_key},
+            )
+
+    def test_repeated_engine_death_fails_after_three_consecutive_restarts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "training.jsonl"
+            exclude = Path(directory) / "diagnostic.jsonl"
+            self.write_exclusion(exclude)
+            completed = self.selected[0]
+            append_jsonl_record(
+                output,
+                {"game_id": completed["game_id"], "ply": int(completed["ply"]), "elapsed_ms": 1},
+            )
+            with self.assertRaisesRegex(RuntimeError, "after 3 consecutive restarts"):
+                self.run_fake(self.parser_args(output, exclude), failures=100)
+            current = self.selected[1]
+            self.assertEqual(
+                self.last_attempts,
+                [(current["game_id"], current["ply"])] * 4,
+            )
+            self.assertEqual(len(self.created_engines), 4)
+            self.assertEqual(len(output.read_text(encoding="utf-8").splitlines()), 1)
 
     def test_training_summary_records_quotas_exclusion_and_raking(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
