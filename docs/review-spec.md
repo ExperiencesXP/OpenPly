@@ -48,8 +48,10 @@ Top to bottom in the rail (landscape) or the page (portrait):
 | 7 | Time card | Three numbers: when time pressure started (ply), points lost under 10 s, time spent on trivial moves. Hidden with a reason when the game has no clock data | R4 B.5 |
 | 8 | Key moments | Ordered list, each with its class icon, move and a 5-word gist; "Take the tour" starts the step-through at the first key move | R2 #16 |
 | 9 | Opening report | Name + ECO, book depth (in moves), first deviation, first mistake at move N, eval when leaving theory | R2 rec 7 |
-| 10 | Expandable extras | Principles checklist (8 principles, ± per side), conversion (winning positions kept, throws), "why the blunders happened" causes, tactics found and missed | R2 recs 3–6 |
+| 10 | Expandable extras | Principles (8 rules in two phase groups, status and score per side, every violation a button to its ply; see `docs/principles.md`), conversion (winning positions kept, throws), "why the blunders happened" causes, tactics found and missed | R2 recs 3–6 |
 | 11 | Start review | Primary green button, pinned at the bottom of the rail (it is a control) | R1 §2 |
+
+The Principles extra replaces the old boolean checklist: it is produced by `crates/openply-principles` and carried in the review bundle. In the step-through, a move that broke a principle also shows a compact "Principle: ..." card at the top of the coach card, above the coach's own feedback (`docs/principles.md`, section Review).
 
 ### 2.2 Step-through
 
