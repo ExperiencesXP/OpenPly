@@ -12,7 +12,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from openply_ml.export import export_histogram_model, predict_exported  # noqa: E402
+from openply_ml.export import (  # noqa: E402
+    export_histogram_model,
+    export_logistic_model,
+    predict_exported,
+)
 
 
 def manual_model() -> dict:
@@ -129,6 +133,37 @@ class ExportTests(unittest.TestCase):
         for index, vector in enumerate(probes):
             actual = predict_exported(exported, vector.tolist())["probabilities"][1:]
             np.testing.assert_allclose(actual, expected[index], rtol=1e-12, atol=1e-12)
+
+    def test_exported_logistic_pipeline_matches_impute_scale_and_softmax(self) -> None:
+        from sklearn.impute import SimpleImputer
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+
+        rng = np.random.default_rng(91)
+        x = rng.normal(size=(90, 4))
+        x[::7, 1] = math.nan
+        y = np.where(x[:, 0] + np.nan_to_num(x[:, 1]) > 0.6, "best", np.where(x[:, 0] < -0.4, "blunder", "excellent"))
+        model = make_pipeline(
+            SimpleImputer(strategy="median", add_indicator=True),
+            StandardScaler(),
+            LogisticRegression(max_iter=1000, random_state=19),
+        ).fit(x, y)
+        exported = export_logistic_model(model, ["a", "b", "c", "d"], {"test": True})
+        probes = np.array([
+            [-2.0, 0.0, 0.0, 0.0],
+            [0.0, math.nan, 0.0, 0.0],
+            [2.0, 2.0, 0.0, 0.0],
+            [math.nan, 0.0, 0.0, 0.0],
+            [0.5, math.nan, 1.0, -1.0],
+        ])
+        expected = model.predict_proba(probes)
+        self.assertEqual(exported["format"], "openply-logistic-regression-v1")
+        self.assertEqual(exported["missing_indicator_features"], [1])
+        for index, vector in enumerate(probes):
+            actual = predict_exported(exported, vector.tolist())
+            self.assertEqual(actual["label"], str(model.classes_[expected[index].argmax()]))
+            np.testing.assert_allclose(actual["probabilities"], expected[index], rtol=1e-12, atol=1e-12)
 
 
 if __name__ == "__main__":
