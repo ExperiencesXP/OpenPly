@@ -5,7 +5,7 @@
   { "id": "two-bishops-mate", "category": "win", "dtm": 27, "dtz": 27 },
   { "id": "bishop-knight-mate", "category": "win", "dtm": 59, "dtz": 59 },
   { "id": "opposition", "category": "draw", "dtm": 0, "dtz": 0 },
-  { "id": "key-squares", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "key-squares", "category": "win", "dtm": 29, "dtz": 1 },
   { "id": "outside-passed-pawn", "category": "win", "dtm": 31, "dtz": 1 },
   { "id": "square-of-the-pawn", "category": "win", "dtm": 37, "dtz": 1 },
   { "id": "pawn-breakthrough", "category": "win", "dtm": null, "dtz": 1 },
