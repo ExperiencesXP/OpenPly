@@ -10,12 +10,15 @@ import { insightsIcon } from './insightsIcon';
 import { LibraryView } from './library';
 import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
+import { TrainView } from './train';
+import { trainIcon } from './train/icon';
 
 const NAV_BAR_BELOW = 720;
 
 const TITLES: Record<RouteName, string> = {
   library: 'Library',
   insights: 'Insights',
+  train: 'Train',
   review: 'Review',
   import: 'Import',
   settings: 'Settings',
@@ -32,6 +35,7 @@ export class Shell {
   private library!: LibraryView;
   private importView!: ImportView;
   private insights!: InsightsView;
+  private train!: TrainView;
   private settings!: SettingsView;
   private route: Route = { name: 'library' };
   private pending: Route | null = null;
@@ -54,6 +58,7 @@ export class Shell {
           <ul class="nav-list">
             <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>Library</span></a></li>
             <li><a class="nav-item" data-nav-route="insights" href="#/insights">${insightsIcon(22)}<span>Insights</span></a></li>
+            <li><a class="nav-item" data-nav-route="train" href="#/train">${trainIcon(22)}<span>Train</span></a></li>
             <li id="navReviewItem" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a></li>
             <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>Import</span></a></li>
             <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>Settings</span></a></li>
@@ -63,12 +68,13 @@ export class Shell {
         <div class="views" id="views">
           <section class="view" id="view-library" data-view="library" hidden></section>
           <section class="view" id="view-insights" data-view="insights" hidden></section>
+          <section class="view" id="view-train" data-view="train" hidden></section>
           <section class="view" id="view-review" data-view="review" hidden aria-label="Review"></section>
           <section class="view" id="view-import" data-view="import" hidden></section>
           <section class="view" id="view-settings" data-view="settings" hidden></section>
         </div>
       </div>`;
-    for (const name of ['library', 'insights', 'review', 'import', 'settings'] as const) {
+    for (const name of ['library', 'insights', 'train', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
     }
     const nav = { go: (r: Route) => this.navigate(r) };
@@ -96,6 +102,11 @@ export class Shell {
     this.insights = new InsightsView(this.view('insights'), {
       source,
       live: this.live,
+      go: (r) => this.navigate(r),
+      toast,
+    });
+    this.train = new TrainView(this.view('train'), {
+      source,
       go: (r) => this.navigate(r),
       toast,
     });
@@ -162,6 +173,7 @@ export class Shell {
     if (route.name === 'review') this.review.open(route.gameId);
     this.library.setActive(route.name === 'library', route);
     this.insights.setActive(route.name === 'insights');
+    this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
     this.settings.setActive(route.name === 'settings', route.name === 'settings' ? route : undefined);
     if (route.name === 'import') this.importView.apply(route);
     this.updateNav();
@@ -171,6 +183,7 @@ export class Shell {
       if (route.name === 'library') this.library.focusTitle();
       else if (route.name === 'import') this.importView.focusTitle();
       else if (route.name === 'insights') this.insights.focusTitle();
+      else if (route.name === 'train') this.train.focusTitle();
       else if (route.name === 'settings' && !route.section) this.settings.focusTitle();
     }
     this.first = false;
