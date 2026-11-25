@@ -16,6 +16,26 @@ fn report_for(archive: &openply_core::archive::Archive, filter: &InsightsFilter)
 }
 
 #[test]
+fn practice_games_stay_out_of_insights_and_the_archive_total() {
+    let archive = archive_of(40, 5);
+    let first = archive.list_games(&Default::default()).unwrap()[0]
+        .id
+        .clone();
+    let mut game = archive.get_game(&first).unwrap().unwrap();
+    game.tags = vec!["Practice".to_string()]; // case-insensitive match
+    archive.upsert_game(&game).unwrap();
+    let report = report_for(&archive, &InsightsFilter::default());
+    assert_eq!(report.games_considered, 39);
+    assert_eq!(report.archive_total, 39);
+    assert!(
+        !report
+            .claims
+            .iter()
+            .any(|claim| claim.game_ids.contains(&first.as_str().to_string()))
+    );
+}
+
+#[test]
 fn the_loader_reads_facts_straight_from_the_archive() {
     let archive = archive_of(40, 5);
     let report = report_for(&archive, &InsightsFilter::default());
