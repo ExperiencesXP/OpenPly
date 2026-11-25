@@ -653,13 +653,32 @@ def search_to_json(result: SearchResult, fen: str, depth: int, multipv: int) -> 
     return search
 
 
+def normalise_played_uci(row: dict[str, str]) -> str:
+    """Restore the promotion suffix omitted by the joined dataset's four-char UCI."""
+
+    uci = row["uci"]
+    san = row.get("san", "")
+    if len(uci) != 4 or "=" not in san:
+        return uci
+    san_move, promotion = san.rsplit("=", 1)
+    if (
+        not promotion
+        or promotion[0] not in "QRBN"
+        or len(san_move) < 2
+        or uci[2:4] != san_move[-2:]
+    ):
+        raise ValueError(f"played UCI {uci} is inconsistent with SAN {san}")
+    return uci + promotion[0].lower()
+
+
 def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str, Any]:
+    played_uci = normalise_played_uci(row)
     started = time.perf_counter()
     engine.prepare(row["fen_before"], [], 3)
     before_result = engine.search(depth)
     before = search_to_json(before_result, row["fen_before"], depth, 3)
     before["played_move"] = next(
-        (line for line in before["lines"] if line["uci"] == row["uci"]), None
+        (line for line in before["lines"] if line["uci"] == played_uci), None
     )
 
     fen_after: str | None = None
@@ -682,7 +701,7 @@ def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str,
             after[f"{name}_cp_white"] = None
             after[f"{name}_mate_white"] = None
     else:
-        fen_after = engine.prepare(row["fen_before"], [row["uci"]], 1, show_board=True)
+        fen_after = engine.prepare(row["fen_before"], [played_uci], 1, show_board=True)
         assert fen_after is not None
         after_result = engine.search(depth)
         after = search_to_json(after_result, fen_after, depth, 1)
@@ -690,7 +709,8 @@ def analyse_row(engine: Stockfish, row: dict[str, str], depth: int) -> dict[str,
         "schema_version": 1,
         "game_id": row["game_id"],
         "ply": int(row["ply"]),
-        "uci": row["uci"],
+        "uci": played_uci,
+        "dataset_uci": row["uci"],
         "sample_role": row["_sample_role"],
         "matched_great_key": row.get("_matched_great_key"),
         "chesscom_class": row["chesscom_class"],
@@ -1139,7 +1159,7 @@ def before_best_pair(record: dict[str, Any]) -> tuple[float, float] | None:
 def effective_chesscom_best_uci(record: dict[str, Any]) -> str | None:
     source = record["chesscom"]
     if source.get("played_is_best") == "1":
-        return source.get("uci") or record.get("uci")
+        return record.get("uci") or source.get("uci")
     return source.get("best_uci") or None
 
 
