@@ -284,8 +284,8 @@ fn every_reference_label_is_reproduced() {
             }
         }
         if let Some(expected) = target.best_move_label.as_deref() {
-            let got = ply.best_class.map(|class| class.id());
-            if got != Some(expected) {
+            let got = ply.best_class.map(|class| class.id()).unwrap_or("best");
+            if got != expected {
                 let best_san = label.best_san.as_deref().unwrap_or("<none>");
                 let best_uci = ply.best_uci.as_deref().unwrap_or("<none>");
                 failures.push(format!(
@@ -340,10 +340,10 @@ fn every_reference_label_is_reproduced() {
     );
 }
 
-/// The reported case records the gap this lane closes: Bxf7+ was shown as the best move with no
-/// sacrifice, because the PV ends a queen up. The static exchange signal must see the bishop.
+/// chess.com calls Bxf7+ Best, not Brilliant: Black declines with Ke7, and accepting it leaves
+/// the taker's own queen hanging. The decoy signal must therefore not produce a missed brilliant.
 #[test]
-fn the_bxf7_decoy_is_a_brilliant() {
+fn the_bxf7_decoy_is_best_not_brilliant() {
     let case = reference_games()
         .into_iter()
         .find(|case| case.name == "missed-brilliant-bxf7")
@@ -352,9 +352,8 @@ fn the_bxf7_decoy_is_a_brilliant() {
     let ply = ply_at(&graded.analysis, 15);
     assert_eq!(ply.best_uci.as_deref(), Some("c4f7"));
     assert_eq!(
-        ply.best_class,
-        Some(MoveClass::Brilliant),
-        "the engine's Bxf7+ is the chess.com brilliant this review missed"
+        ply.best_class, None,
+        "Bxf7+ is Best, not a missed Brilliant or Great"
     );
 }
 

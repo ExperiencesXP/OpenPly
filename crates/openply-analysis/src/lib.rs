@@ -54,7 +54,7 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-4`: the sacrifice test also counts a piece left en prise after the move by static exchange
 /// (decoys and deflections the PV walk cannot see, §3.5), a second-best line that wins anyway
 /// blocks Brilliant, and `best_class` records what the engine's own move would have been graded as.
-pub const RULES_VERSION: &str = "openply-grading-4";
+pub const RULES_VERSION: &str = "openply-grading-5";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -210,7 +210,9 @@ pub fn grade_game(
             &position,
             played,
             unrecovered_sacrifice(&position, mover, &pv),
+            &pv,
         );
+        let (refuted_sacrifice, decoy) = decoy_state(&position, played, &pv);
 
         // What the engine's own move would have been graded as, when it was not played (grading-4).
         let best_class = if engine_choice || in_book || legal_moves <= 1 {
@@ -250,6 +252,8 @@ pub fn grade_game(
             tie_refused,
             ep_second_best,
             sacrificed_material,
+            refuted_sacrifice,
+            decoy,
             best_class,
             opponent_prev_loss: previous_loss,
             missed_forced_win,
@@ -295,6 +299,8 @@ pub fn grade_game(
             ep_after: item.ep_after,
             ep_second_best: item.ep_second_best,
             sacrificed_material: item.sacrificed_material,
+            refuted_sacrifice: item.refuted_sacrifice,
+            decoy: item.decoy,
             opponent_prev_loss: item.opponent_prev_loss,
             missed_forced_win: item.missed_forced_win,
             rating: match item.color {
@@ -400,6 +406,8 @@ struct PendingPly {
     tie_refused: bool,
     ep_second_best: Option<f64>,
     sacrificed_material: u32,
+    refuted_sacrifice: bool,
+    decoy: bool,
     best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
@@ -471,7 +479,7 @@ fn classification_loss(before: &PositionEval, played: &str, ep_before: f64, ep_a
     }
 }
 
-/// Material a move gives up, combining the two signals (rules `openply-grading-4`).
+/// Material a move gives up, combining the two signals (rules `openply-grading-5`).
 ///
 /// The static signal is the gate: a move only sacrifices if it leaves material en prise *now*, with
 /// the opponent able to take it. That is what chess.com describes ("the piece must be sacrificed in
@@ -483,9 +491,23 @@ fn classification_loss(before: &PositionEval, played: &str, ep_before: f64, ep_a
 ///
 /// A move that offers nothing statically scores 0 however much the PV appears to lose: the PV is a
 /// truncated line, and a quiet move whose line runs into a lost piece later is not a sacrifice.
-fn sacrifice_of(position: &Chess, mv: shakmaty::Move, pv_sacrifice: u32) -> u32 {
+/// A declined decoy with no follow-up is refuted (kjsdiweh's Bxf7+); a decoy with a further
+/// maneuver is alive (Berkcan's Bf7+ followed by Bh4+). The second flag marks the live decoy.
+fn decoy_state(position: &Chess, mv: shakmaty::Move, pv: &[String]) -> (bool, bool) {
+    let Some(offered) = sacrifice::offered_by(position, mv) else {
+        return (false, false);
+    };
+    if !matches!(offered.idea, sacrifice::Idea::Decoy { .. }) {
+        return (false, false);
+    }
+    let refuted = sacrifice::decoy_refuted(&offered, pv);
+    (refuted, !refuted)
+}
+
+fn sacrifice_of(position: &Chess, mv: shakmaty::Move, pv_sacrifice: u32, pv: &[String]) -> u32 {
     match sacrifice::offered_by(position, mv) {
         None => 0,
+        Some(offered) if sacrifice::decoy_refuted(&offered, pv) => 0,
         Some(offered) if offered.idea != sacrifice::Idea::Sound => {
             pv_sacrifice.max(offered.material)
         }
@@ -494,7 +516,7 @@ fn sacrifice_of(position: &Chess, mv: shakmaty::Move, pv_sacrifice: u32) -> u32 
 }
 
 /// What the engine's first choice would have been graded as, had it been played (rules
-/// `openply-grading-4`).
+/// `openply-grading-5`).
 ///
 /// No new search is needed: the engine's line already gives the position's best-play score, so the
 /// move is best by construction (loss 0, no mate transition), and its sacrifice signals, the second
@@ -514,7 +536,8 @@ fn counterfactual_class(
     let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
     let mv = uci.to_move(position).ok()?;
     let pv_sacrifice = unrecovered_sacrifice(position, mover, &line.pv);
-    let sacrificed_material = sacrifice_of(position, mv, pv_sacrifice);
+    let sacrificed_material = sacrifice_of(position, mv, pv_sacrifice, &line.pv);
+    let (refuted_sacrifice, decoy) = decoy_state(position, mv, &line.pv);
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
         in_book: false,
@@ -522,6 +545,8 @@ fn counterfactual_class(
         engine_choice: true,
         mate_change: grade::MateChange::None,
         tie_refused: false,
+        refuted_sacrifice,
+        decoy,
         ep_before,
         ep_after: ep_before,
         ep_second_best,
@@ -531,7 +556,9 @@ fn counterfactual_class(
         rating,
     };
     let class = grade::classify(&facts).class;
-    matches!(class, MoveClass::Brilliant | MoveClass::Great).then_some(class)
+    // Only a missed Brilliant is reported. A counterfactual Great is not a chess.com label and
+    // made Bxf7+ look like a missed Great even though chess.com calls it Best.
+    matches!(class, MoveClass::Brilliant).then_some(class)
 }
 
 /// A non-engine move ties for `Best` only when the same search scores it exactly like the first
@@ -1052,6 +1079,8 @@ mod tests {
                 tie_refused: false,
                 ep_second_best: None,
                 sacrificed_material: 0,
+                refuted_sacrifice: false,
+                decoy: false,
                 best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,
