@@ -1,8 +1,9 @@
 # OpenPly parity ML experiment
 
 Reproducible training, export and native validation for the 77,696-move public chess.com label
-corpus. This lane changes no app classifier. **Adoption is recommended for the plain-class model,
-subject to parent integration and domain validation after the curve lane.**
+corpus. This lane changes no app classifier. **The primary 77k adoption gate passes. Parent
+integration is recommended only as an experimental/shadowed candidate with a rule fallback; direct
+local-engine default rollout is not validated (63.51% on the separate enriched plain-row check).**
 
 ## Data and protocol
 
@@ -144,6 +145,36 @@ native validation: 121 rows, max probability difference 1.1102230246251565e-16
 
 Class mismatches: 0; feature mismatches: 0. The native gate therefore passes.
 
+## Local-engine domain diagnostic (post-selection)
+
+The subsequently supplied `local-eval-sample.jsonl` / `local-eval-sample-analysis.json` contains 600
+rows from 285 games, including 370 plain-class rows used here. It is deliberately stratified and
+enriched for Great/Brilliant and rare strata; it is not corpus-proportional, no confidence interval
+is claimed, and it was not used for model selection or calibration. Full output is in
+`artifacts/local-domain-check.json`.
+
+The calibration facts supplied with the sample are: local best UCI matches chess.com exactly on 75%
+and top-3 on 94.2%; `chesscom_cp ~= 1.142 * local_cp` is a low-confidence robust raked slope (544 CP
+pairs, effective sample about 112), with median raw errors around 12-20 cp. The proposed 0.052 EP
+Great gap was selected on its own 96 matched pairs and is not validated; this plain-class model does
+not use either Great threshold.
+
+| Diagnostic source (370 plain rows) | Agreement | Balanced recall | Mistake | Blunder | Miss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| chess.com evals and Best flag (reference) | 94.59% | 93.40% | 71.11% | 94.29% | 97.14% |
+| chess.com evals, local same-search Best flag | 81.35% | 84.54% | 68.89% | 94.29% | 97.14% |
+| Unscaled local evals, chess.com Best flag | 74.86% | 67.85% | 55.56% | 77.14% | 74.29% |
+| Unscaled local evals, exact-UCI Best flag | 61.89% | 60.95% | 55.56% | 77.14% | 74.29% |
+| **Unscaled local evals, OpenPly same-search Best flag** | **63.51%** | **61.38%** | **55.56%** | **77.14%** | **74.29%** |
+| 1.142-scaled local evals, chess.com Best flag | 73.78% | 66.43% | 48.89% | 68.57% | 77.14% |
+| 1.142-scaled local evals, exact-UCI Best flag | 60.81% | 59.53% | 48.89% | 68.57% | 77.14% |
+| **1.142-scaled local evals, OpenPly same-search Best flag** | **62.43%** | **59.96%** | **48.89%** | **68.57%** | **77.14%** |
+
+Same-search Best accepts exact engine choices and identically scored multipv lines. It affects 14
+rows and adds eight correct Best moves, but does not resolve the broader shift. The ablations show
+both local top-move disagreement and score-distribution effects. Provisional 1.142 scaling lowers
+same-search agreement by 1.08 pp and is not adopted. No grading default was changed.
+
 ## Reproduce
 
 From the repository root, using the read-only dataset and cache output:
@@ -163,6 +194,12 @@ python -I tools/openply-ml/export_native.py \
 python -I -m unittest discover -s tools/openply-ml/tests -v
 export CARGO_TARGET_DIR=C:/Users/Alexander/Workspace/.cache/openply/target-grading
 cargo test -p openply-ml native_predictions_match_python_on_fixed_rows -- --nocapture
+
+python -I tools/openply-ml/local_domain_check.py \
+  --sample C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl \
+  --analysis C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample-analysis.json \
+  --model crates/openply-ml/model/chesscom-plain-v1.json \
+  --output tools/openply-ml/artifacts/local-domain-check.json --scale 1.142
 ```
 
 Omit `--candidates` to train every comparison candidate. Training validates the dataset hash and
@@ -170,12 +207,15 @@ exact dimensions before fitting. No raw dataset is committed.
 
 ## Adoption boundary and open questions
 
-The measured gate passes: +5.32 pp agreement, no Mistake/Blunder/Miss recall collapse, compact
-export, and native agreement. Recommend parent integration for plain classes only; do not use this
-model for Great/Brilliant/Book/Forced.
+The measured primary gate passes: +5.32 pp agreement, no Mistake/Blunder/Miss recall collapse,
+compact export, and native agreement. Recommend parent integration for plain classes only as an
+experimental/shadowed candidate with the deterministic rule available as a fallback. Do not use
+this model for Great/Brilliant/Book/Forced, and do not make it the local-engine default yet.
 
-Before broad rollout, validate on the owner's low-rated local-engine games without tuning to that
-small folder. Chess.com evaluation scale, local search depth/horizons and engine top-move agreement
-remain domain shifts. Miss precision (50.65%) is intentionally lower than recall (80.41%) under the
-minority objective and should be reviewed in the product UI. The rating-free artifact in the cache
-experiment is a fallback, not an embedded second runtime model.
+Before broad rollout, validate on independent, representative low-rated local-engine games without
+tuning to the small enriched sample. The measured local diagnostic is substantially below the
+chess.com-eval reference, and provisional scaling did not fix it. Chess.com evaluation scale, local
+search depth/horizons and engine top-move agreement remain domain shifts. Miss precision (50.65%)
+is intentionally lower than recall (80.41%) under the minority objective and should be reviewed in
+the product UI. The rating-free artifact in the cache experiment is a fallback, not an embedded
+second runtime model.

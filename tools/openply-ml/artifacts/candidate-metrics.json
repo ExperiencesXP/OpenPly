@@ -3808,6 +3808,18 @@
     "feature_mismatches": 0,
     "mate_rows": 17
   },
+  "local_domain_diagnostic": {
+    "artifact": "tools/openply-ml/artifacts/local-domain-check.json",
+    "rows": 600,
+    "plain_rows": 370,
+    "games": 285,
+    "role": "Post-selection enriched domain-shift diagnostic; not the adoption gate or independent calibration validation.",
+    "chesscom_eval_reference_agreement": 0.9459459459459459,
+    "local_same_search_unscaled_agreement": 0.6351351351351351,
+    "local_same_search_scaled_1_142_agreement": 0.6243243243243243,
+    "provisional_scale_helped": false,
+    "local_default_rollout_ready": false
+  },
   "adoption_gate": {
     "minimum_held_out_agreement": 0.904,
     "actual_held_out_agreement": 0.9472280588330371,
@@ -3820,11 +3832,11 @@
     "minority_recall_pass": true,
     "native_pass": true,
     "recommend_adoption": true,
-    "scope": "Recommendation only; the app classifier was not modified."
+    "scope": "Primary 77k gate passes. Recommend experimental/shadowed parent integration with a rule fallback, not direct local-engine default rollout."
   },
   "limitations": [
     "Ratings are mostly strong: median 2878 and only 92 of 77,696 rows below 1500. Do not extrapolate a low-rating effect.",
-    "The model learns chess.com's own evaluations; local-engine score scale, depth, horizons and top-move disagreement remain a domain shift.",
+    "The model learns chess.com's own evaluations. On the enriched 370-plain-row local diagnostic, same-search Best inference reaches 63.51% unscaled and 62.43% with provisional 1.142 scaling; direct local-engine default rollout is unvalidated.",
     "The owner's small labelled folder was not tuned or used for selection; no spec/parity sanity run was performed.",
     "Only plain classes are covered. Great, Brilliant, Book and Forced need information absent from this table.",
     "Miss precision is lower than its recall because the targeted objective intentionally prices minority recovery."

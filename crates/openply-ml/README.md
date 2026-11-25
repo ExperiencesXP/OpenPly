@@ -22,6 +22,9 @@ the other six classes use the embedded histogram-gradient-boosting trees. Probab
 - Model: `model/chesscom-plain-v1.json` (831,258 bytes), including data hash, feature order, seed,
   hyperparameters, metrics and AGPL-3.0 data provenance.
 - Runtime dependencies: serde, serde_json and thiserror; no Python or ML library.
+- Local-engine default rollout is not validated: the separate enriched 370-plain-row diagnostic
+  gives 63.51% unscaled and 62.43% with provisional 1.142 scaling. Use experimental/shadowed
+  integration with a rule fallback; the primary 77k held-out gate remains 94.72%.
 - Validation: 121 fixed Python/Rust cases, zero class or feature mismatches, maximum probability
   difference `1.1102230246251565e-16`.
 
