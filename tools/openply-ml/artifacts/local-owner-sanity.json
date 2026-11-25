@@ -1,0 +1,433 @@
+{
+  "schema": "openply-local-owner-sanity-v1",
+  "role": "Read-only sanity check; never used for training, selection, calibration or tuning",
+  "input_sha256": "1f9cf44849a16c9e9c5dbd98c98bb1acbf250ce43215bdfc8d4d2d3fc843f5d7",
+  "model_sha256": "b08b9a8081f6749684a17a758a69654ab7917110581e93b9bd02512f0ca1d1be",
+  "previous_model": {
+    "path": "crates\\openply-ml\\model\\chesscom-plain-v1.json",
+    "sha256": "f86270c82932e89b73efa103b00f04c8d9147986628c1ecd2993e28217871247",
+    "candidate": "hgb_miss_balanced_rating",
+    "feature_adapter": "existing local_feature_row; White-POV scores oriented by mover colour"
+  },
+  "grading6": {
+    "sha256": "a82e68895cc5b02e6609254aa71a8c2d9747ffe03b302d7c01b574ec0aaf83b8",
+    "rules_version": "openply-grading-6",
+    "raw_out_of_scope": {
+      "great": 2
+    }
+  },
+  "labelled_plies": 61,
+  "plain_rows": 49,
+  "plain_label_counts": {
+    "good": 4,
+    "best": 21,
+    "excellent": 15,
+    "blunder": 1,
+    "miss": 1,
+    "inaccuracy": 4,
+    "mistake": 3
+  },
+  "mover_ratings": [
+    670,
+    763
+  ],
+  "evaluation_depths": [
+    24
+  ],
+  "metrics": {
+    "chesscom_local_plain_v1": {
+      "rows": 49,
+      "correct": 32,
+      "agreement": 0.6530612244897959,
+      "balanced_recall": 0.3554421768707483,
+      "per_class": {
+        "best": {
+          "support": 21,
+          "predicted": 25,
+          "correct": 19,
+          "recall": 0.9047619047619048,
+          "precision": 0.76
+        },
+        "excellent": {
+          "support": 15,
+          "predicted": 16,
+          "correct": 10,
+          "recall": 0.6666666666666666,
+          "precision": 0.625
+        },
+        "good": {
+          "support": 4,
+          "predicted": 1,
+          "correct": 1,
+          "recall": 0.25,
+          "precision": 1.0
+        },
+        "inaccuracy": {
+          "support": 4,
+          "predicted": 0,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": null
+        },
+        "mistake": {
+          "support": 3,
+          "predicted": 7,
+          "correct": 2,
+          "recall": 0.6666666666666666,
+          "precision": 0.2857142857142857
+        },
+        "blunder": {
+          "support": 1,
+          "predicted": 0,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": null
+        },
+        "miss": {
+          "support": 1,
+          "predicted": 0,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": null
+        }
+      },
+      "confusion_matrix": [
+        [
+          19,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          4,
+          10,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          3,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "grading6": {
+      "rows": 49,
+      "correct": 34,
+      "agreement": 0.6938775510204082,
+      "balanced_recall": 0.42687074829931965,
+      "per_class": {
+        "best": {
+          "support": 21,
+          "predicted": 22,
+          "correct": 19,
+          "recall": 0.9047619047619048,
+          "precision": 0.8636363636363636
+        },
+        "excellent": {
+          "support": 15,
+          "predicted": 14,
+          "correct": 10,
+          "recall": 0.6666666666666666,
+          "precision": 0.7142857142857143
+        },
+        "good": {
+          "support": 4,
+          "predicted": 6,
+          "correct": 1,
+          "recall": 0.25,
+          "precision": 0.16666666666666666
+        },
+        "inaccuracy": {
+          "support": 4,
+          "predicted": 3,
+          "correct": 2,
+          "recall": 0.5,
+          "precision": 0.6666666666666666
+        },
+        "mistake": {
+          "support": 3,
+          "predicted": 4,
+          "correct": 2,
+          "recall": 0.6666666666666666,
+          "precision": 0.5
+        },
+        "blunder": {
+          "support": 1,
+          "predicted": 0,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": null
+        },
+        "miss": {
+          "support": 1,
+          "predicted": 0,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": null
+        }
+      },
+      "confusion_matrix": [
+        [
+          19,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          10,
+          2,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "chesscom_plain_v1": {
+      "rows": 49,
+      "correct": 32,
+      "agreement": 0.6530612244897959,
+      "balanced_recall": 0.38163265306122446,
+      "per_class": {
+        "best": {
+          "support": 21,
+          "predicted": 23,
+          "correct": 19,
+          "recall": 0.9047619047619048,
+          "precision": 0.8260869565217391
+        },
+        "excellent": {
+          "support": 15,
+          "predicted": 16,
+          "correct": 9,
+          "recall": 0.6,
+          "precision": 0.5625
+        },
+        "good": {
+          "support": 4,
+          "predicted": 2,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": 0.0
+        },
+        "inaccuracy": {
+          "support": 4,
+          "predicted": 2,
+          "correct": 2,
+          "recall": 0.5,
+          "precision": 1.0
+        },
+        "mistake": {
+          "support": 3,
+          "predicted": 5,
+          "correct": 2,
+          "recall": 0.6666666666666666,
+          "precision": 0.4
+        },
+        "blunder": {
+          "support": 1,
+          "predicted": 0,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": null
+        },
+        "miss": {
+          "support": 1,
+          "predicted": 1,
+          "correct": 0,
+          "recall": 0.0,
+          "precision": 0.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          19,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          9,
+          2,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0,
+          2,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    }
+  },
+  "caution": "One low-rated game is not a generalisation estimate or an independent adoption gate"
+}
