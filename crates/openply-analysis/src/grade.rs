@@ -109,8 +109,8 @@ pub enum MateChange {
     Lost { after_cp: i32 },
     /// Still a forced mate for the mover, but `by` moves slower than the best line.
     Delayed { by: u32 },
-    /// Still mated, but `by` moves sooner than with the toughest defence.
-    Shortened { by: u32 },
+    /// Still mated, but `by` moves sooner than with the toughest defence, ending in `mate_in`.
+    Shortened { by: u32, mate_in: u32 },
 }
 
 /// Classify the forced-mate transition of one move. Both scores are the mover's view.
@@ -142,6 +142,7 @@ pub fn mate_change(before: Score, after: Score) -> MateChange {
         {
             MateChange::Shortened {
                 by: before.abs_diff(after),
+                mate_in: after.unsigned_abs(),
             }
         }
         _ => MateChange::None,
@@ -325,8 +326,11 @@ pub fn classify(facts: &MoveFacts) -> Classification {
             // Still mating, just slower: no practical loss, but not the engine's line.
             MateChange::Delayed { .. } => return mate_rule(MoveClass::Excellent),
             // Still being mated, sooner than the toughest defence allowed.
-            MateChange::Shortened { by } => {
-                return mate_rule(if by >= 2 {
+            MateChange::Shortened { by, mate_in } => {
+                return mate_rule(if mate_in <= MATE_CREATED_ALWAYS_BLUNDER_WITHIN {
+                    // chess.com's Ke6 (mate in 4 -> mate in 1) is an Inaccuracy, not Good.
+                    MoveClass::Inaccuracy
+                } else if by >= 2 {
                     MoveClass::Good
                 } else {
                     MoveClass::Excellent
@@ -727,7 +731,7 @@ mod tests {
         assert_eq!(mate_change(Mate(3), Mate(8)), MateChange::Delayed { by: 5 });
         assert_eq!(
             mate_change(Mate(-12), Mate(-7)),
-            MateChange::Shortened { by: 5 }
+            MateChange::Shortened { by: 5, mate_in: 7 }
         );
         // Following the mating line (one move closer), the mating move itself (terminal mate is
         // synthesized as mate in one), the toughest defence, escaping, and finding a mate.
@@ -802,6 +806,20 @@ mod tests {
             MoveClass::Miss
         );
         assert_eq!(classify(&mate_facts(Mate(2), Cp(0))).class, MoveClass::Miss);
+    }
+
+    #[test]
+    fn walking_into_mate_in_one_is_an_inaccuracy_not_good() {
+        use Score::Mate;
+        // chess.com's Ke6 (mate in 4 -> mate in 1) is an Inaccuracy, not Good.
+        assert_eq!(
+            classify(&mate_facts(Mate(-4), Mate(-1))).class,
+            MoveClass::Inaccuracy
+        );
+        assert_eq!(
+            classify(&mate_facts(Mate(-12), Mate(-7))).class,
+            MoveClass::Good
+        );
     }
 
     #[test]
