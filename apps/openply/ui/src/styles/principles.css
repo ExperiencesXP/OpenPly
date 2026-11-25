@@ -288,7 +288,7 @@
   --pr-c: var(--c-inaccuracy);
   position: relative;
   flex: none;
-  max-height: 52%;
+  max-height: 164px;
   overflow-y: auto;
   margin: 0 10px 6px 12px;
   border: 1px solid color-mix(in srgb, var(--pr-c) 40%, var(--border));
@@ -330,7 +330,7 @@
 }
 .pr-card-body {
   margin-top: 3px;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -363,6 +363,9 @@
   margin: 0 8px 4px;
   max-height: 58%;
 }
+.app[data-layout='stack'] .pr-card-body {
+  font-size: var(--fs-xs);
+}
 .app[data-layout='stack'] .pr-card-toggle {
   display: grid;
 }
@@ -371,11 +374,6 @@
 }
 .app[data-layout='stack'] .pr-card:not(.is-open) .pr-card-item:nth-of-type(n + 2) {
   display: none;
-}
-@media (max-height: 640px) {
-  .app[data-layout='rail'] .pr-card-advice {
-    display: none;
-  }
 }
 
 /* ------------------------------------------------------------------ Insights panel */
@@ -430,6 +428,12 @@
 }
 .prx[data-empty='true'] {
   border-top-color: var(--border-strong);
+  border-style: dashed;
+  border-top-style: solid;
+  background: transparent;
+}
+.prx[data-empty='true'] .prx-top h3 {
+  color: var(--text-muted);
 }
 .prx-top {
   display: flex;
@@ -517,8 +521,15 @@
   border-radius: inherit;
   background: var(--st);
 }
-.prx-sample small {
+.prx-sample b {
   color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  margin-right: 4px;
+}
+.prx-sample small {
+  color: var(--text-muted);
   font-size: var(--fs-xs);
 }
 .prx-halves {
