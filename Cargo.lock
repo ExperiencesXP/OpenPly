@@ -2935,6 +2935,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openply-principles"
+version = "0.1.0"
+dependencies = [
+ "openply-core",
+ "serde",
+ "serde_json",
+ "shakmaty",
+]
+
+[[package]]
 name = "openply-puzzles"
 version = "0.1.0"
 dependencies = [
