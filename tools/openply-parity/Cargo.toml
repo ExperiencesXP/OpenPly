@@ -1,0 +1,18 @@
+[package]
+name = "openply-parity"
+description = "Builds and grades the chess.com parity corpus (spec/parity)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+openply-core = { workspace = true }
+openply-analysis = { workspace = true }
+openply-engine = { workspace = true }
+openply-import = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+shakmaty = { workspace = true }
