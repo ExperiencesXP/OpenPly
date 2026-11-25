@@ -1,0 +1,1137 @@
+{
+  "schema": "openply-local-domain-diagnostic-v1",
+  "role": "Domain-shift diagnostic only; not model selection, calibration validation or the adoption gate.",
+  "sample": "<cache-dir>\\openply\\data\\open-brilly-finder\\local-eval-sample.jsonl",
+  "sample_sha256": "47aec7914377c41889d1f9d573a6c9212459bccab0d9e01824d6cac3c44dbb41",
+  "analysis_sha256": "ae7065e9a36e8e384e203467d9de824af3c775d3d25984115f471eb7d89d8802",
+  "model_sha256": "f86270c82932e89b73efa103b00f04c8d9147986628c1ecd2993e28217871247",
+  "rows": 600,
+  "games": 285,
+  "plain_rows": 370,
+  "plain_games": 200,
+  "provisional_cp_scale": 1.142,
+  "scale_confidence": "low",
+  "scale_effective_sample_size": 111.59137719048088,
+  "best_uci": {
+    "agreement": 0.75,
+    "by_label": {
+      "best": {
+        "agreement": 0.6666666666666666,
+        "exact": 80,
+        "n": 120
+      },
+      "blunder": {
+        "agreement": 0.8,
+        "exact": 28,
+        "n": 35
+      },
+      "book": {
+        "agreement": 0.42857142857142855,
+        "exact": 15,
+        "n": 35
+      },
+      "brilliant": {
+        "agreement": 0.7,
+        "exact": 42,
+        "n": 60
+      },
+      "excellent": {
+        "agreement": 0.6181818181818182,
+        "exact": 34,
+        "n": 55
+      },
+      "forced": {
+        "agreement": 1.0,
+        "exact": 39,
+        "n": 39
+      },
+      "good": {
+        "agreement": 0.6,
+        "exact": 27,
+        "n": 45
+      },
+      "great": {
+        "agreement": 0.9895833333333334,
+        "exact": 95,
+        "n": 96
+      },
+      "inaccuracy": {
+        "agreement": 0.6285714285714286,
+        "exact": 22,
+        "n": 35
+      },
+      "miss": {
+        "agreement": 0.8571428571428571,
+        "exact": 30,
+        "n": 35
+      },
+      "mistake": {
+        "agreement": 0.8444444444444444,
+        "exact": 38,
+        "n": 45
+      }
+    },
+    "derivation": "For played_is_best=1 the played UCI is chess.com's best; otherwise best_uci is used.",
+    "exact": 450,
+    "n": 600,
+    "top3": 565,
+    "top3_agreement": 0.9416666666666667
+  },
+  "metrics": {
+    "chesscom_eval_reference": {
+      "rows": 370,
+      "correct": 350,
+      "agreement": 0.9459459459459459,
+      "balanced_recall": 0.9340342197485054,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 120,
+          "correct": 120,
+          "recall": 1.0,
+          "precision": 1.0
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 62,
+          "correct": 53,
+          "recall": 0.9636363636363636,
+          "precision": 0.8548387096774194
+        },
+        "good": {
+          "support": 45,
+          "predicted": 44,
+          "correct": 44,
+          "recall": 0.9777777777777777,
+          "precision": 1.0
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 36,
+          "correct": 34,
+          "recall": 0.9714285714285714,
+          "precision": 0.9444444444444444
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 36,
+          "correct": 32,
+          "recall": 0.7111111111111111,
+          "precision": 0.8888888888888888
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 34,
+          "correct": 33,
+          "recall": 0.9428571428571428,
+          "precision": 0.9705882352941176
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 38,
+          "correct": 34,
+          "recall": 0.9714285714285714,
+          "precision": 0.8947368421052632
+        }
+      },
+      "confusion_matrix": [
+        [
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          53,
+          0,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          44,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          34,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          0,
+          1,
+          32,
+          1,
+          2
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          33,
+          2
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          34
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "chesscom_eval_local_same_search_best_ablation": {
+      "rows": 370,
+      "correct": 301,
+      "agreement": 0.8135135135135135,
+      "balanced_recall": 0.8453514739229026,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 106,
+          "correct": 88,
+          "recall": 0.7333333333333333,
+          "precision": 0.8301886792452831
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 52,
+          "correct": 44,
+          "recall": 0.8,
+          "precision": 0.8461538461538461
+        },
+        "good": {
+          "support": 45,
+          "predicted": 49,
+          "correct": 39,
+          "recall": 0.8666666666666667,
+          "precision": 0.7959183673469388
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 34,
+          "correct": 32,
+          "recall": 0.9142857142857143,
+          "precision": 0.9411764705882353
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 56,
+          "correct": 31,
+          "recall": 0.6888888888888889,
+          "precision": 0.5535714285714286
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 35,
+          "correct": 33,
+          "recall": 0.9428571428571428,
+          "precision": 0.9428571428571428
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 38,
+          "correct": 34,
+          "recall": 0.9714285714285714,
+          "precision": 0.8947368421052632
+        }
+      },
+      "confusion_matrix": [
+        [
+          88,
+          0,
+          10,
+          0,
+          21,
+          1,
+          0
+        ],
+        [
+          9,
+          44,
+          0,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          39,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0,
+          32,
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          8,
+          0,
+          1,
+          31,
+          1,
+          2
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          33,
+          2
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          34
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "local_eval_chesscom_best_ablation": {
+      "rows": 370,
+      "correct": 277,
+      "agreement": 0.7486486486486487,
+      "balanced_recall": 0.6784580498866213,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 120,
+          "correct": 120,
+          "recall": 1.0,
+          "precision": 1.0
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 77,
+          "correct": 44,
+          "recall": 0.8,
+          "precision": 0.5714285714285714
+        },
+        "good": {
+          "support": 45,
+          "predicted": 36,
+          "correct": 19,
+          "recall": 0.4222222222222222,
+          "precision": 0.5277777777777778
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 30,
+          "correct": 16,
+          "recall": 0.45714285714285713,
+          "precision": 0.5333333333333333
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 41,
+          "correct": 25,
+          "recall": 0.5555555555555556,
+          "precision": 0.6097560975609756
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 34,
+          "correct": 27,
+          "recall": 0.7714285714285715,
+          "precision": 0.7941176470588235
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 32,
+          "correct": 26,
+          "recall": 0.7428571428571429,
+          "precision": 0.8125
+        }
+      },
+      "confusion_matrix": [
+        [
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          44,
+          4,
+          3,
+          4,
+          0,
+          0
+        ],
+        [
+          0,
+          18,
+          19,
+          8,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          3,
+          7,
+          16,
+          8,
+          1,
+          0
+        ],
+        [
+          0,
+          12,
+          4,
+          1,
+          25,
+          1,
+          2
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          0,
+          27,
+          4
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          4,
+          5,
+          26
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "local_eval_exact_best_unscaled": {
+      "rows": 370,
+      "correct": 229,
+      "agreement": 0.6189189189189189,
+      "balanced_recall": 0.6094825809111523,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 93,
+          "correct": 80,
+          "recall": 0.6666666666666666,
+          "precision": 0.8602150537634409
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 101,
+          "correct": 37,
+          "recall": 0.6727272727272727,
+          "precision": 0.36633663366336633
+        },
+        "good": {
+          "support": 45,
+          "predicted": 38,
+          "correct": 18,
+          "recall": 0.4,
+          "precision": 0.47368421052631576
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 30,
+          "correct": 16,
+          "recall": 0.45714285714285713,
+          "precision": 0.5333333333333333
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 42,
+          "correct": 25,
+          "recall": 0.5555555555555556,
+          "precision": 0.5952380952380952
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 34,
+          "correct": 27,
+          "recall": 0.7714285714285715,
+          "precision": 0.7941176470588235
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 32,
+          "correct": 26,
+          "recall": 0.7428571428571429,
+          "precision": 0.8125
+        }
+      },
+      "confusion_matrix": [
+        [
+          80,
+          36,
+          3,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          7,
+          37,
+          4,
+          3,
+          4,
+          0,
+          0
+        ],
+        [
+          3,
+          16,
+          18,
+          8,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          7,
+          16,
+          8,
+          1,
+          0
+        ],
+        [
+          2,
+          10,
+          4,
+          1,
+          25,
+          1,
+          2
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          0,
+          27,
+          4
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          4,
+          5,
+          26
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "local_eval_same_search_best_unscaled": {
+      "rows": 370,
+      "correct": 235,
+      "agreement": 0.6351351351351351,
+      "balanced_recall": 0.6138115852401567,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 106,
+          "correct": 88,
+          "recall": 0.7333333333333333,
+          "precision": 0.8301886792452831
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 88,
+          "correct": 35,
+          "recall": 0.6363636363636364,
+          "precision": 0.3977272727272727
+        },
+        "good": {
+          "support": 45,
+          "predicted": 38,
+          "correct": 18,
+          "recall": 0.4,
+          "precision": 0.47368421052631576
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 30,
+          "correct": 16,
+          "recall": 0.45714285714285713,
+          "precision": 0.5333333333333333
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 42,
+          "correct": 25,
+          "recall": 0.5555555555555556,
+          "precision": 0.5952380952380952
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 34,
+          "correct": 27,
+          "recall": 0.7714285714285715,
+          "precision": 0.7941176470588235
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 32,
+          "correct": 26,
+          "recall": 0.7428571428571429,
+          "precision": 0.8125
+        }
+      },
+      "confusion_matrix": [
+        [
+          88,
+          28,
+          3,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          9,
+          35,
+          4,
+          3,
+          4,
+          0,
+          0
+        ],
+        [
+          5,
+          14,
+          18,
+          8,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          1,
+          7,
+          16,
+          8,
+          1,
+          0
+        ],
+        [
+          2,
+          10,
+          4,
+          1,
+          25,
+          1,
+          2
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          0,
+          27,
+          4
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          4,
+          5,
+          26
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "local_scaled_chesscom_best_ablation": {
+      "rows": 370,
+      "correct": 273,
+      "agreement": 0.7378378378378379,
+      "balanced_recall": 0.66427540713255,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 120,
+          "correct": 120,
+          "recall": 1.0,
+          "precision": 1.0
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 78,
+          "correct": 45,
+          "recall": 0.8181818181818182,
+          "precision": 0.5769230769230769
+        },
+        "good": {
+          "support": 45,
+          "predicted": 32,
+          "correct": 18,
+          "recall": 0.4,
+          "precision": 0.5625
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 32,
+          "correct": 17,
+          "recall": 0.4857142857142857,
+          "precision": 0.53125
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 41,
+          "correct": 22,
+          "recall": 0.4888888888888889,
+          "precision": 0.5365853658536586
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 30,
+          "correct": 24,
+          "recall": 0.6857142857142857,
+          "precision": 0.8
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 37,
+          "correct": 27,
+          "recall": 0.7714285714285715,
+          "precision": 0.7297297297297297
+        }
+      },
+      "confusion_matrix": [
+        [
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          45,
+          3,
+          3,
+          4,
+          0,
+          0
+        ],
+        [
+          0,
+          18,
+          18,
+          8,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          3,
+          6,
+          17,
+          8,
+          1,
+          0
+        ],
+        [
+          0,
+          12,
+          3,
+          2,
+          22,
+          2,
+          4
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          1,
+          24,
+          6
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          5,
+          3,
+          27
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "local_eval_exact_best_provisional_scale": {
+      "rows": 370,
+      "correct": 225,
+      "agreement": 0.6081081081081081,
+      "balanced_recall": 0.5952999381570809,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 93,
+          "correct": 80,
+          "recall": 0.6666666666666666,
+          "precision": 0.8602150537634409
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 102,
+          "correct": 38,
+          "recall": 0.6909090909090909,
+          "precision": 0.37254901960784315
+        },
+        "good": {
+          "support": 45,
+          "predicted": 34,
+          "correct": 17,
+          "recall": 0.37777777777777777,
+          "precision": 0.5
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 32,
+          "correct": 17,
+          "recall": 0.4857142857142857,
+          "precision": 0.53125
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 42,
+          "correct": 22,
+          "recall": 0.4888888888888889,
+          "precision": 0.5238095238095238
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 30,
+          "correct": 24,
+          "recall": 0.6857142857142857,
+          "precision": 0.8
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 37,
+          "correct": 27,
+          "recall": 0.7714285714285715,
+          "precision": 0.7297297297297297
+        }
+      },
+      "confusion_matrix": [
+        [
+          80,
+          36,
+          3,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          7,
+          38,
+          3,
+          3,
+          4,
+          0,
+          0
+        ],
+        [
+          3,
+          16,
+          17,
+          8,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          6,
+          17,
+          8,
+          1,
+          0
+        ],
+        [
+          2,
+          10,
+          3,
+          2,
+          22,
+          2,
+          4
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          1,
+          24,
+          6
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          5,
+          3,
+          27
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    },
+    "local_eval_same_search_best_provisional_scale": {
+      "rows": 370,
+      "correct": 231,
+      "agreement": 0.6243243243243243,
+      "balanced_recall": 0.5996289424860853,
+      "per_class": {
+        "best": {
+          "support": 120,
+          "predicted": 106,
+          "correct": 88,
+          "recall": 0.7333333333333333,
+          "precision": 0.8301886792452831
+        },
+        "excellent": {
+          "support": 55,
+          "predicted": 89,
+          "correct": 36,
+          "recall": 0.6545454545454545,
+          "precision": 0.4044943820224719
+        },
+        "good": {
+          "support": 45,
+          "predicted": 34,
+          "correct": 17,
+          "recall": 0.37777777777777777,
+          "precision": 0.5
+        },
+        "inaccuracy": {
+          "support": 35,
+          "predicted": 32,
+          "correct": 17,
+          "recall": 0.4857142857142857,
+          "precision": 0.53125
+        },
+        "mistake": {
+          "support": 45,
+          "predicted": 42,
+          "correct": 22,
+          "recall": 0.4888888888888889,
+          "precision": 0.5238095238095238
+        },
+        "blunder": {
+          "support": 35,
+          "predicted": 30,
+          "correct": 24,
+          "recall": 0.6857142857142857,
+          "precision": 0.8
+        },
+        "miss": {
+          "support": 35,
+          "predicted": 37,
+          "correct": 27,
+          "recall": 0.7714285714285715,
+          "precision": 0.7297297297297297
+        }
+      },
+      "confusion_matrix": [
+        [
+          88,
+          28,
+          3,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          9,
+          36,
+          3,
+          3,
+          4,
+          0,
+          0
+        ],
+        [
+          5,
+          14,
+          17,
+          8,
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          1,
+          6,
+          17,
+          8,
+          1,
+          0
+        ],
+        [
+          2,
+          10,
+          3,
+          2,
+          22,
+          2,
+          4
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          1,
+          24,
+          6
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          5,
+          3,
+          27
+        ]
+      ],
+      "class_order": [
+        "best",
+        "excellent",
+        "good",
+        "inaccuracy",
+        "mistake",
+        "blunder",
+        "miss"
+      ]
+    }
+  },
+  "cautions": [
+    "This is a preliminary calibration, not independent validation or a fitted grading model.",
+    "Great/Brilliant and rare strata are enriched; raking corrects marginal composition, not every interaction.",
+    "Stockfish 19 depth 18 differs from chess.com engine versions and per-row depths.",
+    "Mate and missing-CP rows are excluded from CP slopes and errors and counted separately.",
+    "Multiple positions per game are correlated; confidence intervals are not claimed."
+  ]
+}
