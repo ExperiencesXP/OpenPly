@@ -6,6 +6,7 @@ import math
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -53,6 +54,49 @@ class ExportTests(unittest.TestCase):
         prediction = predict_exported(manual_model(), [math.nan], played_is_best=True)
         self.assertEqual(prediction["label"], "best")
         self.assertEqual(prediction["probabilities"], [1.0, 0.0, 0.0])
+
+    def test_learned_best_class_is_not_duplicated(self) -> None:
+        model = manual_model()
+        model["classes"] = ["best", "good"]
+        model["baseline_prediction"] = [0.0, 0.25]
+        model["trees"] = [[{"nodes": [[1, 0, 0.0, 0, 0, 0, 0.0]]}, {"nodes": [[1, 0, 0.0, 0, 0, 0, 0.0]]}]]
+        learned = predict_exported(model, [0.0])
+        deterministic = predict_exported(model, [math.nan], played_is_best=True)
+        self.assertEqual(learned["label"], "good")
+        self.assertEqual(len(learned["probabilities"]), 2)
+        self.assertEqual(deterministic, {"label": "best", "probabilities": [1.0, 0.0]})
+
+    def test_infinite_hgb_threshold_becomes_a_branch_preserving_finite_float(self) -> None:
+        dtype = [
+            ("is_leaf", "u1"),
+            ("feature_idx", "i4"),
+            ("num_threshold", "f8"),
+            ("missing_go_to_left", "u1"),
+            ("left", "i4"),
+            ("right", "i4"),
+            ("value", "f8"),
+        ]
+        nodes = np.zeros(3, dtype=dtype)
+        nodes[0]["num_threshold"] = math.inf
+        nodes[0]["left"] = 1
+        nodes[0]["right"] = 2
+        nodes[1]["is_leaf"] = 1
+        nodes[1]["value"] = 0.25
+        nodes[2]["is_leaf"] = 1
+        nodes[2]["value"] = -0.75
+        predictor = SimpleNamespace(nodes=nodes)
+        leaf_nodes = np.zeros(1, dtype=dtype)
+        leaf_nodes[0]["is_leaf"] = 1
+        leaf_nodes[0]["value"] = 0.125
+        model = SimpleNamespace(
+            _is_fitted=lambda: True,
+            _predictors=[[SimpleNamespace(nodes=nodes), SimpleNamespace(nodes=leaf_nodes)]],
+            _baseline_prediction=np.zeros((1, 2)),
+            classes_=np.asarray(["best", "good"]),
+        )
+        exported = export_histogram_model(model, ["x"], {})
+        self.assertEqual(exported["trees"][0][0]["nodes"][0][2], sys.float_info.max)
+        self.assertTrue(math.isfinite(exported["trees"][0][0]["nodes"][0][2]))
 
     def test_exported_sklearn_model_matches_predict_proba_with_nan(self) -> None:
         from sklearn.ensemble import HistGradientBoostingClassifier
