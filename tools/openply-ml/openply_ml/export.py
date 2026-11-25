@@ -66,7 +66,10 @@ def _softmax(values: list[float]) -> list[float]:
 
 
 def predict_exported(
-    model: dict[str, Any], vector: list[float] | tuple[float, ...] | np.ndarray, *, played_is_best: bool = False
+    model: dict[str, Any],
+    vector: list[float] | tuple[float, ...] | np.ndarray,
+    *,
+    played_is_best: bool = False,
 ) -> dict[str, Any]:
     """Reference implementation of the native JSON inference contract."""
 
