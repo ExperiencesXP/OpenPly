@@ -144,6 +144,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(worker);
             }
             app.manage(backend.clone());
+            app.manage(Arc::new(crate::practice::PracticeBackend::open(&archive_path)?));
 
             // ---- engine discovery (once, in the background) -------------------------------
             let discovery = backend.clone();
@@ -221,6 +222,20 @@ pub fn run() {
             ipc::uninstall_link_host,
             ipc::link_host_status,
             ipc::get_insights,
+            ipc::practice_lessons,
+            ipc::practice_overview,
+            ipc::practice_tablebase,
+            ipc::practice_set_tablebase,
+            ipc::practice_record_lesson,
+            ipc::practice_mine_repertoire,
+            ipc::practice_import_repertoire,
+            ipc::practice_repertoires,
+            ipc::practice_opening_stats,
+            ipc::practice_review_move,
+            ipc::practice_due_reviews,
+            ipc::practice_choose_move,
+            ipc::practice_from_game,
+            ipc::practice_finish,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");
