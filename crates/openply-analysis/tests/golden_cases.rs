@@ -58,6 +58,7 @@ impl From<Facts> for MoveFacts {
             ep_second_best: facts.ep_second_best,
             sacrificed_material: facts.sacrificed_material,
             refuted_sacrifice: false,
+            recapture: false,
             decoy: false,
             opponent_prev_loss: facts.opponent_prev_loss,
             missed_forced_win: facts.missed_forced_win,

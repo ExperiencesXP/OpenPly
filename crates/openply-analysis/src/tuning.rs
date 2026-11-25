@@ -1,0 +1,383 @@
+//! Every number the move classifier turns on, in one place (rules `openply-grading-6`).
+//!
+//! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
+//! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
+//! when a larger chess.com-labelled corpus arrives. The loss bands are chess.com's published table;
+//! the curve, the special-class thresholds and the mate handling are unpublished and are ours, so
+//! each carries the evidence that set it in `docs/review-spec.md` section 3.
+
+use openply_core::Score;
+
+use crate::grade;
+
+/// The classification expected-points curve: mover's score -> EP in 0..1.
+///
+/// chess.com says only that its curve is fitted to game results and conditioned on the player's
+/// rating (R3 section 1.1). OpenPly's stand-in is a logistic `EP = 1 / (1 + exp(-cp / scale))`. It
+/// is a *classification* curve only: the Lichess win percentage that accuracy uses is untouched
+/// (`winprob`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EpCurve {
+    /// Logistic scale in centipawns: EP is 0.73 at `+scale` cp. Larger = flatter = a given swing
+    /// costs less EP. Lichess's own curve is `271.6`.
+    pub scale_cp: f64,
+    /// Tail scale: a second, much flatter logistic mixed in so a decided position keeps a little
+    /// slope instead of saturating. chess.com's own labels need it: a 300 cp slip from +9 is a
+    /// Good there, but costs 0.003 EP on a single logistic.
+    pub tail_scale_cp: f64,
+    /// Share of the core logistic in the mix (the rest is the tail); `1` = a plain logistic.
+    pub core_weight: f64,
+    /// Centipawn scores are clamped to +-this before the logistic; `0` means no clamp. Lichess
+    /// clamps at 1000, which saturates EP and hides every change beyond it.
+    pub clamp_cp: f64,
+    /// A forced mate for the mover counts as this many centipawns, minus `mate_per_move_cp` per
+    /// move of mate distance, so a shorter mate is worth more and M4 -> M1 costs EP.
+    pub mate_base_cp: f64,
+    /// See `mate_base_cp`.
+    pub mate_per_move_cp: f64,
+    /// Rating at which `scale_cp` applies as written. Unknown ratings use it too.
+    pub rating_ref: f64,
+    /// Relative change of the scale per 100 rating points *below* `rating_ref` (positive = a weaker
+    /// player's curve is flatter, as chess.com's rating conditioning implies). `0` = no
+    /// conditioning; unfitted until a corpus spans several rating bands.
+    pub rating_scale_per_100: f64,
+    /// Multiplier from this engine's centipawns to the centipawns the curve was fitted on
+    /// (chess.com's Stockfish runs hotter than a local one on tactical positions, R9 section 4.6).
+    pub engine_cp_scale: f64,
+}
+
+impl Default for EpCurve {
+    fn default() -> Self {
+        EpCurve {
+            scale_cp: 125.0,
+            tail_scale_cp: 3300.0,
+            core_weight: 0.85,
+            clamp_cp: 0.0,
+            mate_base_cp: 7000.0,
+            mate_per_move_cp: 0.0,
+            rating_ref: 2800.0,
+            rating_scale_per_100: 0.0,
+            engine_cp_scale: 1.0,
+        }
+    }
+}
+
+impl EpCurve {
+    /// Factor applied to both scales for a mover's rating: `exp(slope * (ref - rating) / 100)`.
+    pub fn rating_factor(&self, rating: Option<u16>) -> f64 {
+        match rating {
+            Some(rating) if self.rating_scale_per_100 != 0.0 => {
+                let shift = (self.rating_ref - f64::from(rating)) / 100.0;
+                (self.rating_scale_per_100 * shift).exp()
+            }
+            _ => 1.0,
+        }
+    }
+
+    /// A score as signed centipawns after mate mapping and clamping.
+    pub fn centipawns(&self, score: Score) -> f64 {
+        let raw = match score {
+            Score::Cp(cp) => f64::from(cp) * self.engine_cp_scale,
+            Score::Mate(mate) => {
+                let distance = f64::from(mate.unsigned_abs());
+                let magnitude = (self.mate_base_cp - self.mate_per_move_cp * distance).max(0.0);
+                // `Mate(0)` means the side to move is mated: the losing end.
+                if mate > 0 { magnitude } else { -magnitude }
+            }
+        };
+        if self.clamp_cp > 0.0 {
+            raw.clamp(-self.clamp_cp, self.clamp_cp)
+        } else {
+            raw
+        }
+    }
+
+    /// Expected points for the side whose point of view `score` is in.
+    pub fn expected_points(&self, score: Score, rating: Option<u16>) -> f64 {
+        let cp = self.centipawns(score);
+        let factor = self.rating_factor(rating);
+        let logistic = |scale: f64| 1.0 / (1.0 + (-cp / (scale * factor)).exp());
+        self.core_weight * logistic(self.scale_cp)
+            + (1.0 - self.core_weight) * logistic(self.tail_scale_cp)
+    }
+}
+
+/// Every classification threshold. `Default` is the shipped rule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GradeTuning {
+    /// The classification EP curve.
+    pub curve: EpCurve,
+    /// `Excellent` upper bound (chess.com's published EP table).
+    pub excellent_max_ep: f64,
+    /// `Good` upper bound.
+    pub good_max_ep: f64,
+    /// `Inaccuracy` upper bound.
+    pub inaccuracy_max_ep: f64,
+    /// `Mistake` upper bound; above it is `Blunder`.
+    pub mistake_max_ep: f64,
+    /// `Great`: within this much EP of the best move.
+    pub great_max_loss_ep: f64,
+    /// `Great`: the second-best move must lose at least this much EP.
+    pub great_only_move_gap_ep: f64,
+    /// `Great`: the position before must not be worse than this EP (chess.com labels no Great
+    /// below about -80 cp: 0 of 6,000+ best moves under -100 cp).
+    pub great_min_ep: f64,
+    /// `Miss`: the move must lose at least this much EP...
+    pub miss_min_loss_ep: f64,
+    /// ...and leave the mover at or below this EP ("equal or worse").
+    pub miss_max_after_ep: f64,
+    /// ...from a position at or above this EP (0 = any).
+    pub miss_min_before_ep: f64,
+    /// Count a missed forced win / decisive advantage as a Miss (chess.com labels those Blunders).
+    pub miss_on_missed_win: f64,
+    /// Use WintrChess's give-back test too (`> 0` enables).
+    pub miss_give_back_enabled: f64,
+    /// Walking into a forced mate from at least this many cp (mover's view) is a Miss.
+    pub mate_miss_above_cp: f64,
+    /// From a lost position, a mate in this many moves or fewer is a Mistake; longer is Inaccuracy.
+    pub mate_short_moves: f64,
+    /// ...and a longer mate from below this many cp is only a Good.
+    pub mate_good_below_cp: f64,
+    /// A move the engine did not pick is still `Best` when its own after-move score is within this
+    /// many centipawns of the engine line's (search noise; chess.com's own labels show Best on a
+    /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
+    /// "at least as good".
+    pub best_raw_tolerance_cp: f64,
+    /// `Miss`: the opponent's previous move must have lost at least this much EP.
+    pub miss_min_opponent_loss_ep: f64,
+    /// `Miss`: lower end of the give-back share of the opponent's gift.
+    pub miss_give_back_min: f64,
+    /// `Miss`: upper end of the give-back share.
+    pub miss_give_back_max: f64,
+    /// A decisive win was available above this EP before the move.
+    pub decisive_ep: f64,
+    /// ...and was thrown away when the EP after is below this.
+    pub missed_win_ep_after: f64,
+    /// Outcome bands: below this EP the position is losing.
+    pub losing_below_ep: f64,
+    /// Outcome bands: above this EP the position is winning.
+    pub winning_above_ep: f64,
+    /// `Brilliant`: the move may lose at most this much EP.
+    pub brilliant_max_loss_ep: f64,
+    /// `Brilliant`: not already completely winning (EP before at most this).
+    pub brilliant_max_ep_before: f64,
+    /// `Brilliant`: not a bad position afterwards (EP after at least this, or not losing).
+    pub brilliant_not_worse_ep: f64,
+    /// A non-engine move only ties for `Best` when the raw engine score drops by at most this many
+    /// centipawns where EP saturates.
+    pub saturated_tie_cp: f64,
+    /// Scores at or beyond this many centipawns (and every mate) count as saturated for that tie.
+    pub tie_from_cp: f64,
+}
+
+impl Default for GradeTuning {
+    fn default() -> Self {
+        GradeTuning {
+            curve: EpCurve::default(),
+            excellent_max_ep: grade::EXCELLENT_MAX_EP,
+            good_max_ep: grade::GOOD_MAX_EP,
+            inaccuracy_max_ep: grade::INACCURACY_MAX_EP,
+            mistake_max_ep: grade::MISTAKE_MAX_EP,
+            great_max_loss_ep: grade::GREAT_MAX_LOSS_EP,
+            great_only_move_gap_ep: grade::GREAT_ONLY_MOVE_GAP_EP,
+            great_min_ep: 0.37,
+            miss_min_loss_ep: 0.20,
+            miss_max_after_ep: 0.30,
+            miss_min_before_ep: 0.0,
+            miss_on_missed_win: 0.0,
+            miss_give_back_enabled: 0.0,
+            mate_miss_above_cp: -300.0,
+            mate_short_moves: 3.0,
+            mate_good_below_cp: -1000.0,
+            best_raw_tolerance_cp: -1.0,
+            miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
+            miss_give_back_min: grade::MISS_GIVE_BACK_MIN,
+            miss_give_back_max: grade::MISS_GIVE_BACK_MAX,
+            decisive_ep: crate::DECISIVE_EP,
+            missed_win_ep_after: crate::MISSED_WIN_EP_AFTER,
+            losing_below_ep: grade::LOSING_BELOW_EP,
+            winning_above_ep: grade::WINNING_ABOVE_EP,
+            brilliant_max_loss_ep: grade::BRILLIANT_MAX_LOSS_EP,
+            brilliant_max_ep_before: grade::BRILLIANT_MAX_EP_BEFORE,
+            brilliant_not_worse_ep: 0.46,
+            saturated_tie_cp: grade::SATURATED_TIE_CP as f64,
+            tie_from_cp: crate::winprob::CP_CEILING,
+        }
+    }
+}
+
+/// An unknown knob name or a value the knob cannot take.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[error("{0}")]
+pub struct KnobError(pub String);
+
+impl GradeTuning {
+    /// The names [`GradeTuning::set`] and [`GradeTuning::get`] accept, in display order.
+    pub const KNOBS: &'static [&'static str] = &[
+        "scale_cp",
+        "tail_scale_cp",
+        "core_weight",
+        "engine_cp_scale",
+        "clamp_cp",
+        "mate_base_cp",
+        "mate_per_move_cp",
+        "rating_ref",
+        "rating_scale_per_100",
+        "excellent_max_ep",
+        "good_max_ep",
+        "inaccuracy_max_ep",
+        "mistake_max_ep",
+        "great_max_loss_ep",
+        "great_only_move_gap_ep",
+        "great_min_ep",
+        "miss_min_loss_ep",
+        "miss_max_after_ep",
+        "miss_min_before_ep",
+        "miss_on_missed_win",
+        "miss_give_back_enabled",
+        "mate_miss_above_cp",
+        "mate_short_moves",
+        "mate_good_below_cp",
+        "best_raw_tolerance_cp",
+        "miss_min_opponent_loss_ep",
+        "miss_give_back_min",
+        "miss_give_back_max",
+        "decisive_ep",
+        "missed_win_ep_after",
+        "losing_below_ep",
+        "winning_above_ep",
+        "brilliant_max_loss_ep",
+        "brilliant_max_ep_before",
+        "brilliant_not_worse_ep",
+        "saturated_tie_cp",
+        "tie_from_cp",
+    ];
+
+    fn slot(&mut self, name: &str) -> Option<&mut f64> {
+        Some(match name {
+            "scale_cp" => &mut self.curve.scale_cp,
+            "tail_scale_cp" => &mut self.curve.tail_scale_cp,
+            "core_weight" => &mut self.curve.core_weight,
+            "engine_cp_scale" => &mut self.curve.engine_cp_scale,
+            "clamp_cp" => &mut self.curve.clamp_cp,
+            "mate_base_cp" => &mut self.curve.mate_base_cp,
+            "mate_per_move_cp" => &mut self.curve.mate_per_move_cp,
+            "rating_ref" => &mut self.curve.rating_ref,
+            "rating_scale_per_100" => &mut self.curve.rating_scale_per_100,
+            "excellent_max_ep" => &mut self.excellent_max_ep,
+            "good_max_ep" => &mut self.good_max_ep,
+            "inaccuracy_max_ep" => &mut self.inaccuracy_max_ep,
+            "mistake_max_ep" => &mut self.mistake_max_ep,
+            "great_max_loss_ep" => &mut self.great_max_loss_ep,
+            "great_only_move_gap_ep" => &mut self.great_only_move_gap_ep,
+            "great_min_ep" => &mut self.great_min_ep,
+            "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
+            "miss_max_after_ep" => &mut self.miss_max_after_ep,
+            "miss_min_before_ep" => &mut self.miss_min_before_ep,
+            "miss_on_missed_win" => &mut self.miss_on_missed_win,
+            "miss_give_back_enabled" => &mut self.miss_give_back_enabled,
+            "mate_miss_above_cp" => &mut self.mate_miss_above_cp,
+            "mate_short_moves" => &mut self.mate_short_moves,
+            "mate_good_below_cp" => &mut self.mate_good_below_cp,
+            "best_raw_tolerance_cp" => &mut self.best_raw_tolerance_cp,
+            "miss_min_opponent_loss_ep" => &mut self.miss_min_opponent_loss_ep,
+            "miss_give_back_min" => &mut self.miss_give_back_min,
+            "miss_give_back_max" => &mut self.miss_give_back_max,
+            "decisive_ep" => &mut self.decisive_ep,
+            "missed_win_ep_after" => &mut self.missed_win_ep_after,
+            "losing_below_ep" => &mut self.losing_below_ep,
+            "winning_above_ep" => &mut self.winning_above_ep,
+            "brilliant_max_loss_ep" => &mut self.brilliant_max_loss_ep,
+            "brilliant_max_ep_before" => &mut self.brilliant_max_ep_before,
+            "brilliant_not_worse_ep" => &mut self.brilliant_not_worse_ep,
+            "saturated_tie_cp" => &mut self.saturated_tie_cp,
+            "tie_from_cp" => &mut self.tie_from_cp,
+            _ => return None,
+        })
+    }
+
+    /// Set one knob by name.
+    pub fn set(&mut self, name: &str, value: f64) -> Result<(), KnobError> {
+        if !value.is_finite() {
+            return Err(KnobError(format!("{name}: {value} is not a finite number")));
+        }
+        match self.slot(name) {
+            Some(slot) => {
+                *slot = value;
+                Ok(())
+            }
+            None => Err(KnobError(format!(
+                "unknown knob `{name}`; known: {}",
+                Self::KNOBS.join(", ")
+            ))),
+        }
+    }
+
+    /// Read one knob by name.
+    pub fn get(&self, name: &str) -> Option<f64> {
+        let mut copy = self.clone();
+        copy.slot(name).map(|slot| *slot)
+    }
+
+    /// Classification EP of a score for a mover of the given rating.
+    pub fn expected_points(&self, score: Score, rating: Option<u16>) -> f64 {
+        self.curve.expected_points(score, rating)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_listed_knob_is_settable_and_readable() {
+        let mut tuning = GradeTuning::default();
+        for name in GradeTuning::KNOBS {
+            let before = tuning.get(name).expect("listed knob reads");
+            tuning.set(name, before + 1.0).expect("listed knob sets");
+            assert_eq!(tuning.get(name), Some(before + 1.0), "{name}");
+        }
+        assert!(tuning.set("no_such_knob", 1.0).is_err());
+        assert!(tuning.set("scale_cp", f64::NAN).is_err());
+    }
+
+    #[test]
+    fn the_default_curve_without_clamp_is_a_plain_logistic() {
+        let curve = EpCurve {
+            clamp_cp: 0.0,
+            scale_cp: 100.0,
+            ..EpCurve::default()
+        };
+        let ep = curve.expected_points(Score::Cp(100), None);
+        assert!((ep - 1.0 / (1.0 + (-1.0f64).exp())).abs() < 1e-12);
+        assert!((curve.expected_points(Score::Cp(0), None) - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mate_distance_moves_the_curve_when_it_is_priced() {
+        let curve = EpCurve {
+            clamp_cp: 0.0,
+            mate_base_cp: 2000.0,
+            mate_per_move_cp: 100.0,
+            scale_cp: 600.0,
+            ..EpCurve::default()
+        };
+        let near = curve.expected_points(Score::Mate(-1), None);
+        let far = curve.expected_points(Score::Mate(-4), None);
+        assert!(near < far, "being mated sooner is worse: {near} vs {far}");
+        let flat = EpCurve::default();
+        assert_eq!(
+            flat.expected_points(Score::Mate(-1), None),
+            flat.expected_points(Score::Mate(-9), None)
+        );
+    }
+
+    #[test]
+    fn a_weaker_rating_flattens_the_curve_only_when_asked() {
+        let mut curve = EpCurve::default();
+        let base = curve.expected_points(Score::Cp(300), Some(700));
+        assert_eq!(base, curve.expected_points(Score::Cp(300), Some(2300)));
+        curve.rating_scale_per_100 = 0.1;
+        assert!(curve.expected_points(Score::Cp(300), Some(700)) < base);
+    }
+}
