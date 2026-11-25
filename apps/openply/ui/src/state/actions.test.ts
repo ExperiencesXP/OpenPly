@@ -129,6 +129,39 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.explore?.from).toBe(originalPly);
   });
 
+  it('opens on the start position for a plain open and on the linked ply when one is given', async () => {
+    const complete = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 24 } };
+    source.getBundle = vi.fn(async () => complete);
+
+    await ctl.loadGame('game-1');
+    expect(store.state.screen).toBe('summary');
+    ctl.startReview();
+    expect(store.state.ply).toBe(0);
+
+    await ctl.loadGame('game-1', 16);
+    expect(store.state.screen).toBe('review');
+    expect(store.state.ply).toBe(16);
+
+    // A link past the end of the game is clamped, not an error.
+    await ctl.loadGame('game-1', 9999);
+    expect(store.state.ply).toBe(totalPlies(store.state));
+  });
+
+  it('applies a linked ply to a game that is already open, and remembers it while the game loads', async () => {
+    store.set({ gameId: 'game-1', screen: 'summary', ply: totalPlies(store.state) });
+    ctl.openAt(12);
+    expect(store.state.screen).toBe('review');
+    expect(store.state.ply).toBe(12);
+
+    store.set({ bundle: null, screen: 'summary' });
+    ctl.openAt(7);
+    expect(store.state.screen).toBe('summary');
+    const complete = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 24 } };
+    source.getBundle = vi.fn(async () => complete);
+    await ctl.loadGame('game-1', 7);
+    expect(store.state.ply).toBe(7);
+  });
+
   it('does not request analysis when a maximum-depth review is opened', async () => {
     const complete = { ...bundle, analysis: { ...bundle.analysis, status: 'complete' as const, depth: 24 } };
     source.getBundle = vi.fn(async () => complete);

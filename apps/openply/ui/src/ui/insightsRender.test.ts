@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildPreviewInsights, type PreviewFact } from '../data/previewInsights';
-import type { InsightsReport } from '../data/insightsTypes';
+import type { InsightsReport, PrincipleInsight } from '../data/insightsTypes';
+import { PRINCIPLE_IDS, PRINCIPLE_LABELS } from '../data/types';
 import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind } from '../logic/insightsModel';
-import { renderAnalysedBar, renderBody, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, type RenderState } from './insightsRender';
+import { renderAnalysedBar, renderBody, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderPrinciples, type RenderState } from './insightsRender';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -222,5 +223,139 @@ describe('the preview report', () => {
       expect(c.example_ids.every((id) => c.game_ids.includes(id))).toBe(true);
     }
     for (const id of all.claims.flatMap((c) => c.example_ids)) expect(all.games[id]).toBeDefined();
+  });
+});
+
+function principleRow(id: PrincipleInsight['id'], over: Partial<PrincipleInsight> = {}): PrincipleInsight {
+  return {
+    id,
+    label: PRINCIPLE_LABELS[id],
+    phase: id === 'develop' || id === 'centre' || id === 'castle' ? 'opening' : 'middlegame',
+    rule: `Rule of ${id}.`,
+    games: 0,
+    observations: 0,
+    violations: 0,
+    games_with_violations: 0,
+    violation_rate: null,
+    recent_rate: null,
+    previous_rate: null,
+    recent_observations: 0,
+    previous_observations: 0,
+    kind: 'observation',
+    trend: null,
+    status: 'emerging',
+    examples: [],
+    ...over,
+  };
+}
+
+function withPrinciples(over: Partial<Record<PrincipleInsight['id'], Partial<PrincipleInsight>>>, base = report(240)): InsightsReport {
+  return { ...base, principles: PRINCIPLE_IDS.map((id) => principleRow(id, over[id])) };
+}
+
+describe('the principles panel', () => {
+  const example = {
+    game_id: 'chesscom:101',
+    ply: 7,
+    san: 'Qh5',
+    title: 'Queen out before the minor pieces',
+    explanation: '4. Qh5 brings the queen from d1 to h5 while 4 of 4 minor pieces still stand at home.',
+    started_at: NOW - DAY,
+  };
+
+  it('sits after the focus area and before the long findings', () => {
+    const html = renderBody(state(withPrinciples({})));
+    const at = (s: string) => html.indexOf(s);
+    expect(at('Focus next')).toBeGreaterThan(-1);
+    expect(at('id="insPrH"')).toBeGreaterThan(at('Focus next'));
+    expect(at('id="insPrH"')).toBeLessThan(at('Results by opening'));
+    expect(at('id="insPrH"')).toBeLessThan(at('All findings'));
+  });
+
+  it('shows all eight cards in two phase groups', () => {
+    const html = renderPrinciples(withPrinciples({}), state(null));
+    expect(html.match(/<article class="prx"/g)).toHaveLength(8);
+    expect(html).toContain('data-phase="opening"');
+    expect(html).toContain('data-phase="middlegame"');
+    for (const id of PRINCIPLE_IDS) expect(html).toContain(`data-principle="${id}"`);
+  });
+
+  it('below 20 checked moves a row is emerging and says how many more it needs, never a weakness', () => {
+    const r = withPrinciples({ develop: { games: 3, observations: 12, violations: 8, games_with_violations: 3, violation_rate: 8 / 12, kind: 'observation', status: 'emerging' } });
+    const html = renderPrinciples(r, state(r));
+    const card = html.slice(html.indexOf('data-principle="develop"'), html.indexOf('data-principle="centre"'));
+    expect(card).toContain('67%');
+    expect(card).toContain('8 of 12 checked moves broke it');
+    expect(card).toContain('8 more checked moves needed before this can count as a pattern.');
+    expect(card).toContain('data-status="emerging"');
+    expect(card).not.toContain('data-kind="weakness"');
+    expect(card).not.toContain('class="ins-kind"');
+  });
+
+  it('an established weakness and an established strength are labelled as such', () => {
+    const r = withPrinciples({
+      pawns: { games: 9, observations: 30, violations: 9, games_with_violations: 7, violation_rate: 0.3, kind: 'weakness', status: 'established', examples: [example] },
+      castle: { games: 9, observations: 24, violations: 0, violation_rate: 0, kind: 'strength', status: 'established' },
+    });
+    const html = renderPrinciples(r, state(r));
+    expect(html).toContain('data-kind="weakness"');
+    expect(html).toContain('data-kind="strength"');
+    expect(html).toContain('Weakness');
+    expect(html).toContain('Strength');
+    expect(html).toContain('No move broke this rule in these games.');
+    expect(html).not.toContain('needed before this can count as a pattern');
+  });
+
+  it('shows the newer and older halves and a trend only when the model has one', () => {
+    const halves = { recent_rate: 0.1, previous_rate: 0.35, recent_observations: 18, previous_observations: 16, games: 10, observations: 34, violations: 8, violation_rate: 8 / 34 };
+    const withTrend = withPrinciples({ rooks: { ...halves, trend: 'improving', kind: 'weakness', status: 'established' } });
+    const html = renderPrinciples(withTrend, state(withTrend));
+    expect(html).toContain('Newer games');
+    expect(html).toContain('Older games');
+    expect(html).toContain('10%');
+    expect(html).toContain('35%');
+    expect(html).toContain('data-trend="improving"');
+    expect(html).toContain('Improving');
+    const without = withPrinciples({ rooks: { ...halves, recent_observations: 6, previous_observations: 5, trend: null } });
+    const plain = renderPrinciples(without, state(without));
+    expect(plain).not.toContain('data-trend=');
+    expect(plain).toContain('A trend needs at least 10 checked moves in each half');
+  });
+
+  it('every example opens the game at its exact ply', () => {
+    const r = withPrinciples({ develop: { games: 1, observations: 6, violations: 1, games_with_violations: 1, violation_rate: 1 / 6, examples: [example] } });
+    const html = renderPrinciples(r, state(r));
+    expect(html).toContain('href="#/review/chesscom%3A101?ply=7"');
+    expect(html).toContain('data-ply="7"');
+    expect(html).toMatch(/4(\.|\u2026) Qh5/);
+    expect(html).toContain('brings the queen from d1 to h5');
+    expect(html).toMatch(/aria-label="Open 4(\.|\u2026) Qh5 in Review/);
+  });
+
+  it('a rule that never applied looks intentional, not broken', () => {
+    const html = renderPrinciples(withPrinciples({}), state(null));
+    expect(html).toContain('No checked moves yet');
+    expect(html).toContain('This rule has not applied in your analysed games yet.');
+    expect(html).toContain('data-empty="true"');
+  });
+
+  it('has a real empty state before anything is analysed, and for games with no data', () => {
+    const none = { ...report(30, 'unanalysed'), principles: [] };
+    expect(renderPrinciples(none, state(none))).toContain('Principles appear once games are analysed');
+    const noData = { ...report(30), principles: [] };
+    expect(renderPrinciples(noData, state(noData))).toContain('No principle data in the analysed games yet');
+  });
+
+  it('says plainly that the counts are descriptive and carry no population baseline', () => {
+    const html = renderPrinciples(withPrinciples({}), state(null));
+    expect(html).toContain('not a comparison with other players');
+    expect(html).toContain('at least 20% of 20 or more checked moves');
+  });
+
+  it('escapes example text', () => {
+    const r = withPrinciples({ develop: { games: 1, observations: 3, violations: 1, violation_rate: 1 / 3, examples: [{ ...example, title: '<i>x</i>', explanation: '<script>1</script>' }] } });
+    const html = renderPrinciples(r, state(r));
+    expect(html).not.toContain('<script>1</script>');
+    expect(html).toContain('&lt;script&gt;');
   });
 });
