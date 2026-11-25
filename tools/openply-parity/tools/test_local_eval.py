@@ -163,6 +163,49 @@ class TerminalSearchTests(unittest.TestCase):
         self.assertIsNotNone(record["fen_after"])
 
 
+class PromotionUciTests(unittest.TestCase):
+    @staticmethod
+    def normalise(row: dict[str, str]) -> str:
+        function = getattr(local_eval, "normalise_played_uci", lambda source: source["uci"])
+        return function(row)
+
+    def test_all_four_promotion_pieces_are_appended_from_san(self) -> None:
+        cases = (
+            ("e2e1", "e1=Q+", "e2e1q"),
+            ("a7b8", "axb8=R", "a7b8r"),
+            ("c7d8", "cxd8=B#", "c7d8b"),
+            ("h7g8", "hxg8=N+", "h7g8n"),
+        )
+        for uci, san, expected in cases:
+            with self.subTest(san=san):
+                self.assertEqual(self.normalise({"uci": uci, "san": san}), expected)
+
+    def test_ordinary_and_already_full_uci_moves_stay_unchanged(self) -> None:
+        self.assertEqual(self.normalise({"uci": "e2e4", "san": "e4"}), "e2e4")
+        self.assertEqual(self.normalise({"uci": "e2e1q", "san": "e1=Q+"}), "e2e1q")
+        self.assertEqual(self.normalise({"uci": "g1f3", "san": ""}), "g1f3")
+
+    def test_promotion_destination_must_agree_with_san(self) -> None:
+        with self.assertRaisesRegex(ValueError, "inconsistent with SAN"):
+            self.normalise({"uci": "e2d1", "san": "e1=Q+"})
+
+    def test_engine_replay_and_played_line_matching_use_full_promotion_uci(self) -> None:
+        before = search_result_from_output(
+            ["info depth 18 multipv 1 score cp 20 pv e2e1q", "bestmove e2e1q"], 5
+        )
+        after = search_result_from_output(
+            ["info depth 18 multipv 1 score cp 20 pv a1a2", "bestmove a1a2"], 5
+        )
+        engine = FakeEngine([before, after])
+        row = synthetic_rows()[0]
+        row.update({"uci": "e2e1", "san": "e1=Q+", "_sample_role": "test"})
+        record = analyse_row(engine, row, 18)  # type: ignore[arg-type]
+        self.assertEqual(engine.prepare_calls[1][0], ["e2e1q"])
+        self.assertEqual(record["uci"], "e2e1q")
+        self.assertEqual(record["dataset_uci"], "e2e1")
+        self.assertEqual(record["local_before"]["played_move"]["uci"], "e2e1q")
+
+
 class StockfishRecoveryTests(unittest.TestCase):
     def test_eof_diagnostic_includes_process_return_code(self) -> None:
         class DeadProcess:
