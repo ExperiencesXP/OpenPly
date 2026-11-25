@@ -107,6 +107,11 @@ export class PracticeSession {
     return false;
   }
 
+  private markApproximate(): void {
+    this.judging = 'approximate';
+    this.feedback = 'Tablebase unavailable. Engine judging is approximate.';
+  }
+
   private async tablebaseAt(fen: string): Promise<TablebaseResponse> {
     const cached = this.tablebase.get(fen);
     if (cached) return cached;
@@ -147,12 +152,17 @@ export class PracticeSession {
     this.hintArrow = null;
     let judgement: PracticeMoveJudgement | null = null;
     if (this.judging === 'exact' && this.lesson) {
-      const before = await this.tablebaseAt(beforeFen);
-      judgement = await this.source.practiceJudge(before, uci, this.lesson.goal);
-      this.lastJudgement = judgement;
-      this.resultKept &&= judgement.keeps_result;
-      this.feedback = judgement.feedback;
-    } else {
+      try {
+        const before = await this.tablebaseAt(beforeFen);
+        judgement = await this.source.practiceJudge(before, uci, this.lesson.goal);
+        this.lastJudgement = judgement;
+        this.resultKept &&= judgement.keeps_result;
+        this.feedback = judgement.feedback;
+      } catch {
+        this.markApproximate();
+      }
+    }
+    if (this.judging === 'approximate') {
       await this.analyse(beforeFen);
       this.feedback = `Approximate engine judging: ${played.move.san} played.`;
     }
@@ -169,9 +179,14 @@ export class PracticeSession {
     }
     let uci: string | null = null;
     if (this.judging === 'exact') {
-      const tablebase = await this.tablebaseAt(this.fen);
-      uci = (await this.source.practiceBestDefence(tablebase))?.uci ?? null;
-    } else {
+      try {
+        const tablebase = await this.tablebaseAt(this.fen);
+        uci = (await this.source.practiceBestDefence(tablebase))?.uci ?? null;
+      } catch {
+        this.markApproximate();
+      }
+    }
+    if (this.judging === 'approximate') {
       uci = (await this.source.practiceChooseMove(this.fen, this.rating, this.seed++)).uci;
     }
     if (!uci) {
@@ -183,7 +198,7 @@ export class PracticeSession {
     this.chess = played.chess;
     this.record(uci, played.move.san, true);
     this.awaitingOpponent = false;
-    this.feedback = `${this.judging === 'exact' ? 'Longest tablebase defence' : 'Engine reply'}: ${played.move.san}.`;
+    this.feedback = `${this.judging === 'exact' ? 'Longest tablebase defence' : 'Engine reply (approximate judging)'}: ${played.move.san}.`;
     return uci;
   }
 
@@ -211,8 +226,13 @@ export class PracticeSession {
   async hint(): Promise<void> {
     let uci: string | null = null;
     if (this.judging === 'exact') {
-      uci = (await this.source.practiceBestDefence(await this.tablebaseAt(this.fen)))?.uci ?? null;
-    } else {
+      try {
+        uci = (await this.source.practiceBestDefence(await this.tablebaseAt(this.fen)))?.uci ?? null;
+      } catch {
+        this.markApproximate();
+      }
+    }
+    if (this.judging === 'approximate') {
       uci = (await this.analyse(this.fen))?.lines[0]?.uci ?? null;
     }
     if (!uci || uci.length < 4) {
