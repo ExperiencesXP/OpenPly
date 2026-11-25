@@ -93,3 +93,19 @@ export interface LichessPuzzleInfo {
   compressed_size: number;
   columns: string;
 }
+
+export type DownloadPhase = 'idle' | 'downloading' | 'importing' | 'complete' | 'cancelled' | 'failed';
+export interface PuzzleDownloadStatus {
+  phase: DownloadPhase;
+  url: string;
+  total_bytes: number | null;
+  downloaded_bytes: number;
+  imported: number;
+  rejected: number;
+  error: string | null;
+}
+export interface PuzzleImportReport {
+  inserted: number;
+  duplicates: number;
+  rejected: number;
+}

@@ -22,7 +22,7 @@ import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
-  PuzzleQuery, PuzzleStats, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
 import type { CoachNote, Game, GameAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
@@ -185,6 +185,18 @@ export class TauriSource implements AppSource {
 
   lichessPuzzleInfo(): Promise<LichessPuzzleInfo> {
     return call<LichessPuzzleInfo>('lichess_puzzle_info');
+  }
+
+  downloadPuzzleDatabase(): Promise<PuzzleImportReport> {
+    return call<PuzzleImportReport>('download_puzzle_database');
+  }
+
+  puzzleDownloadStatus(): Promise<PuzzleDownloadStatus> {
+    return call<PuzzleDownloadStatus>('puzzle_download_status');
+  }
+
+  cancelPuzzleDownload(): Promise<boolean> {
+    return call<boolean>('cancel_puzzle_download');
   }
 
   requestAnalysis(id: string): Promise<RequestOutcome> {

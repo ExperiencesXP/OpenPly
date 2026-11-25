@@ -21,7 +21,9 @@ use crate::commands::{
     Backend, EngineReport, GameListItem, ImportOutcome, LinkHostReport, SyncOutcome,
 };
 use crate::error::AppError;
-use crate::puzzles::{LichessPuzzleInfo, PuzzleGeneration};
+use crate::puzzles::{
+    LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
+};
 use crate::queue::RequestOutcome;
 use crate::sealed_live::SealedLiveWarning;
 use crate::settings::Settings;
@@ -246,4 +248,22 @@ pub async fn remove_puzzle_database(state: Shared<'_>) -> Result<usize, AppError
 #[tauri::command(rename_all = "snake_case")]
 pub async fn lichess_puzzle_info(state: Shared<'_>) -> Result<LichessPuzzleInfo, AppError> {
     Ok(state.lichess_puzzle_info())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn download_puzzle_database(
+    state: Shared<'_>,
+    url: Option<String>,
+) -> Result<PuzzleImportReport, AppError> {
+    state.download_puzzle_database(url).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn puzzle_download_status(state: Shared<'_>) -> Result<PuzzleDownloadStatus, AppError> {
+    Ok(state.puzzle_download_status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cancel_puzzle_download(state: Shared<'_>) -> Result<bool, AppError> {
+    Ok(state.cancel_puzzle_download())
 }

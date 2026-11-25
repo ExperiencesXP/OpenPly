@@ -231,6 +231,9 @@ pub fn run() {
             ipc::puzzle_theme_rates,
             ipc::remove_puzzle_database,
             ipc::lichess_puzzle_info,
+            ipc::download_puzzle_database,
+            ipc::puzzle_download_status,
+            ipc::cancel_puzzle_download,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");

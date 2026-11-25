@@ -156,8 +156,22 @@
 .puzzle-promo-card button { width: 68px; height: 68px; padding: 4px; }
 .puzzle-promo-card button:hover { background: rgb(129 182 76 / 25%); }
 .puzzle-promo-card .cg-wrap { display: block; width: 100%; height: 100%; }
-.puzzles-app[data-mode='stats'] .puzzle-stage { grid-template-columns: minmax(0, 720px); justify-content: center; }
-.puzzles-app[data-mode='stats'] .puzzle-board-column { display: none; }
+.puzzles-app[data-mode='stats'] .puzzle-stage, .puzzles-app[data-mode='database'] .puzzle-stage { grid-template-columns: minmax(0, 720px); justify-content: center; }
+.puzzles-app[data-mode='stats'] .puzzle-board-column, .puzzles-app[data-mode='database'] .puzzle-board-column { display: none; }
+.database-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+.database-counts > div { padding: 12px; border-radius: 6px; background: #33312e; }
+.database-counts strong { display: block; font-size: 25px; }
+.database-counts span { color: #9e9b95; font-size: 11px; }
+.database-progress { margin: 18px 0; }
+.database-progress > div { height: 8px; overflow: hidden; border-radius: 6px; background: #45423e; }
+.database-progress i { display: block; height: 100%; background: #81b64c; transition: width 200ms; }
+.database-progress strong, .database-progress span { display: block; margin-top: 7px; font-size: 12px; }
+.database-progress span { color: #98958f; }
+.database-actions { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+.database-actions button { min-height: 40px; border-radius: 6px; background: #3a3834; color: #eee; }
+.database-actions .btn-primary { background: #81b64c; }
+.database-actions button:disabled { opacity: .35; }
+.database-error { color: #ef8c7f !important; }
 
 @media (max-width: 1000px) {
   .puzzle-stage { grid-template-columns: minmax(0, 1fr) minmax(280px, 320px); gap: 14px; padding: 12px; }
