@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use openply_analysis::grade::{self, MoveFacts};
 use openply_analysis::{GradeTuning, RULES_VERSION};
-use openply_core::{MoveClass, Score};
+use openply_core::Score;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -215,6 +215,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openply_core::MoveClass;
     use serde_json::json;
 
     #[test]
