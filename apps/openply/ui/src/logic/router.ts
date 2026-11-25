@@ -6,9 +6,10 @@ export type Route =
   | { name: 'review'; gameId: string }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
+  | { name: 'train'; section?: string }
   | { name: 'settings'; section?: string };
 
-export const ROUTE_NAMES = ['library', 'insights', 'review', 'import', 'settings'] as const;
+export const ROUTE_NAMES = ['library', 'insights', 'train', 'review', 'import', 'settings'] as const;
 export type RouteName = (typeof ROUTE_NAMES)[number];
 
 export const DEFAULT_ROUTE: Route = { name: 'library' };
@@ -34,6 +35,10 @@ export function parseRoute(hash: string): Route {
     }
     case 'insights':
       return { name: 'insights' };
+    case 'train':
+      return parts.length <= 2 && parts[1] ? { name: 'train', section: safeDecode(parts[1]) } : parts.length === 1 ? { name: 'train' } : DEFAULT_ROUTE;
+    case 'puzzles':
+      return parts.length === 1 ? { name: 'train', section: 'puzzles' } : DEFAULT_ROUTE;
     case 'settings': {
       const section = params.get('section');
       return section ? { name: 'settings', section } : { name: 'settings' };
@@ -60,6 +65,8 @@ export function formatRoute(route: Route): string {
     }
     case 'insights':
       return '#/insights';
+    case 'train':
+      return route.section ? `#/train/${encodeURIComponent(route.section)}` : '#/train';
     case 'settings':
       return route.section ? `#/settings?section=${encodeURIComponent(route.section)}` : '#/settings';
     case 'library':
@@ -95,6 +102,8 @@ export function routeFromDeepLink(link: DeepLinkEvent): Route {
       return { name: 'library', player: link.username };
     case 'insights':
       return { name: 'insights' };
+    case 'train':
+      return link.section ? { name: 'train', section: link.section } : { name: 'train' };
   }
 }
 

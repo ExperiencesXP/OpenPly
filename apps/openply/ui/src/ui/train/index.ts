@@ -1,0 +1,87 @@
+import type { Route } from '../../logic/router';
+import './puzzles';
+import './practice';
+import { trainSections, type TrainSectionDeps } from './registry';
+
+/** Train hub. Sections register themselves; the hub owns only navigation and mount lifetimes. */
+export class TrainView {
+  private active = false;
+  private activeId = '';
+  private cleanup: (() => void) | null = null;
+  private body!: HTMLElement;
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly deps: TrainSectionDeps,
+  ) {
+    this.build();
+  }
+
+  private build(): void {
+    this.host.innerHTML = `
+      <header class="view-head train-head"><div class="vh-title"><h1 id="trainTitle" tabindex="-1">Train</h1></div></header>
+      <nav class="train-tabs" aria-label="Training sections" role="tablist"></nav>
+      <div class="train-body"></div>`;
+    this.body = this.host.querySelector<HTMLElement>('.train-body') as HTMLElement;
+    this.host.setAttribute('aria-labelledby', 'trainTitle');
+    this.host.querySelector('.train-tabs')?.addEventListener('keydown', (event) => this.onTabKey(event as KeyboardEvent));
+  }
+
+  setActive(active: boolean, route?: Extract<Route, { name: 'train' }>): void {
+    const wasActive = this.active;
+    this.active = active;
+    if (!active) {
+      this.unmount();
+      this.activeId = '';
+      return;
+    }
+    const requested = route?.section;
+    const section = trainSections.find((candidate) => candidate.id === requested) ?? trainSections[0];
+    if (!section) return;
+    if (!wasActive || section.id !== this.activeId) this.mount(section.id);
+    else this.paintTabs();
+  }
+
+  focusTitle(): void {
+    this.host.querySelector<HTMLElement>('#trainTitle')?.focus({ preventScroll: true });
+  }
+
+  private mount(id: string): void {
+    this.unmount();
+    this.activeId = id;
+    const section = trainSections.find((candidate) => candidate.id === id);
+    if (!section) return;
+    this.paintTabs();
+    this.body.innerHTML = '';
+    this.body.setAttribute('aria-labelledby', `train-tab-${id}`);
+    this.cleanup = section.mount(this.body, this.deps) ?? null;
+  }
+
+  private unmount(): void {
+    this.cleanup?.();
+    this.cleanup = null;
+    this.body.innerHTML = '';
+  }
+
+  private paintTabs(): void {
+    const tabs = this.host.querySelector<HTMLElement>('.train-tabs') as HTMLElement;
+    tabs.innerHTML = trainSections
+      .map((section) => {
+        const selected = section.id === this.activeId;
+        const icon = typeof section.icon === 'function' ? section.icon(18) : section.icon;
+        return `<a id="train-tab-${section.id}" class="train-tab" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" href="#/train/${section.id}">${icon}<span>${section.label}</span></a>`;
+      })
+      .join('');
+  }
+
+  private onTabKey(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const tabs = Array.from(this.host.querySelectorAll<HTMLAnchorElement>('.train-tab'));
+    if (tabs.length === 0) return;
+    event.preventDefault();
+    const current = Math.max(0, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'));
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next]?.focus();
+    tabs[next]?.click();
+  }
+}

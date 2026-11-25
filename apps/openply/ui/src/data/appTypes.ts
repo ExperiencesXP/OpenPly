@@ -1,5 +1,16 @@
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
-import type { Color, Game, GameResult, Player, ReviewSettings, Speed } from './types';
+import type {
+  Color,
+  Game,
+  GameAnalysis,
+  GameResult,
+  MoveClass,
+  MoveRecord,
+  Player,
+  PositionEvaluation,
+  ReviewSettings,
+  Speed,
+} from './types';
 import type { ReviewSource } from './source';
 
 /**
@@ -86,7 +97,8 @@ export type DeepLinkRoute =
   | { kind: 'open'; pgn: string }
   | { kind: 'import'; source: string; user?: string }
   | { kind: 'player'; platform: string; username: string }
-  | { kind: 'insights' };
+  | { kind: 'insights' }
+  | { kind: 'train'; section?: string };
 
 export type DeepLinkEvent = DeepLinkRoute & { url?: string };
 
@@ -189,6 +201,159 @@ export interface AppSource extends ReviewSource {
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;
   onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe>;
   onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe>;
+
+  practiceLessons(): Promise<PracticeLesson[]>;
+  practiceOverview(): Promise<PracticeOverview>;
+  practiceTablebase(fen: string): Promise<TablebaseResponse>;
+  practiceJudge(before: TablebaseResponse, uci: string, goal: PracticeGoal): Promise<PracticeMoveJudgement>;
+  practiceBestDefence(before: TablebaseResponse): Promise<TablebaseMove | null>;
+  practiceTablebaseEnabled(): Promise<boolean>;
+  practiceSetTablebase(enabled: boolean): Promise<boolean>;
+  practiceRecordLesson(lessonId: string, succeeded: boolean, plies: number): Promise<LessonProgress>;
+  practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire>;
+  practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire>;
+  practiceRepertoires(): Promise<OpeningRepertoire[]>;
+  practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]>;
+  practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule>;
+  practiceDueReviews(repertoireId: string): Promise<ReviewItem[]>;
+  practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice>;
+  practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput>;
+  practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview>;
+}
+
+export type PracticeGoal = { kind: 'win' | 'draw' } | { kind: 'mate_in'; moves: number };
+
+export interface PracticeLesson {
+  id: string;
+  category: string;
+  title: string;
+  fen: string;
+  goal: PracticeGoal;
+  lesson: string;
+  success_check: string;
+}
+
+export interface LessonProgress {
+  lesson_id: string;
+  attempts: number;
+  completions: number;
+  best_result: string | null;
+  current_streak: number;
+  best_streak: number;
+  last_played_at: number;
+  last_completed_at: number | null;
+}
+
+export interface PracticeCategoryMastery {
+  category: string;
+  lessons: number;
+  completed: number;
+  attempts: number;
+  completions: number;
+  mastery: number;
+}
+
+export interface PracticeOverview {
+  progress: LessonProgress[];
+  categories: PracticeCategoryMastery[];
+  current_streak: number;
+}
+
+export interface TablebaseMove {
+  uci: string;
+  san: string;
+  category: string;
+  dtm: number | null;
+  dtz: number | null;
+  checkmate: boolean;
+}
+
+export interface TablebaseResponse {
+  category: string;
+  dtm: number | null;
+  dtz: number | null;
+  checkmate: boolean;
+  stalemate: boolean;
+  insufficient_material: boolean;
+  moves: TablebaseMove[];
+}
+
+export interface PracticeMoveJudgement {
+  uci: string;
+  san: string;
+  keeps_result: boolean;
+  best_uci: string | null;
+  best_san: string | null;
+  drawing_move: string | null;
+  dtm_cost: number | null;
+  dtz_cost: number | null;
+  feedback: string;
+}
+
+export interface PracticeMoveChoice {
+  uci: string;
+  probabilities: number[];
+}
+
+export interface RepertoireMoveStat {
+  uci: string;
+  san: string;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  book_weight: number;
+}
+
+export interface RepertoirePosition {
+  fen: string;
+  moves: RepertoireMoveStat[];
+}
+
+export interface OpeningRepertoire {
+  id: string;
+  name: string;
+  color: Color;
+  source: string;
+  max_plies: number;
+  updated_at: number;
+  positions: RepertoirePosition[];
+}
+
+export interface ReviewSchedule {
+  due_at: number;
+  interval_days: number;
+  ease: number;
+  repetitions: number;
+  lapses: number;
+}
+
+export interface ReviewItem {
+  fen: string;
+  uci: string;
+  schedule: ReviewSchedule;
+}
+
+export interface PracticeGameInput {
+  initial_fen: string;
+  user_color: Color;
+  result: GameResult;
+  started_at: number;
+  moves: MoveRecord[];
+}
+
+export interface PracticeMistake {
+  ply: number;
+  san: string;
+  class: MoveClass;
+  best_uci: string | null;
+}
+
+export interface PracticeMiniReview {
+  game_id: string;
+  accuracy: number | null;
+  mistakes: PracticeMistake[];
+  analysis: GameAnalysis;
 }
 
 export type { Game, ReviewSettings };

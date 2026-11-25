@@ -1,0 +1,120 @@
+/* Practice: chess.com-dark training flow, with the goal before the board at every viewport. */
+.practice-home, .practice-play { color: var(--text); }
+.practice-home { max-width: 1280px; margin: 0 auto; padding: var(--sp-6); }
+.practice-home-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-5); margin-bottom: var(--sp-5); }
+.practice-home-head h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-2xl); }
+.practice-home-head p:not(.practice-kicker) { color: var(--text-muted); max-width: 680px; }
+.practice-kicker { margin: 0 0 var(--sp-1); color: var(--primary); font-size: var(--fs-xs); font-weight: var(--fw-bold); letter-spacing: .12em; }
+.practice-streak { min-width: 112px; padding: var(--sp-3); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-align: center; }
+.practice-streak strong { display: block; color: var(--primary); font-size: var(--fs-2xl); }
+.practice-streak span { color: var(--text-muted); font-size: var(--fs-xs); }
+.practice-subnav { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-5); border-bottom: 1px solid var(--border); }
+.practice-subtab { min-height: 40px; padding: 0 var(--sp-4); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font-weight: var(--fw-semibold); cursor: pointer; }
+.practice-subtab[aria-pressed='true'] { color: var(--primary); border-bottom-color: var(--primary); }
+.practice-subtab:hover { color: var(--text); }
+.practice-category { margin-bottom: var(--sp-6); }
+.practice-category-head, .practice-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.practice-category-head h3, .practice-panel h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); }
+.practice-category-head > span { color: var(--text-muted); font-size: var(--fs-sm); }
+.practice-lesson-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+.practice-lesson-card { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 172px; padding: var(--sp-4); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.practice-lesson-card:hover, .practice-lesson-card:focus-visible { border-color: var(--primary); background: var(--surface-hover); }
+.practice-lesson-card > strong { font-size: var(--fs-md); }
+.practice-card-top, .practice-card-foot { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.practice-goal { color: var(--primary); font-size: var(--fs-xs); font-weight: var(--fw-bold); text-transform: uppercase; }
+.practice-complete { color: var(--primary); font-size: var(--fs-xs); }
+.practice-lesson-copy { flex: 1; color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.45; }
+.practice-card-foot { color: var(--text-faint); font-size: var(--fs-xs); }
+.practice-opening-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); gap: var(--sp-4); }
+.practice-panel { margin-bottom: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.practice-panel label { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-3); color: var(--text-muted); font-size: var(--fs-sm); }
+.practice-panel input, .practice-panel textarea, .practice-panel select { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+.practice-panel input:focus, .practice-panel textarea:focus, .practice-panel select:focus { outline: 2px solid var(--focus); border-color: transparent; }
+.practice-import { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+.practice-repertoire-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--border); }
+.practice-repertoire-row > div:first-child { display: flex; flex-direction: column; gap: var(--sp-1); }
+.practice-repertoire-row span, .practice-muted { color: var(--text-muted); font-size: var(--fs-sm); }
+.practice-row-actions { display: flex; gap: var(--sp-2); flex: none; }
+.practice-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.practice-stats { margin-top: var(--sp-4); }
+.practice-stats table { width: 100%; border-collapse: collapse; }
+.practice-stats th, .practice-stats td { padding: var(--sp-2); border-bottom: 1px solid var(--border); text-align: left; }
+.practice-mastery-row { display: grid; grid-template-columns: minmax(150px, .8fr) minmax(180px, 1.5fr) 48px; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.practice-mastery-row > div:first-child { display: flex; flex-direction: column; }
+.practice-mastery-row span { color: var(--text-muted); font-size: var(--fs-xs); }
+.practice-progress-track { height: 8px; overflow: hidden; border-radius: 10px; background: var(--surface-3); }
+.practice-progress-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.practice-history-row { display: flex; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
+.practice-history-row span:last-child { color: var(--text-muted); text-align: right; }
+.practice-settings { margin-top: var(--sp-5); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.practice-settings summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.practice-toggle { display: flex; align-items: flex-start; gap: var(--sp-3); margin-top: var(--sp-3); }
+.practice-toggle input { width: 18px; height: 18px; accent-color: var(--primary); }
+.practice-toggle span { display: flex; flex-direction: column; gap: var(--sp-1); }
+.practice-toggle small { color: var(--text-muted); line-height: 1.45; }
+.practice-loading, .practice-error { padding: var(--sp-6); color: var(--text-muted); }
+
+.practice-play { max-width: 1120px; margin: 0 auto; padding: var(--sp-4) var(--sp-6) var(--sp-6); }
+.practice-goal-banner { display: flex; align-items: center; gap: var(--sp-5); margin-bottom: var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 10px; background: var(--surface); }
+.practice-goal-banner h2 { display: inline; margin: 0 var(--sp-3) 0 0; font-size: var(--fs-xl); }
+.practice-goal-banner strong { color: var(--primary); }
+.practice-goal-banner > p { flex: 1; margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.practice-goal-banner > .btn { margin-left: auto; flex: none; }
+.practice-board-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); align-items: start; gap: var(--sp-4); }
+.practice-board-column { min-width: 0; max-width: 680px; }
+.practice-board { position: relative; width: 100%; max-width: calc(100vh - 205px); aspect-ratio: 1; }
+.practice-board .cg-host { width: 100%; height: 100%; }
+.practice-controls { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.practice-controls .btn { flex: 1; min-width: 92px; min-height: 40px; }
+.practice-coach { min-width: 0; max-height: 680px; overflow: auto; padding: var(--sp-4); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.practice-coach-lesson { margin-top: 0; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); color: var(--text-muted); line-height: 1.5; }
+.practice-judging { display: inline-flex; margin: var(--sp-3) 0; padding: 4px 8px; border-radius: 5px; background: var(--surface-3); color: var(--text-muted); font-size: var(--fs-xs); font-weight: var(--fw-bold); text-transform: uppercase; }
+.practice-judging[data-judging='exact'] { background: rgba(129, 182, 76, .15); color: var(--primary); }
+.practice-feedback { color: var(--text); font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: 1.5; }
+.practice-better { color: var(--primary); }
+.practice-move-strip { display: flex; flex-wrap: wrap; gap: 5px 9px; margin: var(--sp-4) 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.practice-review { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+.practice-accuracy { display: flex; align-items: baseline; gap: var(--sp-2); }
+.practice-accuracy strong { color: var(--primary); font-size: var(--fs-2xl); }
+.practice-accuracy span { color: var(--text-muted); }
+.practice-mistake { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); }
+.practice-mistake small { grid-column: 1 / -1; color: var(--text-muted); }
+.practice-play[data-busy='true'] .practice-controls { opacity: .65; }
+
+@media (max-width: 1100px) {
+  .practice-lesson-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .practice-opening-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .practice-home { padding: var(--sp-4); }
+  .practice-lesson-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .practice-subnav { overflow-x: auto; }
+  .practice-subtab { flex: 1; min-width: max-content; padding: 0 var(--sp-2); }
+  .practice-play { padding: var(--sp-3); }
+  .practice-goal-banner { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+  .practice-goal-banner > p { flex-basis: 100%; order: 3; }
+  .practice-goal-banner > .btn { order: 4; }
+  .practice-board-layout { grid-template-columns: 1fr; }
+  .practice-board-column { max-width: 100%; }
+  .practice-board { max-width: 100%; }
+  .practice-coach { max-height: none; }
+}
+@media (max-width: 480px) {
+  .practice-home { padding: var(--sp-3); }
+  .practice-home-head { gap: var(--sp-3); }
+  .practice-home-head h2 { font-size: var(--fs-xl); }
+  .practice-home-head p:not(.practice-kicker) { font-size: var(--fs-sm); }
+  .practice-streak { min-width: 80px; padding: var(--sp-2); }
+  .practice-streak strong { font-size: var(--fs-xl); }
+  .practice-lesson-grid { grid-template-columns: 1fr; }
+  .practice-lesson-card { min-height: 140px; }
+  .practice-repertoire-row, .practice-history-row { flex-direction: column; align-items: flex-start; }
+  .practice-history-row span:last-child { text-align: left; }
+  .practice-mastery-row { grid-template-columns: 1fr 44px; gap: var(--sp-2); }
+  .practice-mastery-row > div:first-child { grid-column: 1 / -1; }
+  .practice-goal-banner { padding: var(--sp-3); }
+  .practice-goal-banner h2 { display: block; margin: 0 0 var(--sp-1); font-size: var(--fs-lg); }
+  .practice-goal-banner > .btn { margin-left: 0; }
+  .practice-controls { display: grid; grid-template-columns: 1fr 1fr; }
+  .practice-controls .btn { min-width: 0; }
+}
