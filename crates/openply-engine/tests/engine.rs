@@ -282,6 +282,7 @@ async fn analyse_game_reuses_deep_enough_seeds() {
             fen: fen.clone(),
             depth: 30,
             lines: Vec::new(),
+            source: None,
         })
         .collect();
 

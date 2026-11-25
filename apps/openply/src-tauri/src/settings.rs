@@ -29,18 +29,30 @@ pub const KEY_TURNING_POINT_LAYER: &str = "turning_point_layer";
 pub const KEY_CLASS_LABELS: &str = "class_labels";
 pub const KEY_ENGINE_PATH: &str = "engine.path";
 pub const KEY_ENGINE_DEPTHS: &str = "engine.depths";
+pub const KEY_ENGINE_THREADS: &str = "engine.threads";
 pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
 /// Opt-in use of Lichess's cloud evaluations to seed local analysis (off by default).
 pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
 /// Opt-in keeping of Lichess's own server analysis when importing Lichess games (off by default).
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AnalysisDepth {
     Fast,
     Deep,
     Maximum,
+}
+
+impl AnalysisDepth {
+    /// How many rungs of the pass ladder (fast, deep, maximum) a request with this target runs.
+    pub fn rungs(self) -> usize {
+        match self {
+            AnalysisDepth::Fast => 1,
+            AnalysisDepth::Deep => 2,
+            AnalysisDepth::Maximum => 3,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +137,10 @@ pub struct Settings {
     pub engine_path: Option<String>,
     #[serde(default)]
     pub engine_depths: Option<EngineDepths>,
+    /// Search threads for the engine process. `None` = the conservative default (see
+    /// [`crate::engine::resolve_threads`]); a stored value is clamped to the machine on use.
+    #[serde(default)]
+    pub engine_threads: Option<u16>,
     /// Sealed during-game analysis (`link.sealed_live`). `None` in an incoming payload means
     /// "leave the stored value alone".
     #[serde(default)]
@@ -157,6 +173,7 @@ impl Default for Settings {
             class_labels: BTreeMap::new(),
             engine_path: None,
             engine_depths: None,
+            engine_threads: None,
             sealed_live: Some(false),
             cloud_evals: Some(false),
             cloud_import_evals: Some(false),
@@ -207,6 +224,7 @@ impl Settings {
         }
         settings.engine_path = read(archive, KEY_ENGINE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
+        settings.engine_threads = read(archive, KEY_ENGINE_THREADS);
         settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
         settings.cloud_evals = Some(read(archive, KEY_CLOUD_EVALS).unwrap_or(false));
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
@@ -234,6 +252,7 @@ impl Settings {
         write(archive, KEY_CLASS_LABELS, &self.class_labels)?;
         write(archive, KEY_ENGINE_PATH, &self.engine_path)?;
         write(archive, KEY_ENGINE_DEPTHS, &self.engine_depths)?;
+        write(archive, KEY_ENGINE_THREADS, &self.engine_threads)?;
         write(archive, KEY_SEALED_LIVE, &self.sealed_live.unwrap_or(false))?;
         write(archive, KEY_CLOUD_EVALS, &self.cloud_evals.unwrap_or(false))?;
         write(
@@ -247,6 +266,12 @@ impl Settings {
     /// Pass ladder for this game's analysis: the engine crate's documented ladder, with the
     /// configured depths substituted in when the user changed them.
     pub fn passes(&self) -> Vec<Pass> {
+        self.passes_to(AnalysisDepth::Maximum)
+    }
+
+    /// The ladder up to `target` and no further: fast is one pass, deep two, maximum all three.
+    /// A request never searches deeper than the depth it was asked for.
+    pub fn passes_to(&self, target: AnalysisDepth) -> Vec<Pass> {
         let depths = self.engine_depths.unwrap_or_default();
         let mut passes = default_passes();
         for (pass, depth) in passes
@@ -255,7 +280,19 @@ impl Settings {
         {
             pass.limit = SearchLimit::Depth(depth);
         }
+        passes.truncate(target.rungs());
         passes
+    }
+
+    /// The depth each rung of the ladder searches to (`fast`, `deep`, `maximum`).
+    pub fn ladder_depths(&self) -> EngineDepths {
+        self.engine_depths.unwrap_or_default()
+    }
+
+    /// The depth a request with `target` (the `analysis_depth` setting when `None`) ends at.
+    pub fn target_depth(&self, target: Option<AnalysisDepth>) -> u16 {
+        self.ladder_depths()
+            .for_analysis_depth(target.unwrap_or(self.analysis_depth))
     }
 
     /// Whether sealed live analysis is on (default off).
@@ -473,6 +510,79 @@ mod tests {
             passes[2].multipv, 3,
             "depths change, multi-PV width does not"
         );
+    }
+
+    #[test]
+    fn a_target_stops_the_ladder_at_its_rung() {
+        let settings = Settings::default();
+        let depths = |target| {
+            settings
+                .passes_to(target)
+                .iter()
+                .map(|pass| pass.limit)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(depths(AnalysisDepth::Fast), vec![SearchLimit::Depth(12)]);
+        assert_eq!(
+            depths(AnalysisDepth::Deep),
+            vec![SearchLimit::Depth(12), SearchLimit::Depth(18)]
+        );
+        assert_eq!(depths(AnalysisDepth::Maximum).len(), 3);
+        assert_eq!(
+            settings.passes(),
+            settings.passes_to(AnalysisDepth::Maximum)
+        );
+    }
+
+    #[test]
+    fn a_target_honours_changed_depths() {
+        let settings = Settings {
+            engine_depths: Some(EngineDepths {
+                fast: 8,
+                deep: 14,
+                maximum: 20,
+            }),
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.passes_to(AnalysisDepth::Deep)[1].limit,
+            SearchLimit::Depth(14)
+        );
+        assert_eq!(settings.target_depth(Some(AnalysisDepth::Maximum)), 20);
+        assert_eq!(
+            settings.target_depth(None),
+            14,
+            "the default setting is deep"
+        );
+    }
+
+    #[test]
+    fn the_setting_is_the_default_target() {
+        let settings = Settings {
+            analysis_depth: AnalysisDepth::Fast,
+            ..Settings::default()
+        };
+        assert_eq!(settings.target_depth(None), 12);
+        assert_eq!(settings.target_depth(Some(AnalysisDepth::Maximum)), 24);
+    }
+
+    #[test]
+    fn targets_are_ordered_by_depth() {
+        assert!(AnalysisDepth::Fast < AnalysisDepth::Deep);
+        assert!(AnalysisDepth::Deep < AnalysisDepth::Maximum);
+        assert_eq!(AnalysisDepth::Deep.rungs(), 2);
+    }
+
+    #[test]
+    fn engine_threads_round_trip_and_default_to_unset() {
+        let (_dir, archive) = archive();
+        assert_eq!(Settings::load(&archive).engine_threads, None);
+        let settings = Settings {
+            engine_threads: Some(4),
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+        assert_eq!(Settings::load(&archive).engine_threads, Some(4));
     }
 
     #[test]

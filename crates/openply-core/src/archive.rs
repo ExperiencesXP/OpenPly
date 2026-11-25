@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// How long a writer waits for the other process's lock before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -195,6 +195,14 @@ CREATE TABLE accounts (
 CREATE TABLE settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+"#;
+
+/// Backend-specific evaluation answers shared by every game with the same position.
+const SCHEMA_V2: &str = r#"
+CREATE TABLE position_cache (
+    fen TEXT PRIMARY KEY,
+    json TEXT NOT NULL
 );
 "#;
 
@@ -537,6 +545,32 @@ impl Archive {
         Ok(())
     }
 
+    /// Read a backend-specific cached evaluation answer for one position. The JSON shape belongs
+    /// to the backend (a cloud hit/miss includes its fetch time); the archive only keys it by FEN.
+    pub fn get_cached_position(&self, fen: &str) -> Result<Option<serde_json::Value>> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT json FROM position_cache WHERE fen = ?1",
+                [fen],
+                |row| row.get(0),
+            )
+            .optional()?;
+        raw.map(|json| serde_json::from_str(&json).map_err(Into::into))
+            .transpose()
+    }
+
+    /// Insert or replace the cached evaluation answer for one position.
+    pub fn put_cached_position(&self, fen: &str, value: &serde_json::Value) -> Result<()> {
+        let raw = serde_json::to_string(value)?;
+        self.conn.execute(
+            "INSERT INTO position_cache (fen, json) VALUES (?1, ?2)
+             ON CONFLICT(fen) DO UPDATE SET json = excluded.json",
+            rusqlite::params![fen, raw],
+        )?;
+        Ok(())
+    }
+
     /// Settings are a flat key -> JSON value store (UI preferences, class labels, engine choice).
     pub fn get_setting(&self, key: &str) -> Result<Option<serde_json::Value>> {
         let raw: Option<String> = self
@@ -749,6 +783,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         let tx = conn.unchecked_transaction()?;
         if found < 1 {
             tx.execute_batch(SCHEMA_V1)?;
+        }
+        if found < 2 {
+            tx.execute_batch(SCHEMA_V2)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;

@@ -38,10 +38,12 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::commands::Backend;
 use crate::deeplink::DeepLink;
-use crate::queue::{AnalysisProgress, EventSink};
+use crate::queue::{AnalysisProgress, EventSink, QueueSnapshot};
 
 /// Event name for analysis progress (`{gameId, pass, total, depth, status}`).
 pub const EVENT_ANALYSIS_PROGRESS: &str = "analysis-progress";
+/// Event name for queue changes (`QueueSnapshot`: paused, active, queued, ms per position).
+pub const EVENT_ANALYSIS_QUEUE: &str = "analysis-queue";
 /// Event name for account-sync counts (`{platform, username, fetched, inserted}`).
 pub const EVENT_SYNC_PROGRESS: &str = "sync-progress";
 /// Event name for a validated `openply://` route.
@@ -66,6 +68,12 @@ impl EventSink for WebviewEvents {
     fn analysis_progress(&self, progress: &AnalysisProgress) {
         if let Err(error) = self.app.emit(EVENT_ANALYSIS_PROGRESS, progress) {
             tracing::warn!(%error, "could not emit analysis progress");
+        }
+    }
+
+    fn queue_changed(&self, snapshot: &QueueSnapshot) {
+        if let Err(error) = self.app.emit(EVENT_ANALYSIS_QUEUE, snapshot) {
+            tracing::warn!(%error, "could not emit the queue snapshot");
         }
     }
 
@@ -215,6 +223,7 @@ pub fn run() {
             ipc::set_favourite,
             ipc::get_coach_notes,
             ipc::get_summary_line,
+            ipc::grade_branch_move,
             ipc::get_bundle,
             ipc::get_settings,
             ipc::set_settings,
@@ -226,6 +235,11 @@ pub fn run() {
             ipc::remove_account,
             ipc::request_analysis,
             ipc::cancel_analysis,
+            ipc::request_analysis_batch,
+            ipc::cancel_all_analysis,
+            ipc::pause_analysis,
+            ipc::resume_analysis,
+            ipc::analysis_queue,
             ipc::analyse_position,
             ipc::engine_status,
             ipc::install_link_host,
@@ -284,6 +298,7 @@ mod tests {
     #[test]
     fn the_event_names_are_the_ones_the_ui_subscribes_to() {
         assert_eq!(EVENT_ANALYSIS_PROGRESS, "analysis-progress");
+        assert_eq!(EVENT_ANALYSIS_QUEUE, "analysis-queue");
         assert_eq!(EVENT_SYNC_PROGRESS, "sync-progress");
         assert_eq!(EVENT_DEEP_LINK, "deep-link");
         assert_eq!(SCHEME, "openply");

@@ -119,8 +119,17 @@ describe('analysis status', () => {
   const ev = (over: Partial<AnalysisProgress>): AnalysisProgress => ({ gameId: 'lichess:abc', pass: 0, total: 61, depth: 12, status: 'running', ...over });
 
   it('is complete from the archive and none when never analysed', () => {
-    expect(rowAnalysis(row({ analysis_depth: 24 }), new Map())).toEqual({ state: 'complete', depth: 24 });
+    expect(rowAnalysis(row({ analysis_depth: 24 }), new Map())).toEqual({ state: 'complete', depth: 24, deepen: false });
     expect(rowAnalysis(row({ analysed: false }), new Map())).toEqual({ state: 'none' });
+  });
+
+  it('offers deepen for an analysis below the configured maximum', () => {
+    expect(rowAnalysis(row({ analysis_depth: 18 }), new Map())).toEqual({ state: 'complete', depth: 18, deepen: true });
+    expect(rowAnalysis(row({ analysis_depth: 18 }), new Map(), 18)).toEqual({ state: 'complete', depth: 18, deepen: false });
+    expect(rowAnalysis(row({ analysis_depth: null }), new Map())).toEqual({ state: 'complete', depth: null, deepen: false });
+    // A run that just reached its target below the maximum is complete, with Deepen still on offer.
+    const live = new Map([['lichess:abc', ev({ status: 'complete', depth: 18, target: 'deep' })]]);
+    expect(rowAnalysis(row({ analysis_depth: 12 }), live)).toEqual({ state: 'complete', depth: 18, deepen: true });
   });
 
   it('lets live events override the archive', () => {

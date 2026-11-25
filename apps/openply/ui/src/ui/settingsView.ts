@@ -84,7 +84,7 @@ export class SettingsView {
       return JSON.stringify(rest);
     };
     this.sections = [
-      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths]), html: () => this.engineHtml() },
+      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths, st().engine_threads]), html: () => this.engineHtml() },
       { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
@@ -179,6 +179,9 @@ export class SettingsView {
     const s = this.deps.ctl.store.state.settings;
     const health = engineHealth(e);
     const depths = s.engine_depths ?? DEFAULT_DEPTHS;
+    const maxThreads = Math.max(1, e?.max_threads ?? Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
+    const defaultThreads = Math.min(2, maxThreads);
+    const threads = Math.max(1, Math.min(maxThreads, s.engine_threads ?? defaultThreads));
     const label = health === 'missing' ? 'No engine found' : health === 'busy' ? 'Working' : 'Ready';
     const status = this.engineError
       ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.engineError)}</span></p>`
@@ -207,7 +210,14 @@ export class SettingsView {
       ${candidates}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Point OpenPly at a different executable, or leave empty to search automatically.</span></div>
         <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Search depth per pass</span><span class="set-hint">Every game runs three passes: fast, deep, maximum. Deeper passes take longer and refine the grades.</span></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Threads</span><span class="set-hint">More threads analyse faster but use more of your processor, which leaves less for everything else you are doing. The default is ${defaultThreads}; the limit is ${maxThreads}, every core but one. A new count applies from the next game.</span></div>
+        <form class="thr" data-form="threads">
+          <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="Engine threads" aria-valuetext="${threads} ${threads === 1 ? 'thread' : 'threads'}" ${maxThreads === 1 ? 'disabled' : ''} />
+          <div class="thr-scale" aria-hidden="true"><span>1</span><span>${maxThreads}</span></div>
+          <div class="thr-side"><span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? 'thread' : 'threads'}${s.engine_threads == null ? ' \u00b7 default' : ''}</span></span>
+            <button class="chip-btn" type="button" data-action="resetThreads" ${s.engine_threads == null ? 'disabled' : ''}>Back to ${defaultThreads}</button></div>
+        </form></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Search depth per pass</span><span class="set-hint">The three steps of the ladder: fast, deep, maximum. The Depth setting under Analysis picks how far a game climbs; deeper steps take longer and refine the grades.</span></div>
         <form class="inline-form depths" data-form="depths">
           <label class="field num"><span>Fast</span><input name="fast" inputmode="numeric" value="${depths.fast}" aria-label="Fast pass depth" /></label>
           <label class="field num"><span>Deep</span><input name="deep" inputmode="numeric" value="${depths.deep}" aria-label="Deep pass depth" /></label>
@@ -303,6 +313,9 @@ export class SettingsView {
         case 'clearEnginePath':
           void this.saveEngine({ engine_path: null }, 'OpenPly will search for an engine on its own.');
           break;
+        case 'resetThreads':
+          void this.saveEngine({ engine_threads: null }, 'Threads back to the default. They apply from the next game.');
+          break;
         case 'resetDepths':
           void this.saveEngine({ engine_depths: null }, 'Depths reset to 12, 18 and 24.');
           break;
@@ -320,8 +333,23 @@ export class SettingsView {
           break;
       }
     });
+    this.host.addEventListener('input', (e) => {
+      // The slider's readout follows the thumb; nothing is saved until it is let go.
+      const t = e.target as HTMLInputElement;
+      if (!t.classList?.contains('thr-range')) return;
+      const n = Number(t.value);
+      const value = this.host.querySelector<HTMLElement>('[data-thr-value]');
+      if (value) value.textContent = String(n);
+      t.setAttribute('aria-valuetext', `${n} ${n === 1 ? 'thread' : 'threads'}`);
+    });
     this.host.addEventListener('change', (e) => {
-      handleLabelChange(ctl, e.target as HTMLInputElement, this.host);
+      const t = e.target as HTMLInputElement;
+      if (t.classList?.contains('thr-range')) {
+        const n = Math.round(Number(t.value));
+        void this.saveEngine({ engine_threads: n }, `Using ${n} ${n === 1 ? 'thread' : 'threads'}. A new count applies from the next game.`);
+        return;
+      }
+      handleLabelChange(ctl, t, this.host);
     });
     this.host.addEventListener('submit', (e) => {
       e.preventDefault();

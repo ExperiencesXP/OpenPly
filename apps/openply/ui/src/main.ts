@@ -11,6 +11,7 @@ import './styles/screens.css';
 import './styles/insights.css';
 import './styles/train.css';
 import './styles/puzzles.css';
+import './styles/batch.css';
 import type { AppSource } from './data/appTypes';
 import { PreviewSource } from './data/previewSource';
 import { TauriSource, isTauri } from './data/tauriSource';

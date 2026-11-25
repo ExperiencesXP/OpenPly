@@ -26,6 +26,14 @@ describe('boardModel', async () => {
     expect(best?.dest).toBe('f6');
   });
 
+  it('marks the best-move opportunity with its counterfactual class', () => {
+    const missed = structuredClone(bundle);
+    missed.analysis.plies[7]!.best_class = 'brilliant';
+    const m = boardModel({ ...base, bundle: missed, ply: 8 });
+    expect(m.shapes.find((sh) => sh.brush === 'green')).toBeDefined();
+    expect(m.badge).toEqual({ square: 'g4', cls: 'brilliant' });
+  });
+
   it('draws no arrows when arrows are off', () => {
     const m = boardModel({ ...base, ply: 8, settings: { ...base.settings, arrows: 'off' } });
     expect(m.shapes).toHaveLength(0);

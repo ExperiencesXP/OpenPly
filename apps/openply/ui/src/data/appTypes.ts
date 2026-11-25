@@ -1,21 +1,34 @@
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   Color,
+  CoachNote,
   Game,
   GameAnalysis,
   GameResult,
   MoveClass,
   MoveRecord,
   Player,
+  PlyAnalysis,
   PositionEvaluation,
   ReviewSettings,
   Speed,
+  AnalysisDepth,
 } from './types';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewSource } from './source';
+
+export interface BranchGradeInput {
+  game: Game;
+  ply: number;
+  uci: string;
+  san: string;
+  fenBefore: string;
+  before: PositionEvaluation | null;
+  after: PositionEvaluation;
+}
 
 /**
  * App-level wire types: the library, import, accounts, analysis queue, engine, Ply Link host and
@@ -93,6 +106,39 @@ export interface AnalysisProgress {
   total: number;
   depth: number;
   status: AnalysisPhase;
+  /** How deep this request goes. `complete` means this target was reached, not the maximum. */
+  target?: AnalysisDepth;
+  /** Rungs of the ladder up to the target (`pass + 1` of `passes`). Absent from older shells. */
+  passes?: number;
+}
+
+/** One game in the queue (`QueueEntry` in queue.rs; camelCase on the wire). */
+export interface QueueEntry {
+  id: string;
+  target: AnalysisDepth;
+  /** Positions in the game (moves + 1); 0 when unknown. */
+  positions: number;
+  /** First rung of the ladder this request still has to run (0 = from the fast pass). */
+  firstRung: number;
+}
+
+/** The `analysis-queue` event and the `analysis_queue` command (`QueueSnapshot` in queue.rs). */
+export interface QueueSnapshot {
+  paused: boolean;
+  active: QueueEntry | null;
+  queued: QueueEntry[];
+  queuedCount: number;
+  /** Measured milliseconds per searched position at each rung; null until that rung was timed. */
+  msPerPosition: (number | null)[];
+}
+
+/** What `request_analysis_batch` did (snake_case: it is a command result, not an event). */
+export interface BatchReport {
+  queued: number;
+  already_queued: number;
+  already_running: number;
+  /** Ids that are not in the archive. */
+  missing: string[];
 }
 
 /** A validated `openply://` route, as delivered by the `deep-link` event. */
@@ -117,6 +163,8 @@ export interface EngineStatus {
   running: boolean;
   candidates: EngineCandidate[];
   threads: number;
+  /** Most threads the Threads setting accepts here (every core but one). */
+  max_threads?: number;
   hash_mb: number;
   queued: number;
   active: string | null;
@@ -208,8 +256,19 @@ export interface AppSource extends ReviewSource {
   puzzleDownloadStatus(): Promise<PuzzleDownloadStatus>;
   cancelPuzzleDownload(): Promise<boolean>;
 
-  requestAnalysis(id: string): Promise<RequestOutcome>;
+  /** `target` = how deep to go; without it the depth chosen in the settings, never more. */
+  /** Grade one branch move with the mainline grading pipeline, when the backend supports it. */
+  gradeBranchMove?(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }>;
+
+  requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome>;
+  /** Many games in one round trip; the queue still runs them one at a time, in order. */
+  requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport>;
   cancelAnalysis(id: string): Promise<boolean>;
+  /** Stop the running game and clear the queue. Resolves with how many games were stopped. */
+  cancelAllAnalysis(): Promise<number>;
+  pauseAnalysis(): Promise<void>;
+  resumeAnalysis(): Promise<void>;
+  analysisQueue(): Promise<QueueSnapshot>;
   engineStatus(): Promise<EngineStatus>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
@@ -218,6 +277,8 @@ export interface AppSource extends ReviewSource {
   linkHostStatus(): Promise<LinkHostReport>;
 
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;
+  /** The queue itself changed: games added, started, finished or cancelled; paused or resumed. */
+  onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe>;
   onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe>;
   onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe>;
 

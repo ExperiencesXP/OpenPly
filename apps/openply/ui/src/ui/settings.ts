@@ -1,4 +1,5 @@
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
+import { ladderDepths } from '../logic/queue';
 import type { Controller } from '../state/actions';
 import type { AppState } from '../state/store';
 import { classBadge, escapeHtml, icons } from './icons';
@@ -64,13 +65,14 @@ export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }
     ? `<div class="set-row"><div class="set-text"><span class="set-label">Recompute analysis</span><span class="set-hint">Runs the engine again on the open game at the chosen depth.</span></div>
         <button class="chip-btn" data-action="recompute">${icons.retry(14)}<span>Recompute</span></button></div>`
     : '';
+  const [fast, deep, maximum] = ladderDepths(st.engine_depths);
   return `<section>
     <h3>Analysis</h3>
     ${row('Depth', seg(st, 'analysis_depth', [
-      { value: 'fast', label: 'Fast' },
-      { value: 'deep', label: 'Deep' },
-      { value: 'maximum', label: 'Maximum' },
-    ], 'Analysis depth'), 'Every game gets a fast pass first, so the summary opens at once, then the deeper passes refine it.')}
+      { value: 'fast', label: `Fast \u00b7 ${fast}`, title: `One quick pass to depth ${fast}. The summary opens at once.` },
+      { value: 'deep', label: `Deep \u00b7 ${deep}`, title: `Adds a second pass to depth ${deep}.` },
+      { value: 'maximum', label: `Maximum \u00b7 ${maximum}`, title: `Goes on to depth ${maximum}. The slowest, and the most exact.` },
+    ], 'Analysis depth'), `How deep the engine goes when you analyse a game, one or many. It stops there, and any game can be deepened later, from its review or the Library.`)}
     ${recompute}
     ${row('Accuracy method', seg(st, 'accuracy_method', [
       { value: 'lichess', label: 'Lichess (default)' },
