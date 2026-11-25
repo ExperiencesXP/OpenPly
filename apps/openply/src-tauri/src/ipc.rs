@@ -216,7 +216,9 @@ pub async fn practice_judge(
     uci: String,
     goal: Goal,
 ) -> Result<MoveJudgement, AppError> {
-    Ok(openply_practice::tablebase::judge_move(&before, &uci, goal)?)
+    Ok(openply_practice::tablebase::judge_move(
+        &before, &uci, goal,
+    )?)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -312,7 +314,9 @@ pub async fn practice_choose_move(
     rating: Option<u16>,
     seed: u64,
 ) -> Result<MoveChoice, AppError> {
-    practice.choose_engine_move(&state, &fen, rating, seed).await
+    practice
+        .choose_engine_move(&state, &fen, rating, seed)
+        .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -334,4 +338,3 @@ pub async fn practice_finish(
 ) -> Result<MiniReview, AppError> {
     practice.finish_practice(&state, input, evaluations).await
 }
-

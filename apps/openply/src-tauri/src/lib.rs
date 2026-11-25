@@ -144,7 +144,9 @@ pub fn run() {
                 tauri::async_runtime::spawn(worker);
             }
             app.manage(backend.clone());
-            app.manage(Arc::new(crate::practice::PracticeBackend::open(&archive_path)?));
+            app.manage(Arc::new(crate::practice::PracticeBackend::open(
+                &archive_path,
+            )?));
 
             // ---- engine discovery (once, in the background) -------------------------------
             let discovery = backend.clone();

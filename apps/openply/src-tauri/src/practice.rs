@@ -76,7 +76,8 @@ impl PracticeBackend {
             .into());
         }
         let response = self.tablebase.fetch(fen).await?;
-        self.store().cache_tablebase(fen, &response, crate::now_ms())?;
+        self.store()
+            .cache_tablebase(fen, &response, crate::now_ms())?;
         Ok(response)
     }
 
@@ -86,12 +87,9 @@ impl PracticeBackend {
         succeeded: bool,
         plies: u16,
     ) -> Result<LessonProgress, AppError> {
-        Ok(self.store().record_lesson(
-            lesson_id,
-            succeeded,
-            plies,
-            crate::now_ms(),
-        )?)
+        Ok(self
+            .store()
+            .record_lesson(lesson_id, succeeded, plies, crate::now_ms())?)
     }
 
     pub fn mine_repertoire(
@@ -109,7 +107,11 @@ impl PracticeBackend {
         let mut games = Vec::new();
         for summary in summaries {
             if let Some(game) = archive.get_game(&summary.id)? {
-                if !game.tags.iter().any(|tag| tag.eq_ignore_ascii_case("practice")) {
+                if !game
+                    .tags
+                    .iter()
+                    .any(|tag| tag.eq_ignore_ascii_case("practice"))
+                {
                     games.push(game);
                 }
             }
@@ -180,8 +182,9 @@ impl PracticeBackend {
             _ => 20,
         };
         let evaluation = backend.analyse_position(fen, depth).await?;
-        choose_engine_move(&evaluation, rating, seed)
-            .ok_or_else(|| AppError::Engine("the shared engine returned no legal practice move".to_string()))
+        choose_engine_move(&evaluation, rating, seed).ok_or_else(|| {
+            AppError::Engine("the shared engine returned no legal practice move".to_string())
+        })
     }
 
     pub fn position_from_game(
@@ -225,7 +228,13 @@ impl PracticeBackend {
         for fen in fens {
             let key = fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
             if let Some(index) = remaining.iter().position(|evaluation| {
-                evaluation.fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ") == key
+                evaluation
+                    .fen
+                    .split_whitespace()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    == key
             }) {
                 positions.push(remaining.remove(index));
             } else {
@@ -348,10 +357,18 @@ mod tests {
         game.user_color = Some(Color::White);
         Archive::open(&path).unwrap().upsert_game(&game).unwrap();
         let practice = PracticeBackend::open(&path).unwrap();
-        let repertoire = practice.mine_repertoire("My lines", Color::White, 12).unwrap();
-        let start = repertoire.positions.iter().find(|position| {
-            position.fen.starts_with("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w")
-        }).unwrap();
+        let repertoire = practice
+            .mine_repertoire("My lines", Color::White, 12)
+            .unwrap();
+        let start = repertoire
+            .positions
+            .iter()
+            .find(|position| {
+                position
+                    .fen
+                    .starts_with("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w")
+            })
+            .unwrap();
         assert_eq!(start.moves[0].uci, "e2e4");
         assert_eq!(start.moves[0].games, 1);
         assert_eq!(practice.repertoires().unwrap().len(), 1);

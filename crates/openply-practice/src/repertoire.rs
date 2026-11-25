@@ -71,7 +71,11 @@ fn accumulate_game(
     max_plies: u16,
     positions: &mut BTreeMap<String, BTreeMap<String, MoveStat>>,
 ) {
-    if game.tags.iter().any(|tag| tag.eq_ignore_ascii_case("practice")) {
+    if game
+        .tags
+        .iter()
+        .any(|tag| tag.eq_ignore_ascii_case("practice"))
+    {
         return;
     }
     let initial = if game.initial_fen.trim().is_empty() {
@@ -117,13 +121,7 @@ fn accumulate_game(
     }
 }
 
-fn build(
-    name: &str,
-    color: Color,
-    source: &str,
-    games: &[Game],
-    max_plies: u16,
-) -> Repertoire {
+fn build(name: &str, color: Color, source: &str, games: &[Game], max_plies: u16) -> Repertoire {
     let mut counted = BTreeMap::new();
     for game in games {
         accumulate_game(game, color, max_plies, &mut counted);
@@ -137,7 +135,11 @@ fn build(
         })
         .collect();
     Repertoire {
-        id: format!("repertoire:{}:{}", source, name.to_lowercase().replace(' ', "-")),
+        id: format!(
+            "repertoire:{}:{}",
+            source,
+            name.to_lowercase().replace(' ', "-")
+        ),
         name: name.to_string(),
         color,
         source: source.to_string(),
@@ -147,12 +149,7 @@ fn build(
     }
 }
 
-pub fn mine_repertoire(
-    name: &str,
-    color: Color,
-    games: &[Game],
-    max_plies: u16,
-) -> Repertoire {
+pub fn mine_repertoire(name: &str, color: Color, games: &[Game], max_plies: u16) -> Repertoire {
     build(name, color, "games", games, max_plies)
 }
 
@@ -183,7 +180,10 @@ pub fn repertoire_from_pgn(
 
 fn position_at<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a RepertoirePosition> {
     let key = fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
-    repertoire.positions.iter().find(|position| position.fen == key)
+    repertoire
+        .positions
+        .iter()
+        .find(|position| position.fen == key)
 }
 
 pub fn position_stats<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a [MoveStat]> {
@@ -192,18 +192,20 @@ pub fn position_stats<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a [
 
 pub fn expected_move<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a MoveStat> {
     let position = position_at(repertoire, fen)?;
-    (position.fen.split_whitespace().nth(1) == Some(match repertoire.color {
-        Color::White => "w",
-        Color::Black => "b",
-    }))
+    (position.fen.split_whitespace().nth(1)
+        == Some(match repertoire.color {
+            Color::White => "w",
+            Color::Black => "b",
+        }))
     .then(|| position.moves.first())
     .flatten()
 }
 
 fn random_unit(seed: u64, fen: &str) -> f64 {
-    let mut hash = seed ^ fen.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    });
+    let mut hash = seed
+        ^ fen.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
     hash = hash.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = hash;
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -214,10 +216,12 @@ fn random_unit(seed: u64, fen: &str) -> f64 {
 
 pub fn opponent_move<'a>(repertoire: &'a Repertoire, fen: &str, seed: u64) -> Option<&'a MoveStat> {
     let position = position_at(repertoire, fen)?;
-    if position.fen.split_whitespace().nth(1) == Some(match repertoire.color {
-        Color::White => "w",
-        Color::Black => "b",
-    }) {
+    if position.fen.split_whitespace().nth(1)
+        == Some(match repertoire.color {
+            Color::White => "w",
+            Color::Black => "b",
+        })
+    {
         return None;
     }
     let total: u32 = position
