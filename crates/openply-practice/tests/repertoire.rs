@@ -39,7 +39,7 @@ fn mining_counts_frequency_score_and_opponent_replies_per_position() {
     assert_eq!(after_e4.moves.iter().map(|mv| mv.games).sum::<u32>(), 2);
     let mut replies = std::collections::BTreeSet::new();
     for seed in 0..100 {
-        replies.insert(opponent_move(&repertoire, &after_e4.fen, seed).unwrap().uci);
+        replies.insert(opponent_move(&repertoire, &after_e4.fen, seed).unwrap().uci.clone());
     }
     assert!(replies.contains("e7e5"));
     assert!(replies.contains("c7c5"));
@@ -51,7 +51,7 @@ fn pgn_import_builds_a_repertoire_per_colour() {
     let black = repertoire_from_pgn("Black lines", Color::Black, pgn, 4).unwrap();
     assert!(black.positions.iter().any(|position| {
         position.fen.contains(" b ")
-            && position.moves.iter().any(|mv| mv.uci == "d7d5" && mv.games == 1 && mv.losses == 1)
+            && position.moves.iter().any(|mv| mv.uci == "d7d5" && mv.games == 1 && mv.wins == 1)
     }));
 }
 
