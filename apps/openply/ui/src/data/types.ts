@@ -279,6 +279,8 @@ export interface ReviewSettings {
   engine_path?: string | null;
   /** Desktop shell only: depth of the fast / deep / maximum passes. */
   engine_depths?: EngineDepths | null;
+  /** Desktop shell only: search threads for the engine; `null`/absent = the default (2). */
+  engine_threads?: number | null;
   /** Desktop shell only. Off by default; turning it on needs the acknowledged warning. */
   sealed_live?: boolean | null;
 }

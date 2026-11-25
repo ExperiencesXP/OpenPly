@@ -26,11 +26,13 @@ export function analysisRev(a: Pick<GameAnalysis, 'status' | 'depth' | 'created_
   return a ? `${a.status}|${a.depth}|${a.created_at}` : 'none';
 }
 
-/** Which pass the event is in, as "1 of 3". The backend runs three passes. */
+/** Rungs of the pass ladder (fast, deep, maximum). A request stops at its own target. */
 export const PASS_COUNT = 3;
 
-export function passLabel(p: Pick<AnalysisProgress, 'pass'>): string {
-  return `${Math.min(PASS_COUNT, p.pass + 1)} of ${PASS_COUNT}`;
+/** Which pass the event is in, as "2 of 2": the rung out of the rungs up to the request's target. */
+export function passLabel(p: Pick<AnalysisProgress, 'pass' | 'passes'>): string {
+  const count = p.passes && p.passes > 0 ? p.passes : PASS_COUNT;
+  return `${Math.min(count, p.pass + 1)} of ${count}`;
 }
 
 /** Stored depth, not the backend's depth-18 `complete` flag, decides whether a deeper pass remains. */
@@ -41,6 +43,15 @@ export function needsRefinement(
   return stored != null && stored.depth < maximum;
 }
 
+/**
+ * A stored analysis the review should carry on by itself when it is opened: one the grader still
+ * calls partial (shallower than depth 18) that has not reached the depth the user chose. A
+ * finished analysis below the maximum is left alone; the Deepen button is the way to go further.
+ */
+export function needsContinuing(stored: Pick<GameAnalysis, 'status' | 'depth'> | null, target: number): boolean {
+  return stored != null && stored.status === 'partial' && stored.depth < target;
+}
+
 /** One-line status for the analysis indicator; empty when there is nothing to say. */
 export interface LiveLike {
   status: AnalysisProgress['status'];
@@ -48,33 +59,48 @@ export interface LiveLike {
   depth: number;
   index?: number | null;
   total: number;
+  passes?: number;
 }
 
+export interface AnalysisSummary {
+  text: string;
+  busy: boolean;
+  tone: 'busy' | 'done' | 'warn' | 'idle';
+  /** A stopped run that had not reached the chosen depth: offer to continue. */
+  resumable: boolean;
+  /** The depth the Deepen button goes to, or null when the analysis is at the maximum (or busy). */
+  deepenTo: number | null;
+}
+
+/**
+ * `maximum` is the configured maximum depth (what Deepen goes to); `target` the depth the user's
+ * setting asks for (what a stopped run is continued to).
+ */
 export function analysisSummary(
   live: LiveLike | null,
   stored: Pick<GameAnalysis, 'status' | 'depth'> | null,
   maximum = DEFAULT_DEPTHS.maximum,
-): { text: string; busy: boolean; tone: 'busy' | 'done' | 'warn' | 'idle'; resumable: boolean } {
+  target = maximum,
+): AnalysisSummary {
+  const busy = (text: string): AnalysisSummary => ({ text, busy: true, tone: 'busy', resumable: false, deepenTo: null });
   if (live && (live.status === 'queued' || live.status === 'running')) {
-    if (live.status === 'queued') return { text: `Queued · pass ${passLabel(live)}`, busy: true, tone: 'busy', resumable: false };
+    if (live.status === 'queued') return busy(`Queued · pass ${passLabel(live)}`);
     const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
-    return { text: `Refining · pass ${passLabel(live)} · depth ${live.depth || '…'} · ${pct}%`, busy: true, tone: 'busy', resumable: false };
+    return busy(`Refining · pass ${passLabel(live)} · depth ${live.depth || '…'} · ${pct}%`);
   }
-  // A pass-level partial event means the next configured pass is still queued or starting, even
-  // when the grader calls the depth-18 stored analysis "complete".
-  if (live?.status === 'partial') {
-    return { text: `Refining · pass ${passLabel(live)} · depth ${live.depth || '…'}`, busy: true, tone: 'busy', resumable: false };
-  }
+  // A pass-level partial event means the next pass up to the target is still queued or starting,
+  // even when the grader calls the depth-18 stored analysis "complete".
+  if (live?.status === 'partial') return busy(`Refining · pass ${passLabel(live)} · depth ${live.depth || '…'}`);
+  const deepenTo = stored && needsRefinement(stored, maximum) ? maximum : null;
   // A stopped job stays visible even when a usable stored review remains on screen.
   if ((live?.status === 'failed' || live?.status === 'cancelled') && stored) {
     const why = live.status === 'failed' ? 'Analysis failed' : 'Analysis stopped';
-    return { text: `${why} at depth ${stored.depth}`, busy: false, tone: 'warn', resumable: needsRefinement(stored, maximum) };
+    return { text: `${why} at depth ${stored.depth}`, busy: false, tone: 'warn', resumable: stored.depth < target, deepenTo };
   }
-  if (live?.status === 'failed') return { text: 'Analysis failed', busy: false, tone: 'warn', resumable: false };
-  if (live?.status === 'cancelled') return { text: 'Analysis stopped', busy: false, tone: 'warn', resumable: false };
-  if (stored?.status === 'partial' || (stored && needsRefinement(stored, maximum))) {
-    return { text: `Depth ${stored.depth} so far`, busy: false, tone: 'idle', resumable: false };
-  }
-  if (stored) return { text: stored.depth > 0 ? `Complete · depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done', resumable: false };
-  return { text: '', busy: false, tone: 'idle', resumable: false };
+  if (live?.status === 'failed') return { text: 'Analysis failed', busy: false, tone: 'warn', resumable: false, deepenTo: null };
+  if (live?.status === 'cancelled') return { text: 'Analysis stopped', busy: false, tone: 'warn', resumable: false, deepenTo: null };
+  if (stored?.status === 'partial') return { text: `Depth ${stored.depth} so far`, busy: false, tone: 'idle', resumable: false, deepenTo };
+  if (stored && deepenTo != null) return { text: `Depth ${stored.depth}`, busy: false, tone: 'idle', resumable: false, deepenTo };
+  if (stored) return { text: stored.depth > 0 ? `Complete · depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done', resumable: false, deepenTo: null };
+  return { text: '', busy: false, tone: 'idle', resumable: false, deepenTo: null };
 }
