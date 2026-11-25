@@ -32,7 +32,13 @@ from openply_ml.data import split_rows  # noqa: E402
 from openply_ml.export import export_histogram_model, write_model_json  # noqa: E402
 from openply_ml.features import PLAIN_CLASSES, feature_names, is_deterministic_best  # noqa: E402
 from openply_ml.metrics import classification_metrics  # noqa: E402
-from openply_ml.training import cluster_bootstrap, matrix_for, predict_with_best  # noqa: E402
+from openply_ml.training import (  # noqa: E402
+    cluster_bootstrap,
+    fit_with_class_weight,
+    matrix_for,
+    predict_with_best,
+    resolve_class_weight,
+)
 
 EXPECTED_SHA256 = "6edaf4f9034fd21824059c9873203e3ea8754b4866a784597689edfef8423c22"
 EXPECTED_ROWS = 77_696
@@ -43,6 +49,10 @@ CANDIDATES = (
     "linear_no_rating",
     "hgb_rating",
     "hgb_no_rating",
+    "hgb_miss_balanced_rating",
+    "hgb_miss_balanced_no_rating",
+    "hgb_soft_balanced_rating",
+    "hgb_soft_balanced_no_rating",
     "hgb_balanced_rating",
     "hgb_balanced_no_rating",
 )
@@ -96,15 +106,26 @@ def load_rows(path: Path) -> list[dict[str, str]]:
     return rows
 
 
-def build_model(name: str, max_iter: int) -> Any:
-    class_weight = "balanced" if "balanced" in name else None
+def weight_mode(name: str) -> str:
+    if "miss_balanced" in name:
+        return "miss_balanced"
+    if "soft_balanced" in name:
+        return "soft_balanced"
+    if "balanced" in name:
+        return "balanced"
+    return "none"
+
+
+def build_model(name: str, max_iter: int, target: np.ndarray) -> Any:
+    class_weight = resolve_class_weight(weight_mode(name), target)
+    estimator_class_weight = class_weight if isinstance(class_weight, str) else None
     if name.startswith("linear"):
         return make_pipeline(
             SimpleImputer(strategy="median", add_indicator=True),
             StandardScaler(),
             LogisticRegression(
                 C=1.0,
-                class_weight=class_weight,
+                class_weight=estimator_class_weight,
                 max_iter=1_000,
                 random_state=SEED,
             ),
@@ -115,7 +136,7 @@ def build_model(name: str, max_iter: int) -> Any:
         max_leaf_nodes=15,
         min_samples_leaf=25,
         l2_regularization=1.0,
-        class_weight=class_weight,
+        class_weight=estimator_class_weight,
         early_stopping=False,
         random_state=SEED,
     )
@@ -129,7 +150,7 @@ def parameters(name: str, max_iter: int) -> dict[str, Any]:
             "max_iter": 1_000,
             "imputation": "median plus missing indicators",
             "scaling": "standard",
-            "class_weight": "balanced" if "balanced" in name else None,
+            "class_weight": weight_mode(name),
         }
     return {
         "type": "hist_gradient_boosting",
@@ -140,7 +161,7 @@ def parameters(name: str, max_iter: int) -> dict[str, Any]:
         "l2_regularization": 1.0,
         "max_bins": 255,
         "early_stopping": False,
-        "class_weight": "balanced" if "balanced" in name else None,
+        "class_weight": weight_mode(name),
     }
 
 
@@ -195,8 +216,10 @@ def main() -> None:
         names = feature_names(include_rating=include_rating)
         matrix = matrix_for(train_non_best, include_rating=include_rating)
         target = np.asarray([row["chesscom_class"] for row in train_non_best])
-        model = build_model(name, args.max_iter)
-        model.fit(matrix, target)
+        model = build_model(name, args.max_iter, target)
+        resolved_class_weight = fit_with_class_weight(
+            model, matrix, target, weight_mode(name)
+        )
         predicted_train = predict_with_best(model, train_rows, include_rating=include_rating)
         predicted_held_out = predict_with_best(model, held_out_rows, include_rating=include_rating)
         train_metrics = classification_metrics(expected_train, predicted_train, PLAIN_CLASSES)
@@ -216,6 +239,7 @@ def main() -> None:
             "include_rating": include_rating,
             "feature_names": list(names),
             "parameters": parameters(name, args.max_iter),
+            "resolved_class_weight": resolved_class_weight,
             "train_metrics": train_metrics,
             "held_out_metrics": held_out_metrics,
             "held_out_game_bootstrap": uncertainty,
@@ -235,6 +259,7 @@ def main() -> None:
                 "depth_used": False,
                 "feature_order": list(names),
                 "parameters": parameters(name, args.max_iter),
+                "resolved_class_weight": result["resolved_class_weight"],
                 "metrics": {
                     "train": train_metrics,
                     "held_out": held_out_metrics,
