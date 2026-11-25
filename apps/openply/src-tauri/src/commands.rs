@@ -25,13 +25,17 @@ use serde::Serialize;
 use crate::bundle::{ReviewBundle, build_bundle};
 use openply_engine::discover::Candidate;
 
-use crate::engine::{EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads};
+use crate::engine::{
+    EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads, max_threads,
+    resolve_threads,
+};
 use crate::error::AppError;
 use crate::queue::{
-    AnalysisPhase, AnalysisQueue, EventSink, Jobs, RequestOutcome, Runner, SettingsSource, Worker,
+    AnalysisPhase, AnalysisQueue, BatchItem, EventSink, Jobs, QueueSnapshot, RequestOutcome,
+    Runner, SettingsSource, Size, Worker,
 };
 use crate::sealed_live::{SEALED_LIVE_WARNING, SealedLiveWarning, gate};
-use crate::settings::Settings;
+use crate::settings::{AnalysisDepth, Settings};
 
 /// Environment override for the `openply-link` binary the settings can register.
 pub const LINK_EXE_ENV: &str = "OPENPLY_LINK_PATH";
@@ -151,6 +155,16 @@ pub struct EngineReport {
     pub active: Option<String>,
 }
 
+/// What `request_analysis_batch` did: where each of the games went.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct BatchReport {
+    pub queued: usize,
+    pub already_queued: usize,
+    pub already_running: usize,
+    /// Ids that are not in the archive (never queued).
+    pub missing: Vec<String>,
+}
+
 /// Result of registering (or removing) the Ply Link native-messaging host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkHostReport {
@@ -255,6 +269,10 @@ impl Backend {
         tracing::info!(archive = %path.display(), "archive opened");
         let archive = Arc::new(Mutex::new(archive));
         let settings = Arc::new(SettingsCache::load(archive.clone()));
+        engine.set_threads(resolve_threads(
+            settings.get().engine_threads.or(Some(threads)),
+            max_threads(),
+        ));
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         Ok(Backend {
             archive,
@@ -396,7 +414,17 @@ impl Backend {
         .map_err(|error| AppError::Settings(error.message().to_string()))?;
         let mut next = incoming;
         next.sealed_live = Some(requested_live);
-        self.settings.apply(next)
+        // The engine never gets more threads than the machine can spare.
+        next.engine_threads = next
+            .engine_threads
+            .map(|threads| resolve_threads(Some(threads), max_threads()));
+        let stored = self.settings.apply(next)?;
+        // Picked up by the engine at the start of the next game (see `EngineRunner`).
+        self.engine.set_threads(resolve_threads(
+            stored.engine_threads.or(Some(self.threads)),
+            max_threads(),
+        ));
+        Ok(stored)
     }
 
     pub fn get_sealed_live_warning(&self) -> SealedLiveWarning {
@@ -409,13 +437,89 @@ impl Backend {
 
     // ---- analysis ----------------------------------------------------------------------------
 
-    pub fn request_analysis(&self, id: &str) -> Result<RequestOutcome, AppError> {
-        self.game(id)?;
-        Ok(self.queue.request(id))
+    /// Queue a game. `target` is how deep to go; `None` means the depth the user chose in the
+    /// settings (never deeper). A deepen action passes an explicit target.
+    pub fn request_analysis(
+        &self,
+        id: &str,
+        target: Option<AnalysisDepth>,
+    ) -> Result<RequestOutcome, AppError> {
+        let game = self.game(id)?;
+        let settings = self.settings.get();
+        let stored = lock(&self.archive)
+            .get_analysis(&game.id, None)?
+            .map(|analysis| analysis.depth);
+        let size = Size {
+            positions: game.moves.len() + 1,
+            first_rung: first_rung(&settings, stored),
+        };
+        Ok(self
+            .queue
+            .request_sized(id, target.unwrap_or(settings.analysis_depth), size))
+    }
+
+    /// Queue many games with one call. The queue still runs one game at a time, in the order
+    /// given; games that are queued or running are skipped, unknown ids are reported back.
+    pub fn request_analysis_batch(
+        &self,
+        ids: &[String],
+        target: Option<AnalysisDepth>,
+    ) -> Result<BatchReport, AppError> {
+        let settings = self.settings.get();
+        let known: std::collections::HashMap<String, (usize, Option<u16>)> = lock(&self.archive)
+            .list_games(&GameQuery::default())?
+            .into_iter()
+            .map(|summary| {
+                (
+                    summary.id.as_str().to_string(),
+                    (usize::from(summary.ply_count) + 1, summary.analysis_depth),
+                )
+            })
+            .collect();
+        let mut items = Vec::with_capacity(ids.len());
+        let mut report = BatchReport::default();
+        for id in ids {
+            match known.get(id) {
+                Some((positions, stored)) => items.push(BatchItem {
+                    id: id.clone(),
+                    size: Size {
+                        positions: *positions,
+                        first_rung: first_rung(&settings, *stored),
+                    },
+                }),
+                None => report.missing.push(id.clone()),
+            }
+        }
+        let outcome = self
+            .queue
+            .request_batch(&items, target.unwrap_or(settings.analysis_depth));
+        report.queued = outcome.queued;
+        report.already_queued = outcome.already_queued;
+        report.already_running = outcome.already_running;
+        Ok(report)
     }
 
     pub fn cancel_analysis(&self, id: &str) -> bool {
         self.queue.cancel(id)
+    }
+
+    /// Stop the running game and clear the queue. Returns how many games were stopped.
+    pub fn cancel_all_analysis(&self) -> usize {
+        self.queue.cancel_all()
+    }
+
+    /// Hold the queue: no new game starts and the engine searches no new position.
+    pub fn pause_analysis(&self) {
+        self.queue.set_paused(true);
+    }
+
+    pub fn resume_analysis(&self) {
+        self.queue.set_paused(false);
+    }
+
+    /// What the queue holds right now (also pushed as the `analysis-queue` event on every change).
+    pub fn analysis_queue(&self) -> QueueSnapshot {
+        self.queue.snapshot()
     }
 
     /// Analyse one branch position through the app's shared engine, with scores from the side to move.
@@ -640,7 +744,10 @@ impl Backend {
         let state = self.queue.state();
         let state = lock(&state);
         EngineReport {
-            engine: self.engine.status(self.threads, self.hash_mb),
+            engine: self.engine.status(
+                self.engine.reported_threads().unwrap_or(self.threads),
+                self.hash_mb,
+            ),
             queued: state.pending(),
             active: state.active().map(str::to_string),
         }
@@ -885,6 +992,18 @@ fn link_host_exe() -> Result<PathBuf, AppError> {
         )));
     }
     Ok(path)
+}
+
+/// First rung of the pass ladder a game with an analysis stored at depth `stored` still has to run.
+fn first_rung(settings: &Settings, stored: Option<u16>) -> usize {
+    let Some(stored) = stored else {
+        return 0;
+    };
+    let depths = settings.ladder_depths();
+    [depths.fast, depths.deep, depths.maximum]
+        .iter()
+        .take_while(|depth| stored >= **depth)
+        .count()
 }
 
 /// The grading context a stored analysis carries: both ratings and the rules version.
@@ -1367,7 +1486,7 @@ mod tests {
     fn requesting_analysis_for_a_missing_game_is_refused_before_queueing() {
         let (_dir, backend) = backend();
         assert!(matches!(
-            backend.request_analysis("chesscom:none"),
+            backend.request_analysis("chesscom:none", None),
             Err(AppError::GameNotFound(_))
         ));
         assert_eq!(lock(&backend.queue.state()).pending(), 0);
@@ -1396,13 +1515,136 @@ mod tests {
         let (_dir, backend, game) = with_fixture_game();
         let id = game.id.as_str();
         assert_eq!(
-            backend.request_analysis(id).unwrap(),
+            backend.request_analysis(id, None).unwrap(),
             RequestOutcome::Queued
         );
         assert_eq!(backend.analysis_status(id), Some(AnalysisPhase::Queued));
         assert!(backend.cancel_analysis(id));
         assert!(!backend.cancel_analysis(id), "already cancelled");
         assert_eq!(backend.analysis_status(id), Some(AnalysisPhase::Cancelled));
+    }
+
+    #[test]
+    fn a_request_without_a_target_uses_the_depth_the_user_chose() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        // The default setting is Deep: a plain request is queued as Deep, not Maximum.
+        backend.request_analysis(id, None).unwrap();
+        assert_eq!(
+            lock(&backend.queue.state()).target_of(id),
+            Some(AnalysisDepth::Deep)
+        );
+        assert!(backend.cancel_analysis(id));
+
+        let mut settings = backend.get_settings();
+        settings.analysis_depth = AnalysisDepth::Fast;
+        backend.set_settings(settings, None).unwrap();
+        backend.request_analysis(id, None).unwrap();
+        assert_eq!(
+            lock(&backend.queue.state()).target_of(id),
+            Some(AnalysisDepth::Fast)
+        );
+        assert!(backend.cancel_analysis(id));
+
+        // An explicit target (the Deepen button) overrides the setting.
+        backend
+            .request_analysis(id, Some(AnalysisDepth::Maximum))
+            .unwrap();
+        assert_eq!(
+            lock(&backend.queue.state()).target_of(id),
+            Some(AnalysisDepth::Maximum)
+        );
+    }
+
+    #[test]
+    fn a_batch_request_queues_known_games_and_reports_the_unknown() {
+        let (_dir, backend, game) = with_fixture_game();
+        let ids = vec![
+            game.id.as_str().to_string(),
+            "chesscom:nope".to_string(),
+            game.id.as_str().to_string(),
+        ];
+        let report = backend.request_analysis_batch(&ids, None).unwrap();
+        assert_eq!(
+            report,
+            BatchReport {
+                queued: 1,
+                already_queued: 1,
+                already_running: 0,
+                missing: vec!["chesscom:nope".to_string()],
+            }
+        );
+        let snapshot = backend.analysis_queue();
+        assert_eq!(snapshot.queued_count, 1);
+        assert_eq!(snapshot.queued[0].target, AnalysisDepth::Deep);
+        assert_eq!(
+            snapshot.queued[0].positions,
+            game.moves.len() + 1,
+            "the size of the game rides along for the ETA"
+        );
+        // The fixture is stored at depth 12 = the fast rung, so a deep request starts at rung 1.
+        assert_eq!(snapshot.queued[0].first_rung, 1);
+        assert_eq!(backend.cancel_all_analysis(), 1);
+        assert_eq!(backend.analysis_queue().queued_count, 0);
+    }
+
+    #[test]
+    fn pausing_and_resuming_show_in_the_queue_snapshot() {
+        let (_dir, backend) = backend();
+        assert!(!backend.analysis_queue().paused);
+        backend.pause_analysis();
+        assert!(backend.analysis_queue().paused);
+        backend.resume_analysis();
+        assert!(!backend.analysis_queue().paused);
+    }
+
+    #[test]
+    fn the_first_rung_follows_the_stored_depth() {
+        let settings = Settings::default();
+        assert_eq!(first_rung(&settings, None), 0);
+        assert_eq!(first_rung(&settings, Some(8)), 0);
+        assert_eq!(first_rung(&settings, Some(12)), 1);
+        assert_eq!(first_rung(&settings, Some(18)), 2);
+        assert_eq!(first_rung(&settings, Some(24)), 3);
+    }
+
+    #[test]
+    fn the_threads_setting_is_clamped_applied_and_reported() {
+        let (_dir, backend) = backend();
+        assert_eq!(
+            backend.engine_status().engine.threads,
+            resolve_threads(None, max_threads()),
+            "two threads until the user says otherwise (fewer on a very small machine)"
+        );
+        let mut settings = backend.get_settings();
+        settings.engine_threads = Some(1);
+        let stored = backend.set_settings(settings.clone(), None).unwrap();
+        assert_eq!(stored.engine_threads, Some(1));
+        assert_eq!(backend.engine_status().engine.threads, 1);
+
+        settings.engine_threads = Some(500);
+        let stored = backend.set_settings(settings, None).unwrap();
+        assert_eq!(
+            stored.engine_threads,
+            Some(max_threads()),
+            "never more than the machine can spare"
+        );
+        assert_eq!(backend.engine_status().engine.threads, max_threads());
+        assert!(backend.engine_status().engine.max_threads >= 1);
+    }
+
+    #[test]
+    fn a_stored_threads_setting_is_used_when_the_app_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        {
+            let backend = backend_at(&path);
+            let mut settings = backend.get_settings();
+            settings.engine_threads = Some(1);
+            backend.set_settings(settings, None).unwrap();
+        }
+        let reopened = backend_at(&path);
+        assert_eq!(reopened.engine_status().engine.threads, 1);
     }
 
     #[test]
@@ -1439,7 +1681,7 @@ mod tests {
     #[test]
     fn the_engine_report_says_what_is_running_and_what_is_queued() {
         let (_dir, backend, game) = with_fixture_game();
-        backend.request_analysis(game.id.as_str()).unwrap();
+        backend.request_analysis(game.id.as_str(), None).unwrap();
         let report = backend.engine_status();
         assert!(!report.engine.running);
         assert_eq!(report.engine.threads, default_threads());

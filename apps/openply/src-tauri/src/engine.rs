@@ -14,7 +14,7 @@ use openply_engine::{EngineError, Result as EngineResult};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 
-use crate::queue::{AnalyseRequest, BoxFuture, Runner};
+use crate::queue::{AnalyseRequest, BoxFuture, PauseGate, Runner};
 
 /// Hash size for the app's single engine process.
 pub const HASH_MB: u32 = 512;
@@ -25,6 +25,24 @@ pub const HASH_MB: u32 = 512;
 /// explicitly; never default to all-but-one logical CPU.
 pub fn default_threads() -> u16 {
     2
+}
+
+/// Most threads the settings may ask for: every logical core but one stays free for the UI.
+pub fn max_threads() -> u16 {
+    let logical = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+    max_threads_for(logical)
+}
+
+/// [`max_threads`] for a machine with `logical` logical cores.
+pub fn max_threads_for(logical: usize) -> u16 {
+    u16::try_from(logical.saturating_sub(1).max(1)).unwrap_or(u16::MAX)
+}
+
+/// The thread count the engine should run with: the user's setting clamped to `1..=max`, or the
+/// conservative default (never more than the machine allows) when none is set.
+pub fn resolve_threads(requested: Option<u16>, max: u16) -> u16 {
+    let max = max.max(1);
+    requested.unwrap_or_else(default_threads).clamp(1, max)
 }
 
 /// Try-a-move searches stay responsive even if a caller asks for a full-game depth.
@@ -48,6 +66,8 @@ pub struct EngineStatus {
     pub running: bool,
     pub candidates: Vec<CandidateInfo>,
     pub threads: u16,
+    /// The most threads the Threads setting accepts on this machine.
+    pub max_threads: u16,
     pub hash_mb: u32,
 }
 
@@ -58,6 +78,12 @@ struct Inner {
     chosen: Option<PathBuf>,
     running: bool,
     name: Option<String>,
+    /// Threads the next engine start should use (the Threads setting, resolved).
+    wanted_threads: Option<u16>,
+    /// Threads the running process was started with.
+    running_threads: Option<u16>,
+    /// Pause switch shared with the queue, once the worker is up.
+    pause: Option<PauseGate>,
 }
 
 /// Shared engine state: discovery results, the resolved binary, and whether the process is up.
@@ -103,11 +129,50 @@ impl EngineState {
         self.lock().chosen.clone()
     }
 
+    /// Threads the next engine start uses. A running engine keeps its own count until the worker
+    /// restarts it between games.
+    pub fn set_threads(&self, threads: u16) {
+        self.lock().wanted_threads = Some(threads);
+    }
+
+    pub fn wanted_threads(&self) -> Option<u16> {
+        self.lock().wanted_threads
+    }
+
+    /// What the UI is told: the running process's count, else the one the next start will use.
+    pub fn reported_threads(&self) -> Option<u16> {
+        let inner = self.lock();
+        inner.running_threads.or(inner.wanted_threads)
+    }
+
+    fn running_threads(&self) -> Option<u16> {
+        self.lock().running_threads
+    }
+
+    /// The worker hands its pause switch over so searches can wait on it between positions.
+    pub fn attach_pause(&self, gate: PauseGate) {
+        self.lock().pause = Some(gate);
+    }
+
+    /// Whether the queue is paused (false until the worker has attached its switch).
+    pub fn is_paused(&self) -> bool {
+        self.pause_gate().is_some_and(|gate| gate.is_paused())
+    }
+
+    fn pause_gate(&self) -> Option<PauseGate> {
+        self.lock().pause.clone()
+    }
+
+    fn set_running_threads(&self, threads: Option<u16>) {
+        self.lock().running_threads = threads;
+    }
+
     pub fn set_running(&self, running: bool, name: Option<String>) {
         let mut inner = self.lock();
         inner.running = running;
         if !running {
             inner.name = None;
+            inner.running_threads = None;
         } else if name.is_some() {
             inner.name = name;
         }
@@ -131,6 +196,7 @@ impl EngineState {
                 })
                 .collect(),
             threads,
+            max_threads: max_threads(),
             hash_mb,
         }
     }
@@ -206,10 +272,12 @@ const POSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15)
 #[derive(Clone)]
 struct SharedEngine {
     state: Arc<EngineState>,
+    /// Threads to use when the settings have not said anything (the constructor's argument).
     threads: u16,
     hash_mb: u32,
     engine: Arc<tokio::sync::Mutex<Option<Engine>>>,
-    identity: Arc<Mutex<Option<EngineIdentity>>>,
+    /// The running process's identity and the thread count it was started with.
+    identity: Arc<Mutex<Option<(EngineIdentity, u16)>>>,
 }
 
 impl SharedEngine {
@@ -228,7 +296,38 @@ impl SharedEngine {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .as_ref()
-            .map(|identity| profile_for(identity, self.threads, self.hash_mb))
+            .map(|(identity, threads)| profile_for(identity, *threads, self.hash_mb))
+    }
+
+    fn wanted_threads(&self) -> u16 {
+        self.state.wanted_threads().unwrap_or(self.threads)
+    }
+
+    /// Between games: a running engine started with another thread count is shut down cleanly so
+    /// the next start picks the new one up. Never called mid-game.
+    async fn apply_threads(&self) {
+        let wanted = self.wanted_threads();
+        let mut slot = self.engine.lock().await;
+        if slot.is_none()
+            || self
+                .state
+                .running_threads()
+                .is_none_or(|have| have == wanted)
+        {
+            return;
+        }
+        if let Some(engine) = slot.take() {
+            tracing::info!(
+                threads = wanted,
+                "restarting the engine with a new thread count"
+            );
+            let _ = engine.shutdown().await;
+        }
+        *self
+            .identity
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+        self.state.set_running(false, None);
     }
 
     async fn ensure_started(
@@ -242,9 +341,10 @@ impl SharedEngine {
         let path = path.ok_or_else(|| {
             EngineError::NotFound("no engine is configured and none was discovered".to_string())
         })?;
+        let threads = self.wanted_threads();
         let config = EngineConfig {
             path: path.to_path_buf(),
-            threads: self.threads,
+            threads,
             hash_mb: self.hash_mb,
             options: Vec::new(),
         };
@@ -252,9 +352,11 @@ impl SharedEngine {
         *self
             .identity
             .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(engine.identity().clone());
+            .unwrap_or_else(|error| error.into_inner()) =
+            Some((engine.identity().clone(), threads));
         self.state
             .set_running(true, Some(engine.identity().name.clone()));
+        self.state.set_running_threads(Some(threads));
         *slot = Some(engine);
         Ok(())
     }
@@ -278,6 +380,7 @@ impl SharedEngine {
     }
 
     async fn start_game(&self) -> EngineResult<()> {
+        self.apply_threads().await;
         let path = self.state.chosen();
         let result = {
             let mut slot = self.engine.lock().await;
@@ -288,6 +391,26 @@ impl SharedEngine {
         result
     }
 
+    async fn wait_while_paused(&self, cancel: &mut watch::Receiver<bool>) -> EngineResult<()> {
+        let Some(gate) = self.state.pause_gate() else {
+            return Ok(());
+        };
+        while gate.is_paused() {
+            if *cancel.borrow() {
+                return Err(EngineError::Cancelled);
+            }
+            tokio::select! {
+                () = gate.wait_resumed() => {}
+                changed = cancel.changed() => {
+                    if changed.is_err() || *cancel.borrow() {
+                        return Err(EngineError::Cancelled);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     async fn search_one(
         &self,
         fen: &str,
@@ -295,6 +418,8 @@ impl SharedEngine {
         multipv: u16,
         cancel: &mut watch::Receiver<bool>,
     ) -> EngineResult<PositionEval> {
+        // A paused queue holds the engine idle between positions; a cancel still gets through.
+        self.wait_while_paused(cancel).await?;
         let path = self.state.chosen();
         let result = {
             let mut slot = self.engine.lock().await;
@@ -414,6 +539,7 @@ impl Runner for EngineRunner {
                     "no engine is configured and none was discovered".to_string(),
                 ));
             };
+            self.shared.apply_threads().await;
             {
                 let mut slot = self.shared.engine.lock().await;
                 self.shared.ensure_started(&mut slot, Some(path)).await?;
@@ -437,6 +563,11 @@ impl Runner for EngineRunner {
     }
 }
 
+/// Real-engine tests share this lock: each runs a multi-thread Stockfish, and run side by side
+/// they starve one another past the bounded branch search's timeout.
+#[cfg(test)]
+pub(crate) static REAL_ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,6 +583,87 @@ mod tests {
     #[test]
     fn the_default_engine_budget_is_conservative() {
         assert_eq!(default_threads(), 2);
+    }
+
+    #[test]
+    fn the_thread_budget_leaves_one_core_for_the_ui() {
+        assert_eq!(max_threads_for(8), 7);
+        assert_eq!(max_threads_for(4), 3);
+        assert_eq!(max_threads_for(2), 1);
+        assert_eq!(max_threads_for(1), 1, "a single core still gets one thread");
+        assert_eq!(max_threads_for(0), 1);
+        assert!(max_threads() >= 1);
+    }
+
+    #[test]
+    fn a_requested_thread_count_is_clamped_to_what_the_machine_can_spare() {
+        assert_eq!(
+            resolve_threads(None, 7),
+            2,
+            "two threads unless told otherwise"
+        );
+        assert_eq!(
+            resolve_threads(None, 1),
+            1,
+            "never more than the machine allows"
+        );
+        assert_eq!(resolve_threads(Some(4), 7), 4);
+        assert_eq!(resolve_threads(Some(0), 7), 1);
+        assert_eq!(resolve_threads(Some(64), 7), 7);
+        assert_eq!(resolve_threads(Some(3), 0), 1);
+    }
+
+    #[test]
+    fn the_status_reports_the_running_threads_else_the_wanted_ones() {
+        let state = EngineState::new();
+        assert_eq!(state.reported_threads(), None);
+        state.set_threads(3);
+        assert_eq!(state.reported_threads(), Some(3));
+        state.set_running_threads(Some(2));
+        state.set_running(true, Some("Stockfish 18".into()));
+        assert_eq!(
+            state.reported_threads(),
+            Some(2),
+            "a running engine keeps its own count until it is restarted"
+        );
+        state.set_running(false, None);
+        assert_eq!(state.reported_threads(), Some(3));
+        assert!(state.status(3, HASH_MB).max_threads >= 1);
+    }
+
+    #[tokio::test]
+    async fn a_paused_queue_holds_the_next_search_until_resumed_or_cancelled() {
+        let state = Arc::new(EngineState::new());
+        let gate = PauseGate::default();
+        state.attach_pause(gate.clone());
+        let shared = SharedEngine::new(state, 2, 16);
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+
+        // Open: no waiting.
+        assert!(shared.wait_while_paused(&mut cancel_rx).await.is_ok());
+
+        // Paused: the wait does not return until the gate opens.
+        gate.set(true);
+        let held = tokio::time::timeout(
+            std::time::Duration::from_millis(60),
+            shared.wait_while_paused(&mut cancel_rx),
+        )
+        .await;
+        assert!(held.is_err(), "still waiting while paused");
+        let opener = gate.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            opener.set(false);
+        });
+        assert!(shared.wait_while_paused(&mut cancel_rx).await.is_ok());
+
+        // Paused and cancelled: the cancel wins.
+        gate.set(true);
+        cancel_tx.send(true).unwrap();
+        assert!(matches!(
+            shared.wait_while_paused(&mut cancel_rx).await,
+            Err(EngineError::Cancelled)
+        ));
     }
 
     #[test]
@@ -610,6 +822,48 @@ mod tests {
         assert!(!state.status(1, HASH_MB).running);
     }
 
+    /// Changing the Threads setting restarts the one engine process between games, and the new
+    /// count shows in the status and in the profile stamped on the next analysis.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_new_thread_count_restarts_the_engine_between_games() {
+        use openply_engine::analyze::Pass;
+        use openply_engine::process::SearchLimit;
+
+        let Some(path) = std::env::var_os("OPENPLY_TEST_STOCKFISH") else {
+            println!("skipping: OPENPLY_TEST_STOCKFISH is not set (no local Stockfish configured)");
+            return;
+        };
+        let _serial = REAL_ENGINE_LOCK.lock().await;
+        let path = PathBuf::from(path);
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(path.clone()));
+        state.set_threads(1);
+        let mut runner = EngineRunner::new(state.clone(), 2, 16);
+        let game = crate::testing::game();
+        let passes = vec![Pass {
+            limit: SearchLimit::Depth(6),
+            multipv: 1,
+        }];
+        let mut threads_seen = Vec::new();
+        for wanted in [1, 2, 2] {
+            state.set_threads(wanted);
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let (_cancel_tx, cancel_rx) = watch::channel(false);
+            let request = AnalyseRequest {
+                game: &game,
+                passes: &passes,
+                seed: &[],
+                engine_path: Some(path.as_path()),
+            };
+            let evals = runner.analyse(request, tx, cancel_rx).await.unwrap();
+            assert_eq!(evals.profile.threads, wanted, "stamped on the analysis");
+            assert_eq!(state.reported_threads(), Some(wanted), "reported to the UI");
+            threads_seen.push(evals.profile.threads);
+        }
+        assert_eq!(threads_seen, vec![1, 2, 2]);
+        assert!(state.status(2, 16).running, "the restarted engine is up");
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_branch_search_interleaves_with_a_real_game_on_one_two_thread_engine() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -623,6 +877,7 @@ mod tests {
             println!("skipping: OPENPLY_TEST_STOCKFISH is not set (no local Stockfish configured)");
             return;
         };
+        let _serial = REAL_ENGINE_LOCK.lock().await;
         let path = PathBuf::from(path);
         let state = Arc::new(EngineState::new());
         state.choose(Some(path.clone()));

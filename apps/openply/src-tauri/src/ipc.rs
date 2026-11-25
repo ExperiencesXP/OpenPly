@@ -14,12 +14,12 @@ use tauri::State;
 
 use crate::bundle::ReviewBundle;
 use crate::commands::{
-    Backend, EngineReport, GameListItem, ImportOutcome, LinkHostReport, SyncOutcome,
+    Backend, BatchReport, EngineReport, GameListItem, ImportOutcome, LinkHostReport, SyncOutcome,
 };
 use crate::error::AppError;
-use crate::queue::RequestOutcome;
+use crate::queue::{QueueSnapshot, RequestOutcome};
 use crate::sealed_live::SealedLiveWarning;
-use crate::settings::Settings;
+use crate::settings::{AnalysisDepth, Settings};
 
 type Shared<'a> = State<'a, Arc<Backend>>;
 
@@ -124,9 +124,49 @@ pub async fn remove_account(
     state.remove_account(platform, &username)
 }
 
+/// `target` is how deep to go (`fast`, `deep`, `maximum`); without it the depth chosen in the
+/// settings. A deepen action passes one explicitly.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn request_analysis(state: Shared<'_>, id: String) -> Result<RequestOutcome, AppError> {
-    state.request_analysis(&id)
+pub async fn request_analysis(
+    state: Shared<'_>,
+    id: String,
+    target: Option<AnalysisDepth>,
+) -> Result<RequestOutcome, AppError> {
+    state.request_analysis(&id, target)
+}
+
+/// Queue many games in one round trip; the queue still runs them one at a time.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn request_analysis_batch(
+    state: Shared<'_>,
+    ids: Vec<String>,
+    target: Option<AnalysisDepth>,
+) -> Result<BatchReport, AppError> {
+    state.request_analysis_batch(&ids, target)
+}
+
+/// Stop the running game and clear the queue. Answers how many games were stopped.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cancel_all_analysis(state: Shared<'_>) -> Result<usize, AppError> {
+    Ok(state.cancel_all_analysis())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pause_analysis(state: Shared<'_>) -> Result<(), AppError> {
+    state.pause_analysis();
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn resume_analysis(state: Shared<'_>) -> Result<(), AppError> {
+    state.resume_analysis();
+    Ok(())
+}
+
+/// What the queue holds right now (the `analysis-queue` event carries the same shape).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn analysis_queue(state: Shared<'_>) -> Result<QueueSnapshot, AppError> {
+    Ok(state.analysis_queue())
 }
 
 #[tauri::command(rename_all = "snake_case")]
