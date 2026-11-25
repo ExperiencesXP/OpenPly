@@ -22,6 +22,8 @@ pub(crate) struct Script {
     pub ep_after: f64,
     pub best_uci: Option<&'static str>,
     pub best_pv: &'static [&'static str],
+    /// What the engine's move would have been graded as (rules `openply-grading-4`).
+    pub best_class: Option<MoveClass>,
     pub cause: Option<BlunderCause>,
     pub mate_before: Option<i32>,
     pub think_ms: Option<u64>,
@@ -39,6 +41,7 @@ impl Script {
             ep_after,
             best_uci: None,
             best_pv: &[],
+            best_class: None,
             cause: None,
             mate_before: None,
             think_ms: None,
@@ -51,6 +54,11 @@ impl Script {
     pub(crate) fn best(mut self, uci: &'static str, pv: &'static [&'static str]) -> Script {
         self.best_uci = Some(uci);
         self.best_pv = pv;
+        self
+    }
+
+    pub(crate) fn best_class(mut self, class: MoveClass) -> Script {
+        self.best_class = Some(class);
         self
     }
 
@@ -253,6 +261,7 @@ pub(crate) fn analysis_for(game: &Game, scripts: &[Script]) -> GameAnalysis {
                 .unwrap_or_default(),
             blunder_cause: script.and_then(|s| s.cause),
             sacrificed_material: 0,
+            best_class: script.and_then(|s| s.best_class),
             move_accuracy: (100.0 - ep_loss * 300.0).max(0.0),
         });
     }
