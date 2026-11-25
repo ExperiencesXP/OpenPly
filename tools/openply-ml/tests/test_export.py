@@ -59,7 +59,11 @@ class ExportTests(unittest.TestCase):
 
         rng = np.random.default_rng(73)
         x = rng.normal(size=(90, 4))
-        y = np.where(x[:, 0] + x[:, 1] > 0.6, "good", np.where(x[:, 0] < -0.4, "blunder", "excellent"))
+        y = np.where(
+            x[:, 0] + x[:, 1] > 0.6,
+            "good",
+            np.where(x[:, 0] < -0.4, "blunder", "excellent"),
+        )
         model = HistGradientBoostingClassifier(
             max_iter=3,
             max_leaf_nodes=4,

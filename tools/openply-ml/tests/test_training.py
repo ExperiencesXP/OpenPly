@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 
@@ -57,8 +58,7 @@ class TrainingTests(unittest.TestCase):
 
     def test_soft_balanced_weights_are_geometric_midpoint(self) -> None:
         target = np.asarray(["a", "a", "a", "a", "b"])
-        weights = resolve_class_weight("soft_balanced", target)
-        self.assertIsInstance(weights, dict)
+        weights = cast(dict[str, float], resolve_class_weight("soft_balanced", target))
         self.assertAlmostEqual(weights["a"], np.sqrt(0.625))
         self.assertAlmostEqual(weights["b"], np.sqrt(2.5))
         self.assertEqual(resolve_class_weight("balanced", target), "balanced")
@@ -78,7 +78,7 @@ class TrainingTests(unittest.TestCase):
 
     def test_miss_only_weight_leaves_other_classes_unweighted(self) -> None:
         target = np.asarray(["good", "good", "good", "good", "miss"])
-        weights = resolve_class_weight("miss_balanced", target)
+        weights = cast(dict[str, float], resolve_class_weight("miss_balanced", target))
         self.assertEqual(weights["good"], 1.0)
         self.assertEqual(weights["miss"], 2.5)
 
