@@ -233,7 +233,7 @@ pub struct MoveFacts {
     /// The decoy was declined and had no follow-up: not Great and not a Brilliant exception.
     pub refuted_sacrifice: bool,
     /// The move captures on the square the opponent just captured on (a recapture). chess.com
-    /// calls essentially none of these Great (2 of 3027 engine-best recaptures in its own labels).
+    /// calls essentially none of these Great (6 of 3,027 engine-best recaptures in its own labels).
     pub recapture: bool,
     /// A live decoy with a follow-up (Berkcan's Bf7+ -> Bh4+), which may be Brilliant even when
     /// the player was already winning.
