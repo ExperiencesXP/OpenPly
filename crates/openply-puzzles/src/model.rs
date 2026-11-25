@@ -1,19 +1,14 @@
 use openply_core::{Color, MoveClass, Speed};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PuzzleSpeedFilter {
+    #[default]
     Any,
     RapidClassical,
     Blitz,
     Bullet,
-}
-
-impl Default for PuzzleSpeedFilter {
-    fn default() -> Self {
-        Self::Any
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
