@@ -330,6 +330,11 @@
 
 /* ---------------------------------------------------------------- review: Deepen ---- */
 
+.an-source {
+  color: var(--c-great);
+  font-weight: var(--fw-bold);
+}
+
 .an-deepen {
   display: inline-flex;
   align-items: center;

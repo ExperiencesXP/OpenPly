@@ -337,12 +337,16 @@ export interface ReviewBundle {
   positions: PlyPosition[];
 }
 
+export type EvaluationSource = 'wasm' | 'desktop' | 'cloud';
+
 export interface PlyPosition {
   ply: number;
   fen_before: string;
   fen_after: string;
   /** Engine alternatives in the position before the move, best first (white-POV-free: mover). */
   lines: { uci: string; score: Score; pv_san: string[]; pv: string[] }[];
+  /** Where this position's evaluation came from; absent for legacy/local evals. */
+  source?: EvaluationSource | null;
   legal_moves: number;
   sacrifice: boolean;
 }

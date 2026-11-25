@@ -1,5 +1,5 @@
 import type { AnalysisProgress } from '../data/appTypes';
-import type { GameAnalysis } from '../data/types';
+import type { EvaluationSource, GameAnalysis, PlyPosition } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
 
 /** Pure helpers for refining an open review while deeper analysis passes land. */
@@ -24,6 +24,16 @@ export function changedPlies(prev: GameAnalysis, next: GameAnalysis): number[] {
 /** Identity of a stored analysis: changes whenever a pass was stored or the depth moved. */
 export function analysisRev(a: Pick<GameAnalysis, 'status' | 'depth' | 'created_at'> | null | undefined): string {
   return a ? `${a.status}|${a.depth}|${a.created_at}` : 'none';
+}
+
+/** Source of the evaluation behind the displayed move (the position before it). */
+export function positionSourceAt(
+  positions: readonly Pick<PlyPosition, 'source'>[],
+  ply: number,
+): EvaluationSource | null {
+  if (positions.length === 0) return null;
+  const index = Math.min(positions.length - 1, Math.max(0, ply - 1));
+  return positions[index]?.source ?? null;
 }
 
 /** Rungs of the pass ladder (fast, deep, maximum). A request stops at its own target. */

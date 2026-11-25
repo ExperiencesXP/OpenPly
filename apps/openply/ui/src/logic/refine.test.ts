@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameAnalysis } from '../data/types';
-import { analysisRev, analysisSummary, changedPlies, isNotAnalysed, needsContinuing, needsRefinement, passLabel } from './refine';
+import { analysisRev, analysisSummary, changedPlies, isNotAnalysed, needsContinuing, needsRefinement, passLabel, positionSourceAt } from './refine';
 
 const analysis = (classes: string[], over: Partial<GameAnalysis> = {}): GameAnalysis =>
   ({ game_id: 'g', status: 'partial', depth: 12, created_at: 1, plies: classes.map((c, i) => ({ ply: i + 1, class: c })), ...over }) as unknown as GameAnalysis;
@@ -27,6 +27,15 @@ describe('refine helpers', () => {
   it('gives a stored analysis a revision that moves with each pass', () => {
     expect(analysisRev(analysis(['best']))).not.toBe(analysisRev(analysis(['best'], { depth: 18 })));
     expect(analysisRev(null)).toBe('none');
+  });
+
+  it('identifies a cloud evaluation at the displayed ply', () => {
+    const positions = [{ source: 'desktop' as const }, { source: 'cloud' as const }, {}];
+    expect(positionSourceAt(positions, 2)).toBe('cloud');
+    expect(positionSourceAt(positions, 1)).toBe('desktop');
+    expect(positionSourceAt(positions, 3)).toBeNull();
+    expect(positionSourceAt(positions, 0)).toBe('desktop');
+    expect(positionSourceAt([], 1)).toBeNull();
   });
 
   it('words the indicator for each state', () => {
