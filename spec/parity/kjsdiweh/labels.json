@@ -1,0 +1,169 @@
+{
+ "source": "chesscom",
+ "game_id": "chesscom:187829337638",
+ "note": "Chess.com Game Review labels supplied by Alexander for ExperiencePoint vs kjsdiwehfiuwehfuew, Live Chess 187829337638 (10 min, 2026-11-23). Labels are per move number: white then black. This is calibration input for the next grading pass, not an assertion that OpenPly currently reproduces every row. The PGN and Stockfish evals are in chesscom-reference-games.json under missed-brilliant-bxf7.",
+ "moves": [
+  {
+   "move": 1,
+   "white": "book",
+   "black": "book"
+  },
+  {
+   "move": 2,
+   "white": "book",
+   "black": "book"
+  },
+  {
+   "move": 3,
+   "white": "book",
+   "black": "book"
+  },
+  {
+   "move": 4,
+   "white": "book",
+   "black": "good"
+  },
+  {
+   "move": 5,
+   "white": "best",
+   "black": "excellent"
+  },
+  {
+   "move": 6,
+   "white": "best",
+   "black": "blunder"
+  },
+  {
+   "move": 7,
+   "white": "great",
+   "black": "best"
+  },
+  {
+   "move": 8,
+   "white": "miss",
+   "black": "forced",
+   "note": "White: Bxf7+ instead is best, not brilliant on this review"
+  },
+  {
+   "move": 9,
+   "white": "best",
+   "black": "best"
+  },
+  {
+   "move": 10,
+   "white": "excellent",
+   "black": "inaccuracy"
+  },
+  {
+   "move": 11,
+   "white": "great",
+   "black": "mistake"
+  },
+  {
+   "move": 12,
+   "white": "best",
+   "black": "mistake"
+  },
+  {
+   "move": 13,
+   "white": "excellent",
+   "black": "excellent"
+  },
+  {
+   "move": 14,
+   "white": "best",
+   "black": "best"
+  },
+  {
+   "move": 15,
+   "white": "best",
+   "black": "excellent"
+  },
+  {
+   "move": 16,
+   "white": "excellent",
+   "black": "best"
+  },
+  {
+   "move": 17,
+   "white": "inaccuracy",
+   "black": "best"
+  },
+  {
+   "move": 18,
+   "white": "great",
+   "black": "good"
+  },
+  {
+   "move": 19,
+   "white": "inaccuracy",
+   "black": "best"
+  },
+  {
+   "move": 20,
+   "white": "best",
+   "black": "mistake"
+  },
+  {
+   "move": 21,
+   "white": "great",
+   "black": "excellent"
+  },
+  {
+   "move": 22,
+   "white": "excellent",
+   "black": "excellent"
+  },
+  {
+   "move": 23,
+   "white": "excellent",
+   "black": "good"
+  },
+  {
+   "move": 24,
+   "white": "excellent",
+   "black": "excellent"
+  },
+  {
+   "move": 25,
+   "white": "best",
+   "black": "excellent"
+  },
+  {
+   "move": 26,
+   "white": "best",
+   "black": "good",
+   "note": "+12 to M10"
+  },
+  {
+   "move": 27,
+   "white": "best",
+   "black": "excellent",
+   "note": "M6"
+  },
+  {
+   "move": 28,
+   "white": "best",
+   "black": "best",
+   "note": "M5"
+  },
+  {
+   "move": 29,
+   "white": "excellent",
+   "black": "best",
+   "note": "M5"
+  },
+  {
+   "move": 30,
+   "white": "best",
+   "black": "inaccuracy",
+   "note": "M1; Ke6 was the reported wrong Good"
+  },
+  {
+   "move": 31,
+   "white": "best",
+   "black": null,
+   "note": "mate"
+  }
+ ]
+}
