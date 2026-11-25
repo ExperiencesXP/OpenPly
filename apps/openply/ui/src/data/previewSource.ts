@@ -755,6 +755,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.practiceBackend.practiceJudge(before, uci, goal);
   }
   practiceBestDefence(before: TablebaseResponse) { return this.practiceBackend.practiceBestDefence(before); }
+  practiceTablebaseEnabled() { return this.practiceBackend.practiceTablebaseEnabled(); }
   practiceSetTablebase(enabled: boolean) { return this.practiceBackend.practiceSetTablebase(enabled); }
   practiceRecordLesson(lessonId: string, succeeded: boolean, plies: number) {
     return this.practiceBackend.practiceRecordLesson(lessonId, succeeded, plies);

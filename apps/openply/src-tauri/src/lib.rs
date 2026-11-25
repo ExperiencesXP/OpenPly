@@ -227,6 +227,7 @@ pub fn run() {
             ipc::practice_tablebase,
             ipc::practice_judge,
             ipc::practice_best_defence,
+            ipc::practice_tablebase_enabled,
             ipc::practice_set_tablebase,
             ipc::practice_record_lesson,
             ipc::practice_mine_repertoire,

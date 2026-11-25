@@ -149,6 +149,10 @@ export class PracticePreviewStore {
     return bestDefence(before);
   }
 
+  async practiceTablebaseEnabled(): Promise<boolean> {
+    return this.enabled;
+  }
+
   async practiceSetTablebase(enabled: boolean): Promise<boolean> {
     this.enabled = enabled;
     return this.enabled;
