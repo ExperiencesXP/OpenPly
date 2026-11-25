@@ -47,6 +47,10 @@ pub enum Route {
         username: String,
     },
     Insights,
+    Train {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        section: Option<String>,
+    },
 }
 
 /// Parse a link (full `openply://…` URL, or the bare `game/<id>` form the bridge uses).
@@ -163,6 +167,22 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
                 return Err("openply://insights takes no path".to_string());
             }
             Route::Insights
+        }
+        "train" | "puzzles" => {
+            let mut section = if head == "puzzles" {
+                Some("puzzles".to_string())
+            } else {
+                tail.first()
+                    .map(|section| identifier(section))
+                    .transpose()?
+            };
+            if section.as_deref() == Some("") {
+                section = None;
+            }
+            if tail.len() > usize::from(head == "train") {
+                return Err("openply://train takes at most one section".to_string());
+            }
+            Route::Train { section }
         }
         "" => return Err("deep link has no route".to_string()),
         other => {
@@ -287,6 +307,33 @@ mod tests {
                 user: None
             }
         );
+    }
+
+    #[test]
+    fn parses_train_and_the_legacy_puzzles_route() {
+        assert_eq!(
+            parse("openply://train").unwrap().route,
+            Route::Train { section: None }
+        );
+        assert_eq!(
+            parse("openply://train/puzzles").unwrap().route,
+            Route::Train {
+                section: Some("puzzles".into())
+            }
+        );
+        assert_eq!(
+            parse("openply://train/practice").unwrap().route,
+            Route::Train {
+                section: Some("practice".into())
+            }
+        );
+        assert_eq!(
+            parse("openply://puzzles").unwrap().route,
+            Route::Train {
+                section: Some("puzzles".into())
+            }
+        );
+        assert!(parse("openply://train/puzzles/extra").is_err());
     }
 
     #[test]

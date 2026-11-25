@@ -7,6 +7,7 @@ members = [
   "crates/openply-engine",
   "crates/openply-import",
   "crates/openply-insights",
+  "crates/openply-puzzles",
   "crates/openply-link",
   "crates/openply-practice",
   "apps/openply/src-tauri",
@@ -28,6 +29,7 @@ openply-coach = { path = "crates/openply-coach" }
 openply-engine = { path = "crates/openply-engine" }
 openply-import = { path = "crates/openply-import" }
 openply-insights = { path = "crates/openply-insights" }
+openply-puzzles = { path = "crates/openply-puzzles" }
 openply-link = { path = "crates/openply-link" }
 openply-practice = { path = "crates/openply-practice" }
 
@@ -45,6 +47,7 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"
 directories = "6"
 regex = "1"
 tempfile = "3"
+zstd = "0.13"
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }

@@ -86,7 +86,8 @@ export type DeepLinkRoute =
   | { kind: 'open'; pgn: string }
   | { kind: 'import'; source: string; user?: string }
   | { kind: 'player'; platform: string; username: string }
-  | { kind: 'insights' };
+  | { kind: 'insights' }
+  | { kind: 'train'; section?: string };
 
 export type DeepLinkEvent = DeepLinkRoute & { url?: string };
 
