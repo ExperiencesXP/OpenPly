@@ -2885,6 +2885,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "openply-practice"
+version = "0.1.0"
+dependencies = [
+ "openply-analysis",
+ "openply-core",
+ "openply-import",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "shakmaty",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "openssl-probe"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

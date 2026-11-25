@@ -1,0 +1,19 @@
+[
+  { "id": "mate-in-one", "category": "win", "dtm": 1, "dtz": 1 },
+  { "id": "king-queen-mate", "category": "win", "dtm": 7, "dtz": 7 },
+  { "id": "king-rook-mate", "category": "win", "dtm": 25, "dtz": 25 },
+  { "id": "two-bishops-mate", "category": "win", "dtm": 27, "dtz": 27 },
+  { "id": "bishop-knight-mate", "category": "win", "dtm": 59, "dtz": 59 },
+  { "id": "opposition", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "key-squares", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "outside-passed-pawn", "category": "win", "dtm": 31, "dtz": 1 },
+  { "id": "square-of-the-pawn", "category": "win", "dtm": 37, "dtz": 1 },
+  { "id": "pawn-breakthrough", "category": "win", "dtm": null, "dtz": 1 },
+  { "id": "lucena", "category": "win", "dtm": 37, "dtz": 15 },
+  { "id": "philidor", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "vancura", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "cutting-king-off", "category": "win", "dtm": 7, "dtz": 5 },
+  { "id": "wrong-coloured-bishop", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "knight-against-pawn", "category": "draw", "dtm": 0, "dtz": 0 },
+  { "id": "queen-against-pawn", "category": "win", "dtm": 21, "dtz": 5 }
+]
