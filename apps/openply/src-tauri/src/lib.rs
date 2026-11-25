@@ -23,6 +23,7 @@ pub mod error;
 pub mod insights;
 pub mod ipc;
 pub mod practice;
+pub mod puzzles;
 pub mod queue;
 pub mod sealed_live;
 pub mod settings;
@@ -188,10 +189,15 @@ pub fn run() {
                 }
             });
             // A link that started this process is reported here rather than through the event.
+            // The webview subscribes during Shell.start(), so defer delivery until it has mounted.
             if let Ok(Some(urls)) = app.deep_link().get_current() {
-                for url in urls {
-                    dispatch_link(&handle, url.as_str());
-                }
+                let startup = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                    for url in urls {
+                        dispatch_link(&startup, url.as_str());
+                    }
+                });
             }
             // On Windows and Linux the scheme registration is a registry/desktop entry for a built
             // binary, so development registers the configured schemes for the running executable.
@@ -243,6 +249,19 @@ pub fn run() {
             ipc::practice_choose_move,
             ipc::practice_from_game,
             ipc::practice_finish,
+            ipc::puzzle_counts,
+            ipc::list_puzzles,
+            ipc::daily_puzzle,
+            ipc::generate_puzzles,
+            ipc::record_puzzle_attempt,
+            ipc::puzzle_stats,
+            ipc::puzzle_history,
+            ipc::puzzle_theme_rates,
+            ipc::remove_puzzle_database,
+            ipc::lichess_puzzle_info,
+            ipc::download_puzzle_database,
+            ipc::puzzle_download_status,
+            ipc::cancel_puzzle_download,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");

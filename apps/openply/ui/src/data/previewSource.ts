@@ -27,6 +27,11 @@ import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './previewInsights';
+import { PreviewPuzzleStore } from './previewPuzzles';
+import type {
+  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+} from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
 import {
   type Color,
@@ -181,6 +186,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private progressHandlers = new Set<(p: AnalysisProgress) => void>();
   private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
+  private puzzleBackend = new PreviewPuzzleStore();
   private settingsCache: ReviewSettings | null = null;
   private linkInstalled = false;
   private ready: Promise<void>;
@@ -640,6 +646,60 @@ export class PreviewSource extends FixtureSource implements AppSource {
       };
     });
     return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length);
+  }
+
+  puzzleCounts(): Promise<PuzzleCounts> {
+    return this.puzzleBackend.counts();
+  }
+
+  listPuzzles(query: PuzzleQuery): Promise<Puzzle[]> {
+    return this.puzzleBackend.list(query);
+  }
+
+  dailyPuzzle(date: string): Promise<Puzzle | null> {
+    return this.puzzleBackend.daily(date);
+  }
+
+  async generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration> {
+    await this.ready;
+    const bundles = await Promise.all(this.games.slice(0, 3).map((game) => this.getBundle(game.id)));
+    return this.puzzleBackend.generate(bundles, includeOpponent);
+  }
+
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
+    return this.puzzleBackend.record(puzzleId, solved, mode);
+  }
+
+  puzzleStats(): Promise<PuzzleStats> {
+    return this.puzzleBackend.stats();
+  }
+
+  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
+    return this.puzzleBackend.history(limit);
+  }
+
+  puzzleThemeRates(): Promise<ThemeSolveRate[]> {
+    return this.puzzleBackend.themeRates();
+  }
+
+  removePuzzleDatabase(): Promise<number> {
+    return this.puzzleBackend.removeDownloaded();
+  }
+
+  lichessPuzzleInfo(): Promise<LichessPuzzleInfo> {
+    return this.puzzleBackend.lichessInfo();
+  }
+
+  downloadPuzzleDatabase(): Promise<PuzzleImportReport> {
+    return Promise.reject(new Error('The full Lichess database download is available in the desktop app, not the browser preview.'));
+  }
+
+  puzzleDownloadStatus(): Promise<PuzzleDownloadStatus> {
+    return Promise.resolve({ phase: 'idle', url: 'https://database.lichess.org/lichess_db_puzzle.csv.zst', total_bytes: 309751173, downloaded_bytes: 0, imported: 0, rejected: 0, error: null });
+  }
+
+  cancelPuzzleDownload(): Promise<boolean> {
+    return Promise.resolve(false);
   }
 
   async requestAnalysis(id: string): Promise<RequestOutcome> {

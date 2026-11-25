@@ -1,5 +1,23 @@
-use openply_core::{Color, MoveClass};
+use openply_core::{Color, MoveClass, Speed};
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PuzzleSpeedFilter {
+    #[default]
+    Any,
+    RapidClassical,
+    Blitz,
+    Bullet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PuzzleTimeControl {
+    pub raw: String,
+    pub initial_ms: u64,
+    pub increment_ms: u64,
+    pub speed: Option<Speed>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +50,9 @@ pub struct PuzzleOrigin {
     pub opponent: String,
     pub player_color: Color,
     pub mistake_class: MoveClass,
+    /// Added later; old archive rows may not carry it, new generated rows always do.
+    #[serde(default)]
+    pub time_control: Option<PuzzleTimeControl>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +83,8 @@ pub struct PuzzleQuery {
     pub max_rating: Option<i32>,
     /// For game-derived puzzles, only rows whose review is due by this Unix-ms timestamp.
     pub due_before: Option<i64>,
+    #[serde(default)]
+    pub speed_filter: PuzzleSpeedFilter,
     pub limit: usize,
 }
 
@@ -73,7 +96,40 @@ impl Default for PuzzleQuery {
             min_rating: None,
             max_rating: None,
             due_before: None,
+            speed_filter: PuzzleSpeedFilter::Any,
             limit: 50,
+        }
+    }
+}
+
+impl Puzzle {
+    /// 0 = rapid/classical (and slower), 1 = blitz, 2 = bullet, 3 = database/unknown.
+    pub fn speed_rank(&self) -> i32 {
+        let Some(time_control) = self
+            .origin
+            .as_ref()
+            .and_then(|origin| origin.time_control.as_ref())
+        else {
+            return 3;
+        };
+        match time_control.speed {
+            Some(Speed::Rapid | Speed::Classical | Speed::Daily | Speed::Correspondence) => 0,
+            Some(Speed::Blitz) => 1,
+            Some(Speed::Bullet | Speed::UltraBullet) => 2,
+            None if time_control.initial_ms >= 600_000 => 0,
+            None if time_control.initial_ms >= 180_000 => 1,
+            None => 2,
+        }
+    }
+}
+
+impl PuzzleSpeedFilter {
+    pub fn matches(self, speed_rank: i32) -> bool {
+        match self {
+            Self::Any => true,
+            Self::RapidClassical => speed_rank == 0,
+            Self::Blitz => speed_rank == 1,
+            Self::Bullet => speed_rank == 2,
         }
     }
 }
