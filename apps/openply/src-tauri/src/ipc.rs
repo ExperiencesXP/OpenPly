@@ -227,6 +227,11 @@ pub async fn practice_best_defence(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn practice_tablebase_enabled(state: PracticeShared<'_>) -> Result<bool, AppError> {
+    state.tablebase_enabled()
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn practice_set_tablebase(
     state: PracticeShared<'_>,
     enabled: bool,

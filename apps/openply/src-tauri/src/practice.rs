@@ -60,6 +60,10 @@ impl PracticeBackend {
         Ok(self.store().tablebase_enabled()?)
     }
 
+    pub fn tablebase_enabled(&self) -> Result<bool, AppError> {
+        Ok(self.store().tablebase_enabled()?)
+    }
+
     pub async fn tablebase(&self, fen: &str) -> Result<TablebaseResponse, AppError> {
         if let Some(cached) = self.store().cached_tablebase(fen)? {
             return Ok(cached);

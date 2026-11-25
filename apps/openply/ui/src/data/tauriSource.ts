@@ -206,6 +206,10 @@ export class TauriSource implements AppSource {
     return call<TablebaseMove | null>('practice_best_defence', { before });
   }
 
+  async practiceTablebaseEnabled(): Promise<boolean> {
+    return call<boolean>('practice_tablebase_enabled');
+  }
+
   async practiceSetTablebase(enabled: boolean): Promise<boolean> {
     return call<boolean>('practice_set_tablebase', { enabled });
   }

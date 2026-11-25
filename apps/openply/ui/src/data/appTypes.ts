@@ -207,6 +207,7 @@ export interface AppSource extends ReviewSource {
   practiceTablebase(fen: string): Promise<TablebaseResponse>;
   practiceJudge(before: TablebaseResponse, uci: string, goal: PracticeGoal): Promise<PracticeMoveJudgement>;
   practiceBestDefence(before: TablebaseResponse): Promise<TablebaseMove | null>;
+  practiceTablebaseEnabled(): Promise<boolean>;
   practiceSetTablebase(enabled: boolean): Promise<boolean>;
   practiceRecordLesson(lessonId: string, succeeded: boolean, plies: number): Promise<LessonProgress>;
   practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire>;
