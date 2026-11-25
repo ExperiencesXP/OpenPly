@@ -2788,6 +2788,7 @@ dependencies = [
  "openply-insights",
  "openply-link",
  "openply-practice",
+ "openply-principles",
  "openply-puzzles",
  "reqwest",
  "serde",
