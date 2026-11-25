@@ -1,8 +1,9 @@
-//! Native inference for the compact chess.com plain-label model.
+//! Native inference for compact chess.com-trained and local-trained plain-label models.
 //!
 //! The runtime uses only `serde`/`serde_json`: no Python, sklearn, engine or ML library is needed.
-//! [`Model::predict`] reserves `Best` for `played_is_best`, then applies the exported multiclass
-//! histogram-gradient-boosting trees. Probabilities are ordered `[Best, *model.classes()]`.
+//! [`Model::embedded`] retains the chess.com-trained baseline; [`Model::local_embedded`] loads the
+//! separate local candidate explicitly. Deterministic Best bypasses learned inference. Model
+//! probabilities use the exported class order, with Best prepended only when it is not learned.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -174,7 +175,8 @@ fn combined_expected_points(score_cp: f64) -> f64 {
     0.85 * expected_points(score_cp, 125.0) + 0.15 * expected_points(score_cp, 3300.0)
 }
 
-/// A predicted plain label and probabilities in `[Best, *classes]` order.
+/// A predicted plain label and probabilities in exported class order, with Best prepended when
+/// the learned model does not already contain it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prediction {
     pub label: String,
