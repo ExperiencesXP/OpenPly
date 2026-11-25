@@ -42,6 +42,7 @@ pub fn game(id: &str, day: i64, color: Color, outcome: Outcome, opening: &str) -
         opening_name: Some(opening.to_string()),
         budget_ms: 4500,
         analysis: None,
+        principles: Vec::new(),
     }
 }
 
