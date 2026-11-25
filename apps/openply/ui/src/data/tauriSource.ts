@@ -34,6 +34,10 @@ import type {
 } from './appTypes';
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
+import type {
+  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+} from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
 import type { CoachNote, Game, GameAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
@@ -155,6 +159,58 @@ export class TauriSource implements AppSource {
 
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport> {
     return call<InsightsReport>('get_insights', { filter });
+  }
+
+  puzzleCounts(): Promise<PuzzleCounts> {
+    return call<PuzzleCounts>('puzzle_counts');
+  }
+
+  listPuzzles(query: PuzzleQuery): Promise<Puzzle[]> {
+    return call<Puzzle[]>('list_puzzles', { query });
+  }
+
+  dailyPuzzle(date: string): Promise<Puzzle | null> {
+    return call<Puzzle | null>('daily_puzzle', { date });
+  }
+
+  generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration> {
+    return call<PuzzleGeneration>('generate_puzzles', { include_opponent: includeOpponent });
+  }
+
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
+    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode });
+  }
+
+  puzzleStats(): Promise<PuzzleStats> {
+    return call<PuzzleStats>('puzzle_stats');
+  }
+
+  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
+    return call<AttemptRecord[]>('puzzle_history', { limit });
+  }
+
+  puzzleThemeRates(): Promise<ThemeSolveRate[]> {
+    return call<ThemeSolveRate[]>('puzzle_theme_rates');
+  }
+
+  removePuzzleDatabase(): Promise<number> {
+    return call<number>('remove_puzzle_database');
+  }
+
+  lichessPuzzleInfo(): Promise<LichessPuzzleInfo> {
+    return call<LichessPuzzleInfo>('lichess_puzzle_info');
+  }
+
+  downloadPuzzleDatabase(): Promise<PuzzleImportReport> {
+    return call<PuzzleImportReport>('download_puzzle_database');
+  }
+
+  puzzleDownloadStatus(): Promise<PuzzleDownloadStatus> {
+    return call<PuzzleDownloadStatus>('puzzle_download_status');
+  }
+
+  cancelPuzzleDownload(): Promise<boolean> {
+    return call<boolean>('cancel_puzzle_download');
   }
 
   requestAnalysis(id: string): Promise<RequestOutcome> {

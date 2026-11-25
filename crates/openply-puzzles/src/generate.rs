@@ -5,7 +5,7 @@ use shakmaty::Position;
 use shakmaty::uci::UciMove;
 
 use crate::csv::{play, position};
-use crate::model::{Puzzle, PuzzleConvention, PuzzleOrigin, PuzzleSource};
+use crate::model::{Puzzle, PuzzleConvention, PuzzleOrigin, PuzzleSource, PuzzleTimeControl};
 
 const CLEAR_WIN_CP: i32 = 250;
 const ALTERNATIVE_TOLERANCE_CP: i32 = 50;
@@ -114,6 +114,12 @@ pub fn generate_from_analysis(
                 opponent,
                 player_color: ply.color,
                 mistake_class: ply.class,
+                time_control: Some(PuzzleTimeControl {
+                    raw: game.time_control.raw.clone(),
+                    initial_ms: game.time_control.initial_ms,
+                    increment_ms: game.time_control.increment_ms,
+                    speed: game.time_control.speed,
+                }),
             }),
             accepted_moves,
             daily_date: None,

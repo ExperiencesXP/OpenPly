@@ -1,0 +1,163 @@
+import { Chess } from 'chess.js';
+import starterCsv from '../../../../../crates/openply-puzzles/data/lichess-starter.csv?raw';
+import type {
+  AttemptOutcome, AttemptRecord, GlickoRating, LichessPuzzleInfo, Puzzle, PuzzleCounts,
+  PuzzleGeneration, PuzzleQuery, PuzzleStats, ThemeSolveRate,
+} from './puzzleTypes';
+import type { ReviewBundle, Score } from './types';
+
+function parseStarter(): Puzzle[] {
+  return starterCsv.trim().split(/\r?\n/).slice(1).map((line) => {
+    const f = line.split(',');
+    return {
+      id: f[0] as string, fen: f[1] as string, moves: (f[2] as string).split(' '), convention: 'opponent-first',
+      rating: Number(f[3]), rating_deviation: Number(f[4]), popularity: Number(f[5]), plays: Number(f[6]),
+      themes: (f[7] ?? '').split(' ').filter(Boolean), game_url: f[8] || null,
+      opening_tags: (f[9] ?? '').split(' ').filter(Boolean), source: 'lichess_starter', origin: null,
+      accepted_moves: [], daily_date: f[10] ? Number(f[10]) : null,
+    };
+  });
+}
+
+function hash(text: string): number {
+  let value = 0xcbf29ce4;
+  for (const byte of new TextEncoder().encode(text)) value = Math.imul(value ^ byte, 0x1000001b3) >>> 0;
+  return value;
+}
+
+/** Browser-only adapter over the same starter data and wire shapes as the desktop backend. */
+export class PreviewPuzzleStore {
+  private puzzles = new Map(parseStarter().map((puzzle) => [puzzle.id, puzzle]));
+  private attempts: AttemptRecord[] = [];
+  private rating: GlickoRating = { rating: 1500, deviation: 200, volatility: 0.06 };
+  private reviews = new Map<string, { dueAt: number; lapses: number }>();
+
+  async counts(): Promise<PuzzleCounts> {
+    const values = [...this.puzzles.values()];
+    const starter = values.filter((p) => p.source === 'lichess_starter').length;
+    const downloaded = values.filter((p) => p.source === 'lichess').length;
+    const game = values.filter((p) => p.source === 'game').length;
+    return { starter, downloaded, game, total: values.length };
+  }
+
+  async list(query: PuzzleQuery): Promise<Puzzle[]> {
+    return [...this.puzzles.values()].filter((puzzle) =>
+      (!query.source || puzzle.source === query.source)
+      && (!query.theme || puzzle.themes.includes(query.theme))
+      && (query.min_rating === undefined || puzzle.rating >= query.min_rating)
+      && (query.max_rating === undefined || puzzle.rating <= query.max_rating)
+      && (query.due_before === undefined || (this.reviews.get(puzzle.id)?.dueAt ?? Number.POSITIVE_INFINITY) <= query.due_before),
+    ).sort((a, b) => a.rating - b.rating || a.id.localeCompare(b.id)).slice(0, query.limit);
+  }
+
+  async daily(date: string): Promise<Puzzle | null> {
+    const pool = [...this.puzzles.values()].filter((p) => p.source !== 'game').sort((a, b) => a.id.localeCompare(b.id));
+    return pool[hash(date) % pool.length] ?? null;
+  }
+
+  importPuzzles(puzzles: Puzzle[]): number {
+    let inserted = 0;
+    for (const puzzle of puzzles) {
+      if (!this.puzzles.has(puzzle.id)) inserted += 1;
+      this.puzzles.set(puzzle.id, puzzle);
+    }
+    return inserted;
+  }
+
+  async generate(bundles: ReviewBundle[], includeOpponent: boolean): Promise<PuzzleGeneration> {
+    const generated = bundles.flatMap((bundle) => generateFromBundle(bundle, includeOpponent));
+    return { games: bundles.length, generated: generated.length, inserted: this.importPuzzles(generated) };
+  }
+
+  async record(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
+    const before = this.rating.rating;
+    this.rating = { ...this.rating, rating: Math.max(100, before + (solved ? 14 : -18)), deviation: Math.max(30, this.rating.deviation * 0.94) };
+    this.attempts.unshift({ puzzle_id: puzzleId, mode, solved, played_at: Date.now(), rating_before: before, rating_after: this.rating.rating, deviation_after: this.rating.deviation, volatility_after: this.rating.volatility });
+    const puzzle = this.puzzles.get(puzzleId);
+    let dueAt: number | null = null;
+    if (puzzle?.source === 'game') {
+      const previous = this.reviews.get(puzzleId)?.lapses ?? 0;
+      const lapses = solved ? 0 : previous + 1;
+      const days = solved ? 21 : [1, 3, 7, 21][Math.min(3, lapses - 1)] as number;
+      dueAt = Date.now() + days * 86_400_000;
+      this.reviews.set(puzzleId, { dueAt, lapses });
+    }
+    return { rating: this.rating, due_at: dueAt };
+  }
+
+  async stats(): Promise<PuzzleStats> {
+    return { rating: this.rating, attempts: this.attempts.length, solved: this.attempts.filter((a) => a.solved).length, current_streak: this.attempts.findIndex((a) => !a.solved) < 0 ? this.attempts.length : this.attempts.findIndex((a) => !a.solved) };
+  }
+
+  async history(limit: number): Promise<AttemptRecord[]> {
+    return this.attempts.slice(0, limit);
+  }
+
+  async themeRates(): Promise<ThemeSolveRate[]> {
+    const rates = new Map<string, { attempts: number; solved: number }>();
+    for (const attempt of this.attempts) {
+      for (const theme of this.puzzles.get(attempt.puzzle_id)?.themes ?? []) {
+        const current = rates.get(theme) ?? { attempts: 0, solved: 0 };
+        current.attempts += 1;
+        current.solved += Number(attempt.solved);
+        rates.set(theme, current);
+      }
+    }
+    return [...rates].map(([theme, value]) => ({ theme, ...value, rate: value.solved / value.attempts })).sort((a, b) => b.attempts - a.attempts);
+  }
+
+  async removeDownloaded(): Promise<number> {
+    const before = this.puzzles.size;
+    for (const [id, puzzle] of this.puzzles) if (puzzle.source === 'lichess') this.puzzles.delete(id);
+    return before - this.puzzles.size;
+  }
+
+  async lichessInfo(): Promise<LichessPuzzleInfo> {
+    return {
+      url: 'https://database.lichess.org/lichess_db_puzzle.csv.zst',
+      licence: 'Database exports are released under the Creative Commons CC0 license.',
+      compressed_size: 309_751_173,
+      columns: 'PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate',
+    };
+  }
+}
+
+function clearWin(score: Score): boolean {
+  return score.kind === 'mate' ? score.value > 0 : score.value >= 250;
+}
+
+function generateFromBundle(bundle: ReviewBundle, includeOpponent: boolean): Puzzle[] {
+  const result: Puzzle[] = [];
+  for (const ply of bundle.analysis.plies) {
+    if (!['mistake', 'blunder', 'miss'].includes(ply.class) || !clearWin(ply.score_before) || ply.best_pv.length === 0) continue;
+    if (bundle.game.user_color && ply.color !== bundle.game.user_color && !includeOpponent) continue;
+    const position = bundle.positions.find((candidate) => candidate.ply === ply.ply);
+    if (!position) continue;
+    const board = new Chess(position.fen_before);
+    const line: string[] = [];
+    try {
+      for (const uci of ply.best_pv.slice(0, 9)) {
+        board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4, 5) || undefined });
+        line.push(uci);
+        if (board.isCheckmate()) break;
+      }
+    } catch {
+      continue;
+    }
+    if (line.length % 2 === 0) line.pop();
+    if (line.length === 0) continue;
+    const themes = ply.motifs.map((motif) => motif === 'hanging_piece' ? 'hangingPiece' : motif === 'back_rank_threat' ? 'backRankMate' : motif === 'discovered_attack' ? 'discoveredAttack' : motif === 'trapped_piece' ? 'trappedPiece' : motif === 'pin_absolute' || motif === 'pin_relative' ? 'pin' : motif);
+    if (ply.score_before.kind === 'mate') themes.push('mate', `mateIn${Math.ceil(line.length / 2)}`);
+    if ((ply.sacrificed_material ?? 0) >= 2) themes.push('sacrifice');
+    const opponent = ply.color === 'w' ? bundle.game.black.name : bundle.game.white.name;
+    const rating = (ply.color === 'w' ? bundle.game.white.rating : bundle.game.black.rating) ?? 1500;
+    result.push({
+      id: `game:${bundle.game.id}:${ply.ply}`, fen: position.fen_before, moves: line, convention: 'solver-first', rating,
+      rating_deviation: 200, popularity: 0, plays: 0, themes: [...new Set(themes)], game_url: bundle.game.url,
+      opening_tags: bundle.game.opening ? [bundle.game.opening.name] : [], source: 'game',
+      origin: { game_id: bundle.game.id, ply: ply.ply, opponent, player_color: ply.color, mistake_class: ply.class },
+      accepted_moves: position.lines.filter((line) => line.uci !== ply.best_pv[0] && clearWin(line.score)).map((line) => line.uci), daily_date: null,
+    });
+  }
+  return result;
+}

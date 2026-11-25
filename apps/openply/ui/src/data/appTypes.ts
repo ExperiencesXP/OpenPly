@@ -11,6 +11,10 @@ import type {
   ReviewSettings,
   Speed,
 } from './types';
+import type {
+  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+} from './puzzleTypes';
 import type { ReviewSource } from './source';
 
 /**
@@ -188,6 +192,21 @@ export interface AppSource extends ReviewSource {
 
   /** The insights report (claims, focus list, trend series) for the archive owner's games. Desktop command: `get_insights`. */
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
+
+  /** Local-first puzzle training. Desktop commands mirror these method names in snake_case. */
+  puzzleCounts(): Promise<PuzzleCounts>;
+  listPuzzles(query: PuzzleQuery): Promise<Puzzle[]>;
+  dailyPuzzle(date: string): Promise<Puzzle | null>;
+  generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration>;
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome>;
+  puzzleStats(): Promise<PuzzleStats>;
+  puzzleHistory(limit: number): Promise<AttemptRecord[]>;
+  puzzleThemeRates(): Promise<ThemeSolveRate[]>;
+  removePuzzleDatabase(): Promise<number>;
+  lichessPuzzleInfo(): Promise<LichessPuzzleInfo>;
+  downloadPuzzleDatabase(): Promise<PuzzleImportReport>;
+  puzzleDownloadStatus(): Promise<PuzzleDownloadStatus>;
+  cancelPuzzleDownload(): Promise<boolean>;
 
   requestAnalysis(id: string): Promise<RequestOutcome>;
   cancelAnalysis(id: string): Promise<boolean>;
