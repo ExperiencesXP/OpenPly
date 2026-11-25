@@ -98,7 +98,7 @@ class CalibrationTests(unittest.TestCase):
                 "mover_elo": 3000,
                 "chesscom": {"is_capture": "0", "is_check": "0"},
             }
-            for label, time_class in (("a", "bullet"), ("a", "bullet"), ("b", "blitz"), ("b", "blitz"))
+            for label, time_class in (("a", "bullet"), ("a", "blitz"), ("b", "bullet"), ("b", "blitz"))
         ]
         source = {
             "labels": {"a": 75, "b": 25},

@@ -16,9 +16,11 @@ import csv
 import gzip
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import queue
+import statistics
 import subprocess
 import threading
 import time
@@ -659,6 +661,142 @@ def run_evaluation(args: argparse.Namespace) -> None:
             engine.close()
         summary["engine_stopped"] = True
         persist(status)
+
+
+def weighted_median(values: list[float], weights: list[float]) -> float:
+    if len(values) != len(weights) or not values:
+        raise ValueError("weighted median needs equally sized, non-empty values and weights")
+    total = sum(weights)
+    if total <= 0:
+        raise ValueError("weighted median needs positive total weight")
+    ordered = sorted(zip(values, weights))
+    cumulative = 0.0
+    for value, weight in ordered:
+        cumulative += weight
+        if cumulative >= total / 2:
+            return value
+    return ordered[-1][0]
+
+
+def _fit_metrics(
+    pairs: list[tuple[float, float]],
+    weights: list[float],
+    slope: float | None,
+    intercept: float | None,
+    method: str,
+) -> dict[str, Any]:
+    n = len(pairs)
+    result: dict[str, Any] = {
+        "method": method,
+        "n": n,
+        "weight_sum": sum(weights),
+        "slope": slope,
+        "intercept_cp": intercept,
+        "median_absolute_error_cp": None,
+        "mean_absolute_error_cp": None,
+        "mean_error_chesscom_minus_local_cp": None,
+        "r_squared": None,
+    }
+    if not pairs or slope is None or intercept is None:
+        return result
+    errors = [y - (slope * x + intercept) for x, y in pairs]
+    absolute = [abs(error) for error in errors]
+    total = sum(weights)
+    result["median_absolute_error_cp"] = weighted_median(absolute, weights)
+    result["mean_absolute_error_cp"] = sum(w * error for w, error in zip(weights, absolute)) / total
+    result["mean_error_chesscom_minus_local_cp"] = sum(
+        w * (y - x) for w, (x, y) in zip(weights, pairs)
+    ) / total
+    mean_y = sum(w * y for w, (_, y) in zip(weights, pairs)) / total
+    total_squares = sum(w * (y - mean_y) ** 2 for w, (_, y) in zip(weights, pairs))
+    residual_squares = sum(w * error**2 for w, error in zip(weights, errors))
+    result["r_squared"] = 1 - residual_squares / total_squares if total_squares > 0 else None
+    return result
+
+
+def regression(
+    pairs: list[tuple[float, float]], weights: list[float] | None = None
+) -> dict[str, Any]:
+    """Weighted OLS for ``chesscom_cp = slope * local_cp + intercept``."""
+
+    if not pairs:
+        return _fit_metrics([], [], None, None, "ols")
+    ws = [1.0] * len(pairs) if weights is None else weights
+    if len(ws) != len(pairs) or sum(ws) <= 0:
+        raise ValueError("regression weights must match pairs and have positive sum")
+    total = sum(ws)
+    mean_x = sum(w * x for w, (x, _) in zip(ws, pairs)) / total
+    mean_y = sum(w * y for w, (_, y) in zip(ws, pairs)) / total
+    denominator = sum(w * (x - mean_x) ** 2 for w, (x, _) in zip(ws, pairs))
+    if denominator == 0:
+        return _fit_metrics(pairs, ws, None, None, "ols")
+    numerator = sum(w * (x - mean_x) * (y - mean_y) for w, (x, y) in zip(ws, pairs))
+    slope = numerator / denominator
+    return _fit_metrics(pairs, ws, slope, mean_y - slope * mean_x, "ols")
+
+
+def theil_sen(
+    pairs: list[tuple[float, float]], weights: list[float] | None = None
+) -> dict[str, Any]:
+    """Weighted Theil-Sen fit, robust to extreme engine/chess.com eval disagreements."""
+
+    if not pairs:
+        return _fit_metrics([], [], None, None, "theil_sen")
+    ws = [1.0] * len(pairs) if weights is None else weights
+    if len(ws) != len(pairs) or sum(ws) <= 0:
+        raise ValueError("fit weights must match pairs and have positive sum")
+    slopes: list[float] = []
+    slope_weights: list[float] = []
+    for index, (x1, y1) in enumerate(pairs):
+        for other in range(index + 1, len(pairs)):
+            x2, y2 = pairs[other]
+            if x1 == x2:
+                continue
+            slopes.append((y2 - y1) / (x2 - x1))
+            slope_weights.append(math.sqrt(ws[index] * ws[other]))
+    if not slopes:
+        return _fit_metrics(pairs, ws, None, None, "theil_sen")
+    slope = weighted_median(slopes, slope_weights)
+    intercept = weighted_median([y - slope * x for x, y in pairs], ws)
+    return _fit_metrics(pairs, ws, slope, intercept, "theil_sen")
+
+
+def raking_weights(
+    records: list[dict[str, Any]], source_counts: dict[str, dict[str, int]], iterations: int = 20
+) -> list[float]:
+    """Rake sample weights to all four public-corpus marginal distributions."""
+
+    if not records:
+        return []
+    weights = [1.0] * len(records)
+    dimensions = {
+        "labels": lambda record: record["chesscom_class"],
+        "time_classes": lambda record: record["time_class"],
+        "rating_buckets": lambda record: rating_bucket({"mover_elo": str(record["mover_elo"])}),
+        "tactical": lambda record: "tactical"
+        if record["chesscom"].get("is_capture") == "1" or record["chesscom"].get("is_check") == "1"
+        else "quiet",
+    }
+    for _ in range(iterations):
+        for dimension, key_of in dimensions.items():
+            targets = source_counts[dimension]
+            target_total = sum(targets.values())
+            groups: dict[str, list[int]] = {}
+            for index, record in enumerate(records):
+                groups.setdefault(key_of(record), []).append(index)
+            total = sum(weights)
+            for group, indices in groups.items():
+                if group not in targets:
+                    continue
+                current = sum(weights[index] for index in indices) / total
+                if current == 0:
+                    continue
+                factor = (targets[group] / target_total) / current
+                for index in indices:
+                    weights[index] *= factor
+            normaliser = len(weights) / sum(weights)
+            weights = [weight * normaliser for weight in weights]
+    return weights
 
 
 def build_parser() -> argparse.ArgumentParser:
