@@ -33,7 +33,7 @@ fn every_lesson_is_legal_and_matches_its_recorded_tablebase_result() {
             .find(|lesson| lesson.id == fixture.id)
             .unwrap_or_else(|| panic!("missing lesson {}", fixture.id));
         assert!(ids.insert(&lesson.id), "duplicate lesson id");
-        let chess = position(&lesson.fen);
+        let chess = position(lesson.fen);
         let pieces = chess.board().occupied().count();
         assert!(pieces <= 7, "{} has {pieces} pieces", lesson.id);
         assert!(!lesson.title.is_empty());
