@@ -8,7 +8,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from fetch import ArchiveClient, backoff_seconds, game_id_from_url, normalise_api_game
+from fetch import (
+    ArchiveClient,
+    backoff_seconds,
+    choose_archives,
+    game_id_from_url,
+    load_phase1_targets,
+    normalise_api_game,
+)
 
 
 PAYLOAD = {
@@ -79,6 +86,24 @@ class FetchTests(unittest.TestCase):
                 envelope = json.load(cached)
             self.assertEqual(envelope["payload"], PAYLOAD)
             self.assertIn("api.chess.com/pub/player/someuser/games/2026/11", envelope["source_url"])
+
+    def test_phase1_pgn_month_and_shared_archive_choice(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            csv_path = root / "moves.csv.gz"
+            with gzip.open(csv_path, "wt", encoding="utf-8", newline="") as output:
+                output.write("game_id,ply,chesscom_class,white,black\n")
+                output.write("123456,1,best,Anchor,Opponent\n")
+            pgn_path = root / "games.pgn"
+            pgn_path.write_text(
+                '[Event "Live Chess"]\n[UTCDate "2025.11.05"]\n'
+                '[Link "https://www.chess.com/game/live/123456"]\n\n1. e4 *\n',
+                encoding="utf-8",
+            )
+            targets, missing = load_phase1_targets(csv_path, pgn_path)
+            self.assertEqual(missing, [])
+            self.assertEqual(targets["123456"]["month"], "2025-11")
+            self.assertEqual(choose_archives(targets)["123456"], ("opponent", "2025-11"))
 
     def test_backoff_schedule(self):
         self.assertEqual([backoff_seconds(attempt) for attempt in range(5)], [2, 4, 8, 16, 32])
