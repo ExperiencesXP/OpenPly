@@ -104,11 +104,11 @@ pub fn game(id: &str) -> Game {
         started_at: Some(T0),
         initial_fen: START_FEN.into(),
         moves: moves(),
-        opening: Some(Opening {
-            eco: Some("C20".into()),
-            name: "King's Pawn Game".into(),
-            book_plies: Some(4),
-        }),
+        opening: Some(Opening::new(
+            Some("C20".into()),
+            "King's Pawn Game".into(),
+            Some(4),
+        )),
         pgn: String::new(),
         tags: Vec::new(),
         favourite: false,

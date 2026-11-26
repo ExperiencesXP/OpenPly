@@ -228,6 +228,58 @@ export type RequestOutcome = 'queued' | 'already_queued' | 'already_running';
 
 export type Unsubscribe = () => void;
 
+export type ExplorerDatabase = 'masters' | 'lichess';
+
+export interface ExplorerGame {
+  id: string;
+  opponent: string;
+  color: Color;
+  result: GameResult;
+  started_at: number | null;
+  ply: number;
+}
+
+export interface ArchiveMove {
+  san: string;
+  uci: string;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  score: number;
+  last_played: number | null;
+  game_ids: string[];
+}
+
+export interface ArchiveExplorer {
+  fen: string;
+  opening: import('./types').Opening | null;
+  own_games: ExplorerGame[];
+  moves: ArchiveMove[];
+}
+
+export interface RemoteMove {
+  uci: string;
+  san: string;
+  average_rating: number | null;
+  white: number;
+  draws: number;
+  black: number;
+  opening: import('./types').Opening | null;
+}
+
+export interface RemoteExplorer {
+  database: ExplorerDatabase;
+  fen: string;
+  opening: import('./types').Opening | null;
+  white: number;
+  draws: number;
+  black: number;
+  moves: RemoteMove[];
+  requires_token: boolean;
+  cached: boolean;
+}
+
 /** Everything the desktop shell does, on top of the review reads. */
 export interface AppSource extends ReviewSource {
   /** `tauri` inside the desktop app, `preview` for the browser build with fixture data. */
@@ -246,6 +298,9 @@ export interface AppSource extends ReviewSource {
 
   /** The insights report (claims, focus list, trend series) for the archive owner's games. Desktop command: `get_insights`. */
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
+  /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
+  archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
+  openingExplorer?(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer>;
 
   /** Local-first puzzle training. Desktop commands mirror these method names in snake_case. */
   puzzleCounts(): Promise<PuzzleCounts>;

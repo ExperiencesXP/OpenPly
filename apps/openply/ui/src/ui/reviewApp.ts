@@ -1,4 +1,5 @@
 import type { AppSource } from '../data/appTypes';
+import type { ExplorerDatabase } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
 import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
@@ -9,7 +10,7 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, totalPlies } from '../state/selectors';
+import { accuracyFor, fenAtPly, totalPlies } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -18,6 +19,8 @@ import { renderControls } from './controls';
 import { classLabel, fmtAcc } from './format';
 import { escapeHtml, icons } from './icons';
 import { MoveList, MoveStrip } from './moves';
+import { OpeningHeader } from './openingHeader';
+import { OpeningExplorer } from './openingExplorer';
 import { EvalBar, PlayerBars } from './panels';
 import { renderLoadError, renderPending } from './pending';
 import { renderAnalysisPending } from './analysisPending';
@@ -42,6 +45,8 @@ const SHELL = `
       </div>
     </section>
     <aside class="rail" aria-label="Review">
+      <div id="openingHeader"></div>
+      <div id="openingExplorer"></div>
       <div class="coach" id="coach"></div>
       <div class="summary" id="summary"></div>
       <div class="moves" id="moves"></div>
@@ -72,6 +77,8 @@ export class ReviewApp {
   private moveStrip!: MoveStrip;
   private coach!: CoachCard;
   private summary!: SummaryView;
+  private openingHeader!: OpeningHeader;
+  private openingExplorer!: OpeningExplorer;
   private lastTop = '';
   private lastPanel = '';
   private lastPendingBar = '';
@@ -83,7 +90,7 @@ export class ReviewApp {
 
   constructor(
     private readonly host: HTMLElement,
-    source: AppSource,
+    private readonly source: AppSource,
     live: LiveModel,
     private readonly nav: ReviewNav,
   ) {
@@ -105,6 +112,10 @@ export class ReviewApp {
     this.moveStrip = new MoveStrip(this.$('mstrip'));
     this.coach = new CoachCard(this.$('coach'));
     this.summary = new SummaryView(this.$('summary'), ctl);
+    this.openingHeader = new OpeningHeader(this.$('openingHeader'));
+    this.openingExplorer = new OpeningExplorer(this.$('openingExplorer'), this.source, async (token) =>
+      this.ctl.updateSettings({ lichess_explorer_token: token }),
+    );
 
     this.bindEvents();
     this.store.subscribe((s) => this.render(s));
@@ -178,6 +189,23 @@ export class ReviewApp {
     this.renderPanel(s);
     this.renderPendingBar(s);
     this.renderToast(s);
+    if (s.bundle) {
+      const headerPly = s.explore ? s.explore.from + s.explore.history.length - 1 : s.ply;
+      const explorerOpen = s.screen === 'review' && s.expanded['openingExplorer'] === true;
+      this.openingHeader.update({
+        history: s.bundle.openings,
+        ply: headerPly,
+        explorerOpen,
+      });
+      this.openingExplorer.update({
+        fen: s.explore?.fen ?? fenAtPly(s, s.ply),
+        open: explorerOpen,
+        tokenSaved: !!s.settings.lichess_explorer_token?.trim(),
+      });
+    } else {
+      this.openingHeader.clear();
+      this.openingExplorer.update({ fen: '', open: false, tokenSaved: false });
+    }
     if (!s.bundle) return;
 
     this.board.update(s);
@@ -252,7 +280,7 @@ export class ReviewApp {
     const acc = s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const sub = g
-      ? [g.opening?.name, tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
+      ? [tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
           .filter(Boolean)
           .join(' \u00b7 ')
       : '';
@@ -381,6 +409,23 @@ export class ReviewApp {
       case 'retryReveal': ctl.retryReveal(); break;
       case 'endRetry': ctl.endRetry(); break;
       case 'startExplore': ctl.startExplore(); break;
+      case 'toggleOpeningExplorer':
+        this.store.set({ expanded: { ...s.expanded, openingExplorer: s.expanded['openingExplorer'] !== true } });
+        break;
+      case 'explorerDatabase':
+        this.openingExplorer.setDatabase((d['database'] as ExplorerDatabase | undefined) ?? 'masters');
+        break;
+      case 'saveExplorerToken': {
+        const input = this.host.querySelector<HTMLInputElement>('#explorerToken');
+        void this.openingExplorer.saveExplorerToken(input?.value ?? '');
+        break;
+      }
+      case 'playOpeningMove':
+        if (d['uci']) ctl.exploreMove(d['uci']);
+        break;
+      case 'openGame':
+        if (d['id']) this.nav.go({ name: 'review', gameId: d['id'], ply: d['ply'] ? Number(d['ply']) : undefined });
+        break;
       case 'exitExplore': ctl.exitExplore(); break;
       case 'exploreUndo': ctl.exploreUndo(); break;
       case 'visual': {

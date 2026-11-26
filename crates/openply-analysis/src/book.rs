@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use openply_core::Opening;
+use openply_core::{MoveRecord, Opening};
 use shakmaty::fen::{Epd, Fen};
 use shakmaty::san::San;
 use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position};
@@ -37,6 +37,11 @@ const VOLUME_E: &str = include_str!("../data/openings/e.tsv");
 
 /// The five ECO volumes, in the order they are indexed (lower volumes win key collisions).
 const VOLUMES: [&str; 5] = [VOLUME_A, VOLUME_B, VOLUME_C, VOLUME_D, VOLUME_E];
+
+/// Revision stored with every game classification. Reopening an archive with an older or missing
+/// value reclassifies its games from their stored positions.
+pub const OPENING_BOOK_VERSION: &str =
+    "lichess-chess-openings-48a8c0e733facfdc9a3723fe882e51ec28014074";
 
 pub struct OpeningBook {
     /// EPD (board, turn, castling, en passant) -> index into `openings`.
@@ -66,6 +71,29 @@ impl OpeningBook {
     /// Whether the position after a move is still in the book.
     pub fn contains(&self, fen: &str) -> bool {
         self.lookup(fen).is_some()
+    }
+
+    /// Name a game by its deepest named position, walking backwards as the upstream data set
+    /// recommends. Unlike opening-phase detection this deliberately crosses unnamed intermediate
+    /// positions: a Najdorf reached through an unnamed capture sequence is still a Najdorf.
+    pub fn classify(&self, initial_fen: &str, moves: &[MoveRecord]) -> Option<Opening> {
+        for (index, mv) in moves.iter().enumerate().rev() {
+            if let Some(found) = self.lookup(&mv.fen_after) {
+                let mut opening = found.clone();
+                opening.book_plies = Some(u16::try_from(index + 1).unwrap_or(u16::MAX));
+                return Some(opening);
+            }
+        }
+        self.lookup(initial_fen).cloned().map(|mut opening| {
+            opening.book_plies = Some(0);
+            opening
+        })
+    }
+
+    /// Opening at one stepped-to review position. The returned `book_plies` is the book line's
+    /// depth; game-level [`OpeningBook::classify`] replaces it with the game's matching ply.
+    pub fn at(&self, fen: &str) -> Option<Opening> {
+        self.lookup(fen).cloned()
     }
 
     /// Number of named book positions in the bundled data set (one per opening line).
@@ -113,11 +141,8 @@ impl OpeningBook {
                 let Some((position, plies)) = play_pgn(&start, pgn) else {
                     continue;
                 };
-                let opening = Opening {
-                    eco: Some(eco.to_string()),
-                    name: name.to_string(),
-                    book_plies: Some(plies),
-                };
+                let opening = Opening::new(Some(eco.to_string()), name.to_string(), Some(plies))
+                    .with_book_version(OPENING_BOOK_VERSION);
                 let index = book.openings.len();
                 book.openings.push(opening);
                 let (with_ep, without_ep) = keys_of(&position);
@@ -326,5 +351,62 @@ mod tests {
         assert_eq!(pgn_plies("1. e4 c5 2. Nf3"), Some(3));
         assert_eq!(pgn_plies("1... e5"), Some(1));
         assert_eq!(pgn_plies(""), None);
+    }
+
+    #[test]
+    fn game_classification_uses_the_deepest_position_not_a_contiguous_move_run() {
+        let (fens, _) = play(&[
+            "e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6",
+        ]);
+        let moves: Vec<openply_core::MoveRecord> = fens
+            .into_iter()
+            .enumerate()
+            .map(|(index, fen_after)| openply_core::MoveRecord {
+                ply: index as u16 + 1,
+                san: String::new(),
+                uci: String::new(),
+                fen_after,
+                clock_ms: None,
+                think_ms: None,
+            })
+            .collect();
+        let opening = OpeningBook::bundled()
+            .classify(openply_core::START_FEN, &moves)
+            .expect("the Najdorf position names the game despite the earlier unnamed position");
+        assert_eq!(opening.eco.as_deref(), Some("B90"));
+        assert_eq!(opening.name, "Sicilian Defense: Najdorf Variation");
+        assert_eq!(opening.family, "Sicilian Defense");
+        assert_eq!(opening.variation.as_deref(), Some("Najdorf Variation"));
+        assert_eq!(opening.book_plies, Some(10));
+        assert_eq!(opening.book_version.as_deref(), Some(OPENING_BOOK_VERSION));
+    }
+
+    #[test]
+    fn game_classification_is_move_order_independent() {
+        let moves_for = |sans: &[&str]| {
+            let (fens, _) = play(sans);
+            fens.into_iter()
+                .enumerate()
+                .map(|(index, fen_after)| openply_core::MoveRecord {
+                    ply: index as u16 + 1,
+                    san: String::new(),
+                    uci: String::new(),
+                    fen_after,
+                    clock_ms: None,
+                    think_ms: None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let direct = moves_for(&["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+        let transposed = moves_for(&["Nf3", "e5", "e4", "Nc6", "Bb5", "a6"]);
+        let a = OpeningBook::bundled()
+            .classify(openply_core::START_FEN, &direct)
+            .unwrap();
+        let b = OpeningBook::bundled()
+            .classify(openply_core::START_FEN, &transposed)
+            .unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.name, "Ruy Lopez: Morphy Defense");
+        assert_eq!(a.book_plies, Some(6));
     }
 }

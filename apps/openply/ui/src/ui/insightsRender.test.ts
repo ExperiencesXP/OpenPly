@@ -191,6 +191,34 @@ describe('a full report', () => {
     expect(renderOpenings(r, s)).not.toContain('Games in this opening');
   });
 
+  it('drills families down to variations and keeps one-game families in the tail', () => {
+    const family = r.trends.openings.find((row) =>
+      row.variation === null && r.trends.openings.some((child) => child.family === row.family && child.color === row.color && child.variation != null),
+    );
+    expect(family).toBeDefined();
+    const key = `${family?.color}:${family?.name}`;
+    const rareBase = r.trends.openings[0]!;
+    const rare = {
+      ...rareBase,
+      name: 'Rare Opening',
+      family: 'Rare Opening',
+      variation: null,
+      games: 1,
+      wins: 0,
+      draws: 1,
+      losses: 0,
+      score: 0.5,
+      game_ids: [rareBase.game_ids[0]!],
+      example_ids: [rareBase.game_ids[0]!],
+    };
+    const withRare = { ...r, trends: { ...r.trends, openings: [...r.trends.openings, rare] } };
+    const open = renderOpenings(withRare, state(withRare, { expanded: new Set([`op:${key}`]) }));
+    expect(open).toContain('Variations');
+    expect(open).toContain('data-variation=');
+    expect(open).toContain('Rare Opening');
+    expect(open).not.toContain('No opening has been played twice yet');
+  });
+
   it('shows the analysed count with a progress bar and the analyse button', () => {
     const bar = renderAnalysedBar(s);
     expect(bar).toContain(`<b>${r.games_analysed}</b> of <b>${r.games_considered}</b> games analysed`);

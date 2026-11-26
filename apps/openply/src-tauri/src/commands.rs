@@ -253,6 +253,7 @@ pub struct Backend {
     pub(crate) puzzles: PuzzleStore,
     pub(crate) database_path: PathBuf,
     pub(crate) puzzle_download: Arc<DownloadControl>,
+    explorer: crate::openings::OpeningExplorerClient,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -281,6 +282,10 @@ impl Backend {
             std::fs::create_dir_all(parent)?;
         }
         let archive = Archive::open(path)?;
+        let reclassified = crate::openings::recompute_openings(&archive)?;
+        if reclassified > 0 {
+            tracing::info!(games = reclassified, "archive openings recomputed");
+        }
         tracing::info!(archive = %path.display(), "archive opened");
         let puzzles = PuzzleStore::open(path)?;
         puzzles.ensure_starter()?;
@@ -296,6 +301,7 @@ impl Backend {
             puzzles,
             database_path: path.to_path_buf(),
             puzzle_download: Arc::new(DownloadControl::default()),
+            explorer: crate::openings::OpeningExplorerClient::default(),
             settings,
             engine,
             queue: Arc::new(queue),
@@ -384,6 +390,25 @@ impl Backend {
 
     pub fn get_analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
         self.analysis(id)
+    }
+
+    pub fn archive_opening_explorer(
+        &self,
+        fen: &str,
+    ) -> Result<crate::openings::ArchiveExplorer, AppError> {
+        Ok(crate::openings::archive_opening_explorer(
+            &lock(&self.archive),
+            fen,
+        )?)
+    }
+
+    pub async fn opening_explorer(
+        &self,
+        database: crate::openings::ExplorerDatabase,
+        fen: &str,
+    ) -> Result<crate::openings::RemoteExplorer, AppError> {
+        let token = self.settings.get().lichess_explorer_token;
+        self.explorer.lookup(database, fen, token.as_deref()).await
     }
 
     pub fn get_coach_notes(&self, id: &str) -> Result<Vec<CoachNote>, AppError> {
@@ -503,6 +528,13 @@ impl Backend {
         next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
         next.cloud_cdb_evals = next.cloud_cdb_evals.or(current.cloud_cdb_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
+        next.lichess_explorer_token = match next.lichess_explorer_token {
+            Some(token) => {
+                let token = token.trim().to_string();
+                (!token.is_empty()).then_some(token)
+            }
+            None => current.lichess_explorer_token.clone(),
+        };
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next
             .engine_threads
@@ -2128,11 +2160,11 @@ mod tests {
     fn an_opening_and_the_star_reach_the_row() {
         let (_dir, backend) = backend();
         let (mut game, _evals) = testing::analysed_fixture();
-        game.opening = Some(openply_core::Opening {
-            eco: Some("C20".into()),
-            name: "King's Pawn Game".into(),
-            book_plies: Some(2),
-        });
+        game.opening = Some(openply_core::Opening::new(
+            Some("C20".into()),
+            "King's Pawn Game".into(),
+            Some(2),
+        ));
         game.favourite = true;
         backend.store_parsed(vec![Ok(game)]);
 

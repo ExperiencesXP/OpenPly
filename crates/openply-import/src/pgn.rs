@@ -14,10 +14,11 @@ use pgn_reader::{Outcome, RawComment, Reader, SanPlus, Visitor};
 use shakmaty::{CastlingMode, Chess, EnPassantMode, Position, fen::Fen};
 use time::{Date, Month};
 
+use openply_analysis::book::OpeningBook;
 use openply_core::ids::{CanonicalKey, GameIdentity, derive_identity, link_reference};
 use openply_core::timecontrol::{parse_pgn_time_control, speed_for_platform, think_times};
 use openply_core::{
-    Color, Game, GameId, GameResult, MoveRecord, Opening, Platform, Player, Source, SpeedOrigin,
+    Color, Game, GameId, GameResult, MoveRecord, Platform, Player, Source, SpeedOrigin,
 };
 
 use crate::{ImportError, Result};
@@ -172,13 +173,18 @@ fn parse_block(
         started_at,
         initial_fen,
         moves,
-        opening: read_opening(&headers),
+        opening: None,
         pgn: block.trim().to_string(),
         tags: Vec::new(),
         favourite: false,
         imported_at: now_ms,
         updated_at: now_ms,
     };
+
+    // The embedded CC0 book is authoritative for every source. Platform headers often carry only
+    // an ECO code (or a platform-specific name); positions give one consistent, transposition-safe
+    // classification for chess.com, Lichess and pasted PGNs alike.
+    game.opening = OpeningBook::bundled().classify(&game.initial_fen, &game.moves);
 
     let identity = derive_identity(
         identity_link(&headers, platform).as_deref(),
@@ -389,25 +395,6 @@ fn read_player(headers: &Headers, color: &str) -> Player {
             .get(&format!("{color}Title"))
             .filter(|value| !value.is_empty())
             .map(str::to_string),
-    }
-}
-
-fn read_opening(headers: &Headers) -> Option<Opening> {
-    let eco = headers
-        .get("ECO")
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    let name = headers
-        .get("Opening")
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    match (eco, name) {
-        (None, None) => None,
-        (eco, name) => Some(Opening {
-            eco,
-            name: name.unwrap_or_default(),
-            book_plies: None,
-        }),
     }
 }
 

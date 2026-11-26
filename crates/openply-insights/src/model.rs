@@ -292,7 +292,11 @@ pub struct Series {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpeningRow {
     pub color: Color,
+    /// Family row: the family name. Variation row: the full `Family: Variation` name.
     pub name: String,
+    pub family: String,
+    /// `None` for the default family grouping; the drill-down value otherwise.
+    pub variation: Option<String>,
     pub eco: Option<String>,
     pub games: u32,
     pub wins: u32,
