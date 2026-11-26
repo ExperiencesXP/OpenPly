@@ -440,6 +440,9 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
 /// within 0.02 of best can never improve on it; what can differ by a whole band is where the move
 /// leaves you compared with the alternative the engine would have played. That is the comparison
 /// implemented here, and it needs the second PV line (without one, no band change can be shown).
+/// Grading-7 then refuses non-critical cases: routine check evasions, queen-winning captures and
+/// decided positions where the second-best move is also playable. See the measured confusion in
+/// `docs/review-spec.md` section 3.7.
 fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
