@@ -276,7 +276,7 @@ mod tests {
     use std::sync::Arc;
 
     use openply_core::archive::Archive;
-    use openply_core::{Color, GameEvals};
+    use openply_core::{Color, GameEvals, LinkedAccount, Platform};
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
     use openply_practice::session::PracticeGameInput;
@@ -354,7 +354,19 @@ mod tests {
         .remove(0)
         .unwrap();
         game.user_color = Some(Color::White);
-        Archive::open(&path).unwrap().upsert_game(&game).unwrap();
+        game.platform = Platform::ChessCom;
+        let archive = Archive::open(&path).unwrap();
+        archive
+            .upsert_account(&LinkedAccount {
+                platform: Platform::ChessCom,
+                username: "Me".into(),
+                synced_until: None,
+                last_sync_at: None,
+                enabled: true,
+                is_owner: true,
+            })
+            .unwrap();
+        archive.upsert_game(&game).unwrap();
         let practice = PracticeBackend::open(&path).unwrap();
         let repertoire = practice
             .mine_repertoire("My lines", Color::White, 12)

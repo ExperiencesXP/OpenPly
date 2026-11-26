@@ -96,11 +96,46 @@ fn games_of_unknown_side_are_counted_but_not_attributed() {
         T0,
     );
     g.user_color = None;
+    g.white.name = "someone-else".into();
+    g.black.name = "another-opponent".into();
     archive.upsert_game(&g).unwrap();
     let report = report_for(&archive, &InsightsFilter::default());
     assert_eq!(report.games_considered, 10);
     assert_eq!(report.games_unattributed, 1);
     assert_eq!(report.archive_total, 11);
+}
+
+#[test]
+fn both_and_neither_owner_sides_are_unattributed() {
+    let archive = archive_of(1, 11);
+    let mut both = real_game(
+        998,
+        Color::White,
+        GameResult::Draw,
+        "draw",
+        "Italian Game",
+        T0,
+    );
+    both.black.name = "me".into();
+    both.user_color = Some(Color::White);
+    archive.upsert_game(&both).unwrap();
+    let mut neither = real_game(
+        999,
+        Color::White,
+        GameResult::WhiteWins,
+        "won",
+        "Italian Game",
+        T0,
+    );
+    neither.white.name = "someone-else".into();
+    neither.black.name = "another-opponent".into();
+    neither.user_color = Some(Color::White);
+    archive.upsert_game(&neither).unwrap();
+
+    let report = report_for(&archive, &InsightsFilter::default());
+    assert_eq!(report.games_considered, 1);
+    assert_eq!(report.games_unattributed, 2);
+    assert_eq!(report.archive_total, 3);
 }
 
 #[test]
@@ -256,7 +291,7 @@ fn queen_sortie_game(i: usize, day: i64) -> (openply_core::Game, openply_core::G
 
 #[test]
 fn principles_come_from_the_owners_games_and_exclude_practice() {
-    let archive = openply_core::archive::Archive::open_in_memory().unwrap();
+    let archive = archive_of(0, 1);
     for i in 0..3 {
         let (mut game, analysis) = queen_sortie_game(i, i as i64);
         if i == 2 {

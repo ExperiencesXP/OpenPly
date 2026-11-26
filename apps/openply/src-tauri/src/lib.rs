@@ -232,6 +232,7 @@ pub fn run() {
             ipc::sync_account,
             ipc::list_accounts,
             ipc::add_account,
+            ipc::set_account_owner,
             ipc::remove_account,
             ipc::request_analysis,
             ipc::cancel_analysis,
