@@ -256,12 +256,20 @@ fn brilliant_and_great_moves_are_owner_only_and_carry_the_position() {
 
     let report = report_for(&archive, &InsightsFilter::default());
     assert_eq!(report.brilliants.len(), 2);
-    assert_eq!(report.brilliants[0].class, openply_core::MoveClass::Brilliant);
+    assert_eq!(
+        report.brilliants[0].class,
+        openply_core::MoveClass::Brilliant
+    );
     assert_eq!(report.brilliants[0].ply, 1);
     assert_eq!(report.brilliants[0].fen_after, "position-after-ply-1");
     assert_eq!(report.brilliants[1].class, openply_core::MoveClass::Great);
     assert_eq!(report.brilliants[1].ply, 3);
-    assert!(report.brilliants.iter().all(|m| m.game_id == game.id.as_str()));
+    assert!(
+        report
+            .brilliants
+            .iter()
+            .all(|m| m.game_id == game.id.as_str())
+    );
     assert!(report.games.contains_key(game.id.as_str()));
 }
 
@@ -303,8 +311,10 @@ fn scratch_archive_conversion_and_brilliants_are_coherent() {
         );
     }
     assert!(report.brilliants.iter().all(|m| {
-        matches!(m.class, openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great)
-            && report.games.contains_key(&m.game_id)
+        matches!(
+            m.class,
+            openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great
+        ) && report.games.contains_key(&m.game_id)
             && !m.fen_after.is_empty()
     }));
     println!(

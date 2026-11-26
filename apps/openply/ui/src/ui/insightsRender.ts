@@ -1,4 +1,5 @@
 import type {
+  BrilliantMove,
   Claim,
   FocusItem,
   GameBrief,
@@ -10,6 +11,7 @@ import type {
   Series,
   SplitRow,
 } from '../data/insightsTypes';
+import type { AccuracyMethod } from '../data/types';
 import {
   PERIODS,
   STATUS_HINT,
@@ -46,7 +48,7 @@ import { formatPlayed, speedLabel } from '../logic/library';
 import { moveLabel } from '../logic/insights';
 import { formatRoute } from '../logic/router';
 import { intervalBar, speedColor } from './insightsCharts';
-import { escapeHtml as esc, icons } from './icons';
+import { escapeHtml as esc, classBadge, icons } from './icons';
 
 /**
  * Markup of the Insights screen. Everything here is a pure function of its input (the report, the
@@ -73,6 +75,7 @@ export interface RenderState {
   expanded: ReadonlySet<string>;
   speedTab: string;
   ratingTab: string;
+  accuracyMethod: AccuracyMethod;
   analyse: AnalyseStatus | null;
   engineReady: boolean;
   now: number;
@@ -110,6 +113,14 @@ export function renderFilters(f: InsightsFilters): string {
     select('colour', 'Colour', COLOUR_OPTIONS, f.colour),
     select('period', 'Period', PERIODS.map((p) => [p.key, p.label] as [string, string]), f.period),
   ].join('');
+}
+
+const accuracyMethodLabel = (method: AccuracyMethod): string => (method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate');
+
+export function renderAccuracyMethod(method: AccuracyMethod, saving = false): string {
+  const button = (value: AccuracyMethod, label: string, title = ''): string =>
+    `<button data-action="accuracy-method" data-method="${value}" aria-pressed="${method === value}"${saving ? ' disabled' : ''}${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
+  return `<span class="ins-accuracy-label">Accuracy</span><div class="seg seg-sm" role="group" aria-label="Insights accuracy method">${button('lichess', 'Lichess')}${button('chess_com_style', 'chess.com-style', 'Expected-points approximation; chess.com does not publish its formula')}</div><span class="sr-only">Showing ${accuracyMethodLabel(method)}</span>`;
 }
 
 /** The analysed count with its progress bar, and the one button that analyses the rest. */
@@ -327,7 +338,7 @@ function chartCard(id: string, title: string, sub: string, series: Series[], act
   const has = series.some((x) => x.points.length >= 3);
   return `<section class="ins-card ins-chart-card" aria-labelledby="${id}H"><div class="ins-card-head"><div><h3 id="${id}H">${title}</h3><p>${sub}</p></div>${tabs(series, active, tabAction)}</div>${
     has
-      ? `<div class="ins-chart" data-chart="${id}"><div class="ins-chart-host"></div><div class="ins-tip" hidden role="status"></div></div><div class="ins-legend"><span><i class="lg-dot"></i>one game</span><span><i class="lg-line"></i>average of the last 15</span></div>`
+      ? `<div class="ins-chart" data-chart="${id}"><div class="ins-chart-host"></div><button type="button" class="ins-tip" hidden aria-label="Open this game in Review"></button></div><div class="ins-legend"><span><i class="lg-dot"></i>one game</span><span><i class="lg-line"></i>average of the last 15</span><span class="ins-chart-hint">Hover to inspect · click to pin</span></div>`
       : `<p class="ins-empty">${emptyText}</p>`
   }</section>`;
 }
@@ -342,7 +353,7 @@ export function renderProgress(r: InsightsReport, s: RenderState): string {
   return `<section class="ins-sec" aria-labelledby="insProgH"><div class="ins-sec-head"><h2 id="insProgH">Progress</h2><p>How your accuracy and rating move over time, per time control.${delta}</p></div><div class="ins-two">${chartCard(
     'accuracy',
     'Accuracy',
-    'Per analysed game, with a running average. Ties to the accuracy method in Settings.',
+    `Per analysed game, with a running average. ${accuracyMethodLabel(s.accuracyMethod)}.`,
     r.trends.accuracy,
     s.speedTab,
     'accuracy-tab',
@@ -410,11 +421,11 @@ function phaseRow(p: PhaseRow, mean: number | null): string {
   return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ph-track" aria-hidden="true"><i class="ph-fill" style="width:${pos(p.accuracy).toFixed(1)}%"></i>${range}${mark}</span><span class="ph-val"><b>${fmt1(p.accuracy)}%</b><small>${p.games} games${p.errors_per_100 != null ? ` \u00b7 ${fmt1(p.errors_per_100)} errors per 100 moves` : ''}</small></span></li>`;
 }
 
-export function renderPhases(r: InsightsReport): string {
+export function renderPhases(r: InsightsReport, method: AccuracyMethod = 'lichess'): string {
   const mean = r.summary.mean_accuracy;
   const rows = r.trends.phases;
   const any = rows.some((p) => p.accuracy != null);
-  return `<section class="ins-card" aria-labelledby="insPhaseH"><div class="ins-card-head"><div><h3 id="insPhaseH">Accuracy by phase</h3><p>Mean accuracy of your moves in each phase. The marker is your average over whole games; the bar scale starts at 50%.</p></div></div>${any ? `<ul class="ph-list">${rows.map((p) => phaseRow(p, mean)).join('')}</ul>` : '<p class="ins-empty">Needs analysed games.</p>'}</section>`;
+  return `<section class="ins-card" aria-labelledby="insPhaseH"><div class="ins-card-head"><div><h3 id="insPhaseH">Accuracy by phase</h3><p>${accuracyMethodLabel(method)}. Mean accuracy of your moves in each phase; the marker is your average over whole games. The bar scale starts at 50%.</p></div></div>${any ? `<ul class="ph-list">${rows.map((p) => phaseRow(p, mean)).join('')}</ul>` : '<p class="ins-empty">Needs analysed games.</p>'}</section>`;
 }
 
 export function renderCauses(r: InsightsReport): string {
@@ -470,15 +481,53 @@ export function renderTime(r: InsightsReport): string {
   const timeBody = tiles.length === 0 ? '<p class="ins-empty">Clock times are not stored for these games, or none has been analysed.</p>' : `<div class="ins-tiles">${tiles.join('')}</div>`;
 
   const conv: string[] = [];
+  const pointText = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+  const pct1 = (v: number): string => `${(v * 100).toFixed(1)}%`;
+  const comparison = (label: string, games: number, actual: number, expected: number | null, verb: string): string => {
+    const value = `${pointText(actual)} / ${games} points`;
+    if (expected == null) return tile(label, value, `${verb} ${pct1(actual / games)}`);
+    const delta = actual - expected;
+    const deltaText = `${delta > 0 ? '+' : ''}${delta.toFixed(1)} points`;
+    return tile(label, value, `${verb} ${pct1(actual / games)} · engine curve expects ${pointText(expected)} / ${games} (${pct1(expected / games)}) · ${deltaText}`);
+  };
   if (c.winning_games > 0) {
-    const won = c.winning_won + c.winning_drawn / 2;
-    conv.push(tile('Winning positions', `${c.winning_won} of ${c.winning_games} won`, `${c.winning_drawn} drawn, ${c.winning_lost} lost${c.winning_expected != null ? ` \u00b7 the engine curve expects ${pctText(c.winning_expected)} (you scored ${pctText(won / c.winning_games)})` : ''}`));
+    conv.push(comparison(`From winning positions (${c.winning_games} games)`, c.winning_games, c.winning_score, c.winning_expected_points, 'You scored'));
   }
   if (c.losing_games > 0) {
-    conv.push(tile('Bad positions saved', `${c.losing_saved_points % 1 === 0 ? c.losing_saved_points : c.losing_saved_points.toFixed(1)} of ${c.losing_games} points`, c.losing_expected != null ? `the engine curve expects ${pctText(c.losing_expected)}` : 'from clearly worse positions'));
+    conv.push(comparison(`From losing positions (${c.losing_games} games)`, c.losing_games, c.losing_saved_points, c.losing_expected_points, 'You saved'));
   }
   const convBody = conv.length === 0 ? '<p class="ins-empty">No game reached a clearly winning or losing position for two moves in a row yet.</p>' : `<div class="ins-tiles">${conv.join('')}</div>`;
   return `<section class="ins-sec" aria-labelledby="insTimeH"><div class="ins-sec-head"><h2 id="insTimeH">Time and conversion</h2><p>How you spend the clock, and what you do with winning and losing positions.</p></div><div class="ins-two"><section class="ins-card" aria-label="Time"><div class="ins-card-head"><div><h3>Clock</h3><p>Think times and time trouble.</p></div></div>${timeBody}</section><section class="ins-card" aria-label="Conversion"><div class="ins-card-head"><div><h3>Conversion</h3><p>Winning means 75% or more expected points for two of your moves in a row; losing is 25% or less.</p></div></div>${convBody}</section></div></section>`;
+}
+
+/* ---------------------------------------------------------------- Brilliant and Great moves */
+
+function brilliantCard(m: BrilliantMove, r: InsightsReport, now: number): string {
+  const brief = r.games[m.game_id];
+  const label = moveLabel({ ply: m.ply, san: m.san, color: m.color });
+  const href = formatRoute({ name: 'review', gameId: m.game_id, ply: m.ply });
+  const game = briefLabel(brief, m.game_id);
+  const when = m.started_at != null ? formatPlayed(m.started_at, now) : brief?.started_at != null ? formatPlayed(brief.started_at, now) : 'Date unknown';
+  const className = m.class === 'brilliant' ? 'Brilliant' : 'Great';
+  return `<a class="ins-brilliant" data-class="${m.class}" href="${esc(href)}" data-game="${esc(m.game_id)}" data-ply="${m.ply}" aria-label="Open ${esc(label)}, ${className}, in Review: ${esc(game)}">
+    <span class="ins-brilliant-board" data-fen-after="${esc(m.fen_after)}" data-uci="${esc(m.uci)}" data-color="${m.color}" aria-hidden="true"></span>
+    <span class="ins-brilliant-copy"><span class="ins-brilliant-top">${classBadge(m.class, 24)}<span><b>${esc(label)}</b><small>${className}</small></span></span><span class="ins-brilliant-game">${esc(game)}</span><span class="ins-brilliant-date">${esc(when)}</span></span><span class="ins-brilliant-go" aria-hidden="true">${icons.chevronRight(16)}</span>
+  </a>`;
+}
+
+export function renderBrilliants(r: InsightsReport, s: RenderState): string {
+  const brilliant = r.brilliants.filter((m) => m.class === 'brilliant').length;
+  const great = r.brilliants.length - brilliant;
+  const counts = `<div class="ins-brilliant-counts" aria-label="Moves in the selected period"><span data-class="brilliant">${plural(brilliant, 'Brilliant', 'Brilliants')}</span><span data-class="great">${plural(great, 'Great', 'Greats')}</span></div>`;
+  const head = `<div class="ins-sec-head ins-brilliant-head"><div><h2 id="insBrilliantH">Brilliant moves</h2><p>Your Brilliant and Great moves in the selected period. Open one to revisit the exact position in Review.</p></div>${counts}</div>`;
+  if (r.brilliants.length === 0) {
+    const text = r.games_analysed === 0 ? 'Brilliant and Great moves appear once your games are analysed.' : 'No Brilliant or Great moves in this period.';
+    return `<section class="ins-sec" aria-labelledby="insBrilliantH" data-section="brilliants">${head}<p class="ins-empty">${text}</p></section>`;
+  }
+  const open = s.expanded.has('brilliants:all');
+  const visible = open ? r.brilliants : r.brilliants.slice(0, 12);
+  const more = r.brilliants.length > visible.length || open;
+  return `<section class="ins-sec" aria-labelledby="insBrilliantH" data-section="brilliants">${head}<div class="ins-brilliant-grid">${visible.map((m) => brilliantCard(m, r, s.now)).join('')}</div>${more ? `<button class="chip-btn ins-brilliant-more" data-action="toggle-brilliants" data-key="brilliants" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${r.brilliants.length} moves`}</button>` : ''}</section>`;
 }
 
 /* ------------------------------------------------------------------------ splits */
@@ -573,9 +622,10 @@ export function renderBody(s: RenderState): string {
   parts.push(renderFocus(r, s));
   parts.push(renderPrinciples(r, s));
   if (s.kind === 'ready') parts.push(renderProgress(r, s));
+  if (s.kind === 'ready') parts.push(renderBrilliants(r, s));
   parts.push(renderOpenings(r, s));
   if (s.kind === 'ready') {
-    parts.push(`<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
+    parts.push(`<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
     parts.push(renderTime(r));
   }
   parts.push(renderSplits(r));

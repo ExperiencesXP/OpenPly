@@ -273,7 +273,8 @@ describe('requested insights UX', () => {
     expect(html).toContain(`#/review/${encodeURIComponent(brief.id)}?ply=3`);
     expect(html).toContain('2. Nf3');
     expect(html).toContain('3. Bb5');
-    expect(html).toContain(brief.opponent);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img src=x onerror=alert(1)>');
     const empty = { ...base, brilliants: [] };
     expect(renderBrilliants(empty, state(empty))).toContain('No Brilliant or Great moves in this period');
   });
