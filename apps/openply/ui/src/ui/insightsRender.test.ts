@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildPreviewInsights, type PreviewFact } from '../data/previewInsights';
-import type { InsightsReport, PrincipleInsight } from '../data/insightsTypes';
+import type { BrilliantMove, InsightsReport, PrincipleInsight } from '../data/insightsTypes';
 import { PRINCIPLE_IDS, PRINCIPLE_LABELS } from '../data/types';
 import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind } from '../logic/insightsModel';
-import { renderAnalysedBar, renderBody, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderPrinciples, type RenderState } from './insightsRender';
+import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderBrilliants, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderPrinciples, renderProgress, renderTime, type RenderState } from './insightsRender';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -43,6 +43,7 @@ function state(r: InsightsReport | null, over: Partial<RenderState> = {}): Rende
     expanded: new Set(),
     speedTab: 'blitz',
     ratingTab: 'blitz',
+    accuracyMethod: 'lichess',
     analyse: null,
     engineReady: true,
     now: NOW,
@@ -209,6 +210,72 @@ describe('a full report', () => {
     expect(f).toContain('<option value="blitz" selected>');
     expect(f).toContain('<option value="b" selected>');
     expect(f).toContain('<option value="90d" selected>');
+  });
+});
+
+describe('requested insights UX', () => {
+  it('labels the accuracy method and switches every preview accuracy figure and trend', () => {
+    const toggle = renderAccuracyMethod('chess_com_style');
+    expect(toggle).toContain('data-method="chess_com_style" aria-pressed="true"');
+    expect(toggle).toContain('data-method="lichess" aria-pressed="false"');
+    const all = facts(60);
+    const lichess = buildPreviewInsights(all, {}, NOW, '', 60, 0, 'lichess');
+    const chessCom = buildPreviewInsights(all, {}, NOW, '', 60, 0, 'chess_com_style');
+    expect(chessCom.summary.mean_accuracy).not.toBe(lichess.summary.mean_accuracy);
+    expect(chessCom.trends.accuracy[0]?.points[0]?.value).not.toBe(lichess.trends.accuracy[0]?.points[0]?.value);
+    expect(chessCom.trends.phases.map((p) => p.accuracy)).not.toEqual(lichess.trends.phases.map((p) => p.accuracy));
+    expect(renderProgress(chessCom, state(chessCom, { accuracyMethod: 'chess_com_style' }))).toContain('chess.com-style estimate');
+  });
+
+  it('puts conversion results and engine expectations in points over the same games', () => {
+    const base = report(60);
+    const r: InsightsReport = {
+      ...base,
+      trends: {
+        ...base.trends,
+        conversion: {
+          winning_games: 36,
+          winning_won: 12,
+          winning_drawn: 7,
+          winning_lost: 17,
+          winning_score: 15.5,
+          winning_expected_points: 26.1,
+          losing_games: 20,
+          losing_saved_points: 2,
+          losing_expected_points: 2.6,
+        },
+      },
+    };
+    const html = renderTime(r);
+    expect(html).toContain('From winning positions (36 games)');
+    expect(html).toContain('You scored 43.1%');
+    expect(html).toContain('15.5 / 36');
+    expect(html).toContain('engine curve expects 26.1 / 36 (72.5%)');
+    expect(html).toContain('-10.6 points');
+    expect(html).toContain('From losing positions (20 games)');
+    expect(html).toContain('engine curve expects 2.6 / 20 (13.0%)');
+  });
+
+  it('lists owner Brilliant and Great moves with thumbnails, dates and exact-ply review links', () => {
+    const base = report(30);
+    const brief = Object.values(base.games)[0]!;
+    const moves: BrilliantMove[] = [
+      { game_id: brief.id, ply: 3, san: 'Nf3', uci: 'g1f3', class: 'brilliant', fen_after: 'rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 2 2', color: 'w', started_at: NOW - DAY },
+      { game_id: brief.id, ply: 5, san: 'Bb5', uci: 'f1b5', class: 'great', fen_after: 'rnbqkbnr/pppppppp/8/1B6/8/5N2/PPPPPPPP/RNBQK2R b KQkq - 3 3', color: 'w', started_at: NOW - DAY },
+    ];
+    const r = { ...base, brilliants: moves };
+    const html = renderBrilliants(r, state(r));
+    expect(html).toContain('Brilliant moves');
+    expect(html).toContain('1 Brilliant');
+    expect(html).toContain('1 Great');
+    expect(html).toContain('data-fen-after=');
+    expect(html).toContain('class="ins-brilliant-date"');
+    expect(html).toContain(`#/review/${encodeURIComponent(brief.id)}?ply=3`);
+    expect(html).toContain('2. Nf3');
+    expect(html).toContain('3. Bb5');
+    expect(html).toContain(brief.opponent);
+    const empty = { ...base, brilliants: [] };
+    expect(renderBrilliants(empty, state(empty))).toContain('No Brilliant or Great moves in this period');
   });
 });
 
