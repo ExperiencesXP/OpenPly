@@ -74,6 +74,10 @@ pub const GREAT_DECIDED_ALTERNATIVE_EP: f64 = 0.50;
 /// `Great`: a capture winning at least a queen by static exchange is obvious, not a difficult
 /// critical move. Lower gains stay eligible because chess.com's Bxh8 is Great despite SEE +5.
 pub const GREAT_OBVIOUS_CAPTURE_MIN: i32 = 9;
+/// `Great`: a check evasion with at least this many legal moves is not difficult enough by itself.
+pub const GREAT_CHECK_MIN_LEGAL_MOVES: u32 = 4;
+/// `Great`: a check evasion winning more than a pawn may still be a critical tactic.
+pub const GREAT_CHECK_MAX_CAPTURE_GAIN: i32 = 1;
 
 /// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1).
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
@@ -220,7 +224,8 @@ pub const WINNING_ABOVE_EP: f64 = 0.65;
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoveFacts {
     pub legal_moves: u32,
-    /// The mover was in check before the played move. A necessary evasion is Best, not Great.
+    /// The mover was in check before the played move. Routine evasions are Best; a critical
+    /// defence with few options, a tactic or a decided-game save may still be Great.
     pub in_check: bool,
     pub in_book: bool,
     /// The engine's first choice, or a move its own search scores identically (rules grading-3).
@@ -439,7 +444,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
-        && !facts.in_check
+        && !obvious_check_evasion(facts, t)
         && f64::from(facts.capture_gain) < t.great_obvious_capture_min
         && facts.ep_before >= t.great_min_ep - EDGE_EPS
         && !(facts.ep_before > t.great_max_ep + EDGE_EPS
@@ -447,6 +452,13 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
                 .ep_second_best
                 .is_some_and(|second| second > t.great_decided_alternative_ep + EDGE_EPS))
         && (is_only_good_move(facts, t) || changes_outcome_band(facts, t))
+}
+
+fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
+    facts.in_check
+        && facts.legal_moves >= GREAT_CHECK_MIN_LEGAL_MOVES
+        && facts.ep_before < t.great_max_ep - EDGE_EPS
+        && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 
 fn is_only_good_move(facts: &MoveFacts, t: &GradeTuning) -> bool {

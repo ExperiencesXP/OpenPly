@@ -1,12 +1,12 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-6",
+  "rules_version": "openply-grading-7",
   "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
     "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
-    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture and not below 0.37 EP from chess.com's own labels (review-spec 3.7)",
+    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture, not below 0.37 EP, no routine check evasion or queen-winning capture, and no decided position with a playable alternative (review-spec 3.7)",
     "miss": "chess.com's own labels (review-spec 3.7): loss >= 0.20 and EP after <= 0.30; chess.com's Miss prose (R3 1.2). WintrChess's give-back rule is retired (GradeTuning::miss_give_back_enabled)."
   },
   "how_to_use": "Build MoveFacts from the facts object, call the classifier, and compare class and overridden_band against the expectation. Every case is a pure function of the facts.",
@@ -818,6 +818,120 @@
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "great_refused_in_decided_position_with_playable_alternative",
+      "rationale": "Above 0.80 EP with the second-best above 0.50 EP, the result is already decided and another move is playable: Best, not Great.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.81,
+        "ep_after": 0.81,
+        "ep_second_best": 0.6,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_allowed_at_high_eval_when_alternative_loses",
+      "rationale": "A high eval alone does not exclude Great: when every alternative is losing, the only good move remains critical.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.95,
+        "ep_after": 0.95,
+        "ep_second_best": 0.3,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "great_refused_on_routine_check_evasion",
+      "rationale": "Four legal replies, a non-decided position and no material won make this an ordinary defensive Best move.",
+      "facts": {
+        "legal_moves": 4,
+        "in_check": true,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 0,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_allowed_on_critical_check_evasion",
+      "rationale": "With only three legal replies, the only good check evasion can still be the hard critical move.",
+      "facts": {
+        "legal_moves": 3,
+        "in_check": true,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.75,
+        "ep_after": 0.75,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 0,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "great_refused_on_queen_winning_capture",
+      "rationale": "Winning a whole queen by static exchange is an obvious Best capture, not a hard only move.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 9,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_allowed_on_critical_rook_capture",
+      "rationale": "chess.com calls kjsdiweh's Bxh8 Great although SEE is +5: a critical rook win is not the blanket queen-capture exclusion.",
+      "facts": {
+        "legal_moves": 43,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.768,
+        "ep_after": 0.77,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 5,
+        "rating": 763
       },
       "expected_class": "great",
       "expected_overridden_band": "best"
