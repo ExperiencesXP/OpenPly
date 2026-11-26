@@ -16,5 +16,5 @@ tokio = { workspace = true }
 shakmaty = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
