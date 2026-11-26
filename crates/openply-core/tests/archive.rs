@@ -1,7 +1,9 @@
 //! Archive behaviour: schema versioning, dedupe/merge, every list filter, analysis selection and
 //! two handles on one file.
 
-use openply_core::archive::{Archive, GameQuery, GameSort, SCHEMA_VERSION, UpsertOutcome};
+use openply_core::archive::{
+    Archive, GameQuery, GameSort, OwnerSide, SCHEMA_VERSION, UpsertOutcome,
+};
 use openply_core::{AnalysisStatus, Color, GameId, GameResult, LinkedAccount, Platform, Speed};
 
 mod common;
@@ -22,6 +24,49 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
     let reopened = Archive::open(&dir.path().join("archive.sqlite")).expect("reopen");
     assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 0);
+}
+
+#[test]
+fn owner_side_is_derived_from_owner_accounts_not_stored_colour() {
+    let (_dir, archive) = open_temp();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .unwrap();
+
+    let mut single = game("chesscom:owner-single");
+    single.white.name = "aLiCe".into();
+    single.user_color = None;
+    let mut both = game("chesscom:owner-both");
+    both.black.name = "ALICE".into();
+    both.user_color = Some(Color::White);
+    let mut wrong_platform = game("lichess:owner-platform");
+    wrong_platform.platform = Platform::Lichess;
+    wrong_platform.source = openply_core::Source::Lichess;
+    wrong_platform.user_color = Some(Color::White);
+    let mut neither = game("chesscom:owner-neither");
+    neither.white.name = "Carol".into();
+    neither.black.name = "Dana".into();
+    neither.user_color = Some(Color::White);
+    for fixture in [&single, &both, &wrong_platform, &neither] {
+        archive.upsert_game(fixture).unwrap();
+    }
+
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    let side = |id: &str| {
+        let row = rows.iter().find(|row| row.id.as_str() == id).unwrap();
+        (row.owner_side, row.user_color)
+    };
+    assert_eq!(side(single.id.as_str()), (OwnerSide::White, Some(Color::White)));
+    assert_eq!(side(both.id.as_str()), (OwnerSide::Both, None));
+    assert_eq!(side(wrong_platform.id.as_str()), (OwnerSide::Neither, None));
+    assert_eq!(side(neither.id.as_str()), (OwnerSide::Neither, None));
 }
 
 #[test]
@@ -703,6 +748,7 @@ fn accounts_round_trip() {
         synced_until: Some(T0),
         last_sync_at: Some(T0 + 1000),
         enabled: true,
+        is_owner: true,
     };
     archive.upsert_account(&account).unwrap();
 
@@ -712,6 +758,7 @@ fn accounts_round_trip() {
         synced_until: None,
         last_sync_at: None,
         enabled: false,
+        is_owner: true,
     };
     archive.upsert_account(&lichess).unwrap();
 

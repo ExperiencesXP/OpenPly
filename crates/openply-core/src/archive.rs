@@ -22,7 +22,17 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
+
+/// The owner's side in a game, derived from the owner-flagged linked accounts on its platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OwnerSide {
+    White,
+    Black,
+    Both,
+    Neither,
+}
 
 /// How long a writer waits for the other process's lock before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -85,7 +95,10 @@ pub struct GameSummary {
     pub platform: Platform,
     pub white: crate::Player,
     pub black: crate::Player,
+    /// Exactly one owner side, for compatibility with existing user-colour callers.
     pub user_color: Option<Color>,
+    /// The full owner relationship, including the Both and Neither cases.
+    pub owner_side: OwnerSide,
     pub result: GameResult,
     pub speed: Option<Speed>,
     pub time_control_raw: String,
@@ -206,6 +219,13 @@ CREATE TABLE position_cache (
 );
 "#;
 
+/// Owner identity lives on accounts, not on imported games. Existing linked accounts were all
+/// imported as the user's own, so the migration opts them in explicitly.
+const SCHEMA_V3: &str = r#"
+ALTER TABLE accounts ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX idx_accounts_owner ON accounts(platform, is_owner, username);
+"#;
+
 const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     white_name, white_l, white_rating, white_title,
     black_name, black_l, black_rating, black_title,
@@ -214,6 +234,20 @@ const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     rated, started_at, initial_fen, ply_count,
     opening_eco, opening_name, opening_book_plies,
     pgn, favourite, imported_at, updated_at, game_json";
+
+/// Query-time owner derivation. Only chess.com and Lichess accounts can exist, so OTB and unknown
+/// platforms naturally derive to Neither. Matching usernames case-insensitively on the same
+/// platform also covers pasted PGNs whose Site/Link identified the server.
+const OWNER_SIDE_SQL: &str = "CASE \
+    WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
+                    AND lower(aw.username) = g.white_l) \
+     AND EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
+                    AND lower(ab.username) = g.black_l) THEN 'both' \
+    WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
+                    AND lower(aw.username) = g.white_l) THEN 'white' \
+    WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
+                    AND lower(ab.username) = g.black_l) THEN 'black' \
+    ELSE 'neither' END";
 
 /// Columns [`read_summary`] expects, in order (indexes 0..=17, then the analysis JSON).
 const SUMMARY_COLUMNS: &str = "g.id, g.platform, g.white_name, g.white_rating, g.white_title, \
@@ -317,7 +351,7 @@ impl Archive {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json
+            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}
              FROM games g
              LEFT JOIN analyses an ON an.rowid = (
                  SELECT a2.rowid FROM analyses a2
@@ -492,7 +526,7 @@ impl Archive {
 
     pub fn list_accounts(&self) -> Result<Vec<LinkedAccount>> {
         let mut statement = self.conn.prepare(
-            "SELECT platform, username, synced_until, last_sync_at, enabled
+            "SELECT platform, username, synced_until, last_sync_at, enabled, is_owner
              FROM accounts ORDER BY platform, username",
         )?;
         let rows = statement.query_map([], |row| {
@@ -502,17 +536,19 @@ impl Archive {
                 row.get::<_, Option<i64>>(2)?,
                 row.get::<_, Option<i64>>(3)?,
                 row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
             ))
         })?;
         let mut accounts = Vec::new();
         for row in rows {
-            let (platform, username, synced_until, last_sync_at, enabled) = row?;
+            let (platform, username, synced_until, last_sync_at, enabled, is_owner) = row?;
             accounts.push(LinkedAccount {
                 platform: enum_from_text(&platform)?,
                 username,
                 synced_until,
                 last_sync_at,
                 enabled: enabled != 0,
+                is_owner: is_owner != 0,
             });
         }
         Ok(accounts)
@@ -520,8 +556,8 @@ impl Archive {
 
     pub fn upsert_account(&self, account: &LinkedAccount) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled, is_owner)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(platform, username) DO UPDATE SET
                  synced_until = excluded.synced_until,
                  last_sync_at = excluded.last_sync_at,
@@ -531,7 +567,8 @@ impl Archive {
                 account.username,
                 account.synced_until,
                 account.last_sync_at,
-                i64::from(account.enabled)
+                i64::from(account.enabled),
+                i64::from(account.is_owner)
             ],
         )?;
         Ok(())
@@ -786,6 +823,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 2 {
             tx.execute_batch(SCHEMA_V2)?;
+        }
+        if found < 3 {
+            tx.execute_batch(SCHEMA_V3)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
@@ -1076,7 +1116,7 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let white_title: Option<String> = row.get(4)?;
     let black_rating: Option<i64> = row.get(6)?;
     let black_title: Option<String> = row.get(7)?;
-    let user_color: Option<String> = row.get(8)?;
+    let _stored_user_color: Option<String> = row.get(8)?;
     let result: String = row.get(9)?;
     let speed: Option<String> = row.get(10)?;
     let ply_count: i64 = row.get(13)?;
@@ -1085,10 +1125,13 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let opening_book_plies: Option<i64> = row.get(16)?;
     let favourite: i64 = row.get(17)?;
     let analysis_json: Option<String> = row.get(18)?;
+    let owner_side: String = row.get(19)?;
 
-    let user_color = match user_color.as_deref() {
-        None => None,
-        Some(color) => Some(enum_from_text(color)?),
+    let owner_side: OwnerSide = enum_from_text(&owner_side)?;
+    let user_color = match owner_side {
+        OwnerSide::White => Some(Color::White),
+        OwnerSide::Black => Some(Color::Black),
+        OwnerSide::Both | OwnerSide::Neither => None,
     };
     let opening = opening_name.map(|name| Opening {
         eco: opening_eco,
@@ -1122,6 +1165,7 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
             title: black_title,
         },
         user_color,
+        owner_side,
         result: GameResult::from_pgn(&result),
         speed: speed.map(|speed| enum_from_text(&speed)).transpose()?,
         time_control_raw: row.get(11)?,
