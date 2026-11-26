@@ -1,4 +1,5 @@
 import type {
+  BrilliantMove,
   Claim,
   FocusItem,
   GameBrief,
@@ -10,7 +11,7 @@ import type {
   SplitRow,
 } from './insightsTypes';
 import { aggregatePreviewPrinciples } from './previewPrinciples';
-import type { Color, PrincipleResult, Speed } from './types';
+import type { AccuracyMethod, Color, PrincipleResult, Speed } from './types';
 
 /**
  * Browser-preview insights. The desktop app computes the real report in Rust
@@ -35,6 +36,8 @@ export interface PreviewFact {
   rating: number | null;
   /** The owner's eight principle results for this game (the Rust engine's, from the fixture). */
   principles?: PrincipleResult[];
+  /** Real Brilliant and Great plies from the analysed preview fixture. */
+  brilliants?: BrilliantMove[];
 }
 
 export type PreviewMode = '' | 'empty' | 'unanalysed' | 'few' | 'error' | 'slow';
@@ -93,6 +96,7 @@ export function buildPreviewInsights(
   mode: PreviewMode,
   total: number,
   unattributed = 0,
+  method: AccuracyMethod = 'lichess',
 ): InsightsReport {
   const facts = all
     .filter((f) => !filter.speed || f.speed === filter.speed)
@@ -109,8 +113,12 @@ export function buildPreviewInsights(
   const analysedFacts = facts.filter((f) => f.analysed);
   const acc = (f: PreviewFact): number => {
     const progress = (f.t - (facts[facts.length - 1]?.t ?? f.t)) / Math.max(1, (facts[0]?.t ?? f.t) - (facts[facts.length - 1]?.t ?? f.t));
-    return Math.max(40, Math.min(97, 71 + progress * 9 + (unit(f.id) - 0.5) * 16));
+    const base = 71 + progress * 9 + (unit(f.id) - 0.5) * 16;
+    // Preview-only variation: the desktop report selects the two stored formulas in Rust.
+    const value = method === 'chess_com_style' ? base - 2.4 + (unit(`${f.id}:method`) - 0.5) * 1.6 : base;
+    return Math.max(40, Math.min(97, value));
   };
+  const phaseAccuracy = (value: number): number => Math.max(0, Math.min(100, value - (method === 'chess_com_style' ? 2.4 : 0)));
   const accOf = new Map(analysedFacts.map((f) => [f.id, acc(f)] as const));
   const briefs: Record<string, GameBrief> = {};
   const keep = (ids: string[]): void => {
@@ -294,6 +302,10 @@ export function buildPreviewInsights(
     facts[0]?.t ?? null,
   );
   for (const p of principles) keep(p.examples.map((e) => e.game_id));
+  const brilliants = analysedFacts
+    .flatMap((f) => f.brilliants ?? [])
+    .sort((a, b) => (b.started_at ?? 0) - (a.started_at ?? 0) || a.game_id.localeCompare(b.game_id) || a.ply - b.ply);
+  keep(brilliants.map((m) => m.game_id));
   for (const c of claims) keep([...c.game_ids.slice(0, 200), ...c.example_ids]);
   for (const o of openings) keep([...o.game_ids.slice(0, 200), ...o.example_ids]);
 
@@ -383,6 +395,7 @@ export function buildPreviewInsights(
     claims,
     focus,
     principles,
+    brilliants,
     trends: {
       accuracy,
       rating,
@@ -390,9 +403,9 @@ export function buildPreviewInsights(
       phases:
         nA >= 3
           ? [
-              { phase: 'opening', accuracy: 86.4, acc_low: 84.9, acc_high: 87.8, games: nA, ep_loss_per_move: 0.012, errors_per_100: 2.4 },
-              { phase: 'middlegame', accuracy: 78.2, acc_low: 76.1, acc_high: 80.3, games: nA, ep_loss_per_move: 0.031, errors_per_100: 6.8 },
-              { phase: 'endgame', accuracy: 69.9, acc_low: 66.3, acc_high: 73.2, games: Math.round(nA * 0.8), ep_loss_per_move: 0.052, errors_per_100: 11.9 },
+              { phase: 'opening', accuracy: phaseAccuracy(86.4), acc_low: phaseAccuracy(84.9), acc_high: phaseAccuracy(87.8), games: nA, ep_loss_per_move: 0.012, errors_per_100: 2.4 },
+              { phase: 'middlegame', accuracy: phaseAccuracy(78.2), acc_low: phaseAccuracy(76.1), acc_high: phaseAccuracy(80.3), games: nA, ep_loss_per_move: 0.031, errors_per_100: 6.8 },
+              { phase: 'endgame', accuracy: phaseAccuracy(69.9), acc_low: phaseAccuracy(66.3), acc_high: phaseAccuracy(73.2), games: Math.round(nA * 0.8), ep_loss_per_move: 0.052, errors_per_100: 11.9 },
             ]
           : [],
       causes:
@@ -425,7 +438,17 @@ export function buildPreviewInsights(
         scramble_games: Math.round(nA * 0.34),
       },
       splits,
-      conversion: { winning_games: Math.round(nA * 0.55), winning_won: Math.round(nA * 0.4), winning_drawn: Math.round(nA * 0.05), winning_lost: Math.round(nA * 0.1), winning_expected: 0.86, losing_games: Math.round(nA * 0.4), losing_saved_points: Math.round(nA * 0.06), losing_expected: 0.13 },
+      conversion: {
+        winning_games: Math.round(nA * 0.55),
+        winning_won: Math.round(nA * 0.4),
+        winning_drawn: Math.round(nA * 0.05),
+        winning_lost: Math.round(nA * 0.1),
+        winning_score: Math.round(nA * 0.4) + Math.round(nA * 0.05) / 2,
+        winning_expected_points: nA > 0 ? Math.round(nA * 0.55) * 0.86 : null,
+        losing_games: Math.round(nA * 0.4),
+        losing_saved_points: Math.round(nA * 0.06),
+        losing_expected_points: nA > 0 ? Math.round(nA * 0.4) * 0.13 : null,
+      },
     },
     games: briefs,
   };

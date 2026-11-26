@@ -83,7 +83,8 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
     };
 
     let principles = principles::aggregate(&games, reference_ms);
-    let briefs = briefs(&games, &claims, &trends, &principles);
+    let brilliants = brilliant_moves(&games);
+    let briefs = briefs(&games, &claims, &trends, &principles, &brilliants);
 
     InsightsReport {
         generated_at: meta.generated_at,
@@ -99,6 +100,7 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         claims,
         focus,
         principles,
+        brilliants,
         trends,
         games: briefs,
     }
@@ -107,12 +109,28 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
 /// Most evidence games a single claim contributes labels for.
 const BRIEFS_PER_CLAIM: usize = 200;
 
+fn brilliant_moves(games: &[GameFacts]) -> Vec<BrilliantMove> {
+    let mut out: Vec<&BrilliantMove> = games
+        .iter()
+        .flat_map(|g| g.analysis.iter().flat_map(|a| a.brilliants.iter()))
+        .collect();
+    out.sort_by(|a, b| {
+        b.started_at
+            .unwrap_or(i64::MIN)
+            .cmp(&a.started_at.unwrap_or(i64::MIN))
+            .then(a.game_id.cmp(&b.game_id))
+            .then(a.ply.cmp(&b.ply))
+    });
+    out.into_iter().cloned().collect()
+}
+
 /// Labels for every game the UI can link to from a claim or an opening row.
 fn briefs(
     games: &[GameFacts],
     claims: &[Claim],
     trends: &Trends,
     principles: &[PrincipleInsight],
+    brilliants: &[BrilliantMove],
 ) -> std::collections::BTreeMap<String, GameBrief> {
     let by_id: std::collections::HashMap<&str, &GameFacts> =
         games.iter().map(|g| (g.id.as_str(), g)).collect();
@@ -127,6 +145,9 @@ fn briefs(
     }
     for p in principles {
         wanted.extend(p.examples.iter().map(|e| e.game_id.as_str()));
+    }
+    for m in brilliants {
+        wanted.insert(m.game_id.as_str());
     }
     wanted
         .into_iter()
