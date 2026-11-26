@@ -730,6 +730,15 @@ mod tests {
     }
 
     #[test]
+    fn great_survives_a_high_eval_when_every_alternative_loses() {
+        let mut f = facts(0.95, 0.95);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.30);
+        assert_eq!(classify(&f).class, MoveClass::Great);
+    }
+
+    #[test]
     fn miss_is_a_big_loss_that_lands_in_a_losing_position() {
         // Fitted on chess.com's own labels: loss >= 0.20 and EP after <= 0.30.
         let f = facts(0.80, 0.25);
