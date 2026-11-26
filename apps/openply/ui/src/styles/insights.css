@@ -908,6 +908,39 @@
   height: auto !important;
   padding: var(--sp-2) var(--sp-4) var(--sp-3) !important;
 }
+.ins-variations {
+  margin: 0 0 var(--sp-3);
+  padding: 0 0 var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+.ins-variations > .ins-label {
+  display: block;
+  margin-bottom: var(--sp-2);
+}
+.ins-variation {
+  padding: var(--sp-2) 0;
+}
+.ins-variation + .ins-variation {
+  border-top: 1px solid var(--border);
+}
+.ins-variation-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.ins-variation-stats .oc-name {
+  flex: 1 1 220px;
+}
+.ins-variation-stats .sc {
+  flex: 0 1 130px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ins-variation .ins-chips {
+  margin-left: var(--sp-3);
+}
 
 /* ---- phases, causes, pressure ---- */
 .ph-list,

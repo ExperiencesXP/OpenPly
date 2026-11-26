@@ -56,6 +56,8 @@ function row(name: string, over: Partial<OpeningRow> = {}): OpeningRow {
   return {
     color: 'w',
     name,
+    family: over.family ?? name,
+    variation: over.variation ?? null,
     eco: null,
     games: 10,
     wins: 5,

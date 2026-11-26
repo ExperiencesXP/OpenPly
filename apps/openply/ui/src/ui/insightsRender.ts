@@ -370,30 +370,32 @@ function scoreBar(score: number, low: number, high: number): string {
   return `<span class="sbar" aria-hidden="true"><i class="sbar-mid"></i><i class="sbar-ci" style="left:${(low * 100).toFixed(1)}%;width:${Math.max(1, (high - low) * 100).toFixed(1)}%"></i><i class="sbar-dot" style="left:${(score * 100).toFixed(1)}%"></i></span>`;
 }
 
-function openingRow(o: OpeningRow, key: string, open: boolean, r: InsightsReport, now: number): string {
-  const examples = open ? `<tr class="ins-row-more"><td colspan="5"><div class="ins-games"><span class="ins-label">Games in this opening, worst results first</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
+function openingRow(o: OpeningRow, key: string, open: boolean, r: InsightsReport, now: number, variations: OpeningRow[]): string {
+  const variationDetails = variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">Variations</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? 'game' : 'games'}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}</div></div>`).join('')}</div>` : '';
+  const examples = open ? `<tr class="ins-row-more"><td colspan="5">${variationDetails}<div class="ins-games"><span class="ins-label">Games in this opening, worst results first</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
   const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
   return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small></td></tr>${examples}`;
 }
 
 export function renderOpenings(r: InsightsReport, s: RenderState): string {
-  const rows = sortOpenings([...r.trends.openings], s.openingSort, s.filters.colour);
+  const rows = sortOpenings(r.trends.openings.filter((row) => row.variation === null), s.openingSort, s.filters.colour);
   const th = (key: string, label: string, align = ''): string => {
     const on = s.openingSort.key === key;
     return `<th scope="col" class="${align}" aria-sort="${on ? (s.openingSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button class="ins-sort" data-action="sort-openings" data-key="${key}">${label}<span class="ins-sort-ind" aria-hidden="true">${on ? (s.openingSort.dir === 'asc' ? icons.chevronUp(12) : icons.chevronDown(12)) : ''}</span></button></th>`;
   };
   let body: string;
   if (rows.length === 0) {
-    body = `<p class="ins-empty">No opening has been played twice yet in these games, so there is nothing to compare.</p>`;
+    body = `<p class="ins-empty">No named opening positions were found in these games.</p>`;
   } else {
     body = `<div class="ins-table-wrap"><table class="ins-table"><thead><tr>${th('name', 'Opening')}${th('games', 'Games', 'num')}<th scope="col">Record</th>${th('score', 'Score')}${th('accuracy', 'Opening accuracy', 'num')}</tr></thead><tbody>${rows
       .map((o) => {
         const key = `${o.color}:${o.name}`;
-        return openingRow(o, key, s.expanded.has(`op:${key}`), r, s.now);
+        const variations = r.trends.openings.filter((v) => v.color === o.color && v.family === o.family && v.variation != null);
+        return openingRow(o, key, s.expanded.has(`op:${key}`), r, s.now, variations);
       })
       .join('')}</tbody></table></div>`;
   }
-  return `<section class="ins-sec" aria-labelledby="insOpenH"><div class="ins-sec-head"><h2 id="insOpenH">Results by opening</h2><p>Score is wins plus half the draws, with its 95% interval; the dot is your result, the bar is how sure that number is. Openings are grouped by family.</p></div><div class="ins-card ins-card-flush">${body}</div></section>`;
+  return `<section class="ins-sec" aria-labelledby="insOpenH"><div class="ins-sec-head"><h2 id="insOpenH">Results by opening</h2><p>Score is wins plus half the draws, with its 95% interval; the dot is your result, the bar is how sure that number is. Open a family to compare its variations and their evidence games. One-game openings stay in the tail.</p></div><div class="ins-card ins-card-flush">${body}</div></section>`;
 }
 
 /* ----------------------------------------------------------- phases and errors */
