@@ -303,3 +303,79 @@ def cross_validate(observations: list[Observation], folds: int = 5, rating_term:
         "mae": statistics.fmean(abs(error) for error in errors),
         "rmse": math.sqrt(statistics.fmean(error * error for error in errors)),
     }
+
+
+def model_json(model: AffineModel) -> dict:
+    return {
+        "intercept": model.intercept,
+        "slope": model.slope,
+        "rating_per_100": model.rating_per_100,
+        "rating_center": model.rating_center,
+    }
+
+
+def in_sample_mae(observations: list[Observation], model: AffineModel) -> float:
+    return statistics.fmean(abs(row.actual - model.predict(row)) for row in observations)
+
+
+def build_report(observations: list[Observation], bootstrap_samples: int = 500) -> dict:
+    """Fit baseline and rating-term models and return a serialisable research report."""
+    baseline = fit_affine(observations)
+    baseline_cv = cross_validate(observations)
+    rating_model = fit_affine(observations, rating_term=True)
+    rating_cv = cross_validate(observations, rating_term=True)
+    return {
+        "method": {
+            "per_move": "loss=max(0,W(best)-W(played)); W=Lichess win probability; cp clamped +/-1000; mate=+/-1000; mover POV",
+            "move_accuracy": "103.1668*exp(-4.354*loss)-3.1669; loss in 0..1",
+            "side_accuracy": "arithmetic mean; forced moves skipped; played eval used as before eval for engine-best moves",
+            "cross_validation": "five deterministic SHA-256 game folds; both sides stay together",
+            "rating_variant": "OLS intercept + move-accuracy slope + accuracy-points-per-100-Elo term centered at 2800",
+        },
+        "games": len({row.game_id for row in observations}),
+        "sides": len(observations),
+        "baseline": {
+            "model": model_json(baseline),
+            "in_sample_mae": in_sample_mae(observations, baseline),
+            "cv_mae": baseline_cv["mae"],
+            "cv_rmse": baseline_cv["rmse"],
+            "folds": baseline_cv["folds"],
+        },
+        "rating_variant": {
+            "model": model_json(rating_model),
+            "in_sample_mae": in_sample_mae(observations, rating_model),
+            "cv_mae": rating_cv["mae"],
+            "cv_rmse": rating_cv["rmse"],
+            "folds": rating_cv["folds"],
+            "rating_effect": bootstrap_rating_effect(observations, samples=bootstrap_samples),
+        },
+        "residuals": residual_tables(observations, baseline),
+        "caveat": "Accuracy follows a Lichess-like curve; this rating dependence is evidence about the shared EP model, not proof of the label curve's rating dependence. Validate against the owner's labelled games.",
+    }
+
+
+def main() -> None:
+    import argparse
+
+    from fetch import write_json
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--csv", type=Path, required=True, help="moves-with-context.csv.gz")
+    parser.add_argument("--accuracies", type=Path, required=True, help="phase1-accuracies.jsonl.gz")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--bootstrap", type=int, default=500)
+    args = parser.parse_args()
+    observations = load_observations(args.csv, args.accuracies)
+    report = build_report(observations, bootstrap_samples=args.bootstrap)
+    write_json(args.output, report)
+    print(json.dumps({
+        "games": report["games"],
+        "sides": report["sides"],
+        "baseline": report["baseline"],
+        "rating_variant": report["rating_variant"],
+        "residuals": report["residuals"],
+    }, indent=2), flush=True)
+
+
+if __name__ == "__main__":
+    main()
