@@ -753,9 +753,7 @@ mod tests {
                 if search == 0 {
                     tokio::time::sleep(Duration::from_secs(601)).await;
                     responses
-                        .send(EngineMessage::Info(info(
-                            "info depth 1 score cp 1 pv a1a2",
-                        )))
+                        .send(EngineMessage::Info(info("info depth 1 score cp 1 pv a1a2")))
                         .unwrap();
                     responses
                         .send(EngineMessage::BestMove {
