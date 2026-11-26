@@ -266,7 +266,7 @@ def load_phase1_targets(csv_path: Path, pgn_path: Path) -> tuple[dict[str, dict]
             date = headers.get("UTCDate", "")
             if not re.fullmatch(r"\d{4}\.\d{2}\.\d{2}", date):
                 continue
-            targets[game_id]["month"] = date[:7]
+            targets[game_id]["month"] = date[:7].replace(".", "-")
             missing.discard(game_id)
     return targets, sorted(missing)
 
