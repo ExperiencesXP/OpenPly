@@ -46,11 +46,20 @@ The downloader uses the two upstream `HEAD` URLs and verifies content before use
 - `moves-with-context.csv.gz`: expected SHA-256
   `6edaf4f9034fd21824059c9873203e3ea8754b4866a784597689edfef8423c22`.
 
-`tools/openply-ml/obf_join.py join` ports the original replay join and atomic audit. Its gzip header
-uses `--gzip-mtime 0` by default so identical rows are byte-reproducible. `obf_join.py verify`
-independently replays every stored FEN chain, UCI/SAN pair, capture/check flag, time class, rating
-parity and previous-class link. The pipeline fails closed on a source, join or verification mismatch
-and leaves the audit/output available for diagnosis.
+`tools/openply-ml/obf_join.py join` ports the original replay join and atomic audit. Its own gzip
+header uses `--gzip-mtime 0` by default so identical rows are byte-reproducible. The historical
+pinned artifact additionally depends on standard-zlib stream chunking, its original gzip filename
+and its original timestamp (`1795619543`, `2026-11-25T16:12:23+01:00`). Current Python 3.14 builds
+using zlib-ng produce a different valid stream, so `rebuild.py` writes a deterministic intermediate
+and then runs `tools/data/recompress_gzip.py` with `py -3.12` (standard zlib on this worker). Use
+`--gzip-python /path/to/python` to select another standard-zlib interpreter. This compatibility
+step changes only the gzip container, never a CSV row; the recovered hash is the original pinned
+SHA-256 above.
+
+`obf_join.py verify` independently replays every stored FEN chain, UCI/SAN pair, capture/check flag,
+time class, rating parity and previous-class link. The pipeline fails closed on a source, join or
+verification mismatch and leaves the audit/output available for diagnosis. The main `join-stats.json`
+records both the replay audit and the compressor/zlib provenance.
 
 ### 2. chess.com accuracy phases
 
