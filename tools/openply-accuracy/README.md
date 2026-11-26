@@ -1,0 +1,120 @@
+# chess.com accuracy research tools
+
+This directory tests whether chess.com's public per-game accuracies can provide weak supervision for OpenPly move classification. It uses only the official [Published-Data API](https://www.chess.com/news/view/published-data-api). It does not scrape the website, log in, call Game Review, or request new reviews.
+
+## Data and licence
+
+- Labels and matching PGN metadata come from the local `open-brilly-finder` export (`moves-with-context.csv.gz`, 1,005 games / 77,696 moves).
+- Game records and accuracies come from `https://api.chess.com/pub/player/<user>/games/<year>/<month>`.
+- The owner validation labels are `spec/parity/kjsdiweh/labels.json`; the actual public accuracies are White 87.47 and Black 75.17.
+- API data belongs to chess.com and its users. It is stored locally for research. **No raw API data, archive cache, sampled PGN, or generated corpus is committed.** Generated files live under `<cache-dir>/openply/data/chesscom-accuracy/`.
+
+## API etiquette
+
+`fetch.py` and `sample_low_rated.py` share one client with these hard limits:
+
+- official `/pub/` monthly archive endpoints only; no profile scraping;
+- descriptive User-Agent: `OpenPly research (github.com/ExperiencesXP/OpenPly)`;
+- strictly serial requests, with at least one second between request starts;
+- atomic gzip cache of every successful archive response at `cache/archives/<user>/<year>/<month>.json.gz`; a cached month is never fetched again;
+- exponential retry delays of 2, 4, 8, 16 and 32 seconds for 429, 5xx and transient transport/JSON failures, honouring `Retry-After` when numeric, then a clean error;
+- only the fields needed for matching, sampling and evaluation are retained in normalized output;
+- the persistent request counter is `cache/api-stats.json`.
+
+## Phase 1: fetch and fit
+
+Run from the repository root:
+
+```bash
+python tools/openply-accuracy/fetch.py \
+  --csv <cache-dir>/openply/data/open-brilly-finder/moves-with-context.csv.gz \
+  --pgn <cache-dir>/openply/data/open-brilly-finder/pgn/studies_brilliant-selective-2026-11-06__seven-accounts-last-12-months-chesscom-brilliants.pgn \
+  --data-root <cache-dir>/openply/data/chesscom-accuracy
+
+python tools/openply-accuracy/fit_accuracy.py \
+  --csv <cache-dir>/openply/data/open-brilly-finder/moves-with-context.csv.gz \
+  --accuracies <cache-dir>/openply/data/chesscom-accuracy/phase1-accuracies.jsonl.gz \
+  --owner-labels spec/parity/kjsdiweh/labels.json \
+  --coverage <cache-dir>/openply/data/chesscom-accuracy/phase1-coverage.json \
+  --output <cache-dir>/openply/data/chesscom-accuracy/phase1-report.json \
+  --bootstrap 200 --gate-mae 2.0
+```
+
+The fetcher uses a deterministic greedy set cover over player-month archives. It retries a missing game through the other player's archive. It made **93 API requests** (87 primary archives, 6 fallback archives) and recorded **999 / 1,005 accuracies (99.403%)**. All 1,005 source games had PGN dates. Six IDs were absent from both players' public archives; there were no HTTP failures:
+
+`164075952136`, `165349702972`, `166699653212`, `173820532932`, `186312822844`, `186314657416`.
+
+### Model and gate result
+
+Each observation is one side of one game. Features are the side's per-class move proportions. Candidate variants include/exclude Book and Forced, exclude the first 10 or 20 plies, and add repeated-blunder and mate-distance terms. Fitting uses bounded least squares (class scores 0–100, no intercept). Five-fold cross-validation splits by SHA-256 of game ID, keeping both sides of a game together. Uncertainty is a 200-resample whole-game cluster bootstrap.
+
+| Variant | Held-out MAE | RMSE | R² |
+| --- | ---: | ---: | ---: |
+| all classes | 4.4292 | 5.6925 | 0.7278 |
+| exclude Forced | 4.4571 | 5.7300 | 0.7242 |
+| exclude Book + Forced | 4.6855 | 6.0610 | 0.6914 |
+| exclude Book + Forced + first 10 plies | 4.9244 | 6.3739 | 0.6587 |
+| exclude Book + Forced + first 20 plies | 5.5284 | 7.1696 | 0.5684 |
+| exclude Forced + adjustments | **4.4215** | **5.6932** | **0.7277** |
+| exclude Book + Forced + adjustments | 4.6574 | 6.0181 | 0.6957 |
+| exclude Book + Forced + first 10 + adjustments | 4.9037 | 6.3393 | 0.6624 |
+
+The selected model excludes Forced and includes both adjustment terms. Its fitted values below are empirical estimates, not chess.com's unpublished official table. Intervals are whole-game bootstrap 95% intervals.
+
+| Class | Score | 95% interval |
+| --- | ---: | ---: |
+| Best | 99.87 | 98.56–100.00 |
+| Excellent | 84.75 | 82.76–87.22 |
+| Good | 80.00 | 74.71–85.04 |
+| Inaccuracy | 63.65 | 58.43–70.35 |
+| Mistake | 13.05 | 9.31–15.96 |
+| Blunder | 0.00 | 0.00–16.85 |
+| Miss | 0.00 | 0.00–0.00 |
+| Book | 98.43 | 95.67–100.00 |
+| Forced | excluded | — |
+| Great | 88.44 | 83.31–93.53 |
+| Brilliant | 100.00 | 97.52–100.00 |
+
+Repeated-blunder adjustment: **−19.53** points per normalized extra blunder (95% interval −46.48 to −10.59). Mate-distance adjustment: **−8.31** (95% interval −13.68 to −3.21).
+
+On the separate owner game, predicted White accuracy is **89.2386** versus **87.47** actual (absolute error 1.7686); predicted Black accuracy is **77.8874** versus **75.17** actual (absolute error 2.7174).
+
+**Gate: FAIL.** Held-out MAE 4.4215 exceeds the brief's 2.0-point threshold. Accuracy carries information about labels (R² 0.7277), but this fitted label-only signal is not precise enough for the intended low-rated weak-supervision or rating-effect measurement. The high-rated fitting domain and six unavailable games are additional limitations. Phase 2 was therefore not run and no Stockfish process was started.
+
+Full machine-readable results, every fold, coefficients and intervals are in `phase1-report.json` outside git.
+
+## Phase 2 commands (gated; resume instructions)
+
+Do not run these when `phase1-report.json` has `gate_pass: false`. If a later approved model passes, the implemented workflow is:
+
+```bash
+DATA=<cache-dir>/openply/data/chesscom-accuracy
+python tools/openply-accuracy/sample_low_rated.py sample \
+  --data-root "$DATA" --seed-month 2026-11 --target 100 --cap 3 \
+  --seed 20261126 --max-archives 500 --import-dir "$DATA/import-pgn"
+
+export CARGO_TARGET_DIR=<cache-dir>/openply/target-import
+cargo run --release -p openply-parity -- import "$DATA/import-pgn" --out "$DATA/corpus"
+python tools/openply-accuracy/sample_low_rated.py finalize \
+  --selected "$DATA/phase2-selected.jsonl.gz" --corpus "$DATA/corpus"
+rm -r "$DATA/import-pgn"
+
+cargo build --release -p openply-parity
+python tools/openply-accuracy/evaluate.py \
+  --corpus "$DATA/corpus" \
+  --parity-bin "$CARGO_TARGET_DIR/release/openply-parity.exe" \
+  --engine <path-to-stockfish> \
+  --work-root "$DATA/eval-work" --depth 18 --multipv 3 --threads 2 --limit 3
+```
+
+The sampler snowballs from ExperiencePoint's November 2026 opponents and their opponents, deduplicates games and players, excludes every ExperiencePoint game, saves owner-reviewed games separately, and enforces rapid/blitz, rated, at least 20 plies, seven rating bands and a three-game/player cap. Selection order is deterministic from seed `20261126`; each game can serve both players' rating bands. Raw owner and selected records are gzip JSONL.
+
+The generic parity importer requires label discovery and emits empty labels. `finalize` removes `labels.json`, `labels.txt` and the duplicate `source.pgn`, leaving `game.json` plus `accuracy.json`. `evaluate.py` stages one game at a time with a temporary empty discovery stub, invokes the unchanged `openply-parity eval`, atomically moves each completed `evals.json` into the real corpus, and deletes staging. **To resume the full evaluation, rerun the last command without `--limit 3`.** Existing `evals.json` files are skipped; no duplicate PGN corpus or persistent labels are needed.
+
+## Tests
+
+```bash
+python -m unittest discover -s tools/openply-accuracy/tests
+```
+
+Tests are offline `unittest` suites covering API parsing, cache skip, retry schedule, game-ID matching, PGN month joins, synthetic label-to-accuracy fitting, game-grouped CV, rating bands, PGN ply counts, sampling determinism, per-player caps and owner exclusion.
