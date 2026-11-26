@@ -89,8 +89,8 @@ fn reads_lichess_headers_clocks_and_speed() {
     let opening = game.opening.as_ref().expect("opening headers");
     assert_eq!(opening.eco.as_deref(), Some("B01"));
     assert_eq!(
-        opening.name,
-        "Scandinavian Defense: Mieses-Kotroc Variation"
+        opening.name, "Scandinavian Defense: Mieses-Kotrč Variation",
+        "the embedded book's spelling and ECO are authoritative, not Lichess's header"
     );
 
     // 2026-11-21T09:35:13Z
@@ -147,7 +147,8 @@ fn reads_a_chess_com_live_game() {
     );
     assert_eq!(
         game.opening.as_ref().and_then(|o| o.eco.as_deref()),
-        Some("B07")
+        Some("B00"),
+        "the embedded book classifies 1.e4 d6 2.d4 as B00, independently of chess.com's B07"
     );
 
     // 600 s on chess.com's own scale is rapid (>= 10 min estimate).
@@ -331,4 +332,18 @@ fn reads_player_titles_and_uses_emt_for_think_time() {
 fn empty_input_yields_no_games() {
     assert!(parse_pgn("", None, NOW_MS).is_empty());
     assert!(parse_pgn("   \n\n\t\n", None, NOW_MS).is_empty());
+}
+
+#[test]
+fn names_the_game_from_positions_instead_of_platform_opening_headers() {
+    let game = only(
+        "[Event \"chess.com archive shape\"]\n[White \"ExperiencePoint\"]\n[Black \"Opponent\"]\n[Result \"*\"]\n[ECO \"B01\"]\n[ECOUrl \"https://www.chess.com/openings/Wrong-Platform-Name\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *",
+    );
+    let opening = game.opening.expect("the embedded book names the game");
+    assert_eq!(opening.eco.as_deref(), Some("B90"));
+    assert_eq!(opening.name, "Sicilian Defense: Najdorf Variation");
+    assert_eq!(opening.family, "Sicilian Defense");
+    assert_eq!(opening.variation.as_deref(), Some("Najdorf Variation"));
+    assert_eq!(opening.book_plies, Some(10));
+    assert!(!game.pgn.contains("[Opening "));
 }

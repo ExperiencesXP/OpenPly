@@ -182,11 +182,11 @@ pub(crate) fn game_from_fen_san(id: &str, fen: &str, sans: &[&str]) -> Game {
         started_at: None,
         initial_fen: fen.to_string(),
         moves,
-        opening: Some(Opening {
-            eco: Some("C41".to_string()),
-            name: "Philidor Defense".to_string(),
-            book_plies: Some(6),
-        }),
+        opening: Some(Opening::new(
+            Some("C41".to_string()),
+            "Philidor Defense".to_string(),
+            Some(6),
+        )),
         pgn: String::new(),
         tags: Vec::new(),
         favourite: false,

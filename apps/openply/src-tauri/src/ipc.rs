@@ -22,6 +22,7 @@ use crate::commands::{
     SyncOutcome,
 };
 use crate::error::AppError;
+use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
 use crate::puzzles::{
     LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
 };
@@ -254,6 +255,28 @@ pub async fn get_insights(
     tauri::async_runtime::spawn_blocking(move || backend.get_insights(filter))
         .await
         .map_err(|error| AppError::Archive(error.to_string()))?
+}
+
+// ---- Opening explorer ---------------------------------------------------------------------
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn archive_opening_explorer(
+    state: Shared<'_>,
+    fen: String,
+) -> Result<ArchiveExplorer, AppError> {
+    let backend = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || backend.archive_opening_explorer(&fen))
+        .await
+        .map_err(|error| AppError::Archive(error.to_string()))?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn opening_explorer(
+    state: Shared<'_>,
+    database: ExplorerDatabase,
+    fen: String,
+) -> Result<RemoteExplorer, AppError> {
+    state.opening_explorer(database, &fen).await
 }
 
 // ---- Practice (append-only command surface) ---------------------------------------------------

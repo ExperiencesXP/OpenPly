@@ -134,19 +134,13 @@ export function buildPreviewInsights(
   const draws = decided.filter((f) => f.outcome === 'draw').length;
   const losses = decided.filter((f) => f.outcome === 'loss').length;
 
-  const groups = new Map<string, PreviewFact[]>();
-  for (const f of decided) {
-    if (!f.opening) continue;
-    const key = `${f.color}|${family(f.opening)}`;
-    const list = groups.get(key) ?? [];
-    list.push(f);
-    groups.set(key, list);
-  }
-  const openings: OpeningRow[] = [];
-  const claims: Claim[] = [];
-  for (const [key, list] of groups) {
-    if (list.length < 2) continue;
-    const [color, name] = key.split('|') as [Color, string];
+  const openingRow = (
+    color: Color,
+    name: string,
+    familyName: string,
+    variation: string | null,
+    list: PreviewFact[],
+  ) => {
     const w = list.filter((f) => f.outcome === 'win').length;
     const d = list.filter((f) => f.outcome === 'draw').length;
     const l = list.length - w - d;
@@ -155,9 +149,11 @@ export function buildPreviewInsights(
     const accs = list.map((f) => accOf.get(f.id)).filter((x): x is number => x != null);
     const ordered = [...list].sort((a, b) => b.t - a.t);
     const worst = [...list].sort((a, b) => score(a.outcome) - score(b.outcome) || b.t - a.t);
-    openings.push({
+    const row: OpeningRow = {
       color,
       name,
+      family: familyName,
+      variation,
       eco: list[0]?.eco ?? null,
       games: list.length,
       wins: w,
@@ -170,7 +166,24 @@ export function buildPreviewInsights(
       analysed: accs.length,
       game_ids: ordered.map((f) => f.id),
       example_ids: worst.slice(0, 5).map((f) => f.id),
-    });
+    };
+    return { row, w, d, l, pts, ordered, worst };
+  };
+
+  const groups = new Map<string, PreviewFact[]>();
+  for (const f of decided) {
+    if (!f.opening) continue;
+    const key = `${f.color}|${family(f.opening)}`;
+    const list = groups.get(key) ?? [];
+    list.push(f);
+    groups.set(key, list);
+  }
+  const openings: OpeningRow[] = [];
+  const claims: Claim[] = [];
+  for (const [key, list] of groups) {
+    const [color, name] = key.split('|') as [Color, string];
+    const { row, w, d, l, pts, ordered, worst } = openingRow(color, name, name, null, list);
+    openings.push(row);
     // The same comparison the engine makes: this family's score against the same colour elsewhere.
     const rest = decided.filter((f) => f.color === color && !(f.opening && family(f.opening) === name));
     if (list.length >= 5 && rest.length >= 5) {
@@ -214,6 +227,21 @@ export function buildPreviewInsights(
         });
       }
     }
+  }
+  const variationGroups = new Map<string, PreviewFact[]>();
+  for (const f of decided) {
+    if (!f.opening?.includes(':')) continue;
+    const familyName = family(f.opening);
+    const variation = f.opening.split(':').slice(1).join(':').trim();
+    if (!variation) continue;
+    const key = `${f.color}|${familyName}|${variation}`;
+    const list = variationGroups.get(key) ?? [];
+    list.push(f);
+    variationGroups.set(key, list);
+  }
+  for (const [key, list] of variationGroups) {
+    const [color, familyName, variation] = key.split('|') as [Color, string, string];
+    openings.push(openingRow(color, `${familyName}: ${variation}`, familyName, variation, list).row);
   }
   openings.sort((a, b) => b.games - a.games || a.name.localeCompare(b.name));
 

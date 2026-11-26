@@ -319,12 +319,14 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
         },
         initial_fen: raw.initial_fen,
         moves,
-        opening: raw.opening.map(|opening| Opening {
-            eco: opening.eco,
-            name: opening.name,
-            book_plies: opening
-                .ply
-                .map(|ply| ply.clamp(0.0, f64::from(u16::MAX)) as u16),
+        opening: raw.opening.map(|opening| {
+            Opening::new(
+                opening.eco,
+                opening.name,
+                opening
+                    .ply
+                    .map(|ply| ply.clamp(0.0, f64::from(u16::MAX)) as u16),
+            )
         }),
         pgn,
         tags: Vec::new(),

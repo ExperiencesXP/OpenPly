@@ -22,6 +22,7 @@ pub mod engine;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+pub mod openings;
 pub mod practice;
 pub mod puzzles;
 pub mod queue;
@@ -248,6 +249,8 @@ pub fn run() {
             ipc::uninstall_link_host,
             ipc::link_host_status,
             ipc::get_insights,
+            ipc::archive_opening_explorer,
+            ipc::opening_explorer,
             ipc::practice_lessons,
             ipc::practice_overview,
             ipc::practice_tablebase,
