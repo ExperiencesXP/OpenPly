@@ -1222,10 +1222,12 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         OwnerSide::Black => Some(Color::Black),
         OwnerSide::Both | OwnerSide::Neither => None,
     };
-    let opening = opening_name.map(|name| Opening {
-        eco: opening_eco,
-        name,
-        book_plies: opening_book_plies.map(|plies| plies.clamp(0, i64::from(u16::MAX)) as u16),
+    let opening = opening_name.map(|name| {
+        Opening::new(
+            opening_eco,
+            name,
+            opening_book_plies.map(|plies| plies.clamp(0, i64::from(u16::MAX)) as u16),
+        )
     });
 
     let analysis = match analysis_json {
