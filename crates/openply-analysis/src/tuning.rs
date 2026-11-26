@@ -125,6 +125,8 @@ pub struct GradeTuning {
     /// `Great`: the position before must not be worse than this EP (chess.com labels no Great
     /// below about -80 cp: 0 of 6,000+ best moves under -100 cp).
     pub great_min_ep: f64,
+    /// `Great`: above this EP the position is already decided and the engine's move is Best.
+    pub great_max_ep: f64,
     /// `Miss`: the move must lose at least this much EP...
     pub miss_min_loss_ep: f64,
     /// ...and leave the mover at or below this EP ("equal or worse").
@@ -184,6 +186,7 @@ impl Default for GradeTuning {
             great_max_loss_ep: grade::GREAT_MAX_LOSS_EP,
             great_only_move_gap_ep: grade::GREAT_ONLY_MOVE_GAP_EP,
             great_min_ep: 0.37,
+            great_max_ep: grade::GREAT_MAX_EP,
             miss_min_loss_ep: 0.20,
             miss_max_after_ep: 0.30,
             miss_min_before_ep: 0.0,
@@ -233,6 +236,7 @@ impl GradeTuning {
         "great_max_loss_ep",
         "great_only_move_gap_ep",
         "great_min_ep",
+        "great_max_ep",
         "miss_min_loss_ep",
         "miss_max_after_ep",
         "miss_min_before_ep",
@@ -274,6 +278,7 @@ impl GradeTuning {
             "great_max_loss_ep" => &mut self.great_max_loss_ep,
             "great_only_move_gap_ep" => &mut self.great_only_move_gap_ep,
             "great_min_ep" => &mut self.great_min_ep,
+            "great_max_ep" => &mut self.great_max_ep,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
             "miss_max_after_ep" => &mut self.miss_max_after_ep,
             "miss_min_before_ep" => &mut self.miss_min_before_ep,
