@@ -145,6 +145,7 @@ def normalise_api_game(game: dict, source_url: str = "", fetched_at: str = "") -
         "date": date,
         "time_control": game.get("time_control") or headers.get("TimeControl") or "",
         "time_class": game.get("time_class") or "",
+        "rules": game.get("rules") or "chess",
         "rated": bool(game.get("rated")),
         "white": {
             "username": (game.get("white") or {}).get("username") or headers.get("White") or "",
@@ -327,13 +328,46 @@ def run_phase1(csv_path: Path, pgn_path: Path, data_root: Path) -> dict:
                 continue
             records.append(record)
             missing_api.discard(game_id)
+    # A monthly archive can occasionally omit a game present in the source PGN.
+    # Try the other player's archive before declaring the accuracy unavailable.
+    fallback_archives: dict[tuple[str, str], set[str]] = defaultdict(set)
+    attempted = set(by_archive)
+    for game_id in sorted(missing_api, key=int):
+        target = targets[game_id]
+        for side in ("white", "black"):
+            key = (target[side].lower(), target["month"])
+            if key not in attempted:
+                fallback_archives[key].add(game_id)
+    for index, (key, wanted) in enumerate(sorted(fallback_archives.items()), 1):
+        username, month = key
+        attempted.add(key)
+        year, month_number = (int(part) for part in month.split("-"))
+        print(f"phase1 fallback [{index}/{len(fallback_archives)}] {username} {month}: {len(wanted)} target games", flush=True)
+        try:
+            payload, envelope = client.archive_detailed(username, year, month_number)
+        except (ApiError, OSError, ValueError) as error:
+            failures.append({"username": username, "month": month, "error": str(error)})
+            continue
+        for raw_game in payload.get("games", []):
+            game_id = game_id_from_url(raw_game.get("url", ""))
+            if game_id not in wanted or game_id not in missing_api:
+                continue
+            try:
+                record = normalise_api_game(raw_game, envelope["source_url"], envelope["fetched_at"])
+            except (ValueError, TypeError, KeyError) as error:
+                failures.append({"game_id": game_id, "error": str(error)})
+                continue
+            records.append(record)
+            missing_api.discard(game_id)
     records.sort(key=lambda row: int(row["game_id"]))
     write_jsonl_gz(data_root / "phase1-accuracies.jsonl.gz", records)
     with_accuracy = [row for row in records if row["accuracies"] is not None]
     coverage = {
         "labelled_games": len(targets),
         "games_with_pgn_month": len(targets) - len(missing_pgn),
-        "archives_selected": len(by_archive),
+        "archives_selected": len(attempted),
+        "primary_archives_selected": len(by_archive),
+        "fallback_archives_selected": len(fallback_archives),
         "api_games_matched": len(records),
         "games_with_accuracies": len(with_accuracy),
         "coverage_percent": round(100 * len(with_accuracy) / len(targets), 3) if targets else 0.0,
