@@ -153,6 +153,7 @@ pub fn analysed(mut g: GameFacts, rng: &mut Rng, profile: &Profile) -> GameFacts
         ],
         partial: false,
         plies,
+        brilliants: Vec::new(),
     });
     g
 }

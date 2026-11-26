@@ -72,10 +72,36 @@ fn side(report: &AccuracyReport, color: Color) -> SideAccuracy {
     }
 }
 
+fn brilliant_moves(game: &Game, analysis: &GameAnalysis, color: Color) -> Vec<BrilliantMove> {
+    analysis
+        .plies
+        .iter()
+        .filter(|p| {
+            p.color == color && matches!(p.class, openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great)
+        })
+        .map(|p| BrilliantMove {
+            game_id: game.id.as_str().to_string(),
+            ply: p.ply,
+            san: p.san.clone(),
+            uci: p.uci.clone(),
+            class: p.class,
+            fen_after: game
+                .moves
+                .iter()
+                .find(|m| m.ply == p.ply)
+                .map(|m| m.fen_after.clone())
+                .unwrap_or_default(),
+            color,
+            started_at: game.started_at,
+        })
+        .collect()
+}
+
 pub fn analysis_facts(
     analysis: &GameAnalysis,
     color: Color,
     method: AccuracyMethod,
+    game: Option<&Game>,
 ) -> AnalysisFacts {
     let report = if analysis.accuracy.method == method {
         &analysis.accuracy
@@ -103,6 +129,7 @@ pub fn analysis_facts(
                 cause: p.blunder_cause,
             })
             .collect(),
+        brilliants: game.map_or_else(Vec::new, |g| brilliant_moves(g, analysis, color)),
     }
 }
 
@@ -168,7 +195,9 @@ pub fn load(
         } else {
             None
         };
-        let analysis = stored.as_ref().map(|a| analysis_facts(a, color, method));
+        let analysis = stored
+            .as_ref()
+            .map(|a| analysis_facts(a, color, method, full_game.as_ref()));
         let principles = match (&full_game, &stored) {
             (Some(game), Some(a)) => crate::principles::facts_for(game, a, color),
             _ => Vec::new(),

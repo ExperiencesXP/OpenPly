@@ -90,6 +90,8 @@ pub struct AnalysisFacts {
     /// Only a fast pass is stored.
     pub partial: bool,
     pub plies: Vec<PlyFacts>,
+    /// Brilliant and Great moves played by the owner, with their board positions.
+    pub brilliants: Vec<BrilliantMove>,
 }
 
 /// Everything the engine knows about one game of the archive owner.
@@ -371,11 +373,15 @@ pub struct Conversion {
     pub winning_won: u32,
     pub winning_drawn: u32,
     pub winning_lost: u32,
-    /// Mean expected score the engine curve gives those positions.
-    pub winning_expected: Option<f64>,
+    /// Owner's score in those games: wins plus half the draws.
+    pub winning_score: f64,
+    /// Sum of the engine-curve expected scores, over `winning_games` (not a per-game mean).
+    pub winning_expected_points: Option<f64>,
     pub losing_games: u32,
+    /// Owner's score from clearly losing positions, over `losing_games`.
     pub losing_saved_points: f64,
-    pub losing_expected: Option<f64>,
+    /// Sum of the engine-curve expected scores, over `losing_games` (not a per-game mean).
+    pub losing_expected_points: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -483,6 +489,21 @@ pub struct PrincipleInsight {
     pub examples: Vec<PrincipleExample>,
 }
 
+/// A Brilliant or Great move played by the archive owner, linked to its exact review ply.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrilliantMove {
+    pub game_id: String,
+    pub ply: u16,
+    pub san: String,
+    pub uci: String,
+    pub class: MoveClass,
+    /// Position immediately after the move, for the thumbnail and last-move highlight.
+    pub fen_after: String,
+    /// Owner's side, also the thumbnail orientation.
+    pub color: Color,
+    pub started_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InsightsReport {
     pub generated_at: i64,
@@ -505,6 +526,8 @@ pub struct InsightsReport {
     pub focus: Vec<Focus>,
     /// Principle patterns over the owner's analysed games, in display order; empty when none.
     pub principles: Vec<PrincipleInsight>,
+    /// Owner-only Brilliant and Great moves in the selected period, newest first.
+    pub brilliants: Vec<BrilliantMove>,
     pub trends: Trends,
     /// Labels for the games the claims and tables link to (keyed by game id).
     pub games: std::collections::BTreeMap<String, GameBrief>,
