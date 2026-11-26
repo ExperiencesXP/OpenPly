@@ -133,6 +133,7 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         sacrificed_material: 0,
         refuted_sacrifice: false,
         recapture: false,
+        capture_gain: 0,
         decoy: false,
         opponent_prev_loss: 0.0,
         missed_forced_win,

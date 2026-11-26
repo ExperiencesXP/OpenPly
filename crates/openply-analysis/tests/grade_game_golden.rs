@@ -327,6 +327,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
             sacrificed_material: 0,
             refuted_sacrifice: false,
             recapture: false,
+            capture_gain: 0,
             decoy: false,
             opponent_prev_loss: 0.0,
             missed_forced_win: false,

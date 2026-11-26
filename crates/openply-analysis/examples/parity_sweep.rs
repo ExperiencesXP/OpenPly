@@ -450,6 +450,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         sacrificed_material: 0,
         refuted_sacrifice: false,
         recapture: row.recapture,
+        capture_gain: 0,
         decoy: false,
         opponent_prev_loss,
         missed_forced_win: false,
