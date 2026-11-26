@@ -2,7 +2,7 @@
 //! two handles on one file.
 
 use openply_core::archive::{
-    Archive, GameQuery, GameSort, OwnerSide, SCHEMA_VERSION, UpsertOutcome,
+    Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, UpsertOutcome,
 };
 use openply_core::{AnalysisStatus, Color, GameId, GameResult, LinkedAccount, Platform, Speed};
 
@@ -24,6 +24,41 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
     let reopened = Archive::open(&dir.path().join("archive.sqlite")).expect("reopen");
     assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 0);
+}
+
+#[test]
+fn old_accounts_migrate_to_owned_and_keep_later_flag_changes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("old-accounts.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE accounts (
+                platform TEXT NOT NULL,
+                username TEXT NOT NULL,
+                synced_until INTEGER,
+                last_sync_at INTEGER,
+                enabled INTEGER NOT NULL,
+                PRIMARY KEY (platform, username)
+            );
+            INSERT INTO accounts VALUES ('chesscom', 'Alice', NULL, NULL, 1);
+            PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    }
+
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(archive.schema_version().unwrap(), SCHEMA_VERSION);
+    let accounts = archive.list_accounts().unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert!(accounts[0].is_owner, "pre-owner-flag accounts were the user's own");
+    archive
+        .set_account_owner(Platform::ChessCom, "alice", false)
+        .unwrap();
+    drop(archive);
+
+    let reopened = Archive::open(&path).unwrap();
+    assert!(!reopened.list_accounts().unwrap()[0].is_owner);
 }
 
 #[test]
@@ -54,7 +89,14 @@ fn owner_side_is_derived_from_owner_accounts_not_stored_colour() {
     neither.white.name = "Carol".into();
     neither.black.name = "Dana".into();
     neither.user_color = Some(Color::White);
-    for fixture in [&single, &both, &wrong_platform, &neither] {
+    let mut pasted = game("pgn:owner-pasted");
+    pasted.source = openply_core::Source::Pgn;
+    pasted.user_color = None;
+    let mut unknown = game("pgn:owner-unknown");
+    unknown.source = openply_core::Source::Pgn;
+    unknown.platform = Platform::Unknown;
+    unknown.user_color = Some(Color::White);
+    for fixture in [&single, &both, &wrong_platform, &neither, &pasted, &unknown] {
         archive.upsert_game(fixture).unwrap();
     }
 
@@ -67,6 +109,166 @@ fn owner_side_is_derived_from_owner_accounts_not_stored_colour() {
     assert_eq!(side(both.id.as_str()), (OwnerSide::Both, None));
     assert_eq!(side(wrong_platform.id.as_str()), (OwnerSide::Neither, None));
     assert_eq!(side(neither.id.as_str()), (OwnerSide::Neither, None));
+    assert_eq!(side(pasted.id.as_str()), (OwnerSide::White, Some(Color::White)));
+    assert_eq!(side(unknown.id.as_str()), (OwnerSide::Neither, None));
+}
+
+#[test]
+fn owner_side_rederives_after_flag_changes_and_account_removal() {
+    let (_dir, archive) = open_temp();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .unwrap();
+    let stored = game("chesscom:owner-rederive");
+    archive.upsert_game(&stored).unwrap();
+
+    archive
+        .set_account_owner(Platform::ChessCom, "Alice", false)
+        .unwrap();
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    assert_eq!(rows[0].owner_side, OwnerSide::Neither);
+    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().user_color, None);
+
+    archive
+        .set_account_owner(Platform::ChessCom, "Alice", true)
+        .unwrap();
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    assert_eq!(rows[0].owner_side, OwnerSide::White);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().user_color,
+        Some(Color::White)
+    );
+
+    archive.remove_account(Platform::ChessCom, "Alice").unwrap();
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    assert_eq!(rows[0].owner_side, OwnerSide::Neither);
+    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().user_color, None);
+}
+
+#[test]
+fn an_opponent_sync_colour_hint_does_not_make_the_game_the_owners() {
+    let (_dir, archive) = open_temp();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: false,
+        })
+        .unwrap();
+    let opponent_game = game("chesscom:opponent-sync");
+    archive.upsert_game(&opponent_game).unwrap();
+
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    assert_eq!(rows[0].owner_side, OwnerSide::Neither);
+    assert_eq!(rows[0].user_color, None);
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                owner_result: Some(OwnerResult::Neither),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                owner_result: Some(OwnerResult::Win),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn owner_result_filters_and_colour_filters_use_the_derived_side() {
+    let (_dir, archive) = open_temp();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .unwrap();
+
+    let win = game("chesscom:owner-win");
+    let mut loss = game("chesscom:owner-loss");
+    loss.white.name = "Bob".into();
+    loss.black.name = "Alice".into();
+    let mut draw = game("chesscom:owner-draw");
+    draw.result = GameResult::Draw;
+    let mut both = game("chesscom:owner-both-filter");
+    both.black.name = "ALICE".into();
+    both.result = GameResult::Draw;
+    let mut neither = game("chesscom:owner-neither-filter");
+    neither.white.name = "Carol".into();
+    neither.black.name = "Dana".into();
+    neither.result = GameResult::Draw;
+    for fixture in [&win, &loss, &draw, &both, &neither] {
+        archive.upsert_game(fixture).unwrap();
+    }
+
+    let ids = |owner_result| {
+        let mut ids: Vec<String> = archive
+            .list_games(&GameQuery {
+                owner_result: Some(owner_result),
+                ..GameQuery::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.0)
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(ids(OwnerResult::Win), ["chesscom:owner-win"]);
+    assert_eq!(ids(OwnerResult::Loss), ["chesscom:owner-loss"]);
+    assert_eq!(ids(OwnerResult::Draw), ["chesscom:owner-draw"]);
+    assert_eq!(ids(OwnerResult::Both), ["chesscom:owner-both-filter"]);
+    assert_eq!(ids(OwnerResult::Neither), ["chesscom:owner-neither-filter"]);
+
+    let colour_ids = |user_color| {
+        let mut ids: Vec<String> = archive
+            .list_games(&GameQuery {
+                user_color: Some(user_color),
+                ..GameQuery::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.0)
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        colour_ids(Color::White),
+        ["chesscom:owner-draw", "chesscom:owner-win"]
+    );
+    assert_eq!(colour_ids(Color::Black), ["chesscom:owner-loss"]);
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                result: Some(GameResult::Draw),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        3,
+        "the colour-independent Draw filter still includes Both and Neither"
+    );
 }
 
 #[test]
@@ -247,6 +449,18 @@ fn get_game_accepts_any_known_id() {
 
 fn seeded() -> (tempfile::TempDir, Archive) {
     let (dir, archive) = open_temp();
+    for (platform, username) in [(Platform::ChessCom, "Alice"), (Platform::Lichess, "alice")] {
+        archive
+            .upsert_account(&LinkedAccount {
+                platform,
+                username: username.into(),
+                synced_until: None,
+                last_sync_at: None,
+                enabled: true,
+                is_owner: true,
+            })
+            .unwrap();
+    }
 
     let mut blitz_win = game("chesscom:1");
     blitz_win.tags = vec!["league".into()];
@@ -941,7 +1155,8 @@ fn a_stored_game_round_trips_every_field() {
 
     let mut expected = stored.clone();
     expected.alternate_ids = openply_core::ids::content_ids_for_game(&stored);
-    assert_eq!(read, expected);
+    expected.user_color = None;
+    assert_eq!(read, expected, "OTB has no platform account, so its derived owner side is Neither");
 }
 
 #[test]
@@ -1003,6 +1218,18 @@ fn undated_games_sort_last_and_are_excluded_from_range_filters() {
 /// both rank, and a game with no analysis and no ratings must land last either way.
 fn ranked() -> (tempfile::TempDir, Archive) {
     let (dir, archive) = open_temp();
+    for (platform, username) in [(Platform::ChessCom, "Alice"), (Platform::Lichess, "Bob")] {
+        archive
+            .upsert_account(&LinkedAccount {
+                platform,
+                username: username.into(),
+                synced_until: None,
+                last_sync_at: None,
+                enabled: true,
+                is_owner: true,
+            })
+            .unwrap();
+    }
 
     // White to play for the archive owner, accuracy 60, own rating 2000.
     let mut own_white = game("chesscom:10");
@@ -1019,6 +1246,8 @@ fn ranked() -> (tempfile::TempDir, Archive) {
     let mut unknown = game("pgn:12");
     unknown.id = GameId("pgn:12".into());
     unknown.user_color = None;
+    unknown.white.name = "Carol".into();
+    unknown.black.name = "Dana".into();
     unknown.white.rating = None;
     unknown.black.rating = None;
     unknown.started_at = Some(T0 + 2 * DAY);
@@ -1101,6 +1330,78 @@ fn rating_sort_ranks_the_archive_owners_rating_and_puts_unknowns_last() {
         ids,
         vec!["lichess:11", "chesscom:10", "pgn:12"],
         "2400 (black) before 2000 (white); the game without ratings goes last"
+    );
+}
+
+#[test]
+fn owner_sorts_use_derived_sides_and_white_for_both_and_neither() {
+    let (_dir, archive) = open_temp();
+    for username in ["Alice", "Bob"] {
+        archive
+            .upsert_account(&LinkedAccount {
+                platform: Platform::ChessCom,
+                username: username.into(),
+                synced_until: None,
+                last_sync_at: None,
+                enabled: true,
+                is_owner: true,
+            })
+            .unwrap();
+    }
+    let mut both = game("chesscom:owner-sort-both");
+    both.user_color = Some(Color::Black);
+    both.white.rating = Some(1000);
+    both.black.rating = Some(3000);
+    both.started_at = Some(T0);
+    let mut neither = game("chesscom:owner-sort-neither");
+    neither.white.name = "Carol".into();
+    neither.black.name = "Dana".into();
+    neither.user_color = Some(Color::Black);
+    neither.white.rating = Some(1500);
+    neither.black.rating = Some(2500);
+    neither.started_at = Some(T0 + DAY);
+    for fixture in [&both, &neither] {
+        archive.upsert_game(fixture).unwrap();
+    }
+    archive
+        .put_analysis(&analysis(
+            both.id.as_str(),
+            AnalysisStatus::Complete,
+            18,
+            Some(60.0),
+            Some(10.0),
+        ))
+        .unwrap();
+    archive
+        .put_analysis(&analysis(
+            neither.id.as_str(),
+            AnalysisStatus::Complete,
+            18,
+            Some(50.0),
+            Some(99.0),
+        ))
+        .unwrap();
+
+    let ids = |sort| {
+        archive
+            .list_games(&GameQuery {
+                sort: Some(sort),
+                ..GameQuery::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(GameSort::AccuracyFirst),
+        ["chesscom:owner-sort-both", "chesscom:owner-sort-neither"],
+        "Both and Neither retain the unknown-side white accuracy fallback"
+    );
+    assert_eq!(
+        ids(GameSort::RatingFirst),
+        ["chesscom:owner-sort-neither", "chesscom:owner-sort-both"],
+        "Both and Neither retain the unknown-side white rating fallback"
     );
 }
 
