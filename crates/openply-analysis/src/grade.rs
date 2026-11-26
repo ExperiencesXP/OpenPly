@@ -214,6 +214,8 @@ pub const WINNING_ABOVE_EP: f64 = 0.65;
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoveFacts {
     pub legal_moves: u32,
+    /// The mover was in check before the played move. A necessary evasion is Best, not Great.
+    pub in_check: bool,
     pub in_book: bool,
     /// The engine's first choice, or a move its own search scores identically (rules grading-3).
     pub is_engine_best: bool,
@@ -428,6 +430,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
+        && !facts.in_check
         && facts.ep_before >= t.great_min_ep - EDGE_EPS
         && facts.ep_before <= t.great_max_ep + EDGE_EPS
         && (is_only_good_move(facts, t) || changes_outcome_band(facts, t))
@@ -481,6 +484,7 @@ mod tests {
     fn facts(ep_before: f64, ep_after: f64) -> MoveFacts {
         MoveFacts {
             legal_moves: 30,
+            in_check: false,
             in_book: false,
             is_engine_best: false,
             engine_choice: false,

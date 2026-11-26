@@ -31,6 +31,8 @@ struct Case {
 #[derive(Debug, Clone, Deserialize)]
 struct Facts {
     legal_moves: u32,
+    #[serde(default)]
+    in_check: bool,
     in_book: bool,
     is_engine_best: bool,
     ep_before: f64,
@@ -50,6 +52,7 @@ impl From<Facts> for MoveFacts {
     fn from(facts: Facts) -> MoveFacts {
         MoveFacts {
             legal_moves: facts.legal_moves,
+            in_check: facts.in_check,
             in_book: facts.in_book,
             is_engine_best: facts.is_engine_best,
             engine_choice: facts.is_engine_best,
