@@ -1,4 +1,4 @@
-import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, Platform } from '../data/appTypes';
+import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform } from '../data/appTypes';
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
 
@@ -9,6 +9,7 @@ export interface LibraryFilters {
   speed: Speed | '';
   colour: Color | '';
   result: GameResult | '';
+  ownerResult: OwnerResult | '';
   player: string;
   eco: string;
   favourite: boolean;
@@ -21,12 +22,21 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   speed: '',
   colour: '',
   result: '',
+  ownerResult: '',
   player: '',
   eco: '',
   favourite: false,
   analysed: false,
   sort: 'newest_first',
 };
+
+export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; options: [string, string][] }[] = [
+  { key: 'platform', label: 'Platform', options: [['', 'Any platform'], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', 'Over the board'], ['unknown', 'Other']] },
+  { key: 'speed', label: 'Speed', options: [['', 'Any speed'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] },
+  { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
+  { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
+  { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
+];
 
 export const PAGE_SIZE = 100;
 
@@ -36,6 +46,7 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     speed: f.speed || null,
     user_color: f.colour || null,
     result: f.result || null,
+    owner_result: f.ownerResult || null,
     player: f.player.trim() || null,
     opening_eco: f.eco.trim().toUpperCase() || null,
     favourite_only: f.favourite,
@@ -48,9 +59,24 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
 
 /** Filters other than the sort order that are switched on. */
 export function activeFilterCount(f: LibraryFilters): number {
-  return [f.platform, f.speed, f.colour, f.result, f.player.trim(), f.eco.trim()].filter(Boolean).length +
+  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim()].filter(Boolean).length +
     (f.favourite ? 1 : 0) +
     (f.analysed ? 1 : 0);
+}
+
+export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
+  const chips: { label: string; clear: string }[] = [];
+  const sel = (k: (typeof LIBRARY_SELECTS)[number]['key']) => LIBRARY_SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';
+  if (f.player.trim()) chips.push({ label: `Player: ${f.player.trim()}`, clear: 'player' });
+  if (f.platform) chips.push({ label: sel('platform'), clear: 'platform' });
+  if (f.speed) chips.push({ label: sel('speed'), clear: 'speed' });
+  if (f.colour) chips.push({ label: sel('colour'), clear: 'colour' });
+  if (f.result) chips.push({ label: sel('result'), clear: 'result' });
+  if (f.ownerResult) chips.push({ label: sel('ownerResult'), clear: 'ownerResult' });
+  if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
+  if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
+  if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
+  return chips;
 }
 
 /* ------------------------------------------------------------------ row facts */
@@ -68,18 +94,24 @@ export function openingFromSubtitle(subtitle: string): string | null {
   return name && name !== 'Game' ? name : null;
 }
 
-/**
- * Which side the archive owner played: the stored colour when the archive knows it, else the side
- * whose name matches a linked account (case-insensitive).
- */
-export function userSide(row: LibraryRow, accountNames: ReadonlySet<string>): Color | null {
-  if (row.user_color === 'w' || row.user_color === 'b') return row.user_color;
+/** The full owner relationship, preferring the backend's query-time derivation. */
+export function ownerSideFor(row: LibraryRow, accountNames: ReadonlySet<string>): OwnerSide {
+  if (row.owner_side) return row.owner_side;
+  if (row.user_color === 'w') return 'white';
+  if (row.user_color === 'b') return 'black';
   const { white, black } = row.white && row.black ? { white: row.white.name, black: row.black.name } : namesFromTitle(row.title);
   const w = accountNames.has(white.toLowerCase());
   const b = accountNames.has(black.toLowerCase());
-  if (w && !b) return 'w';
-  if (b && !w) return 'b';
-  return null;
+  if (w && b) return 'both';
+  if (w) return 'white';
+  if (b) return 'black';
+  return 'neither';
+}
+
+/** Exactly one owner side; Both and Neither deliberately have no personal colour. */
+export function userSide(row: LibraryRow, accountNames: ReadonlySet<string>): Color | null {
+  const side = ownerSideFor(row, accountNames);
+  return side === 'white' ? 'w' : side === 'black' ? 'b' : null;
 }
 
 export type Outcome = 'win' | 'loss' | 'draw' | 'unknown';
@@ -98,8 +130,17 @@ export const OUTCOME_LABEL: Readonly<Record<Outcome, string>> = {
   unknown: '',
 };
 
+export function resultBadge(result: string, ownerSide: OwnerSide): { outcome: Outcome; text: string; marker: string } {
+  const side = ownerSide === 'white' ? 'w' : ownerSide === 'black' ? 'b' : null;
+  const outcome = side ? outcomeFor(result, side) : 'unknown';
+  const marker = ownerSide === 'both' ? 'both yours' : ownerSide === 'neither' ? 'not yours' : '';
+  const text = outcome === 'unknown' ? (result === '1/2-1/2' ? '½–½' : result) : OUTCOME_LABEL[outcome];
+  return { outcome, text, marker };
+}
+
 export interface RowFacts {
   side: Color | null;
+  ownerSide: OwnerSide;
   /** The player to show first: the user when known, else White. */
   me: { name: string; rating: number | null } | null;
   opponent: { name: string; rating: number | null; title: string | null };
@@ -107,14 +148,15 @@ export interface RowFacts {
 }
 
 export function rowFacts(row: LibraryRow, accountNames: ReadonlySet<string>): RowFacts {
-  const side = userSide(row, accountNames);
+  const ownerSide = ownerSideFor(row, accountNames);
+  const side = ownerSide === 'white' ? 'w' : ownerSide === 'black' ? 'b' : null;
   const names = namesFromTitle(row.title);
   const white = { name: row.white?.name ?? names.white, rating: row.white?.rating ?? null, title: row.white?.title ?? null };
   const black = { name: row.black?.name ?? names.black, rating: row.black?.rating ?? null, title: row.black?.title ?? null };
-  const outcome = outcomeFor(row.result, side);
-  if (side === 'b') return { side, me: black, opponent: white, outcome };
-  if (side === 'w') return { side, me: white, opponent: black, outcome };
-  return { side, me: null, opponent: white, outcome };
+  const outcome = side ? outcomeFor(row.result, side) : 'unknown';
+  if (side === 'b') return { side, ownerSide, me: black, opponent: white, outcome };
+  if (side === 'w') return { side, ownerSide, me: white, opponent: black, outcome };
+  return { side, ownerSide, me: null, opponent: white, outcome };
 }
 
 /* ------------------------------------------------------------------ formatting */

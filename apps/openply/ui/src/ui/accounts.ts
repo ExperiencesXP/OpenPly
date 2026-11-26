@@ -73,6 +73,14 @@ export class AccountsPanel {
       const user = el.dataset['user'] as string;
       const key = accountKey(platform, user);
       switch (el.dataset['act']) {
+        case 'owner': {
+          const isOwner = this.model.state.accounts.find((a) => accountKey(a.platform, a.username) === key)?.is_owner ?? false;
+          void this.model.setOwner(platform as AccountPlatform, user, !isOwner).catch((err) => {
+            this.showError(err instanceof Error ? err.message : String(err));
+            this.render(this.model.state);
+          });
+          break;
+        }
         case 'sync':
           void this.model.sync(platform as AccountPlatform, user);
           break;
@@ -170,7 +178,7 @@ export class AccountsPanel {
     const confirming = this.confirmRemove === key;
     const actions = confirming
       ? `<span class="acct-confirm">Remove this account? Your games stay.</span><button class="chip-btn" data-act="cancelRemove" ${data}>Keep</button><button class="chip-btn is-danger" data-act="confirmRemove" ${data}>${icons.trash(14)}<span>Remove</span></button>`
-      : `<button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? 'Syncing' : 'Sync now'}</span></button><button class="icon-btn" data-act="remove" ${data} aria-label="Remove ${escapeHtml(a.username)}" title="Remove account">${icons.trash(16)}</button>`;
+      : `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="Count games from this account as mine"><span>This is me</span></button><button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? 'Syncing' : 'Sync now'}</span></button><button class="icon-btn" data-act="remove" ${data} aria-label="Remove ${escapeHtml(a.username)}" title="Remove account">${icons.trash(16)}</button>`;
     return `<li class="acct-item">
       <span class="acct-plat plat-${escapeHtml(a.platform)}" aria-hidden="true">${escapeHtml(label.slice(0, 1).toUpperCase())}</span>
       <div class="acct-main"><div class="acct-name"><b>${escapeHtml(a.username)}</b><span class="tag">${escapeHtml(label)}</span></div><div class="acct-detail">${detail}</div></div>

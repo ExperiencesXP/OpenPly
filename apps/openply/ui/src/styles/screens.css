@@ -269,6 +269,9 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.acct-owner {
+  white-space: nowrap;
+}
 .acct-confirm {
   font-size: var(--fs-xs);
   color: var(--text-muted);
