@@ -739,10 +739,17 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
     lock(context.state).set_plan(&id, total, first.min(ladder.len()));
 
     if plan.is_empty() {
+        let seed_depth = seed
+            .iter()
+            .filter(|position| !position.lines.is_empty())
+            .map(|position| position.depth)
+            .min()
+            .unwrap_or(0);
         let stored = lock(context.archive)
             .get_analysis(&game.id, None)
             .ok()
-            .flatten();
+            .flatten()
+            .filter(|stored| stored.depth >= seed_depth);
         if let Some(stored) = stored {
             // Already at least as deep as asked: nothing to search, nothing to store.
             tracing::info!(game = %id, depth = stored.depth, "analysis already at the target");
@@ -1036,7 +1043,16 @@ mod tests {
                 lock(&self.log.seeds).push(request.seed.len());
                 lock(&self.log.games).push(request.game.id.as_str().to_string());
                 let total = request.game.moves.len() + 1;
-                let mut evals = deep_evals(request.game, 0);
+                let mut evals = if request.passes.is_empty() {
+                    // The real engine returns the seed unchanged when there is no pass left to run.
+                    GameEvals {
+                        game_id: request.game.id.clone(),
+                        profile: testing::profile(),
+                        positions: request.seed.to_vec(),
+                    }
+                } else {
+                    deep_evals(request.game, 0)
+                };
                 for (pass_index, pass) in request.passes.iter().enumerate() {
                     let depth = pass_depth(Some(pass));
                     for index in 0..total {
@@ -1370,6 +1386,36 @@ mod tests {
                 .unwrap()
                 .depth,
             24
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn deeper_cloud_seeds_replace_a_shallower_stored_analysis() {
+        let harness = harness_analysed(Settings::default(), None);
+        let mut cloud = deep_evals(&harness.game, 60);
+        for position in &mut cloud.positions {
+            position.source = Some(openply_core::Backend::Cloud);
+        }
+        lock(&harness.archive).put_evals(&cloud).unwrap();
+
+        harness.queue.request(&harness.id(), Deep);
+        let events = wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        harness.idle().await;
+
+        let stored = lock(&harness.archive)
+            .get_analysis(&harness.game.id, None)
+            .unwrap()
+            .expect("the cloud-seeded analysis is stored");
+        assert_eq!(stored.depth, 60, "the stale depth-12 grades are replaced");
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 1);
+        assert!(
+            lock(&harness.log.passes)[0].is_empty(),
+            "no local search pass"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| { event.status == AnalysisPhase::Complete && event.depth == 60 })
         );
     }
 
