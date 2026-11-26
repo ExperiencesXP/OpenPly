@@ -13,6 +13,7 @@ from fit_continuous import (
     AffineModel,
     Observation,
     bootstrap_rating_effect,
+    build_report,
     clamped_cp,
     cross_validate,
     fit_affine,
@@ -182,6 +183,29 @@ class ContinuousAccuracyTests(unittest.TestCase):
         self.assertAlmostEqual(result["estimate"], 0.6)
         self.assertAlmostEqual(result["lower95"], 0.6)
         self.assertAlmostEqual(result["upper95"], 0.6)
+
+    def test_report_combines_baseline_rating_variant_and_residuals(self):
+        observations = []
+        for game in range(12):
+            for side in ("white", "black"):
+                value = 45.0 + game + (side == "black")
+                observations.append(Observation(
+                    game_id=f"report-{game}",
+                    side=side,
+                    rating=2400 + game * 60,
+                    time_class="rapid" if game % 2 else "blitz",
+                    mean_move_accuracy=value,
+                    actual=10.0 + 2.0 * value,
+                ))
+
+        report = build_report(observations, bootstrap_samples=5)
+
+        self.assertEqual(report["games"], 12)
+        self.assertEqual(report["sides"], 24)
+        self.assertAlmostEqual(report["baseline"]["in_sample_mae"], 0.0)
+        self.assertAlmostEqual(report["baseline"]["cv_mae"], 0.0)
+        self.assertAlmostEqual(report["rating_variant"]["model"]["rating_per_100"], 0.0)
+        self.assertIn("rating_bands", report["residuals"])
 
 
 if __name__ == "__main__":
