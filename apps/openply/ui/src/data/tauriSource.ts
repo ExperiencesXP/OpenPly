@@ -20,6 +20,9 @@ import type {
   SyncProgress,
   Unsubscribe,
   BranchGradeInput,
+  ArchiveExplorer,
+  ExplorerDatabase,
+  RemoteExplorer,
   PracticeLesson,
   PracticeOverview,
   TablebaseResponse,
@@ -167,6 +170,14 @@ export class TauriSource implements AppSource {
 
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport> {
     return call<InsightsReport>('get_insights', { filter });
+  }
+
+  archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {
+    return call<ArchiveExplorer>('archive_opening_explorer', { fen });
+  }
+
+  openingExplorer(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer> {
+    return call<RemoteExplorer>('opening_explorer', { database, fen });
   }
 
   gradeBranchMove(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }> {

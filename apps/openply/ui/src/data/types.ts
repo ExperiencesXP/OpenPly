@@ -125,7 +125,11 @@ export interface MoveRecord {
 export interface Opening {
   eco: string | null;
   name: string;
+  /** Missing in older fixture payloads; the UI derives it from `name` when needed. */
+  family?: string;
+  variation?: string | null;
   book_plies: number | null;
+  book_version?: string | null;
 }
 
 export type GameResult = '1-0' | '0-1' | '1/2-1/2' | '*';
@@ -294,8 +298,10 @@ export interface ReviewSettings {
    * local engine searches them. Only the FEN of each position is sent, and only with this on.
    */
   cloud_evals?: boolean | null;
-  /** Desktop shell only, off by default: keep Lichess's own analysis for imported Lichess games. */
+  /** Desktop shell only. Off by default: keep Lichess's own analysis for imported Lichess games. */
   cloud_import_evals?: boolean | null;
+  /** Optional OAuth token for the Lichess-games opening explorer; masters needs none. */
+  lichess_explorer_token?: string | null;
 }
 
 export interface EngineDepths {
@@ -398,6 +404,8 @@ export interface ReviewBundle {
    * it from `GameEvals`.
    */
   positions: PlyPosition[];
+  /** Opening at the start and after each ply; absent in older preview fixtures. */
+  openings?: (Opening | null)[];
   /** The eight principles for both sides with the exact plies that broke them. */
   principles: GamePrinciples;
 }
