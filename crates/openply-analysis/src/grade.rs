@@ -65,6 +65,9 @@ pub const GREAT_MAX_LOSS_EP: f64 = 0.02;
 /// `Great`: "the only good move" — the second-best move must lose at least this much EP
 /// (spec 3.1; R3 §9 row 3, "best alternative drops >= 0.10 EP").
 pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
+/// `Great`: above this expected-points value the game is already decided, so finding the engine's
+/// move is not a critical save (measured on the chess.com-labelled local sample; spec 3.7).
+pub const GREAT_MAX_EP: f64 = 0.80;
 
 /// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1).
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
@@ -426,6 +429,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
         && !facts.refuted_sacrifice
         && !facts.recapture
         && facts.ep_before >= t.great_min_ep - EDGE_EPS
+        && facts.ep_before <= t.great_max_ep + EDGE_EPS
         && (is_only_good_move(facts, t) || changes_outcome_band(facts, t))
 }
 
