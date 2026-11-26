@@ -37,7 +37,11 @@ fn variation_groups(ctx: &Ctx<'_>) -> BTreeMap<(u8, String, String), Vec<usize>>
         if g.outcome.is_none() {
             continue;
         }
-        let Some(full) = g.opening_name.as_deref().filter(|name| !name.trim().is_empty()) else {
+        let Some(full) = g
+            .opening_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+        else {
             continue;
         };
         let Some(family) = family_name(full) else {
@@ -213,25 +217,11 @@ fn slug(name: &str) -> String {
 pub fn table(ctx: &Ctx<'_>) -> Vec<OpeningRow> {
     let mut rows = Vec::new();
     for ((c, family), idx) in groups(ctx) {
-        rows.push(opening_row(
-            ctx,
-            c,
-            family.clone(),
-            family,
-            None,
-            &idx,
-        ));
+        rows.push(opening_row(ctx, c, family.clone(), family, None, &idx));
     }
     for ((c, family, variation), idx) in variation_groups(ctx) {
         let name = format!("{family}: {variation}");
-        rows.push(opening_row(
-            ctx,
-            c,
-            family,
-            name,
-            Some(variation),
-            &idx,
-        ));
+        rows.push(opening_row(ctx, c, family, name, Some(variation), &idx));
     }
     rows.sort_by(|a, b| {
         b.games

@@ -89,8 +89,7 @@ fn reads_lichess_headers_clocks_and_speed() {
     let opening = game.opening.as_ref().expect("opening headers");
     assert_eq!(opening.eco.as_deref(), Some("B01"));
     assert_eq!(
-        opening.name,
-        "Scandinavian Defense: Mieses-Kotrč Variation",
+        opening.name, "Scandinavian Defense: Mieses-Kotrč Variation",
         "the embedded book's spelling and ECO are authoritative, not Lichess's header"
     );
 

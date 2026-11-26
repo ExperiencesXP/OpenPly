@@ -272,22 +272,51 @@ fn evidence_that_stopped_long_ago_goes_stale() {
 #[test]
 fn results_by_opening_include_variations_and_single_game_tails() {
     let games = vec![
-        game("najdorf-win", 0, Color::White, Outcome::Win, "Sicilian Defense: Najdorf Variation"),
-        game("najdorf-loss", 1, Color::White, Outcome::Loss, "Sicilian Defense: Najdorf Variation"),
-        game("dragon-draw", 2, Color::White, Outcome::Draw, "Sicilian Defense: Dragon Variation"),
-        game("italian-win", 3, Color::Black, Outcome::Win, "Italian Game: Giuoco Piano"),
+        game(
+            "najdorf-win",
+            0,
+            Color::White,
+            Outcome::Win,
+            "Sicilian Defense: Najdorf Variation",
+        ),
+        game(
+            "najdorf-loss",
+            1,
+            Color::White,
+            Outcome::Loss,
+            "Sicilian Defense: Najdorf Variation",
+        ),
+        game(
+            "dragon-draw",
+            2,
+            Color::White,
+            Outcome::Draw,
+            "Sicilian Defense: Dragon Variation",
+        ),
+        game(
+            "italian-win",
+            3,
+            Color::Black,
+            Outcome::Win,
+            "Italian Game: Giuoco Piano",
+        ),
     ];
     let report = compute_default(games);
     let rows = &report.trends.openings;
     let find = |family: &str, color: Color, variation: Option<&str>| {
         rows.iter()
-            .find(|row| row.family == family && row.color == color && row.variation.as_deref() == variation)
+            .find(|row| {
+                row.family == family && row.color == color && row.variation.as_deref() == variation
+            })
             .unwrap_or_else(|| panic!("missing {family} {color:?} {variation:?}: {rows:?}"))
     };
 
     let family = find("Sicilian Defense", Color::White, None);
     assert_eq!(family.name, "Sicilian Defense");
-    assert_eq!((family.games, family.wins, family.draws, family.losses), (3, 1, 1, 1));
+    assert_eq!(
+        (family.games, family.wins, family.draws, family.losses),
+        (3, 1, 1, 1)
+    );
     assert_eq!(family.score, 0.5);
     assert_eq!(family.game_ids.len(), 3);
 
@@ -295,7 +324,12 @@ fn results_by_opening_include_variations_and_single_game_tails() {
     assert_eq!(najdorf.name, "Sicilian Defense: Najdorf Variation");
     assert_eq!((najdorf.games, najdorf.wins, najdorf.losses), (2, 1, 1));
     assert_eq!(najdorf.game_ids.len(), 2);
-    assert!(najdorf.example_ids.iter().all(|id| najdorf.game_ids.contains(id)));
+    assert!(
+        najdorf
+            .example_ids
+            .iter()
+            .all(|id| najdorf.game_ids.contains(id))
+    );
 
     let dragon = find("Sicilian Defense", Color::White, Some("Dragon Variation"));
     assert_eq!((dragon.games, dragon.draws, dragon.score), (1, 1, 0.5));

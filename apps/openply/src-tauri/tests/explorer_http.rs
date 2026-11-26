@@ -28,17 +28,39 @@ async fn masters_are_public_serial_and_cached() {
     assert_eq!(first.draws, 1_346_565);
     assert_eq!(first.black, 692_516);
     assert_eq!(first.moves[0].uci, "e2e4");
-    assert_eq!(first.moves[0].opening.as_ref().unwrap().name, "King's Pawn Game");
+    assert_eq!(
+        first.moves[0].opening.as_ref().unwrap().name,
+        "King's Pawn Game"
+    );
     assert!(!first.requires_token);
     assert!(!first.cached);
-    assert_eq!(server.peak_concurrency(), 1, "the client holds one request gate");
+    assert_eq!(
+        server.peak_concurrency(),
+        1,
+        "the client holds one request gate"
+    );
 
-    let cached = client.lookup(ExplorerDatabase::Masters, START_FEN, None).await.unwrap();
+    let cached = client
+        .lookup(ExplorerDatabase::Masters, START_FEN, None)
+        .await
+        .unwrap();
     assert!(cached.cached);
-    assert_eq!(server.targets().len(), 2, "the third answer comes from cache");
-    assert!(server.targets().iter().all(|target| target.starts_with("/masters?")));
+    assert_eq!(
+        server.targets().len(),
+        2,
+        "the third answer comes from cache"
+    );
+    assert!(
+        server
+            .targets()
+            .iter()
+            .all(|target| target.starts_with("/masters?"))
+    );
     assert!(server.requests().iter().all(|request| {
-        !request.headers.iter().any(|header| header.to_ascii_lowercase().starts_with("authorization:"))
+        !request
+            .headers
+            .iter()
+            .any(|header| header.to_ascii_lowercase().starts_with("authorization:"))
     }));
 }
 
@@ -46,18 +68,32 @@ async fn masters_are_public_serial_and_cached() {
 async fn lichess_games_need_a_token_and_bearer_auth_stays_on_that_host() {
     let server = Server::start(|_| Response::json(PAYLOAD)).await;
     let client = client(&server);
-    let anonymous = client.lookup(ExplorerDatabase::Lichess, START_FEN, None).await.unwrap();
+    let anonymous = client
+        .lookup(ExplorerDatabase::Lichess, START_FEN, None)
+        .await
+        .unwrap();
     assert!(anonymous.requires_token);
     assert!(anonymous.moves.is_empty());
-    assert_eq!(server.targets().len(), 0, "no anonymous request is attempted");
+    assert_eq!(
+        server.targets().len(),
+        0,
+        "no anonymous request is attempted"
+    );
 
-    let authenticated = client.lookup(ExplorerDatabase::Lichess, START_FEN, Some("test-token")).await.unwrap();
+    let authenticated = client
+        .lookup(ExplorerDatabase::Lichess, START_FEN, Some("test-token"))
+        .await
+        .unwrap();
     assert!(!authenticated.requires_token);
     assert_eq!(server.targets().len(), 1);
     assert!(server.targets()[0].starts_with("/lichess?"));
     assert!(server.targets()[0].contains("variant=standard"));
     let headers = &server.requests()[0].headers;
-    assert!(headers.iter().any(|header| header.eq_ignore_ascii_case("authorization: Bearer test-token")));
+    assert!(
+        headers
+            .iter()
+            .any(|header| header.eq_ignore_ascii_case("authorization: Bearer test-token"))
+    );
 }
 
 #[tokio::test]
@@ -72,7 +108,14 @@ async fn a_429_backs_off_and_retries_once() {
     })
     .await;
     let client = client(&server);
-    let response = client.lookup(ExplorerDatabase::Masters, START_FEN, None).await.unwrap();
+    let response = client
+        .lookup(ExplorerDatabase::Masters, START_FEN, None)
+        .await
+        .unwrap();
     assert_eq!(response.moves.len(), 2);
-    assert_eq!(server.targets().len(), 2, "one delayed retry, not a fast retry loop");
+    assert_eq!(
+        server.targets().len(),
+        2,
+        "one delayed retry, not a fast retry loop"
+    );
 }
