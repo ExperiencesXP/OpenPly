@@ -6,8 +6,8 @@ use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_core::archive::Archive;
 use openply_core::{
     Backend, Color, DelayKind, EngineProfile, Game, GameAnalysis, GameEvals, GameId, GameResult,
-    GradingContext, Line, MoveRecord, Platform, Player, PositionEval, Score, Source, Speed,
-    SpeedOrigin, TimeControl,
+    GradingContext, Line, LinkedAccount, MoveRecord, Platform, Player, PositionEval, Score, Source,
+    Speed, SpeedOrigin, TimeControl,
 };
 use openply_engine::analyze::game_positions;
 
@@ -184,6 +184,16 @@ pub fn archive_with_analysis() -> (tempfile::TempDir, Archive, Game, GameAnalysi
     let dir = tempfile::tempdir().expect("temp dir");
     let archive = Archive::open(&dir.path().join("openply.sqlite")).expect("open archive");
     let (game, evals) = analysed_fixture();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: WHITE.into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .expect("store owner account");
     archive.upsert_game(&game).expect("store game");
     archive.put_evals(&evals).expect("store evals");
     let analysis = grade(&game, &evals);

@@ -137,6 +137,16 @@ pub async fn add_account(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn set_account_owner(
+    state: Shared<'_>,
+    platform: Platform,
+    username: String,
+    is_owner: bool,
+) -> Result<(), AppError> {
+    state.set_account_owner(platform, &username, is_owner)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn remove_account(
     state: Shared<'_>,
     platform: Platform,
