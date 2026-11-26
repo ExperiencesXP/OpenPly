@@ -16,7 +16,7 @@ fn legacy_game(index: usize) -> Game {
     game.external_id = Some(format!("legacy-{index}"));
     game.alternate_ids.clear();
     game.started_at = Some(1_800_000_000_000 + index as i64 * 86_400_000);
-    game.result = if index % 3 == 0 {
+    game.result = if index.is_multiple_of(3) {
         GameResult::WhiteWins
     } else if index % 3 == 1 {
         GameResult::BlackWins
