@@ -181,8 +181,46 @@ pub struct MoveRecord {
 pub struct Opening {
     pub eco: Option<String>,
     pub name: String,
+    /// Opening family: the part before the first colon, or the whole name for a family-level line.
+    #[serde(default)]
+    pub family: String,
+    /// Everything after the first colon. `None` when this is a family-level opening.
+    #[serde(default)]
+    pub variation: Option<String>,
     /// Number of plies that are in the opening book, when known.
     pub book_plies: Option<u16>,
+    /// Embedded-book revision that produced this classification. Old archives have `None` and are
+    /// recomputed when the desktop shell opens them.
+    #[serde(default)]
+    pub book_version: Option<String>,
+}
+
+impl Opening {
+    pub fn new(eco: Option<String>, name: String, book_plies: Option<u16>) -> Opening {
+        let (family, variation) = match name.split_once(':') {
+            Some((family, variation)) => {
+                let variation = variation.trim();
+                (
+                    family.trim().to_string(),
+                    (!variation.is_empty()).then(|| variation.to_string()),
+                )
+            }
+            None => (name.trim().to_string(), None),
+        };
+        Opening {
+            eco,
+            name,
+            family,
+            variation,
+            book_plies,
+            book_version: None,
+        }
+    }
+
+    pub fn with_book_version(mut self, version: &str) -> Opening {
+        self.book_version = Some(version.to_string());
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

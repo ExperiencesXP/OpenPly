@@ -90,7 +90,8 @@ fn reads_lichess_headers_clocks_and_speed() {
     assert_eq!(opening.eco.as_deref(), Some("B01"));
     assert_eq!(
         opening.name,
-        "Scandinavian Defense: Mieses-Kotroc Variation"
+        "Scandinavian Defense: Mieses-Kotrč Variation",
+        "the embedded book's spelling and ECO are authoritative, not Lichess's header"
     );
 
     // 2026-11-21T09:35:13Z
@@ -147,7 +148,8 @@ fn reads_a_chess_com_live_game() {
     );
     assert_eq!(
         game.opening.as_ref().and_then(|o| o.eco.as_deref()),
-        Some("B07")
+        Some("B00"),
+        "the embedded book classifies 1.e4 d6 2.d4 as B00, independently of chess.com's B07"
     );
 
     // 600 s on chess.com's own scale is rapid (>= 10 min estimate).

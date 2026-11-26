@@ -10,7 +10,7 @@
 
 use reqwest::header::ACCEPT;
 
-use openply_core::{Color, Game, Opening, Platform, Speed, SpeedOrigin};
+use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 use serde_json::Value;
 
 use crate::chesscom::SyncOptions;
@@ -239,32 +239,6 @@ fn read_game(value: &Value, user: &str, now_ms: i64) -> Option<Game> {
     if let Some(created) = value.get("createdAt").and_then(Value::as_i64) {
         game.started_at = Some(created);
     }
-    if let Some(opening) = value.get("opening") {
-        let eco = opening
-            .get("eco")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let name = opening
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        if eco.is_some() || name.is_some() {
-            game.opening = Some(Opening {
-                eco: eco.or_else(|| game.opening.as_ref().and_then(|o| o.eco.clone())),
-                name: name.unwrap_or_else(|| {
-                    game.opening
-                        .as_ref()
-                        .map(|opening| opening.name.clone())
-                        .unwrap_or_default()
-                }),
-                book_plies: opening
-                    .get("ply")
-                    .and_then(Value::as_u64)
-                    .and_then(|ply| u16::try_from(ply).ok()),
-            });
-        }
-    }
-
     // Players: the export names and ratings are authoritative, the PGN's may be stale.
     let mut user_color = None;
     for (side, color) in [("white", Color::White), ("black", Color::Black)] {

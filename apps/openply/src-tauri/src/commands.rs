@@ -2109,11 +2109,11 @@ mod tests {
     fn an_opening_and_the_star_reach_the_row() {
         let (_dir, backend) = backend();
         let (mut game, _evals) = testing::analysed_fixture();
-        game.opening = Some(openply_core::Opening {
-            eco: Some("C20".into()),
-            name: "King's Pawn Game".into(),
-            book_plies: Some(2),
-        });
+        game.opening = Some(openply_core::Opening::new(
+            Some("C20".into()),
+            "King's Pawn Game".into(),
+            Some(2),
+        ));
         game.favourite = true;
         backend.store_parsed(vec![Ok(game)]);
 

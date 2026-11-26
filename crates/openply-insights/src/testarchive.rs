@@ -60,11 +60,11 @@ pub fn real_game(
         started_at: Some(started_at),
         initial_fen: openply_core::START_FEN.into(),
         moves: vec![],
-        opening: Some(openply_core::Opening {
-            eco: Some("B01".into()),
-            name: opening.into(),
-            book_plies: Some(6),
-        }),
+        opening: Some(openply_core::Opening::new(
+            Some("B01".into()),
+            opening.into(),
+            Some(6),
+        )),
         pgn: format!("[Event \"t{i}\"]\n\n*\n"),
         tags: vec![],
         favourite: false,

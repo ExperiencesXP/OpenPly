@@ -493,11 +493,11 @@ fn seeded() -> (tempfile::TempDir, Archive) {
     rapid_loss.started_at = Some(T0 + 10 * DAY);
     rapid_loss.time_control.speed = Some(Speed::Rapid);
     rapid_loss.time_control.raw = "600+5".into();
-    rapid_loss.opening = Some(openply_core::Opening {
-        eco: Some("B12".into()),
-        name: "Caro-Kann Defence".into(),
-        book_plies: Some(6),
-    });
+    rapid_loss.opening = Some(openply_core::Opening::new(
+        Some("B12".into()),
+        "Caro-Kann Defence".into(),
+        Some(6),
+    ));
 
     let mut daily_draw = game("pgn:3");
     daily_draw.source = openply_core::Source::Pgn;
@@ -1153,11 +1153,11 @@ fn a_stored_game_round_trips_every_field() {
         speed: None,
         speed_origin: openply_core::SpeedOrigin::Derived,
     };
-    stored.opening = Some(openply_core::Opening {
-        eco: None,
-        name: "Uncommon line".into(),
-        book_plies: None,
-    });
+    stored.opening = Some(openply_core::Opening::new(
+        None,
+        "Uncommon line".into(),
+        None,
+    ));
     stored.pgn = "[Event \"Club night\"]\n\n1. e4 e5 *".into();
     stored.tags = vec!["otb".into(), "club".into()];
     stored.favourite = true;
