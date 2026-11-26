@@ -580,6 +580,6 @@ export function renderBody(s: RenderState): string {
   }
   parts.push(renderSplits(r));
   parts.push(renderFindings(r, s));
-  parts.push(`<footer class="ins-foot">Generated ${esc(formatPlayed(r.generated_at, s.now))} from ${plural(r.games_considered, 'game', 'games')}${r.games_unattributed > 0 ? `; ${plural(r.games_unattributed, 'game', 'games')} could not be matched to one of your accounts and are left out` : ''}. Everything is computed on this computer.</footer>`);
+  parts.push(`<footer class="ins-foot">Generated ${esc(formatPlayed(r.generated_at, s.now))} from ${plural(r.games_considered, 'game', 'games')}${r.games_unattributed > 0 ? `; ${plural(r.games_unattributed, 'game', 'games')} without exactly one owner side are left out` : ''}. Everything is computed on this computer.</footer>`);
   return parts.join('');
 }
