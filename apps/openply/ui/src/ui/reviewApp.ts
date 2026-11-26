@@ -4,6 +4,7 @@ import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
 import { targetDepth } from '../logic/queue';
+import { hasEngineAnalysis } from '../logic/unanalysed';
 import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
@@ -19,6 +20,7 @@ import { escapeHtml, icons } from './icons';
 import { MoveList, MoveStrip } from './moves';
 import { EvalBar, PlayerBars } from './panels';
 import { renderLoadError, renderPending } from './pending';
+import { renderAnalysisPending } from './analysisPending';
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
 
@@ -47,6 +49,7 @@ const SHELL = `
       <div class="controls" id="controls"></div>
     </aside>
   </main>
+  <div class="analysis-pending-host" id="analysisPending"></div>
   <div class="settings-host" id="settings"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>`;
@@ -71,6 +74,7 @@ export class ReviewApp {
   private summary!: SummaryView;
   private lastTop = '';
   private lastPanel = '';
+  private lastPendingBar = '';
   private lastControls = '';
   private lastSettingsKey = '';
   private lastBoardSize = 0;
@@ -172,6 +176,7 @@ export class ReviewApp {
 
     this.renderTop(s);
     this.renderPanel(s);
+    this.renderPendingBar(s);
     this.renderToast(s);
     if (!s.bundle) return;
 
@@ -210,8 +215,15 @@ export class ReviewApp {
     this.$('statePanel').innerHTML = html;
   }
 
+  private renderPendingBar(s: AppState): void {
+    const html = renderAnalysisPending(s);
+    if (html === this.lastPendingBar) return;
+    this.lastPendingBar = html;
+    this.$('analysisPending').innerHTML = html;
+  }
+
   private analysisChip(s: AppState): string {
-    if (!s.bundle) return '';
+    if (!s.bundle || !hasEngineAnalysis(s.bundle)) return '';
     const sum = analysisSummary(
       s.analysis,
       s.bundle.analysis,
@@ -237,7 +249,7 @@ export class ReviewApp {
   private renderTop(s: AppState): void {
     const g = s.bundle?.game ?? s.pending?.game ?? null;
     const review = s.screen === 'review' && !!s.bundle;
-    const acc = s.bundle ? accuracyFor(s) : null;
+    const acc = s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const sub = g
       ? [g.opening?.name, tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
@@ -383,6 +395,7 @@ export class ReviewApp {
       case 'expand': ctl.toggleExpanded(d['key'] as string); break;
       case 'clockOverlay': this.store.set({ clockOverlay: !s.clockOverlay }); break;
       case 'cancelAnalysis': void ctl.cancelAnalysis(); break;
+      case 'prioritiseAnalysis': void ctl.prioritiseAnalysis(); break;
       case 'deepen': void ctl.deepen(); break;
       case 'retryAnalysis': ctl.retryAnalysis(); break;
       case 'openLibrary': this.nav.go({ name: 'library' }); break;

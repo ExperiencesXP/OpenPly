@@ -166,6 +166,12 @@ pub async fn request_analysis(
     state.request_analysis(&id, target)
 }
 
+/// Move a waiting game to the front without interrupting the running game.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn prioritise_analysis(state: Shared<'_>, id: String) -> Result<bool, AppError> {
+    Ok(state.prioritise_analysis(&id))
+}
+
 /// Queue many games in one round trip; the queue still runs them one at a time.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn request_analysis_batch(
