@@ -12,7 +12,11 @@ import hashlib
 import math
 import os
 
-DEFAULT = "<cache-dir>/openply/data/open-brilly-finder/moves-with-context.csv.gz"
+DEFAULT = os.path.join(
+    os.environ.get("OPENPLY_DATA", "~/.cache/openply/data"),
+    "open-brilly-finder",
+    "moves-with-context.csv.gz",
+)
 SHA256 = "6edaf4f9034fd21824059c9873203e3ea8754b4866a784597689edfef8423c22"
 # The unjoined labels file (same rows, 11 columns) has SHA-256
 # a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0.

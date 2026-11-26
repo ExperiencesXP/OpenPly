@@ -140,9 +140,23 @@ pub async fn analyse_game_with<E: GameEngine>(
                 _ => false,
             };
             if !already_deep_enough {
-                let eval = engine
-                    .analyse_one(&positions[index], pass.limit, pass.multipv, &mut cancel)
-                    .await?;
+                // A depth search can occasionally stop making progress in a poisoned engine game
+                // state. The per-position timeout has already stopped and drained that search, so
+                // clear the state and retry only this position once. Completed positions and seeds
+                // stay intact; a second timeout is returned to the caller.
+                let mut retried_timeout = false;
+                let eval = loop {
+                    let result = engine
+                        .analyse_one(&positions[index], pass.limit, pass.multipv, &mut cancel)
+                        .await;
+                    match result {
+                        Err(EngineError::Timeout(_)) if !retried_timeout => {
+                            engine.new_game().await?;
+                            retried_timeout = true;
+                        }
+                        result => break result?,
+                    }
+                };
                 current[index] = Some(eval);
             }
             let _ = progress.send(Progress::Position {
@@ -466,6 +480,79 @@ mod tests {
     fn three_positions() -> Vec<String> {
         let game = game_with(&[("e4", "e2e4"), ("e5", "e7e5")], START_FEN);
         game_positions(&game).unwrap()
+    }
+
+    struct TimeoutOnceEngine {
+        calls: Vec<String>,
+        new_game_calls: usize,
+    }
+
+    impl GameEngine for TimeoutOnceEngine {
+        fn new_game<'a>(&'a mut self) -> SearchFuture<'a, Result<()>> {
+            self.new_game_calls += 1;
+            Box::pin(async { Ok(()) })
+        }
+
+        fn analyse_one<'a>(
+            &'a mut self,
+            fen: &'a str,
+            limit: SearchLimit,
+            multipv: u16,
+            _cancel: &'a mut watch::Receiver<bool>,
+        ) -> SearchFuture<'a, Result<PositionEval>> {
+            self.calls.push(fen.to_string());
+            let call = self.calls.len();
+            let depth = match limit {
+                SearchLimit::Depth(depth) => depth,
+                _ => 0,
+            };
+            let eval = eval_at(fen, depth, multipv > 0);
+            Box::pin(async move {
+                if call == 2 {
+                    Err(EngineError::Timeout(1))
+                } else {
+                    Ok(eval)
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_timeout_clears_state_and_retries_only_that_position() {
+        let game = game_with(&[("e4", "e2e4"), ("e5", "e7e5")], START_FEN);
+        let positions = game_positions(&game).unwrap();
+        let passes = [Pass {
+            limit: SearchLimit::Depth(18),
+            multipv: 3,
+        }];
+        let mut engine = TimeoutOnceEngine {
+            calls: Vec::new(),
+            new_game_calls: 0,
+        };
+        let (progress, _receiver) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let evals = analyse_game_with(
+            &mut engine,
+            &profile(),
+            &game,
+            &passes,
+            &[],
+            progress,
+            cancel,
+        )
+        .await
+        .expect("a fresh game state should let the timed-out position finish");
+        assert_eq!(evals.positions.len(), 3);
+        assert_eq!(engine.new_game_calls, 2);
+        assert_eq!(
+            engine.calls,
+            vec![
+                positions[0].clone(),
+                positions[1].clone(),
+                positions[1].clone(),
+                positions[2].clone(),
+            ]
+        );
     }
 
     #[test]

@@ -197,7 +197,20 @@ impl Engine {
                     search_timeout(limit).as_millis() as u64
                 ));
             }
-            match self.recv_timeout(remaining).await? {
+            let message = match self.recv_timeout(remaining).await {
+                Err(EngineError::Timeout(_)) => {
+                    // `recv_timeout` can expire at the deadline too: it must take the same stop and
+                    // drain path as the explicit zero-remaining branch, or the next position can
+                    // consume this search's late bestmove.
+                    let _ = self.writer.send("stop".to_string());
+                    let _ = timeout(QUIT_GRACE, self.drain_until_bestmove()).await;
+                    return Err(EngineError::Timeout(
+                        search_timeout(limit).as_millis() as u64
+                    ));
+                }
+                result => result?,
+            };
+            match message {
                 EngineMessage::Info(info) => record_line(&mut best, &info),
                 EngineMessage::BestMove { uci, .. } => bestmove = Some(uci),
                 _ => {}
@@ -685,6 +698,15 @@ mod tests {
     /// An `Engine` whose pipes are dead: any use of the protocol fails, so a successful call
     /// proves the code path never talked to the process.
     fn stub_engine() -> Engine {
+        let (engine, _commands, _responses) = channel_engine();
+        engine
+    }
+
+    fn channel_engine() -> (
+        Engine,
+        mpsc::UnboundedReceiver<String>,
+        mpsc::UnboundedSender<EngineMessage>,
+    ) {
         let mut command = if cfg!(windows) {
             let mut c = Command::new("cmd");
             c.args(["/C", "exit"]);
@@ -699,9 +721,9 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let (writer, _writer_rx) = mpsc::unbounded_channel();
-        let (_read_tx, rx) = mpsc::unbounded_channel();
-        Engine {
+        let (writer, writer_rx) = mpsc::unbounded_channel();
+        let (read_tx, rx) = mpsc::unbounded_channel();
+        let engine = Engine {
             child,
             writer,
             writer_task: None,
@@ -713,6 +735,58 @@ mod tests {
                 weights_hash: String::new(),
             },
             stopping: Arc::new(AtomicBool::new(false)),
-        }
+        };
+        (engine, writer_rx, read_tx)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_timed_out_search_is_drained_before_the_next_position() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            for search in 0..2 {
+                loop {
+                    let command = commands.recv().await.unwrap();
+                    if command.starts_with("go ") {
+                        break;
+                    }
+                }
+                if search == 0 {
+                    tokio::time::sleep(Duration::from_secs(601)).await;
+                    responses
+                        .send(EngineMessage::Info(info("info depth 1 score cp 1 pv a1a2")))
+                        .unwrap();
+                    responses
+                        .send(EngineMessage::BestMove {
+                            uci: "a1a2".into(),
+                            ponder: None,
+                        })
+                        .unwrap();
+                } else {
+                    responses
+                        .send(EngineMessage::Info(info(
+                            "info depth 18 score cp 20 pv e2e4",
+                        )))
+                        .unwrap();
+                    responses
+                        .send(EngineMessage::BestMove {
+                            uci: "e2e4".into(),
+                            ponder: None,
+                        })
+                        .unwrap();
+                }
+            }
+        });
+
+        let first = engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(18), 1)
+            .await;
+        assert!(matches!(first, Err(EngineError::Timeout(_))));
+        let second = engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(18), 1)
+            .await
+            .expect("the next position must not consume the timed-out search's bestmove");
+        assert_eq!(second.depth, 18);
+        assert_eq!(second.lines[0].uci, "e2e4");
+        script.abort();
     }
 }

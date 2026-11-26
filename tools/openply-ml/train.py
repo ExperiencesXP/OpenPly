@@ -73,7 +73,16 @@ GRADING6 = {
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--csv", type=Path, default=os.environ.get("OPENPLY_OBF_CSV"))
+    parser.add_argument(
+        "--csv",
+        type=Path,
+        default=os.environ.get("OPENPLY_OBF_CSV")
+        or os.path.join(
+            os.environ.get("OPENPLY_DATA", "~/.cache/openply/data"),
+            "open-brilly-finder",
+            "moves-with-context.csv.gz",
+        ),
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--candidates", nargs="+", choices=CANDIDATES, default=CANDIDATES)
     parser.add_argument("--bootstrap", type=int, default=250)
