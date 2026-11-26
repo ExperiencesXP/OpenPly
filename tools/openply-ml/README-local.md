@@ -223,26 +223,27 @@ From the repository root:
 
 ```bash
 # Generate grading-6 predictions once. The two pinned inputs are concatenated without alteration.
-python -c "from pathlib import Path; r=Path('C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder'); o=r/'ml/local-ml/combined.jsonl'; o.parent.mkdir(parents=True,exist_ok=True); o.write_bytes((r/'local-eval-corpus.jsonl').read_bytes()+(r/'local-eval-sample.jsonl').read_bytes())"
-export CARGO_TARGET_DIR=C:/Users/Alexander/Workspace/.cache/openply/target-grading
+export OPENPLY_DATA="${OPENPLY_DATA:-D:/dev/.cache/openply/data}"
+python -c "from pathlib import Path; import os; r=Path(os.environ['OPENPLY_DATA'])/'open-brilly-finder'; o=r/'ml/local-ml/combined.jsonl'; o.parent.mkdir(parents=True,exist_ok=True); o.write_bytes((r/'local-eval-corpus.jsonl').read_bytes()+(r/'local-eval-sample.jsonl').read_bytes())"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-D:/dev/.cache/rust/openply}"
 export OPENPLY_TEST_STOCKFISH=C:/Chess/stockfish/stockfish/stockfish-windows-x86-64-universal.exe
 cargo run -p openply-ml --example grading6_baseline -- \
-  C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/ml/local-ml/combined.jsonl \
-  C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/ml/local-ml/grading6-predictions.json
+  "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/combined.jsonl" \
+  "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/grading6-predictions.json"
 
 python -I tools/openply-ml/train_local.py \
-  --corpus C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-corpus.jsonl \
-  --sample C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl \
-  --corpus-summary C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-corpus-summary.json \
-  --grading6-predictions C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/ml/local-ml/grading6-predictions.json \
+  --corpus "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl" \
+  --sample "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl" \
+  --corpus-summary "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus-summary.json" \
+  --grading6-predictions "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/grading6-predictions.json" \
   --previous-model crates/openply-ml/model/chesscom-plain-v1.json \
-  --output-dir C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/ml/local-ml/full \
+  --output-dir "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full" \
   --metrics-output tools/openply-ml/artifacts/local-candidate-metrics.json \
   --export-model crates/openply-ml/model/chesscom-local-plain-v1.json --bootstrap 1000
 
 python -I tools/openply-ml/export_local_native.py \
-  --corpus C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-corpus.jsonl \
-  --sample C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl \
+  --corpus "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl" \
+  --sample "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl" \
   --model crates/openply-ml/model/chesscom-local-plain-v1.json \
   --output-validation crates/openply-ml/tests/fixtures/local-native-validation.json
 

@@ -180,24 +180,25 @@ same-search agreement by 1.08 pp and is not adopted. No grading default was chan
 From the repository root, using the read-only dataset and cache output:
 
 ```bash
+export OPENPLY_DATA="${OPENPLY_DATA:-D:/dev/.cache/openply/data}"
 python -I tools/openply-ml/train.py \
-  --csv C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --output-dir C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/ml/reproduce \
+  --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --output-dir "$OPENPLY_DATA/open-brilly-finder/ml/reproduce" \
   --bootstrap 1000 --candidates hgb_miss_balanced_rating
 
 python -I tools/openply-ml/export_native.py \
-  --csv C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --model C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/ml/reproduce/hgb_miss_balanced_rating.json \
+  --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --model "$OPENPLY_DATA/open-brilly-finder/ml/reproduce/hgb_miss_balanced_rating.json" \
   --output-model crates/openply-ml/model/chesscom-plain-v1.json \
   --output-validation crates/openply-ml/tests/fixtures/native-validation.json
 
 python -I -m unittest discover -s tools/openply-ml/tests -v
-export CARGO_TARGET_DIR=C:/Users/Alexander/Workspace/.cache/openply/target-grading
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-D:/dev/.cache/rust/openply}"
 cargo test -p openply-ml native_predictions_match_python_on_fixed_rows -- --nocapture
 
 python -I tools/openply-ml/local_domain_check.py \
-  --sample C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl \
-  --analysis C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample-analysis.json \
+  --sample "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl" \
+  --analysis "$OPENPLY_DATA/open-brilly-finder/local-eval-sample-analysis.json" \
   --model crates/openply-ml/model/chesscom-plain-v1.json \
   --output tools/openply-ml/artifacts/local-domain-check.json --scale 1.142
 ```
