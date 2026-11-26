@@ -9,7 +9,12 @@ use serde::{Deserialize, Serialize};
 pub enum Backend {
     Wasm,
     Desktop,
+    /// Legacy or provider-unknown remote evaluation.
     Cloud,
+    /// Lichess `/api/cloud-eval`, with the response's real search depth.
+    Lichess,
+    /// chessdb.cn `querypv`, with the response's real search depth.
+    Cdb,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

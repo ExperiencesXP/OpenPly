@@ -4,7 +4,7 @@ import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
 import { targetDepth } from '../logic/queue';
-import { analysisSummary, positionSourceAt } from '../logic/refine';
+import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
@@ -219,10 +219,8 @@ export class ReviewApp {
       targetDepth(s.settings.analysis_depth, s.settings.engine_depths),
     );
     if (!sum.text) return '';
-    const cloud =
-      positionSourceAt(s.bundle.positions, s.ply) === 'cloud'
-        ? '<span class="an-source" title="This position was seeded from Lichess cloud evaluations">Cloud</span>'
-        : '';
+    const marker = cloudMarkerAt(s.bundle.positions, s.ply);
+    const cloud = `<span class="an-source${marker.active ? ' is-active' : ''}" title="${escapeHtml(marker.title)}" aria-hidden="${!marker.active}">${escapeHtml(marker.label)}</span>`;
     const stop = sum.busy
       ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`
       : sum.resumable

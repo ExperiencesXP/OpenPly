@@ -79,6 +79,7 @@ function plyPosition(fenBefore: string, after: PositionEvaluation, before: Posit
     ply: 0,
     fen_before: fenBefore,
     fen_after: after.fen,
+    depth: after.depth,
     legal_moves: new Chess(fenBefore).moves().length,
     sacrifice: false,
     lines: before.lines.map((line) => ({

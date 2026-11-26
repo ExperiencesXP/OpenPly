@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameAnalysis } from '../data/types';
-import { analysisRev, analysisSummary, changedPlies, isNotAnalysed, needsContinuing, needsRefinement, passLabel, positionSourceAt } from './refine';
+import { analysisRev, analysisSummary, changedPlies, cloudMarkerAt, isNotAnalysed, needsContinuing, needsRefinement, passLabel, positionSourceAt } from './refine';
 
 const analysis = (classes: string[], over: Partial<GameAnalysis> = {}): GameAnalysis =>
   ({ game_id: 'g', status: 'partial', depth: 12, created_at: 1, plies: classes.map((c, i) => ({ ply: i + 1, class: c })), ...over }) as unknown as GameAnalysis;
@@ -36,6 +36,19 @@ describe('refine helpers', () => {
     expect(positionSourceAt(positions, 3)).toBeNull();
     expect(positionSourceAt(positions, 0)).toBe('desktop');
     expect(positionSourceAt([], 1)).toBeNull();
+  });
+
+  it('labels cloud providers with their real per-position depth', () => {
+    const positions = [
+      { source: 'lichess' as const, depth: 60 },
+      { source: 'cdb' as const, depth: 32 },
+      { source: 'cloud' as const, depth: 44 },
+      { source: 'desktop' as const, depth: 18 },
+    ];
+    expect(cloudMarkerAt(positions, 1)).toEqual({ active: true, label: 'Cloud d60 (Lichess)', title: 'Lichess cloud evaluation · real depth 60' });
+    expect(cloudMarkerAt(positions, 2)).toEqual({ active: true, label: 'CDB d32', title: 'chessdb.cn evaluation · real depth 32' });
+    expect(cloudMarkerAt(positions, 3)).toEqual({ active: true, label: 'Cloud d44', title: 'Cloud evaluation · real depth 44' });
+    expect(cloudMarkerAt(positions, 4)).toEqual({ active: false, label: '', title: '' });
   });
 
   it('words the indicator for each state', () => {
