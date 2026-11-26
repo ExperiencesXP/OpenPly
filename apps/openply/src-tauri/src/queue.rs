@@ -197,9 +197,31 @@ struct Job {
     cancel: watch::Receiver<bool>,
 }
 
-/// The receiving end of the queue, owned by the worker task. Opaque on purpose: only [`Worker::run`]
-/// reads jobs.
-pub struct Jobs(mpsc::UnboundedReceiver<Job>);
+/// The receiving end of the queue, owned by the worker task. Buffering lets the worker honour a
+/// changed pending order instead of being stuck with the channel's original arrival order.
+pub struct Jobs {
+    receiver: mpsc::UnboundedReceiver<Job>,
+    buffered: Vec<Job>,
+}
+
+impl Jobs {
+    async fn next(&mut self, state: &Arc<Mutex<QueueState>>) -> Option<Job> {
+        if self.buffered.is_empty() {
+            self.buffered.push(self.receiver.recv().await?);
+        }
+        while let Ok(job) = self.receiver.try_recv() {
+            self.buffered.push(job);
+        }
+        let preferred = lock(state)
+            .pending
+            .first()
+            .map(|id| id.as_str().to_string());
+        let index = preferred
+            .and_then(|id| self.buffered.iter().position(|job| job.id.as_str() == id))
+            .unwrap_or(0);
+        Some(self.buffered.remove(index))
+    }
+}
 
 /// The queue's pause switch. While it is on, the worker starts no new game and the engine searches
 /// no new position; a search already running finishes.
@@ -349,7 +371,10 @@ impl AnalysisQueue {
                 state: state.clone(),
                 events,
             },
-            Jobs(rx),
+            Jobs {
+                receiver: rx,
+                buffered: Vec::new(),
+            },
             state,
         )
     }
@@ -428,6 +453,30 @@ impl AnalysisQueue {
             cancel: cancel_rx,
         });
         RequestOutcome::Queued
+    }
+
+    /// Move a waiting game to the front of the pending queue. The running game is never cancelled
+    /// or paused; the prioritised game is simply the next one the worker selects.
+    pub fn prioritise(&self, id: &str) -> bool {
+        let waiting = {
+            let mut state = lock(&self.state);
+            let Some(index) = state
+                .pending
+                .iter()
+                .position(|pending| pending.as_str() == id)
+            else {
+                return false;
+            };
+            if index > 0 {
+                let job = state.pending.remove(index);
+                state.pending.insert(0, job);
+            }
+            true
+        };
+        if waiting {
+            self.notify();
+        }
+        waiting
     }
 
     /// Stop a queued or running game. `false` when it was not in the queue at all.
@@ -544,13 +593,17 @@ impl Context<'_> {
 impl Worker {
     /// Drain the queue until every request has been handled.
     pub async fn run(mut self, jobs: Jobs) {
-        let mut jobs = jobs.0;
+        let mut jobs = jobs;
+        let shared_state = self.state.clone();
         let gate = lock(&self.state).pause.clone();
         self.engine.attach_pause(gate.clone());
-        while let Some(job) = jobs.recv().await {
-            // A paused queue starts nothing new; the held job may be cancelled while it waits, in
-            // which case `handle_job` drops it.
+        loop {
+            // Select only after the gate opens: a job prioritised while the queue is paused must be
+            // the one the worker takes next, not the request that happened to arrive first.
             gate.wait_resumed().await;
+            let Some(job) = jobs.next(&shared_state).await else {
+                break;
+            };
             let Worker {
                 archive,
                 runner,
@@ -1712,6 +1765,39 @@ mod tests {
                 .count(),
             1,
             "{games:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prioritising_a_waiting_game_runs_it_next() {
+        let harness = harness(Settings::default(), None);
+        harness.queue.set_paused(true);
+        let first = harness.id();
+        for id in [first.as_str(), "chesscom:b1", "chesscom:b2"] {
+            if id != first {
+                harness.add_game(id);
+            }
+            harness.queue.request(id, Fast);
+        }
+
+        assert!(harness.queue.prioritise("chesscom:b2"));
+        assert_eq!(
+            harness
+                .queue
+                .snapshot()
+                .queued
+                .iter()
+                .map(|entry| entry.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["chesscom:b2", first.as_str(), "chesscom:b1"]
+        );
+
+        harness.queue.set_paused(false);
+        wait_for_n(AnalysisPhase::Complete, 3, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(
+            lock(&harness.log.games).clone(),
+            vec!["chesscom:b2".to_string(), first, "chesscom:b1".to_string()]
         );
     }
 
