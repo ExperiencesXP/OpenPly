@@ -253,6 +253,7 @@ pub struct Backend {
     pub(crate) puzzles: PuzzleStore,
     pub(crate) database_path: PathBuf,
     pub(crate) puzzle_download: Arc<DownloadControl>,
+    explorer: crate::openings::OpeningExplorerClient,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -300,6 +301,7 @@ impl Backend {
             puzzles,
             database_path: path.to_path_buf(),
             puzzle_download: Arc::new(DownloadControl::default()),
+            explorer: crate::openings::OpeningExplorerClient::default(),
             settings,
             engine,
             queue: Arc::new(queue),
@@ -388,6 +390,25 @@ impl Backend {
 
     pub fn get_analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
         self.analysis(id)
+    }
+
+    pub fn archive_opening_explorer(
+        &self,
+        fen: &str,
+    ) -> Result<crate::openings::ArchiveExplorer, AppError> {
+        Ok(crate::openings::archive_opening_explorer(
+            &lock(&self.archive),
+            fen,
+        )?)
+    }
+
+    pub async fn opening_explorer(
+        &self,
+        database: crate::openings::ExplorerDatabase,
+        fen: &str,
+    ) -> Result<crate::openings::RemoteExplorer, AppError> {
+        let token = self.settings.get().lichess_explorer_token;
+        self.explorer.lookup(database, fen, token.as_deref()).await
     }
 
     pub fn get_coach_notes(&self, id: &str) -> Result<Vec<CoachNote>, AppError> {
@@ -506,6 +527,13 @@ impl Backend {
         // Older UI payloads do not know the cloud switches: absent means unchanged, not off.
         next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
+        next.lichess_explorer_token = match next.lichess_explorer_token {
+            Some(token) => {
+                let token = token.trim().to_string();
+                (!token.is_empty()).then_some(token)
+            }
+            None => current.lichess_explorer_token.clone(),
+        };
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next
             .engine_threads

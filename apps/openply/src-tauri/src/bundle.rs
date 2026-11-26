@@ -5,8 +5,9 @@
 //! module adds the two things the UI needs that no crate stores: the one-sentence summary (coach
 //! crate) and `positions`, the per-ply positions and engine alternatives the retry drill draws.
 
+use openply_analysis::book::OpeningBook;
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
-use openply_core::{Game, GameAnalysis, GameEvals, PositionEval, Score};
+use openply_core::{Game, GameAnalysis, GameEvals, Opening, PositionEval, Score};
 use openply_principles::GamePrinciples;
 use serde::Serialize;
 use shakmaty::fen::Fen;
@@ -26,6 +27,8 @@ pub struct ReviewBundle {
     #[serde(rename = "summaryLine")]
     pub summary_line: Vec<Span>,
     pub positions: Vec<PlyPosition>,
+    /// Opening at the initial position and after every ply, for the review's step-through header.
+    pub openings: Vec<Option<Opening>>,
     /// The eight principles for both sides, with the exact plies that broke them.
     pub principles: GamePrinciples,
 }
@@ -72,8 +75,19 @@ pub fn build_bundle(
         coach: coach_notes(game, analysis),
         summary_line: game_summary_line(game, analysis),
         positions: build_positions(game, analysis, evals),
+        openings: opening_history(game),
         principles: openply_principles::evaluate(game, analysis),
     }
+}
+
+/// Opening at the start and after each ply. `None` is intentional outside the book; the UI keeps
+/// the last named opening visible while making the out-of-book state clear.
+pub fn opening_history(game: &Game) -> Vec<Option<Opening>> {
+    let book = OpeningBook::bundled();
+    let mut openings = Vec::with_capacity(game.moves.len() + 1);
+    openings.push(book.at(&game.initial_fen));
+    openings.extend(game.moves.iter().map(|mv| book.at(&mv.fen_after)));
+    openings
 }
 
 /// Per-ply positions, one per move of `game`, in ply order.
@@ -210,6 +224,7 @@ mod tests {
                 "analysis",
                 "coach",
                 "game",
+                "openings",
                 "positions",
                 "principles",
                 "summaryLine"

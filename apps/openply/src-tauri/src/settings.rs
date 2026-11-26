@@ -35,6 +35,8 @@ pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
 pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
 /// Opt-in keeping of Lichess's own server analysis when importing Lichess games (off by default).
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
+/// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
+pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -117,7 +119,7 @@ impl EngineDepths {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub analysis_depth: AnalysisDepth,
     pub arrows: ArrowMode,
@@ -154,6 +156,10 @@ pub struct Settings {
     /// seed (`cloud.lichess_import_evals`). Off by default.
     #[serde(default)]
     pub cloud_import_evals: Option<bool>,
+    /// OAuth token used only for the Lichess-games opening explorer. `None` in an incoming payload
+    /// means "leave the stored token alone"; an empty string clears it.
+    #[serde(default)]
+    pub lichess_explorer_token: Option<String>,
 }
 
 impl Default for Settings {
@@ -177,7 +183,37 @@ impl Default for Settings {
             sealed_live: Some(false),
             cloud_evals: Some(false),
             cloud_import_evals: Some(false),
+            lichess_explorer_token: None,
         }
+    }
+}
+
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("analysis_depth", &self.analysis_depth)
+            .field("arrows", &self.arrows)
+            .field("show_class_on_board", &self.show_class_on_board)
+            .field("highlight_key_moves_for", &self.highlight_key_moves_for)
+            .field("show_time_per_move", &self.show_time_per_move)
+            .field("eval_bar_location", &self.eval_bar_location)
+            .field("coach_avatar", &self.coach_avatar)
+            .field("voice", &self.voice)
+            .field("theme", &self.theme)
+            .field("accuracy_method", &self.accuracy_method)
+            .field("turning_point_layer", &self.turning_point_layer)
+            .field("class_labels", &self.class_labels)
+            .field("engine_path", &self.engine_path)
+            .field("engine_depths", &self.engine_depths)
+            .field("engine_threads", &self.engine_threads)
+            .field("sealed_live", &self.sealed_live)
+            .field("cloud_evals", &self.cloud_evals)
+            .field("cloud_import_evals", &self.cloud_import_evals)
+            .field(
+                "lichess_explorer_token",
+                &self.lichess_explorer_token.as_ref().map(|_| "[redacted]"),
+            )
+            .finish()
     }
 }
 
@@ -228,6 +264,7 @@ impl Settings {
         settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
         settings.cloud_evals = Some(read(archive, KEY_CLOUD_EVALS).unwrap_or(false));
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
+        settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
         settings
     }
 
@@ -259,6 +296,11 @@ impl Settings {
             archive,
             KEY_CLOUD_IMPORT_EVALS,
             &self.cloud_import_evals.unwrap_or(false),
+        )?;
+        write(
+            archive,
+            KEY_LICHESS_EXPLORER_TOKEN,
+            &self.lichess_explorer_token,
         )?;
         Ok(())
     }

@@ -26,6 +26,8 @@ pub enum AppError {
     Link(String),
     #[error("grading failed: {0}")]
     Grading(String),
+    #[error("opening explorer: {0}")]
+    Explorer(String),
     #[error("invalid input: {0}")]
     Invalid(String),
 }
