@@ -132,6 +132,19 @@ The sampler snowballs from ExperiencePoint's November 2026 opponents and their o
 
 The generic parity importer requires label discovery and emits empty labels. `finalize` removes `labels.json`, `labels.txt` and the duplicate `source.pgn`, leaving `game.json` plus `accuracy.json`. `evaluate.py` stages one game at a time with a temporary empty discovery stub, invokes the unchanged `openply-parity eval`, atomically moves each completed `evals.json` into the real corpus, and deletes staging. **To resume the full evaluation, rerun the last command without `--limit 3`.** Existing `evals.json` files are skipped; no duplicate PGN corpus or persistent labels are needed.
 
+### Analyze the completed corpus
+
+`analyze_corpus.py` applies the fixed Phase 1 baseline calibration to local evaluations and reports every side plus residual means and whole-game-bootstrap 95% intervals by rating band and time class. It uses the played position's evaluation in mover POV, treats one pre-move MultiPV line as a forced move, handles terminal mate/draw positions, and reuses the played evaluation for engine-best moves. Local Stockfish and chess.com evaluations differ, so the caveat in R10 still applies.
+
+```bash
+python tools/openply-accuracy/analyze_corpus.py \
+  --corpus "$DATA/corpus" \
+  --model-report "$DATA/continuous-report.json" \
+  --output "$DATA/corpus-analysis.json" --bootstrap 500
+```
+
+The default refuses any missing `evals.json`. `--allow-partial` exists only for a tiny smoke test and marks the output `partial: true`; do not report partial output as a corpus result. The analyzer's synthetic tests cover POV conversion, mate handling, forced exclusion, residual groups, bootstrap intervals and the partial-data guard.
+
 ## Tests
 
 ```bash
