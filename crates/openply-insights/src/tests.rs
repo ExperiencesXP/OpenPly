@@ -449,6 +449,10 @@ fn throwing_away_winning_positions_is_a_weakness_against_the_engine_curve() {
     assert!(c.impact.as_ref().unwrap().rating_points > 0.0);
     assert_eq!(report.trends.conversion.winning_games, 40);
     assert_eq!(report.trends.conversion.winning_won, 22);
+    assert_eq!(report.trends.conversion.winning_score, 22.0);
+    let expected = report.trends.conversion.winning_expected_points.unwrap();
+    assert!((expected - 34.0).abs() < 1e-9);
+    assert!(expected <= report.trends.conversion.winning_games as f64);
 }
 
 #[test]
