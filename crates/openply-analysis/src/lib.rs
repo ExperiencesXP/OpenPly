@@ -1055,6 +1055,18 @@ mod tests {
     }
 
     #[test]
+    fn an_obvious_free_piece_capture_is_best_not_great() {
+        let analysis = one_move_analysis(
+            "k7/8/8/3q4/2P5/8/8/4K3 w - - 0 1",
+            "cxd5",
+            "c4d5",
+            "e1d1",
+            "a8b7",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Best);
+    }
+
+    #[test]
     fn checkmate_scores_the_winner_as_winning() {
         // Fool's mate: 1.f3 e5 2.g4 Qh4#. Only the last position is terminal.
         let game = game(&[
