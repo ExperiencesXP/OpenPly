@@ -49,8 +49,9 @@ depth 60 therefore removes the position from all three passes.
 
 Command:
 
-```text
-cp <cache-dir>/openply/e2e-insights/openply.sqlite measure/measure.sqlite
+```bash
+export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+cp "$OPENPLY_DATA/e2e-insights/openply.sqlite" measure/measure.sqlite
 OPENPLY_MEASURE_DB=.../measure.sqlite OPENPLY_MEASURE_GAMES=20 \
   cargo run -p openply-cloud --example measure_archive
 ```

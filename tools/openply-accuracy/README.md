@@ -7,7 +7,7 @@ This directory tests whether chess.com's public per-game accuracies can provide 
 - Labels and matching PGN metadata come from the local `open-brilly-finder` export (`moves-with-context.csv.gz`, 1,005 games / 77,696 moves).
 - Game records and accuracies come from `https://api.chess.com/pub/player/<user>/games/<year>/<month>`.
 - The owner validation labels are `spec/parity/kjsdiweh/labels.json`; the actual public accuracies are White 87.47 and Black 75.17.
-- API data belongs to chess.com and its users. It is stored locally for research. **No raw API data, archive cache, sampled PGN, or generated corpus is committed.** Generated files live under `<cache-dir>/openply/data/chesscom-accuracy/`.
+- API data belongs to chess.com and its users. It is stored locally for research. **No raw API data, archive cache, sampled PGN, or generated corpus is committed.** Generated files live under `$OPENPLY_DATA/chesscom-accuracy/`. `OPENPLY_DATA` defaults to `~/.cache/openply/data`.
 
 ## API etiquette
 
@@ -26,17 +26,18 @@ This directory tests whether chess.com's public per-game accuracies can provide 
 Run from the repository root:
 
 ```bash
+export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
 python tools/openply-accuracy/fetch.py \
-  --csv <cache-dir>/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --pgn <cache-dir>/openply/data/open-brilly-finder/pgn/studies_brilliant-selective-2026-11-06__seven-accounts-last-12-months-chesscom-brilliants.pgn \
-  --data-root <cache-dir>/openply/data/chesscom-accuracy
+  --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --pgn "$OPENPLY_DATA/open-brilly-finder/pgn/studies_brilliant-selective-2026-11-06__seven-accounts-last-12-months-chesscom-brilliants.pgn" \
+  --data-root "$OPENPLY_DATA/chesscom-accuracy"
 
 python tools/openply-accuracy/fit_accuracy.py \
-  --csv <cache-dir>/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --accuracies <cache-dir>/openply/data/chesscom-accuracy/phase1-accuracies.jsonl.gz \
+  --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --accuracies "$OPENPLY_DATA/chesscom-accuracy/phase1-accuracies.jsonl.gz" \
   --owner-labels spec/parity/kjsdiweh/labels.json \
-  --coverage <cache-dir>/openply/data/chesscom-accuracy/phase1-coverage.json \
-  --output <cache-dir>/openply/data/chesscom-accuracy/phase1-report.json \
+  --coverage "$OPENPLY_DATA/chesscom-accuracy/phase1-coverage.json" \
+  --output "$OPENPLY_DATA/chesscom-accuracy/phase1-report.json" \
   --bootstrap 200 --gate-mae 2.0
 ```
 
@@ -87,9 +88,9 @@ The approved replacement uses chess.com's own per-move evaluations rather than q
 
 ```bash
 python tools/openply-accuracy/fit_continuous.py \
-  --csv <cache-dir>/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --accuracies <cache-dir>/openply/data/chesscom-accuracy/phase1-accuracies.jsonl.gz \
-  --output <cache-dir>/openply/data/chesscom-accuracy/continuous-report.json \
+  --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --accuracies "$OPENPLY_DATA/chesscom-accuracy/phase1-accuracies.jsonl.gz" \
+  --output "$OPENPLY_DATA/chesscom-accuracy/continuous-report.json" \
   --bootstrap 500
 ```
 
@@ -109,16 +110,16 @@ The rating effect has a 95% whole-game cluster-bootstrap interval of **+0.177 to
 Run the sampler and evaluator as follows:
 
 ```bash
-DATA=<cache-dir>/openply/data/chesscom-accuracy
+export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+DATA="$OPENPLY_DATA/chesscom-accuracy"
 python tools/openply-accuracy/sample_low_rated.py sample \
   --data-root "$DATA" --seed-month 2026-11 --target 100 --cap 3 \
   --seed 20261126 --max-archives 500 --import-dir "$DATA/import-pgn"
 
-export CARGO_TARGET_DIR=<cache-dir>/openply/target-import
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-~/.cache/rust/openply}"
 cargo run --release -p openply-parity -- import "$DATA/import-pgn" --out "$DATA/corpus"
 python tools/openply-accuracy/sample_low_rated.py finalize \
   --selected "$DATA/phase2-selected.jsonl.gz" --corpus "$DATA/corpus"
-rm -r "$DATA/import-pgn"
 
 cargo build --release -p openply-parity
 python tools/openply-accuracy/evaluate.py \
