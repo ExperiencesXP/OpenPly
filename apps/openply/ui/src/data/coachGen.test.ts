@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FixtureSource } from './fixtureSource';
-import { spansToText, withBookExplanations } from './coachGen';
+import { spansToText, withBookExplanations, buildCoachNotes } from './coachGen';
 import type { ReviewBundle } from './types';
 
 const source = new FixtureSource();
@@ -95,5 +95,34 @@ describe('position-aware book coaching', () => {
     expect(enhanced.coach[other]).toBe(generic.coach[other]);
     expect(enhanced.analysis).toBe(b.analysis);
     expect(enhanced.game).toBe(b.game);
+  });
+});
+
+describe('only-move coaching', () => {
+  it('describes a Best check evasion as a defence, not a Great highlight', async () => {
+    const b = await source.getBundle('game-1');
+    const fenBefore = 'k3r3/8/8/8/8/8/8/4K3 w - - 0 1';
+    const fenAfter = 'k3r3/8/8/8/8/8/8/3K4 b - - 0 1';
+    const game = {
+      ...b.game,
+      initial_fen: fenBefore,
+      moves: [{ ...b.game.moves[0]!, san: 'Kd1', uci: 'e1d1', fen_after: fenAfter }],
+    };
+    const analysis = {
+      ...b.analysis,
+      plies: [{
+        ...b.analysis.plies[0]!,
+        san: 'Kd1',
+        uci: 'e1d1',
+        class: 'best' as const,
+        best_uci: 'e1d1',
+        best_pv: ['e1d1'],
+      }],
+    };
+    const positions = [{ ...b.positions[0]!, fen_before: fenBefore, fen_after: fenAfter, lines: [] }];
+    const notes = buildCoachNotes(game, analysis, positions);
+    const text = spansToText(notes[0]!.why);
+    expect(text).toContain('check');
+    expect(text).not.toContain('Great');
   });
 });
