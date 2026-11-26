@@ -17,6 +17,8 @@ apps/openply/src-tauri/gen/
 *.log
 .env
 .env.*
+__pycache__/
+*.py[cod]
 
 # OS / editor
 .DS_Store
