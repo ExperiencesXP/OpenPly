@@ -22,6 +22,7 @@ pub mod engine;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+pub mod openings;
 pub mod practice;
 pub mod puzzles;
 pub mod queue;

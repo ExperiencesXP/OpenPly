@@ -281,6 +281,10 @@ impl Backend {
             std::fs::create_dir_all(parent)?;
         }
         let archive = Archive::open(path)?;
+        let reclassified = crate::openings::recompute_openings(&archive)?;
+        if reclassified > 0 {
+            tracing::info!(games = reclassified, "archive openings recomputed");
+        }
         tracing::info!(archive = %path.display(), "archive opened");
         let puzzles = PuzzleStore::open(path)?;
         puzzles.ensure_starter()?;
