@@ -501,6 +501,7 @@ impl Backend {
         next.sealed_live = Some(requested_live);
         // Older UI payloads do not know the cloud switches: absent means unchanged, not off.
         next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
+        next.cloud_cdb_evals = next.cloud_cdb_evals.or(current.cloud_cdb_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next

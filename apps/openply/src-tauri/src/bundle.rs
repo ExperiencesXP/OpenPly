@@ -38,6 +38,8 @@ pub struct PlyPosition {
     pub fen_before: String,
     pub fen_after: String,
     pub lines: Vec<PositionLine>,
+    /// The evaluation's real stored depth, not the configured pass depth; 0 when unavailable.
+    pub depth: u16,
     /// Where this position's evaluation came from; absent for legacy/local evals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<openply_core::Backend>,
@@ -147,6 +149,7 @@ pub fn build_positions(
                 fen_before,
                 fen_after,
                 lines,
+                depth: positions.get(index).map_or(0, |position| position.depth),
                 source: positions.get(index).and_then(|position| position.source),
                 sacrifice: candidate_sacrifice,
             }
@@ -223,6 +226,7 @@ mod tests {
         assert_eq!(
             position_keys,
             vec![
+                "depth",
                 "fen_after",
                 "fen_before",
                 "legal_moves",
@@ -387,13 +391,15 @@ mod tests {
     #[test]
     fn positions_carry_the_source_of_their_eval() {
         let (game, mut evals) = testing::analysed_fixture();
-        evals.positions[0].source = Some(openply_core::Backend::Cloud);
+        evals.positions[0].source = Some(openply_core::Backend::Lichess);
+        evals.positions[0].depth = 60;
         let analysis = testing::grade(&game, &evals);
         let bundle = build_bundle(&game, &analysis, Some(&evals));
         assert_eq!(
             bundle.positions[0].source,
-            Some(openply_core::Backend::Cloud)
+            Some(openply_core::Backend::Lichess)
         );
+        assert_eq!(bundle.positions[0].depth, 60);
         assert_eq!(bundle.positions[1].source, None);
     }
 

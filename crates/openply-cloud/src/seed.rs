@@ -145,7 +145,7 @@ impl CloudSeeder {
                         break;
                     }
                 }
-                Err(CloudError::RateLimited) => {
+                Err(CloudError::RateLimited | CloudError::CdbRateLimited) => {
                     tracing::info!("lichess.org rate limited cloud evals; lookups are paused");
                     stats.stopped_early = true;
                     break;
@@ -237,6 +237,7 @@ mod tests {
                 cp: Some(20),
                 mate: None,
             }],
+            source: None,
         }))
     }
 
@@ -320,6 +321,7 @@ mod tests {
                         cp: Some(11),
                         mate: None,
                     }],
+                    source: None,
                 },
                 NOW - 5_000,
             ),
