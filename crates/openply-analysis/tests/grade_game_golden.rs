@@ -315,6 +315,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
     for ply in &analysis.plies {
         let facts = MoveFacts {
             legal_moves: 20,
+            in_check: false,
             in_book: ply.class == MoveClass::Book,
             is_engine_best: ply.class == MoveClass::Best,
             engine_choice: ply.class == MoveClass::Best,

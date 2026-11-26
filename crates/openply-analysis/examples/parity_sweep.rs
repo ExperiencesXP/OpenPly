@@ -438,6 +438,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
     });
     MoveFacts {
         legal_moves: 20,
+        in_check: false,
         in_book: false,
         is_engine_best: row.engine_best,
         engine_choice: row.engine_best,

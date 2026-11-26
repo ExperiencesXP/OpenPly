@@ -121,6 +121,7 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         // outside this plain-label baseline; second-best evidence remains available to Great,
         // whose result is projected back to its underlying plain band below.
         legal_moves: 30,
+        in_check: false,
         in_book: false,
         is_engine_best,
         engine_choice,

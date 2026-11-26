@@ -191,6 +191,7 @@ pub fn grade_game_with(
         let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| illegal())?;
         let played = uci.to_move(&position).map_err(|_| illegal())?;
         let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
+        let in_check = position.is_check();
         let recapture = played.is_capture() && previous_capture == Some(played.to());
         previous_capture = played.is_capture().then(|| played.to());
         let after = position.clone().play(played).map_err(|_| illegal())?;
@@ -287,6 +288,7 @@ pub fn grade_game_with(
             class_ep_before: class_before,
             class_ep_after: class_after,
             legal_moves,
+            in_check,
             in_book,
             is_engine_best,
             engine_choice,
@@ -333,6 +335,7 @@ pub fn grade_game_with(
     for item in &pending {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
+            in_check: item.in_check,
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
             engine_choice: item.engine_choice,
@@ -446,6 +449,7 @@ struct PendingPly {
     class_ep_before: f64,
     class_ep_after: f64,
     legal_moves: u32,
+    in_check: bool,
     in_book: bool,
     is_engine_best: bool,
     engine_choice: bool,
@@ -592,6 +596,7 @@ fn counterfactual_class(
     let (refuted_sacrifice, decoy) = decoy_state(position, mv, &line.pv);
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
+        in_check: position.is_check(),
         in_book: false,
         is_engine_best: true,
         engine_choice: true,
@@ -1178,6 +1183,7 @@ mod tests {
                 class_ep_before: before,
                 class_ep_after: after,
                 legal_moves: 20,
+                in_check: false,
                 in_book: false,
                 is_engine_best: false,
                 engine_choice: false,
