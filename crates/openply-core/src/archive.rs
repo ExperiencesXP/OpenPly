@@ -22,7 +22,28 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
+
+/// The owner's side in a game, derived from the owner-flagged linked accounts on its platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OwnerSide {
+    White,
+    Black,
+    Both,
+    Neither,
+}
+
+/// Owner-perspective result filter. Win/Loss/Draw require exactly one owned side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OwnerResult {
+    Win,
+    Loss,
+    Draw,
+    Both,
+    Neither,
+}
 
 /// How long a writer waits for the other process's lock before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -63,6 +84,7 @@ pub struct GameQuery {
     pub speed: Option<Speed>,
     pub user_color: Option<Color>,
     pub result: Option<GameResult>,
+    pub owner_result: Option<OwnerResult>,
     /// Case-insensitive match on either player's name.
     pub player: Option<String>,
     pub opening_eco: Option<String>,
@@ -85,7 +107,10 @@ pub struct GameSummary {
     pub platform: Platform,
     pub white: crate::Player,
     pub black: crate::Player,
+    /// Exactly one owner side, for compatibility with existing user-colour callers.
     pub user_color: Option<Color>,
+    /// The full owner relationship, including the Both and Neither cases.
+    pub owner_side: OwnerSide,
     pub result: GameResult,
     pub speed: Option<Speed>,
     pub time_control_raw: String,
@@ -206,6 +231,13 @@ CREATE TABLE position_cache (
 );
 "#;
 
+/// Owner identity lives on accounts, not on imported games. Existing linked accounts were all
+/// imported as the user's own, so the migration opts them in explicitly.
+const SCHEMA_V3: &str = r#"
+ALTER TABLE accounts ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX idx_accounts_owner ON accounts(platform, is_owner, username);
+"#;
+
 const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     white_name, white_l, white_rating, white_title,
     black_name, black_l, black_rating, black_title,
@@ -214,6 +246,20 @@ const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     rated, started_at, initial_fen, ply_count,
     opening_eco, opening_name, opening_book_plies,
     pgn, favourite, imported_at, updated_at, game_json";
+
+/// Query-time owner derivation. Only chess.com and Lichess accounts can exist, so OTB and unknown
+/// platforms naturally derive to Neither. Matching usernames case-insensitively on the same
+/// platform also covers pasted PGNs whose Site/Link identified the server.
+const OWNER_SIDE_SQL: &str = "CASE \
+    WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
+                    AND lower(aw.username) = g.white_l) \
+     AND EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
+                    AND lower(ab.username) = g.black_l) THEN 'both' \
+    WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
+                    AND lower(aw.username) = g.white_l) THEN 'white' \
+    WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
+                    AND lower(ab.username) = g.black_l) THEN 'black' \
+    ELSE 'neither' END";
 
 /// Columns [`read_summary`] expects, in order (indexes 0..=17, then the analysis JSON).
 const SUMMARY_COLUMNS: &str = "g.id, g.platform, g.white_name, g.white_rating, g.white_title, \
@@ -286,7 +332,17 @@ impl Archive {
 
     pub fn get_game(&self, id: &GameId) -> Result<Option<Game>> {
         match self.resolve_id(id.as_str())? {
-            Some(primary) => self.load_game(&primary),
+            Some(primary) => {
+                let Some(mut game) = self.load_game(&primary)? else {
+                    return Ok(None);
+                };
+                game.user_color = match self.owner_side_for_game(&game)? {
+                    OwnerSide::White => Some(Color::White),
+                    OwnerSide::Black => Some(Color::Black),
+                    OwnerSide::Both | OwnerSide::Neither => None,
+                };
+                Ok(Some(game))
+            }
             None => Ok(None),
         }
     }
@@ -317,7 +373,7 @@ impl Archive {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json
+            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}
              FROM games g
              LEFT JOIN analyses an ON an.rowid = (
                  SELECT a2.rowid FROM analyses a2
@@ -492,7 +548,7 @@ impl Archive {
 
     pub fn list_accounts(&self) -> Result<Vec<LinkedAccount>> {
         let mut statement = self.conn.prepare(
-            "SELECT platform, username, synced_until, last_sync_at, enabled
+            "SELECT platform, username, synced_until, last_sync_at, enabled, is_owner
              FROM accounts ORDER BY platform, username",
         )?;
         let rows = statement.query_map([], |row| {
@@ -502,17 +558,19 @@ impl Archive {
                 row.get::<_, Option<i64>>(2)?,
                 row.get::<_, Option<i64>>(3)?,
                 row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
             ))
         })?;
         let mut accounts = Vec::new();
         for row in rows {
-            let (platform, username, synced_until, last_sync_at, enabled) = row?;
+            let (platform, username, synced_until, last_sync_at, enabled, is_owner) = row?;
             accounts.push(LinkedAccount {
                 platform: enum_from_text(&platform)?,
                 username,
                 synced_until,
                 last_sync_at,
                 enabled: enabled != 0,
+                is_owner: is_owner != 0,
             });
         }
         Ok(accounts)
@@ -520,8 +578,8 @@ impl Archive {
 
     pub fn upsert_account(&self, account: &LinkedAccount) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled, is_owner)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(platform, username) DO UPDATE SET
                  synced_until = excluded.synced_until,
                  last_sync_at = excluded.last_sync_at,
@@ -531,9 +589,27 @@ impl Archive {
                 account.username,
                 account.synced_until,
                 account.last_sync_at,
-                i64::from(account.enabled)
+                i64::from(account.enabled),
+                i64::from(account.is_owner)
             ],
         )?;
+        Ok(())
+    }
+
+    pub fn set_account_owner(
+        &self,
+        platform: Platform,
+        username: &str,
+        is_owner: bool,
+    ) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE accounts SET is_owner = ?3
+             WHERE platform = ?1 AND lower(username) = lower(?2)",
+            rusqlite::params![enum_text(&platform)?, username, i64::from(is_owner)],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound(format!("{platform:?}:{username}")));
+        }
         Ok(())
     }
 
@@ -596,6 +672,26 @@ impl Archive {
     }
 
     // ---- internals -------------------------------------------------------------------------
+
+    fn owner_side_for_game(&self, game: &Game) -> Result<OwnerSide> {
+        let platform = enum_text(&game.platform)?;
+        let white = game.white.name.to_lowercase();
+        let black = game.black.name.to_lowercase();
+        let (white, black) = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM accounts a
+                            WHERE a.platform = ?1 AND a.is_owner = 1 AND lower(a.username) = ?2),
+                    EXISTS (SELECT 1 FROM accounts a
+                            WHERE a.platform = ?1 AND a.is_owner = 1 AND lower(a.username) = ?3)",
+            rusqlite::params![platform, white, black],
+            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
+        )?;
+        Ok(match (white, black) {
+            (true, true) => OwnerSide::Both,
+            (true, false) => OwnerSide::White,
+            (false, true) => OwnerSide::Black,
+            (false, false) => OwnerSide::Neither,
+        })
+    }
 
     fn stored_game(&self, id: &GameId) -> Result<Game> {
         let primary = self
@@ -787,6 +883,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         if found < 2 {
             tx.execute_batch(SCHEMA_V2)?;
         }
+        if found < 3 {
+            tx.execute_batch(SCHEMA_V3)?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -965,16 +1064,21 @@ fn enum_from_text<T: DeserializeOwned>(text: &str) -> Result<T> {
     ))?)
 }
 
-/// SQL for the archive owner's accuracy on a row: the stored default-method accuracy of the side
-/// the owner played, white's when the colour is unknown. [`read_summary`] reads the same field in
-/// Rust, so a row never ranks differently from the accuracy it shows.
-const OWN_ACCURACY_SQL: &str = "CASE WHEN g.user_color = 'b' \
+/// SQL for the archive owner's accuracy on a row: the stored default-method accuracy of the one
+/// owned side. Both and Neither keep the old unknown-side behaviour and use White. [`read_summary`]
+/// applies the same fallback in Rust, so a row never ranks differently from the accuracy it shows.
+const OWN_ACCURACY_SQL: &str = "CASE WHEN %OWNER_SIDE% = 'black' \
     THEN json_extract(an.json, '$.accuracy.black.overall') \
     ELSE json_extract(an.json, '$.accuracy.white.overall') END";
 
-/// SQL for the archive owner's rating in a game (white's when the colour is unknown).
+/// SQL for the archive owner's rating in a game. Both and Neither use White, matching the previous
+/// unknown-side fallback rather than inventing an owner rating for an ambiguous game.
 const OWN_RATING_SQL: &str =
-    "CASE WHEN g.user_color = 'b' THEN g.black_rating ELSE g.white_rating END";
+    "CASE WHEN %OWNER_SIDE% = 'black' THEN g.black_rating ELSE g.white_rating END";
+
+fn own_value_sql(template: &str) -> String {
+    template.replace("%OWNER_SIDE%", OWNER_SIDE_SQL)
+}
 
 /// ORDER BY for a [`GameSort`]. Rows the sort cannot rank (no analysis, no rating, no date) go
 /// last, then descend, then the id, so successive pages never repeat or drop a game.
@@ -983,14 +1087,20 @@ fn order_clause(sort: GameSort) -> String {
     match sort {
         GameSort::NewestFirst => newest.to_string(),
         GameSort::OldestFirst => "(g.started_at IS NULL), g.started_at ASC, g.id ASC".to_string(),
-        GameSort::AccuracyFirst => format!(
-            "({OWN_ACCURACY_SQL} IS NULL), {OWN_ACCURACY_SQL} DESC, \
-             (g.started_at IS NULL), g.started_at DESC, g.id ASC"
-        ),
-        GameSort::RatingFirst => format!(
-            "({OWN_RATING_SQL} IS NULL), {OWN_RATING_SQL} DESC, \
-             (g.started_at IS NULL), g.started_at DESC, g.id ASC"
-        ),
+        GameSort::AccuracyFirst => {
+            let accuracy = own_value_sql(OWN_ACCURACY_SQL);
+            format!(
+                "({accuracy} IS NULL), {accuracy} DESC, \
+                 (g.started_at IS NULL), g.started_at DESC, g.id ASC"
+            )
+        }
+        GameSort::RatingFirst => {
+            let rating = own_value_sql(OWN_RATING_SQL);
+            format!(
+                "({rating} IS NULL), {rating} DESC, \
+                 (g.started_at IS NULL), g.started_at DESC, g.id ASC"
+            )
+        }
     }
 }
 
@@ -1008,15 +1118,34 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         values.push(Value::Text(enum_text(&speed).unwrap_or_default()));
     }
     if let Some(color) = query.user_color {
-        clauses.push("g.user_color = ?".into());
+        clauses.push(format!("{OWNER_SIDE_SQL} = ?"));
         values.push(Value::Text(match color {
-            Color::White => "w".into(),
-            Color::Black => "b".into(),
+            Color::White => "white".into(),
+            Color::Black => "black".into(),
         }));
     }
     if let Some(result) = query.result {
         clauses.push("g.result = ?".into());
         values.push(Value::Text(result.as_pgn().to_string()));
+    }
+    if let Some(result) = query.owner_result {
+        let clause = match result {
+            OwnerResult::Win => format!(
+                "(({OWNER_SIDE_SQL} = 'white' AND g.result = '1-0') OR \
+                  ({OWNER_SIDE_SQL} = 'black' AND g.result = '0-1'))"
+            ),
+            OwnerResult::Loss => format!(
+                "(({OWNER_SIDE_SQL} = 'white' AND g.result = '0-1') OR \
+                  ({OWNER_SIDE_SQL} = 'black' AND g.result = '1-0'))"
+            ),
+            OwnerResult::Draw => format!(
+                "(({OWNER_SIDE_SQL} = 'white' OR {OWNER_SIDE_SQL} = 'black') \
+                  AND g.result = '1/2-1/2')"
+            ),
+            OwnerResult::Both => format!("{OWNER_SIDE_SQL} = 'both'"),
+            OwnerResult::Neither => format!("{OWNER_SIDE_SQL} = 'neither'"),
+        };
+        clauses.push(clause);
     }
     if let Some(player) = query
         .player
@@ -1076,7 +1205,7 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let white_title: Option<String> = row.get(4)?;
     let black_rating: Option<i64> = row.get(6)?;
     let black_title: Option<String> = row.get(7)?;
-    let user_color: Option<String> = row.get(8)?;
+    let _stored_user_color: Option<String> = row.get(8)?;
     let result: String = row.get(9)?;
     let speed: Option<String> = row.get(10)?;
     let ply_count: i64 = row.get(13)?;
@@ -1085,10 +1214,13 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let opening_book_plies: Option<i64> = row.get(16)?;
     let favourite: i64 = row.get(17)?;
     let analysis_json: Option<String> = row.get(18)?;
+    let owner_side: String = row.get(19)?;
 
-    let user_color = match user_color.as_deref() {
-        None => None,
-        Some(color) => Some(enum_from_text(color)?),
+    let owner_side: OwnerSide = enum_from_text(&owner_side)?;
+    let user_color = match owner_side {
+        OwnerSide::White => Some(Color::White),
+        OwnerSide::Black => Some(Color::Black),
+        OwnerSide::Both | OwnerSide::Neither => None,
     };
     let opening = opening_name.map(|name| Opening {
         eco: opening_eco,
@@ -1122,6 +1254,7 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
             title: black_title,
         },
         user_color,
+        owner_side,
         result: GameResult::from_pgn(&result),
         speed: speed.map(|speed| enum_from_text(&speed)).transpose()?,
         time_control_raw: row.get(11)?,

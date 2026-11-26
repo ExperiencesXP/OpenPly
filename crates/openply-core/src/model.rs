@@ -240,4 +240,12 @@ pub struct LinkedAccount {
     pub synced_until: Option<i64>,
     pub last_sync_at: Option<i64>,
     pub enabled: bool,
+    /// Whether games played by this account count as the archive owner's games.
+    /// Existing accounts deserialize as owned for backwards compatibility.
+    #[serde(default = "default_is_owner")]
+    pub is_owner: bool,
+}
+
+fn default_is_owner() -> bool {
+    true
 }

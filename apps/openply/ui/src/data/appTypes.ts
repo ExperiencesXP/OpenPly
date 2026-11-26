@@ -49,6 +49,8 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
 };
 
 export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
+export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
+export type OwnerResult = 'win' | 'loss' | 'draw' | 'both' | 'neither';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
 export interface GameQuery {
@@ -56,6 +58,7 @@ export interface GameQuery {
   speed?: Speed | null;
   user_color?: Color | null;
   result?: GameResult | null;
+  owner_result?: OwnerResult | null;
   player?: string | null;
   opening_eco?: string | null;
   tag?: string | null;
@@ -87,6 +90,7 @@ export interface LibraryRow {
   white?: Player;
   black?: Player;
   user_color?: Color | null;
+  owner_side?: OwnerSide | null;
   time_control_raw?: string | null;
   opening?: { eco: string | null; name: string } | null;
   favourite?: boolean;
@@ -184,6 +188,7 @@ export interface Account {
   synced_until: number | null;
   last_sync_at: number | null;
   enabled: boolean;
+  is_owner: boolean;
 }
 
 export interface ImportOutcome {
@@ -235,6 +240,7 @@ export interface AppSource extends ReviewSource {
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome>;
   listAccounts(): Promise<Account[]>;
   addAccount(platform: AccountPlatform, username: string): Promise<Account>;
+  setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void>;
   removeAccount(platform: string, username: string): Promise<void>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
 

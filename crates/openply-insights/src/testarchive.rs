@@ -3,8 +3,8 @@
 use openply_core::archive::Archive;
 use openply_core::{
     AccuracyMethod, AccuracyReport, AnalysisStatus, Backend, Color, DelayKind, EngineProfile, Game,
-    GameAnalysis, GameId, GameRatings, GameResult, GradingContext, MoveClass, Phase, Platform,
-    Player, PlyAnalysis, Score, SideAccuracy, Source, Speed, SpeedOrigin, TimeControl,
+    GameAnalysis, GameId, GameRatings, GameResult, GradingContext, LinkedAccount, MoveClass, Phase,
+    Platform, Player, PlyAnalysis, Score, SideAccuracy, Source, Speed, SpeedOrigin, TimeControl,
 };
 
 use crate::model::PlyFacts;
@@ -174,6 +174,16 @@ pub fn real_analysis(game: &Game, mine: &[PlyFacts], accuracy: f64) -> GameAnaly
 /// An in-memory archive of `n` games over roughly a year, three in four analysed.
 pub fn archive_of(n: usize, seed: u64) -> Archive {
     let archive = Archive::open_in_memory().expect("archive");
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "me".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .expect("owner account");
     let mut rng = Rng(seed);
     let openings = [
         "Italian Game",

@@ -2,7 +2,7 @@
 //! shell can take its archive lock one call at a time instead of holding it for the whole read.
 
 use openply_analysis::clock::even_pace_budget_ms;
-use openply_core::archive::{Archive, GameQuery, GameSummary};
+use openply_core::archive::{Archive, GameQuery, GameSummary, OwnerSide};
 use openply_core::timecontrol::parse_pgn_time_control;
 use openply_core::{
     AccuracyMethod, AccuracyReport, Color, Game, GameAnalysis, GameId, GameResult, Result,
@@ -135,9 +135,14 @@ pub fn load(
         if practice_ids.contains(s.id.as_str()) {
             continue;
         }
-        let Some(color) = s.user_color else {
-            unattributed += 1;
-            continue;
+        let color = match s.owner_side {
+            OwnerSide::White => Color::White,
+            OwnerSide::Black => Color::Black,
+            OwnerSide::Both | OwnerSide::Neither => {
+                // An ambiguous or absent owner is not evidence about the user's play.
+                unattributed += 1;
+                continue;
+            }
         };
         let outcome = outcome(s.result, color);
         let tc = parse_pgn_time_control(&s.time_control_raw);

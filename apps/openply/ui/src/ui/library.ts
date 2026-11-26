@@ -3,9 +3,11 @@ import { PLATFORM_LABEL } from '../data/appTypes';
 import type { AnalysisDepth, ReviewSettings } from '../data/types';
 import {
   DEFAULT_FILTERS,
+  LIBRARY_SELECTS as SELECTS,
   OUTCOME_LABEL,
   PAGE_SIZE,
   activeFilterCount,
+  filterChips,
   formatCount,
   formatPlayed,
   formatTimeControl,
@@ -13,6 +15,7 @@ import {
   needsMore,
   openingFromSubtitle,
   queryFromFilters,
+  resultBadge,
   rowAnalysis,
   rowFacts,
   speedLabel,
@@ -54,13 +57,6 @@ interface ViewRow {
   analysed: boolean;
   analysis_depth: number | null;
 }
-
-const SELECTS: { key: keyof LibraryFilters; label: string; options: [string, string][] }[] = [
-  { key: 'platform', label: 'Platform', options: [['', 'Any platform'], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', 'Over the board'], ['unknown', 'Other']] },
-  { key: 'speed', label: 'Speed', options: [['', 'Any speed'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] },
-  { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
-  { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
-];
 
 function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
   const value = String(f[s.key]);
@@ -120,6 +116,7 @@ export class LibraryView {
     deps.queue.subscribe(() => this.scheduleQueue());
     deps.accounts.subscribe(() => this.refreshVisible(true));
     deps.accounts.onGamesChanged = () => this.reload();
+    deps.accounts.onOwnershipChanged = () => this.reload();
   }
 
   /* ------------------------------------------------------------------ build */
@@ -274,17 +271,7 @@ export class LibraryView {
   }
 
   private renderActive(): void {
-    const f = this.filters;
-    const chips: { label: string; clear: string }[] = [];
-    const sel = (k: (typeof SELECTS)[number]['key']) => SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';
-    if (f.player.trim()) chips.push({ label: `Player: ${f.player.trim()}`, clear: 'player' });
-    if (f.platform) chips.push({ label: sel('platform'), clear: 'platform' });
-    if (f.speed) chips.push({ label: sel('speed'), clear: 'speed' });
-    if (f.colour) chips.push({ label: sel('colour'), clear: 'colour' });
-    if (f.result) chips.push({ label: sel('result'), clear: 'result' });
-    if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
-    if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
-    if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
+    const chips = filterChips(this.filters);
     const el = this.els.active;
     el.hidden = chips.length === 0;
     el.innerHTML = chips.length
@@ -515,7 +502,8 @@ export class LibraryView {
     const platform = PLATFORM_LABEL[row.platform] ?? row.platform;
     const date = formatPlayed(row.started_at);
     const acc = row.accuracy != null ? row.accuracy.toFixed(1) : '';
-    const out = f.outcome;
+    const badge = resultBadge(row.result, f.ownerSide);
+    const out = badge.outcome;
     const opp = f.opponent;
     const meName = f.me ? f.me.name : '';
     const rating = (n: number | null) => (n != null ? `<span class="lr-rating">${n}</span>` : '');
@@ -530,6 +518,7 @@ export class LibraryView {
     const label = [
       picked ? 'selected' : '',
       OUTCOME_LABEL[out] || row.result,
+      badge.marker,
       f.me ? `against ${opp.name}` : row.title,
       opening ?? '',
       [tcText, speed].filter(Boolean).join(' '),
@@ -544,11 +533,10 @@ export class LibraryView {
     const focused = node.contains(document.activeElement) ? (document.activeElement as HTMLElement).className.split(' ').find((c) => c.startsWith('lr-')) : undefined;
     node.className = `lib-row is-${out}${picked ? ' is-picked' : ''}`;
     const selBox = `<label class="lr-sel" title="${picked ? 'Deselect' : 'Select'} this game"><input class="lr-selbox" type="checkbox" data-action="selectRow" data-id="${escapeHtml(row.id)}" ${picked ? 'checked' : ''} aria-label="Select ${escapeHtml(row.title)}" /><i aria-hidden="true">${icons.check(12)}</i></label>`;
-    const resText = out === 'unknown' ? escapeHtml(row.result === '1/2-1/2' ? '½–½' : row.result) : OUTCOME_LABEL[out];
     const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" title="${fav ? 'Favourite' : 'Add to favourites'}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? 'Your accuracy in this game' : 'Accuracy appears once the game is analysed'}"><b>${acc || '–'}</b><span>acc</span></span>`;
     const link = `<a class="lr-main" href="${formatRoute({ name: 'review', gameId: row.id })}" aria-label="${escapeHtml(label)}"></a>`;
-    const resHtml = `<span class="lr-res res-${out}" aria-hidden="true">${resText}</span>`;
+    const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
     const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}</span>`;
     const statusHtml = `<span class="lr-status">${this.statusChip(a, row)}</span>`;
     const openName = escapeHtml(opening ?? 'Opening unknown');

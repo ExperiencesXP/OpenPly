@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
-use openply_core::archive::{Archive, GameQuery, GameSummary, UpsertOutcome};
+use openply_core::archive::{Archive, GameQuery, GameSummary, OwnerSide, UpsertOutcome};
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
     MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult, Speed,
@@ -64,6 +64,7 @@ pub struct GameListItem {
     pub white: Player,
     pub black: Player,
     pub user_color: Option<Color>,
+    pub owner_side: OwnerSide,
     /// The time control exactly as the source wrote it (`"180+2"`, `"1/86400"`), never re-formatted.
     pub time_control_raw: String,
     pub opening: Option<Opening>,
@@ -96,6 +97,7 @@ impl GameListItem {
             white: summary.white.clone(),
             black: summary.black.clone(),
             user_color: summary.user_color,
+            owner_side: summary.owner_side,
             time_control_raw: summary.time_control_raw.clone(),
             opening: summary.opening.clone(),
             favourite: summary.favourite,
@@ -692,13 +694,7 @@ impl Backend {
                 "sync is available for chess.com and Lichess accounts".to_string(),
             ));
         }
-        let account = self.account(platform, username)?.unwrap_or(LinkedAccount {
-            platform,
-            username: username.to_string(),
-            synced_until: None,
-            last_sync_at: None,
-            enabled: true,
-        });
+        let account = self.sync_account_seed(platform, username)?;
         let options = SyncOptions {
             since_ms: account.synced_until,
             max_games: None,
@@ -749,6 +745,7 @@ impl Backend {
             synced_until: outcome.synced_until.or(account.synced_until),
             last_sync_at: Some(now),
             enabled: true,
+            is_owner: account.is_owner,
         };
         {
             let archive = lock(&self.archive);
@@ -781,12 +778,23 @@ impl Backend {
             synced_until: None,
             last_sync_at: None,
             enabled: true,
+            is_owner: true,
         };
         {
             let archive = lock(&self.archive);
             archive.upsert_account(&account)?;
         }
         Ok(account)
+    }
+
+    pub fn set_account_owner(
+        &self,
+        platform: Platform,
+        username: &str,
+        is_owner: bool,
+    ) -> Result<(), AppError> {
+        lock(&self.archive).set_account_owner(platform, username.trim(), is_owner)?;
+        Ok(())
     }
 
     pub fn remove_account(&self, platform: Platform, username: &str) -> Result<(), AppError> {
@@ -941,16 +949,31 @@ impl Backend {
         }
     }
 
+    fn sync_account_seed(
+        &self,
+        platform: Platform,
+        username: &str,
+    ) -> Result<LinkedAccount, AppError> {
+        Ok(self.account(platform, username)?.unwrap_or(LinkedAccount {
+            platform,
+            username: username.to_string(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            // Only the own-accounts screen's add_account path opts a new identity in.
+            is_owner: false,
+        }))
+    }
+
     fn account(
         &self,
         platform: Platform,
         username: &str,
     ) -> Result<Option<LinkedAccount>, AppError> {
         let archive = lock(&self.archive);
-        Ok(archive
-            .list_accounts()?
-            .into_iter()
-            .find(|account| account.platform == platform && account.username == username))
+        Ok(archive.list_accounts()?.into_iter().find(|account| {
+            account.platform == platform && account.username.eq_ignore_ascii_case(username)
+        }))
     }
 
     fn store_game(&self, game: &Game) -> CoreResult<UpsertOutcome> {
@@ -1212,6 +1235,9 @@ mod tests {
         let (dir, backend) = backend();
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
+        backend
+            .add_account(Platform::ChessCom, testing::WHITE)
+            .unwrap();
         {
             let archive = lock(&backend.archive);
             archive.upsert_game(&game).unwrap();
@@ -1652,6 +1678,49 @@ mod tests {
             .remove_account(Platform::ChessCom, "example_player")
             .unwrap();
         assert!(backend.list_accounts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn account_owner_flag_is_editable_and_new_sync_only_accounts_are_not_owned() {
+        let (_dir, backend) = backend();
+        let owned = backend.add_account(Platform::ChessCom, "Alice").unwrap();
+        assert!(owned.is_owner);
+        backend
+            .set_account_owner(Platform::ChessCom, "alice", false)
+            .unwrap();
+        assert!(!backend.list_accounts().unwrap()[0].is_owner);
+
+        let existing = backend
+            .sync_account_seed(Platform::ChessCom, "ALICE")
+            .unwrap();
+        assert!(
+            !existing.is_owner,
+            "sync preserves the existing account's flag"
+        );
+        let scouting = backend
+            .sync_account_seed(Platform::ChessCom, "Opponent")
+            .unwrap();
+        assert!(
+            !scouting.is_owner,
+            "a direct sync is not an own-account link"
+        );
+    }
+
+    #[test]
+    fn pasted_pgn_matches_owner_accounts_on_the_site_platform() {
+        let (_dir, backend) = backend();
+        backend.add_account(Platform::ChessCom, "Alice").unwrap();
+        let outcome = backend
+            .import_pgn(
+                "[Event \"Live Chess\"]\n[Site \"https://www.chess.com/game/live/123\"]\n[White \"aLiCe\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0",
+                None,
+            )
+            .unwrap();
+        assert_eq!(outcome.errors, Vec::<String>::new());
+        let items = backend.list_games(None).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].owner_side, OwnerSide::White);
+        assert_eq!(items[0].user_color, Some(Color::White));
     }
 
     #[test]

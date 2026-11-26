@@ -15,6 +15,8 @@ import type {
   QueueEntry,
   QueueSnapshot,
   RequestOutcome,
+  OwnerResult,
+  OwnerSide,
   SealedLiveWarning,
   SyncOutcome,
   SyncProgress,
@@ -127,6 +129,22 @@ interface PreviewGame {
   imported?: Game;
 }
 
+function matchesOwnerResult(row: LibraryRow, wanted: OwnerResult): boolean {
+  const side = row.owner_side;
+  if (wanted === 'both' || wanted === 'neither') return side === wanted;
+  if (side !== 'white' && side !== 'black') return false;
+  if (wanted === 'draw') return row.result === '1/2-1/2';
+  if (wanted === 'win') return (side === 'white' && row.result === '1-0') || (side === 'black' && row.result === '0-1');
+  return (side === 'white' && row.result === '0-1') || (side === 'black' && row.result === '1-0');
+}
+
+function platformFromHeaders(h: Record<string, string>, hint: Platform | null | undefined): Platform {
+  const text = `${h['Link'] ?? ''} ${h['Site'] ?? ''}`.toLowerCase();
+  if (text.includes('chess.com')) return 'chesscom';
+  if (text.includes('lichess')) return 'lichess';
+  return hint ?? 'unknown';
+}
+
 type Level = 0 | 1 | 2;
 
 const DEGRADE: Record<MoveClass, MoveClass> = {
@@ -237,15 +255,15 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const oppRating = real ? opp.rating : base + Math.floor(rand() * 220) - 120;
       const me = { name: USER, rating: base, title: null };
       const them = { name: opp.name, rating: oppRating, title: i % 17 === 5 ? 'FM' : null };
-      const platform: Platform = real ? 'lichess' : rand() < 0.62 ? 'lichess' : 'chesscom';
+      const platform: Platform = i === 3 ? 'lichess' : i === 4 ? 'chesscom' : real ? 'lichess' : rand() < 0.62 ? 'lichess' : 'chesscom';
       const opening = real ? null : (OPENINGS[Math.floor(rand() * OPENINGS.length)] as { eco: string; name: string });
       const id = real ? TEMPLATES[t] as string : `${platform}:${(0x4a00000 + i * 7919).toString(16)}${i}`;
       games.push({
         id,
         template: TEMPLATES[t] as (typeof TEMPLATES)[number],
         platform,
-        white: userWhite ? me : them,
-        black: userWhite ? them : me,
+        white: i === 3 ? me : userWhite ? me : them,
+        black: i === 3 ? me : userWhite ? them : me,
         result: tpl.game.result,
         startedAt: real ? (tpl.game.started_at ?? now - (i + 1) * 3 * 86400_000) : now - Math.round((i * 0.7 + rand() * 0.6) * 86400_000) - 3_600_000,
         opening,
@@ -288,7 +306,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const tpl = g.imported ?? null;
     const bundle = g.template ? this.bundles.get(g.template) : undefined;
     const game = tpl ?? bundle?.game;
-    const accSide: Color = game?.user_color ?? 'w';
+    const ownerSide = this.ownerSideOf(g);
+    const accSide: Color = ownerSide === 'black' ? 'b' : 'w';
     const acc = g.analysed && bundle ? (accSide === 'w' ? bundle.analysis.accuracy.white.overall : bundle.analysis.accuracy.black.overall) : null;
     const opening = g.opening ?? game?.opening ?? null;
     const pass = this.passesDone.get(g.id) ?? 3;
@@ -304,7 +323,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       analysed: g.analysed,
       white: { ...g.white },
       black: { ...g.black },
-      user_color: game?.user_color ?? null,
+      user_color: ownerSide === 'white' ? 'w' : ownerSide === 'black' ? 'b' : null,
+      owner_side: ownerSide,
       time_control_raw: game?.time_control.raw ?? null,
       opening,
       favourite: g.favourite,
@@ -315,6 +335,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   override async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
     await this.ready;
+    await this.listAccounts();
     return this.games.slice(0, 50).map((g) => {
       const r = this.rowOf(g);
       return { id: r.id, title: r.title, subtitle: r.subtitle };
@@ -323,6 +344,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   async listLibrary(query: GameQuery): Promise<LibraryRow[]> {
     await this.ready;
+    await this.listAccounts();
     await this.latency();
     // The shell's Game carries ratings/colour/time control; the preview exposes them on the row
     // the same way a richer `list_games` would, so the lazy path stays covered by the tests.
@@ -337,7 +359,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
       .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
-      .map((g) => ({ game: g, row: this.rowOf(g) }));
+      .map((g) => ({ game: g, row: this.rowOf(g) }))
+      .filter(({ row }) => !q.owner_result || matchesOwnerResult(row, q.owner_result));
     const dateDesc = (a: LibraryRow, b: LibraryRow): number =>
       (b.started_at ?? -1) - (a.started_at ?? -1) || a.id.localeCompare(b.id);
     const descending = (a: number | null, b: number | null, ar: LibraryRow, br: LibraryRow): number =>
@@ -368,8 +391,20 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return (g.imported?.time_control.speed ?? this.bundles.get(g.template ?? '')?.game.time_control.speed ?? null) as Speed | null;
   }
 
+  private ownerSideOf(g: PreviewGame): OwnerSide {
+    if (g.platform !== 'chesscom' && g.platform !== 'lichess') return 'neither';
+    const matches = (name: string) => (this.accounts ?? []).some((a) => a.is_owner && a.platform === g.platform && a.username.toLowerCase() === name.toLowerCase());
+    const white = matches(g.white.name);
+    const black = matches(g.black.name);
+    if (white && black) return 'both';
+    if (white) return 'white';
+    if (black) return 'black';
+    return 'neither';
+  }
+
   private colourOf(g: PreviewGame): Color | null {
-    return g.imported?.user_color ?? this.bundles.get(g.template ?? '')?.game.user_color ?? null;
+    const side = this.ownerSideOf(g);
+    return side === 'white' ? 'w' : side === 'black' ? 'b' : null;
   }
 
   private latency(): Promise<void> {
@@ -393,6 +428,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   /** What `get_bundle` returns for the passes stored so far (or the not-analysed error). */
   override async getBundle(id: string): Promise<ReviewBundle> {
     await this.ready;
+    await this.listAccounts();
     const g = this.find(id);
     if (!g.analysed) throw new Error(`game ${id} has not been analysed yet`);
     if (!g.template) throw new Error(`game ${id} has not been analysed yet`);
@@ -417,8 +453,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   override async getGame(id: string): Promise<Game> {
     await this.ready;
+    await this.listAccounts();
     const g = this.find(id);
-    if (g.imported) return { ...g.imported, favourite: g.favourite };
+    if (g.imported) return { ...g.imported, favourite: g.favourite, user_color: this.colourOf(g) };
     return this.gameFor(g, await this.templateBundle(g.template as string));
   }
 
@@ -429,6 +466,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       platform: g.platform,
       white: { ...g.white },
       black: { ...g.black },
+      user_color: this.colourOf(g),
       started_at: g.startedAt,
       opening: g.opening ? { eco: g.opening.eco, name: g.opening.name, book_plies: tpl.game.opening?.book_plies ?? 6 } : tpl.game.opening,
       favourite: g.favourite,
@@ -506,12 +544,13 @@ export class PreviewSource extends FixtureSource implements AppSource {
           continue;
         }
         const result = (['1-0', '0-1', '1/2-1/2'].includes(h['Result'] ?? '') ? h['Result'] : '*') as GameResult;
-        const id = `${platformHint ?? 'unknown'}:import-${this.extraSeed++}`;
-        const game = this.importedGame(id, h, white, black, result, when, moves.map((m) => m.san));
+        const platform = platformFromHeaders(h, platformHint);
+        const id = `${platform}:import-${this.extraSeed++}`;
+        const game = this.importedGame(id, h, white, black, result, when, moves.map((m) => m.san), platform);
         this.games.push({
           id,
           template: null,
-          platform: platformHint ?? 'unknown',
+          platform,
           white: { name: white, rating: num(h['WhiteElo']), title: null },
           black: { name: black, rating: num(h['BlackElo']), title: null },
           result,
@@ -529,7 +568,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
-  private importedGame(id: string, h: Record<string, string>, white: string, black: string, result: GameResult, when: number, sans: string[]): Game {
+  private importedGame(id: string, h: Record<string, string>, white: string, black: string, result: GameResult, when: number, sans: string[], platform: Platform): Game {
     const chess = new Chess();
     const moves = sans.map((san, i) => {
       const m = chess.move(san);
@@ -539,7 +578,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const [base, inc] = raw.split('+').map((x) => Number(x));
     return {
       id,
-      platform: 'unknown',
+      platform,
       external_id: null,
       url: null,
       white: { name: white, rating: num(h['WhiteElo']), title: null },
@@ -572,8 +611,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async listAccounts(): Promise<Account[]> {
     if (!this.accounts) {
       this.accounts = this.readJson<Account[]>(ACCOUNTS_KEY, [
-        { platform: 'lichess', username: USER, synced_until: Date.now() - 2 * 86400_000, last_sync_at: Date.now() - 3 * 3600_000, enabled: true },
-      ]);
+        { platform: 'lichess', username: USER, synced_until: Date.now() - 2 * 86400_000, last_sync_at: Date.now() - 3 * 3600_000, enabled: true, is_owner: true },
+      ]).map((a) => ({ ...a, is_owner: a.is_owner ?? true }));
     }
     return this.accounts.map((a) => ({ ...a }));
   }
@@ -584,15 +623,27 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const list = await this.listAccounts();
     const existing = list.find((a) => a.platform === platform && a.username.toLowerCase() === name.toLowerCase());
     if (existing) return existing;
-    const account: Account = { platform, username: name, synced_until: null, last_sync_at: null, enabled: true };
+    const account: Account = { platform, username: name, synced_until: null, last_sync_at: null, enabled: true, is_owner: true };
     this.accounts = [...list, account];
     this.writeJson(ACCOUNTS_KEY, this.accounts);
     return account;
   }
 
+  async setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void> {
+    const list = await this.listAccounts();
+    let found = false;
+    this.accounts = list.map((a) => {
+      if (a.platform !== platform || a.username.toLowerCase() !== username.toLowerCase()) return a;
+      found = true;
+      return { ...a, is_owner: isOwner };
+    });
+    if (!found) throw new Error(`account not found: ${platform}:${username}`);
+    this.writeJson(ACCOUNTS_KEY, this.accounts);
+  }
+
   async removeAccount(platform: string, username: string): Promise<void> {
     const list = await this.listAccounts();
-    this.accounts = list.filter((a) => !(a.platform === platform && a.username === username));
+    this.accounts = list.filter((a) => !(a.platform === platform && a.username.toLowerCase() === username.toLowerCase()));
     this.writeJson(ACCOUNTS_KEY, this.accounts);
   }
 
@@ -628,7 +679,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
       this.emitSync({ platform, username: name, fetched: i + 1, inserted: i + 1 });
     }
     const list = await this.listAccounts();
-    this.accounts = list.map((a) => (a.platform === platform && a.username === username ? { ...a, last_sync_at: now, synced_until: now } : a));
+    const exists = list.some((a) => a.platform === platform && a.username.toLowerCase() === name.toLowerCase());
+    this.accounts = exists
+      ? list.map((a) => (a.platform === platform && a.username.toLowerCase() === name.toLowerCase() ? { ...a, last_sync_at: now, synced_until: now } : a))
+      : [...list, { platform, username: name, synced_until: now, last_sync_at: now, enabled: true, is_owner: false }];
     this.writeJson(ACCOUNTS_KEY, this.accounts);
     this.emitSync({ platform, username: name, fetched: fresh + 3, inserted: fresh });
     return { platform, username: name, fetched: fresh + 3, inserted: fresh, updated: 0, duplicates: 3, synced_until: now };
@@ -639,10 +693,19 @@ export class PreviewSource extends FixtureSource implements AppSource {
   /** Browser build only: `?insights=empty|unanalysed|few|error|slow` forces a state for design checks. */
   async getInsights(filter: InsightsFilterWire): Promise<InsightsReport> {
     await this.ready;
+    await this.listAccounts();
     const mode = (new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('insights') ?? '') as PreviewMode;
     if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1800));
     else await this.latency();
     if (mode === 'error') throw new Error('The archive could not be read: database is locked (preview error state).');
+    const scoped = this.games.filter((g) =>
+      (!filter.platform || g.platform === filter.platform) &&
+      (!filter.speed || this.speedOf(g) === filter.speed) &&
+      (!filter.since_ms || g.startedAt >= filter.since_ms) &&
+      (!filter.color || this.colourOf(g) === filter.color),
+    );
+    const attributed = scoped.filter((g) => this.colourOf(g) !== null);
+    const unattributed = filter.color ? 0 : scoped.length - attributed.length;
     const span = Math.max(1, this.games.length);
     const owners = new Map<string, PrincipleResult[]>();
     for (const g of this.games) {
@@ -650,7 +713,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const tpl = await this.templateBundle(g.template);
       owners.set(g.id, this.colourOf(g) === 'b' ? tpl.principles.black : tpl.principles.white);
     }
-    const facts: PreviewFact[] = this.games.map((g, i) => {
+    const facts: PreviewFact[] = attributed.map((g, i) => {
       const color: Color = this.colourOf(g) ?? 'w';
       const white = g.result === '1-0';
       const black = g.result === '0-1';
@@ -677,7 +740,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         ...(owners.has(g.id) ? { principles: owners.get(g.id) as PrincipleResult[] } : {}),
       };
     });
-    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length);
+    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length, unattributed);
   }
 
   puzzleCounts(): Promise<PuzzleCounts> {

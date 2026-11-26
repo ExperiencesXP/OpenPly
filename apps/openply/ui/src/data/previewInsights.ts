@@ -92,6 +92,7 @@ export function buildPreviewInsights(
   now: number,
   mode: PreviewMode,
   total: number,
+  unattributed = 0,
 ): InsightsReport {
   const facts = all
     .filter((f) => !filter.speed || f.speed === filter.speed)
@@ -364,7 +365,7 @@ export function buildPreviewInsights(
     games_considered: facts.length,
     games_analysed: nA,
     games_partial: Math.round(nA * 0.08),
-    games_unattributed: 0,
+    games_unattributed: unattributed,
     archive_total: mode === 'empty' ? 0 : total,
     unanalysed_ids: facts.filter((f) => !f.analysed).map((f) => f.id),
     min_established_n: MIN_N,
