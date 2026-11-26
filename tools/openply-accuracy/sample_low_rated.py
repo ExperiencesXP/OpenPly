@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import gzip
 import hashlib
 import json
 from dataclasses import dataclass
@@ -13,7 +12,6 @@ from pathlib import Path
 from fetch import (
     ApiError,
     ArchiveClient,
-    game_id_from_url,
     normalise_api_game,
     plies_from_pgn,
     read_jsonl_gz,
@@ -58,6 +56,7 @@ def eligible(record: dict) -> bool:
         and accuracies.get("black") is not None
         and record.get("rated") is True
         and record.get("time_class") in {"rapid", "blitz"}
+        and record.get("rules", "chess") == "chess"
         and int(record.get("plies") or 0) >= 20
     )
 
@@ -97,7 +96,9 @@ def select_stratified(records: list[dict], target_per_band: int = 100,
         selected.append(row)
         for username in usernames:
             player_counts[username] = player_counts.get(username, 0) + 1
-        for name in needed:
+        for name in set(side_bands.values()):
+            if not name:
+                continue
             bands[name]["games"] += 1
             for side in ("white", "black"):
                 if side_bands[side] == name:

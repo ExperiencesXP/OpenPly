@@ -62,6 +62,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(game["game_id"], "145145101314")
         self.assertEqual(game["date"], "2026-11-23")
         self.assertEqual(game["accuracies"], {"white": 91.47, "black": 77.78})
+        self.assertEqual(game["rules"], "chess")
         self.assertEqual(game["white"], {"username": "WhiteUser", "rating": 763, "result": "win"})
         self.assertEqual(game["plies"], 2)
 

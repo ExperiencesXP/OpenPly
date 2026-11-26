@@ -55,6 +55,19 @@ class SamplingTests(unittest.TestCase):
         result = select_stratified(rows, target_per_band=5, per_player_cap=3, seed=7)
         self.assertLessEqual(sum(row["white"]["username"] == "same" for row in result.selected), 3)
 
+    def test_band_summary_records_both_sides(self):
+        result = select_stratified([record(1, white_rating=450, black_rating=450)], target_per_band=1)
+        self.assertEqual(result.bands["100-499"]["games"], 1)
+        self.assertEqual(result.bands["100-499"]["sides"]["total"], 2)
+
+    def test_variants_are_ineligible(self):
+        standard = record(1)
+        variant = record(2)
+        variant["rules"] = "chess960"
+        result = select_stratified([standard, variant], target_per_band=1)
+        self.assertEqual(result.eligible_games, 1)
+        self.assertEqual([row["game_id"] for row in result.selected], ["1"])
+
 
 if __name__ == "__main__":
     unittest.main()
