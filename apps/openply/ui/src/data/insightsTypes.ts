@@ -89,7 +89,11 @@ export interface Series {
 
 export interface OpeningRow {
   color: Color;
+  /** Family row: family name. Variation row: full `Family: Variation` name. */
   name: string;
+  family: string;
+  /** Null for the default family grouping; the drill-down value otherwise. */
+  variation: string | null;
   eco: string | null;
   games: number;
   wins: number;
