@@ -59,7 +59,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// blocks Brilliant, and `best_class` records what the engine's own move would have been graded as.
 /// `-6`: the classifier's EP curve is its own, flatter and unclamped, with mate scores priced by
 /// distance (`tuning`); every threshold is a `GradeTuning` knob a parity sweep can vary.
-pub const RULES_VERSION: &str = "openply-grading-6";
+/// `-7`: Great excludes routine check evasions, queen-winning captures and decided positions with
+/// a playable alternative; critical defences and Bxh8-style rook captures remain eligible.
+pub const RULES_VERSION: &str = "openply-grading-7";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.

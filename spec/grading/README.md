@@ -64,9 +64,12 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-6` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-7` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-7` excludes Great on routine check evasions (at least four legal replies, below 0.80 EP and at
+most a pawn of SEE gain), queen-winning captures, and positions above 0.80 EP whose second-best is
+above 0.50 EP. `great-only-move-corpus.json` ratchets the public-label confusion measurement.
 `-6` replaced the classification EP with a chess.com-fitted two-logistic curve, rating-conditioned
 and unclamped, moved every threshold into `GradeTuning` (a parity sweep varies them without
 recompiling), rewrote the mate rules, Miss (a collapse into a losing position) and the Great gates

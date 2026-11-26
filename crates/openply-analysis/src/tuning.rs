@@ -125,10 +125,14 @@ pub struct GradeTuning {
     /// `Great`: the position before must not be worse than this EP (chess.com labels no Great
     /// below about -80 cp: 0 of 6,000+ best moves under -100 cp).
     pub great_min_ep: f64,
-    /// `Great`: above this EP the position is already decided and the engine's move is Best.
+    /// `Great`: a position above this EP is decided when the alternative is also playable.
     pub great_max_ep: f64,
+    /// `Great`: second-best EP that counts as a playable alternative in a decided position.
+    pub great_decided_alternative_ep: f64,
     /// `Great`: static-exchange gain that makes a capture obviously Best rather than Great.
     pub great_obvious_capture_min: f64,
+    /// `Great`: an evasion winning at most this much material is obvious with several legal replies.
+    pub great_check_max_capture_gain: f64,
     /// `Miss`: the move must lose at least this much EP...
     pub miss_min_loss_ep: f64,
     /// ...and leave the mover at or below this EP ("equal or worse").
@@ -189,7 +193,9 @@ impl Default for GradeTuning {
             great_only_move_gap_ep: grade::GREAT_ONLY_MOVE_GAP_EP,
             great_min_ep: 0.37,
             great_max_ep: grade::GREAT_MAX_EP,
+            great_decided_alternative_ep: grade::GREAT_DECIDED_ALTERNATIVE_EP,
             great_obvious_capture_min: f64::from(grade::GREAT_OBVIOUS_CAPTURE_MIN),
+            great_check_max_capture_gain: f64::from(grade::GREAT_CHECK_MAX_CAPTURE_GAIN),
             miss_min_loss_ep: 0.20,
             miss_max_after_ep: 0.30,
             miss_min_before_ep: 0.0,
@@ -240,7 +246,9 @@ impl GradeTuning {
         "great_only_move_gap_ep",
         "great_min_ep",
         "great_max_ep",
+        "great_decided_alternative_ep",
         "great_obvious_capture_min",
+        "great_check_max_capture_gain",
         "miss_min_loss_ep",
         "miss_max_after_ep",
         "miss_min_before_ep",
@@ -283,7 +291,9 @@ impl GradeTuning {
             "great_only_move_gap_ep" => &mut self.great_only_move_gap_ep,
             "great_min_ep" => &mut self.great_min_ep,
             "great_max_ep" => &mut self.great_max_ep,
+            "great_decided_alternative_ep" => &mut self.great_decided_alternative_ep,
             "great_obvious_capture_min" => &mut self.great_obvious_capture_min,
+            "great_check_max_capture_gain" => &mut self.great_check_max_capture_gain,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
             "miss_max_after_ep" => &mut self.miss_max_after_ep,
             "miss_min_before_ep" => &mut self.miss_min_before_ep,
