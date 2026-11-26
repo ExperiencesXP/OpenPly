@@ -41,8 +41,7 @@ pub fn recompute_openings(archive: &Archive) -> Result<usize> {
         let opening = book
             .classify(&game.initial_fen, &game.moves)
             .unwrap_or_else(|| {
-                Opening::new(None, String::new(), Some(0))
-                    .with_book_version(OPENING_BOOK_VERSION)
+                Opening::new(None, String::new(), Some(0)).with_book_version(OPENING_BOOK_VERSION)
             });
         if archive.set_opening(&id, Some(opening))? {
             changed += 1;
@@ -98,7 +97,9 @@ struct MoveAggregate {
 }
 
 /// Own games and next moves at one position. Matching uses normalised EPD fields rather than the
-/// game's move order, so direct lines and transpositions land in the same group.
+/// game's move order, so direct lines and transpositions land in the same group. Normalisation
+/// retains an en-passant target only when its capture is legal: cosmetic FEN differences merge,
+/// while a genuinely available en-passant capture remains a different position.
 pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveExplorer> {
     let parsed = Fen::from_ascii(fen.trim().as_bytes())
         .map_err(|error| CoreError::Invalid(format!("invalid explorer FEN: {error}")))?;
@@ -106,12 +107,8 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
         .into_position::<Chess>(CastlingMode::Standard)
         .map_err(|error| CoreError::Invalid(format!("invalid explorer position: {error}")))?;
     let normalized = normalize_fen(fen);
-    let target_four = fields(&normalized, 4);
-    let target_three = fields(&normalized, 3);
-    let matches = |candidate: &str| {
-        let normalized = normalize_fen(candidate);
-        fields(&normalized, 4) == target_four || fields(&normalized, 3) == target_three
-    };
+    let target_epd = fields(&normalized, 4);
+    let matches = |candidate: &str| fields(&normalize_fen(candidate), 4) == target_epd;
 
     let mut own_games = Vec::new();
     let mut groups: BTreeMap<String, MoveAggregate> = BTreeMap::new();
@@ -141,17 +138,19 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
         let Some(next) = next else {
             continue;
         };
-        let group = groups.entry(next.uci.clone()).or_insert_with(|| MoveAggregate {
-            san: next.san.clone(),
-            games: 0,
-            wins: 0,
-            draws: 0,
-            losses: 0,
-            points: 0.0,
-            decided: 0,
-            last_played: None,
-            evidence: Vec::new(),
-        });
+        let group = groups
+            .entry(next.uci.clone())
+            .or_insert_with(|| MoveAggregate {
+                san: next.san.clone(),
+                games: 0,
+                wins: 0,
+                draws: 0,
+                losses: 0,
+                points: 0.0,
+                decided: 0,
+                last_played: None,
+                evidence: Vec::new(),
+            });
         group.games += 1;
         match (game.result, color) {
             (GameResult::Draw, _) => {
@@ -215,10 +214,7 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
     })
 }
 
-fn next_move_at(
-    game: &Game,
-    matches: &dyn Fn(&str) -> bool,
-) -> Option<(u16, Option<MoveRecord>)> {
+fn next_move_at(game: &Game, matches: &dyn Fn(&str) -> bool) -> Option<(u16, Option<MoveRecord>)> {
     if matches(&game.initial_fen) {
         return Some((0, game.moves.first().cloned()));
     }
@@ -416,10 +412,9 @@ impl OpeningExplorerClient {
                     "Lichess returned HTTP {status}; try again later"
                 )));
             }
-            let payload = response
-                .json::<RemotePayload>()
-                .await
-                .map_err(|error| AppError::Explorer(format!("invalid explorer response: {error}")))?;
+            let payload = response.json::<RemotePayload>().await.map_err(|error| {
+                AppError::Explorer(format!("invalid explorer response: {error}"))
+            })?;
             let explorer = RemoteExplorer {
                 database,
                 fen: normalized.clone(),

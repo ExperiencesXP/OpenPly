@@ -141,12 +141,8 @@ impl OpeningBook {
                 let Some((position, plies)) = play_pgn(&start, pgn) else {
                     continue;
                 };
-                let opening = Opening::new(
-                    Some(eco.to_string()),
-                    name.to_string(),
-                    Some(plies),
-                )
-                .with_book_version(OPENING_BOOK_VERSION);
+                let opening = Opening::new(Some(eco.to_string()), name.to_string(), Some(plies))
+                    .with_book_version(OPENING_BOOK_VERSION);
                 let index = book.openings.len();
                 book.openings.push(opening);
                 let (with_ep, without_ep) = keys_of(&position);
@@ -389,8 +385,7 @@ mod tests {
     fn game_classification_is_move_order_independent() {
         let moves_for = |sans: &[&str]| {
             let (fens, _) = play(sans);
-            fens
-                .into_iter()
+            fens.into_iter()
                 .enumerate()
                 .map(|(index, fen_after)| openply_core::MoveRecord {
                     ply: index as u16 + 1,

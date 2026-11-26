@@ -22,10 +22,10 @@ use crate::commands::{
     SyncOutcome,
 };
 use crate::error::AppError;
+use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
 use crate::puzzles::{
     LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
 };
-use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
 use crate::queue::{QueueSnapshot, RequestOutcome};
 use crate::sealed_live::SealedLiveWarning;
 use crate::settings::{AnalysisDepth, Settings};

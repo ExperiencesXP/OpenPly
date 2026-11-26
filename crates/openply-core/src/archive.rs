@@ -1009,7 +1009,10 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         changed = true;
     } else if let Some(next) = incoming.opening.as_ref()
         && next.book_version.is_some()
-        && stored.opening.as_ref().and_then(|old| old.book_version.as_deref())
+        && stored
+            .opening
+            .as_ref()
+            .and_then(|old| old.book_version.as_deref())
             != next.book_version.as_deref()
     {
         // A fresh classification is not "missing" data: it replaces empty legacy names and older

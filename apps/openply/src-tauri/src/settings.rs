@@ -453,7 +453,10 @@ mod tests {
         };
         settings.save(&archive).unwrap();
         let loaded = Settings::load(&archive);
-        assert_eq!(loaded.lichess_explorer_token.as_deref(), Some("test-secret-token"));
+        assert_eq!(
+            loaded.lichess_explorer_token.as_deref(),
+            Some("test-secret-token")
+        );
         let debug = format!("{loaded:?}");
         assert!(!debug.contains("test-secret-token"), "{debug}");
         assert!(debug.contains("[redacted]"));
