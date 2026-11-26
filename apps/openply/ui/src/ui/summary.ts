@@ -22,6 +22,7 @@ import type { Controller } from '../state/actions';
 import { ClockStrip, EvalGraph } from './charts';
 import { classLabel, fmtAcc, spansToHtml } from './format';
 import { analysisRev } from '../logic/refine';
+import { hasEngineAnalysis } from '../logic/unanalysed';
 import { classBadge, escapeHtml, icons } from './icons';
 import { renderPrinciplesPanel } from './principles';
 
@@ -243,6 +244,14 @@ export class SummaryView {
     }
     this.key = key;
     const b = s.bundle;
+    if (!hasEngineAnalysis(b)) {
+      this.graph?.destroy();
+      this.strip?.destroy();
+      this.graph = null;
+      this.strip = null;
+      this.el.innerHTML = '<section class="sum-coach"><p>No engine analysis yet. Step through the game while the first pass runs; the summary will appear here.</p></section>';
+      return;
+    }
     const clockOk = hasClockData(b.game);
     const html = `
       <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<p>${spansToHtml(b.summaryLine, 'best', s.settings)}</p></section>

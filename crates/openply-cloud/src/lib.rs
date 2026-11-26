@@ -22,12 +22,14 @@
 //! positions it looks up.
 
 pub mod cache;
+pub mod cdb;
 pub mod client;
 pub mod eval;
 pub mod seed;
 pub mod throttle;
 
 pub use cache::{CachedEntry, CachedLookup, EvalCache, MISS_TTL_MS, MemoryCache, NoCache};
+pub use cdb::{CdbAll, CdbClient, CdbMove, DEFAULT_CDB_BASE_URL};
 pub use client::{
     CloudClient, CloudError, DEFAULT_BASE_URL, EvalSource, Lookup, MAX_MULTIPV, USER_AGENT,
 };

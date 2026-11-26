@@ -300,6 +300,7 @@ export function buildFromFixture(
       pv_san: l.pvSan,
       pv: l.pvUci ?? sanToUci(p.fenBefore, l.pvSan, l.uci),
     })),
+    depth: 0,
     legal_moves: p.legalMoves,
     sacrifice: p.sacrifice,
   }));

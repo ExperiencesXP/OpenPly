@@ -36,6 +36,46 @@ export function positionSourceAt(
   return positions[index]?.source ?? null;
 }
 
+export interface CloudMarker {
+  active: boolean;
+  label: string;
+  title: string;
+}
+
+/** Provider and real depth behind the displayed move; no configured-depth substitution. */
+export function cloudMarkerAt(
+  positions: readonly Pick<PlyPosition, 'source' | 'depth'>[],
+  ply: number,
+): CloudMarker {
+  if (positions.length === 0) return { active: false, label: '', title: '' };
+  const index = Math.min(positions.length - 1, Math.max(0, ply - 1));
+  const position = positions[index];
+  const source = position?.source;
+  const depth = position?.depth ?? 0;
+  if (source === 'lichess') {
+    return {
+      active: true,
+      label: depth > 0 ? `Cloud d${depth} (Lichess)` : 'Cloud (Lichess)',
+      title: depth > 0 ? `Lichess cloud evaluation · real depth ${depth}` : 'Lichess cloud evaluation · depth unknown',
+    };
+  }
+  if (source === 'cdb') {
+    return {
+      active: true,
+      label: depth > 0 ? `CDB d${depth}` : 'CDB',
+      title: depth > 0 ? `chessdb.cn evaluation · real depth ${depth}` : 'chessdb.cn evaluation · depth unknown',
+    };
+  }
+  if (source === 'cloud') {
+    return {
+      active: true,
+      label: depth > 0 ? `Cloud d${depth}` : 'Cloud',
+      title: depth > 0 ? `Cloud evaluation · real depth ${depth}` : 'Cloud evaluation · depth unknown',
+    };
+  }
+  return { active: false, label: '', title: '' };
+}
+
 /** Rungs of the pass ladder (fast, deep, maximum). A request stops at its own target. */
 export const PASS_COUNT = 3;
 

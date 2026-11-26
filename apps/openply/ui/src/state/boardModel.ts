@@ -3,6 +3,7 @@ import type { DrawShape } from '@lichess-org/chessground/draw';
 import { playUci } from '../data/chessutil';
 import type { Arrow, Color, MoveClass } from '../data/types';
 import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
+import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from './store';
 
 export interface BoardModel {
@@ -156,7 +157,7 @@ export function boardModel(s: AppState): BoardModel {
   return {
     ...base,
     fen,
-    lastMove: lastOf(p?.uci),
+    lastMove: lastOf(p?.uci ?? (s.bundle && !hasEngineAnalysis(s.bundle) ? s.bundle.game.moves[s.ply - 1]?.uci : undefined)),
     check: checkOf(fen),
     mode: canTryMove ? 'explore' : 'view',
     movableColor: canTryMove ? turnOf(fen) : undefined,

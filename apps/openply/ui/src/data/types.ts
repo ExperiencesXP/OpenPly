@@ -294,6 +294,8 @@ export interface ReviewSettings {
    * local engine searches them. Only the FEN of each position is sent, and only with this on.
    */
   cloud_evals?: boolean | null;
+  /** Desktop shell only, off by default: look positions up in chessdb.cn after a Lichess miss. */
+  cloud_cdb_evals?: boolean | null;
   /** Desktop shell only, off by default: keep Lichess's own analysis for imported Lichess games. */
   cloud_import_evals?: boolean | null;
 }
@@ -318,6 +320,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   turning_point_layer: false,
   class_labels: {},
   cloud_evals: false,
+  cloud_cdb_evals: false,
   cloud_import_evals: false,
 };
 
@@ -402,7 +405,7 @@ export interface ReviewBundle {
   principles: GamePrinciples;
 }
 
-export type EvaluationSource = 'wasm' | 'desktop' | 'cloud';
+export type EvaluationSource = 'wasm' | 'desktop' | 'cloud' | 'lichess' | 'cdb';
 
 export interface PlyPosition {
   ply: number;
@@ -410,6 +413,8 @@ export interface PlyPosition {
   fen_after: string;
   /** Engine alternatives in the position before the move, best first (white-POV-free: mover). */
   lines: { uci: string; score: Score; pv_san: string[]; pv: string[] }[];
+  /** The evaluation's real stored depth; 0 when the raw evaluation is unavailable. */
+  depth: number;
   /** Where this position's evaluation came from; absent for legacy/local evals. */
   source?: EvaluationSource | null;
   legal_moves: number;

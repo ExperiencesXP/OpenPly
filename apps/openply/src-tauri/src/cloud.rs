@@ -1,17 +1,19 @@
-//! Opt-in Lichess cloud evaluations, wired into the analysis queue.
+//! Opt-in Lichess and chessdb.cn cloud evaluations, wired into the analysis queue.
 //!
 //! The queue's worker asks this module for seed evals before it runs a game's passes
-//! ([`crate::queue`]). Everything that talks to lichess.org lives in `openply-cloud`; this module
+//! ([`crate::queue`]). Everything that talks to the providers lives in `openply-cloud`; this module
 //! is the app's half: where the answers are cached (the archive's position-level cache), which
 //! positions are worth asking about, and the process-wide seeder that keeps one request in flight.
 //!
-//! Nothing happens unless `cloud.lichess_evals` is on. When it is on, the only thing that leaves the
-//! machine is the FEN of a position the local engine was about to search anyway.
+//! Nothing happens unless `cloud.lichess_evals` or `cloud.cdb_evals` is on. When either is on, the
+//! only thing that leaves the machine is the FEN of a position the local engine was about to search.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use openply_cloud::{CachedEntry, CloudClient, CloudSeeder, EvalCache, SeedPolicy, SeedStats};
+use openply_cloud::{
+    CachedEntry, CdbClient, CloudClient, CloudSeeder, EvalCache, SeedPolicy, SeedStats,
+};
 use openply_core::archive::Archive;
 use openply_core::{Game, PositionEval};
 use openply_engine::analyze::game_positions;
@@ -22,11 +24,26 @@ use crate::settings::Settings;
 /// The archive-backed cache of cloud answers.
 pub struct ArchiveCache {
     archive: Arc<Mutex<Archive>>,
+    namespace: &'static str,
 }
 
 impl ArchiveCache {
     pub fn new(archive: Arc<Mutex<Archive>>) -> ArchiveCache {
-        ArchiveCache { archive }
+        ArchiveCache {
+            archive,
+            namespace: "",
+        }
+    }
+
+    pub fn cdb(archive: Arc<Mutex<Archive>>) -> ArchiveCache {
+        ArchiveCache {
+            archive,
+            namespace: "chessdb.cn:",
+        }
+    }
+
+    fn key(&self, fen: &str) -> String {
+        format!("{}{fen}", self.namespace)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Archive> {
@@ -38,7 +55,7 @@ impl ArchiveCache {
 
 impl EvalCache for ArchiveCache {
     fn get(&self, fen: &str) -> Option<CachedEntry> {
-        match self.lock().get_cached_position(fen) {
+        match self.lock().get_cached_position(&self.key(fen)) {
             Ok(Some(value)) => serde_json::from_value(value).ok(),
             Ok(None) => None,
             Err(error) => {
@@ -52,7 +69,7 @@ impl EvalCache for ArchiveCache {
         let Ok(value) = serde_json::to_value(entry) else {
             return;
         };
-        if let Err(error) = self.lock().put_cached_position(fen, &value) {
+        if let Err(error) = self.lock().put_cached_position(&self.key(fen), &value) {
             tracing::debug!(%error, "could not cache a cloud eval");
         }
     }
@@ -63,6 +80,15 @@ fn seeder() -> &'static tokio::sync::Mutex<CloudSeeder> {
     SEEDER.get_or_init(|| {
         tokio::sync::Mutex::new(
             CloudSeeder::new(CloudClient::new()).with_policy(SeedPolicy::default()),
+        )
+    })
+}
+
+fn cdb_seeder() -> &'static tokio::sync::Mutex<CloudSeeder> {
+    static SEEDER: OnceLock<tokio::sync::Mutex<CloudSeeder>> = OnceLock::new();
+    SEEDER.get_or_init(|| {
+        tokio::sync::Mutex::new(
+            CloudSeeder::new(CdbClient::new()).with_policy(SeedPolicy::default()),
         )
     })
 }
@@ -80,17 +106,17 @@ fn deepest_pass(settings: &Settings) -> u16 {
         .unwrap_or(0)
 }
 
-/// Seed evals for one game from Lichess's cloud database.
+/// Seed evals for one game from Lichess first, then chessdb.cn for positions Lichess did not fill.
 ///
-/// Returns an empty vector when the setting is off, when every position is already analysed to the
-/// deepest pass, or when the lookups were skipped (a 429 pause, a network error, an engine-less
+/// Returns an empty vector when both settings are off, when every position is already analysed to
+/// the deepest pass, or when lookups were skipped (a 429 pause, a network error, an engine-less
 /// setup). Never fails: a game without cloud evals is analysed locally, exactly as before.
 pub async fn seed_for_game(
     archive: &Arc<Mutex<Archive>>,
     game: &Game,
     settings: &Settings,
 ) -> Vec<PositionEval> {
-    if !settings.cloud_evals_enabled() {
+    if !settings.cloud_evals_enabled() && !settings.cdb_evals_enabled() {
         return Vec::new();
     }
     let Ok(positions) = game_positions(game) else {
@@ -122,19 +148,42 @@ pub async fn seed_for_game(
         return Vec::new();
     }
 
-    let cache = ArchiveCache::new(archive.clone());
-    let seeder = seeder().lock().await;
-    let (evals, stats) = seeder.seed(&missing, &cache, crate::now_ms()).await;
-    log_stats(game, &stats, evals.len(), missing.len());
-    evals
+    let mut seeded = Vec::new();
+    if settings.cloud_evals_enabled() {
+        let cache = ArchiveCache::new(archive.clone());
+        let seeder = seeder().lock().await;
+        let (evals, stats) = seeder.seed(&missing, &cache, crate::now_ms()).await;
+        log_stats(game, "lichess", &stats, evals.len(), missing.len());
+        seeded.extend(evals);
+    }
+    if settings.cdb_evals_enabled() {
+        let found: HashSet<String> = seeded
+            .iter()
+            .map(|eval: &PositionEval| eval.fen.clone())
+            .collect();
+        let remaining: Vec<String> = missing
+            .iter()
+            .filter(|fen| !found.contains(*fen))
+            .cloned()
+            .collect();
+        if !remaining.is_empty() {
+            let cache = ArchiveCache::cdb(archive.clone());
+            let seeder = cdb_seeder().lock().await;
+            let (evals, stats) = seeder.seed(&remaining, &cache, crate::now_ms()).await;
+            log_stats(game, "chessdb.cn", &stats, evals.len(), remaining.len());
+            seeded.extend(evals);
+        }
+    }
+    seeded
 }
 
-fn log_stats(game: &Game, stats: &SeedStats, seeded: usize, missing: usize) {
+fn log_stats(game: &Game, provider: &str, stats: &SeedStats, seeded: usize, missing: usize) {
     if stats.asked == 0 && stats.cached == 0 {
         return;
     }
     tracing::info!(
         game = %game.id,
+        provider,
         missing,
         asked = stats.asked,
         hits = stats.hits,
@@ -252,6 +301,22 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn cdb_and_lichess_cache_entries_never_overwrite_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Arc::new(Mutex::new(
+            Archive::open(&dir.path().join("openply.sqlite")).unwrap(),
+        ));
+        let lichess = ArchiveCache::new(archive.clone());
+        let cdb = ArchiveCache::cdb(archive);
+        let entry = CachedEntry::miss(1_000);
+
+        cdb.put("fen-a", &entry);
+
+        assert_eq!(cdb.get("fen-a"), Some(entry));
+        assert!(lichess.get("fen-a").is_none());
     }
 
     #[tokio::test]

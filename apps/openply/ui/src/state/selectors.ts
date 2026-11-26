@@ -12,12 +12,20 @@ import {
 } from '../data/types';
 import { clocksAtPly } from '../logic/clock';
 import { toWhitePov } from '../logic/evalmath';
+import { hasEngineAnalysis, ungradedPlies } from '../logic/unanalysed';
 import type { AppState } from './store';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export function totalPlies(s: AppState): number {
-  return s.bundle?.analysis.plies.length ?? 0;
+  return s.bundle?.analysis.plies.length || s.bundle?.game.moves.length || 0;
+}
+
+/** Graded plies, or SAN/clock-only placeholders before the first pass lands. */
+export function displayPlies(s: AppState): PlyAnalysis[] {
+  const bundle = s.bundle;
+  if (!bundle) return [];
+  return hasEngineAnalysis(bundle) ? bundle.analysis.plies : ungradedPlies(bundle.game);
 }
 
 export function plyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
@@ -59,6 +67,7 @@ export function displayedScore(s: AppState): Score | null {
     return line ? toWhitePov(line.score, turnOf(s.explore.fen)) : null;
   }
   const plies = s.bundle.analysis.plies;
+  if (!hasEngineAnalysis(s.bundle)) return null;
   if (s.retry && s.retry.status !== 'solved') {
     const p = plies[s.retry.ply - 1];
     return p ? toWhitePov(p.score_before, p.color) : null;
@@ -73,7 +82,8 @@ export function displayedScore(s: AppState): Score | null {
 }
 
 export function whiteSeries(s: AppState): number[] {
-  const plies = s.bundle?.analysis.plies ?? [];
+  if (!s.bundle || !hasEngineAnalysis(s.bundle)) return [];
+  const plies = s.bundle.analysis.plies;
   const out: Score[] = [];
   const first = plies[0];
   if (first) out.push(toWhitePov(first.score_before, first.color));
@@ -112,7 +122,7 @@ export interface MoveListRow {
 }
 
 export function moveRows(s: AppState): MoveListRow[] {
-  const plies = s.bundle?.analysis.plies ?? [];
+  const plies = displayPlies(s);
   const rows: MoveListRow[] = [];
   for (let i = 0; i < plies.length; i += 2) {
     rows.push({ num: i / 2 + 1, w: plies[i] ?? null, b: plies[i + 1] ?? null });

@@ -501,6 +501,7 @@ impl Backend {
         next.sealed_live = Some(requested_live);
         // Older UI payloads do not know the cloud switches: absent means unchanged, not off.
         next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
+        next.cloud_cdb_evals = next.cloud_cdb_evals.or(current.cloud_cdb_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next
@@ -544,6 +545,10 @@ impl Backend {
         Ok(self
             .queue
             .request_sized(id, target.unwrap_or(settings.analysis_depth), size))
+    }
+
+    pub fn prioritise_analysis(&self, id: &str) -> bool {
+        self.queue.prioritise(id)
     }
 
     /// Queue many games with one call. The queue still runs one game at a time, in the order
@@ -1763,6 +1768,20 @@ mod tests {
         assert!(backend.cancel_analysis(id));
         assert!(!backend.cancel_analysis(id), "already cancelled");
         assert_eq!(backend.analysis_status(id), Some(AnalysisPhase::Cancelled));
+    }
+
+    #[test]
+    fn prioritising_analysis_only_accepts_a_waiting_game() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        assert!(!backend.prioritise_analysis(id));
+        backend.request_analysis(id, None).unwrap();
+
+        assert!(backend.prioritise_analysis(id));
+        assert_eq!(backend.analysis_queue().queued[0].id, id);
+        assert!(!backend.prioritise_analysis("chesscom:missing"));
+        assert!(backend.cancel_analysis(id));
+        assert!(!backend.prioritise_analysis(id));
     }
 
     #[test]

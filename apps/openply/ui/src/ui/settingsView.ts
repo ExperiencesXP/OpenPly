@@ -85,7 +85,7 @@ export class SettingsView {
     };
     this.sections = [
       { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths, st().engine_threads]), html: () => this.engineHtml() },
-      { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
+      { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },

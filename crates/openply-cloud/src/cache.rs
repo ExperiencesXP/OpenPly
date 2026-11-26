@@ -142,6 +142,7 @@ mod tests {
                 cp: Some(22),
                 mate: None,
             }],
+            source: None,
         }
     }
 

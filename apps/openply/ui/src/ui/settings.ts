@@ -86,13 +86,16 @@ export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }
  * exactly what is sent and what the realistic gain is (openings only).
  */
 export function cloudSection(st: ReviewSettings): string {
-  const on = st.cloud_evals === true;
+  const lichessOn = st.cloud_evals === true;
+  const cdbOn = st.cloud_cdb_evals === true;
+  const anyOn = lichessOn || cdbOn;
   return `<section>
     <h3>Cloud evaluations</h3>
-    <p class="set-hint pad">Lichess keeps a database of positions its users have already analysed. Looking one up is instant and deep: the start position is stored at depth 75, the position after 1.e4 at depth 60. It is a lookup, not a search, so the database is dense in openings and empty a few moves later.</p>
+    <p class="set-hint pad">Lichess and chessdb.cn keep databases of positions that have already been analysed. A lookup can be instant and deep, but it is a lookup, not a search: coverage is best in openings. OpenPly asks Lichess first, then chessdb.cn, and remembers each answer separately in your archive.</p>
     ${toggle(st, 'cloud_evals', 'Use Lichess cloud evaluations', 'Off by default. Mainly speeds up openings: the opening positions of a game are looked up once and remembered in your archive, so analysing many games that share them skips that work. Everything past the opening is still analysed by your engine.')}
+    ${toggle(st, 'cloud_cdb_evals', 'Use chessdb.cn evaluations', 'Off by default. A second cache after Lichess. Only querypv results with a real reported depth seed analysis; queryall is never given an invented depth. Lookups use learn=0 and never queue your positions for public analysis.')}
     ${toggle(st, 'cloud_import_evals', 'Keep Lichess’s own analysis when importing Lichess games', 'Off by default. Lichess exports its per-move evaluations for the games it analysed; OpenPly keeps them and seeds the review, so those games need fewer local passes.')}
-    <p class="set-hint pad">${on ? 'On. What is sent to lichess.org is the FEN of each position OpenPly looks up — the board and whose turn it is — one request at a time and at most one per second, and nothing else: no game, no player names, no account, nothing about this computer. Turn it off and OpenPly stops asking.' : 'Off. Nothing about your games leaves this computer; every position is analysed by the engine here.'}</p>
+    <p class="set-hint pad">${anyOn ? `On. Only the FEN of each position OpenPly looks up — the board and whose turn it is — leaves this computer, one request per provider at a time and at most one per second${lichessOn ? ' to lichess.org' : ''}${lichessOn && cdbOn ? ' and' : ''}${cdbOn ? ' to chessdb.cn' : ''}, and nothing else is sent: no game, player names, account or computer details. Turn both off and OpenPly stops asking.` : 'Off. Nothing about your games leaves this computer; every position is analysed by the engine here.'}</p>
   </section>`;
 }
 

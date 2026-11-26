@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import type { AnalysisProgress, AppSource } from '../data/appTypes';
+import type { AnalysisProgress, AppSource, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import { retryEligible, type Arrow, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
@@ -9,6 +9,7 @@ import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '..
 import { isPassDone } from '../logic/library';
 import { targetDepth } from '../logic/queue';
 import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
+import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { evaluateRetry } from '../logic/retry';
 import { Voice } from '../ui/voice';
 import {
@@ -51,6 +52,7 @@ export class Controller {
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
+  private unqueue: (() => void) | null = null;
   private navFrame: number | null = null;
   private pendingPly: number | null = null;
   private navGeneration = 0;
@@ -65,10 +67,30 @@ export class Controller {
     live: LiveModel,
   ) {
     this.unlive = live.on((p) => this.onProgress(p));
+    if (typeof source.onAnalysisQueue === 'function') {
+      void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
+        this.unqueue = off;
+      });
+    }
+    void this.refreshAnalysisQueue();
+  }
+
+  private onQueue(snapshot: QueueSnapshot): void {
+    this.store.set({ analysisQueue: snapshot });
+  }
+
+  private async refreshAnalysisQueue(): Promise<void> {
+    if (typeof this.source.analysisQueue !== 'function') return;
+    try {
+      this.onQueue(await this.source.analysisQueue());
+    } catch {
+      // Older shells have progress events but no queue snapshot; the bar still shows live progress.
+    }
   }
 
   dispose(): void {
     this.unlive?.();
+    this.unqueue?.();
     this.stopAll();
   }
 
@@ -141,6 +163,24 @@ export class Controller {
     if (this.openPly != null) this.openAt(this.openPly);
   }
 
+  /** Open the real game immediately, with SAN/FEN navigation but no invented analysis. */
+  private showUnanalysed(id: string, game: Parameters<typeof unanalysedBundle>[0]): void {
+    const bundle = unanalysedBundle(game);
+    const ply = Math.max(0, Math.min(this.openPly ?? 0, game.moves.length));
+    this.openPly = null;
+    this.store.set({
+      gameId: id,
+      bundle,
+      loadError: null,
+      screen: 'review',
+      ply,
+      flipped: false,
+      coachCollapsed: false,
+      deeperOpen: false,
+      changed: { plies: [], stamp: 0 },
+    });
+  }
+
   /**
    * Open the step-through on `ply`. Before the game has loaded the ply is remembered and applied
    * when the summary appears; a plain open never sets one, so "Start review" still starts at the
@@ -163,7 +203,9 @@ export class Controller {
     };
     patch({ phase: 'requesting' });
     try {
-      patch({ game: await this.source.getGame(id) });
+      const game = await this.source.getGame(id);
+      patch({ game });
+      if (token === this.loadToken) this.showUnanalysed(id, game);
     } catch (e) {
       if (token === this.loadToken) this.store.set({ pending: null, loadError: errorText(e) });
       return;
@@ -176,6 +218,7 @@ export class Controller {
         return;
       }
       await this.source.requestAnalysis(id);
+      await this.prioritiseOpen(id);
       // The queue answers with events; `queued` or `running` may already have arrived.
       if (this.pendingOf(id)?.phase === 'requesting') patch({ phase: 'queued' });
     } catch (e) {
@@ -186,6 +229,18 @@ export class Controller {
   private pendingOf(id: string): PendingGame | null {
     const p = this.s.pending;
     return p && p.id === id ? p : null;
+  }
+
+  /** Opening a review makes it the next pending game, without interrupting the active one. */
+  private async prioritiseOpen(id: string): Promise<void> {
+    if (typeof this.source.prioritiseAnalysis === 'function') {
+      try {
+        await this.source.prioritiseAnalysis(id);
+      } catch {
+        // The request itself succeeded; an older shell can still run it in arrival order.
+      }
+    }
+    await this.refreshAnalysisQueue();
   }
 
   /** The depth the user's analysis setting asks for (what a plain request goes to). */
@@ -205,6 +260,7 @@ export class Controller {
   private async ensureRefining(id: string, token: number): Promise<void> {
     try {
       await this.source.requestAnalysis(id);
+      await this.prioritiseOpen(id);
     } catch (e) {
       if (token === this.loadToken) this.toast(`Could not continue the analysis: ${errorText(e)}`);
     }
@@ -239,6 +295,18 @@ export class Controller {
     void this.loadGame(this.s.gameId);
   }
 
+  async prioritiseAnalysis(): Promise<void> {
+    const id = this.s.gameId;
+    if (!id) return;
+    try {
+      const waiting = await this.source.prioritiseAnalysis(id);
+      this.toast(waiting ? 'Prioritised to run next' : 'This game is already running');
+      await this.refreshAnalysisQueue();
+    } catch (e) {
+      this.toast(`Could not prioritise the analysis: ${errorText(e)}`);
+    }
+  }
+
   async cancelAnalysis(): Promise<void> {
     const id = this.s.gameId;
     if (!id) return;
@@ -254,7 +322,7 @@ export class Controller {
     const s = this.s;
     if (p.gameId !== s.gameId) return;
     const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth };
-    if (!s.bundle) {
+    if (!s.bundle || !hasEngineAnalysis(s.bundle)) {
       const cur = this.pendingOf(p.gameId);
       if (!cur) return;
       const phase =
@@ -295,7 +363,10 @@ export class Controller {
           continue;
         }
         if (next.analysis.plies.length !== prev.analysis.plies.length) {
-          this.store.set({ bundle: next });
+          this.store.set({
+            bundle: next,
+            pending: !hasEngineAnalysis(prev) && hasEngineAnalysis(next) ? null : this.s.pending,
+          });
           continue;
         }
         const changed = changedPlies(prev.analysis, next.analysis);

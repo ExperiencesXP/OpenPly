@@ -49,6 +49,10 @@ pub enum CloudError {
     Http { status: u16 },
     #[error("lichess.org rate limited cloud lookups; lookups are paused")]
     RateLimited,
+    #[error("chessdb.cn answered {status} for the cloud eval request")]
+    CdbHttp { status: u16 },
+    #[error("chessdb.cn rate limited cloud lookups; lookups are paused")]
+    CdbRateLimited,
     #[error("could not read the cloud eval answer: {0}")]
     Format(String),
 }
@@ -98,6 +102,7 @@ impl CloudClient {
     pub fn with_base_url(base: &str) -> CloudClient {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .timeout(Duration::from_secs(20))
             .build()
             .unwrap_or_default();
         CloudClient {

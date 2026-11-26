@@ -836,6 +836,16 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
+  async prioritiseAnalysis(id: string): Promise<boolean> {
+    await this.ready;
+    const index = this.waiting.findIndex((entry) => entry.id === id);
+    if (index < 0) return false;
+    const [entry] = this.waiting.splice(index, 1);
+    this.waiting.unshift(entry!);
+    this.emitQueue();
+    return true;
+  }
+
   async requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport> {
     await this.ready;
     await this.latency();
