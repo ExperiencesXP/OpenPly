@@ -332,3 +332,17 @@ fn empty_input_yields_no_games() {
     assert!(parse_pgn("", None, NOW_MS).is_empty());
     assert!(parse_pgn("   \n\n\t\n", None, NOW_MS).is_empty());
 }
+
+#[test]
+fn names_the_game_from_positions_instead_of_platform_opening_headers() {
+    let game = only(
+        "[Event \"chess.com archive shape\"]\n[White \"ExperiencePoint\"]\n[Black \"Opponent\"]\n[Result \"*\"]\n[ECO \"B01\"]\n[ECOUrl \"https://www.chess.com/openings/Wrong-Platform-Name\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *",
+    );
+    let opening = game.opening.expect("the embedded book names the game");
+    assert_eq!(opening.eco.as_deref(), Some("B90"));
+    assert_eq!(opening.name, "Sicilian Defense: Najdorf Variation");
+    assert_eq!(opening.family, "Sicilian Defense");
+    assert_eq!(opening.variation.as_deref(), Some("Najdorf Variation"));
+    assert_eq!(opening.book_plies, Some(10));
+    assert!(!game.pgn.contains("[Opening "));
+}

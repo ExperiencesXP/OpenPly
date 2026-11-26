@@ -327,4 +327,62 @@ mod tests {
         assert_eq!(pgn_plies("1... e5"), Some(1));
         assert_eq!(pgn_plies(""), None);
     }
+
+    #[test]
+    fn game_classification_uses_the_deepest_position_not_a_contiguous_move_run() {
+        let (fens, _) = play(&[
+            "e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6",
+        ]);
+        let moves: Vec<openply_core::MoveRecord> = fens
+            .into_iter()
+            .enumerate()
+            .map(|(index, fen_after)| openply_core::MoveRecord {
+                ply: index as u16 + 1,
+                san: String::new(),
+                uci: String::new(),
+                fen_after,
+                clock_ms: None,
+                think_ms: None,
+            })
+            .collect();
+        let opening = OpeningBook::bundled()
+            .classify(openply_core::START_FEN, &moves)
+            .expect("the Najdorf position names the game despite the earlier unnamed position");
+        assert_eq!(opening.eco.as_deref(), Some("B90"));
+        assert_eq!(opening.name, "Sicilian Defense: Najdorf Variation");
+        assert_eq!(opening.family, "Sicilian Defense");
+        assert_eq!(opening.variation.as_deref(), Some("Najdorf Variation"));
+        assert_eq!(opening.book_plies, Some(10));
+        assert_eq!(opening.book_version.as_deref(), Some(OPENING_BOOK_VERSION));
+    }
+
+    #[test]
+    fn game_classification_is_move_order_independent() {
+        let moves_for = |sans: &[&str]| {
+            let (fens, _) = play(sans);
+            fens
+                .into_iter()
+                .enumerate()
+                .map(|(index, fen_after)| openply_core::MoveRecord {
+                    ply: index as u16 + 1,
+                    san: String::new(),
+                    uci: String::new(),
+                    fen_after,
+                    clock_ms: None,
+                    think_ms: None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let direct = moves_for(&["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+        let transposed = moves_for(&["Nf3", "e5", "e4", "Nc6", "Bb5", "a6"]);
+        let a = OpeningBook::bundled()
+            .classify(openply_core::START_FEN, &direct)
+            .unwrap();
+        let b = OpeningBook::bundled()
+            .classify(openply_core::START_FEN, &transposed)
+            .unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.name, "Ruy Lopez: Morphy Defense");
+        assert_eq!(a.book_plies, Some(6));
+    }
 }
