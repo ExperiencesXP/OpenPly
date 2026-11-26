@@ -1,4 +1,4 @@
-import type { AnalysisPhase, AnalysisProgress } from '../data/appTypes';
+import type { AnalysisPhase, AnalysisProgress, QueueSnapshot } from '../data/appTypes';
 import type { NavFilter } from '../logic/nav';
 import type { LayoutMetrics } from '../logic/layout';
 import type { BranchFeedback } from '../logic/branch';
@@ -101,6 +101,8 @@ export interface AppState {
   loadError: string | null;
   pending: PendingGame | null;
   analysis: AnalysisLive | null;
+  /** Latest queue snapshot for the pending-analysis bar; null on older shells. */
+  analysisQueue: QueueSnapshot | null;
   changed: ChangedPlies;
   settings: ReviewSettings;
   screen: 'summary' | 'review';
@@ -135,6 +137,7 @@ export function initialState(width: number, height: number): AppState {
     loadError: null,
     pending: null,
     analysis: null,
+    analysisQueue: null,
     changed: { plies: [], stamp: 0 },
     settings: { ...DEFAULT_SETTINGS },
     screen: 'summary',

@@ -191,6 +191,44 @@ describe('Controller navigation scheduling', () => {
     expect(source.requestAnalysis).toHaveBeenCalledWith('game-1');
   });
 
+  it('opens an unanalysed game immediately, prioritises it and fills grades without moving the ply', async () => {
+    const game = bundle.game;
+    source.getBundle = vi.fn()
+      .mockRejectedValueOnce(new Error(`game ${game.id} has not been analysed yet`))
+      .mockResolvedValue(bundle);
+    source.getGame = vi.fn(async () => game);
+    source.engineStatus = vi.fn(async () => ({ path: 'stockfish', name: 'Stockfish', running: false, candidates: [], threads: 2, hash_mb: 32, queued: 0, active: null }));
+    source.prioritiseAnalysis = vi.fn(async () => true);
+    source.analysisQueue = vi.fn(async () => ({
+      paused: false,
+      active: { id: 'other', target: 'deep' as const, positions: 80, firstRung: 0 },
+      queued: [{ id: game.id, target: 'deep' as const, positions: game.moves.length + 1, firstRung: 0 }],
+      queuedCount: 1,
+      msPerPosition: [20, null, null],
+    }));
+    (source.requestAnalysis as ReturnType<typeof vi.fn>).mockResolvedValue('queued');
+
+    await ctl.loadGame(game.id);
+
+    expect(store.state.bundle?.analysis.plies).toEqual([]);
+    expect(store.state.screen).toBe('review');
+    expect(totalPlies(store.state)).toBe(game.moves.length);
+    expect(source.requestAnalysis).toHaveBeenCalledWith(game.id);
+    expect(source.prioritiseAnalysis).toHaveBeenCalledWith(game.id);
+
+    ctl.next();
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.state.ply).toBe(1);
+    live.push({ gameId: game.id, pass: 0, index: 11, total: game.moves.length + 1, depth: 12, status: 'running', passes: 2 });
+    expect(store.state.pending?.progress?.index).toBe(11);
+
+    live.push({ gameId: game.id, pass: 0, total: game.moves.length + 1, depth: 12, status: 'partial', passes: 2 });
+    await vi.waitFor(() => expect(store.state.bundle?.analysis.plies.length).toBeGreaterThan(0));
+    expect(store.state.ply).toBe(1);
+    expect(store.state.screen).toBe('review');
+    expect(store.state.pending).toBeNull();
+  });
+
   it('does not go on with an unfinished analysis when the user only asked for fast', async () => {
     const fast = { ...bundle, analysis: { ...bundle.analysis, status: 'partial' as const, depth: 12 } };
     source.getBundle = vi.fn(async () => fast);

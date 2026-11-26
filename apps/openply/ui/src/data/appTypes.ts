@@ -267,6 +267,8 @@ export interface AppSource extends ReviewSource {
   gradeBranchMove?(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }>;
 
   requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome>;
+  /** Move a waiting game to the front without interrupting the active game. */
+  prioritiseAnalysis(id: string): Promise<boolean>;
   /** Many games in one round trip; the queue still runs them one at a time, in order. */
   requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport>;
   cancelAnalysis(id: string): Promise<boolean>;

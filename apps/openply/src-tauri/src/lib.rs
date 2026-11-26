@@ -235,6 +235,7 @@ pub fn run() {
             ipc::set_account_owner,
             ipc::remove_account,
             ipc::request_analysis,
+            ipc::prioritise_analysis,
             ipc::cancel_analysis,
             ipc::request_analysis_batch,
             ipc::cancel_all_analysis,
