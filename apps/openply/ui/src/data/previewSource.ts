@@ -21,6 +21,11 @@ import type {
   SyncOutcome,
   SyncProgress,
   Unsubscribe,
+  ArchiveExplorer,
+  ArchiveMove,
+  ExplorerGame,
+  ExplorerDatabase,
+  RemoteExplorer,
   TablebaseResponse,
   PracticeGoal,
   PracticeGameInput,
@@ -39,6 +44,7 @@ import type {
 } from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
+import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
   type AnalysisDepth,
   type Color,
@@ -224,6 +230,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private ready: Promise<void>;
   private extraSeed = 1;
   private readonly practiceBackend: PracticePreviewStore;
+  private explorerCache = new Map<string, RemoteExplorer>();
 
   constructor(
     total = 240,
@@ -438,7 +445,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const full: GameAnalysis = { ...tpl.analysis, game_id: id, depth: 24, created_at: g.startedAt };
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
     const coach = buildCoachNotes(game, analysis, tpl.positions);
-    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles };
+    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles, openings: previewOpeningHistory(game) };
   }
 
   /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */
@@ -741,6 +748,119 @@ export class PreviewSource extends FixtureSource implements AppSource {
       };
     });
     return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length, unattributed);
+  }
+
+  async archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {
+    await this.ready;
+    await this.listAccounts();
+    await this.latency();
+    const key = (value: string): string => value.trim().split(/\s+/).slice(0, 4).join(' ');
+    const target = key(fen);
+    const matches = (value: string): boolean => key(value) === target;
+    const ownGames: ExplorerGame[] = [];
+    const groups = new Map<string, ArchiveMove & { decided: number; points: number }>();
+    for (const preview of this.games) {
+      const color = this.colourOf(preview);
+      if (!color) continue;
+      const game = await this.getGame(preview.id);
+      let positionPly: number | null = matches(game.initial_fen) ? 0 : null;
+      let next = positionPly === 0 ? game.moves[0] : undefined;
+      if (positionPly === null) {
+        const index = game.moves.findIndex((move) => matches(move.fen_after));
+        if (index >= 0) {
+          positionPly = index + 1;
+          next = game.moves[index + 1];
+        }
+      }
+      if (positionPly === null) continue;
+      ownGames.push({
+        id: game.id,
+        opponent: color === 'w' ? game.black.name : game.white.name,
+        color,
+        result: game.result,
+        started_at: game.started_at,
+        ply: positionPly,
+      });
+      if (!next) continue;
+      const group = groups.get(next.uci) ?? {
+        san: next.san,
+        uci: next.uci,
+        games: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        score: 0,
+        last_played: null,
+        game_ids: [],
+        decided: 0,
+        points: 0,
+      };
+      group.games += 1;
+      if (game.result === '1/2-1/2') {
+        group.draws += 1;
+        group.decided += 1;
+        group.points += 0.5;
+      } else if ((game.result === '1-0' && color === 'w') || (game.result === '0-1' && color === 'b')) {
+        group.wins += 1;
+        group.decided += 1;
+        group.points += 1;
+      } else if (game.result !== '*') {
+        group.losses += 1;
+        group.decided += 1;
+      }
+      group.last_played = Math.max(group.last_played ?? Number.MIN_SAFE_INTEGER, game.started_at ?? Number.MIN_SAFE_INTEGER);
+      group.game_ids.push(game.id);
+      groups.set(next.uci, group);
+    }
+    ownGames.sort((a, b) => (b.started_at ?? -1) - (a.started_at ?? -1));
+    const moves = [...groups.values()].map((group) => ({
+      ...group,
+      score: group.decided > 0 ? group.points / group.decided : 0,
+      last_played: group.last_played === Number.MIN_SAFE_INTEGER ? null : group.last_played,
+    }));
+    moves.sort((a, b) => b.games - a.games || (b.last_played ?? -1) - (a.last_played ?? -1) || a.san.localeCompare(b.san));
+    return { fen, opening: previewOpeningAt(fen), own_games: ownGames, moves };
+  }
+
+  async openingExplorer(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer> {
+    await this.ready;
+    await this.latency();
+    const settings = await this.getSettings();
+    if (database === 'lichess' && !settings.lichess_explorer_token?.trim()) {
+      return { database, fen, opening: null, white: 0, draws: 0, black: 0, moves: [], requires_token: true, cached: false };
+    }
+    const cacheKey = `${database}|${fen}`;
+    const cached = this.explorerCache.get(cacheKey);
+    if (cached) return { ...cached, cached: true };
+    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const sample = fen === start
+      ? [
+          { uci: 'e2e4', san: 'e4', average_rating: 2390, white: 431551, draws: 610338, black: 326236, opening: { eco: 'B00', name: "King's Pawn Game", book_plies: 1 } },
+          { uci: 'd2d4', san: 'd4', average_rating: 2405, white: 342556, draws: 488326, black: 239633, opening: { eco: 'A40', name: "Queen's Pawn Game", book_plies: 1 } },
+        ]
+      : fen === afterE4
+        ? [
+            { uci: 'c7c5', san: 'c5', average_rating: 2388, white: 191340, draws: 232002, black: 167112, opening: { eco: 'B20', name: 'Sicilian Defense', book_plies: 2 } },
+            { uci: 'e7e5', san: 'e5', average_rating: 2379, white: 170214, draws: 224411, black: 151204, opening: { eco: 'C20', name: "King's Pawn Game", book_plies: 2 } },
+          ]
+        : [];
+    const white = sample.reduce((sum, move) => sum + move.white, 0);
+    const draws = sample.reduce((sum, move) => sum + move.draws, 0);
+    const black = sample.reduce((sum, move) => sum + move.black, 0);
+    const response: RemoteExplorer = {
+      database,
+      fen,
+      opening: previewOpeningAt(fen),
+      white,
+      draws,
+      black,
+      moves: sample,
+      requires_token: false,
+      cached: false,
+    };
+    this.explorerCache.set(cacheKey, response);
+    return response;
   }
 
   puzzleCounts(): Promise<PuzzleCounts> {

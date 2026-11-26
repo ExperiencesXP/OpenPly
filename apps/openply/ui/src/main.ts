@@ -9,6 +9,7 @@ import './styles/shell.css';
 import './styles/library.css';
 import './styles/screens.css';
 import './styles/insights.css';
+import './styles/openings.css';
 import './styles/principles.css';
 import './styles/train.css';
 import './styles/puzzles.css';
