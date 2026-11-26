@@ -343,6 +343,20 @@ mod tests {
     }
 
     #[test]
+    fn the_bundle_names_each_position_from_the_opening_book() {
+        let (game, evals) = testing::analysed_fixture();
+        let analysis = testing::grade(&game, &evals);
+        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        assert_eq!(bundle.openings.len(), game.moves.len() + 1);
+        assert_eq!(bundle.openings[0], None);
+        let first = bundle.openings[1].as_ref().expect("1.f3 is Barnes Opening");
+        assert_eq!(first.eco.as_deref(), Some("A00"));
+        assert_eq!(first.name, "Barnes Opening");
+        assert_eq!(first.family, "Barnes Opening");
+        assert!(bundle.openings[2..].iter().all(Option::is_none));
+    }
+
+    #[test]
     fn one_position_per_ply_with_the_position_before_and_after() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
