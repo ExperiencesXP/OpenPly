@@ -51,7 +51,7 @@ function ownSection(state: OpeningExplorerRenderState): string {
 function remoteSection(state: OpeningExplorerRenderState): string {
   if (state.remoteError) return `<p class="ox-message" role="alert">${escapeHtml(state.remoteError)}</p>`;
   if (state.remote?.requires_token) {
-    return `<div class="ox-token"><p>The Lichess database requires an OAuth token. Masters is available without one.</p><div class="ox-token-row"><label><span class="sr-only">Lichess OAuth token</span><input id="explorerToken" type="password" autocomplete="off" spellcheck="false" placeholder="${state.tokenSaved ? 'Token saved' : 'Lichess OAuth token'}"></label><button class="chip-btn" data-action="saveExplorerToken">Save token</button></div><small>Stored only in the local OpenPly archive and sent only to explorer.lichess.org.</small></div>`;
+    return `<div class="ox-token"><p>The Lichess database requires an OAuth token. Masters is available without one.</p><div class="ox-token-row"><label><span class="ox-token-label">Lichess OAuth token</span><input id="explorerToken" type="password" autocomplete="off" spellcheck="false" placeholder="${state.tokenSaved ? 'Token saved' : 'Lichess OAuth token'}"></label><button class="chip-btn" data-action="saveExplorerToken">Save token</button></div><small>Stored only in the local OpenPly archive and sent only to explorer.lichess.org.</small></div>`;
   }
   if (!state.remote) return `<p class="ox-message">Loading the ${state.database === 'masters' ? 'masters' : 'Lichess'} database…</p>`;
   if (state.remote.moves.length === 0) return '<p class="ox-message">No games in this database.</p>';

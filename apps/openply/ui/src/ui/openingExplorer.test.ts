@@ -54,6 +54,7 @@ describe('the opening explorer', () => {
     const html = renderOpeningExplorer({ local: LOCAL, remote: { ...REMOTE, database: 'lichess', requires_token: true, moves: [] }, localError: null, remoteError: null, loading: false, database: 'lichess', tokenSaved: true });
     expect(html).toContain('requires an OAuth token');
     expect(html).toContain('type="password"');
+    expect(html).toContain('class="ox-token-label"');
     expect(html).toContain('data-action="saveExplorerToken"');
     expect(html).not.toContain('value="test-secret-token"');
   });
