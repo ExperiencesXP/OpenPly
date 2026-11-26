@@ -50,9 +50,8 @@ pub fn summary(ctx: &Ctx<'_>) -> Conversion {
     let lose = reaches(ctx, false);
     let count =
         |v: &[Reach], s: f64| v.iter().filter(|r| (r.score - s).abs() < 1e-9).count() as u32;
-    let expected_points = |v: &[Reach]| {
-        (!v.is_empty()).then(|| v.iter().map(|r| r.expected).sum::<f64>())
-    };
+    let expected_points =
+        |v: &[Reach]| (!v.is_empty()).then(|| v.iter().map(|r| r.expected).sum::<f64>());
     Conversion {
         winning_games: win.len() as u32,
         winning_won: count(&win, 1.0),

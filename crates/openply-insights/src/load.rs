@@ -77,7 +77,11 @@ fn brilliant_moves(game: &Game, analysis: &GameAnalysis, color: Color) -> Vec<Br
         .plies
         .iter()
         .filter(|p| {
-            p.color == color && matches!(p.class, openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great)
+            p.color == color
+                && matches!(
+                    p.class,
+                    openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great
+                )
         })
         .map(|p| BrilliantMove {
             game_id: game.id.as_str().to_string(),

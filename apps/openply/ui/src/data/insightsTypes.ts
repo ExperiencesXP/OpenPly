@@ -1,4 +1,4 @@
-import type { Color, Phase, PrincipleId, Speed } from './types';
+import type { Color, MoveClass, Phase, PrincipleId, Speed } from './types';
 
 /**
  * Wire types of `get_insights`: the serde JSON of `openply_insights::InsightsReport`
@@ -158,10 +158,14 @@ export interface ConversionSummary {
   winning_won: number;
   winning_drawn: number;
   winning_lost: number;
-  winning_expected: number | null;
+  /** Owner's score: wins plus half the draws, over winning_games. */
+  winning_score: number;
+  /** Summed engine-curve expectation over the same winning_games. */
+  winning_expected_points: number | null;
   losing_games: number;
   losing_saved_points: number;
-  losing_expected: number | null;
+  /** Summed engine-curve expectation over the same losing_games. */
+  losing_expected_points: number | null;
 }
 
 export interface TimeProfile {
@@ -248,6 +252,18 @@ export interface PrincipleInsight {
   examples: PrincipleExample[];
 }
 
+/** One owner Brilliant or Great move, with the position used for its board thumbnail. */
+export interface BrilliantMove {
+  game_id: string;
+  ply: number;
+  san: string;
+  uci: string;
+  class: MoveClass;
+  fen_after: string;
+  color: Color;
+  started_at: number | null;
+}
+
 export interface InsightsReport {
   generated_at: number;
   filter: InsightsFilterWire;
@@ -263,6 +279,8 @@ export interface InsightsReport {
   focus: FocusItem[];
   /** Principle patterns over the owner's analysed games, in display order; empty when none. */
   principles: PrincipleInsight[];
+  /** Owner-only Brilliant and Great moves in the selected period, newest first. */
+  brilliants: BrilliantMove[];
   trends: InsightsTrends;
   games: Record<string, GameBrief>;
 }

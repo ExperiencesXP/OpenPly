@@ -30,7 +30,7 @@ import { positionEvaluationAt } from '../logic/branch';
 import { accuracyReports } from './derive';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
-import type { InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
+import type { BrilliantMove, InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './previewInsights';
 import { PreviewPuzzleStore } from './previewPuzzles';
 import type {
@@ -708,10 +708,27 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const unattributed = filter.color ? 0 : scoped.length - attributed.length;
     const span = Math.max(1, this.games.length);
     const owners = new Map<string, PrincipleResult[]>();
+    const brilliantMoves = new Map<string, BrilliantMove[]>();
     for (const g of this.games) {
       if (!g.template || !g.analysed) continue;
       const tpl = await this.templateBundle(g.template);
-      owners.set(g.id, this.colourOf(g) === 'b' ? tpl.principles.black : tpl.principles.white);
+      const color = this.colourOf(g);
+      owners.set(g.id, color === 'b' ? tpl.principles.black : tpl.principles.white);
+      brilliantMoves.set(
+        g.id,
+        tpl.analysis.plies
+          .filter((p) => p.color === color && (p.class === 'brilliant' || p.class === 'great'))
+          .map((p) => ({
+            game_id: g.id,
+            ply: p.ply,
+            san: p.san,
+            uci: p.uci,
+            class: p.class,
+            fen_after: tpl.game.moves.find((m) => m.ply === p.ply)?.fen_after ?? '',
+            color: color as Color,
+            started_at: g.startedAt,
+          })),
+      );
     }
     const facts: PreviewFact[] = attributed.map((g, i) => {
       const color: Color = this.colourOf(g) ?? 'w';
@@ -738,9 +755,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
         opponentRating: them.rating,
         rating,
         ...(owners.has(g.id) ? { principles: owners.get(g.id) as PrincipleResult[] } : {}),
+        brilliants: brilliantMoves.get(g.id) ?? [],
       };
     });
-    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length, unattributed);
+    const method = (await this.getSettings()).accuracy_method;
+    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length, unattributed, method);
   }
 
   puzzleCounts(): Promise<PuzzleCounts> {
