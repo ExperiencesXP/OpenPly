@@ -345,8 +345,14 @@ mod tests {
         );
         let note = coach_notes(&game, &analysis).first().expect("note").clone();
         let text = testkit::plain(&note.why);
-        assert!(text.contains("check"), "the defence is named honestly: {text}");
-        assert!(!text.contains("Great"), "the Best label is not contradicted: {text}");
+        assert!(
+            text.contains("check"),
+            "the defence is named honestly: {text}"
+        );
+        assert!(
+            !text.contains("Great"),
+            "the Best label is not contradicted: {text}"
+        );
     }
 
     /// The chessigma game up to the failed lure: 15.Bxf6+ instead of 15.exf6+.

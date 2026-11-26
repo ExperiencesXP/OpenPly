@@ -133,6 +133,8 @@ pub struct GradeTuning {
     pub great_obvious_capture_min: f64,
     /// `Great`: an evasion winning at most this much material is obvious with several legal replies.
     pub great_check_max_capture_gain: f64,
+    /// `Great`: a check evasion with at least this many legal replies is routine at low EP.
+    pub great_check_min_legal_moves: f64,
     /// `Miss`: the move must lose at least this much EP...
     pub miss_min_loss_ep: f64,
     /// ...and leave the mover at or below this EP ("equal or worse").
@@ -196,6 +198,7 @@ impl Default for GradeTuning {
             great_decided_alternative_ep: grade::GREAT_DECIDED_ALTERNATIVE_EP,
             great_obvious_capture_min: f64::from(grade::GREAT_OBVIOUS_CAPTURE_MIN),
             great_check_max_capture_gain: f64::from(grade::GREAT_CHECK_MAX_CAPTURE_GAIN),
+            great_check_min_legal_moves: f64::from(grade::GREAT_CHECK_MIN_LEGAL_MOVES),
             miss_min_loss_ep: 0.20,
             miss_max_after_ep: 0.30,
             miss_min_before_ep: 0.0,
@@ -249,6 +252,7 @@ impl GradeTuning {
         "great_decided_alternative_ep",
         "great_obvious_capture_min",
         "great_check_max_capture_gain",
+        "great_check_min_legal_moves",
         "miss_min_loss_ep",
         "miss_max_after_ep",
         "miss_min_before_ep",
@@ -294,6 +298,7 @@ impl GradeTuning {
             "great_decided_alternative_ep" => &mut self.great_decided_alternative_ep,
             "great_obvious_capture_min" => &mut self.great_obvious_capture_min,
             "great_check_max_capture_gain" => &mut self.great_check_max_capture_gain,
+            "great_check_min_legal_moves" => &mut self.great_check_min_legal_moves,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
             "miss_max_after_ep" => &mut self.miss_max_after_ep,
             "miss_min_before_ep" => &mut self.miss_min_before_ep,

@@ -125,4 +125,19 @@ describe('only-move coaching', () => {
     expect(text).toContain('check');
     expect(text).not.toContain('Great');
   });
+
+  it('keeps the generic Best note when a position cannot be rebuilt', async () => {
+    const b = await source.getBundle('game-1');
+    const game = {
+      ...b.game,
+      initial_fen: 'not-a-fen',
+      moves: [{ ...b.game.moves[0]!, san: 'Kd1', uci: 'e1d1', fen_after: '' }],
+    };
+    const analysis = {
+      ...b.analysis,
+      plies: [{ ...b.analysis.plies[0]!, san: 'Kd1', uci: 'e1d1', class: 'best' as const }],
+    };
+    const positions = [{ ...b.positions[0]!, fen_before: 'not-a-fen', fen_after: '', lines: [] }];
+    expect(() => buildCoachNotes(game, analysis, positions)).not.toThrow();
+  });
 });

@@ -459,7 +459,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
 
 fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
     facts.in_check
-        && facts.legal_moves >= GREAT_CHECK_MIN_LEGAL_MOVES
+        && f64::from(facts.legal_moves) >= t.great_check_min_legal_moves
         && facts.ep_before < t.great_max_ep - EDGE_EPS
         && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
