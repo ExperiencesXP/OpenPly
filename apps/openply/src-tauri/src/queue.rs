@@ -1848,6 +1848,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prioritising_does_not_interrupt_the_running_game() {
+        let harness = harness(Settings::default(), Some(Duration::from_millis(3)));
+        for id in ["chesscom:b1", "chesscom:b2"] {
+            harness.add_game(id);
+        }
+        let first = harness.id();
+        harness.queue.request(&first, Maximum);
+        wait_for(AnalysisPhase::Running, &harness.sink).await;
+        harness.queue.request("chesscom:b1", Fast);
+        harness.queue.request("chesscom:b2", Fast);
+
+        assert!(harness.queue.prioritise("chesscom:b2"));
+        let snapshot = harness.queue.snapshot();
+        assert_eq!(snapshot.active.map(|entry| entry.id), Some(first.clone()));
+        assert_eq!(snapshot.queued[0].id, "chesscom:b2");
+
+        wait_for_n(AnalysisPhase::Complete, 3, &harness.sink).await;
+        harness.idle().await;
+        let games = lock(&harness.log.games).clone();
+        assert_eq!(games[0], first, "the active game was never interrupted");
+        assert_eq!(games[1], "chesscom:b2");
+        assert_eq!(games[2], "chesscom:b1");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_paused_queue_starts_nothing_until_it_is_resumed() {
         let harness = harness(Settings::default(), None);
         harness.queue.set_paused(true);
