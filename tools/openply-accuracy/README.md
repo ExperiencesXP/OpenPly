@@ -132,6 +132,22 @@ The sampler snowballs from ExperiencePoint's November 2026 opponents and their o
 
 The generic parity importer requires label discovery and emits empty labels. `finalize` removes `labels.json`, `labels.txt` and the duplicate `source.pgn`, leaving `game.json` plus `accuracy.json`. `evaluate.py` stages one game at a time with a temporary empty discovery stub, invokes the unchanged `openply-parity eval`, atomically moves each completed `evals.json` into the real corpus, and deletes staging. **To resume the full evaluation, rerun the last command without `--limit 3`.** Existing `evals.json` files are skipped; no duplicate PGN corpus or persistent labels are needed.
 
+### Achieved Phase 2 sample (2026-11-26)
+
+The run exhausted `--max-archives 500` without HTTP failures and did not relax any eligibility rule. It found 11,001 reviewed candidate games, of which 8,357 were eligible, and selected **482 distinct games from 730 players**. The independent import check confirmed the three-game/player cap, unique IDs, rated rapid/blitz standard chess of at least 20 plies, and owner exclusion. All 482 folders contain `game.json` and `accuracy.json`; all 482 imported successfully.
+
+| Mover rating band | Games | In-band sides (White + Black = total) |
+| --- | ---: | ---: |
+| 100–499 | 100 | 93 + 95 = 188 |
+| 500–799 | 129 | 108 + 101 = 209 |
+| 800–1099 | 100 | 70 + 80 = 150 |
+| 1100–1399 | 149 | 122 + 118 = 240 |
+| 1400–1699 | 100 | 75 + 76 = 151 |
+| 1700–1999 | **12 / 100** | 9 + 6 = 15 |
+| 2000–2299 | **7 / 100** | 5 + 6 = 11 |
+
+A game can serve both players' bands, so 500–799 and 1100–1399 exceed the 100-game target when a game needed by another band also lands there. The two highest bands could not be filled within the archive cap and are reported as deficits. The separate `owner-reviewed.jsonl.gz` contains **32** owner games. Phase 2 made **500 new API requests** (593 cumulative including Phase 1), with no cache hits in this run and no failures. Exact sampling metadata is in `phase2-sample-summary.json`; the corpus manifest is `phase2-corpus-summary.json`.
+
 ### Analyze the completed corpus
 
 `analyze_corpus.py` applies the fixed Phase 1 baseline calibration to local evaluations and reports every side plus residual means and whole-game-bootstrap 95% intervals by rating band and time class. It uses the played position's evaluation in mover POV, treats one pre-move MultiPV line as a forced move, handles terminal mate/draw positions, and reuses the played evaluation for engine-best moves. Local Stockfish and chess.com evaluations differ, so the caveat in R10 still applies.
