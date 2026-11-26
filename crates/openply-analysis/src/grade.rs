@@ -65,13 +65,15 @@ pub const GREAT_MAX_LOSS_EP: f64 = 0.02;
 /// `Great`: "the only good move" — the second-best move must lose at least this much EP
 /// (spec 3.1; R3 §9 row 3, "best alternative drops >= 0.10 EP").
 pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
-/// `Great`: above this expected-points value the game is already decided, so finding the engine's
-/// move is not a critical save (measured on the chess.com-labelled local sample; spec 3.7).
+/// `Great`: above this expected-points value the position counts as already decided when the
+/// second-best move is also playable (spec 3.7).
 pub const GREAT_MAX_EP: f64 = 0.80;
+/// `Great`: the second-best EP above which an already-decided position has a playable alternative.
+pub const GREAT_DECIDED_ALTERNATIVE_EP: f64 = 0.50;
 
-/// `Great`: a capture winning at least this much material by static exchange is obvious, not a
-/// difficult critical move (chess.com-labelled local sample; spec 3.7).
-pub const GREAT_OBVIOUS_CAPTURE_MIN: i32 = 3;
+/// `Great`: a capture winning at least a queen by static exchange is obvious, not a difficult
+/// critical move. Lower gains stay eligible because chess.com's Bxh8 is Great despite SEE +5.
+pub const GREAT_OBVIOUS_CAPTURE_MIN: i32 = 9;
 
 /// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1).
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
@@ -440,7 +442,10 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
         && !facts.in_check
         && f64::from(facts.capture_gain) < t.great_obvious_capture_min
         && facts.ep_before >= t.great_min_ep - EDGE_EPS
-        && facts.ep_before <= t.great_max_ep + EDGE_EPS
+        && !(facts.ep_before > t.great_max_ep + EDGE_EPS
+            && facts
+                .ep_second_best
+                .is_some_and(|second| second > t.great_decided_alternative_ep + EDGE_EPS))
         && (is_only_good_move(facts, t) || changes_outcome_band(facts, t))
 }
 
@@ -735,6 +740,17 @@ mod tests {
         f.is_engine_best = true;
         f.engine_choice = true;
         f.ep_second_best = Some(0.30);
+        assert_eq!(classify(&f).class, MoveClass::Great);
+    }
+
+    #[test]
+    fn a_critical_check_evasion_with_few_options_can_be_great() {
+        let mut f = facts(0.75, 0.75);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.50);
+        f.in_check = true;
+        f.legal_moves = 3;
         assert_eq!(classify(&f).class, MoveClass::Great);
     }
 
