@@ -69,6 +69,10 @@ pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
 /// move is not a critical save (measured on the chess.com-labelled local sample; spec 3.7).
 pub const GREAT_MAX_EP: f64 = 0.80;
 
+/// `Great`: a capture winning at least this much material by static exchange is obvious, not a
+/// difficult critical move (chess.com-labelled local sample; spec 3.7).
+pub const GREAT_OBVIOUS_CAPTURE_MIN: i32 = 3;
+
 /// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1).
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
 /// `Miss`: the move must give back at least this share of the opponent's gift (WintrChess's rule,
@@ -240,6 +244,9 @@ pub struct MoveFacts {
     /// The move captures on the square the opponent just captured on (a recapture). chess.com
     /// calls essentially none of these Great (6 of 3,027 engine-best recaptures in its own labels).
     pub recapture: bool,
+    /// Net pawn units won by the played capture under static exchange evaluation. A free piece is
+    /// an obvious Best move, not a Great move; non-captures and equal trades score zero.
+    pub capture_gain: i32,
     /// A live decoy with a follow-up (Berkcan's Bf7+ -> Bh4+), which may be Brilliant even when
     /// the player was already winning.
     pub decoy: bool,
@@ -431,6 +438,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
         && !facts.refuted_sacrifice
         && !facts.recapture
         && !facts.in_check
+        && f64::from(facts.capture_gain) < t.great_obvious_capture_min
         && facts.ep_before >= t.great_min_ep - EDGE_EPS
         && facts.ep_before <= t.great_max_ep + EDGE_EPS
         && (is_only_good_move(facts, t) || changes_outcome_band(facts, t))
@@ -496,6 +504,7 @@ mod tests {
             sacrificed_material: 0,
             refuted_sacrifice: false,
             recapture: false,
+            capture_gain: 0,
             decoy: false,
             opponent_prev_loss: 0.0,
             missed_forced_win: false,

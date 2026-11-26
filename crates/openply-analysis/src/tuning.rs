@@ -127,6 +127,8 @@ pub struct GradeTuning {
     pub great_min_ep: f64,
     /// `Great`: above this EP the position is already decided and the engine's move is Best.
     pub great_max_ep: f64,
+    /// `Great`: static-exchange gain that makes a capture obviously Best rather than Great.
+    pub great_obvious_capture_min: f64,
     /// `Miss`: the move must lose at least this much EP...
     pub miss_min_loss_ep: f64,
     /// ...and leave the mover at or below this EP ("equal or worse").
@@ -187,6 +189,7 @@ impl Default for GradeTuning {
             great_only_move_gap_ep: grade::GREAT_ONLY_MOVE_GAP_EP,
             great_min_ep: 0.37,
             great_max_ep: grade::GREAT_MAX_EP,
+            great_obvious_capture_min: f64::from(grade::GREAT_OBVIOUS_CAPTURE_MIN),
             miss_min_loss_ep: 0.20,
             miss_max_after_ep: 0.30,
             miss_min_before_ep: 0.0,
@@ -237,6 +240,7 @@ impl GradeTuning {
         "great_only_move_gap_ep",
         "great_min_ep",
         "great_max_ep",
+        "great_obvious_capture_min",
         "miss_min_loss_ep",
         "miss_max_after_ep",
         "miss_min_before_ep",
@@ -279,6 +283,7 @@ impl GradeTuning {
             "great_only_move_gap_ep" => &mut self.great_only_move_gap_ep,
             "great_min_ep" => &mut self.great_min_ep,
             "great_max_ep" => &mut self.great_max_ep,
+            "great_obvious_capture_min" => &mut self.great_obvious_capture_min,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
             "miss_max_after_ep" => &mut self.miss_max_after_ep,
             "miss_min_before_ep" => &mut self.miss_min_before_ep,

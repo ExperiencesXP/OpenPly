@@ -45,6 +45,8 @@ struct Facts {
     missed_forced_win: bool,
     #[serde(default)]
     recapture: bool,
+    #[serde(default)]
+    capture_gain: i32,
     rating: Option<u16>,
 }
 
@@ -64,6 +66,7 @@ impl From<Facts> for MoveFacts {
             sacrificed_material: facts.sacrificed_material,
             refuted_sacrifice: false,
             recapture: facts.recapture,
+            capture_gain: facts.capture_gain,
             decoy: false,
             opponent_prev_loss: facts.opponent_prev_loss,
             missed_forced_win: facts.missed_forced_win,

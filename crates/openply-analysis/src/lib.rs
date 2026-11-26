@@ -193,6 +193,7 @@ pub fn grade_game_with(
         let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
         let in_check = position.is_check();
         let recapture = played.is_capture() && previous_capture == Some(played.to());
+        let capture_gain = see::capture_gain(&position, played);
         previous_capture = played.is_capture().then(|| played.to());
         let after = position.clone().play(played).map_err(|_| illegal())?;
 
@@ -299,6 +300,7 @@ pub fn grade_game_with(
             refuted_sacrifice,
             decoy,
             recapture,
+            capture_gain,
             best_class,
             opponent_prev_loss: previous_loss,
             missed_forced_win,
@@ -347,6 +349,7 @@ pub fn grade_game_with(
             sacrificed_material: item.sacrificed_material,
             refuted_sacrifice: item.refuted_sacrifice,
             recapture: item.recapture,
+            capture_gain: item.capture_gain,
             decoy: item.decoy,
             opponent_prev_loss: item.opponent_prev_loss,
             missed_forced_win: item.missed_forced_win,
@@ -460,6 +463,7 @@ struct PendingPly {
     refuted_sacrifice: bool,
     decoy: bool,
     recapture: bool,
+    capture_gain: i32,
     best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
@@ -604,6 +608,7 @@ fn counterfactual_class(
         tie_refused: false,
         refuted_sacrifice,
         recapture: false,
+        capture_gain: see::capture_gain(position, mv),
         decoy,
         ep_before,
         ep_after: ep_before,
@@ -1206,6 +1211,7 @@ mod tests {
                 refuted_sacrifice: false,
                 decoy: false,
                 recapture: false,
+                capture_gain: 0,
                 best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,
