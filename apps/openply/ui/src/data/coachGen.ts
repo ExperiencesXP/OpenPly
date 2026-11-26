@@ -20,7 +20,8 @@ import type {
   VisualButton,
 } from './types';
 import { retryEligible } from './types';
-import type { Chess, Square } from 'chess.js';
+import { Chess } from 'chess.js';
+import type { Square } from 'chess.js';
 
 const t = (text: string): Span => ({ kind: 'text', text });
 const mv = (san: string, uci: string): Span => ({ kind: 'move', san, uci });
@@ -227,6 +228,7 @@ function noteFor(
   const mover = p.color;
 
   const played = describeMove(p.uci, pos.fen_before, p.san);
+  const wasInCheck = played ? new Chess(pos.fen_before).inCheck() : false;
   const bestUci = p.best_uci;
   const best = bestUci ? describeMove(bestUci, pos.fen_before, bestUci) : null;
   // The engine's best reply after the played move = the best move of the next position.
@@ -352,6 +354,17 @@ function noteFor(
         [
           [t('The move the position demands.'), ...(second ? [t(' The next-best option falls to '), ev(second.score, mover), t('.')] : [])],
           [t('Hard to find: this one move keeps your edge'), ...(second ? [t(', while the alternatives drop to '), ev(second.score, mover)] : []), t('.')],
+        ] as Span[][],
+        p.ply,
+      ),
+    );
+  } else if (cls === 'best' && wasInCheck) {
+    why.push(
+      ...pick(
+        [
+          [t(`The ${movedPiece} on `), sq(toSq, toSq), t(' answers the check and keeps the balance.')],
+          [t(`This meets the check with the ${movedPiece} on `), sq(toSq, toSq), t(' and holds the position together.')],
+          [t(`The ${movedPiece} on `), sq(toSq, toSq), t(' is the engine’s defensive choice, keeping the game level.')],
         ] as Span[][],
         p.ply,
       ),

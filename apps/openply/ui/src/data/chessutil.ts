@@ -20,8 +20,8 @@ export const PIECE_VALUES: Record<PieceSymbol, number> = {
 
 /** Play a UCI move on a copy of the position. Returns null when it is illegal. */
 export function playUci(fen: string, uci: string): { chess: Chess; move: Move } | null {
-  const chess = new Chess(fen);
   try {
+    const chess = new Chess(fen);
     const move = chess.move({
       from: uci.slice(0, 2),
       to: uci.slice(2, 4),

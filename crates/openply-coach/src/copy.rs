@@ -245,6 +245,15 @@ pub(crate) const WHY_BEST: &[&str] = &[
     "with the {piece} on {sq} the position holds, and the line {pv} is the engine's idea.",
 ];
 
+pub(crate) const WHY_BEST_CHECK: &[&str] = &[
+    "the {piece} on {sq} answers the check and keeps the balance.",
+    "this meets the check with the {piece} on {sq} and holds the position together.",
+    "the {piece} on {sq} is the engine's defensive choice, keeping the game level.",
+    "the check is covered by the {piece} on {sq}, and the position stays balanced.",
+    "the {piece} on {sq} keeps the balance while dealing with the check.",
+    "a sound answer to the check: the {piece} on {sq} preserves the position.",
+];
+
 pub(crate) const WHY_EXCELLENT: &[&str] = &[
     "the {piece} on {sq} is almost the engine's first choice.",
     "an accurate move: the {piece} on {sq} keeps the balance.",
@@ -534,6 +543,7 @@ mod tests {
     fn every_pool_has_at_least_six_phrasings() {
         for (name, pool) in [
             ("best", WHY_BEST),
+            ("best check", WHY_BEST_CHECK),
             ("excellent", WHY_EXCELLENT),
             ("good", WHY_GOOD),
             ("book", WHY_BOOK),
@@ -605,6 +615,7 @@ mod tests {
         };
         for pool in [
             WHY_BEST,
+            WHY_BEST_CHECK,
             WHY_EXCELLENT,
             WHY_GOOD,
             WHY_BOOK,
@@ -644,6 +655,7 @@ mod tests {
     fn templates_never_leave_a_piece_without_its_article() {
         for pool in [
             WHY_BEST,
+            WHY_BEST_CHECK,
             WHY_EXCELLENT,
             WHY_GOOD,
             WHY_GREAT,

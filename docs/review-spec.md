@@ -88,7 +88,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Class | Glyph | Colour | Criterion (EP = expected points, 0..1, mover's view) | Retry | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or within 0.02 EP of best, **and** a sound piece sacrifice: a piece the move leaves en prise *now*, which the opponent can win by static exchange (§3.6), or material the engine's line never recovers; **and** not worse afterwards (EP after ≥ 0.46, about −20 cp; §3.7), **and** not already completely winning beforehand, **and** not already won by the second-best line; how generous the sacrifice test is depends on rating | no | Coach names the piece offered, the defender it pulls away and the capture that follows |
-| Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning); **and** not a recapture; **and** the position before is not worse than 0.37 EP (§3.7). Never punished | no | "The only move" phrasing; best arrow shown |
+| Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning); **and** not a recapture; **and** the position before is between 0.37 EP and the decided-position gate (§3.7). A routine check evasion (≥4 legal replies, <0.80 EP, SEE ≤1), a queen-winning capture (SEE ≥9), or a position >0.80 EP whose second-best is >0.50 EP is Best instead. Never punished | no | Critical-only-move phrasing; best arrow shown |
 | Best | star | `#81B64C` | The engine's first choice, or a move the same search scores identically (a transposition or an exactly equal alternative). No EP tie: chess.com defines Best as "the chess engine's top choice" (rules `openply-grading-3`) | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | Not the engine's move, loss ≤ 0.02. The loss is measured inside the engine's own multi-PV search when the move is among its lines (both scores from one search); otherwise it is at least the loss of the last line the engine kept, since it ranked below all of them | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
@@ -291,10 +291,54 @@ default was justified.
 **Great.** Always the engine's move (3,686 of 3,686), almost never below −80 cp (1st
 percentile −81, 5th −61), and almost never a recapture (6 Greats in 3,027 engine-best recaptures at −80
 cp or better, against 3,581 in 21,503 other moves). `great_min_ep = 0.37` (≈ −80 cp) and the recapture
-gate implement the two exact facts. The rest of the rule (second-best gap, band change) is unchanged:
-the table has no second-best line, so the gap threshold cannot be refit here. On spec/parity three
-of four Greats match; Rxf5+ (second best only 0.09 EP worse) and Kb1 (an obvious only-move that
-chess.com calls Best) show that the gap alone does not decide Great at +8 and above.
+gate implement the two exact facts.
+
+**Only moves (grading-7).** The 77,696-row table has no second-best line, so a deterministic local
+sample measured 96 Greats and 96 distinct eval-matched Best controls with Stockfish at depth 18,
+MultiPV 3 and two threads. The best-to-second gap medians are **195.5 cp / 0.207 EP for Great** and
+**18.0 cp / 0.018 EP for Best**. Of those 192 rows, 94 clear the existing 0.10 EP only-good gap
+(71 Great, 23 Best); the confusion below is over exactly those 94 rows. The full-table columns are
+all engine-best Great/Best rows, included to separate corpus-wide facts from the unique-good subset.
+
+| Feature | Full Great | Full Best | Unique Great | Unique Best |
+| --- | ---: | ---: | ---: | ---: |
+| Rows | 3,686 | 29,649 | 71 | 23 |
+| Legal moves, median | 35 | 33 | 34 | 37 |
+| In check before | 8.4 % | 9.5 % | 12.7 % | 4.3 % |
+| Recapture | 0.2 % | 15.4 % | 0 % | 52.2 % |
+| Capture | 17.0 % | 33.3 % | 23.9 % | 87.0 % |
+| Positive SEE | 6.0 % | 26.0 % | 9.9 % | 73.9 % |
+| SEE ≥3 | 1.5 % | 13.5 % | 4.2 % | 47.8 % |
+| Eval ≥ +900 cp (full) / EP before ≥0.90 (unique) | 4.8 % | 9.6 % | 29.6 % | 26.1 % |
+| Mover Elo, median | 2886 | 2914 | 2485 | 2906 |
+| EP before, median | — | — | 0.603 | 0.710 |
+| EP second-best, median | — | — | 0.313 | 0.186 |
+
+A blanket check-evasion exclusion is wrong (it loses seven true Greats to remove one false positive
+in this sample), and a high-eval cap alone does not separate the classes. Grading-7 therefore excludes
+only the routine cases: check evasions with **at least four legal replies, EP before <0.80 and SEE ≤1**;
+queen-winning captures (**SEE ≥9**); and decided positions with **EP before >0.80 and second-best
+>0.50 EP**. A high-eval move whose alternatives are losing remains Great, and the queen threshold
+preserves the hand-confirmed Bxh8 (SEE +5) Great. One legal move was already Forced, and the old
+recapture and 0.37 EP floor remain.
+
+| Unique-good confusion | TP Great | FN Great | FP Great | TN Best | Sensitivity | Specificity | Balanced accuracy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| grading-6 only-move rule | 69 | 2 | 11 | 12 | 97.2 % | 52.2 % | 74.7 % |
+| grading-7 exclusions | 57 | 14 | 6 | 17 | 80.3 % | 73.9 % | **77.1 %** |
+
+Raw accuracy falls from 86.2 % to 78.7 % because the enriched sample is 71/23 Great/Best; balanced
+accuracy is the selection metric. False Greats fall from 11 to 6 while 12 true Greats become Best,
+so this is a precision/recall trade-off rather than a claim of solved parity.
+`crates/openply-analysis/tests/great_only_move_corpus.rs` replays the anonymised 94-row fixture and
+ratchets balanced accuracy ≥0.77, at most six false Greats and at least 17 true Bests. On spec/parity,
+Kb1 becomes Best: overall agreement improves **44/61 (72.1 %) → 45/61 (73.8 %)**, Best recall
+18/21 → 19/21, while Great recall stays 3/4. Rxf5+ remains Best locally (second-best only 0.09 EP
+worse). The local sample is enriched, strong-player and not corpus-proportional; it supports these
+gates, not a low-rating or population-wide recall claim. On the 60-game reference plus scratch-archive
+corpus, Great over-calls fall **41.8 → 31.6 per 1,000 moves** (135 → 102 of 3,229), with Brilliant
+unchanged at 3.1. The Best coach text now names a check evasion and its balancing defence without
+calling it Great.
 
 **Brilliant.** Always the engine's move, never below −17 cp: the not-worse floor is EP 0.46, a strict
 test (the earlier "or not in the losing band" alternative let 0.35 through). A quarter of chess.com's
@@ -315,9 +359,9 @@ engine" tie (`best_raw_tolerance_cp`, off) fixes one ply of spec/parity and brea
 Excellent in chess.com's review): net zero, so it stays off. `Best` remains the engine's first choice
 or an identically scored move of the same search.
 
-**What did not move.** Brilliant/Great over-call ceilings, the 8.Bxf7+ / 13.Bf7+ invariants (Berkcan
-Brilliant, kjsdiweh Best), Lichess accuracy, `PlyAnalysis` shape. `RULES_VERSION` is
-`openply-grading-6` everywhere it is pinned.
+**What did not move in the grading-6 fit.** Brilliant/Great over-call ceilings, the 8.Bxf7+ / 13.Bf7+ invariants (Berkcan
+Brilliant, kjsdiweh Best), Lichess accuracy and `PlyAnalysis` shape stayed fixed. The classification curve above is
+unchanged in grading-7; `RULES_VERSION` is now `openply-grading-7` for the Great exclusions above.
 
 **Refit.** `cargo run -p openply-analysis --release --example parity_sweep -- --obf
 <moves-with-context.csv.gz> --grid scale_cp=115,125,135 --grid tail_scale_cp=2500,3300,5000 --top 8

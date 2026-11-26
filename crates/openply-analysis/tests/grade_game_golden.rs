@@ -315,6 +315,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
     for ply in &analysis.plies {
         let facts = MoveFacts {
             legal_moves: 20,
+            in_check: false,
             in_book: ply.class == MoveClass::Book,
             is_engine_best: ply.class == MoveClass::Best,
             engine_choice: ply.class == MoveClass::Best,
@@ -326,6 +327,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
             sacrificed_material: 0,
             refuted_sacrifice: false,
             recapture: false,
+            capture_gain: 0,
             decoy: false,
             opponent_prev_loss: 0.0,
             missed_forced_win: false,

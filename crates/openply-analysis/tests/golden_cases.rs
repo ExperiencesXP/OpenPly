@@ -31,6 +31,8 @@ struct Case {
 #[derive(Debug, Clone, Deserialize)]
 struct Facts {
     legal_moves: u32,
+    #[serde(default)]
+    in_check: bool,
     in_book: bool,
     is_engine_best: bool,
     ep_before: f64,
@@ -43,6 +45,8 @@ struct Facts {
     missed_forced_win: bool,
     #[serde(default)]
     recapture: bool,
+    #[serde(default)]
+    capture_gain: i32,
     rating: Option<u16>,
 }
 
@@ -50,6 +54,7 @@ impl From<Facts> for MoveFacts {
     fn from(facts: Facts) -> MoveFacts {
         MoveFacts {
             legal_moves: facts.legal_moves,
+            in_check: facts.in_check,
             in_book: facts.in_book,
             is_engine_best: facts.is_engine_best,
             engine_choice: facts.is_engine_best,
@@ -61,6 +66,7 @@ impl From<Facts> for MoveFacts {
             sacrificed_material: facts.sacrificed_material,
             refuted_sacrifice: false,
             recapture: facts.recapture,
+            capture_gain: facts.capture_gain,
             decoy: false,
             opponent_prev_loss: facts.opponent_prev_loss,
             missed_forced_win: facts.missed_forced_win,
