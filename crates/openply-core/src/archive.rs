@@ -416,6 +416,18 @@ impl Archive {
         Ok(())
     }
 
+    /// Replace one game's book classification without going through import dedupe. Returns false
+    /// when the stored value was already identical, so book-versioned archive refreshes stay lazy.
+    pub fn set_opening(&self, id: &GameId, opening: Option<Opening>) -> Result<bool> {
+        let mut game = self.stored_game(id)?;
+        if game.opening == opening {
+            return Ok(false);
+        }
+        game.opening = opening;
+        self.replace_row(&self.conn, &game)?;
+        Ok(true)
+    }
+
     pub fn set_tags(&self, id: &GameId, tags: &[String]) -> Result<()> {
         let mut game = self.stored_game(id)?;
         game.tags = unique(tags.iter().cloned());
@@ -993,6 +1005,15 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         changed = true;
     }
     if stored.opening.is_none() && incoming.opening.is_some() {
+        stored.opening = incoming.opening.clone();
+        changed = true;
+    } else if let Some(next) = incoming.opening.as_ref()
+        && next.book_version.is_some()
+        && stored.opening.as_ref().and_then(|old| old.book_version.as_deref())
+            != next.book_version.as_deref()
+    {
+        // A fresh classification is not "missing" data: it replaces empty legacy names and older
+        // book revisions while leaving platform-header-only records untouched.
         stored.opening = incoming.opening.clone();
         changed = true;
     }
