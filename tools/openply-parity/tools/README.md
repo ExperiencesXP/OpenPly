@@ -5,9 +5,10 @@
 ## Run
 
 ```bash
+export OPENPLY_DATA="${OPENPLY_DATA:-D:/dev/.cache/openply/data}"
 python tools/openply-parity/tools/local_eval.py run \
-  --input C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --output C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl \
+  --input "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --output "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl" \
   --engine C:/Chess/stockfish/stockfish/stockfish-windows-x86-64-universal.exe \
   --threads 2 --hash-mb 256
 ```
@@ -30,9 +31,9 @@ Use the `training` profile to extend the diagnostic into a larger local-engine t
 ```bash
 python tools/openply-parity/tools/local_eval.py run \
   --profile training \
-  --input C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/moves-with-context.csv.gz \
-  --exclude C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl \
-  --output C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-corpus.jsonl \
+  --input "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
+  --exclude "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl" \
+  --output "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl" \
   --engine C:/Chess/stockfish/stockfish/stockfish-windows-x86-64-universal.exe \
   --threads 2 --hash-mb 256
 ```
@@ -43,8 +44,8 @@ The diagnostic already contains all 92 source rows below 1500 Elo, so the disjoi
 
 Outputs are:
 
-- `C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-corpus.jsonl`
-- `C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-corpus-summary.json`
+- `$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl`
+- `$OPENPLY_DATA/open-brilly-finder/local-eval-corpus-summary.json`
 
 At the diagnostic's measured 692.779 seconds for 600 rows, 6,000 rows project to 6,927.79 seconds (roughly two hours); allow several hours under varying engine load. To resume after interruption, re-run exactly the same command. Completed keys are skipped, every new row is appended and `fsync`ed, and the sidecar is updated after every row. Malformed or duplicate rows fail closed before another engine search. The training output and `--exclude` diagnostic paths must differ, so the 600-row diagnostic cannot be appended to or overwritten by this profile.
 
@@ -62,7 +63,7 @@ A `bestmove` with no scored PV is a legitimate terminal result, not an error. Th
 
 ```bash
 python tools/openply-parity/tools/local_eval.py analyze \
-  --input C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/local-eval-sample.jsonl
+  --input "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl"
 ```
 
 This writes `local-eval-sample-analysis.json` beside the JSONL and summary. The report contains:
