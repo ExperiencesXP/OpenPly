@@ -335,8 +335,10 @@ ratchets balanced accuracy ≥0.77, at most six false Greats and at least 17 tru
 Kb1 becomes Best: overall agreement improves **44/61 (72.1 %) → 45/61 (73.8 %)**, Best recall
 18/21 → 19/21, while Great recall stays 3/4. Rxf5+ remains Best locally (second-best only 0.09 EP
 worse). The local sample is enriched, strong-player and not corpus-proportional; it supports these
-gates, not a low-rating or population-wide recall claim. The Best coach text now names a check
-evasion and its balancing defence without calling it Great.
+gates, not a low-rating or population-wide recall claim. On the 60-game reference plus scratch-archive
+corpus, Great over-calls fall **41.8 → 31.6 per 1,000 moves** (135 → 102 of 3,229), with Brilliant
+unchanged at 3.1. The Best coach text now names a check evasion and its balancing defence without
+calling it Great.
 
 **Brilliant.** Always the engine's move, never below −17 cp: the not-worse floor is EP 0.46, a strict
 test (the earlier "or not in the losing band" alternative let 0.35 through). A quarter of chess.com's

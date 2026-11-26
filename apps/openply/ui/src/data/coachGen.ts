@@ -228,7 +228,7 @@ function noteFor(
   const mover = p.color;
 
   const played = describeMove(p.uci, pos.fen_before, p.san);
-  const wasInCheck = new Chess(pos.fen_before).inCheck();
+  const wasInCheck = played ? new Chess(pos.fen_before).inCheck() : false;
   const bestUci = p.best_uci;
   const best = bestUci ? describeMove(bestUci, pos.fen_before, bestUci) : null;
   // The engine's best reply after the played move = the best move of the next position.

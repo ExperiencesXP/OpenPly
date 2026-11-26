@@ -65,7 +65,8 @@ impl Row {
     fn legacy_great(&self) -> bool {
         let loss = grade::ep_loss(self.ep_before, self.ep_after);
         let only_good = self.ep_before - self.ep_second_best >= 0.10 - grade::EDGE_EPS;
-        let band_change = grade::outcome_band(self.ep_after) > grade::outcome_band(self.ep_second_best);
+        let band_change =
+            grade::outcome_band(self.ep_after) > grade::outcome_band(self.ep_second_best);
         loss <= 0.02 + grade::EDGE_EPS
             && !self.recapture
             && self.ep_before >= 0.37 - grade::EDGE_EPS
@@ -121,7 +122,10 @@ fn unique_good_great_rule_beats_the_legacy_confusion_ratchet() {
         let expected = row.chesscom_class == "great";
         assert!(expected || row.chesscom_class == "best", "{}", row.name);
         before.add(expected, row.legacy_great());
-        after.add(expected, grade::classify(&row.facts()).class == MoveClass::Great);
+        after.add(
+            expected,
+            grade::classify(&row.facts()).class == MoveClass::Great,
+        );
     }
     assert_eq!(
         before,
@@ -138,8 +142,14 @@ fn unique_good_great_rule_beats_the_legacy_confusion_ratchet() {
         before.balanced_accuracy(),
         after.balanced_accuracy()
     );
-    assert!(after.fp <= MAX_FALSE_GREAT, "Great false positives: {after:?}");
-    assert!(after.tn >= MIN_BEST_SPECIFICITY_COUNT, "Best specificity: {after:?}");
+    assert!(
+        after.fp <= MAX_FALSE_GREAT,
+        "Great false positives: {after:?}"
+    );
+    assert!(
+        after.tn >= MIN_BEST_SPECIFICITY_COUNT,
+        "Best specificity: {after:?}"
+    );
     assert!(
         after.balanced_accuracy() + 1e-9 >= MIN_BALANCED_ACCURACY,
         "balanced accuracy fell below the ratchet: {:.4} < {MIN_BALANCED_ACCURACY:.4}",
