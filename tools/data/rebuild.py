@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -28,6 +30,8 @@ PGN_NAME = (
 CSV_SHA256 = "a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0"
 PGN_SHA256 = "0089e8896924a5a370d7213f3336dd1a72f7d6ec9e1449ff8117917d3d2442df"
 JOINED_SHA256 = "6edaf4f9034fd21824059c9873203e3ea8754b4866a784597689edfef8423c22"
+JOINED_GZIP_MTIME = 1795619543  # 2026-11-25T16:12:23+01:00, recovered from the original audit.
+JOINED_GZIP_FILENAME = "moves-with-context.csv.gz.tmp"
 JOIN_REQUIREMENTS = ("python-chess==1.999", "chess==1.11.2")
 
 
@@ -118,12 +122,14 @@ def build_obf(
     root: Path,
     join_python: Path,
     env: dict[str, str],
-    gzip_mtime: int,
+    gzip_python: str | None,
 ) -> dict[str, str]:
     obf = root / "open-brilly-finder"
+    work = obf / ".rebuild"
     raw_csv = obf / "chesscom-review-moves.csv.gz"
     pgn = obf / "pgn" / PGN_NAME
     joined = obf / "moves-with-context.csv.gz"
+    intermediate = work / "moves-with-context-zlib-ng.csv.gz"
     download(SOURCE_ROOT + CSV_RELATIVE, raw_csv, CSV_SHA256)
     download(SOURCE_ROOT + PGN_RELATIVE, pgn, PGN_SHA256)
     if joined.is_file() and sha256(joined) == JOINED_SHA256:
@@ -136,17 +142,56 @@ def build_obf(
             "join",
             "--csv", str(raw_csv),
             "--pgn", str(pgn),
+            "--output", str(intermediate),
+            "--stats", str(work / "join-stats.json"),
+            "--gzip-mtime", "0",
+        ], repo, env)
+        if gzip_python:
+            compressor = [gzip_python]
+        elif os.name == "nt" and shutil.which("py"):
+            # The pinned artifact predates the join venv's zlib-ng build. Python 3.12 on this
+            # worker uses standard zlib and reproduces its stream; --gzip-python overrides this.
+            compressor = ["py", "-3.12"]
+        else:
+            compressor = [str(join_python)]
+        compression_stats = work / "compression-stats.json"
+        run([
+            *compressor,
+            str(repo / "tools/data/recompress_gzip.py"),
+            "--source", str(intermediate),
             "--output", str(joined),
-            "--stats", str(obf / "join-stats.json"),
-            "--gzip-mtime", str(gzip_mtime),
+            "--original-filename", JOINED_GZIP_FILENAME,
+            "--gzip-mtime", str(JOINED_GZIP_MTIME),
+            "--stats", str(compression_stats),
         ], repo, env)
         actual = sha256(joined)
         if actual != JOINED_SHA256:
+            compression = json.loads(compression_stats.read_text(encoding="utf-8"))
             raise ValueError(
                 "joined CSV SHA-256 mismatch: "
-                f"expected {JOINED_SHA256}, got {actual}; gzip_mtime={gzip_mtime}. "
-                "The independently replayed output is left in place for diagnosis."
+                f"expected {JOINED_SHA256}, got {actual}; "
+                f"gzip_mtime={JOINED_GZIP_MTIME}, "
+                f"zlib={compression['zlib_runtime_version']}. The replayed output and "
+                "compression audit are left in place for diagnosis."
             )
+        join_stats_path = obf / "join-stats.json"
+        join_stats = json.loads((work / "join-stats.json").read_text(encoding="utf-8"))
+        compression = json.loads(compression_stats.read_text(encoding="utf-8"))
+        join_stats.update({
+            "output_sha256": actual,
+            "output_bytes": joined.stat().st_size,
+            "gzip_mtime": JOINED_GZIP_MTIME,
+            "gzip_filename": JOINED_GZIP_FILENAME,
+            "compression": compression,
+        })
+        temporary = join_stats_path.with_name(f".{join_stats_path.name}.tmp-{os.getpid()}")
+        join_stats_path.parent.mkdir(parents=True, exist_ok=True)
+        with temporary.open("w", encoding="utf-8", newline="\n") as output:
+            json.dump(join_stats, output, indent=2, sort_keys=True)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, join_stats_path)
     run([
         str(join_python), str(repo / "tools/openply-ml/obf_join.py"),
         "verify", "--csv", str(joined),
@@ -209,7 +254,10 @@ def main() -> None:
         type=Path,
         default=Path(os.environ.get("CARGO_TARGET_DIR", DEFAULT_TARGET)),
     )
-    parser.add_argument("--gzip-mtime", type=int, default=0)
+    parser.add_argument(
+        "--gzip-python",
+        help="standard-zlib Python used to reproduce the historical joined gzip (default: py -3.12)",
+    )
     args = parser.parse_args()
     repo = args.repo_root.resolve()
     root = args.data_root.resolve()
@@ -224,7 +272,7 @@ def main() -> None:
     if args.stage == "setup":
         print(f"join interpreter ready: {join_python}", flush=True)
         return
-    result = build_obf(repo, root, join_python, env, args.gzip_mtime)
+    result = build_obf(repo, root, join_python, env, args.gzip_python)
     if args.stage in {"phase1", "phase2", "all"}:
         build_phase1(repo, root, args.python, env)
     if args.stage in {"phase2", "all"}:
