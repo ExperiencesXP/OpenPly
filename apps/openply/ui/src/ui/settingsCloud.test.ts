@@ -11,11 +11,13 @@ function switchState(html: string, key: string): string | undefined {
 }
 
 describe('cloud evaluations settings', () => {
-  it('renders two switches, both off by default', () => {
+  it('renders three switches, all off by default', () => {
     const html = cloudSection(DEFAULT_SETTINGS);
     expect(switchState(html, 'cloud_evals')).toBe('false');
+    expect(switchState(html, 'cloud_cdb_evals')).toBe('false');
     expect(switchState(html, 'cloud_import_evals')).toBe('false');
     expect(html).toContain('Use Lichess cloud evaluations');
+    expect(html).toContain('Use chessdb.cn evaluations');
     expect(html).toContain('when importing Lichess games');
   });
 

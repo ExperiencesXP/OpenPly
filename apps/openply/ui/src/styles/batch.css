@@ -331,8 +331,19 @@
 /* ---------------------------------------------------------------- review: Deepen ---- */
 
 .an-source {
+  flex: 0 0 132px;
+  width: 132px;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  overflow: hidden;
   color: var(--c-great);
   font-weight: var(--fw-bold);
+  text-overflow: ellipsis;
+  visibility: hidden;
+}
+.an-source.is-active {
+  visibility: visible;
 }
 
 .an-deepen {
@@ -477,6 +488,11 @@
 
 .app[data-layout='stack'] .an-deepen-to {
   display: none;
+}
+.app[data-layout='stack'] .an-source {
+  flex-basis: 94px;
+  width: 94px;
+  font-size: var(--fs-2xs);
 }
 
 @media (prefers-reduced-motion: reduce) {

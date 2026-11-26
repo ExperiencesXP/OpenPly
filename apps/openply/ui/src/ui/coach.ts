@@ -5,6 +5,7 @@ import type { AppState } from '../state/store';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { navTargets } from '../logic/nav';
+import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { userColor } from '../state/selectors';
 import './brilliant.css';
@@ -47,6 +48,17 @@ function shell(
 
 export function renderCoach(s: AppState): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
+  if (!hasEngineAnalysis(s.bundle) && !s.explore) {
+    return shell(
+      s,
+      'intro',
+      '<h2>No engine analysis yet</h2>',
+      '<p>Step through the moves or play a variation on the board. Grades and evaluations will fill in here when the first pass is ready.</p>',
+      '',
+      '',
+      'unanalysed',
+    );
+  }
 
   if (s.explore) {
     const ex = s.explore;

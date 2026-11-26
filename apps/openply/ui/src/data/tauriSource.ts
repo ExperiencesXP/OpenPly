@@ -236,6 +236,10 @@ export class TauriSource implements AppSource {
     return call<RequestOutcome>('request_analysis', { id, target: target ?? null });
   }
 
+  prioritiseAnalysis(id: string): Promise<boolean> {
+    return call<boolean>('prioritise_analysis', { id });
+  }
+
   requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport> {
     return call<BatchReport>('request_analysis_batch', { ids, target: target ?? null });
   }

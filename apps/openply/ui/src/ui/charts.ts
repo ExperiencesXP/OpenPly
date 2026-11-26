@@ -3,7 +3,8 @@ import { evenPaceRemaining, formatClock, hasClockData } from '../logic/clock';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { moveLabel } from '../logic/insights';
 import { analysisRev } from '../logic/refine';
-import { whiteSeries } from '../state/selectors';
+import { whiteSeries, totalPlies } from '../state/selectors';
+import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
 
@@ -122,7 +123,7 @@ export class EvalGraph extends Chart {
     const h = this.svgHost.clientHeight;
     if (w < 10 || h < 10) return;
     const analysis = s.bundle.analysis;
-    this.total = analysis.plies.length;
+    this.total = totalPlies(s);
     const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.class_labels ? JSON.stringify(s.settings.class_labels) : ''}`;
     this.w = w;
     this.h = h;
@@ -138,6 +139,15 @@ export class EvalGraph extends Chart {
   }
 
   private build(s: AppState, w: number, h: number): void {
+    if (!s.bundle || !hasEngineAnalysis(s.bundle)) {
+      this.cursor = null;
+      this.describe = () => 'No engine analysis yet';
+      this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="No engine analysis yet">
+        <rect class="g-bg" width="${w}" height="${h}" rx="6"/>
+        <text class="c-axis" x="12" y="${Math.max(18, h / 2)}">No engine analysis yet</text>
+      </svg>`;
+      return;
+    }
     const series = whiteSeries(s);
     const plies = s.bundle!.analysis.plies;
     const small = h < 64;
@@ -192,7 +202,7 @@ export class ClockStrip extends Chart {
     const w = this.svgHost.clientWidth;
     const h = this.svgHost.clientHeight;
     if (w < 10 || h < 10) return;
-    this.total = s.bundle.analysis.plies.length;
+    this.total = totalPlies(s);
     this.w = w;
     this.h = h;
     const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${w}|${h}|${s.layout.mode}`;
@@ -230,8 +240,8 @@ export class ClockStrip extends Chart {
       if (ply === 0) return `Both clocks ${formatClock(init)}`;
       const m = game.moves[ply - 1];
       const p = plies[ply - 1] as PlyAnalysis | undefined;
-      if (!m || !p) return '';
-      return `${moveLabel(p)} \u00b7 ${formatClock(m.clock_ms)} left`;
+      if (!m) return '';
+      return p ? `${moveLabel(p)} · ${formatClock(m.clock_ms)} left` : `${m.san} · ${formatClock(m.clock_ms)} left`;
     };
     const legend = small
       ? ''

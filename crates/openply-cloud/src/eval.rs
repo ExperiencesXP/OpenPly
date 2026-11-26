@@ -22,7 +22,7 @@
 //!   move. `pvs` is ordered best first. `multiPv` above 5 is clamped by the server to 5, and the
 //!   stored depth differs between the 1-PV and the 3+-PV entries of a position.
 
-use openply_core::{PositionEval, Score};
+use openply_core::{Backend, PositionEval, Score};
 use serde::{Deserialize, Serialize};
 
 /// One principal variation of a cloud eval.
@@ -71,6 +71,9 @@ pub struct CloudEval {
     pub depth: u32,
     #[serde(default)]
     pub pvs: Vec<CloudPv>,
+    /// Provider stamp carried through the shared cache; absent means a Lichess response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Backend>,
 }
 
 impl CloudEval {
@@ -110,7 +113,7 @@ impl CloudEval {
             fen: fen.to_string(),
             depth: self.depth_u16(),
             lines,
-            source: Some(openply_core::Backend::Cloud),
+            source: self.source.or(Some(Backend::Lichess)),
         }
     }
 
@@ -144,6 +147,7 @@ mod tests {
             knodes: 119_133,
             depth,
             pvs,
+            source: None,
         }
     }
 
@@ -161,7 +165,7 @@ mod tests {
         let converted = payload.to_position_eval(AFTER_E4, 3);
         assert_eq!(converted.depth, 60);
         assert_eq!(converted.fen, AFTER_E4);
-        assert_eq!(converted.source, Some(openply_core::Backend::Cloud));
+        assert_eq!(converted.source, Some(openply_core::Backend::Lichess));
         let line = converted.best().expect("one line");
         assert_eq!(line.uci, "e7e5");
         assert_eq!(line.pv, vec!["e7e5", "g1f3", "b8c6"]);

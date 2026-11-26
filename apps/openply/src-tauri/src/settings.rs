@@ -33,6 +33,8 @@ pub const KEY_ENGINE_THREADS: &str = "engine.threads";
 pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
 /// Opt-in use of Lichess's cloud evaluations to seed local analysis (off by default).
 pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
+/// Opt-in use of chessdb.cn's cloud evaluations after Lichess (off by default).
+pub const KEY_CDB_EVALS: &str = "cloud.cdb_evals";
 /// Opt-in keeping of Lichess's own server analysis when importing Lichess games (off by default).
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
 
@@ -150,6 +152,9 @@ pub struct Settings {
     /// game to a server, and all it sends is the FEN of each position it asks about.
     #[serde(default)]
     pub cloud_evals: Option<bool>,
+    /// Look positions up in chessdb.cn after a Lichess miss (`cloud.cdb_evals`). Off by default.
+    #[serde(default)]
+    pub cloud_cdb_evals: Option<bool>,
     /// Keep Lichess's own server analysis (`[%eval …]`) for imported Lichess games as an analysis
     /// seed (`cloud.lichess_import_evals`). Off by default.
     #[serde(default)]
@@ -176,6 +181,7 @@ impl Default for Settings {
             engine_threads: None,
             sealed_live: Some(false),
             cloud_evals: Some(false),
+            cloud_cdb_evals: Some(false),
             cloud_import_evals: Some(false),
         }
     }
@@ -227,6 +233,7 @@ impl Settings {
         settings.engine_threads = read(archive, KEY_ENGINE_THREADS);
         settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
         settings.cloud_evals = Some(read(archive, KEY_CLOUD_EVALS).unwrap_or(false));
+        settings.cloud_cdb_evals = Some(read(archive, KEY_CDB_EVALS).unwrap_or(false));
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
         settings
     }
@@ -255,6 +262,11 @@ impl Settings {
         write(archive, KEY_ENGINE_THREADS, &self.engine_threads)?;
         write(archive, KEY_SEALED_LIVE, &self.sealed_live.unwrap_or(false))?;
         write(archive, KEY_CLOUD_EVALS, &self.cloud_evals.unwrap_or(false))?;
+        write(
+            archive,
+            KEY_CDB_EVALS,
+            &self.cloud_cdb_evals.unwrap_or(false),
+        )?;
         write(
             archive,
             KEY_CLOUD_IMPORT_EVALS,
@@ -303,6 +315,11 @@ impl Settings {
     /// Whether Lichess cloud evaluations may seed analysis (default off).
     pub fn cloud_evals_enabled(&self) -> bool {
         self.cloud_evals.unwrap_or(false)
+    }
+
+    /// Whether chessdb.cn evaluations may seed analysis after Lichess (default off).
+    pub fn cdb_evals_enabled(&self) -> bool {
+        self.cloud_cdb_evals.unwrap_or(false)
     }
 
     /// Whether Lichess's own server analysis is kept when importing Lichess games (default off).
@@ -360,6 +377,8 @@ mod tests {
         );
         assert!(!settings.cloud_evals_enabled());
         assert!(!settings.cloud_import_evals_enabled());
+        assert_eq!(settings.cloud_cdb_evals, Some(false), "CDB evals are off");
+        assert!(!settings.cdb_evals_enabled());
     }
 
     #[test]
@@ -370,6 +389,7 @@ mod tests {
         let settings = Settings {
             cloud_evals: Some(true),
             cloud_import_evals: Some(true),
+            cloud_cdb_evals: Some(true),
             ..Settings::default()
         };
         settings.save(&archive).unwrap();
@@ -385,6 +405,11 @@ mod tests {
         let loaded = Settings::load(&archive);
         assert!(loaded.cloud_evals_enabled());
         assert!(loaded.cloud_import_evals_enabled());
+        assert!(loaded.cdb_evals_enabled());
+        assert_eq!(
+            archive.get_setting(KEY_CDB_EVALS).unwrap(),
+            Some(serde_json::json!(true))
+        );
     }
 
     #[test]

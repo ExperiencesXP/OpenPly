@@ -197,9 +197,31 @@ struct Job {
     cancel: watch::Receiver<bool>,
 }
 
-/// The receiving end of the queue, owned by the worker task. Opaque on purpose: only [`Worker::run`]
-/// reads jobs.
-pub struct Jobs(mpsc::UnboundedReceiver<Job>);
+/// The receiving end of the queue, owned by the worker task. Buffering lets the worker honour a
+/// changed pending order instead of being stuck with the channel's original arrival order.
+pub struct Jobs {
+    receiver: mpsc::UnboundedReceiver<Job>,
+    buffered: Vec<Job>,
+}
+
+impl Jobs {
+    async fn next(&mut self, state: &Arc<Mutex<QueueState>>) -> Option<Job> {
+        if self.buffered.is_empty() {
+            self.buffered.push(self.receiver.recv().await?);
+        }
+        while let Ok(job) = self.receiver.try_recv() {
+            self.buffered.push(job);
+        }
+        let preferred = lock(state)
+            .pending
+            .first()
+            .map(|id| id.as_str().to_string());
+        let index = preferred
+            .and_then(|id| self.buffered.iter().position(|job| job.id.as_str() == id))
+            .unwrap_or(0);
+        Some(self.buffered.remove(index))
+    }
+}
 
 /// The queue's pause switch. While it is on, the worker starts no new game and the engine searches
 /// no new position; a search already running finishes.
@@ -349,7 +371,10 @@ impl AnalysisQueue {
                 state: state.clone(),
                 events,
             },
-            Jobs(rx),
+            Jobs {
+                receiver: rx,
+                buffered: Vec::new(),
+            },
             state,
         )
     }
@@ -428,6 +453,30 @@ impl AnalysisQueue {
             cancel: cancel_rx,
         });
         RequestOutcome::Queued
+    }
+
+    /// Move a waiting game to the front of the pending queue. The running game is never cancelled
+    /// or paused; the prioritised game is simply the next one the worker selects.
+    pub fn prioritise(&self, id: &str) -> bool {
+        let waiting = {
+            let mut state = lock(&self.state);
+            let Some(index) = state
+                .pending
+                .iter()
+                .position(|pending| pending.as_str() == id)
+            else {
+                return false;
+            };
+            if index > 0 {
+                let job = state.pending.remove(index);
+                state.pending.insert(0, job);
+            }
+            true
+        };
+        if waiting {
+            self.notify();
+        }
+        waiting
     }
 
     /// Stop a queued or running game. `false` when it was not in the queue at all.
@@ -544,13 +593,17 @@ impl Context<'_> {
 impl Worker {
     /// Drain the queue until every request has been handled.
     pub async fn run(mut self, jobs: Jobs) {
-        let mut jobs = jobs.0;
+        let mut jobs = jobs;
+        let shared_state = self.state.clone();
         let gate = lock(&self.state).pause.clone();
         self.engine.attach_pause(gate.clone());
-        while let Some(job) = jobs.recv().await {
-            // A paused queue starts nothing new; the held job may be cancelled while it waits, in
-            // which case `handle_job` drops it.
+        loop {
+            // Select only after the gate opens: a job prioritised while the queue is paused must be
+            // the one the worker takes next, not the request that happened to arrive first.
             gate.wait_resumed().await;
+            let Some(job) = jobs.next(&shared_state).await else {
+                break;
+            };
             let Worker {
                 archive,
                 runner,
@@ -686,10 +739,17 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
     lock(context.state).set_plan(&id, total, first.min(ladder.len()));
 
     if plan.is_empty() {
+        let seed_depth = seed
+            .iter()
+            .filter(|position| !position.lines.is_empty())
+            .map(|position| position.depth)
+            .min()
+            .unwrap_or(0);
         let stored = lock(context.archive)
             .get_analysis(&game.id, None)
             .ok()
-            .flatten();
+            .flatten()
+            .filter(|stored| stored.depth >= seed_depth);
         if let Some(stored) = stored {
             // Already at least as deep as asked: nothing to search, nothing to store.
             tracing::info!(game = %id, depth = stored.depth, "analysis already at the target");
@@ -983,7 +1043,16 @@ mod tests {
                 lock(&self.log.seeds).push(request.seed.len());
                 lock(&self.log.games).push(request.game.id.as_str().to_string());
                 let total = request.game.moves.len() + 1;
-                let mut evals = deep_evals(request.game, 0);
+                let mut evals = if request.passes.is_empty() {
+                    // The real engine returns the seed unchanged when there is no pass left to run.
+                    GameEvals {
+                        game_id: request.game.id.clone(),
+                        profile: testing::profile(),
+                        positions: request.seed.to_vec(),
+                    }
+                } else {
+                    deep_evals(request.game, 0)
+                };
                 for (pass_index, pass) in request.passes.iter().enumerate() {
                     let depth = pass_depth(Some(pass));
                     for index in 0..total {
@@ -1317,6 +1386,36 @@ mod tests {
                 .unwrap()
                 .depth,
             24
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn deeper_cloud_seeds_replace_a_shallower_stored_analysis() {
+        let harness = harness_analysed(Settings::default(), None);
+        let mut cloud = deep_evals(&harness.game, 60);
+        for position in &mut cloud.positions {
+            position.source = Some(openply_core::Backend::Cloud);
+        }
+        lock(&harness.archive).put_evals(&cloud).unwrap();
+
+        harness.queue.request(&harness.id(), Deep);
+        let events = wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        harness.idle().await;
+
+        let stored = lock(&harness.archive)
+            .get_analysis(&harness.game.id, None)
+            .unwrap()
+            .expect("the cloud-seeded analysis is stored");
+        assert_eq!(stored.depth, 60, "the stale depth-12 grades are replaced");
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 1);
+        assert!(
+            lock(&harness.log.passes)[0].is_empty(),
+            "no local search pass"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| { event.status == AnalysisPhase::Complete && event.depth == 60 })
         );
     }
 
@@ -1713,6 +1812,64 @@ mod tests {
             1,
             "{games:?}"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prioritising_a_waiting_game_runs_it_next() {
+        let harness = harness(Settings::default(), None);
+        harness.queue.set_paused(true);
+        let first = harness.id();
+        for id in [first.as_str(), "chesscom:b1", "chesscom:b2"] {
+            if id != first {
+                harness.add_game(id);
+            }
+            harness.queue.request(id, Fast);
+        }
+
+        assert!(harness.queue.prioritise("chesscom:b2"));
+        assert_eq!(
+            harness
+                .queue
+                .snapshot()
+                .queued
+                .iter()
+                .map(|entry| entry.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["chesscom:b2", first.as_str(), "chesscom:b1"]
+        );
+
+        harness.queue.set_paused(false);
+        wait_for_n(AnalysisPhase::Complete, 3, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(
+            lock(&harness.log.games).clone(),
+            vec!["chesscom:b2".to_string(), first, "chesscom:b1".to_string()]
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prioritising_does_not_interrupt_the_running_game() {
+        let harness = harness(Settings::default(), Some(Duration::from_millis(3)));
+        for id in ["chesscom:b1", "chesscom:b2"] {
+            harness.add_game(id);
+        }
+        let first = harness.id();
+        harness.queue.request(&first, Maximum);
+        wait_for(AnalysisPhase::Running, &harness.sink).await;
+        harness.queue.request("chesscom:b1", Fast);
+        harness.queue.request("chesscom:b2", Fast);
+
+        assert!(harness.queue.prioritise("chesscom:b2"));
+        let snapshot = harness.queue.snapshot();
+        assert_eq!(snapshot.active.map(|entry| entry.id), Some(first.clone()));
+        assert_eq!(snapshot.queued[0].id, "chesscom:b2");
+
+        wait_for_n(AnalysisPhase::Complete, 3, &harness.sink).await;
+        harness.idle().await;
+        let games = lock(&harness.log.games).clone();
+        assert_eq!(games[0], first, "the active game was never interrupted");
+        assert_eq!(games[1], "chesscom:b2");
+        assert_eq!(games[2], "chesscom:b1");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
