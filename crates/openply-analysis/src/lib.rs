@@ -946,6 +946,31 @@ mod tests {
         GradeOptions::default()
     }
 
+    fn one_move_analysis(
+        fen: &str,
+        san: &str,
+        uci: &str,
+        second_uci: &str,
+        reply_uci: &str,
+    ) -> GameAnalysis {
+        let mut game = game(&[(san, uci)]);
+        game.initial_fen = fen.to_string();
+        let evals = evals(
+            &game,
+            vec![
+                (
+                    20,
+                    vec![
+                        line(uci, 100, &[uci], 20),
+                        line(second_uci, -300, &[second_uci], 20),
+                    ],
+                ),
+                (20, vec![line(reply_uci, -100, &[reply_uci], 20)]),
+            ],
+        );
+        grade_game(&game, &evals, &context(), &options(), 0).expect("one-move position grades")
+    }
+
     #[test]
     fn wrong_number_of_evaluations_is_a_length_error() {
         let game = game(&[("e4", "e2e4")]);
@@ -1010,6 +1035,18 @@ mod tests {
         assert_eq!(analysis.grading.rules_version, RULES_VERSION);
         assert!(analysis.plies[0].motifs.is_empty());
         assert!(analysis.ratings.white.is_some());
+    }
+
+    #[test]
+    fn a_check_evasion_is_best_not_great_even_when_it_is_the_only_good_move() {
+        let analysis = one_move_analysis(
+            "k3r3/8/8/8/8/8/8/4K3 w - - 0 1",
+            "Kd1",
+            "e1d1",
+            "e1f1",
+            "a8b7",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Best);
     }
 
     #[test]
