@@ -265,7 +265,7 @@ describe('requested insights UX', () => {
     ];
     const r = { ...base, brilliants: moves };
     const html = renderBrilliants(r, state(r));
-    expect(html).toContain('Brilliant moves');
+    expect(html).toContain('Brilliant and Great moves');
     expect(html).toContain('1 Brilliant');
     expect(html).toContain('1 Great');
     expect(html).toContain('data-fen-after=');

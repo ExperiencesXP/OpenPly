@@ -519,7 +519,7 @@ export function renderBrilliants(r: InsightsReport, s: RenderState): string {
   const brilliant = r.brilliants.filter((m) => m.class === 'brilliant').length;
   const great = r.brilliants.length - brilliant;
   const counts = `<div class="ins-brilliant-counts" aria-label="Moves in the selected period"><span data-class="brilliant">${plural(brilliant, 'Brilliant', 'Brilliants')}</span><span data-class="great">${plural(great, 'Great', 'Greats')}</span></div>`;
-  const head = `<div class="ins-sec-head ins-brilliant-head"><div><h2 id="insBrilliantH">Brilliant moves</h2><p>Your Brilliant and Great moves in the selected period. Open one to revisit the exact position in Review.</p></div>${counts}</div>`;
+  const head = `<div class="ins-sec-head ins-brilliant-head"><div><h2 id="insBrilliantH">Brilliant and Great moves</h2><p>Your Brilliant and Great moves in the selected period. Open one to revisit the exact position in Review.</p></div>${counts}</div>`;
   if (r.brilliants.length === 0) {
     const text = r.games_analysed === 0 ? 'Brilliant and Great moves appear once your games are analysed.' : 'No Brilliant or Great moves in this period.';
     return `<section class="ins-sec" aria-labelledby="insBrilliantH" data-section="brilliants">${head}<p class="ins-empty">${text}</p></section>`;
