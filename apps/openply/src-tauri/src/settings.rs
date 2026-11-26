@@ -403,6 +403,21 @@ mod tests {
     }
 
     #[test]
+    fn explorer_token_round_trips_and_is_redacted_from_debug() {
+        let (_dir, archive) = archive();
+        let settings = Settings {
+            lichess_explorer_token: Some("test-secret-token".into()),
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.lichess_explorer_token.as_deref(), Some("test-secret-token"));
+        let debug = format!("{loaded:?}");
+        assert!(!debug.contains("test-secret-token"), "{debug}");
+        assert!(debug.contains("[redacted]"));
+    }
+
+    #[test]
     fn json_field_names_are_the_ui_wire_names() {
         let json = serde_json::to_value(Settings::default()).unwrap();
         let object = json.as_object().unwrap();
