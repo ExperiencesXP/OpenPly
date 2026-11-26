@@ -51,7 +51,10 @@ fn old_accounts_migrate_to_owned_and_keep_later_flag_changes() {
     assert_eq!(archive.schema_version().unwrap(), SCHEMA_VERSION);
     let accounts = archive.list_accounts().unwrap();
     assert_eq!(accounts.len(), 1);
-    assert!(accounts[0].is_owner, "pre-owner-flag accounts were the user's own");
+    assert!(
+        accounts[0].is_owner,
+        "pre-owner-flag accounts were the user's own"
+    );
     archive
         .set_account_owner(Platform::ChessCom, "alice", false)
         .unwrap();
@@ -105,11 +108,17 @@ fn owner_side_is_derived_from_owner_accounts_not_stored_colour() {
         let row = rows.iter().find(|row| row.id.as_str() == id).unwrap();
         (row.owner_side, row.user_color)
     };
-    assert_eq!(side(single.id.as_str()), (OwnerSide::White, Some(Color::White)));
+    assert_eq!(
+        side(single.id.as_str()),
+        (OwnerSide::White, Some(Color::White))
+    );
     assert_eq!(side(both.id.as_str()), (OwnerSide::Both, None));
     assert_eq!(side(wrong_platform.id.as_str()), (OwnerSide::Neither, None));
     assert_eq!(side(neither.id.as_str()), (OwnerSide::Neither, None));
-    assert_eq!(side(pasted.id.as_str()), (OwnerSide::White, Some(Color::White)));
+    assert_eq!(
+        side(pasted.id.as_str()),
+        (OwnerSide::White, Some(Color::White))
+    );
     assert_eq!(side(unknown.id.as_str()), (OwnerSide::Neither, None));
 }
 
@@ -134,7 +143,10 @@ fn owner_side_rederives_after_flag_changes_and_account_removal() {
         .unwrap();
     let rows = archive.list_games(&GameQuery::default()).unwrap();
     assert_eq!(rows[0].owner_side, OwnerSide::Neither);
-    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().user_color, None);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().user_color,
+        None
+    );
 
     archive
         .set_account_owner(Platform::ChessCom, "Alice", true)
@@ -149,7 +161,10 @@ fn owner_side_rederives_after_flag_changes_and_account_removal() {
     archive.remove_account(Platform::ChessCom, "Alice").unwrap();
     let rows = archive.list_games(&GameQuery::default()).unwrap();
     assert_eq!(rows[0].owner_side, OwnerSide::Neither);
-    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().user_color, None);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().user_color,
+        None
+    );
 }
 
 #[test]
@@ -1156,7 +1171,10 @@ fn a_stored_game_round_trips_every_field() {
     let mut expected = stored.clone();
     expected.alternate_ids = openply_core::ids::content_ids_for_game(&stored);
     expected.user_color = None;
-    assert_eq!(read, expected, "OTB has no platform account, so its derived owner side is Neither");
+    assert_eq!(
+        read, expected,
+        "OTB has no platform account, so its derived owner side is Neither"
+    );
 }
 
 #[test]
