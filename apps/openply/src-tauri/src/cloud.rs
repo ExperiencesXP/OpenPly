@@ -1,12 +1,12 @@
-//! Opt-in Lichess cloud evaluations, wired into the analysis queue.
+//! Opt-in Lichess and chessdb.cn cloud evaluations, wired into the analysis queue.
 //!
 //! The queue's worker asks this module for seed evals before it runs a game's passes
-//! ([`crate::queue`]). Everything that talks to lichess.org lives in `openply-cloud`; this module
+//! ([`crate::queue`]). Everything that talks to the providers lives in `openply-cloud`; this module
 //! is the app's half: where the answers are cached (the archive's position-level cache), which
 //! positions are worth asking about, and the process-wide seeder that keeps one request in flight.
 //!
-//! Nothing happens unless `cloud.lichess_evals` is on. When it is on, the only thing that leaves the
-//! machine is the FEN of a position the local engine was about to search anyway.
+//! Nothing happens unless `cloud.lichess_evals` or `cloud.cdb_evals` is on. When either is on, the
+//! only thing that leaves the machine is the FEN of a position the local engine was about to search.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};

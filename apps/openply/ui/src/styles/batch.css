@@ -333,6 +333,9 @@
 .an-source {
   flex: 0 0 132px;
   width: 132px;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
   overflow: hidden;
   color: var(--c-great);
   font-weight: var(--fw-bold);

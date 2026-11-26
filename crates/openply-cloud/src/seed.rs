@@ -146,7 +146,7 @@ impl CloudSeeder {
                     }
                 }
                 Err(CloudError::RateLimited | CloudError::CdbRateLimited) => {
-                    tracing::info!("lichess.org rate limited cloud evals; lookups are paused");
+                    tracing::info!("cloud provider rate limited evals; lookups are paused");
                     stats.stopped_early = true;
                     break;
                 }
