@@ -109,6 +109,8 @@ export class Shell {
       live: this.live,
       go: (r) => this.navigate(r),
       toast,
+      getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
+      updateAccuracyMethod: (accuracy_method) => this.review.ctl.updateSettings({ accuracy_method }),
     });
     this.train = new TrainView(this.view('train'), {
       source,

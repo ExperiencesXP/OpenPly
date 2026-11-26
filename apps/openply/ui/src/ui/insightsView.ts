@@ -1,5 +1,6 @@
 import type { AnalysisProgress, AppSource } from '../data/appTypes';
 import type { InsightsReport } from '../data/insightsTypes';
+import type { AccuracyMethod } from '../data/types';
 import { engineHealth } from '../logic/engine';
 import {
   AnalyseQueue,
@@ -18,7 +19,9 @@ import { formatPlayed } from '../logic/library';
 import type { Route } from '../logic/router';
 import type { LiveModel } from '../state/live';
 import { drawLineChart, nearestPoint, speedColor, type ChartDraw, type ChartPoint } from './insightsCharts';
-import { renderAnalysedBar, renderBody, renderFilters, type RenderState } from './insightsRender';
+import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
+import { mountInsightBoards } from './insightsBoards';
+import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, type RenderState } from './insightsRender';
 import { escapeHtml } from './icons';
 
 interface Deps {
@@ -26,6 +29,8 @@ interface Deps {
   live: LiveModel;
   go(route: Route): void;
   toast(message: string): void;
+  getAccuracyMethod(): AccuracyMethod;
+  updateAccuracyMethod(method: AccuracyMethod): Promise<boolean>;
 }
 
 /** Reports older than this are recomputed when the screen is shown again. */
@@ -37,7 +42,7 @@ interface ChartRuntime {
   host: HTMLElement;
   id: 'accuracy' | 'rating';
   draw: ChartDraw;
-  index: number;
+  state: ChartInteractionState;
 }
 
 /**
@@ -64,16 +69,24 @@ export class InsightsView {
   private engineReady = true;
   private refreshTimer: number | null = null;
   private charts: ChartRuntime[] = [];
+  private chartStates: Record<'accuracy' | 'rating', ChartInteractionState> = {
+    accuracy: { ...initialChartInteraction },
+    rating: { ...initialChartInteraction },
+  };
+  private accuracyMethod: AccuracyMethod;
+  private accuracySaving = false;
+  private boardCleanup: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private lastWidth = 0;
   private pendingScroll: string | null = null;
 
-  private els!: { head: HTMLElement; filters: HTMLElement; analysed: HTMLElement; body: HTMLElement };
+  private els!: { head: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
   constructor(
     private readonly host: HTMLElement,
     private readonly deps: Deps,
   ) {
+    this.accuracyMethod = deps.getAccuracyMethod();
     this.build();
     deps.live.on((p) => this.onProgress(p));
   }
@@ -86,23 +99,23 @@ export class InsightsView {
         <div class="vh-title"><h1 id="insTitle" tabindex="-1">Insights</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
       </header>
       <div class="ins-tools" id="insTools">
-        <div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div>
+        <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
       </div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
-    this.els = { head: q('.ins-head'), filters: q('#insFilters'), analysed: q('#insAnalysed'), body: q('#insBody') };
+    this.els = { head: q('.ins-head'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), analysed: q('#insAnalysed'), body: q('#insBody') };
     this.host.setAttribute('aria-labelledby', 'insTitle');
     this.els.filters.innerHTML = renderFilters(this.filters);
+    this.paintAccuracyMethod();
 
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
     this.els.body.addEventListener('pointermove', (e) => this.onChartPointer(e));
-    this.els.body.addEventListener('pointerleave', () => this.hideCursor());
     this.els.body.addEventListener('keydown', (e) => this.onChartKey(e));
-    this.els.body.addEventListener('focusout', (e) => {
-      if ((e.target as HTMLElement).closest('.ins-chart')) this.hideCursor();
-    });
+    this.els.body.addEventListener('focusout', (e) => this.onChartFocusOut(e));
+    document.addEventListener('click', (e) => this.onDocumentClick(e));
+    document.addEventListener('keydown', (e) => this.onDocumentKey(e));
     this.resizeObserver = new ResizeObserver(() => {
       const w = this.els.body.clientWidth;
       if (Math.abs(w - this.lastWidth) >= 2) {
@@ -135,7 +148,7 @@ export class InsightsView {
 
   /* -------------------------------------------------------------------- data */
 
-  private async load(): Promise<void> {
+  private async load(method = this.deps.getAccuracyMethod()): Promise<void> {
     const ticket = ++this.version;
     this.loading = true;
     this.refreshing = this.report != null;
@@ -147,6 +160,8 @@ export class InsightsView {
       const report = await this.deps.source.getInsights(wire);
       if (ticket !== this.version) return;
       this.report = report;
+      this.accuracyMethod = method;
+      this.chartStates = { accuracy: { ...initialChartInteraction }, rating: { ...initialChartInteraction } };
       this.loadedAt = Date.now();
       this.dirty = false;
       this.pickTabs(report);
@@ -193,6 +208,7 @@ export class InsightsView {
       expanded: this.expanded,
       speedTab: this.speedTab,
       ratingTab: this.ratingTab,
+      accuracyMethod: this.accuracyMethod,
       analyse: q
         ? { running: q.running, finished: q.finished, failed: q.failed, total: q.total, pending: q.pending }
         : null,
@@ -205,6 +221,8 @@ export class InsightsView {
     const s = this.state();
     const body = this.els.body;
     const top = body.scrollTop;
+    this.boardCleanup?.();
+    this.boardCleanup = null;
     body.innerHTML = renderBody(s);
     body.dataset['state'] = s.kind;
     this.host.dataset['state'] = s.kind;
@@ -216,7 +234,9 @@ export class InsightsView {
       count.textContent = r && r.games_considered > 0 ? `${r.games_considered.toLocaleString('en-US')} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
     }
     this.host.querySelector<HTMLElement>('#insTools')?.toggleAttribute('hidden', s.kind === 'empty-archive');
+    this.paintAccuracyMethod();
     this.drawCharts();
+    this.boardCleanup = mountInsightBoards(body);
     if (this.pendingScroll) {
       const id = this.pendingScroll;
       this.pendingScroll = null;
@@ -229,6 +249,10 @@ export class InsightsView {
 
   private paintAnalysed(): void {
     this.els.analysed.innerHTML = renderAnalysedBar(this.state());
+  }
+
+  private paintAccuracyMethod(): void {
+    this.els.accuracy.innerHTML = renderAccuracyMethod(this.accuracyMethod, this.accuracySaving);
   }
 
   private drawCharts(): void {
@@ -254,8 +278,19 @@ export class InsightsView {
       });
       frame.innerHTML = draw.svg;
       host.tabIndex = 0;
-      host.setAttribute('aria-label', `${accuracy ? 'Accuracy' : 'Rating'} chart. Arrow keys move between games, Enter opens the game.`);
-      this.charts.push({ host, id, draw, index: -1 });
+      host.setAttribute('aria-label', `${accuracy ? 'Accuracy' : 'Rating'} chart. Arrow keys move between games, Enter pins the tooltip. Enter on the widget opens the game.`);
+      let state = this.chartStates[id];
+      if (state.index != null && state.index >= draw.points.length) {
+        state = { ...initialChartInteraction };
+        this.chartStates[id] = state;
+      }
+      const chart: ChartRuntime = { host, id, draw, state };
+      this.charts.push(chart);
+      host.onpointerleave = () => {
+        const current = this.chartAt(host);
+        if (current) this.transitionChart(current, { type: 'leave' });
+      };
+      this.paintChartCursor(chart);
     }
   }
 
@@ -266,41 +301,70 @@ export class InsightsView {
     return host ? this.charts.find((c) => c.host === host) : undefined;
   }
 
+  private transitionChart(chart: ChartRuntime, event: Parameters<typeof reduceChartInteraction>[1]): void {
+    const next = reduceChartInteraction(chart.state, event, chart.draw.points.length);
+    if (next === chart.state) return;
+    chart.state = next;
+    this.chartStates[chart.id] = next;
+    this.paintChartCursor(chart);
+  }
+
+  private paintChartCursor(chart: ChartRuntime): void {
+    const p = chart.state.index == null ? undefined : chart.draw.points[chart.state.index];
+    if (p) this.showCursor(chart, p);
+    else this.hideCursor(chart);
+  }
+
   private onChartPointer(e: PointerEvent): void {
     const chart = this.chartAt(e.target);
-    if (!chart) return;
+    if (!chart || (e.target as Element).closest('.ins-tip')) return;
     const rect = chart.host.getBoundingClientRect();
     const p = nearestPoint(chart.draw.points, e.clientX - rect.left);
-    if (p) this.showCursor(chart, p);
+    const index = p ? chart.draw.points.indexOf(p) : -1;
+    if (index >= 0) this.transitionChart(chart, { type: 'hover', index });
   }
 
   private onChartKey(e: KeyboardEvent): void {
     const chart = this.chartAt(e.target);
     if (!chart || (e.target as HTMLElement) !== chart.host) return;
-    const pts = chart.draw.points;
-    if (pts.length === 0) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
-      const step = e.shiftKey ? 10 : 1;
-      let i = chart.index < 0 ? pts.length - 1 : chart.index;
-      if (e.key === 'ArrowLeft') i -= step;
-      else if (e.key === 'ArrowRight') i += step;
-      else i = e.key === 'Home' ? 0 : pts.length - 1;
-      i = Math.max(0, Math.min(pts.length - 1, i));
-      chart.index = i;
-      this.showCursor(chart, pts[i] as ChartPoint);
-    } else if (e.key === 'Enter' && chart.index >= 0) {
+      this.transitionChart(chart, { type: 'step', key: e.key, shift: e.shiftKey });
+    } else if (e.key === 'Enter') {
       e.preventDefault();
-      this.openGame((pts[chart.index] as ChartPoint).gameId);
+      this.transitionChart(chart, { type: 'toggle-lock' });
     }
   }
 
+  private onChartFocusOut(e: FocusEvent): void {
+    const chart = this.chartAt(e.target);
+    if (!chart || (e.relatedTarget instanceof Node && chart.host.contains(e.relatedTarget))) return;
+    this.transitionChart(chart, { type: 'leave' });
+  }
+
+  private onDocumentClick(e: MouseEvent): void {
+    if ((e.target as Element | null)?.closest('.ins-chart')) return;
+    this.dismissCharts('outside');
+  }
+
+  private onDocumentKey(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') return;
+    if (!this.charts.some((c) => c.state.index != null)) return;
+    e.preventDefault();
+    this.dismissCharts('escape');
+  }
+
+  private dismissCharts(type: 'escape' | 'outside'): void {
+    for (const chart of this.charts) this.transitionChart(chart, { type });
+    this.chartStates = { accuracy: { ...initialChartInteraction }, rating: { ...initialChartInteraction } };
+  }
+
   private showCursor(chart: ChartRuntime, p: ChartPoint): void {
-    chart.index = chart.draw.points.indexOf(p);
     const cursor = chart.host.querySelector<SVGGElement>('.ch-cursor');
-    const tip = chart.host.querySelector<HTMLElement>('.ins-tip');
+    const tip = chart.host.querySelector<HTMLButtonElement>('.ins-tip');
     if (!cursor || !tip) return;
     cursor.removeAttribute('hidden');
+    cursor.classList.toggle('is-locked', chart.state.locked);
     const line = cursor.querySelector<SVGLineElement>('.ch-cursor-line');
     const dot = cursor.querySelector<SVGCircleElement>('.ch-cursor-dot');
     line?.setAttribute('x1', String(p.x));
@@ -309,8 +373,10 @@ export class InsightsView {
     dot?.setAttribute('cy', String(p.y));
     dot?.setAttribute('fill', speedColor(p.series));
     const brief = this.report?.games[p.gameId];
+    const game = brief ? briefLabel(brief, p.gameId) : p.gameId;
     const accuracy = chart.id === 'accuracy';
-    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? `average ${p.rolling.toFixed(1)}%` : `average ${Math.round(p.rolling)}`}</span><small>${escapeHtml(formatPlayed(p.t))}${brief ? ` \u00b7 ${escapeHtml(briefLabel(brief, p.gameId))}` : ''}</small><small class="ins-tip-go">Click to open the game</small>`;
+    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? `average ${p.rolling.toFixed(1)}%` : `average ${Math.round(p.rolling)}`}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? 'Pinned · click the chart to unpin' : 'Click the chart to pin'}</small><small class="ins-tip-go">Open game in Review</small>`;
+    tip.setAttribute('aria-label', `Open ${game} in Review`);
     tip.hidden = false;
     const w = chart.host.clientWidth;
     const tw = tip.offsetWidth;
@@ -318,15 +384,15 @@ export class InsightsView {
     tip.style.left = `${left}px`;
     tip.style.top = `${Math.max(0, p.y - tip.offsetHeight - 14)}px`;
     chart.host.dataset['game'] = p.gameId;
+    chart.host.dataset['locked'] = String(chart.state.locked);
   }
 
-  private hideCursor(): void {
-    for (const c of this.charts) {
-      c.host.querySelector('.ch-cursor')?.setAttribute('hidden', '');
-      const tip = c.host.querySelector<HTMLElement>('.ins-tip');
-      if (tip) tip.hidden = true;
-      delete c.host.dataset['game'];
-    }
+  private hideCursor(chart: ChartRuntime): void {
+    chart.host.querySelector('.ch-cursor')?.setAttribute('hidden', '');
+    const tip = chart.host.querySelector<HTMLButtonElement>('.ins-tip');
+    if (tip) tip.hidden = true;
+    delete chart.host.dataset['game'];
+    delete chart.host.dataset['locked'];
   }
 
   private openGame(id: string): void {
@@ -346,6 +412,18 @@ export class InsightsView {
     void this.load();
   }
 
+  private async changeAccuracyMethod(method: AccuracyMethod): Promise<void> {
+    if (this.accuracySaving || (method !== 'lichess' && method !== 'chess_com_style') || method === this.accuracyMethod) return;
+    this.accuracySaving = true;
+    this.paintAccuracyMethod();
+    try {
+      if (await this.deps.updateAccuracyMethod(method)) await this.load(method);
+    } finally {
+      this.accuracySaving = false;
+      this.paintAccuracyMethod();
+    }
+  }
+
   private syncFilterControls(): void {
     this.host.querySelectorAll<HTMLSelectElement>('select[data-ins-filter]').forEach((sel) => {
       sel.value = String(this.filters[sel.dataset['insFilter'] as keyof InsightsFilters] ?? '');
@@ -354,10 +432,19 @@ export class InsightsView {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement;
-    const chart = target.closest<HTMLElement>('.ins-chart');
-    if (chart && !target.closest('a, button') && chart.dataset['game']) {
-      this.openGame(chart.dataset['game']);
-      return;
+    const chart = this.chartAt(target);
+    if (chart) {
+      if (target.closest('.ins-tip')) {
+        if (chart.host.dataset['game']) this.openGame(chart.host.dataset['game']);
+        return;
+      }
+      if (!target.closest('a, button')) {
+        const rect = chart.host.getBoundingClientRect();
+        const p = nearestPoint(chart.draw.points, e.clientX - rect.left);
+        const index = p ? chart.draw.points.indexOf(p) : -1;
+        if (index >= 0) this.transitionChart(chart, { type: 'click', index });
+        return;
+      }
     }
     const el = target.closest<HTMLElement>('[data-action]');
     if (!el) return;
@@ -381,6 +468,9 @@ export class InsightsView {
         this.queue?.stop();
         this.paintAnalysed();
         break;
+      case 'accuracy-method':
+        void this.changeAccuracyMethod(el.dataset['method'] as AccuracyMethod);
+        break;
       case 'accuracy-tab':
         this.speedTab = el.dataset['speed'] ?? this.speedTab;
         this.render();
@@ -398,6 +488,9 @@ export class InsightsView {
         break;
       case 'toggle-games':
         this.toggle(`cl:${el.dataset['id']}`);
+        break;
+      case 'toggle-brilliants':
+        this.toggle('brilliants:all');
         break;
       case 'claim-filter':
         this.claimFilter = (el.dataset['filter'] as ClaimFilter) ?? 'all';

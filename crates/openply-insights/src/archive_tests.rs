@@ -242,6 +242,90 @@ fn the_planted_weakness_is_found_in_the_fixture_archive() {
 }
 
 #[test]
+fn brilliant_and_great_moves_are_owner_only_and_carry_the_position() {
+    let archive = archive_of(0, 19);
+    let (mut game, mut analysis) = queen_sortie_game(77, 4);
+    for (i, m) in game.moves.iter_mut().enumerate() {
+        m.fen_after = format!("position-after-ply-{}", i + 1);
+    }
+    analysis.plies[0].class = openply_core::MoveClass::Brilliant;
+    analysis.plies[1].class = openply_core::MoveClass::Brilliant; // opponent: excluded
+    analysis.plies[2].class = openply_core::MoveClass::Great;
+    archive.upsert_game(&game).unwrap();
+    archive.put_analysis(&analysis).unwrap();
+
+    let report = report_for(&archive, &InsightsFilter::default());
+    assert_eq!(report.brilliants.len(), 2);
+    assert_eq!(
+        report.brilliants[0].class,
+        openply_core::MoveClass::Brilliant
+    );
+    assert_eq!(report.brilliants[0].ply, 1);
+    assert_eq!(report.brilliants[0].fen_after, "position-after-ply-1");
+    assert_eq!(report.brilliants[1].class, openply_core::MoveClass::Great);
+    assert_eq!(report.brilliants[1].ply, 3);
+    assert!(
+        report
+            .brilliants
+            .iter()
+            .all(|m| m.game_id == game.id.as_str())
+    );
+    assert!(report.games.contains_key(game.id.as_str()));
+}
+
+#[test]
+fn scratch_archive_conversion_and_brilliants_are_coherent() {
+    let Some(path) = std::env::var_os("OPENPLY_TEST_ARCHIVE") else {
+        println!("OPENPLY_TEST_ARCHIVE is not set: scratch archive coherence check skipped");
+        return;
+    };
+    let archive = openply_core::archive::Archive::open(std::path::Path::new(&path)).unwrap();
+    let report = report_for(&archive, &InsightsFilter::default());
+    let c = &report.trends.conversion;
+    if c.winning_games > 0 {
+        let expected = c.winning_expected_points.unwrap();
+        assert!((0.0..=c.winning_games as f64).contains(&expected));
+        assert!((0.0..=c.winning_games as f64).contains(&c.winning_score));
+        println!(
+            "winning: owner {:.1}/{} ({:.1}%), engine {:.1}/{} ({:.1}%), delta {:.1}",
+            c.winning_score,
+            c.winning_games,
+            100.0 * c.winning_score / c.winning_games as f64,
+            expected,
+            c.winning_games,
+            100.0 * expected / c.winning_games as f64,
+            c.winning_score - expected
+        );
+    }
+    if c.losing_games > 0 {
+        let expected = c.losing_expected_points.unwrap();
+        assert!((0.0..=c.losing_games as f64).contains(&expected));
+        assert!((0.0..=c.losing_games as f64).contains(&c.losing_saved_points));
+        println!(
+            "losing: owner {:.1}/{}, engine {:.1}/{}, delta {:.1}",
+            c.losing_saved_points,
+            c.losing_games,
+            expected,
+            c.losing_games,
+            c.losing_saved_points - expected
+        );
+    }
+    assert!(report.brilliants.iter().all(|m| {
+        matches!(
+            m.class,
+            openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great
+        ) && report.games.contains_key(&m.game_id)
+            && !m.fen_after.is_empty()
+    }));
+    println!(
+        "scratch archive: {} considered, {} analysed, {} Brilliant/Great moves",
+        report.games_considered,
+        report.games_analysed,
+        report.brilliants.len()
+    );
+}
+
+#[test]
 fn the_reader_trait_is_object_safe() {
     let archive = archive_of(3, 1);
     let reader: &dyn ArchiveReader = &archive;
