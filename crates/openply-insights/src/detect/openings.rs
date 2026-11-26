@@ -30,6 +30,34 @@ fn groups(ctx: &Ctx<'_>) -> BTreeMap<(u8, String), Vec<usize>> {
     map
 }
 
+/// Games with a decided result and a named variation, grouped by colour, family and variation.
+fn variation_groups(ctx: &Ctx<'_>) -> BTreeMap<(u8, String, String), Vec<usize>> {
+    let mut map: BTreeMap<(u8, String, String), Vec<usize>> = BTreeMap::new();
+    for (i, g) in ctx.games.iter().enumerate() {
+        if g.outcome.is_none() {
+            continue;
+        }
+        let Some(full) = g.opening_name.as_deref().filter(|name| !name.trim().is_empty()) else {
+            continue;
+        };
+        let Some(family) = family_name(full) else {
+            continue;
+        };
+        let Some((_, variation)) = full.split_once(':') else {
+            continue;
+        };
+        let variation = variation.trim();
+        if variation.is_empty() {
+            continue;
+        }
+        let c = u8::from(g.color == Color::Black);
+        map.entry((c, family, variation.to_string()))
+            .or_default()
+            .push(i);
+    }
+    map
+}
+
 /// Minimum games before an opening family is tested at all.
 pub const MIN_GAMES: usize = 5;
 
@@ -180,67 +208,101 @@ fn slug(name: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// The sortable results table: every family with at least two games, most played first.
+/// The sortable results table: every family and variation, most played first. One-game groups are
+/// kept as a tail instead of disappearing from the player's actual opening history.
 pub fn table(ctx: &Ctx<'_>) -> Vec<OpeningRow> {
     let mut rows = Vec::new();
-    for ((c, name), idx) in groups(ctx) {
-        if idx.len() < 2 {
-            continue;
-        }
-        let color = if c == 0 { Color::White } else { Color::Black };
-        let rec = ctx_record(ctx, &idx);
-        let n = (rec.wins + rec.draws + rec.losses) as f64;
-        let points = rec.wins as f64 + 0.5 * rec.draws as f64;
-        let (low, high) = crate::stats::wilson(points, n);
-        let accs: Vec<f64> = idx
-            .iter()
-            .filter_map(|&i| ctx.games[i].analysis.as_ref()?.phase_accuracy[0])
-            .collect();
-        let analysed = idx
-            .iter()
-            .filter(|&&i| ctx.games[i].analysis.is_some())
-            .count() as u32;
-        let eco = idx
-            .iter()
-            .filter_map(|&i| ctx.games[i].eco.clone())
-            .fold(BTreeMap::<String, u32>::new(), |mut m, e| {
-                *m.entry(e).or_default() += 1;
-                m
-            })
-            .into_iter()
-            .max_by_key(|(_, c)| *c)
-            .map(|(e, _)| e);
-        let mut ordered = idx.clone();
-        ordered.sort_by_key(|&i| std::cmp::Reverse(ctx.games[i].started_at.unwrap_or(i64::MIN)));
-        let mut worst: Vec<usize> = idx.clone();
-        worst.sort_by(|&a, &b| {
-            let sa = ctx.games[a].outcome.map_or(1.0, Outcome::score);
-            let sb = ctx.games[b].outcome.map_or(1.0, Outcome::score);
-            sa.total_cmp(&sb)
-                .then(ctx.games[b].started_at.cmp(&ctx.games[a].started_at))
-        });
-        rows.push(OpeningRow {
-            color,
-            name,
-            eco,
-            games: n as u32,
-            wins: rec.wins,
-            draws: rec.draws,
-            losses: rec.losses,
-            score: points / n.max(1.0),
-            score_low: low,
-            score_high: high,
-            opening_accuracy: stats::mean(&accs),
-            analysed,
-            game_ids: ordered.iter().map(|&i| ctx.games[i].id.clone()).collect(),
-            example_ids: worst
-                .iter()
-                .take(5)
-                .map(|&i| ctx.games[i].id.clone())
-                .collect(),
-        });
+    for ((c, family), idx) in groups(ctx) {
+        rows.push(opening_row(
+            ctx,
+            c,
+            family.clone(),
+            family,
+            None,
+            &idx,
+        ));
     }
-    rows.sort_by(|a, b| b.games.cmp(&a.games).then(a.name.cmp(&b.name)));
-    rows.truncate(60);
+    for ((c, family, variation), idx) in variation_groups(ctx) {
+        let name = format!("{family}: {variation}");
+        rows.push(opening_row(
+            ctx,
+            c,
+            family,
+            name,
+            Some(variation),
+            &idx,
+        ));
+    }
+    rows.sort_by(|a, b| {
+        b.games
+            .cmp(&a.games)
+            .then(a.name.cmp(&b.name))
+            .then(u8::from(a.color == Color::Black).cmp(&u8::from(b.color == Color::Black)))
+            .then(a.variation.cmp(&b.variation))
+    });
     rows
+}
+
+fn opening_row(
+    ctx: &Ctx<'_>,
+    c: u8,
+    family: String,
+    name: String,
+    variation: Option<String>,
+    idx: &[usize],
+) -> OpeningRow {
+    let color = if c == 0 { Color::White } else { Color::Black };
+    let rec = ctx_record(ctx, idx);
+    let n = (rec.wins + rec.draws + rec.losses) as f64;
+    let points = rec.wins as f64 + 0.5 * rec.draws as f64;
+    let (low, high) = crate::stats::wilson(points, n);
+    let accs: Vec<f64> = idx
+        .iter()
+        .filter_map(|&i| ctx.games[i].analysis.as_ref()?.phase_accuracy[0])
+        .collect();
+    let analysed = idx
+        .iter()
+        .filter(|&&i| ctx.games[i].analysis.is_some())
+        .count() as u32;
+    let eco = idx
+        .iter()
+        .filter_map(|&i| ctx.games[i].eco.clone())
+        .fold(BTreeMap::<String, u32>::new(), |mut m, e| {
+            *m.entry(e).or_default() += 1;
+            m
+        })
+        .into_iter()
+        .max_by_key(|(_, c)| *c)
+        .map(|(e, _)| e);
+    let mut ordered = idx.to_vec();
+    ordered.sort_by_key(|&i| std::cmp::Reverse(ctx.games[i].started_at.unwrap_or(i64::MIN)));
+    let mut worst: Vec<usize> = idx.to_vec();
+    worst.sort_by(|&a, &b| {
+        let sa = ctx.games[a].outcome.map_or(1.0, Outcome::score);
+        let sb = ctx.games[b].outcome.map_or(1.0, Outcome::score);
+        sa.total_cmp(&sb)
+            .then(ctx.games[b].started_at.cmp(&ctx.games[a].started_at))
+    });
+    OpeningRow {
+        color,
+        name,
+        family,
+        variation,
+        eco,
+        games: n as u32,
+        wins: rec.wins,
+        draws: rec.draws,
+        losses: rec.losses,
+        score: points / n.max(1.0),
+        score_low: low,
+        score_high: high,
+        opening_accuracy: stats::mean(&accs),
+        analysed,
+        game_ids: ordered.iter().map(|&i| ctx.games[i].id.clone()).collect(),
+        example_ids: worst
+            .iter()
+            .take(5)
+            .map(|&i| ctx.games[i].id.clone())
+            .collect(),
+    }
 }
