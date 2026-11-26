@@ -61,6 +61,7 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     speed: query.speed ?? null,
     user_color: query.user_color ?? null,
     result: query.result ?? null,
+    owner_result: query.owner_result ?? null,
     player: query.player?.trim() ? query.player.trim() : null,
     opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
     tag: query.tag ?? null,
@@ -154,6 +155,10 @@ export class TauriSource implements AppSource {
 
   addAccount(platform: AccountPlatform, username: string): Promise<Account> {
     return call<Account>('add_account', { platform, username });
+  }
+
+  async setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void> {
+    await call<void>('set_account_owner', { platform, username, is_owner: isOwner });
   }
 
   async removeAccount(platform: string, username: string): Promise<void> {
