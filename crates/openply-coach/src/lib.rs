@@ -332,6 +332,23 @@ mod tests {
         assert!(text.contains("Bxf7+ was great"), "{text}");
     }
 
+    #[test]
+    fn a_best_check_evasion_is_coached_as_a_defence() {
+        let game = testkit::game_from_fen_san(
+            "chesscom:check-best",
+            "k3r3/8/8/8/8/8/8/4K3 w - - 0 1",
+            &["Kd1"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.50, 0.50).best("e1d1", &["e1d1"])],
+        );
+        let note = coach_notes(&game, &analysis).first().expect("note").clone();
+        let text = testkit::plain(&note.why);
+        assert!(text.contains("check"), "the defence is named honestly: {text}");
+        assert!(!text.contains("Great"), "the Best label is not contradicted: {text}");
+    }
+
     /// The chessigma game up to the failed lure: 15.Bxf6+ instead of 15.exf6+.
     fn failed_lure_game() -> Game {
         testkit::game_from_san(
