@@ -699,6 +699,20 @@ mod tests {
     }
 
     #[test]
+    fn great_is_refused_in_an_already_decided_position() {
+        let mut f = facts(0.81, 0.81);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.60);
+        assert_eq!(classify(&f).class, MoveClass::Best);
+
+        // The ceiling is inclusive: a genuinely critical move can still be Great at 0.80.
+        f.ep_before = 0.80;
+        f.ep_after = 0.80;
+        assert_eq!(classify(&f).class, MoveClass::Great);
+    }
+
+    #[test]
     fn miss_is_a_big_loss_that_lands_in_a_losing_position() {
         // Fitted on chess.com's own labels: loss >= 0.20 and EP after <= 0.30.
         let f = facts(0.80, 0.25);
