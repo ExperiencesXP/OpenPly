@@ -14,9 +14,12 @@ function fakeAccounts() {
     source: {
       listAccounts: vi.fn(async () => list.map((a) => ({ ...a }))),
       addAccount: vi.fn(async (platform: string, username: string) => {
-        const a: Account = { platform, username, synced_until: null, last_sync_at: null, enabled: true };
+        const a: Account = { platform, username, synced_until: null, last_sync_at: null, enabled: true, is_owner: true };
         list = [...list, a];
         return a;
+      }),
+      setAccountOwner: vi.fn(async (platform: string, username: string, isOwner: boolean) => {
+        list = list.map((a) => (a.platform === platform && a.username.toLowerCase() === username.toLowerCase() ? { ...a, is_owner: isOwner } : a));
       }),
       removeAccount: vi.fn(async (platform: string, username: string) => {
         list = list.filter((a) => !(a.platform === platform && a.username === username));
@@ -43,6 +46,20 @@ describe('AccountsModel', () => {
     expect(model.state.syncing).toEqual([]);
     expect(changed).toHaveBeenCalledTimes(1);
     expect([...model.names()]).toEqual(['thibault']);
+  });
+
+  it('changes owner identity and asks the library to reload derived rows', async () => {
+    const { source } = fakeAccounts();
+    const model = new AccountsModel(source);
+    const changed = vi.fn();
+    model.onOwnershipChanged = changed;
+    await model.link('lichess', 'thibault', false);
+    expect(changed).toHaveBeenCalledTimes(1);
+    await model.setOwner('lichess', 'thibault', false);
+    expect(source.setAccountOwner).toHaveBeenCalledWith('lichess', 'thibault', false);
+    expect(model.state.accounts[0]?.is_owner).toBe(false);
+    expect(model.names().size).toBe(0);
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it('shows a sync as running while it is in flight and refuses to start it twice', async () => {

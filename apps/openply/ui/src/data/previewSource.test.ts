@@ -52,6 +52,42 @@ describe('PreviewSource archive', () => {
     expect([...rated].sort((a, b) => b - a)).toEqual(rated);
   });
 
+  it('derives and filters owner results, including Both and Neither', async () => {
+    const src = new PreviewSource(40, 0);
+    const all = await src.listLibrary({ limit: 100 });
+    expect(all.some((r) => r.owner_side === 'white' || r.owner_side === 'black')).toBe(true);
+    expect(all.some((r) => r.owner_side === 'both')).toBe(true);
+    expect(all.some((r) => r.owner_side === 'neither')).toBe(true);
+
+    for (const r of await src.listLibrary({ owner_result: 'win', limit: 100 })) {
+      expect((r.owner_side === 'white' && r.result === '1-0') || (r.owner_side === 'black' && r.result === '0-1')).toBe(true);
+    }
+    for (const r of await src.listLibrary({ owner_result: 'loss', limit: 100 })) {
+      expect((r.owner_side === 'white' && r.result === '0-1') || (r.owner_side === 'black' && r.result === '1-0')).toBe(true);
+    }
+    for (const r of await src.listLibrary({ owner_result: 'draw', limit: 100 })) {
+      expect(r.result).toBe('1/2-1/2');
+      expect(['white', 'black']).toContain(r.owner_side);
+    }
+    expect((await src.listLibrary({ owner_result: 'both', limit: 100 })).every((r) => r.owner_side === 'both')).toBe(true);
+    expect((await src.listLibrary({ owner_result: 'neither', limit: 100 })).every((r) => r.owner_side === 'neither')).toBe(true);
+    for (const r of await src.listLibrary({ user_color: 'w', limit: 100 })) expect(r.owner_side).toBe('white');
+    for (const r of await src.listLibrary({ user_color: 'b', limit: 100 })) expect(r.owner_side).toBe('black');
+
+    await src.setAccountOwner('lichess', 'thibault', false);
+    const changed = await src.listLibrary({ limit: 100 });
+    expect(changed.some((r) => r.owner_side === 'white' || r.owner_side === 'black' || r.owner_side === 'both')).toBe(false);
+  });
+
+  it('leaves Both and Neither out of preview insights and counts them as unattributed', async () => {
+    const src = new PreviewSource(40, 0);
+    const rows = await src.listLibrary({ limit: 100 });
+    const attributed = rows.filter((r) => r.user_color !== null).length;
+    const report = await src.getInsights({});
+    expect(report.games_considered).toBe(attributed);
+    expect(report.games_unattributed).toBe(rows.length - attributed);
+  });
+
   it('toggles favourites and filters on them', async () => {
     const src = new PreviewSource(10, 0);
     const [first] = await src.listLibrary({ limit: 1 });

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { AnalysisProgress, LibraryRow } from '../data/appTypes';
 import {
   DEFAULT_FILTERS,
+  LIBRARY_SELECTS,
   PAGE_SIZE,
   activeFilterCount,
+  filterChips,
   formatAgo,
   formatPlayed,
   formatTimeControl,
@@ -14,6 +16,7 @@ import {
   outcomeFor,
   passPercent,
   queryFromFilters,
+  resultBadge,
   rowAnalysis,
   rowFacts,
   virtualWindow,
@@ -53,6 +56,24 @@ describe('queryFromFilters', () => {
     expect(activeFilterCount({ ...DEFAULT_FILTERS, sort: 'oldest_first' })).toBe(0);
     expect(activeFilterCount({ ...DEFAULT_FILTERS, platform: 'lichess', analysed: true, player: ' ' })).toBe(2);
   });
+  it('maps owner results to queries and active chips without losing colour results', () => {
+    const raw = LIBRARY_SELECTS.find((s) => s.key === 'result');
+    expect(raw?.options).toEqual([['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']]);
+    const mine = LIBRARY_SELECTS.find((s) => s.key === 'ownerResult');
+    expect(mine?.options).toEqual([
+      ['', 'Any owner result'],
+      ['win', 'I won'],
+      ['loss', 'I lost'],
+      ['draw', 'I drew'],
+      ['neither', 'Not my games'],
+      ['both', 'Both sides mine'],
+    ]);
+
+    const filters = { ...DEFAULT_FILTERS, ownerResult: 'both' as const };
+    expect(queryFromFilters(filters, 0).owner_result).toBe('both');
+    expect(activeFilterCount(filters)).toBe(1);
+    expect(filterChips(filters)).toEqual([{ label: 'Both sides mine', clear: 'ownerResult' }]);
+  });
 });
 
 describe('row facts', () => {
@@ -80,6 +101,23 @@ describe('row facts', () => {
     expect(outcomeFor('1/2-1/2', null)).toBe('draw');
     expect(outcomeFor('*', 'w')).toBe('unknown');
     expect(outcomeFor('0-1', 'w')).toBe('loss');
+  });
+
+  it('keeps Both and Neither out of personal outcomes and marks their plain scores', () => {
+    const both = rowFacts(row({ owner_side: 'both', user_color: 'w' }), new Set());
+    expect(both.ownerSide).toBe('both');
+    expect(both.side).toBeNull();
+    expect(both.me).toBeNull();
+    expect(both.outcome).toBe('unknown');
+    expect(resultBadge('1-0', 'both')).toEqual({ outcome: 'unknown', text: '1-0', marker: 'both yours' });
+
+    const neither = rowFacts(row({ owner_side: 'neither', result: '1/2-1/2' }), new Set());
+    expect(neither.ownerSide).toBe('neither');
+    expect(neither.outcome).toBe('unknown');
+    expect(resultBadge('1/2-1/2', 'neither')).toEqual({ outcome: 'unknown', text: '½–½', marker: 'not yours' });
+    expect(resultBadge('0-1', 'black')).toEqual({ outcome: 'win', text: 'Won', marker: '' });
+    expect(resultBadge('1-0', 'black')).toEqual({ outcome: 'loss', text: 'Lost', marker: '' });
+    expect(resultBadge('1/2-1/2', 'white')).toEqual({ outcome: 'draw', text: 'Draw', marker: '' });
   });
 
   it('splits titles and subtitles', () => {

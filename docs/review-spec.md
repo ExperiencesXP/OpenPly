@@ -467,3 +467,27 @@ smaller version of the same design, not a different one.
   quoting the policy (§8).
 - **Q3** Accuracy: Lichess by default, a chess.com-style expected-points accuracy as an option (§3.4).
 - **Q4** The confirmed OpenSkak bugs are fixed now, on a branch.
+
+---
+
+## Owner identity and library results
+
+Linked accounts carry `is_owner`. Accounts from the old schema migrate as owned; the accounts
+screen's **This is me** toggle edits the flag. Linking from that screen opts a new account in, while
+a direct sync of a previously unknown username leaves it non-owned so scouting an opponent does not
+turn their games into the user's games.
+
+A game's owner side is derived at query time from its platform and player names against owned
+accounts on the **same platform**, case-insensitively: White, Black, Both, or Neither. Unknown and
+over-the-board platforms never match. PGN `Site`/`Link` headers supply the platform when present.
+The stored import-time `games.user_color` is only a legacy hint, not the authority. The public
+`user_color` remains `Some` only for exactly one owner side, so review orientation, practice,
+puzzles and other existing callers do not treat an ambiguous game as one-sided.
+
+The library keeps White won / Black won / Draw and adds **I won**, **I lost**, **I drew**, **Not my
+games**, and **Both sides mine**. Personal wins, losses and draws require exactly one owner side;
+Both and Neither are excluded from all three and from As White / As Black. Colour-independent
+score filters still include them. Rows for Both and Neither show the plain score with a small
+"both yours" or "not yours" marker. Insights excludes both cases and reports them as unattributed.
+Highest-accuracy and highest-rated sorts use the one owned side, with **White as the documented
+fallback for Both and Neither**, matching the previous unknown-side behaviour.

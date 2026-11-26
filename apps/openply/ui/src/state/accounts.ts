@@ -28,8 +28,10 @@ export class AccountsModel {
   private readonly listeners = new Set<Listener>();
   /** Called after any sync that stored games, so the library can reload. */
   onGamesChanged: (() => void) | null = null;
+  /** Called when linked-owner identity changes and owner-derived queries must rerun. */
+  onOwnershipChanged: (() => void) | null = null;
 
-  constructor(private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'removeAccount' | 'syncAccount' | 'onSyncProgress'>) {
+  constructor(private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'setAccountOwner' | 'removeAccount' | 'syncAccount' | 'onSyncProgress'>) {
     void this.source.onSyncProgress((progress) => this.onProgress(progress));
   }
 
@@ -55,7 +57,7 @@ export class AccountsModel {
   }
 
   names(): Set<string> {
-    return new Set(this.state.accounts.map((a) => a.username.toLowerCase()));
+    return new Set(this.state.accounts.filter((a) => a.is_owner).map((a) => a.username.toLowerCase()));
   }
 
   async refresh(): Promise<void> {
@@ -70,7 +72,14 @@ export class AccountsModel {
   async link(platform: AccountPlatform, username: string, sync = true): Promise<void> {
     await this.source.addAccount(platform, username);
     await this.refresh();
+    this.onOwnershipChanged?.();
     if (sync) await this.sync(platform, username.trim());
+  }
+
+  async setOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void> {
+    await this.source.setAccountOwner(platform, username, isOwner);
+    await this.refresh();
+    this.onOwnershipChanged?.();
   }
 
   async remove(platform: string, username: string): Promise<void> {
@@ -79,6 +88,7 @@ export class AccountsModel {
     delete results[accountKey(platform, username)];
     this.set({ results });
     await this.refresh();
+    this.onOwnershipChanged?.();
   }
 
   isSyncing(platform: string, username: string): boolean {

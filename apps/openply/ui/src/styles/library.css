@@ -212,6 +212,20 @@
   background: color-mix(in srgb, var(--draw) 18%, transparent);
   color: var(--text-muted);
 }
+.lr-res.has-owner-marker {
+  height: auto;
+  min-height: 32px;
+  flex-direction: column;
+  gap: 0;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.lr-owner-marker {
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0;
+}
 .lr-who {
   display: flex;
   flex-direction: column;
