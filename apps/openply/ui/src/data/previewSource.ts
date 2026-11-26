@@ -698,6 +698,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1800));
     else await this.latency();
     if (mode === 'error') throw new Error('The archive could not be read: database is locked (preview error state).');
+    const scoped = this.games.filter((g) =>
+      (!filter.platform || g.platform === filter.platform) &&
+      (!filter.speed || this.speedOf(g) === filter.speed) &&
+      (!filter.since_ms || g.startedAt >= filter.since_ms) &&
+      (!filter.color || this.colourOf(g) === filter.color),
+    );
+    const attributed = scoped.filter((g) => this.colourOf(g) !== null);
+    const unattributed = filter.color ? 0 : scoped.length - attributed.length;
     const span = Math.max(1, this.games.length);
     const owners = new Map<string, PrincipleResult[]>();
     for (const g of this.games) {
@@ -705,7 +713,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const tpl = await this.templateBundle(g.template);
       owners.set(g.id, this.colourOf(g) === 'b' ? tpl.principles.black : tpl.principles.white);
     }
-    const facts: PreviewFact[] = this.games.map((g, i) => {
+    const facts: PreviewFact[] = attributed.map((g, i) => {
       const color: Color = this.colourOf(g) ?? 'w';
       const white = g.result === '1-0';
       const black = g.result === '0-1';
@@ -732,7 +740,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         ...(owners.has(g.id) ? { principles: owners.get(g.id) as PrincipleResult[] } : {}),
       };
     });
-    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length);
+    return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length, unattributed);
   }
 
   puzzleCounts(): Promise<PuzzleCounts> {

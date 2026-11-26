@@ -79,6 +79,15 @@ describe('PreviewSource archive', () => {
     expect(changed.some((r) => r.owner_side === 'white' || r.owner_side === 'black' || r.owner_side === 'both')).toBe(false);
   });
 
+  it('leaves Both and Neither out of preview insights and counts them as unattributed', async () => {
+    const src = new PreviewSource(40, 0);
+    const rows = await src.listLibrary({ limit: 100 });
+    const attributed = rows.filter((r) => r.user_color !== null).length;
+    const report = await src.getInsights({});
+    expect(report.games_considered).toBe(attributed);
+    expect(report.games_unattributed).toBe(rows.length - attributed);
+  });
+
   it('toggles favourites and filters on them', async () => {
     const src = new PreviewSource(10, 0);
     const [first] = await src.listLibrary({ limit: 1 });
