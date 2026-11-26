@@ -59,7 +59,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// blocks Brilliant, and `best_class` records what the engine's own move would have been graded as.
 /// `-6`: the classifier's EP curve is its own, flatter and unclamped, with mate scores priced by
 /// distance (`tuning`); every threshold is a `GradeTuning` knob a parity sweep can vary.
-pub const RULES_VERSION: &str = "openply-grading-6";
+/// `-7`: Great excludes routine check evasions, queen-winning captures and decided positions with
+/// a playable alternative; critical defences and Bxh8-style rook captures remain eligible.
+pub const RULES_VERSION: &str = "openply-grading-7";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -191,7 +193,9 @@ pub fn grade_game_with(
         let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| illegal())?;
         let played = uci.to_move(&position).map_err(|_| illegal())?;
         let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
+        let in_check = position.is_check();
         let recapture = played.is_capture() && previous_capture == Some(played.to());
+        let capture_gain = see::capture_gain(&position, played);
         previous_capture = played.is_capture().then(|| played.to());
         let after = position.clone().play(played).map_err(|_| illegal())?;
 
@@ -287,6 +291,7 @@ pub fn grade_game_with(
             class_ep_before: class_before,
             class_ep_after: class_after,
             legal_moves,
+            in_check,
             in_book,
             is_engine_best,
             engine_choice,
@@ -297,6 +302,7 @@ pub fn grade_game_with(
             refuted_sacrifice,
             decoy,
             recapture,
+            capture_gain,
             best_class,
             opponent_prev_loss: previous_loss,
             missed_forced_win,
@@ -333,6 +339,7 @@ pub fn grade_game_with(
     for item in &pending {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
+            in_check: item.in_check,
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
             engine_choice: item.engine_choice,
@@ -344,6 +351,7 @@ pub fn grade_game_with(
             sacrificed_material: item.sacrificed_material,
             refuted_sacrifice: item.refuted_sacrifice,
             recapture: item.recapture,
+            capture_gain: item.capture_gain,
             decoy: item.decoy,
             opponent_prev_loss: item.opponent_prev_loss,
             missed_forced_win: item.missed_forced_win,
@@ -446,6 +454,7 @@ struct PendingPly {
     class_ep_before: f64,
     class_ep_after: f64,
     legal_moves: u32,
+    in_check: bool,
     in_book: bool,
     is_engine_best: bool,
     engine_choice: bool,
@@ -456,6 +465,7 @@ struct PendingPly {
     refuted_sacrifice: bool,
     decoy: bool,
     recapture: bool,
+    capture_gain: i32,
     best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
@@ -592,6 +602,7 @@ fn counterfactual_class(
     let (refuted_sacrifice, decoy) = decoy_state(position, mv, &line.pv);
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
+        in_check: position.is_check(),
         in_book: false,
         is_engine_best: true,
         engine_choice: true,
@@ -599,6 +610,7 @@ fn counterfactual_class(
         tie_refused: false,
         refuted_sacrifice,
         recapture: false,
+        capture_gain: see::capture_gain(position, mv),
         decoy,
         ep_before,
         ep_after: ep_before,
@@ -946,6 +958,31 @@ mod tests {
         GradeOptions::default()
     }
 
+    fn one_move_analysis(
+        fen: &str,
+        san: &str,
+        uci: &str,
+        second_uci: &str,
+        reply_uci: &str,
+    ) -> GameAnalysis {
+        let mut game = game(&[(san, uci)]);
+        game.initial_fen = fen.to_string();
+        let evals = evals(
+            &game,
+            vec![
+                (
+                    20,
+                    vec![
+                        line(uci, 100, &[uci], 20),
+                        line(second_uci, -300, &[second_uci], 20),
+                    ],
+                ),
+                (20, vec![line(reply_uci, -100, &[reply_uci], 20)]),
+            ],
+        );
+        grade_game(&game, &evals, &context(), &options(), 0).expect("one-move position grades")
+    }
+
     #[test]
     fn wrong_number_of_evaluations_is_a_length_error() {
         let game = game(&[("e4", "e2e4")]);
@@ -1010,6 +1047,30 @@ mod tests {
         assert_eq!(analysis.grading.rules_version, RULES_VERSION);
         assert!(analysis.plies[0].motifs.is_empty());
         assert!(analysis.ratings.white.is_some());
+    }
+
+    #[test]
+    fn a_check_evasion_is_best_not_great_even_when_it_is_the_only_good_move() {
+        let analysis = one_move_analysis(
+            "k3r3/8/8/8/8/8/8/4K3 w - - 0 1",
+            "Kd1",
+            "e1d1",
+            "e1f1",
+            "a8b7",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Best);
+    }
+
+    #[test]
+    fn an_obvious_free_piece_capture_is_best_not_great() {
+        let analysis = one_move_analysis(
+            "k7/8/8/3q4/2P5/8/8/4K3 w - - 0 1",
+            "cxd5",
+            "c4d5",
+            "e1d1",
+            "a8b7",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Best);
     }
 
     #[test]
@@ -1141,6 +1202,7 @@ mod tests {
                 class_ep_before: before,
                 class_ep_after: after,
                 legal_moves: 20,
+                in_check: false,
                 in_book: false,
                 is_engine_best: false,
                 engine_choice: false,
@@ -1151,6 +1213,7 @@ mod tests {
                 refuted_sacrifice: false,
                 decoy: false,
                 recapture: false,
+                capture_gain: 0,
                 best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,

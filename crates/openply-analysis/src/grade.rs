@@ -65,6 +65,19 @@ pub const GREAT_MAX_LOSS_EP: f64 = 0.02;
 /// `Great`: "the only good move" — the second-best move must lose at least this much EP
 /// (spec 3.1; R3 §9 row 3, "best alternative drops >= 0.10 EP").
 pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
+/// `Great`: above this expected-points value the position counts as already decided when the
+/// second-best move is also playable (spec 3.7).
+pub const GREAT_MAX_EP: f64 = 0.80;
+/// `Great`: the second-best EP above which an already-decided position has a playable alternative.
+pub const GREAT_DECIDED_ALTERNATIVE_EP: f64 = 0.50;
+
+/// `Great`: a capture winning at least a queen by static exchange is obvious, not a difficult
+/// critical move. Lower gains stay eligible because chess.com's Bxh8 is Great despite SEE +5.
+pub const GREAT_OBVIOUS_CAPTURE_MIN: i32 = 9;
+/// `Great`: a check evasion with at least this many legal moves is not difficult enough by itself.
+pub const GREAT_CHECK_MIN_LEGAL_MOVES: u32 = 4;
+/// `Great`: a check evasion winning more than a pawn may still be a critical tactic.
+pub const GREAT_CHECK_MAX_CAPTURE_GAIN: i32 = 1;
 
 /// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1).
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
@@ -211,6 +224,9 @@ pub const WINNING_ABOVE_EP: f64 = 0.65;
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoveFacts {
     pub legal_moves: u32,
+    /// The mover was in check before the played move. Routine evasions are Best; a critical
+    /// defence with few options, a tactic or a decided-game save may still be Great.
+    pub in_check: bool,
     pub in_book: bool,
     /// The engine's first choice, or a move its own search scores identically (rules grading-3).
     pub is_engine_best: bool,
@@ -235,6 +251,9 @@ pub struct MoveFacts {
     /// The move captures on the square the opponent just captured on (a recapture). chess.com
     /// calls essentially none of these Great (6 of 3,027 engine-best recaptures in its own labels).
     pub recapture: bool,
+    /// Net pawn units won by the played capture under static exchange evaluation. A free piece is
+    /// an obvious Best move, not a Great move; non-captures and equal trades score zero.
+    pub capture_gain: i32,
     /// A live decoy with a follow-up (Berkcan's Bf7+ -> Bh4+), which may be Brilliant even when
     /// the player was already winning.
     pub decoy: bool,
@@ -421,12 +440,28 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
 /// within 0.02 of best can never improve on it; what can differ by a whole band is where the move
 /// leaves you compared with the alternative the engine would have played. That is the comparison
 /// implemented here, and it needs the second PV line (without one, no band change can be shown).
+/// Grading-7 then refuses non-critical cases: routine check evasions, queen-winning captures and
+/// decided positions where the second-best move is also playable. See the measured confusion in
+/// `docs/review-spec.md` section 3.7.
 fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
+        && !obvious_check_evasion(facts, t)
+        && f64::from(facts.capture_gain) < t.great_obvious_capture_min
         && facts.ep_before >= t.great_min_ep - EDGE_EPS
+        && !(facts.ep_before > t.great_max_ep + EDGE_EPS
+            && facts
+                .ep_second_best
+                .is_some_and(|second| second > t.great_decided_alternative_ep + EDGE_EPS))
         && (is_only_good_move(facts, t) || changes_outcome_band(facts, t))
+}
+
+fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
+    facts.in_check
+        && f64::from(facts.legal_moves) >= t.great_check_min_legal_moves
+        && facts.ep_before < t.great_max_ep - EDGE_EPS
+        && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 
 fn is_only_good_move(facts: &MoveFacts, t: &GradeTuning) -> bool {
@@ -477,6 +512,7 @@ mod tests {
     fn facts(ep_before: f64, ep_after: f64) -> MoveFacts {
         MoveFacts {
             legal_moves: 30,
+            in_check: false,
             in_book: false,
             is_engine_best: false,
             engine_choice: false,
@@ -488,6 +524,7 @@ mod tests {
             sacrificed_material: 0,
             refuted_sacrifice: false,
             recapture: false,
+            capture_gain: 0,
             decoy: false,
             opponent_prev_loss: 0.0,
             missed_forced_win: false,
@@ -696,6 +733,40 @@ mod tests {
         let mut f = facts(0.70, 0.67);
         f.ep_second_best = Some(0.50);
         assert_eq!(classify(&f).class, MoveClass::Good);
+    }
+
+    #[test]
+    fn great_is_refused_in_an_already_decided_position() {
+        let mut f = facts(0.81, 0.81);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.60);
+        assert_eq!(classify(&f).class, MoveClass::Best);
+
+        // The ceiling is inclusive: a genuinely critical move can still be Great at 0.80.
+        f.ep_before = 0.80;
+        f.ep_after = 0.80;
+        assert_eq!(classify(&f).class, MoveClass::Great);
+    }
+
+    #[test]
+    fn great_survives_a_high_eval_when_every_alternative_loses() {
+        let mut f = facts(0.95, 0.95);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.30);
+        assert_eq!(classify(&f).class, MoveClass::Great);
+    }
+
+    #[test]
+    fn a_critical_check_evasion_with_few_options_can_be_great() {
+        let mut f = facts(0.75, 0.75);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.50);
+        f.in_check = true;
+        f.legal_moves = 3;
+        assert_eq!(classify(&f).class, MoveClass::Great);
     }
 
     #[test]

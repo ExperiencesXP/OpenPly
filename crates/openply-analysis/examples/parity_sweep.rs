@@ -438,6 +438,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
     });
     MoveFacts {
         legal_moves: 20,
+        in_check: false,
         in_book: false,
         is_engine_best: row.engine_best,
         engine_choice: row.engine_best,
@@ -449,6 +450,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         sacrificed_material: 0,
         refuted_sacrifice: false,
         recapture: row.recapture,
+        capture_gain: 0,
         decoy: false,
         opponent_prev_loss,
         missed_forced_win: false,
