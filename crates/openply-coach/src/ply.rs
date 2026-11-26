@@ -439,6 +439,7 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
         Situation::Excellent if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
         Situation::Good if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
         Situation::Great if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
+        Situation::Best if ctx.before.is_check() => ("why_best_check", copy::WHY_BEST_CHECK, slots),
         Situation::Best | Situation::Excellent | Situation::Good
             if motifs::contains(&ctx.played_motifs, "mate_threat").is_some() =>
         {
