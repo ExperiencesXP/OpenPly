@@ -401,3 +401,65 @@ async fn the_engine_still_works_after_a_cancelled_game() {
     assert!(!eval.lines.is_empty(), "{eval:?}");
     engine.shutdown().await.unwrap();
 }
+
+const GAME_186615125778: [&str; 41] = [
+    "g1f3", "d7d5", "e2e4", "d5e4", "f3e5", "d8d5", "e5c4", "g7g6", "b1c3", "d5d4", "d2d3", "h7h5",
+    "d3e4", "c8g4", "d1d4", "b8c6", "d4h8", "f8g7", "h8g8", "g7f8", "c1h6", "e8d7", "c3b5", "d7e6",
+    "b5c7", "e6d7", "c7a8", "f8h6", "g8f7", "c6b4", "c4e5", "d7d6", "e5c4", "d6c5", "f7e7", "c5d4",
+    "a1d1", "b4d3", "f1d3", "g4d1", "e7d6",
+];
+
+#[tokio::test]
+async fn game_186615125778_completes_without_losing_bestmove() {
+    let Some(path) = stockfish() else {
+        return;
+    };
+    let mut engine = Engine::start(EngineConfig {
+        path,
+        threads: 2,
+        hash_mb: 512,
+        options: Vec::new(),
+    })
+    .await
+    .expect("engine starts");
+    let game = game_with(&GAME_186615125778);
+    let passes = [Pass {
+        limit: SearchLimit::Depth(18),
+        multipv: 3,
+    }];
+    let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+    let progress_task = tokio::spawn(async move {
+        while let Some(progress) = progress_rx.recv().await {
+            if let Progress::Position { pass, index, total } = progress {
+                eprintln!("game 186615125778: completed pass {pass} position {index}/{total}");
+            }
+        }
+    });
+    let (_cancel_tx, cancel_rx) = watch::channel(false);
+    let mut profile = profile();
+    profile.threads = 2;
+    profile.hash_mb = 512;
+    let result = tokio::time::timeout(
+        Duration::from_secs(900),
+        analyse_game(
+            &mut engine,
+            &profile,
+            &game,
+            &passes,
+            &[],
+            progress_tx,
+            cancel_rx,
+        ),
+    )
+    .await;
+    let shutdown = engine.shutdown().await;
+    progress_task.abort();
+    let evals = match result {
+        Ok(Ok(evals)) => evals,
+        Ok(Err(error)) => panic!("game 186615125778 failed: {error}"),
+        Err(_) => panic!("game 186615125778 stalled; see the last completed position above"),
+    };
+    shutdown.unwrap();
+    assert_eq!(evals.positions.len(), GAME_186615125778.len() + 1);
+    assert!(evals.positions.last().unwrap().lines.is_empty());
+}
