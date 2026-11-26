@@ -79,13 +79,34 @@ Repeated-blunder adjustment: **−19.53** points per normalized extra blunder (9
 
 On the separate owner game, predicted White accuracy is **89.2386** versus **87.47** actual (absolute error 1.7686); predicted Black accuracy is **77.8874** versus **75.17** actual (absolute error 2.7174).
 
-**Gate: FAIL.** Held-out MAE 4.4215 exceeds the brief's 2.0-point threshold. Accuracy carries information about labels (R² 0.7277), but this fitted label-only signal is not precise enough for the intended low-rated weak-supervision or rating-effect measurement. The high-rated fitting domain and six unavailable games are additional limitations. Phase 2 was therefore not run and no Stockfish process was started.
+**Historical class-model gate: FAIL.** Held-out MAE 4.4215 exceeds the brief's original 2.0-point threshold. The class-only model is retained as a negative result, not as the Phase 2 calibration. Full machine-readable class results are in `phase1-report.json` outside git.
 
-Full machine-readable results, every fold, coefficients and intervals are in `phase1-report.json` outside git.
+### Continuous model and revised gate
 
-## Phase 2 commands (gated; resume instructions)
+The approved replacement uses chess.com's own per-move evaluations rather than quantizing them into class counts. For each non-forced move it computes Lichess win-probability loss in mover POV (cp clamped to ±1000, mate at ±1000), converts it with `103.1668*exp(-4.354*loss)-3.1669`, and takes the side's arithmetic mean. An engine-best played move reuses its played evaluation as `before`, giving zero loss. See [R10](../../research/R10-chesscom-accuracy-signal.md) for sources, derivation and caveats.
 
-Do not run these when `phase1-report.json` has `gate_pass: false`. If a later approved model passes, the implemented workflow is:
+```bash
+python tools/openply-accuracy/fit_continuous.py \
+  --csv C:/Users/Alexander/Workspace/.cache/openply/data/open-brilly-finder/moves-with-context.csv.gz \
+  --accuracies C:/Users/Alexander/Workspace/.cache/openply/data/chesscom-accuracy/phase1-accuracies.jsonl.gz \
+  --output C:/Users/Alexander/Workspace/.cache/openply/data/chesscom-accuracy/continuous-report.json \
+  --bootstrap 500
+```
+
+The stdlib-only port uses deterministic SHA-256 game folds and reproduces the parent's measurements within 0.01:
+
+| Model | Intercept | Move-accuracy slope | Rating / 100 Elo | In-sample MAE | 5-fold game-grouped CV MAE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | -111.846 | 2.1119 | — | 2.146 | 2.149 (parent: 2.148) |
+| + mover rating | -106.674 | 2.0541 | +0.2282 | 2.085 | **2.089** |
+
+The rating effect has a 95% whole-game cluster-bootstrap interval of **+0.177 to +0.280** accuracy points per 100 Elo (500 resamples). Baseline mean residuals are -0.726 below 2600, -0.021 at 2600–2899 and +0.510 at 2900+; correlation with rating is +0.214. Time-class residuals are +0.350 blitz, -0.208 bullet and -0.252 rapid.
+
+**Revised gate: PASS.** The objective is band-mean residual estimation, not a 2.0-point per-game prediction guarantee. The baseline CV RMSE is 2.769 points, so 100 games per band targets a standard error near 0.2 points. Accuracy follows a Lichess-like curve: its rating dependence is evidence about the shared EP model, **not proof of the label curve's rating dependence**. Owner-labelled games remain the validation target.
+
+## Phase 2 commands (revised gate passed; resume instructions)
+
+Run the sampler and evaluator as follows:
 
 ```bash
 DATA=C:/Users/Alexander/Workspace/.cache/openply/data/chesscom-accuracy
@@ -117,4 +138,4 @@ The generic parity importer requires label discovery and emits empty labels. `fi
 python -m unittest discover -s tools/openply-accuracy/tests
 ```
 
-Tests are offline `unittest` suites covering API parsing, cache skip, retry schedule, game-ID matching, PGN month joins, synthetic label-to-accuracy fitting, game-grouped CV, rating bands, PGN ply counts, sampling determinism, per-player caps and owner exclusion.
+Tests are offline `unittest` suites covering API parsing, cache skip, retry schedule, game-ID matching, PGN month joins, synthetic label-to-accuracy fitting, continuous mover-POV scoring, mate clamping, forced-move exclusion, affine and rating-term fits, deterministic game-grouped CV, residual tables, whole-game bootstrap intervals, rating bands, PGN ply counts, sampling determinism, per-player caps and owner exclusion.
