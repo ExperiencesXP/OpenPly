@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use openply_core::{Backend, EngineProfile, Game};
+use openply_core::{Backend, EngineProfile, Game, GameEvals};
+use openply_engine::EngineError;
 use openply_engine::analyze::{Pass, analyse_game, default_passes};
 use openply_engine::process::{Engine, EngineConfig, SearchLimit};
 use tokio::sync::{mpsc, watch};
@@ -91,14 +92,15 @@ pub async fn eval_corpus(root: &Path, options: &EvalOptions) -> Result<EvalSumma
                 .to_string()
         })?;
     let hash_mb = 512;
-    let mut engine = Engine::start(EngineConfig {
+    let config = EngineConfig {
         path: engine_path,
         threads: options.threads,
         hash_mb,
         options: Vec::new(),
-    })
-    .await
-    .map_err(|error| format!("cannot start Stockfish: {error}"))?;
+    };
+    let mut engine = Engine::start(config.clone())
+        .await
+        .map_err(|error| format!("cannot start Stockfish: {error}"))?;
     let profile = engine_profile(&engine, options.threads, hash_mb);
     let total = pending.len();
     for (index, (dir, name, game)) in pending.into_iter().enumerate() {
@@ -112,18 +114,19 @@ pub async fn eval_corpus(root: &Path, options: &EvalOptions) -> Result<EvalSumma
             pass.multipv,
             options.threads
         );
-        let (progress, _receiver) = mpsc::unbounded_channel();
-        let (_cancel_sender, cancel) = watch::channel(false);
-        let result = analyse_game(
-            &mut engine,
-            &profile,
-            &game,
-            std::slice::from_ref(&pass),
-            &[],
-            progress,
-            cancel,
-        )
-        .await;
+        let mut result = analyse_one_game(&mut engine, &profile, &game, &pass).await;
+        if matches!(result, Err(EngineError::Crashed)) {
+            // A crashed Stockfish cannot be reused: start a fresh process and retry this game
+            // once. A second crash is reported to the caller.
+            eprintln!(
+                "eval {name}: Stockfish exited unexpectedly; restarting it and retrying once"
+            );
+            let _ = engine.shutdown().await;
+            engine = Engine::start(config.clone())
+                .await
+                .map_err(|error| format!("cannot restart Stockfish: {error}"))?;
+            result = analyse_one_game(&mut engine, &profile, &game, &pass).await;
+        }
         let evals = match result {
             Ok(evals) => evals,
             Err(error) => {
@@ -146,6 +149,27 @@ pub async fn eval_corpus(root: &Path, options: &EvalOptions) -> Result<EvalSumma
         .await
         .map_err(|error| format!("cannot stop Stockfish: {error}"))?;
     Ok(summary)
+}
+
+/// One single-pass analysis of `game` with no seeds, progress or cancellation.
+async fn analyse_one_game(
+    engine: &mut Engine,
+    profile: &EngineProfile,
+    game: &Game,
+    pass: &Pass,
+) -> Result<GameEvals, EngineError> {
+    let (progress, _receiver) = mpsc::unbounded_channel();
+    let (_cancel_sender, cancel) = watch::channel(false);
+    analyse_game(
+        engine,
+        profile,
+        game,
+        std::slice::from_ref(pass),
+        &[],
+        progress,
+        cancel,
+    )
+    .await
 }
 
 fn dir_name(dir: &Path) -> String {
