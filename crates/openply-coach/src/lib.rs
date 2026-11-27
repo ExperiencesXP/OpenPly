@@ -451,6 +451,31 @@ mod tests {
     }
 
     #[test]
+    fn an_inaccuracy_leads_with_a_pawn_the_best_reply_simply_takes() {
+        let game = testkit::game_from_san(
+            "chesscom:187357701396",
+            &[
+                "d4", "d5", "Nf3", "Nc6", "c4", "dxc4", "Nc3", "Nf6", "e3", "b5", "Nxb5",
+            ],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(10, MoveClass::Inaccuracy, 0.481369, 0.382449)
+                    .best("e7e5", &["e7e5"]),
+            ],
+        );
+        let note = coach_notes(&game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == 10)
+            .expect("b5 note");
+        assert_eq!(
+            testkit::plain(&note.why),
+            "this loses the pawn on b5 to Nxb5."
+        );
+    }
+
+    #[test]
     fn a_hung_piece_is_named_and_offered_as_a_visualisation() {
         let game = testkit::opera_game();
         let analysis = testkit::analysis_for(

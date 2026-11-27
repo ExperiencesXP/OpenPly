@@ -98,6 +98,57 @@ describe('position-aware book coaching', () => {
   });
 });
 
+describe('material-loss coaching', () => {
+  it('names the pawn the opponent takes even when classification loss is below 0.10', async () => {
+    const b = await source.getBundle('game-1');
+    const before = 'r1bqkb1r/ppp1pppp/2n2n2/8/2pP4/2N1PN2/PP3PPP/R1BQKB1R b KQkq - 0 5';
+    const afterB5 = 'r1bqkb1r/p1p1pppp/2n2n2/1p6/2pP4/2N1PN2/PP3PPP/R1BQKB1R w KQkq - 0 6';
+    const afterNxb5 = 'r1bqkb1r/p1p1pppp/2n2n2/1N6/2pP4/4PN2/PP3PPP/R1BQKB1R b KQkq - 0 6';
+    const game = {
+      ...b.game,
+      initial_fen: before,
+      moves: [
+        { ...b.game.moves[0]!, ply: 1, san: 'b5', uci: 'b7b5', fen_after: afterB5 },
+        { ...b.game.moves[1]!, ply: 2, san: 'Nxb5', uci: 'c3b5', fen_after: afterNxb5 },
+      ],
+    };
+    const analysis = {
+      ...b.analysis,
+      plies: [
+        {
+          ...b.analysis.plies[0]!,
+          ply: 1,
+          color: 'b' as const,
+          san: 'b5',
+          uci: 'b7b5',
+          class: 'inaccuracy' as const,
+          ep_loss: 0.0989204452148259,
+          best_uci: 'e7e5',
+          best_pv: ['e7e5'],
+        },
+        {
+          ...b.analysis.plies[1]!,
+          ply: 2,
+          color: 'w' as const,
+          san: 'Nxb5',
+          uci: 'c3b5',
+          class: 'best' as const,
+          best_uci: 'c3b5',
+          best_pv: ['c3b5'],
+        },
+      ],
+    };
+    const positions = [
+      { ...b.positions[0]!, fen_before: before, fen_after: afterB5, lines: [] },
+      { ...b.positions[1]!, fen_before: afterB5, fen_after: afterNxb5, lines: [] },
+    ];
+    const notes = buildCoachNotes(game, analysis, positions);
+    const text = spansToText(notes[0]!.why);
+    expect(text).toContain('pawn on b5');
+    expect(text).toContain('Nxb5');
+  });
+});
+
 describe('only-move coaching', () => {
   it('describes a Best check evasion as a defence, not a Great highlight', async () => {
     const b = await source.getBundle('game-1');
