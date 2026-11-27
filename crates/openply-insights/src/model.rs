@@ -90,7 +90,7 @@ pub struct AnalysisFacts {
     /// Only a fast pass is stored.
     pub partial: bool,
     pub plies: Vec<PlyFacts>,
-    /// Brilliant and Great moves played by the owner, with their board positions.
+    /// Brilliant moves played by the owner, with their board positions.
     pub brilliants: Vec<BrilliantMove>,
 }
 
@@ -530,7 +530,7 @@ pub struct InsightsReport {
     pub focus: Vec<Focus>,
     /// Principle patterns over the owner's analysed games, in display order; empty when none.
     pub principles: Vec<PrincipleInsight>,
-    /// Owner-only Brilliant and Great moves in the selected period, newest first.
+    /// Owner-only Brilliant moves in the selected period, newest first.
     pub brilliants: Vec<BrilliantMove>,
     pub trends: Trends,
     /// Labels for the games the claims and tables link to (keyed by game id).

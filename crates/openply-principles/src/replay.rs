@@ -23,6 +23,8 @@ pub(crate) struct Step<'a> {
     pub before: Chess,
     pub after: Chess,
     pub grade: Option<&'a PlyAnalysis>,
+    /// The engine's best reply on the next ply, used to keep concrete tactics out of principle text.
+    pub opponent_best_uci: Option<&'a str>,
     /// Plies always counted as the opening for develop, centre and castle.
     pub window: u16,
 }
@@ -56,6 +58,20 @@ impl Step<'_> {
     pub fn in_rest(&self) -> bool {
         self.grade
             .is_some_and(|g| g.phase != Phase::Opening && self.ply > self.window)
+    }
+
+    /// The opponent's engine-preferred reply wins material by static exchange evaluation.
+    pub fn best_reply_wins_material(&self) -> bool {
+        let Some(uci) = self.opponent_best_uci else {
+            return false;
+        };
+        let Ok(uci) = UciMove::from_ascii(uci.as_bytes()) else {
+            return false;
+        };
+        let Ok(mv) = uci.to_move(&self.after) else {
+            return false;
+        };
+        mv.is_capture() && crate::board::capture_gain(&self.after, mv) > 0
     }
 
     /// `12. Qh5` / `12... Qh5`.
@@ -116,6 +132,9 @@ pub(crate) fn replay<'a>(game: &Game, analysis: &'a GameAnalysis, window: u16) -
             before: pos,
             after: next.clone(),
             grade: by_ply.get(&ply).copied(),
+            opponent_best_uci: by_ply
+                .get(&(ply + 1))
+                .and_then(|grade| grade.best_uci.as_deref()),
             window,
         });
         pos = next;

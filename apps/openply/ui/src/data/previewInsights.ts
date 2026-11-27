@@ -36,7 +36,7 @@ export interface PreviewFact {
   rating: number | null;
   /** The owner's eight principle results for this game (the Rust engine's, from the fixture). */
   principles?: PrincipleResult[];
-  /** Real Brilliant and Great plies from the analysed preview fixture. */
+  /** Real Brilliant plies from the analysed preview fixture. */
   brilliants?: BrilliantMove[];
 }
 
@@ -332,6 +332,7 @@ export function buildPreviewInsights(
   for (const p of principles) keep(p.examples.map((e) => e.game_id));
   const brilliants = analysedFacts
     .flatMap((f) => f.brilliants ?? [])
+    .filter((m) => m.class === 'brilliant')
     .sort((a, b) => (b.started_at ?? 0) - (a.started_at ?? 0) || a.game_id.localeCompare(b.game_id) || a.ply - b.ply);
   keep(brilliants.map((m) => m.game_id));
   for (const c of claims) keep([...c.game_ids.slice(0, 200), ...c.example_ids]);

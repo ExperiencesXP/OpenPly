@@ -26,7 +26,7 @@ fn tactical_loss(s: &Step<'_>) -> bool {
         matches!(
             g.blunder_cause,
             Some(BlunderCause::HungPiece | BlunderCause::OneMoveTactic)
-        )
+        ) || s.best_reply_wins_material()
     })
 }
 

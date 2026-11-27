@@ -85,6 +85,7 @@ describe('the summary panel', () => {
     expect(html).toMatch(/<button class="pr-viol" data-action="goto" data-ply="3" data-review="1"/);
     expect(html).toContain('3. Qh5');
     expect(html).toContain('Develop the knight on b1 first.');
+    expect(html).toContain('title="Classification expected points the move gave up"');
   });
 
   it('makes empty and N/A states look intentional', () => {
@@ -170,6 +171,7 @@ describe('the fixture bundles', () => {
           if (r.score != null) expect(Math.abs(r.score)).toBeLessThanOrEqual(100);
           for (const v of r.violations) {
             expect(b.game.moves[v.ply - 1]?.san).toBe(v.san);
+            expect(v.explanation).not.toContain('control the centre squares');
           }
         }
       }

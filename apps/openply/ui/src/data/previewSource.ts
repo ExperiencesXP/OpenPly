@@ -724,7 +724,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       brilliantMoves.set(
         g.id,
         tpl.analysis.plies
-          .filter((p) => p.color === color && (p.class === 'brilliant' || p.class === 'great'))
+          .filter((p) => p.color === color && p.class === 'brilliant')
           .map((p) => ({
             game_id: g.id,
             ply: p.ply,

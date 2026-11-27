@@ -119,7 +119,7 @@
           "san": "b5",
           "severity": "lesson",
           "title": "Flank move while the opponent takes the centre",
-          "explanation": "8... b5 moves b7-b5 away from the centre: you now control the centre squares 4 to 8, their pawns hold e4, and none of your pawns stands on d4, e4, d5 or e5.",
+          "explanation": "8... b5 moves b7-b5 away from the centre: you aim at 4 centre squares, they aim at 8; their pawns hold e4, and none of your pawns stands on d4, e4, d5 or e5.",
           "advice": "Claim the centre with a pawn (d5 was available) or aim a piece at it before a flank move. The engine preferred h5.",
           "ep_loss": 0.0524
         }
