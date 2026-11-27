@@ -256,7 +256,7 @@ export interface PrincipleInsight {
   examples: PrincipleExample[];
 }
 
-/** One owner Brilliant or Great move, with the position used for its board thumbnail. */
+/** One owner Brilliant move, with the position used for its board thumbnail. */
 export interface BrilliantMove {
   game_id: string;
   ply: number;
@@ -283,7 +283,7 @@ export interface InsightsReport {
   focus: FocusItem[];
   /** Principle patterns over the owner's analysed games, in display order; empty when none. */
   principles: PrincipleInsight[];
-  /** Owner-only Brilliant and Great moves in the selected period, newest first. */
+  /** Owner-only Brilliant moves in the selected period, newest first. */
   brilliants: BrilliantMove[];
   trends: InsightsTrends;
   games: Record<string, GameBrief>;
