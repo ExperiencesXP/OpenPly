@@ -85,6 +85,7 @@ describe('the summary panel', () => {
     expect(html).toMatch(/<button class="pr-viol" data-action="goto" data-ply="3" data-review="1"/);
     expect(html).toContain('3. Qh5');
     expect(html).toContain('Develop the knight on b1 first.');
+    expect(html).toContain('title="Classification expected points the move gave up"');
   });
 
   it('makes empty and N/A states look intentional', () => {

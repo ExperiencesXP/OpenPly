@@ -165,8 +165,10 @@ export interface PlyAnalysis {
   /** Mover's point of view. */
   score_before: Score;
   score_after: Score;
+  /** Lichess display expected points for the mover before / after, 0..1. */
   ep_before: number;
   ep_after: number;
+  /** Tuned classification expected points lost; this is the quantity the move label used. */
   ep_loss: number;
   class: MoveClass;
   overridden_band: MoveClass | null;
