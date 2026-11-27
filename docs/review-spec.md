@@ -115,10 +115,13 @@ inclusive" (as in the Criterion column) and documents it.
 ### 3.3 Grading rules that apply to every class
 
 - **The classification EP is not the Lichess win percentage** (rules `openply-grading-6`, §3.7):
-  classes read a flatter-tailed, rating-conditioned curve fitted to chess.com's own labels;
-  `PlyAnalysis::ep_before/ep_after/ep_loss` and every accuracy figure keep the Lichess curve
-  exactly as before, so a displayed loss and a class can disagree by design. Every threshold lives
-  in `GradeTuning` (`crates/openply-analysis/src/tuning.rs`).
+  classes read a flatter-tailed, rating-conditioned curve fitted to chess.com's own labels.
+  `PlyAnalysis::ep_before/ep_after` keep the Lichess curve for position display, conversion and
+  Lichess accuracy. `PlyAnalysis::ep_loss` is the tuned classification loss itself (rules
+  `openply-grading-8`), so the loss shown beside a move is the same quantity that decided its
+  label; it need not equal the subtraction of the two Lichess display values. chess.com-style
+  accuracy uses this classification loss, while Lichess accuracy is unchanged. Every threshold
+  lives in `GradeTuning` (`crates/openply-analysis/src/tuning.rs`).
 - The rating used for the curve and for Brilliant/Great/Miss generosity is part of the analysis
   stamp, so an old review stays reproducible (R3 §10.1).
 - Precedence: Forced → Book → mate created → Brilliant → Great → Miss → mate delayed /
@@ -288,6 +291,41 @@ the slope; that needs a corpus of 600-1200 rated games.
 a slope of 1.68 on 4,251 tactical positions, but the parity plateau is flat from 0.6 to 1.3 and no
 default was justified.
 
+**Rating-term review and the 5...b5 mechanism (grading-8).** The term was introduced by commit
+`918abfe` from the R9 community PGN-rating experiment, not fitted on the public label table. R10's
+accuracy residual is a different, per-game signal and does not identify the label-curve slope. The
+only low-rated chess.com-labelled checks available locally give these exact agreements (the public
+subset is only five games and excludes Great, Brilliant, Book and Forced):
+
+| `rating_scale_per_100` | Owner 763/670 game, 61 plies | Public sub-1500 rows, 75 eligible of 92 | Public table, train | Public table, held out |
+| --- | ---: | ---: | ---: | ---: |
+| 0.00 | 42 | **59** | **89.06 %** | 89.41 % |
+| 0.03 | 42 | 55 | 89.04 % | 89.41 % |
+| 0.05 | 42 | 51 | 89.03 % | 89.41 % |
+| 0.06 | 43 | 51 | not swept | not swept |
+| 0.07 (shipped) | **45** | 50 | 89.02 % | 89.41 % |
+| 0.08 | **45** | 47 | not swept | not swept |
+| 0.10 | 42 | 46 | 89.01 % | 89.41 % |
+
+The 32 records in `owner-reviewed.jsonl.gz` and the 486 phase-2 corpus games have per-game accuracy
+only and carry no per-move classes; the sole `labels.json` anywhere under that data directory is
+empty, so they cannot answer this question. The small public subset favours removing the term, but the only end-to-end fixture
+with local MultiPV lines, opening Book and the Great/Miss special rules favours keeping it by three
+plies. Removing it would drop the committed `chesscom_parity` ratchet from 45/61 to 42/61, while the
+full public table moves by only 0.04 percentage points. The evidence is therefore mixed and too
+small to validate a replacement: **0.07 stays provisionally**, with no claim that it is a fitted
+low-rating slope. A genuinely stratified per-move corpus is still needed.
+
+For chesscom:187357701396 at rating 674, the factor is `exp(0.07 · (2300 − 674) / 100) = 3.121145`.
+For 5...b5 the engine scores are −34 → −220 cp. Lichess display EP is 0.468743 → 0.307878, a
+**0.1608649** loss; classification EP is 0.481369 → 0.382449, a **0.0989204** loss, just inside
+Inaccuracy. With the rating slope set to zero, classification loss is **0.2448947**, EP after is
+0.197273, and the existing Miss rule (loss ≥0.20 and EP after ≤0.30) applies. Thus the label was
+not produced by the displayed 16.1 %: it was produced by the rating-conditioned 9.892 %. Grading-8
+stores and displays that classification loss, so the UI now shows **9.9 % / Inaccuracy** for this
+move instead of the contradictory **16.1 % / Inaccuracy**. The exact position and both outcomes
+are pinned in `crates/openply-analysis/src/lib.rs`.
+
 **Great.** Always the engine's move (3,686 of 3,686), almost never below −80 cp (1st
 percentile −81, 5th −61), and almost never a recapture (6 Greats in 3,027 engine-best recaptures at −80
 cp or better, against 3,581 in 21,503 other moves). `great_min_ep = 0.37` (≈ −80 cp) and the recapture
@@ -361,7 +399,9 @@ or an identically scored move of the same search.
 
 **What did not move in the grading-6 fit.** Brilliant/Great over-call ceilings, the 8.Bxf7+ / 13.Bf7+ invariants (Berkcan
 Brilliant, kjsdiweh Best), Lichess accuracy and `PlyAnalysis` shape stayed fixed. The classification curve above is
-unchanged in grading-7; `RULES_VERSION` is now `openply-grading-7` for the Great exclusions above.
+unchanged in grading-7; grading-7 bumped `RULES_VERSION` for the Great exclusions above. Grading-8
+changes only the stored/displayed loss described above and leaves those label rules and the curve
+unchanged.
 
 **Refit.** `cargo run -p openply-analysis --release --example parity_sweep -- --obf
 <moves-with-context.csv.gz> --grid scale_cp=115,125,135 --grid tail_scale_cp=2500,3300,5000 --top 8

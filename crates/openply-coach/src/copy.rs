@@ -366,6 +366,8 @@ pub(crate) const WHY_MISS_MATE: &[&str] = &[
     "mate was one move away with {san}, and this misses it.",
 ];
 
+pub(crate) const WHY_MATERIAL: &[&str] = &["this loses the {piece} on {sq} to {san2}."];
+
 pub(crate) const WHY_HUNG: &[&str] = &[
     "the {piece} on {sq} is left with no defender, and the opponent can take it.",
     "nothing defends the {piece} on {sq} after this move.",

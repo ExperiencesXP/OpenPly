@@ -10,10 +10,11 @@
 //! same position objects, then grades each ply from the engine's evaluations:
 //!
 //! 1. **Expected points.** Every position's score is the side-to-move score of its best line (UCI
-//!    native) mapped through Lichess's win-percentage logistic ([`winprob`]). A move's loss is
-//!    `ep_before - ep_after`, both from the mover's point of view: "after" is the *next* position's
-//!    score negated, because the side to move flipped. Terminal positions with no engine line get a
-//!    synthetic score (checkmate, stalemate, dead material) instead of failing the whole game.
+//!    native). `ep_before` and `ep_after` use Lichess's win-percentage logistic ([`winprob`]) for
+//!    display and Lichess accuracy. The stored per-move `ep_loss` instead uses the classifier's
+//!    tuned curve, so the number shown beside a move is the same loss that decided its class.
+//!    Terminal positions with no engine line get a synthetic score (checkmate, stalemate, dead
+//!    material) instead of failing the whole game.
 //! 2. **Classification** ([`grade`]) from those facts, with two sacrifice signals: the PV walk
 //!    (material never recovered along the line) and the static exchange offer ([`sacrifice`], a
 //!    piece left en prise after the move). Either qualifies.
@@ -61,7 +62,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// distance (`tuning`); every threshold is a `GradeTuning` knob a parity sweep can vary.
 /// `-7`: Great excludes routine check evasions, queen-winning captures and decided positions with
 /// a playable alternative; critical defences and Bxh8-style rook captures remain eligible.
-pub const RULES_VERSION: &str = "openply-grading-7";
+/// `-8`: the stored per-move loss is the same tuned, rating-conditioned classification loss that
+/// decides the label; Lichess before/after display values and Lichess accuracy stay separate.
+pub const RULES_VERSION: &str = "openply-grading-8";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -211,7 +214,7 @@ pub fn grade_game_with(
             shakmaty::Color::White => context.white_rating,
             shakmaty::Color::Black => context.black_rating,
         };
-        // Display EP (Lichess curve): what the UI shows and accuracy uses.
+        // Display EP (Lichess curve): position values and turning-point swings keep this scale.
         let ep_before = winprob::expected_points(score_before);
         let ep_after = winprob::expected_points(score_after);
         let display_loss = classification_loss(
@@ -221,7 +224,8 @@ pub fn grade_game_with(
             ep_before,
             ep_after,
         );
-        // Classification EP: the tuned curve, rating-conditioned.
+        // Classification EP: the tuned curve, rating-conditioned. Its loss is what the move label
+        // uses, so it is also the per-move loss stored for the UI and chess.com-style accuracy.
         let curve = |score: Score| tuning.expected_points(score, mover_rating);
         let class_before = curve(score_before);
         let class_after = curve(score_after);
@@ -288,6 +292,7 @@ pub fn grade_game_with(
             ep_before,
             ep_after,
             ep_loss: display_loss,
+            class_ep_loss: loss,
             class_ep_before: class_before,
             class_ep_after: class_after,
             legal_moves,
@@ -382,7 +387,7 @@ pub fn grade_game_with(
             score_after: item.score_after,
             ep_before: item.ep_before,
             ep_after: item.ep_after,
-            ep_loss: item.ep_loss,
+            ep_loss: item.class_ep_loss,
             class: classification.class,
             overridden_band: classification.overridden_band,
             turning_point: turning_points.contains(&item.ply),
@@ -450,6 +455,8 @@ struct PendingPly {
     ep_before: f64,
     ep_after: f64,
     ep_loss: f64,
+    /// The tuned, rating-conditioned loss that decides the class and is stored on `PlyAnalysis`.
+    class_ep_loss: f64,
     /// Classification EP (the tuned curve), what `grade::classify` reads.
     class_ep_before: f64,
     class_ep_after: f64,
@@ -1050,6 +1057,65 @@ mod tests {
     }
 
     #[test]
+    fn b5_stores_the_same_rating_conditioned_loss_that_decides_its_class() {
+        // chesscom:187357701396, ply 10 (5...b5), replayed from its stored depth-18 lines.
+        let mut game = game(&[("b5", "b7b5")]);
+        game.initial_fen =
+            "r1bqkb1r/ppp1pppp/2n2n2/8/2pP4/2N1PN2/PP3PPP/R1BQKB1R b KQkq - 0 5".to_string();
+        let evals = evals(
+            &game,
+            vec![
+                (
+                    18,
+                    vec![
+                        line("e7e5", -34, &["e7e5", "d4d5"], 18),
+                        line("c8g4", -56, &["c8g4", "f1c4"], 18),
+                        line("c8e6", -81, &["c8e6", "f1e2"], 18),
+                    ],
+                ),
+                (
+                    18,
+                    vec![
+                        line("c3b5", 220, &["c3b5", "a7a6", "b5c3"], 18),
+                        line("d4d5", 63, &["d4d5", "c6b4"], 18),
+                        line("b2b3", -12, &["b2b3", "e7e5"], 18),
+                    ],
+                ),
+            ],
+        );
+        let context = GradingContext {
+            white_rating: Some(669),
+            black_rating: Some(674),
+            rules_version: RULES_VERSION.to_string(),
+        };
+        let analysis = grade_game(&game, &evals, &context, &options(), 0).expect("b5 grades");
+        let ply = &analysis.plies[0];
+        assert_eq!(ply.class, MoveClass::Inaccuracy);
+        assert_eq!(ply.score_before, Score::Cp(-34));
+        assert_eq!(ply.score_after, Score::Cp(-220));
+        // The before/after fields remain the Lichess display curve (0.469 -> 0.308), but the loss
+        // beside the label is the classification curve's 0.09892, not that curve's 0.16086.
+        assert!((ply.ep_before - 0.468_743_132_675_129).abs() < 1e-12);
+        assert!((ply.ep_after - 0.307_878_221_623_184_73).abs() < 1e-12);
+        assert!((ply.ep_loss - 0.098_920_445_214_825_9).abs() < 1e-12);
+        assert!(ply.ep_loss > grade::GOOD_MAX_EP);
+        assert!(ply.ep_loss <= grade::INACCURACY_MAX_EP);
+
+        // This is the rating term's effect, not a different band interpretation: without it the
+        // same engine scores lose 0.24489 EP and land in the Miss zone.
+        let without_rating = GradeTuning {
+            curve: crate::EpCurve {
+                rating_scale_per_100: 0.0,
+                ..crate::EpCurve::default()
+            },
+            ..GradeTuning::default()
+        };
+        let alternate = grade_game_with(&game, &evals, &context, &options(), &without_rating, 0)
+            .expect("b5 grades without rating conditioning");
+        assert_eq!(alternate.plies[0].class, MoveClass::Miss);
+    }
+
+    #[test]
     fn a_check_evasion_is_best_not_great_even_when_it_is_the_only_good_move() {
         let analysis = one_move_analysis(
             "k3r3/8/8/8/8/8/8/4K3 w - - 0 1",
@@ -1199,6 +1265,7 @@ mod tests {
                 ep_before: before,
                 ep_after: after,
                 ep_loss: before - after,
+                class_ep_loss: before - after,
                 class_ep_before: before,
                 class_ep_after: after,
                 legal_moves: 20,

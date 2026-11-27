@@ -38,7 +38,12 @@ pub(crate) fn develop(steps: &[Step<'_>], side: Color) -> Outcome {
             continue;
         }
         let Some(severity) = s.lossy() else { continue };
-        if s.mv.is_capture() || s.after.is_check() || s.before.is_check() || home.len() < 2 {
+        if s.mv.is_capture()
+            || s.after.is_check()
+            || s.before.is_check()
+            || s.best_reply_wins_material()
+            || home.len() < 2
+        {
             continue;
         }
         let to = s.mv.to();
@@ -150,7 +155,11 @@ pub(crate) fn centre(steps: &[Step<'_>], side: Color) -> Outcome {
             continue;
         }
         let Some(severity) = s.lossy() else { continue };
-        if s.mv.is_capture() || s.after.is_check() || s.before.is_check() {
+        if s.mv.is_capture()
+            || s.after.is_check()
+            || s.before.is_check()
+            || s.best_reply_wins_material()
+        {
             continue;
         }
         if !ignores_centre(s, side) || after > before {
@@ -168,7 +177,7 @@ pub(crate) fn centre(steps: &[Step<'_>], side: Color) -> Outcome {
             format!("their pawns hold {}", squares(&their_pawns))
         };
         let explanation = format!(
-            "{} moves {from}-{} away from the centre: you now control the centre squares {after} to {theirs}, {holders}, and none of your pawns stands on d4, e4, d5 or e5.",
+            "{} moves {from}-{} away from the centre: you aim at {after} centre squares, they aim at {theirs}; {holders}, and none of your pawns stands on d4, e4, d5 or e5.",
             s.label(),
             s.mv.to()
         );
@@ -206,7 +215,11 @@ pub(crate) fn castle(steps: &[Step<'_>], side: Color) -> Outcome {
             continue;
         }
         let Some(severity) = s.lossy() else { continue };
-        if s.before.is_check() || s.mv.is_capture() || s.after.is_check() {
+        if s.before.is_check()
+            || s.mv.is_capture()
+            || s.after.is_check()
+            || s.best_reply_wins_material()
+        {
             continue;
         }
         let board = s.before.board();

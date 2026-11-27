@@ -81,7 +81,7 @@ function cell(r: PrincipleResult | undefined, color: Color, name: string): strin
 
 function violationItem(v: PrincipleViolation): string {
   const label = moveLabel({ ply: v.ply, san: v.san, color: v.color });
-  const loss = v.ep_loss >= 0.005 ? ` <span class="pr-loss" title="Expected score the move gave up">${MINUS}${Math.round(v.ep_loss * 100)}%</span>` : '';
+  const loss = v.ep_loss >= 0.005 ? ` <span class="pr-loss" title="Classification expected points the move gave up">${MINUS}${Math.round(v.ep_loss * 100)}%</span>` : '';
   return `<li><button class="pr-viol" data-action="goto" data-ply="${v.ply}" data-review="1" data-severity="${v.severity}" aria-label="${esc(`Go to ${label}: ${v.title}`)}">
     <span class="pr-viol-top"><b class="pr-viol-move">${esc(label)}</b><span class="pr-viol-title">${esc(v.title)}</span><span class="pr-sev" data-severity="${v.severity}">${SEVERITY_TEXT[v.severity]}</span>${loss}${icons.chevronRight(14)}</span>
     <span class="pr-viol-why">${esc(v.explanation)}</span>

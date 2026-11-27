@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 pub use replay::OPENING_WINDOW_PLIES;
 
 /// Bumped whenever a heuristic or the score formula changes.
-pub const RULES_VERSION: &str = "openply-principles-1";
+pub const RULES_VERSION: &str = "openply-principles-2";
 
 /// The eight principles, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

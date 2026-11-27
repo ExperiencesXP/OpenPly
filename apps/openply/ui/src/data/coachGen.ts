@@ -258,7 +258,7 @@ function noteFor(
     !!reply &&
     reply.move.captured !== undefined &&
     reply.chess.moves({ verbose: true }).some((m) => m.to === reply.move.to && m.captured !== undefined);
-  const lostPieceAnswer = !!reply && reply.move.captured !== undefined && !canRecapture && p.ep_loss >= 0.1;
+  const lostPieceAnswer = !!reply && reply.move.captured !== undefined && !canRecapture;
   const reCapturesMoved = lostPieceAnswer && reply!.move.to === toSq;
   const swingPawns = (Math.abs(p.score_before.value - p.score_after.value) / 100).toFixed(1);
 

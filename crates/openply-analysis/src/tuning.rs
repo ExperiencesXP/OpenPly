@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-7`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-8`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -14,8 +14,8 @@ use crate::grade;
 ///
 /// chess.com says only that its curve is fitted to game results and conditioned on the player's
 /// rating (R3 section 1.1). OpenPly's stand-in is a logistic `EP = 1 / (1 + exp(-cp / scale))`. It
-/// is a *classification* curve only: the Lichess win percentage that accuracy uses is untouched
-/// (`winprob`).
+/// is a *classification* curve only: the Lichess win percentage used for position display and
+/// Lichess accuracy is untouched (`winprob`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EpCurve {
     /// Logistic scale in centipawns: EP is 0.73 at `+scale` cp. Larger = flatter = a given swing
@@ -39,9 +39,10 @@ pub struct EpCurve {
     /// curve throughout). Unknown ratings use it too.
     pub rating_ref: f64,
     /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's curve
-    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The only
-    /// evidence is the owner's 763 / 670 game (plateau 0.03-0.07, one ply of difference) and R9's
-    /// +1000 / +2000 Elo experiment; the label table has 92 rows under 1500 and cannot fit it.
+    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The term is
+    /// an extrapolation from R9, not a fit to the high-rated label table. Low-rated evidence is
+    /// mixed (the public sub-1500 rows favour 0, the end-to-end owner fixture favours 0.07), so the
+    /// shipped value stays provisional; see `docs/review-spec.md` section 3.7 for the measurements.
     pub rating_scale_per_100: f64,
     /// Multiplier from this engine's centipawns to the centipawns the curve was fitted on
     /// (chess.com's Stockfish runs hotter than a local one on tactical positions, R9 section 4.6).
