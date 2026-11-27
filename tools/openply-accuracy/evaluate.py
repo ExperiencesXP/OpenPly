@@ -42,7 +42,9 @@ def evaluate(corpus: Path, parity_bin: Path, engine: Path, work_root: Path,
         pending = pending[:limit]
     work_root.mkdir(parents=True, exist_ok=True)
     completed = []
-    for index, game_dir in enumerate(pending, 1):
+    failed: list[str] = []
+
+    def run_one(game_dir: Path, label: str) -> bool:
         stage_root = work_root / "current"
         if stage_root.exists():
             shutil.rmtree(stage_root)
@@ -55,26 +57,39 @@ def evaluate(corpus: Path, parity_bin: Path, engine: Path, work_root: Path,
             "--depth", str(depth), "--multipv", str(multipv),
             "--threads", str(threads), "--engine", str(engine),
         ]
-        print(f"corpus-eval [{index}/{len(pending)}] {game_dir.name}", flush=True)
+        print(f"corpus-eval [{label}] {game_dir.name}", flush=True)
         try:
-            subprocess.run(command, check=True)
+            result = subprocess.run(command)
             staged_evals = stage_game / "evals.json"
-            if not staged_evals.is_file():
-                raise RuntimeError(f"{game_dir.name}: parity eval returned without evals.json")
+            if result.returncode != 0 or not staged_evals.is_file():
+                # One bad game (an engine crash, a stall) must not stop the corpus run: record it
+                # and retry it once after every other game.
+                print(f"corpus-eval failed {game_dir.name}: exit {result.returncode}", flush=True)
+                return False
             with staged_evals.open(encoding="utf-8") as source:
                 positions = len(json.load(source).get("positions", []))
             os.replace(staged_evals, game_dir / "evals.json")
             completed.append(game_dir.name)
             print(f"corpus-eval wrote {game_dir.name}: {positions} positions", flush=True)
+            return True
         finally:
             if stage_root.exists():
                 shutil.rmtree(stage_root)
+
+    retry = []
+    for index, game_dir in enumerate(pending, 1):
+        if not run_one(game_dir, f"{index}/{len(pending)}"):
+            retry.append(game_dir)
+    for index, game_dir in enumerate(retry, 1):
+        if not run_one(game_dir, f"retry {index}/{len(retry)}"):
+            failed.append(game_dir.name)
     summary = {
         "corpus_games": len(games),
         "previously_evaluated": len(already_done),
         "evaluated_this_run": len(completed),
         "completed_games": completed,
         "remaining_games": len(games) - len(already_done) - len(completed),
+        "failed_games": failed,
         "depth": depth,
         "multipv": multipv,
         "threads": threads,
