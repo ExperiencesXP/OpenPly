@@ -171,6 +171,7 @@ describe('the fixture bundles', () => {
           if (r.score != null) expect(Math.abs(r.score)).toBeLessThanOrEqual(100);
           for (const v of r.violations) {
             expect(b.game.moves[v.ply - 1]?.san).toBe(v.san);
+            expect(v.explanation).not.toContain('control the centre squares');
           }
         }
       }

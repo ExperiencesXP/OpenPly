@@ -122,8 +122,10 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
     if !can_lose_material {
         own_loose = None;
     }
-    // An immediate recapture on the square the move landed on is a trade, not a punishment.
-    let punish = helpers::punishing_reply(&after).filter(|(_, uci)| square_of(uci, 2) != Some(to));
+    // An immediate recapture on the square the move landed on is a trade only when the played move
+    // captured something too; otherwise the opponent simply takes the moved piece or pawn.
+    let punish = helpers::punishing_reply(&after)
+        .filter(|(_, uci)| captured.is_none() || square_of(uci, 2) != Some(to));
     let best = ply
         .best_uci
         .as_ref()
@@ -239,6 +241,8 @@ enum Situation {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cause {
+    /// The opponent's best reply simply takes the piece or pawn that just moved.
+    Material,
     /// A piece of the mover is left hanging.
     Hung,
     /// One opponent move wins material.
@@ -262,7 +266,7 @@ fn situation(ctx: &PlyCtx) -> Situation {
         MoveClass::Good => Situation::Good,
         MoveClass::Book => Situation::Book,
         MoveClass::Forced => Situation::Forced,
-        MoveClass::Inaccuracy => Situation::Error(Cause::Light),
+        MoveClass::Inaccuracy => Situation::Error(cause(ctx)),
         MoveClass::Mistake | MoveClass::Blunder => Situation::Error(cause(ctx)),
         MoveClass::Miss => Situation::Error(Cause::Tactic),
     }
@@ -275,9 +279,21 @@ fn cause(ctx: &PlyCtx) -> Cause {
         Some(BlunderCause::OneMoveTactic) if ctx.punish.is_some() => Cause::Tactic,
         Some(BlunderCause::EndgameTechnique) => Cause::Endgame,
         _ if ctx.mate_threatened_by_opponent() => Cause::Mate,
+        _ if moved_piece_is_taken(ctx) => Cause::Material,
+        _ if ctx.punish.is_some() => Cause::Tactic,
         _ if ctx.own_loose.is_some() && ctx.ep_loss > 0.15 => Cause::Hung,
+        _ if ctx.class == MoveClass::Inaccuracy => Cause::Light,
         _ => Cause::Other,
     }
+}
+
+fn moved_piece_is_taken(ctx: &PlyCtx) -> bool {
+    // A capture on the moved piece's square is a trade only when the played move captured too.
+    ctx.before.board().role_at(ctx.to).is_none()
+        && ctx
+            .punish
+            .as_ref()
+            .is_some_and(|(_, uci)| square_of(uci, 2) == Some(ctx.to))
 }
 
 impl PlyCtx {
@@ -472,6 +488,7 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
             }
         }
         Situation::Error(cause) => match cause {
+            Cause::Material => ("why_material", copy::WHY_MATERIAL, slots),
             Cause::Hung => {
                 if let Some((role, square, _)) = ctx.own_loose {
                     slots.piece = piece_name(role);

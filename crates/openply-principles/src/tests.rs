@@ -97,6 +97,19 @@ fn develop_flags_a_second_move_with_a_free_knight() {
     assert!(v[0].explanation.contains("knight from e5 to c6"));
 }
 
+#[test]
+fn develop_flags_a_rook_move_with_the_real_home_piece_count() {
+    let p = Scenario::opening(&["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "Rg1"])
+        .mark(7, MoveClass::Inaccuracy)
+        .run();
+    let v = &rule(&p, W, PrincipleId::Develop).violations;
+    assert_eq!(v.len(), 1);
+    assert_eq!(
+        v[0].explanation,
+        "4. Rg1 moves the rook from h1 to g1 while 2 of 4 minor pieces still stand at home (knight on b1 and bishop on c1)."
+    );
+}
+
 // ---- centre ----------------------------------------------------------------------------------
 
 #[test]
@@ -107,8 +120,10 @@ fn centre_flags_a_flank_move_while_the_opponent_holds_the_centre() {
     let v = &rule(&p, W, PrincipleId::Centre).violations;
     assert_eq!(v.len(), 1, "{v:?}");
     assert_eq!(v[0].ply, 3);
-    assert!(v[0].explanation.contains("h2-h3"), "{}", v[0].explanation);
-    assert!(v[0].explanation.contains("e5"), "{}", v[0].explanation);
+    assert_eq!(
+        v[0].explanation,
+        "2. h3 moves h2-h3 away from the centre: you aim at 0 centre squares, they aim at 3; their pawns hold e5, and none of your pawns stands on d4, e4, d5 or e5."
+    );
     assert!(v[0].advice.contains("was available"), "{}", v[0].advice);
 }
 
@@ -130,6 +145,27 @@ fn centre_does_not_call_the_fianchetto_push_a_flank_move() {
         .mark(3, MoveClass::Inaccuracy)
         .run();
     assert_eq!(plies(&wing, W, PrincipleId::Centre), vec![3]);
+}
+
+#[test]
+fn centre_does_not_blame_the_flank_when_the_best_reply_simply_takes_material() {
+    // chesscom:187357701396: 5...b5 leaves the b-pawn to 6.Nxb5. The concrete tactic, not the
+    // centre principle, is the explanation; the stored class stays Inaccuracy and its loss 0.0989.
+    let scenario = Scenario::opening(&[
+        "d4", "d5", "Nf3", "Nc6", "c4", "dxc4", "Nc3", "Nf6", "e3", "b5", "Nxb5",
+    ])
+    .mark(10, MoveClass::Inaccuracy);
+    let game = scenario.game();
+    let mut analysis = scenario.analysis(&game);
+    analysis.plies[9].best_uci = Some("e7e5".to_string());
+    analysis.plies[9].sacrificed_material = 2;
+    analysis.plies[10].best_uci = Some("c3b5".to_string());
+    let p = evaluate(&game, &analysis);
+    assert!(
+        p.all_violations().iter().all(|v| v.ply != 10),
+        "{:?}",
+        p.all_violations()
+    );
 }
 
 #[test]
