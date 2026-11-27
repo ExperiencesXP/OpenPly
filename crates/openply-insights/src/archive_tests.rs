@@ -242,7 +242,7 @@ fn the_planted_weakness_is_found_in_the_fixture_archive() {
 }
 
 #[test]
-fn brilliant_and_great_moves_are_owner_only_and_carry_the_position() {
+fn brilliant_moves_are_owner_only_and_carry_the_position() {
     let archive = archive_of(0, 19);
     let (mut game, mut analysis) = queen_sortie_game(77, 4);
     for (i, m) in game.moves.iter_mut().enumerate() {
@@ -250,20 +250,18 @@ fn brilliant_and_great_moves_are_owner_only_and_carry_the_position() {
     }
     analysis.plies[0].class = openply_core::MoveClass::Brilliant;
     analysis.plies[1].class = openply_core::MoveClass::Brilliant; // opponent: excluded
-    analysis.plies[2].class = openply_core::MoveClass::Great;
+    analysis.plies[2].class = openply_core::MoveClass::Great; // not an Insights Brilliant
     archive.upsert_game(&game).unwrap();
     archive.put_analysis(&analysis).unwrap();
 
     let report = report_for(&archive, &InsightsFilter::default());
-    assert_eq!(report.brilliants.len(), 2);
+    assert_eq!(report.brilliants.len(), 1);
     assert_eq!(
         report.brilliants[0].class,
         openply_core::MoveClass::Brilliant
     );
     assert_eq!(report.brilliants[0].ply, 1);
     assert_eq!(report.brilliants[0].fen_after, "position-after-ply-1");
-    assert_eq!(report.brilliants[1].class, openply_core::MoveClass::Great);
-    assert_eq!(report.brilliants[1].ply, 3);
     assert!(
         report
             .brilliants
@@ -311,14 +309,12 @@ fn scratch_archive_conversion_and_brilliants_are_coherent() {
         );
     }
     assert!(report.brilliants.iter().all(|m| {
-        matches!(
-            m.class,
-            openply_core::MoveClass::Brilliant | openply_core::MoveClass::Great
-        ) && report.games.contains_key(&m.game_id)
+        m.class == openply_core::MoveClass::Brilliant
+            && report.games.contains_key(&m.game_id)
             && !m.fen_after.is_empty()
     }));
     println!(
-        "scratch archive: {} considered, {} analysed, {} Brilliant/Great moves",
+        "scratch archive: {} considered, {} analysed, {} Brilliant moves",
         report.games_considered,
         report.games_analysed,
         report.brilliants.len()

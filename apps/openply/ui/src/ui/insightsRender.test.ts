@@ -284,7 +284,7 @@ describe('requested insights UX', () => {
     expect(html).toContain('engine curve expects 2.6 / 20 (13.0%)');
   });
 
-  it('lists owner Brilliant and Great moves with thumbnails, dates and exact-ply review links', () => {
+  it('lists only owner Brilliant moves with thumbnails, dates and exact-ply review links', () => {
     const base = report(30);
     const brief = Object.values(base.games)[0]!;
     const moves: BrilliantMove[] = [
@@ -293,18 +293,22 @@ describe('requested insights UX', () => {
     ];
     const r = { ...base, brilliants: moves };
     const html = renderBrilliants(r, state(r));
-    expect(html).toContain('Brilliant and Great moves');
+    expect(html).toContain('Brilliant moves');
     expect(html).toContain('1 Brilliant');
-    expect(html).toContain('1 Great');
+    expect(html).not.toContain('Brilliant and Great moves');
+    expect(html).not.toContain('data-class="great"');
+    expect(html).not.toContain('1 Great');
     expect(html).toContain('data-fen-after=');
     expect(html).toContain('class="ins-brilliant-date"');
     expect(html).toContain(`#/review/${encodeURIComponent(brief.id)}?ply=3`);
     expect(html).toContain('2. Nf3');
-    expect(html).toContain('3. Bb5');
+    expect(html).not.toContain('3. Bb5');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(html).not.toContain('<img src=x onerror=alert(1)>');
     const empty = { ...base, brilliants: [] };
-    expect(renderBrilliants(empty, state(empty))).toContain('No Brilliant or Great moves in this period');
+    expect(renderBrilliants(empty, state(empty))).toContain('No Brilliant moves in this period');
+    const onlyGreat = { ...base, brilliants: moves.filter((m) => m.class === 'great') };
+    expect(renderBrilliants(onlyGreat, state(onlyGreat))).toContain('No Brilliant moves in this period');
   });
 });
 
