@@ -64,9 +64,12 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-7` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-8` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-8` stores the tuned classification EP loss on each ply, so the per-move loss shown by the UI is
+exactly the loss that decided its class. Lichess before/after display EP and Lichess accuracy are
+unchanged; this is a storage/display correction, not a new label band.
 `-7` excludes Great on routine check evasions (at least four legal replies, below 0.80 EP and at
 most a pawn of SEE gain), queen-winning captures, and positions above 0.80 EP whose second-best is
 above 0.50 EP. `great-only-move-corpus.json` ratchets the public-label confusion measurement.
