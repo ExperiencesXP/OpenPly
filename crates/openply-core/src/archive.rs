@@ -674,12 +674,22 @@ impl Archive {
     }
 
     pub fn set_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
-        let raw = serde_json::to_string(value)?;
-        self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            rusqlite::params![key, raw],
-        )?;
+        self.set_settings(&[(key, value.clone())])
+    }
+
+    /// Commit a group of settings as one change, including when multiple clients share the archive.
+    pub fn set_settings(&self, settings: &[(&str, serde_json::Value)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut upsert = tx.prepare(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            )?;
+            for (key, value) in settings {
+                upsert.execute(rusqlite::params![*key, serde_json::to_string(value)?])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1298,4 +1308,28 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
 struct AnalysisHead {
     depth: u16,
     accuracy: crate::AccuracyReport,
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn failed_batch_preserves_previous_settings_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.sqlite");
+        let archive = Archive::open(&path).unwrap();
+        archive.set_setting("theme", &json!("dark")).unwrap();
+        archive.conn.execute_batch(
+            "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
+             BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
+        ).unwrap();
+        assert!(archive.set_settings(&[("theme", json!("light")), ("voice", json!(true))]).is_err());
+        drop(archive);
+
+        let archive = Archive::open(&path).unwrap();
+        assert_eq!(archive.get_setting("theme").unwrap(), Some(json!("dark")));
+        assert_eq!(archive.get_setting("voice").unwrap(), None);
+    }
 }
