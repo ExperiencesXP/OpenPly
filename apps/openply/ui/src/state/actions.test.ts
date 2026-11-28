@@ -7,7 +7,7 @@ import type { PositionEvaluation, ReviewBundle } from '../data/types';
 import { boardModel } from './boardModel';
 import { Controller } from './actions';
 import { LiveModel } from './live';
-import { fenAtPly, totalPlies } from './selectors';
+import { displayedScore, fenAtPly, totalPlies } from './selectors';
 import { Store, initialState } from './store';
 import { renderCoach } from '../ui/coach';
 
@@ -227,6 +227,34 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.ply).toBe(1);
     expect(store.state.screen).toBe('review');
     expect(store.state.pending).toBeNull();
+  });
+
+  it('previews only the visible cloud score while the first local pass is pending', async () => {
+    const game = bundle.game;
+    source.getBundle = vi.fn().mockRejectedValueOnce(new Error(`game ${game.id} has not been analysed yet`))
+      .mockResolvedValue(bundle);
+    source.getGame = vi.fn(async () => game);
+    source.engineStatus = vi.fn(async () => ({ path: null, name: null, running: false, candidates: [], threads: 1, hash_mb: 32, queued: 0, active: null }));
+    const replies: ((value: PositionEvaluation | null) => void)[] = [];
+    source.reviewCloudEval = vi.fn(() => new Promise<PositionEvaluation | null>((resolve) => replies.push(resolve)));
+    await ctl.loadGame(game.id);
+    expect(source.reviewCloudEval).not.toHaveBeenCalled();
+    store.set({ settings: { ...store.state.settings, cloud_evals: true } });
+    await vi.waitFor(() => expect(source.reviewCloudEval).toHaveBeenCalledWith(game.id, 0));
+    ctl.next();
+    await vi.advanceTimersByTimeAsync(16);
+    const line = { uci: 'e7e5', pv: ['e7e5'], depth: 30, nodes: null, score: { kind: 'cp' as const, value: 42 } };
+    replies.shift()!({ fen: fenAtPly(store.state, 0), depth: 30, lines: [line] });
+    await vi.waitFor(() => expect(source.reviewCloudEval).toHaveBeenCalledWith(game.id, 1));
+    expect(displayedScore(store.state)).toBeNull();
+    replies.shift()!({ fen: fenAtPly(store.state, 1), depth: 30, lines: [line] });
+    await vi.waitFor(() => expect(displayedScore(store.state)).toEqual({ kind: 'cp', value: -42 }));
+    expect(store.state.pending?.phase).toBe('noengine');
+    expect(store.state.bundle?.analysis.plies).toEqual([]);
+    live.push({ gameId: game.id, pass: 0, total: 20, depth: 12, status: 'partial', passes: 2 });
+    await vi.waitFor(() => expect(store.state.bundle).toBe(bundle));
+    expect(store.state.ply).toBe(1);
+    expect(displayedScore(store.state)).toEqual(bundle.analysis.plies[0].score_after);
   });
 
   it('does not go on with an unfinished analysis when the user only asked for fast', async () => {

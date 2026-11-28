@@ -362,6 +362,22 @@ impl Backend {
         Ok(summaries.iter().map(GameListItem::from_summary).collect())
     }
 
+    pub async fn review_cloud_eval(
+        &self,
+        id: &str,
+        ply: usize,
+    ) -> Result<Option<PositionEval>, AppError> {
+        if !self.settings.get().cloud_evals_enabled() {
+            return Ok(None);
+        }
+        let game = self.game(id)?;
+        let positions = openply_engine::analyze::game_positions(&game)?;
+        let fen = positions
+            .get(ply)
+            .ok_or_else(|| AppError::Invalid("invalid review ply".into()))?;
+        Ok(crate::cloud::review_position(&self.archive, fen).await)
+    }
+
     pub fn get_game(&self, id: &str) -> Result<Game, AppError> {
         self.game(id)
     }
@@ -1970,13 +1986,38 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn cloud_preview_reads_the_cached_review_position_only_when_enabled() {
+        use openply_cloud::{CachedEntry, CloudEval, CloudPv, EvalCache};
+
+        let (_dir, backend, game) = with_fixture_game();
+        let fen = openply_engine::analyze::game_positions(&game).unwrap()[0].clone();
+        let entry = CachedEntry::hit(CloudEval {
+            fen: fen.clone(),
+            knodes: 12,
+            depth: 30,
+            pvs: vec![CloudPv { moves: "e2e4".into(), cp: Some(42), mate: None }],
+            source: None,
+        }, crate::now_ms());
+        crate::cloud::ArchiveCache::new(backend.archive.clone()).put(&fen, &entry);
+        let id = game.id.as_str();
+        assert!(backend.review_cloud_eval(id, 0).await.unwrap().is_none());
+        let mut settings = backend.get_settings();
+        settings.cloud_evals = Some(true);
+        backend.set_settings(settings, None).unwrap();
+        let preview = backend.review_cloud_eval(id, 0).await.unwrap().unwrap();
+        assert_eq!(preview.fen, fen);
+        assert_eq!(preview.depth, 30);
+        assert!(backend.review_cloud_eval(id, game.moves.len() + 1).await.is_err());
+    }
+
     #[test]
     fn the_engine_report_says_what_is_running_and_what_is_queued() {
         let (_dir, backend, game) = with_fixture_game();
         backend.request_analysis(game.id.as_str(), None).unwrap();
         let report = backend.engine_status();
         assert!(!report.engine.running);
-        assert_eq!(report.engine.threads, default_threads());
+        assert_eq!(report.engine.threads, resolve_threads(None, max_threads()));
         assert_eq!(report.engine.hash_mb, HASH_MB);
         assert_eq!(report.queued, 1);
         assert_eq!(report.active, None);
