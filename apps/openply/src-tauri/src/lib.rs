@@ -26,6 +26,7 @@ pub mod openings;
 pub mod practice;
 pub mod puzzles;
 pub mod queue;
+pub mod review_tools;
 pub mod sealed_live;
 pub mod settings;
 #[cfg(test)]
@@ -245,6 +246,10 @@ pub fn run() {
             ipc::analysis_queue,
             ipc::analyse_position,
             ipc::review_cloud_eval,
+            ipc::review_threat,
+            ipc::review_tablebase,
+            ipc::review_find_position,
+            ipc::export_annotated_pgn,
             ipc::engine_status,
             ipc::install_link_host,
             ipc::uninstall_link_host,

@@ -1,6 +1,6 @@
 import { navTargets, nextTarget } from '../logic/nav';
 import { pliesOfClass } from '../logic/insights';
-import { totalPlies, userColor } from '../state/selectors';
+import { isSpoilerHidden, totalPlies, userColor } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
 import { escapeHtml, icons } from './icons';
@@ -26,6 +26,16 @@ export function renderControls(s: AppState): string {
   const total = totalPlies(s);
   const atStart = s.ply <= 0;
   const atEnd = s.ply >= total;
+  if (isSpoilerHidden(s)) {
+    return `<div class="ctl-row">
+      ${ib('first', icons.first(20), 'First move (Home)', atStart)}
+      ${ib('prev', icons.prev(20), 'Previous move (\u2190)', atStart)}
+      ${ib('next', icons.next(20), 'Next move (\u2192)', atEnd)}
+      ${ib('flip', icons.flip(20), 'Flip board (F)')}
+      <button class="btn-primary" data-action="revealSpoilerFree">${icons.eye(16)}<span>Reveal game</span></button>
+      ${ib('exitSpoilerFree', icons.close(20), 'Exit spoiler-free')}
+    </div>`;
+  }
   const targets = navTargets(s.bundle.analysis, s.filter, s.settings.highlight_key_moves_for, userColor(s));
   const upcoming = nextTarget(targets, s.ply);
   const stack = s.layout.mode === 'stack';

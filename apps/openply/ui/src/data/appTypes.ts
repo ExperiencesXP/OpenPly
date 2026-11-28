@@ -1,5 +1,6 @@
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
+  Arrow,
   Color,
   CoachNote,
   Game,
@@ -11,6 +12,7 @@ import type {
   PlyAnalysis,
   PositionEvaluation,
   ReviewSettings,
+  Score,
   Speed,
   AnalysisDepth,
 } from './types';
@@ -362,6 +364,127 @@ export interface AppSource extends ReviewSource {
   practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice>;
   practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput>;
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview>;
+
+  reviewThreat?(input: {
+    gameId?: string | null;
+    ply?: number | null;
+    fenBefore: string;
+    fenAfter: string;
+    playedUci?: string | null;
+    depth?: number;
+  }): Promise<ThreatReport>;
+  reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
+  reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
+  exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
+}
+
+export interface ThreatLine {
+  fen_start: string;
+  ucis: string[];
+  sans: string[];
+  score: Score;
+  arrows: Arrow[];
+}
+
+export interface ThreatReport {
+  fen_before: string;
+  fen_after: string;
+  threat: ThreatLine | null;
+  threat_note: string;
+  punishment: ThreatLine | null;
+  punishment_note: string;
+  defence: ThreatLine | null;
+  defence_supported: boolean;
+  defence_note: string;
+}
+
+export interface ReviewTablebaseMove {
+  uci: string;
+  san: string;
+  outcome: 'win' | 'draw' | 'loss';
+  raw_category: string;
+  fifty_move_draw: boolean;
+  zeroing: boolean;
+  dtm: number | null;
+  dtz: number | null;
+  checkmate: boolean;
+  stalemate: boolean;
+  insufficient_material: boolean;
+  plies_to_fifty: number;
+}
+
+export interface ReviewTablebaseReport {
+  fen: string;
+  eligible: boolean;
+  piece_count: number;
+  halfmove_clock: number;
+  plies_to_fifty: number;
+  reason: string | null;
+  outcome: 'win' | 'draw' | 'loss' | string | null;
+  raw_category: string | null;
+  fifty_move_draw: boolean;
+  dtm: number | null;
+  dtz: number | null;
+  moves: ReviewTablebaseMove[];
+  network_enabled: boolean;
+  requires_opt_in: boolean;
+}
+
+export interface PositionMatch {
+  game_id: string;
+  ply: number;
+  white: string;
+  black: string;
+  user_color: Color | null;
+  result: GameResult;
+  started_at: number | null;
+  opening: string | null;
+  played_san: string | null;
+  played_uci: string | null;
+  is_current_game: boolean;
+}
+
+export interface PositionLookupResult {
+  fen: string;
+  normalized_epd: string;
+  total_matches: number;
+  matches: PositionMatch[];
+}
+
+export interface ExportVariationNode {
+  uci: string;
+  san: string;
+  note?: string | null;
+  children?: ExportVariationNode[];
+}
+
+export interface ExportVariation {
+  ply: number;
+  name?: string | null;
+  moves: ExportVariationNode[];
+}
+
+export interface ExportNote {
+  ply: number;
+  text: string;
+}
+
+export interface ExportPgnOptions {
+  game_id: string;
+  include_grades: boolean;
+  selected_classes: string[];
+  include_evals: boolean;
+  include_clocks: boolean;
+  include_coach_notes: boolean;
+  variations: ExportVariation[];
+  notes: ExportNote[];
+}
+
+export interface AnnotatedPgnExport {
+  pgn: string;
+  verified: boolean;
+  reimported_plies: number;
+  warning: string | null;
 }
 
 export type PracticeGoal = { kind: 'win' | 'draw' } | { kind: 'mate_in'; moves: number };
@@ -409,6 +532,9 @@ export interface TablebaseMove {
   dtm: number | null;
   dtz: number | null;
   checkmate: boolean;
+  zeroing?: boolean;
+  stalemate?: boolean;
+  insufficient_material?: boolean;
 }
 
 export interface TablebaseResponse {

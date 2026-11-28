@@ -4,6 +4,7 @@ import './styles/base.css';
 import './styles/board.css';
 import './styles/layout.css';
 import './styles/components.css';
+import './styles/review-tools.css';
 import './styles/summary.css';
 import './styles/shell.css';
 import './styles/library.css';

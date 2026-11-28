@@ -26,6 +26,12 @@ pub struct TablebaseMove {
     pub dtz: Option<i32>,
     #[serde(default)]
     pub checkmate: bool,
+    #[serde(default)]
+    pub zeroing: bool,
+    #[serde(default)]
+    pub stalemate: bool,
+    #[serde(default)]
+    pub insufficient_material: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

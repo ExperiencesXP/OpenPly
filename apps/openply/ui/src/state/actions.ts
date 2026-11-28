@@ -1,19 +1,28 @@
 import { Chess } from 'chess.js';
 import type { AnalysisProgress, AppSource, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import { retryEligible, type Arrow, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
+import { retryEligible, type Arrow, type Color, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
+import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import type { KeyAction } from '../logic/keyboard';
 import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
+import { buildPlayoutComparison } from '../logic/playout';
+import { PracticeSession } from '../logic/practice';
 import { targetDepth } from '../logic/queue';
 import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
+import { recordSpoilerChoice } from '../logic/spoilerFree';
+import { applyThreatTab, defaultThreatTab, fallbackThreatReport, jumpThreatState, stepThreatState, type ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { evaluateRetry } from '../logic/retry';
+import { createBranchFromUcis, flattenBranchPath } from '../logic/variationTree';
 import { Voice } from '../ui/voice';
 import {
+  activeFen,
   canRetry,
+  displayedScore,
   previewAt,
   visiblePreview,
   fenAtPly,
@@ -21,6 +30,7 @@ import {
   plyNote,
   plyPosition,
   totalPlies,
+  turnOf,
   userColor,
 } from './selectors';
 import type { LiveModel } from './live';
@@ -65,13 +75,21 @@ export class Controller {
   private branchInFlight = false;
   private branchQueued: { fen: string; generation: number } | null = null;
   private branchCache = new Map<string, PositionEvaluation>();
+  private threatToken = 0;
+  private tablebaseToken = 0;
+  private positionLookupToken = 0;
+  private playoutSession: PracticeSession | null = null;
+  private playoutToken = 0;
 
   constructor(
     readonly store: Store,
     private readonly source: AppSource,
     live: LiveModel,
   ) {
-    this.stopCloudPreview = store.subscribe(() => { void this.previewCloudPosition(); });
+    this.stopCloudPreview = store.subscribe(() => {
+      void this.previewCloudPosition();
+      this.syncActivePanels();
+    });
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
@@ -261,6 +279,16 @@ export class Controller {
       promotion: null,
       retried: [],
       hover: null,
+      compare: null,
+      threat: null,
+      playout: null,
+      spoilerFree: null,
+      tablebase: { open: false, loading: false, fen: '', report: null, error: null },
+      positionMatches: { open: false, loading: false, fen: '', result: null, error: null },
+      gradeExplainOpen: false,
+      gradeChanges: {},
+      pinnedBoard: null,
+      exportOpen: false,
     });
     try {
       const bundle = await this.source.getBundle(id);
@@ -498,7 +526,24 @@ export class Controller {
           continue;
         }
         const changed = changedPlies(prev.analysis, next.analysis);
-        this.store.set({ bundle: next, changed: { plies: changed, stamp: Date.now() } });
+        const gradeChanges = { ...this.s.gradeChanges };
+        for (const ply of changed) {
+          const prevPly = prev.analysis.plies[ply - 1];
+          const nextPly = next.analysis.plies[ply - 1];
+          if (prevPly && nextPly && prevPly.class !== nextPly.class) {
+            const existing = gradeChanges[ply];
+            gradeChanges[ply] = {
+              ply,
+              fromClass: existing ? existing.fromClass : prevPly.class,
+              toClass: nextPly.class,
+              fromDepth: existing ? existing.fromDepth : prev.analysis.depth,
+              toDepth: next.analysis.depth,
+              fromEpLoss: existing ? existing.fromEpLoss : prevPly.ep_loss,
+              toEpLoss: nextPly.ep_loss,
+            };
+          }
+        }
+        this.store.set({ bundle: next, gradeChanges, changed: { plies: changed, stamp: Date.now() } });
       } while (this.refreshAgain);
     } catch (e) {
       if (token === this.loadToken) this.toast(`Could not refresh the review: ${errorText(e)}`);
@@ -512,7 +557,20 @@ export class Controller {
   private clearTransient(): Partial<ReturnType<() => typeof this.store.state>> {
     this.cancelBranchAnalysis();
     this.clearVariationTimer();
-    return { variation: null, retry: null, explore: null, promotion: null, hover: null, guess: null };
+    this.threatToken++;
+    this.playoutToken++;
+    this.playoutSession = null;
+    return {
+      variation: null,
+      retry: null,
+      explore: null,
+      promotion: null,
+      hover: null,
+      guess: null,
+      compare: null,
+      threat: null,
+      playout: null,
+    };
   }
 
   startReview(filter: NavFilter | null = null, ply?: number): void {
@@ -1102,7 +1160,7 @@ export class Controller {
 
   /* ---------------------------------------------------------------- promotion */
 
-  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess'): void {
+  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler'): void {
     this.store.set({ promotion: { from, to, color, context } });
   }
 
@@ -1112,11 +1170,598 @@ export class Controller {
     const uci = `${pr.from}${pr.to}${piece}`;
     if (pr.context === 'retry') this.retryMove(uci);
     else if (pr.context === 'guess') this.guessMove(uci);
+    else if (pr.context === 'playout') void this.playoutMove(uci);
+    else if (pr.context === 'spoiler') this.spoilerMove(uci);
     else this.exploreMove(uci);
   }
 
   cancelPromotion(): void {
     this.store.set({ promotion: null });
+  }
+
+  /* -------------------------------------------------------- compare candidates */
+
+  openCompare(): void {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    if (this.s.compare) {
+      this.closeCompare();
+      return;
+    }
+    this.stopAll();
+    const preview = this.s.positionPreviews[this.s.ply] ?? this.s.cloudPreview[this.s.ply] ?? null;
+    const compare = buildCompareState(bundle, this.s.ply, preview);
+    if (!compare) {
+      this.toast('No candidate moves available for this position');
+      return;
+    }
+    this.store.set({ ...this.clearTransient(), screen: 'review', compare });
+  }
+
+  closeCompare(): void {
+    if (this.s.compare) this.store.set({ compare: null });
+  }
+
+  selectCompareCandidate(id: string): void {
+    if (!this.s.compare) return;
+    this.store.set({ compare: selectCandidate(this.s.compare, id) });
+  }
+
+  stepCompareCandidate(id: string, delta: number): void {
+    if (!this.s.compare) return;
+    this.store.set({ compare: stepCandidate(this.s.compare, id, delta) });
+  }
+
+  jumpCompareCandidate(id: string, idx: number): void {
+    if (!this.s.compare) return;
+    this.store.set({ compare: jumpCandidate(this.s.compare, id, idx) });
+  }
+
+  exploreFromCompare(id: string): void {
+    const cmp = this.s.compare;
+    const cand = cmp?.candidates.find((c) => c.id === id);
+    if (!cmp || !cand) return;
+    const steps = Math.min(cand.idx, cand.ucis.length);
+    const rootFen = cand.fens[0]!;
+    this.store.set({ ...this.clearTransient(), screen: 'review' });
+    this.replayUcisInExplore(cmp.ply > 0 ? cmp.ply - 1 : 0, rootFen, cand.ucis.slice(0, steps));
+  }
+
+  /* ----------------------------------------------------------- opponent threat */
+
+  async openThreat(): Promise<void> {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    if (this.s.threat) {
+      this.closeThreat();
+      return;
+    }
+    const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
+    const pos = bundle.positions[targetPly - 1];
+    const an = bundle.analysis.plies[targetPly - 1];
+    if (!pos) {
+      this.toast('No move available to inspect threats');
+      return;
+    }
+    this.stopAll();
+    const token = ++this.threatToken;
+    const initial = {
+      ply: targetPly,
+      loading: true,
+      error: null,
+      report: null,
+      tab: 'threat' as ThreatTab,
+      idx: 0,
+      fens: [pos.fen_after],
+      ucis: [],
+      sans: [],
+      arrows: [],
+    };
+    this.store.set({ ...this.clearTransient(), screen: 'review', threat: initial });
+    this.threatToken = token;
+
+    try {
+      const report = this.source.reviewThreat
+        ? await this.source.reviewThreat({
+            gameId: bundle.game.id,
+            ply: targetPly,
+            fenBefore: pos.fen_before,
+            fenAfter: pos.fen_after,
+            playedUci: an?.uci ?? null,
+          })
+        : fallbackThreatReport(bundle, targetPly);
+      if (token !== this.threatToken || this.store.state.threat?.ply !== targetPly) return;
+      if (!report) {
+        this.store.set({ threat: { ...initial, loading: false, error: 'Threat analysis is unavailable for this ply.' } });
+        return;
+      }
+      const tab = defaultThreatTab(report);
+      this.store.set({ threat: applyThreatTab({ ...initial, loading: false, report }, tab) });
+    } catch (e) {
+      if (token !== this.threatToken || this.store.state.threat?.ply !== targetPly) return;
+      const fallback = fallbackThreatReport(bundle, targetPly);
+      if (fallback) {
+        const tab = defaultThreatTab(fallback);
+        this.store.set({ threat: applyThreatTab({ ...initial, loading: false, report: fallback }, tab) });
+      } else {
+        this.store.set({ threat: { ...initial, loading: false, error: errorText(e) } });
+      }
+    }
+  }
+
+  closeThreat(): void {
+    this.threatToken++;
+    if (this.s.threat) this.store.set({ threat: null });
+  }
+
+  selectThreatTab(tab: ThreatTab): void {
+    if (!this.s.threat) return;
+    this.store.set({ threat: applyThreatTab(this.s.threat, tab) });
+  }
+
+  stepThreat(delta: number): void {
+    if (!this.s.threat) return;
+    this.store.set({ threat: stepThreatState(this.s.threat, delta) });
+  }
+
+  jumpThreat(idx: number): void {
+    if (!this.s.threat) return;
+    this.store.set({ threat: jumpThreatState(this.s.threat, idx) });
+  }
+
+  /* ----------------------------------------------------------- playout vs SF */
+
+  async startPlayout(opts: { rating?: number | null; userColor?: Color } = {}): Promise<void> {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    const fromPly = this.s.explore ? this.s.explore.from : this.s.ply;
+    const startFen = activeFen(this.s);
+    const chess = new Chess(startFen);
+    if (chess.isGameOver()) {
+      this.toast('This position is already game over');
+      return;
+    }
+    this.stopAll();
+    const color = opts.userColor ?? (turnOf(startFen) === 'b' ? 'b' : 'w');
+    const rating = opts.rating === undefined ? 1200 : opts.rating;
+    const token = ++this.playoutToken;
+    const session = new PracticeSession(this.source, { fen: startFen, userColor: color, rating });
+    await session.start();
+    if (token !== this.playoutToken) return;
+    this.playoutSession = session;
+    this.store.set({
+      ...this.clearTransient(),
+      screen: 'review',
+      playout: {
+        fromPly,
+        startFen,
+        userColor: color,
+        rating,
+        fen: session.fen,
+        moves: [],
+        lastMove: null,
+        hintArrow: null,
+        busy: session.awaitingOpponent,
+        finished: false,
+        result: session.result,
+        feedback: session.awaitingOpponent ? 'Waiting for Stockfish…' : 'Play your move against Stockfish.',
+        comparison: null,
+        inspect: null,
+      },
+    });
+    this.playoutToken = token;
+    this.playoutSession = session;
+    if (session.awaitingOpponent) await this.respondPlayout(token);
+  }
+
+  private async respondPlayout(token: number): Promise<void> {
+    const session = this.playoutSession;
+    const po = this.s.playout;
+    if (!session || !po || token !== this.playoutToken) return;
+    try {
+      await session.respond();
+      if (token !== this.playoutToken || !this.s.playout) return;
+      const last = session.lastMove;
+      this.store.set({
+        playout: {
+          ...this.s.playout,
+          fen: session.fen,
+          moves: [...session.moves],
+          lastMove: last && last.length >= 4 ? [last.slice(0, 2), last.slice(2, 4)] : null,
+          hintArrow: null,
+          busy: false,
+          result: session.result,
+          feedback: session.feedback,
+        },
+      });
+      if (session.isGameOver) await this.finishPlayout();
+    } catch (e) {
+      if (token !== this.playoutToken || !this.s.playout) return;
+      this.store.set({
+        playout: { ...this.s.playout, busy: false, feedback: `Engine reply unavailable: ${errorText(e)}` },
+      });
+    }
+  }
+
+  async playoutMove(uci: string): Promise<void> {
+    const session = this.playoutSession;
+    const po = this.s.playout;
+    if (!session || !po || po.busy || po.finished) return;
+    const token = this.playoutToken;
+    this.store.set({ promotion: null, playout: { ...po, busy: true, hintArrow: null } });
+    try {
+      await session.play(uci);
+      if (token !== this.playoutToken || !this.s.playout) return;
+      const last = session.lastMove;
+      this.store.set({
+        playout: {
+          ...this.s.playout,
+          fen: session.fen,
+          moves: [...session.moves],
+          lastMove: last && last.length >= 4 ? [last.slice(0, 2), last.slice(2, 4)] : null,
+          hintArrow: null,
+          busy: session.awaitingOpponent,
+          result: session.result,
+          feedback: session.awaitingOpponent ? 'Stockfish is thinking…' : session.feedback,
+        },
+      });
+      if (session.isGameOver) {
+        await this.finishPlayout();
+      } else if (session.awaitingOpponent) {
+        await this.respondPlayout(token);
+      }
+    } catch (e) {
+      if (token !== this.playoutToken || !this.s.playout) return;
+      this.store.set({
+        playout: { ...this.s.playout, busy: false, feedback: errorText(e) },
+      });
+    }
+  }
+
+  playoutTakeback(): void {
+    const session = this.playoutSession;
+    const po = this.s.playout;
+    if (!session || !po || po.busy || session.moves.length === 0) return;
+    session.takeback();
+    const last = session.lastMove;
+    this.store.set({
+      playout: {
+        ...po,
+        fen: session.fen,
+        moves: [...session.moves],
+        lastMove: last && last.length >= 4 ? [last.slice(0, 2), last.slice(2, 4)] : null,
+        hintArrow: null,
+        finished: false,
+        comparison: null,
+        inspect: null,
+        result: session.result,
+        feedback: session.feedback,
+      },
+    });
+  }
+
+  async playoutHint(): Promise<void> {
+    const session = this.playoutSession;
+    const po = this.s.playout;
+    if (!session || !po || po.busy || po.finished) return;
+    const token = this.playoutToken;
+    try {
+      await session.hint();
+      if (token !== this.playoutToken || !this.s.playout) return;
+      this.store.set({
+        playout: {
+          ...this.s.playout,
+          hintArrow: session.hintArrow ? { from: session.hintArrow.orig, to: session.hintArrow.dest, color: 'green' } : null,
+          feedback: session.feedback,
+        },
+      });
+    } catch (e) {
+      this.toast(`Hint unavailable: ${errorText(e)}`);
+    }
+  }
+
+  async finishPlayout(): Promise<void> {
+    const session = this.playoutSession;
+    const po = this.s.playout;
+    const bundle = this.s.bundle;
+    if (!session || !po || !bundle) return;
+    if (session.moves.length === 0) {
+      this.toast('Play at least one move before comparing');
+      return;
+    }
+    const token = this.playoutToken;
+    this.store.set({ playout: { ...po, busy: true, feedback: 'Comparing with original game…' } });
+    let miniReview = null;
+    try {
+      miniReview = await session.finish();
+    } catch {
+      // Comparison still shows move-by-move divergence even when grading is offline.
+    }
+    if (token !== this.playoutToken || !this.s.playout) return;
+    const comparison = buildPlayoutComparison(
+      bundle,
+      po.fromPly,
+      po.startFen,
+      po.userColor,
+      session.moves,
+      session.result,
+      miniReview,
+    );
+    this.store.set({
+      playout: {
+        ...this.s.playout,
+        busy: false,
+        finished: true,
+        comparison,
+        inspect: comparison.rows.length > 0 ? { side: 'practice', offset: comparison.rows.length - 1 } : null,
+        feedback: miniReview
+          ? 'Play-out complete. Compare your continuation with the original game.'
+          : 'Comparison ready against the original game.',
+      },
+    });
+  }
+
+  inspectPlayout(side: 'original' | 'practice', offset: number): void {
+    const po = this.s.playout;
+    if (!po?.comparison) return;
+    this.store.set({ playout: { ...po, inspect: { side, offset } } });
+  }
+
+  savePlayoutAsBranch(name: string): boolean {
+    const po = this.s.playout;
+    const bundle = this.s.bundle;
+    if (!po || !bundle || po.moves.length === 0) return false;
+    const branch = createBranchFromUcis(
+      name.trim() || `Play-out from ply ${po.fromPly}`,
+      po.startFen,
+      po.moves.map((m) => m.uci),
+    );
+    if (!branch) return false;
+    this.attachBranchToBookmark(po.fromPly, branch);
+    this.toast(`Saved "${branch.name}" to saved positions`);
+    return true;
+  }
+
+  closePlayout(): void {
+    this.playoutToken++;
+    this.playoutSession = null;
+    if (this.s.playout) this.store.set({ playout: null, promotion: null });
+  }
+
+  /* ------------------------------------------------------- spoiler-free mode */
+
+  startSpoilerFree(side?: Color | 'both'): void {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    this.cancelPendingNavigation();
+    this.stopAll();
+    const defaultSide = side ?? bundle.game.user_color ?? 'both';
+    this.store.set({
+      ...this.clearTransient(),
+      screen: 'review',
+      ply: 0,
+      filter: null,
+      deeperOpen: false,
+      spoilerFree: { side: defaultSide, revealed: false, choices: {} },
+    });
+  }
+
+  spoilerMove(uci: string): void {
+    const bundle = this.s.bundle;
+    const sf = this.s.spoilerFree;
+    if (!bundle || !sf || sf.revealed) return;
+    const nextPly = this.s.ply + 1;
+    const choice = recordSpoilerChoice(bundle, nextPly, uci);
+    if (!choice) return;
+    this.store.set({
+      promotion: null,
+      ply: nextPly,
+      spoilerFree: {
+        ...sf,
+        choices: { ...sf.choices, [nextPly]: choice },
+      },
+    });
+  }
+
+  revealSpoilerFree(): void {
+    const sf = this.s.spoilerFree;
+    if (!sf) return;
+    this.store.set({ spoilerFree: { ...sf, revealed: true } });
+  }
+
+  exitSpoilerFree(): void {
+    if (this.s.spoilerFree) this.store.set({ spoilerFree: null, promotion: null });
+  }
+
+  /* --------------------------------------------------- saved variation trees */
+
+  attachBranchToBookmark(ply: number, branch: NamedBranch): ReviewBookmark[] {
+    const bundle = this.s.bundle;
+    if (!bundle) return [];
+    const items = readReviewBookmarks();
+    const gameLabel = `${bundle.game.white.name} – ${bundle.game.black.name}`;
+    const posLabel = ply === 0 ? 'Start position' : `Ply ${ply} · ${bundle.game.moves[ply - 1]?.san ?? ''}`;
+    const existing = items.find((item) => item.gameId === bundle.game.id && item.ply === ply);
+    const nextItem: ReviewBookmark = existing
+      ? { ...existing, branches: [...(existing.branches ?? []), branch] }
+      : { gameId: bundle.game.id, ply, position: posLabel, game: gameLabel, note: '', branches: [branch] };
+    const updated = [nextItem, ...items.filter((item) => item !== existing)];
+    writeReviewBookmarks(updated);
+    return updated;
+  }
+
+  loadSavedBranch(bookmark: ReviewBookmark, branch: NamedBranch, targetNodeId?: string): void {
+    if (!this.s.bundle || this.s.bundle.game.id !== bookmark.gameId) return;
+    const path = flattenBranchPath(branch, targetNodeId);
+    this.cancelPendingNavigation();
+    this.stopAll();
+    this.store.set({ ...this.clearTransient(), screen: 'review', ply: clampPly(bookmark.ply, totalPlies(this.s)) });
+    this.replayUcisInExplore(bookmark.ply, branch.rootFen, path.map((n) => n.uci));
+  }
+
+  private replayUcisInExplore(fromPly: number, rootFen: string, ucis: readonly string[]): void {
+    const rootEval = this.branchCache.get(rootFen)
+      ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, rootFen) : null);
+    const p = plyAnalysis(this.s, fromPly);
+    const rootLast: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
+    this.store.set({
+      explore: {
+        fen: rootFen,
+        lastMove: rootLast,
+        history: [{ fen: rootFen, lastMove: rootLast, evaluation: rootEval, feedback: null }],
+        from: fromPly,
+        evaluation: rootEval,
+        feedback: null,
+      },
+    });
+    for (const uci of ucis) {
+      this.exploreMove(uci);
+    }
+  }
+
+  /* --------------------------------------------------- tablebase & find games */
+
+  private syncActivePanels(): void {
+    if (!this.s.bundle || this.s.screen !== 'review') return;
+    const fen = activeFen(this.s);
+    if (this.s.tablebase.open && !this.s.tablebase.loading && this.s.tablebase.fen !== fen) {
+      void this.loadTablebaseForActiveFen();
+    }
+    if (this.s.positionMatches.open && !this.s.positionMatches.loading && this.s.positionMatches.fen !== fen) {
+      void this.loadPositionMatchesForActiveFen();
+    }
+  }
+
+  toggleTablebase(): void {
+    const open = !this.s.tablebase.open;
+    this.store.set({ tablebase: { ...this.s.tablebase, open } });
+    if (open) void this.loadTablebaseForActiveFen();
+  }
+
+  async loadTablebaseForActiveFen(): Promise<void> {
+    if (!this.s.bundle) return;
+    const fen = activeFen(this.s);
+    const lookup = this.source.reviewTablebase;
+    if (!lookup) {
+      this.store.set({
+        tablebase: { open: true, loading: false, fen, report: null, error: 'Tablebase lookup is unavailable.' },
+      });
+      return;
+    }
+    const token = ++this.tablebaseToken;
+    this.store.set({ tablebase: { ...this.s.tablebase, open: true, loading: true, fen, error: null } });
+    try {
+      const report = await lookup.call(this.source, fen);
+      if (token !== this.tablebaseToken) return;
+      this.store.set({ tablebase: { open: true, loading: false, fen, report, error: null } });
+    } catch (e) {
+      if (token !== this.tablebaseToken) return;
+      this.store.set({ tablebase: { open: true, loading: false, fen, report: null, error: errorText(e) } });
+    }
+  }
+
+  async setTablebaseNetwork(enabled: boolean): Promise<void> {
+    try {
+      await this.source.practiceSetTablebase(enabled);
+      await this.loadTablebaseForActiveFen();
+    } catch (e) {
+      this.toast(`Could not update tablebase setting: ${errorText(e)}`);
+    }
+  }
+
+  toggleFindInGames(): void {
+    const open = !this.s.positionMatches.open;
+    this.store.set({ positionMatches: { ...this.s.positionMatches, open } });
+    if (open) void this.loadPositionMatchesForActiveFen();
+  }
+
+  async loadPositionMatchesForActiveFen(): Promise<void> {
+    if (!this.s.bundle) return;
+    const fen = activeFen(this.s);
+    const lookup = this.source.reviewFindPosition;
+    if (!lookup) {
+      this.store.set({
+        positionMatches: { open: true, loading: false, fen, result: null, error: 'Position lookup is unavailable.' },
+      });
+      return;
+    }
+    const token = ++this.positionLookupToken;
+    this.store.set({ positionMatches: { ...this.s.positionMatches, open: true, loading: true, fen, error: null } });
+    try {
+      const result = await lookup.call(this.source, fen, this.s.gameId, 100);
+      if (token !== this.positionLookupToken) return;
+      this.store.set({ positionMatches: { open: true, loading: false, fen, result, error: null } });
+    } catch (e) {
+      if (token !== this.positionLookupToken) return;
+      this.store.set({ positionMatches: { open: true, loading: false, fen, result: null, error: errorText(e) } });
+    }
+  }
+
+  /* --------------------------------------------------- grade explain & pin/pgn */
+
+  toggleGradeExplain(): void {
+    this.store.set({ gradeExplainOpen: !this.s.gradeExplainOpen });
+  }
+
+  pinCurrentBoard(): void {
+    if (!this.s.bundle) return;
+    const fen = activeFen(this.s);
+    const isBranch = Boolean(this.s.explore || this.s.compare || this.s.threat || this.s.playout || this.s.variation);
+    let label = this.s.ply === 0 ? 'Start position' : `Ply ${this.s.ply} · ${this.s.bundle.game.moves[this.s.ply - 1]?.san ?? ''}`;
+    let lastMove: [string, string] | null = null;
+    if (this.s.explore) {
+      label = `Branch from ply ${this.s.explore.from}`;
+      lastMove = this.s.explore.lastMove;
+    } else if (this.s.compare) {
+      const cand = this.s.compare.candidates.find((c) => c.id === this.s.compare?.activeId);
+      label = cand ? `${cand.label} (ply ${this.s.compare.ply})` : label;
+      const uci = cand && cand.idx > 0 ? cand.ucis[cand.idx - 1] : undefined;
+      lastMove = uci && uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : null;
+    } else {
+      const p = plyAnalysis(this.s);
+      lastMove = p?.uci && p.uci.length >= 4 ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
+    }
+    this.store.set({
+      pinnedBoard: {
+        fen,
+        ply: this.s.ply,
+        label,
+        lastMove,
+        score: displayedScore(this.s),
+        fromBranch: isBranch,
+      },
+    });
+  }
+
+  unpinBoard(): void {
+    if (this.s.pinnedBoard) this.store.set({ pinnedBoard: null });
+  }
+
+  jumpToPinnedBoard(): void {
+    const pinned = this.s.pinnedBoard;
+    if (!pinned || !this.s.bundle) return;
+    if (!pinned.fromBranch) {
+      this.goto(pinned.ply);
+      return;
+    }
+    this.stopAll();
+    this.store.set({
+      ...this.clearTransient(),
+      screen: 'review',
+      ply: clampPly(pinned.ply, totalPlies(this.s)),
+      explore: {
+        fen: pinned.fen,
+        lastMove: pinned.lastMove,
+        history: [{ fen: pinned.fen, lastMove: pinned.lastMove, evaluation: this.branchCache.get(pinned.fen) ?? null, feedback: null }],
+        from: pinned.ply,
+        evaluation: this.branchCache.get(pinned.fen) ?? null,
+        feedback: null,
+      },
+    });
+  }
+
+  openExportPgn(open: boolean): void {
+    this.store.set({ exportOpen: open });
   }
 
   /* ----------------------------------------------------------------- settings */
@@ -1192,6 +1837,10 @@ export class Controller {
     if (a === 'escape') {
       if (s.promotion) this.cancelPromotion();
       else if (s.settingsOpen) this.openSettings(false);
+      else if (s.exportOpen) this.openExportPgn(false);
+      else if (s.playout) this.closePlayout();
+      else if (s.compare) this.closeCompare();
+      else if (s.threat) this.closeThreat();
       else if (s.guess) this.endGuess();
       else if (s.explore) this.exitExplore();
       else if (s.retry) this.endRetry();
@@ -1199,10 +1848,18 @@ export class Controller {
       else if (s.autoplay) this.stopAutoplay();
       return;
     }
-    if (s.settingsOpen || s.promotion || s.guess) return;
+    if (s.settingsOpen || s.promotion || s.guess || s.exportOpen) return;
     if (s.screen === 'summary') {
       if (a === 'flip') this.flip();
       else if (a === 'next' || a === 'nextKey') this.startReview();
+      return;
+    }
+    if (s.compare && (a === 'prev' || a === 'next')) {
+      this.stepCompareCandidate(s.compare.activeId, a === 'next' ? 1 : -1);
+      return;
+    }
+    if (s.threat && (a === 'prev' || a === 'next')) {
+      this.stepThreat(a === 'next' ? 1 : -1);
       return;
     }
     switch (a) {
