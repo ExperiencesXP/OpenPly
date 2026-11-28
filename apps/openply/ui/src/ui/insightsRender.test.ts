@@ -459,3 +459,38 @@ describe('the principles panel', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 });
+
+describe('recurring positions and stored depths', () => {
+  it('compares choices across distinct games and links their exact plies', () => {
+    const games = facts(3, 1);
+    games[0].positions = [
+      { fen: '4k3/8/8/8/8/8/R7/4K3 w - - 1 15', uci: 'a2a4', san: 'Ra4', ply: 29, ep_loss: 0.02 },
+      { fen: '4k3/8/8/8/8/8/R7/4K3 w - - 8 22', uci: 'a2a3', san: 'Ra3', ply: 43, ep_loss: 0.22 },
+    ];
+    games[1].positions = [
+      { fen: '4k3/8/8/8/8/8/R7/4K3 w - - 0 18', uci: 'a2a3', san: 'Ra3', ply: 35, ep_loss: 0.10 },
+    ];
+    const r = buildPreviewInsights(games, {}, NOW, '', 3);
+    expect(r.recurring_positions).toHaveLength(1);
+    expect(r.recurring_positions?.[0].games).toBe(2);
+    const html = renderBody(state(r));
+    expect(html).toContain('Recurring positions');
+    expect(html).toContain('#/review/chesscom%3A100?ply=29');
+    expect(html).toContain('#/review/chesscom%3A101?ply=35');
+    expect(html).not.toContain('?ply=43');
+    expect(html).toContain('10.0 pp');
+    expect(html).not.toContain('<img src=x');
+  });
+
+  it('shows counts at each stored depth and queues only the loaded missing IDs', () => {
+    const games = facts(4);
+    games[0].analysisDepth = 12;
+    games[1].analysisDepth = 18;
+    games[2].analysisDepth = 18;
+    const r = buildPreviewInsights(games, {}, NOW, '', 4);
+    const html = renderAnalysedBar(state(r));
+    expect(html).toContain('Depth 12 <b>1</b>');
+    expect(html).toContain('Depth 18 <b>2</b>');
+    expect(html).toContain('Analyse 1 more');
+  });
+});

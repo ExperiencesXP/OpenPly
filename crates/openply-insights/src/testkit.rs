@@ -136,6 +136,8 @@ pub fn analysed(mut g: GameFacts, rng: &mut Rng, profile: &Profile) -> GameFacts
     let plies = plies(rng, profile, 0.5);
     let acc_noise = (rng.next_f64() - 0.5) * 6.0;
     g.analysis = Some(AnalysisFacts {
+        depth: 18,
+        positions: Vec::new(),
         accuracy: Some(profile.accuracy + acc_noise),
         phase_accuracy: [
             Some(
