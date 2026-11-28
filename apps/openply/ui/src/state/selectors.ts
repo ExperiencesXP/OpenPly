@@ -14,8 +14,35 @@ import {
 import { positionEvaluationAt } from '../logic/branch';
 import { clocksAtPly } from '../logic/clock';
 import { toWhitePov } from '../logic/evalmath';
+import { activeCandidate } from '../logic/compare';
+import { isSpoilerHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis, ungradedPlies } from '../logic/unanalysed';
 import type { AppState } from './store';
+
+export { isSpoilerHidden };
+
+/** Current FEN displayed on the active board across all review modes. */
+export function activeFen(s: AppState): string {
+  if (!s.bundle) return START_FEN;
+  if (s.playout) {
+    if (s.playout.comparison && s.playout.inspect) {
+      const row = s.playout.comparison.rows[s.playout.inspect.offset];
+      const cell = s.playout.inspect.side === 'original' ? row?.original : row?.practice;
+      if (cell) return cell.fen;
+    }
+    return s.playout.fen;
+  }
+  if (s.compare) {
+    const cand = activeCandidate(s.compare);
+    return cand.fens[Math.min(cand.idx, cand.fens.length - 1)] ?? s.compare.rootFen;
+  }
+  if (s.threat && s.threat.fens.length > 0) {
+    return s.threat.fens[Math.min(s.threat.idx, s.threat.fens.length - 1)] ?? fenAtPly(s, s.ply);
+  }
+  if (s.explore) return s.explore.fen;
+  if (s.variation) return s.variation.fens[Math.min(s.variation.idx, s.variation.fens.length - 1)] ?? fenAtPly(s, s.ply);
+  return fenAtPly(s, s.ply);
+}
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -94,6 +121,16 @@ export function visiblePreview(s: AppState) {
 /** White-POV score of the position currently on screen, including a branch evaluation. */
 export function displayedScore(s: AppState): Score | null {
   if (!s.bundle) return null;
+  if (isSpoilerHidden(s)) return null;
+  if (s.compare) {
+    return activeCandidate(s.compare).score;
+  }
+  if (s.threat?.report) {
+    const t = s.threat;
+    const rep = s.threat.report;
+    const line = t.tab === 'threat' ? rep.threat : t.tab === 'punishment' ? rep.punishment : rep.defence;
+    if (line) return toWhitePov(line.score, turnOf(line.fen_start));
+  }
   if (s.variation?.kind === 'preview') return null;
   if (s.guess) {
     if (!s.guess.uci) return null;

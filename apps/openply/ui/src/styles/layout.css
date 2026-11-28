@@ -264,6 +264,15 @@
 .app[data-layout='rail'] .coach:has(.pr-card) {
   --pr-extra: 148px;
 }
+.app[data-layout='rail'] .coach:has(.ge-card) {
+  height: auto;
+  max-height: calc(var(--coach-h) + 220px);
+  overflow-y: auto;
+}
+.app[data-layout='rail'] .pinned-col {
+  width: var(--pinned-board);
+  flex: none;
+}
 .app[data-layout='rail'] .moves {
   flex: 1;
   min-height: 0;
@@ -285,7 +294,10 @@
 /* Summary, rail: graph lives in the summary, board stays present but inert. */
 .app[data-layout='rail'][data-screen='summary'] .under,
 .app[data-layout='rail'][data-screen='summary'] .coach,
-.app[data-layout='rail'][data-screen='summary'] .moves {
+.app[data-layout='rail'][data-screen='summary'] .moves,
+.app[data-screen='summary'] .review-tools-bar,
+.app[data-screen='summary'] .review-drawer,
+.app[data-screen='summary'] .pinned-col {
   display: none;
 }
 .app[data-screen='review'] .summary {
@@ -312,8 +324,11 @@
 .app[data-layout='stack'] #pbarTop { order: 1; }
 .app[data-layout='stack'] .coach { order: 2; }
 .app[data-layout='stack'] .boardwrap { order: 3; }
+.app[data-layout='stack'] .pinned-col { order: 3; width: var(--pinned-board); flex: none; }
 .app[data-layout='stack'] #pbarBottom { order: 4; }
 .app[data-layout='stack'] .under { order: 5; }
+.app[data-layout='stack'] .review-tools-bar { order: 5; width: 100%; }
+.app[data-layout='stack'] .review-drawer { order: 5; width: 100%; }
 .app[data-layout='stack'] .summary { order: 5; }
 .app[data-layout='stack'] .mstrip { order: 6; }
 .app[data-layout='stack'] .controls { order: 7; }

@@ -29,7 +29,16 @@ import type {
   TablebaseResponse,
   PracticeGoal,
   PracticeGameInput,
+  ThreatReport,
+  ReviewTablebaseReport,
+  PositionLookupResult,
+  PositionMatch,
+  ExportPgnOptions,
+  AnnotatedPgnExport,
 } from './appTypes';
+import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/tablebase';
+import { renderAnnotatedPgn } from '../logic/pgnExport';
+import { fallbackThreatReport } from '../logic/threat';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { positionEvaluationAt } from '../logic/branch';
 import { accuracyReports } from './derive';
@@ -1218,6 +1227,150 @@ export class PreviewSource extends FixtureSource implements AppSource {
   practiceFromGame(gameId: string, ply: number) { return this.practiceBackend.practiceFromGame(gameId, ply); }
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]) {
     return this.practiceBackend.practiceFinish(input, evaluations);
+  }
+
+  async reviewThreat(input: {
+    gameId?: string | null;
+    ply?: number | null;
+    fenBefore: string;
+    fenAfter: string;
+    playedUci?: string | null;
+  }): Promise<ThreatReport> {
+    await this.ready;
+    if (input.gameId && input.ply != null && input.ply >= 1) {
+      try {
+        const bundle = await this.getBundle(input.gameId);
+        const fallback = fallbackThreatReport(bundle, input.ply);
+        if (fallback) return fallback;
+      } catch {
+        // Fall through to generic offline report when the game has no analysis yet.
+      }
+    }
+    return {
+      fen_before: input.fenBefore,
+      fen_after: input.fenAfter,
+      threat: null,
+      threat_note: 'No cached null-move threat available in browser preview.',
+      punishment: null,
+      punishment_note: 'No cached punishment line available in browser preview.',
+      defence: null,
+      defence_supported: false,
+      defence_note: 'No cached engine defence available in browser preview.',
+    };
+  }
+
+  async reviewTablebase(fen: string): Promise<ReviewTablebaseReport> {
+    const el = checkTablebaseEligibility(fen);
+    const networkEnabled = await this.practiceBackend.practiceTablebaseEnabled();
+    if (!el.eligible) {
+      return {
+        fen,
+        eligible: false,
+        piece_count: el.pieceCount,
+        halfmove_clock: el.halfmoveClock,
+        plies_to_fifty: el.pliesToFifty,
+        reason: el.reason,
+        outcome: null,
+        raw_category: null,
+        fifty_move_draw: false,
+        dtm: null,
+        dtz: null,
+        moves: [],
+        network_enabled: networkEnabled,
+        requires_opt_in: false,
+      };
+    }
+    try {
+      const raw = await this.practiceBackend.practiceTablebase(fen);
+      return classifyTablebaseResponse(fen, raw, networkEnabled);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/network judging is off/i.test(msg)) {
+        return {
+          fen,
+          eligible: true,
+          piece_count: el.pieceCount,
+          halfmove_clock: el.halfmoveClock,
+          plies_to_fifty: el.pliesToFifty,
+          reason: 'Enable network tablebase lookup (sends only the current FEN to tablebase.lichess.ovh).',
+          outcome: null,
+          raw_category: null,
+          fifty_move_draw: false,
+          dtm: null,
+          dtz: null,
+          moves: [],
+          network_enabled: false,
+          requires_opt_in: true,
+        };
+      }
+      throw err;
+    }
+  }
+
+  async reviewFindPosition(fen: string, currentGameId?: string | null, limit = 100): Promise<PositionLookupResult> {
+    await this.ready;
+    await this.latency();
+    const epd = (value: string) => value.trim().split(/\s+/).slice(0, 4).join(' ');
+    const targetEpd = epd(fen);
+    const matches: PositionMatch[] = [];
+    for (const preview of this.games) {
+      const game = await this.getGame(preview.id);
+      const isCurrent = currentGameId === game.id;
+      const opening = game.opening?.name?.trim() || null;
+      if (epd(game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1') === targetEpd) {
+        const next = game.moves[0];
+        matches.push({
+          game_id: game.id,
+          ply: 0,
+          white: game.white.name,
+          black: game.black.name,
+          user_color: game.user_color,
+          result: game.result,
+          started_at: game.started_at,
+          opening,
+          played_san: next?.san ?? null,
+          played_uci: next?.uci ?? null,
+          is_current_game: isCurrent,
+        });
+      }
+      for (let i = 0; i < game.moves.length; i++) {
+        const mv = game.moves[i]!;
+        if (epd(mv.fen_after) === targetEpd) {
+          const next = game.moves[i + 1];
+          matches.push({
+            game_id: game.id,
+            ply: i + 1,
+            white: game.white.name,
+            black: game.black.name,
+            user_color: game.user_color,
+            result: game.result,
+            started_at: game.started_at,
+            opening,
+            played_san: next?.san ?? null,
+            played_uci: next?.uci ?? null,
+            is_current_game: isCurrent,
+          });
+        }
+      }
+    }
+    matches.sort((a, b) =>
+      Number(a.is_current_game) - Number(b.is_current_game) ||
+      (b.started_at ?? -Infinity) - (a.started_at ?? -Infinity) ||
+      a.game_id.localeCompare(b.game_id) ||
+      a.ply - b.ply,
+    );
+    return {
+      fen,
+      normalized_epd: targetEpd,
+      total_matches: matches.length,
+      matches: matches.slice(0, limit),
+    };
+  }
+
+  async exportAnnotatedPgn(options: ExportPgnOptions): Promise<AnnotatedPgnExport> {
+    await this.ready;
+    const bundle = await this.getBundle(options.game_id);
+    return renderAnnotatedPgn(bundle, options);
   }
 
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {

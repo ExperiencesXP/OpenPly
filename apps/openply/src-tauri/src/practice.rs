@@ -81,6 +81,13 @@ impl PracticeBackend {
         Ok(response)
     }
 
+    pub async fn review_tablebase(
+        &self,
+        fen: &str,
+    ) -> Result<crate::review_tools::ReviewTablebaseReport, AppError> {
+        crate::review_tools::compute_review_tablebase(self, fen).await
+    }
+
     pub fn record_lesson(
         &self,
         lesson_id: &str,

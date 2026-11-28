@@ -12,6 +12,8 @@ export interface LayoutMetrics {
   height: number;
   /** Board edge in px (multiple of 8, so squares are crisp). */
   board: number;
+  /** Pinned comparison board edge in px when active, else 0. */
+  pinnedBoard: number;
   /** Rail width in px (rail mode), 0 in stack mode. */
   rail: number;
   /** Fixed coach card height in px. */
@@ -34,7 +36,7 @@ export function useRail(width: number, height: number): boolean {
 
 const floor8 = (n: number) => Math.max(120, Math.floor(n / 8) * 8);
 
-export function computeLayout(width: number, height: number): LayoutMetrics {
+export function computeLayout(width: number, height: number, pinned = false): LayoutMetrics {
   if (useRail(width, height)) {
     const rail = Math.max(320, Math.min(380, Math.round(width * 0.26)));
     const evalBar = 24;
@@ -44,9 +46,15 @@ export function computeLayout(width: number, height: number): LayoutMetrics {
     const chrome = HEADER_H + BAR_H * 2 + GAP * 4 + underBoard + PAD;
     const widthBound = width - rail - PAD * 3 - evalBar - 8;
     const heightBound = height - chrome;
-    const board = floor8(Math.min(widthBound, heightBound));
     const coach = Math.round(Math.max(190, Math.min(300, height * 0.34)));
-    return { mode: 'rail', width, height, board, rail, coach, graph, strip, evalBar };
+    if (pinned) {
+      const avail = Math.max(260, widthBound - PAD);
+      const board = floor8(Math.min(Math.round(avail * 0.58), heightBound));
+      const pinnedBoard = floor8(Math.min(Math.max(168, avail - board - 8), board));
+      return { mode: 'rail', width, height, board, pinnedBoard, rail, coach, graph, strip, evalBar };
+    }
+    const board = floor8(Math.min(widthBound, heightBound));
+    return { mode: 'rail', width, height, board, pinnedBoard: 0, rail, coach, graph, strip, evalBar };
   }
 
   // Stack (portrait). Coach card sits above the board, capped at ~26% of the height.
@@ -62,5 +70,6 @@ export function computeLayout(width: number, height: number): LayoutMetrics {
   const board = floor8(Math.min(widthBound, height - fixed - (compact ? coachMin : 190)));
   const coachCap = Math.round(height * 0.26);
   const coach = Math.max(coachMin, Math.min(coachCap, height - fixed - board));
-  return { mode: 'stack', width, height, board, rail: 0, coach, graph, strip, evalBar };
+  const pinnedBoard = pinned ? floor8(Math.min(Math.round(widthBound * 0.44), Math.round(board * 0.56), 224)) : 0;
+  return { mode: 'stack', width, height, board, pinnedBoard, rail: 0, coach, graph, strip, evalBar };
 }

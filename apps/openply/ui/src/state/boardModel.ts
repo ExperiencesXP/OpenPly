@@ -2,6 +2,8 @@ import { Chess } from 'chess.js';
 import type { DrawShape } from '@lichess-org/chessground/draw';
 import { playUci } from '../data/chessutil';
 import type { Arrow, Color, MoveClass } from '../data/types';
+import { activeCandidate } from '../logic/compare';
+import { isSpoilerHidden } from '../logic/spoilerFree';
 import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from './store';
@@ -11,7 +13,7 @@ export interface BoardModel {
   lastMove: [string, string] | undefined;
   check: Color | undefined;
   orientation: Color;
-  mode: 'view' | 'retry' | 'explore' | 'guess';
+  mode: 'view' | 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler';
   movableColor: Color | undefined;
   dests: Map<string, string[]>;
   shapes: DrawShape[];
@@ -46,7 +48,76 @@ export function boardModel(s: AppState): BoardModel {
     hintSquare: null,
     mode: 'view' as const,
   };
-  const resetKey = `${s.retry?.attempts ?? 0}|${s.promotion ? 1 : 0}|${s.explore?.history.length ?? 0}`;
+  const resetKey = `${s.retry?.attempts ?? 0}|${s.promotion ? 1 : 0}|${s.explore?.history.length ?? 0}|${s.playout?.moves.length ?? 0}|${s.spoilerFree ? Object.keys(s.spoilerFree.choices).length : 0}`;
+
+  if (s.playout) {
+    const po = s.playout;
+    if (po.comparison && po.inspect) {
+      const row = po.comparison.rows[po.inspect.offset];
+      const cell = po.inspect.side === 'original' ? row?.original : row?.practice;
+      if (cell) {
+        return {
+          ...base,
+          fen: cell.fen,
+          lastMove: lastOf(cell.uci),
+          check: checkOf(cell.fen),
+          badge: cell.cls && s.settings.show_class_on_board ? { square: cell.uci.slice(2, 4), cls: cell.cls } : null,
+          resetKey,
+        };
+      }
+    }
+    const turn = turnOf(po.fen);
+    const dests = destsFor(po.fen);
+    const canPlay = !po.finished && !po.busy && turn === po.userColor && dests.size > 0;
+    return {
+      ...base,
+      fen: po.fen,
+      lastMove: po.lastMove ?? undefined,
+      check: checkOf(po.fen),
+      mode: canPlay ? 'playout' : 'view',
+      movableColor: canPlay ? po.userColor : undefined,
+      dests: canPlay ? dests : base.dests,
+      shapes: po.hintArrow ? [toShape(po.hintArrow)] : [],
+      resetKey,
+    };
+  }
+
+  if (s.compare) {
+    const cand = activeCandidate(s.compare);
+    const fen = cand.fens[Math.min(cand.idx, cand.fens.length - 1)] ?? s.compare.rootFen;
+    const uci = cand.idx > 0 ? cand.ucis[cand.idx - 1] : undefined;
+    const shapes: DrawShape[] = [];
+    if (cand.idx === 0 && cand.uci.length >= 4) {
+      shapes.push(toShape({
+        from: cand.uci.slice(0, 2),
+        to: cand.uci.slice(2, 4),
+        color: cand.rank === 1 ? 'green' : cand.kind === 'played' ? 'blue' : 'orange',
+      }));
+    }
+    return {
+      ...base,
+      fen,
+      lastMove: lastOf(uci),
+      check: checkOf(fen),
+      shapes,
+      badge: cand.idx === 1 && cand.cls && s.settings.show_class_on_board ? { square: cand.uci.slice(2, 4), cls: cand.cls } : null,
+      resetKey,
+    };
+  }
+
+  if (s.threat && s.threat.fens.length > 0) {
+    const t = s.threat;
+    const fen = t.fens[Math.min(t.idx, t.fens.length - 1)] ?? fenAtPly(s, s.ply);
+    const uci = t.idx > 0 ? t.ucis[t.idx - 1] : undefined;
+    return {
+      ...base,
+      fen,
+      lastMove: lastOf(uci),
+      check: checkOf(fen),
+      shapes: t.arrows.map(toShape),
+      resetKey,
+    };
+  }
 
   if (s.guess) {
     const root = fenAtPly(s, s.ply);
@@ -160,8 +231,9 @@ export function boardModel(s: AppState): BoardModel {
   // Plain review.
   const fen = fenAtPly(s, s.ply);
   const p = plyAnalysis(s);
+  const hidden = isSpoilerHidden(s);
   const shapes: DrawShape[] = [];
-  if (s.screen === 'review' && p) {
+  if (s.screen === 'review' && p && !hidden) {
     const mode = s.settings.arrows;
     const note = plyNote(s);
     if ((mode === 'coach' || mode === 'both') && note) shapes.push(...note.arrows.map(toShape));
@@ -169,17 +241,24 @@ export function boardModel(s: AppState): BoardModel {
       shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));
     }
   }
+  const nextMove = s.bundle?.game.moves[s.ply];
+  const spoilerInteractive =
+    hidden &&
+    s.screen === 'review' &&
+    !!nextMove &&
+    (s.spoilerFree?.side === 'both' || s.spoilerFree?.side === turnOf(fen)) &&
+    !s.spoilerFree?.choices[s.ply + 1];
   const canTryMove = s.screen === 'review';
   return {
     ...base,
     fen,
     lastMove: lastOf(p?.uci ?? (s.bundle && !hasEngineAnalysis(s.bundle) ? s.bundle.game.moves[s.ply - 1]?.uci : undefined)),
     check: checkOf(fen),
-    mode: canTryMove ? 'explore' : 'view',
+    mode: spoilerInteractive ? 'spoiler' : canTryMove ? 'explore' : 'view',
     movableColor: canTryMove ? turnOf(fen) : undefined,
     dests: canTryMove ? destsFor(fen) : new Map<string, string[]>(),
     shapes: [...shapes, ...hoverShapes],
-    badge: s.screen === 'review' && p && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.best_class ?? p.class } : null,
+    badge: s.screen === 'review' && p && !hidden && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.best_class ?? p.class } : null,
     resetKey,
   };
 }

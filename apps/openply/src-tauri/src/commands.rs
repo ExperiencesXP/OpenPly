@@ -418,6 +418,52 @@ impl Backend {
         )?)
     }
 
+    pub async fn review_threat(
+        &self,
+        game_id: Option<&str>,
+        ply: Option<usize>,
+        fen_before: &str,
+        fen_after: &str,
+        played_uci: Option<&str>,
+        depth: Option<u16>,
+    ) -> Result<crate::review_tools::ThreatReport, AppError> {
+        crate::review_tools::compute_threat_report(
+            self, game_id, ply, fen_before, fen_after, played_uci, depth,
+        )
+        .await
+    }
+
+    pub fn review_find_position(
+        &self,
+        fen: &str,
+        current_game_id: Option<&str>,
+        limit: Option<usize>,
+    ) -> Result<crate::review_tools::PositionLookupResult, AppError> {
+        crate::review_tools::find_position_in_archive(
+            &lock(&self.archive),
+            fen,
+            current_game_id,
+            limit,
+        )
+    }
+
+    pub fn export_annotated_pgn(
+        &self,
+        options: &crate::review_tools::ExportPgnOptions,
+    ) -> Result<crate::review_tools::AnnotatedPgnExport, AppError> {
+        let game = self.game(&options.game_id)?;
+        let analysis = self.analysis(&options.game_id).ok();
+        let coach = analysis
+            .as_ref()
+            .map(|analysis| coach_notes(&game, analysis));
+        Ok(crate::review_tools::render_annotated_pgn(
+            &game,
+            analysis.as_ref(),
+            coach.as_deref(),
+            options,
+        ))
+    }
+
     pub async fn opening_explorer(
         &self,
         database: crate::openings::ExplorerDatabase,

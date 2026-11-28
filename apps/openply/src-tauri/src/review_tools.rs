@@ -1,0 +1,1297 @@
+//! Review-specific backend services: opponent threats, Syzygy tablebase views with 50-move rule
+//! accounting, Review-owned position search across archived games, and annotated PGN export with
+//! reimport verification.
+
+use std::collections::HashSet;
+
+use openply_analysis::book::normalize_fen;
+use openply_analysis::winprob::expected_points;
+use openply_coach::{Arrow, ArrowColor, CoachNote, Span};
+use openply_core::archive::{Archive, GameQuery};
+use openply_core::{
+    Color, Game, GameAnalysis, GameEvals, GameId, GameResult, MoveClass, PositionEval, Score,
+    START_FEN,
+};
+use openply_import::pgn::parse_pgn;
+use openply_practice::tablebase::{TablebaseMove, TablebaseResponse};
+use serde::{Deserialize, Serialize};
+use shakmaty::fen::Fen;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, CastlingSide, Chess, Position};
+
+use crate::bundle::san_line;
+use crate::commands::Backend;
+use crate::error::AppError;
+use crate::practice::PracticeBackend;
+
+// ============================================================================
+// Feature 2: Opponent's threat, punishment & engine-supported defence
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreatLine {
+    pub fen_start: String,
+    pub ucis: Vec<String>,
+    pub sans: Vec<String>,
+    pub score: Score,
+    pub arrows: Vec<Arrow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreatReport {
+    pub fen_before: String,
+    pub fen_after: String,
+    pub threat: Option<ThreatLine>,
+    pub threat_note: String,
+    pub punishment: Option<ThreatLine>,
+    pub punishment_note: String,
+    pub defence: Option<ThreatLine>,
+    pub defence_supported: bool,
+    pub defence_note: String,
+}
+
+/// Produce a legal null-move FEN (same pieces, opposite turn, no en-passant) when the side to
+/// move in `fen` is not currently in check.
+pub fn null_move_fen(fen: &str) -> Option<String> {
+    let position = parse_chess(fen).ok()?;
+    if position.is_check() {
+        return None;
+    }
+    let mut parts: Vec<String> = fen
+        .split_whitespace()
+        .map(std::string::ToString::to_string)
+        .collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    parts[1] = if parts[1] == "b" {
+        "w".to_string()
+    } else {
+        "b".to_string()
+    };
+    parts[3] = "-".to_string();
+    let candidate = parts.join(" ");
+    parse_chess(&candidate).ok()?;
+    Some(candidate)
+}
+
+fn arrow_from_uci(uci: &str, color: ArrowColor) -> Option<Arrow> {
+    if uci.len() < 4 {
+        return None;
+    }
+    Some(Arrow {
+        from: uci[0..2].to_string(),
+        to: uci[2..4].to_string(),
+        color,
+    })
+}
+
+fn build_threat_line(
+    fen_start: &str,
+    line: &openply_core::Line,
+    color: ArrowColor,
+    limit: usize,
+) -> ThreatLine {
+    let ucis: Vec<String> = if line.pv.is_empty() {
+        vec![line.uci.clone()]
+    } else {
+        line.pv.iter().take(limit).cloned().collect()
+    };
+    let sans = san_line(fen_start, &ucis);
+    let arrows = arrow_from_uci(ucis.first().map(String::as_str).unwrap_or(""), color)
+        .into_iter()
+        .collect();
+    ThreatLine {
+        fen_start: fen_start.to_string(),
+        ucis,
+        sans,
+        score: line.score,
+        arrows,
+    }
+}
+
+fn score_cp_equiv(score: Score) -> i32 {
+    match score {
+        Score::Cp(cp) => cp,
+        Score::Mate(m) if m > 0 => 100_000 - m.saturating_mul(100),
+        Score::Mate(m) => -100_000 - m.saturating_mul(100),
+    }
+}
+
+fn cached_game_evals(backend: &Backend, game_id: Option<&str>) -> Option<GameEvals> {
+    let id = game_id?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let archive = backend.archive();
+    let guard = archive.lock().unwrap_or_else(|e| e.into_inner());
+    guard.get_evals(&GameId(id.to_string()), None).ok().flatten()
+}
+
+fn find_cached_eval(evals: Option<&GameEvals>, ply_hint: Option<usize>, fen: &str) -> Option<PositionEval> {
+    let evals = evals?;
+    let target = epd4(fen);
+    if let Some(idx) = ply_hint
+        && let Some(pos) = evals.positions.get(idx)
+        && epd4(&pos.fen) == target
+        && !pos.lines.is_empty()
+    {
+        return Some(pos.clone());
+    }
+    evals
+        .positions
+        .iter()
+        .find(|pos| epd4(&pos.fen) == target && !pos.lines.is_empty())
+        .cloned()
+}
+
+pub async fn compute_threat_report(
+    backend: &Backend,
+    game_id: Option<&str>,
+    ply: Option<usize>,
+    fen_before: &str,
+    fen_after: &str,
+    played_uci: Option<&str>,
+    depth: Option<u16>,
+) -> Result<ThreatReport, AppError> {
+    let before_pos = parse_chess(fen_before)?;
+    let after_pos = parse_chess(fen_after)?;
+    let depth = depth.unwrap_or(12).clamp(4, 16);
+    let evals = cached_game_evals(backend, game_id);
+
+    let before_eval = match find_cached_eval(evals.as_ref(), ply.and_then(|p| p.checked_sub(1)), fen_before) {
+        Some(found) => Some(found),
+        None => backend.analyse_position(fen_before, depth).await.ok(),
+    };
+    let after_eval = match find_cached_eval(evals.as_ref(), ply, fen_after) {
+        Some(found) => Some(found),
+        None if after_pos.is_game_over() => None,
+        None => backend.analyse_position(fen_after, depth).await.ok(),
+    };
+
+    if before_eval.is_none() && after_eval.is_none() && !after_pos.is_game_over() {
+        return Err(AppError::Engine(
+            "no cached evaluation or live engine is available to analyse the threat".to_string(),
+        ));
+    }
+
+    // 1. Opponent's standing threat before the played move (null-move search).
+    let (threat, threat_note) = if before_pos.is_check() {
+        (
+            None,
+            "Your king is already in check before this move.".to_string(),
+        )
+    } else if let Some(null_fen) = null_move_fen(fen_before) {
+        match backend.analyse_position(&null_fen, depth).await {
+            Ok(null_eval) => match null_eval.best() {
+                Some(best) => {
+                    let line = build_threat_line(&null_fen, best, ArrowColor::Red, 5);
+                    let first = line.sans.first().cloned().unwrap_or_else(|| best.uci.clone());
+                    (
+                        Some(line),
+                        format!("If you pass the turn, the opponent threatens {first}."),
+                    )
+                }
+                None => (None, "No immediate opponent threat was found.".to_string()),
+            },
+            Err(_) => (
+                None,
+                "Live engine unavailable for null-move threat search.".to_string(),
+            ),
+        }
+    } else {
+        (None, "Could not construct a null-move threat check here.".to_string())
+    };
+
+    // 2. Punishment after the played move.
+    let best_after_line = after_eval.as_ref().and_then(|eval| eval.best()).cloned();
+    let (punishment, punishment_note) = if after_pos.is_checkmate() {
+        (None, "The played move delivers checkmate.".to_string())
+    } else if after_pos.is_game_over() {
+        (None, "The game ends immediately after this move.".to_string())
+    } else if let Some(ref line) = best_after_line {
+        let built = build_threat_line(fen_after, line, ArrowColor::Blue, 6);
+        let first = built.sans.first().cloned().unwrap_or_else(|| line.uci.clone());
+        let note = match line.score {
+            Score::Mate(m) if m > 0 => format!("Opponent forces mate in {m} starting with {first}."),
+            _ => format!("Strongest reply after the played move is {first}."),
+        };
+        (Some(built), note)
+    } else {
+        (None, "No engine punishment is available after this move.".to_string())
+    };
+
+    // 3. Defence (only when the engine supports one that meaningfully improves on the punishment).
+    let best_before_line = before_eval.as_ref().and_then(|eval| eval.best()).cloned();
+    let (defence, defence_supported, defence_note) = match best_before_line {
+        None => (
+            None,
+            false,
+            "No engine defence line is available for this position.".to_string(),
+        ),
+        Some(best_before) => {
+            let played_clean = played_uci.map(str::trim).filter(|s| !s.is_empty());
+            if played_clean.is_some_and(|u| u.eq_ignore_ascii_case(&best_before.uci)) {
+                (
+                    None,
+                    false,
+                    "You already played the engine's strongest move here.".to_string(),
+                )
+            } else if played_clean.is_some() {
+                if let Some(ref after_best) = best_after_line {
+                    let after_mover = after_best.score.negate();
+                    let avoids_mate = matches!(after_mover, Score::Mate(m) if m <= 0)
+                        && !matches!(best_before.score, Score::Mate(m) if m <= 0);
+                    let cp_gain = score_cp_equiv(best_before.score) - score_cp_equiv(after_mover);
+                    let ep_gain = expected_points(best_before.score) - expected_points(after_mover);
+                    if avoids_mate || cp_gain >= 50 || ep_gain >= 0.04 {
+                        let line = build_threat_line(fen_before, &best_before, ArrowColor::Green, 6);
+                        let first = line
+                            .sans
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| best_before.uci.clone());
+                        (
+                            Some(line),
+                            true,
+                            format!("{first} defends against the threat and holds the position."),
+                        )
+                    } else {
+                        (
+                            None,
+                            false,
+                            "The engine finds no significantly better defence than the played move."
+                                .to_string(),
+                        )
+                    }
+                } else {
+                    (
+                        None,
+                        false,
+                        "No reply exists after the played move to defend against.".to_string(),
+                    )
+                }
+            } else if matches!(best_before.score, Score::Mate(m) if m <= 0) {
+                (
+                    None,
+                    false,
+                    "The engine sees no saving defence against a forced mate.".to_string(),
+                )
+            } else {
+                let line = build_threat_line(fen_before, &best_before, ArrowColor::Green, 6);
+                let first = line
+                    .sans
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| best_before.uci.clone());
+                (
+                    Some(line),
+                    true,
+                    format!("{first} is the engine's recommended defence."),
+                )
+            }
+        }
+    };
+
+    Ok(ThreatReport {
+        fen_before: fen_before.to_string(),
+        fen_after: fen_after.to_string(),
+        threat,
+        threat_note,
+        punishment,
+        punishment_note,
+        defence,
+        defence_supported,
+        defence_note,
+    })
+}
+
+// ============================================================================
+// Feature 6: Syzygy tablebase view with 50-move rule accounting
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewTablebaseMove {
+    pub uci: String,
+    pub san: String,
+    /// `"win"`, `"draw"`, or `"loss"` from the side-to-move's perspective, 50-move rule applied.
+    pub outcome: String,
+    pub raw_category: String,
+    pub fifty_move_draw: bool,
+    pub zeroing: bool,
+    pub dtm: Option<i32>,
+    pub dtz: Option<i32>,
+    pub checkmate: bool,
+    pub stalemate: bool,
+    pub insufficient_material: bool,
+    pub plies_to_fifty: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewTablebaseReport {
+    pub fen: String,
+    pub eligible: bool,
+    pub piece_count: u32,
+    pub halfmove_clock: u32,
+    pub plies_to_fifty: u32,
+    pub reason: Option<String>,
+    pub outcome: Option<String>,
+    pub raw_category: Option<String>,
+    pub fifty_move_draw: bool,
+    pub dtm: Option<i32>,
+    pub dtz: Option<i32>,
+    pub moves: Vec<ReviewTablebaseMove>,
+    pub network_enabled: bool,
+    pub requires_opt_in: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TablebaseEligibility {
+    pub eligible: bool,
+    pub piece_count: u32,
+    pub halfmove_clock: u32,
+    pub plies_to_fifty: u32,
+    pub reason: Option<String>,
+}
+
+pub fn check_tablebase_eligibility(fen: &str) -> Result<TablebaseEligibility, AppError> {
+    let position = parse_chess(fen)?;
+    let piece_count = u32::try_from(position.board().occupied().count()).unwrap_or(32);
+    let halfmove_clock = position.halfmoves();
+    let plies_to_fifty = 100u32.saturating_sub(halfmove_clock);
+    let has_castling = [shakmaty::Color::White, shakmaty::Color::Black]
+        .iter()
+        .any(|&c| {
+            position.castles().has(c, CastlingSide::KingSide)
+                || position.castles().has(c, CastlingSide::QueenSide)
+        });
+    let (eligible, reason) = if piece_count > 7 {
+        (
+            false,
+            Some(format!(
+                "Syzygy tablebases cover up to 7 pieces ({piece_count} pieces on the board)."
+            )),
+        )
+    } else if has_castling {
+        (
+            false,
+            Some("Syzygy tablebases do not cover positions with remaining castling rights.".to_string()),
+        )
+    } else {
+        (true, None)
+    };
+    Ok(TablebaseEligibility {
+        eligible,
+        piece_count,
+        halfmove_clock,
+        plies_to_fifty,
+        reason,
+    })
+}
+
+fn is_zeroing_move(position: &Chess, mv: &TablebaseMove) -> bool {
+    if mv.zeroing {
+        return true;
+    }
+    let Ok(uci) = UciMove::from_ascii(mv.uci.as_bytes()) else {
+        return false;
+    };
+    let Ok(legal) = uci.to_move(position) else {
+        return false;
+    };
+    legal.is_zeroing()
+}
+
+fn classify_move_with_fifty_move(
+    position: &Chess,
+    halfmove_clock: u32,
+    mv: &TablebaseMove,
+) -> ReviewTablebaseMove {
+    let zeroing = is_zeroing_move(position, mv);
+    let next_hmc = if zeroing { 0 } else { halfmove_clock.saturating_add(1) };
+    let plies_to_fifty = 100i32 - i32::try_from(next_hmc).unwrap_or(100);
+
+    // Lichess `mv.category` is from the opponent's perspective AFTER `mv` is played.
+    let (outcome, fifty_move_draw) = if mv.checkmate {
+        ("win", false)
+    } else if mv.stalemate || mv.insufficient_material {
+        ("draw", false)
+    } else if next_hmc >= 100 {
+        ("draw", true)
+    } else {
+        match mv.category.as_str() {
+            "loss" => {
+                if mv
+                    .dtz
+                    .is_some_and(|dtz| i32::try_from(next_hmc).unwrap_or(100) + dtz.abs() > 100)
+                {
+                    ("draw", true)
+                } else {
+                    ("win", false)
+                }
+            }
+            "blessed-loss" => ("draw", true),
+            "draw" => ("draw", false),
+            "cursed-win" => ("draw", true),
+            "win" => {
+                if mv
+                    .dtz
+                    .is_some_and(|dtz| i32::try_from(next_hmc).unwrap_or(100) + dtz.abs() > 100)
+                {
+                    ("draw", true)
+                } else {
+                    ("loss", false)
+                }
+            }
+            _ => ("draw", false),
+        }
+    };
+
+    ReviewTablebaseMove {
+        uci: mv.uci.clone(),
+        san: mv.san.clone(),
+        outcome: outcome.to_string(),
+        raw_category: mv.category.clone(),
+        fifty_move_draw,
+        zeroing,
+        dtm: mv.dtm,
+        dtz: mv.dtz,
+        checkmate: mv.checkmate,
+        stalemate: mv.stalemate,
+        insufficient_material: mv.insufficient_material,
+        plies_to_fifty,
+    }
+}
+
+fn move_sort_key(mv: &ReviewTablebaseMove) -> (u8, u8, i64, String) {
+    let group = match mv.outcome.as_str() {
+        "win" => 0,
+        "draw" => 1,
+        _ => 2,
+    };
+    let mag = mv
+        .dtm
+        .map(|d| i64::from(d).abs())
+        .or_else(|| mv.dtz.map(|d| i64::from(d).abs()))
+        .unwrap_or(10_000);
+    let secondary = match mv.outcome.as_str() {
+        "win" => (u8::from(!mv.checkmate), mag),
+        "draw" => (u8::from(mv.fifty_move_draw), mag),
+        _ => (0, -mag),
+    };
+    (group, secondary.0, secondary.1, mv.san.clone())
+}
+
+pub fn classify_tablebase_report(
+    fen: &str,
+    raw: &TablebaseResponse,
+    network_enabled: bool,
+) -> Result<ReviewTablebaseReport, AppError> {
+    let eligibility = check_tablebase_eligibility(fen)?;
+    let position = parse_chess(fen)?;
+    let hmc = eligibility.halfmove_clock;
+
+    let mut moves: Vec<ReviewTablebaseMove> = raw
+        .moves
+        .iter()
+        .map(|mv| classify_move_with_fifty_move(&position, hmc, mv))
+        .collect();
+    moves.sort_by(|a, b| {
+        let ka = move_sort_key(a);
+        let kb = move_sort_key(b);
+        ka.cmp(&kb)
+    });
+
+    let (top_outcome, top_fifty_draw) = if raw.checkmate {
+        ("loss".to_string(), false)
+    } else if raw.stalemate || raw.insufficient_material {
+        ("draw".to_string(), false)
+    } else if hmc >= 100 {
+        ("draw".to_string(), true)
+    } else if moves.iter().any(|m| m.outcome == "win") {
+        ("win".to_string(), false)
+    } else {
+        match raw.category.as_str() {
+            "win" => {
+                if raw
+                    .dtz
+                    .is_some_and(|dtz| i32::try_from(hmc).unwrap_or(100) + dtz.abs() > 100)
+                {
+                    ("draw".to_string(), true)
+                } else {
+                    ("win".to_string(), false)
+                }
+            }
+            "cursed-win" | "blessed-loss" => ("draw".to_string(), true),
+            "draw" => ("draw".to_string(), false),
+            "loss" => {
+                if raw
+                    .dtz
+                    .is_some_and(|dtz| i32::try_from(hmc).unwrap_or(100) + dtz.abs() > 100)
+                    && moves.iter().all(|m| m.outcome != "loss")
+                {
+                    ("draw".to_string(), true)
+                } else {
+                    ("loss".to_string(), false)
+                }
+            }
+            other => (other.to_string(), false),
+        }
+    };
+
+    Ok(ReviewTablebaseReport {
+        fen: fen.to_string(),
+        eligible: eligibility.eligible,
+        piece_count: eligibility.piece_count,
+        halfmove_clock: hmc,
+        plies_to_fifty: eligibility.plies_to_fifty,
+        reason: eligibility.reason,
+        outcome: Some(top_outcome),
+        raw_category: Some(raw.category.clone()),
+        fifty_move_draw: top_fifty_draw,
+        dtm: raw.dtm,
+        dtz: raw.dtz,
+        moves,
+        network_enabled,
+        requires_opt_in: false,
+    })
+}
+
+pub async fn compute_review_tablebase(
+    practice: &PracticeBackend,
+    fen: &str,
+) -> Result<ReviewTablebaseReport, AppError> {
+    let eligibility = check_tablebase_eligibility(fen)?;
+    let network_enabled = practice.tablebase_enabled().unwrap_or(false);
+    if !eligibility.eligible {
+        return Ok(ReviewTablebaseReport {
+            fen: fen.to_string(),
+            eligible: false,
+            piece_count: eligibility.piece_count,
+            halfmove_clock: eligibility.halfmove_clock,
+            plies_to_fifty: eligibility.plies_to_fifty,
+            reason: eligibility.reason,
+            outcome: None,
+            raw_category: None,
+            fifty_move_draw: false,
+            dtm: None,
+            dtz: None,
+            moves: Vec::new(),
+            network_enabled,
+            requires_opt_in: false,
+        });
+    }
+
+    match practice.tablebase(fen).await {
+        Ok(raw) => classify_tablebase_report(fen, &raw, network_enabled),
+        Err(AppError::Import(msg)) if msg.contains("network judging is off") => {
+            Ok(ReviewTablebaseReport {
+                fen: fen.to_string(),
+                eligible: true,
+                piece_count: eligibility.piece_count,
+                halfmove_clock: eligibility.halfmove_clock,
+                plies_to_fifty: eligibility.plies_to_fifty,
+                reason: Some(
+                    "Enable network tablebase lookup (sends only the current FEN to tablebase.lichess.ovh)."
+                        .to_string(),
+                ),
+                outcome: None,
+                raw_category: None,
+                fifty_move_draw: false,
+                dtm: None,
+                dtz: None,
+                moves: Vec::new(),
+                network_enabled: false,
+                requires_opt_in: true,
+            })
+        }
+        Err(err) => Err(err),
+    }
+}
+
+// ============================================================================
+// Feature 7: Review-owned position lookup across archived games
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PositionMatch {
+    pub game_id: String,
+    pub ply: u16,
+    pub white: String,
+    pub black: String,
+    pub user_color: Option<Color>,
+    pub result: GameResult,
+    pub started_at: Option<i64>,
+    pub opening: Option<String>,
+    pub played_san: Option<String>,
+    pub played_uci: Option<String>,
+    pub is_current_game: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PositionLookupResult {
+    pub fen: String,
+    pub normalized_epd: String,
+    pub total_matches: usize,
+    pub matches: Vec<PositionMatch>,
+}
+
+/// Review-owned lookup over archived games. Scans `Archive` directly without depending on
+/// `openply_insights`, and matches both owner and non-owner games by transposition-safe 4-field
+/// normalized EPD.
+pub fn find_position_in_archive(
+    archive: &Archive,
+    fen: &str,
+    current_game_id: Option<&str>,
+    limit: Option<usize>,
+) -> Result<PositionLookupResult, AppError> {
+    let _ = parse_chess(fen)?;
+    let target_epd = epd4(&normalize_fen(fen));
+    let mut matches = Vec::new();
+
+    for summary in archive.list_games(&GameQuery::default())? {
+        let Some(game) = archive.get_game(&summary.id)? else {
+            continue;
+        };
+        let is_current = current_game_id.is_some_and(|cur| cur == game.id.as_str());
+        let opening = game
+            .opening
+            .as_ref()
+            .map(|o| o.name.trim().to_string())
+            .filter(|name| !name.is_empty());
+
+        if epd4(&normalize_fen(&game.initial_fen)) == target_epd {
+            let next = game.moves.first();
+            matches.push(PositionMatch {
+                game_id: game.id.as_str().to_string(),
+                ply: 0,
+                white: game.white.name.clone(),
+                black: game.black.name.clone(),
+                user_color: game.user_color,
+                result: game.result,
+                started_at: game.started_at,
+                opening: opening.clone(),
+                played_san: next.map(|m| m.san.clone()),
+                played_uci: next.map(|m| m.uci.clone()),
+                is_current_game: is_current,
+            });
+        }
+
+        for (index, mv) in game.moves.iter().enumerate() {
+            if epd4(&normalize_fen(&mv.fen_after)) == target_epd {
+                let ply = u16::try_from(index + 1).unwrap_or(u16::MAX);
+                let next = game.moves.get(index + 1);
+                matches.push(PositionMatch {
+                    game_id: game.id.as_str().to_string(),
+                    ply,
+                    white: game.white.name.clone(),
+                    black: game.black.name.clone(),
+                    user_color: game.user_color,
+                    result: game.result,
+                    started_at: game.started_at,
+                    opening: opening.clone(),
+                    played_san: next.map(|m| m.san.clone()),
+                    played_uci: next.map(|m| m.uci.clone()),
+                    is_current_game: is_current,
+                });
+            }
+        }
+    }
+
+    matches.sort_by(|a, b| {
+        a.is_current_game
+            .cmp(&b.is_current_game)
+            .then_with(|| b.started_at.unwrap_or(i64::MIN).cmp(&a.started_at.unwrap_or(i64::MIN)))
+            .then_with(|| a.game_id.cmp(&b.game_id))
+            .then_with(|| a.ply.cmp(&b.ply))
+    });
+
+    let total_matches = matches.len();
+    let max_items = limit.unwrap_or(100).clamp(1, 500);
+    matches.truncate(max_items);
+
+    Ok(PositionLookupResult {
+        fen: fen.to_string(),
+        normalized_epd: target_epd,
+        total_matches,
+        matches,
+    })
+}
+
+// ============================================================================
+// Feature 10: Annotated PGN export with reimport verification
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportVariationNode {
+    pub uci: String,
+    pub san: String,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub children: Vec<ExportVariationNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportVariation {
+    /// 0-based mainline move index where this variation branches (0 = alternative to move 1;
+    /// `game.moves.len()` = continuation after the final move).
+    pub ply: u16,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub moves: Vec<ExportVariationNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportNote {
+    pub ply: u16,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportPgnOptions {
+    pub game_id: String,
+    #[serde(default)]
+    pub include_grades: bool,
+    #[serde(default)]
+    pub selected_classes: Vec<String>,
+    #[serde(default)]
+    pub include_evals: bool,
+    #[serde(default)]
+    pub include_clocks: bool,
+    #[serde(default)]
+    pub include_coach_notes: bool,
+    #[serde(default)]
+    pub variations: Vec<ExportVariation>,
+    #[serde(default)]
+    pub notes: Vec<ExportNote>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnotatedPgnExport {
+    pub pgn: String,
+    pub verified: bool,
+    pub reimported_plies: usize,
+    pub warning: Option<String>,
+}
+
+const SEVEN_TAG_ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
+
+pub fn render_annotated_pgn(
+    game: &Game,
+    analysis: Option<&GameAnalysis>,
+    coach: Option<&[CoachNote]>,
+    options: &ExportPgnOptions,
+) -> AnnotatedPgnExport {
+    let mut out = String::new();
+    write_pgn_headers(&mut out, game);
+    out.push('\n');
+
+    let selected: HashSet<String> = options
+        .selected_classes
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let class_selected = |cls: MoveClass| -> bool {
+        selected.is_empty() || selected.contains(cls.id())
+    };
+
+    let mut tokens: Vec<String> = Vec::new();
+    for note in options.notes.iter().filter(|n| n.ply == 0) {
+        let clean = sanitize_comment(&note.text);
+        if !clean.is_empty() {
+            tokens.push(format!("{{ {clean} }}"));
+        }
+    }
+
+    let first = game.side_to_move_at_start();
+    let start_move = fullmove_number(&game.initial_fen);
+    let first_offset = if first == Color::White { 0 } else { 1 };
+    let mut need_black_number = false;
+
+    for (index, mv) in game.moves.iter().enumerate() {
+        let color = if index % 2 == 0 { first } else { first.other() };
+        let number =
+            start_move.saturating_add(u32::try_from((index + first_offset) / 2).unwrap_or(0));
+        let mut token = String::new();
+        match color {
+            Color::White => token.push_str(&format!("{number}. ")),
+            Color::Black if index == 0 || need_black_number => {
+                token.push_str(&format!("{number}... "))
+            }
+            Color::Black => {}
+        }
+        token.push_str(&mv.san);
+
+        let ply_an = analysis.and_then(|a| a.plies.get(index));
+        let mut comment_parts: Vec<String> = Vec::new();
+
+        if options.include_grades
+            && let Some(p) = ply_an
+            && class_selected(p.class)
+        {
+            if let Some(glyph) = p.class.annotation() {
+                token.push_str(glyph);
+            } else {
+                comment_parts.push(p.class.default_label().to_string());
+            }
+        }
+
+        if options.include_clocks
+            && let Some(clock_ms) = mv.clock_ms
+        {
+            comment_parts.push(format!("[%clk {}]", format_clock(clock_ms)));
+        }
+
+        if options.include_evals
+            && let Some(p) = ply_an
+        {
+            let white_score = if p.color == Color::White {
+                p.score_after
+            } else {
+                p.score_after.negate()
+            };
+            comment_parts.push(format!("[%eval {}]", format_pgn_eval(white_score)));
+        }
+
+        if options.include_coach_notes
+            && let Some(note) = coach.and_then(|notes| notes.get(index))
+            && (!options.include_grades || ply_an.is_none_or(|p| class_selected(p.class)))
+        {
+            let text = coach_note_text(note);
+            let clean = sanitize_comment(&text);
+            if !clean.is_empty() {
+                comment_parts.push(clean);
+            }
+        }
+
+        let ply_num = u16::try_from(index + 1).unwrap_or(u16::MAX);
+        for note in options.notes.iter().filter(|n| n.ply == ply_num) {
+            let clean = sanitize_comment(&note.text);
+            if !clean.is_empty() {
+                comment_parts.push(clean);
+            }
+        }
+
+        let has_comment = !comment_parts.is_empty();
+        if has_comment {
+            token.push_str(" { ");
+            token.push_str(&comment_parts.join(" "));
+            token.push_str(" }");
+        }
+        tokens.push(token);
+
+        let mut has_variation = false;
+        for variation in options
+            .variations
+            .iter()
+            .filter(|v| usize::from(v.ply) == index && !v.moves.is_empty())
+        {
+            let rav = render_rav(
+                &variation.moves,
+                variation.name.as_deref(),
+                color,
+                number,
+            );
+            if !rav.is_empty() {
+                tokens.push(rav);
+                has_variation = true;
+            }
+        }
+        need_black_number = color == Color::White && (has_comment || has_variation);
+    }
+
+    // Any variation anchored after the final game move cannot be placed as an alternative RAV to a
+    // following move; emit it cleanly as a sanitized comment before the result token.
+    let total_moves = game.moves.len();
+    for variation in options
+        .variations
+        .iter()
+        .filter(|v| usize::from(v.ply) >= total_moves && !v.moves.is_empty())
+    {
+        let start_color = if total_moves.is_multiple_of(2) {
+            first
+        } else {
+            first.other()
+        };
+        let next_num =
+            start_move.saturating_add(u32::try_from((total_moves + first_offset) / 2).unwrap_or(0));
+        let mut flat = Vec::new();
+        render_variation_nodes(&variation.moves, start_color, next_num, true, &mut flat);
+        if !flat.is_empty() {
+            let prefix = variation
+                .name
+                .as_deref()
+                .map(sanitize_comment)
+                .filter(|s| !s.is_empty())
+                .map(|n| format!("Continuation ({n}): "))
+                .unwrap_or_else(|| "Continuation: ".to_string());
+            tokens.push(format!("{{ {prefix}{} }}", sanitize_comment(&flat.join(" "))));
+        }
+    }
+
+    let mut body = wrap_tokens(&tokens);
+    if !body.is_empty() {
+        body.push(' ');
+    }
+    body.push_str(game.result.as_pgn());
+    out.push_str(&body);
+    out.push('\n');
+
+    verify_reimport(game, out)
+}
+
+fn verify_reimport(game: &Game, pgn: String) -> AnnotatedPgnExport {
+    let parsed = parse_pgn(&pgn, Some(game.platform), 0);
+    if parsed.len() != 1 {
+        return AnnotatedPgnExport {
+            pgn,
+            verified: false,
+            reimported_plies: 0,
+            warning: Some(format!(
+                "Reimport check parsed {} games instead of 1.",
+                parsed.len()
+            )),
+        };
+    }
+    match &parsed[0] {
+        Err(err) => AnnotatedPgnExport {
+            pgn,
+            verified: false,
+            reimported_plies: 0,
+            warning: Some(format!("Reimport verification failed: {err}")),
+        },
+        Ok(reparsed) => {
+            let moves_match = reparsed.moves.len() == game.moves.len()
+                && reparsed
+                    .moves
+                    .iter()
+                    .zip(game.moves.iter())
+                    .all(|(a, b)| a.uci == b.uci && a.san == b.san);
+            let meta_match =
+                reparsed.result == game.result && reparsed.initial_fen == game.initial_fen;
+            if moves_match && meta_match {
+                AnnotatedPgnExport {
+                    pgn,
+                    verified: true,
+                    reimported_plies: reparsed.moves.len(),
+                    warning: None,
+                }
+            } else {
+                AnnotatedPgnExport {
+                    pgn,
+                    verified: false,
+                    reimported_plies: reparsed.moves.len(),
+                    warning: Some(format!(
+                        "Reimported {} of {} plies (metadata or move mismatch).",
+                        reparsed.moves.len(),
+                        game.moves.len()
+                    )),
+                }
+            }
+        }
+    }
+}
+
+fn render_rav(
+    nodes: &[ExportVariationNode],
+    name: Option<&str>,
+    color: Color,
+    move_number: u32,
+) -> String {
+    let mut parts = Vec::new();
+    if let Some(name) = name.map(sanitize_comment).filter(|s| !s.is_empty()) {
+        parts.push(format!("{{ {name} }}"));
+    }
+    render_variation_nodes(nodes, color, move_number, true, &mut parts);
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("({})", parts.join(" "))
+}
+
+fn render_variation_nodes(
+    nodes: &[ExportVariationNode],
+    mut color: Color,
+    mut move_number: u32,
+    mut force_number: bool,
+    out: &mut Vec<String>,
+) {
+    let mut cursor = nodes.first();
+    if cursor.is_none() {
+        return;
+    }
+    // `nodes` passed to `render_rav` are the sibling branches starting at the same position when
+    // length > 1, or a single root node with recursive `children`. Support both: if `nodes` is a
+    // sequential chain (`children.is_empty()` for consecutive nodes), walk linearly; if `node` has
+    // `children`, walk `children[0]` as the main continuation and `children[1..]` as nested RAVs.
+    if nodes.len() > 1 && nodes.iter().all(|n| n.children.is_empty()) {
+        for node in nodes {
+            push_variation_step(node, color, move_number, force_number, out);
+            force_number = node.note.as_deref().is_some_and(|s| !s.trim().is_empty());
+            if color == Color::Black {
+                move_number = move_number.saturating_add(1);
+            }
+            color = color.other();
+        }
+        return;
+    }
+
+    while let Some(node) = cursor {
+        push_variation_step(node, color, move_number, force_number, out);
+        let has_note = node.note.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let next_color = color.other();
+        let next_num = if color == Color::Black {
+            move_number.saturating_add(1)
+        } else {
+            move_number
+        };
+        for alt in node.children.iter().skip(1) {
+            let nested = render_rav(std::slice::from_ref(alt), None, next_color, next_num);
+            if !nested.is_empty() {
+                out.push(nested);
+            }
+        }
+        force_number = has_note || node.children.len() > 1;
+        color = next_color;
+        move_number = next_num;
+        cursor = node.children.first();
+    }
+}
+
+fn push_variation_step(
+    node: &ExportVariationNode,
+    color: Color,
+    move_number: u32,
+    force_number: bool,
+    out: &mut Vec<String>,
+) {
+    let mut step = String::new();
+    match color {
+        Color::White => step.push_str(&format!("{move_number}. ")),
+        Color::Black if force_number => step.push_str(&format!("{move_number}... ")),
+        Color::Black => {}
+    }
+    step.push_str(&node.san);
+    if let Some(note) = node.note.as_deref() {
+        let clean = sanitize_comment(note);
+        if !clean.is_empty() {
+            step.push_str(&format!(" {{ {clean} }}"));
+        }
+    }
+    out.push(step);
+}
+
+fn sanitize_comment(raw: &str) -> String {
+    raw.replace('{', "(")
+        .replace('}', ")")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn format_pgn_eval(white_pov: Score) -> String {
+    match white_pov {
+        Score::Mate(m) => format!("#{m}"),
+        Score::Cp(cp) => format!("{:+.2}", f64::from(cp) / 100.0),
+    }
+}
+
+fn format_clock(ms: u64) -> String {
+    let seconds = ms / 1000;
+    let fraction = ms % 1000;
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if fraction == 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{secs:02}.{fraction:03}")
+    }
+}
+
+fn coach_note_text(note: &CoachNote) -> String {
+    let mut parts = Vec::new();
+    for spans in [&note.why, &note.missed, &note.better] {
+        let joined = spans_text(spans);
+        let trimmed = joined.trim();
+        if !trimmed.is_empty() {
+            parts.push(trimmed.to_string());
+        }
+    }
+    parts.join(" ")
+}
+
+fn spans_text(spans: &[Span]) -> String {
+    spans
+        .iter()
+        .map(|span| match span {
+            Span::Text { text } => text.as_str(),
+            Span::Move { san, .. } => san.as_str(),
+            Span::Square { text, .. } => text.as_str(),
+            Span::Eval { text } => text.as_str(),
+        })
+        .collect::<String>()
+}
+
+fn wrap_tokens(tokens: &[String]) -> String {
+    let mut body = String::new();
+    let mut line_len = 0usize;
+    for token in tokens {
+        if line_len > 0 {
+            if line_len + 1 + token.len() > 80 {
+                body.push('\n');
+                line_len = 0;
+            } else {
+                body.push(' ');
+                line_len += 1;
+            }
+        }
+        body.push_str(token);
+        line_len += token.len();
+    }
+    body
+}
+
+fn write_pgn_headers(out: &mut String, game: &Game) {
+    let headers = scan_headers(&game.pgn);
+    let mut has_fen = false;
+    let mut has_setup = false;
+    if headers.is_empty() {
+        if let Some(url) = &game.url {
+            write_header(out, "Site", url);
+        }
+        write_header(out, "Date", "????.??.??");
+        write_header(out, "Round", "-");
+        write_header(out, "White", &game.white.name);
+        write_header(out, "Black", &game.black.name);
+        write_header(out, "Result", game.result.as_pgn());
+        if !game.time_control.raw.is_empty() {
+            write_header(out, "TimeControl", &game.time_control.raw);
+        }
+        if let Some(termination) = &game.termination {
+            write_header(out, "Termination", termination);
+        }
+    } else {
+        for name in SEVEN_TAG_ROSTER {
+            let value = match name {
+                "White" => Some(game.white.name.clone()),
+                "Black" => Some(game.black.name.clone()),
+                "Result" => Some(game.result.as_pgn().to_string()),
+                _ => headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                    .map(|(_, v)| v.clone()),
+            };
+            if let Some(value) = value {
+                write_header(out, name, &value);
+            }
+        }
+        for (name, value) in &headers {
+            if SEVEN_TAG_ROSTER.iter().any(|r| r.eq_ignore_ascii_case(name)) {
+                continue;
+            }
+            if name.eq_ignore_ascii_case("FEN") {
+                has_fen = true;
+            }
+            if name.eq_ignore_ascii_case("SetUp") {
+                has_setup = true;
+            }
+            write_header(out, name, value);
+        }
+    }
+    if !game.initial_fen.is_empty() && game.initial_fen != START_FEN {
+        if !has_setup {
+            write_header(out, "SetUp", "1");
+        }
+        if !has_fen {
+            write_header(out, "FEN", &game.initial_fen);
+        }
+    }
+}
+
+fn scan_headers(block: &str) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for line in block.lines() {
+        let rest = line.trim_start();
+        let Some(rest) = rest.strip_prefix('[') else {
+            if !rest.is_empty() {
+                break;
+            }
+            continue;
+        };
+        let rest = rest.trim_start();
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        if end == 0 {
+            continue;
+        }
+        let name = rest[..end].to_string();
+        let Some(mut chars) = rest[end..].trim_start().strip_prefix('"').map(str::chars) else {
+            continue;
+        };
+        let mut value = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => {
+                    pairs.push((name, value));
+                    break;
+                }
+                '\\' => match chars.next() {
+                    Some(escaped @ ('"' | '\\')) => value.push(escaped),
+                    Some(other) => {
+                        value.push('\\');
+                        value.push(other);
+                    }
+                    None => value.push('\\'),
+                },
+                other => value.push(other),
+            }
+        }
+    }
+    pairs
+}
+
+fn write_header(out: &mut String, name: &str, value: &str) {
+    out.push('[');
+    out.push_str(name);
+    out.push_str(" \"");
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' | '\r' => out.push(' '),
+            other => out.push(other),
+        }
+    }
+    out.push_str("\"]\n");
+}
+
+// ============================================================================
+// Shared FEN helpers
+// ============================================================================
+
+fn parse_chess(fen: &str) -> Result<Chess, AppError> {
+    let parsed = Fen::from_ascii(fen.trim().as_bytes())
+        .map_err(|error| AppError::Invalid(format!("invalid FEN: {error}")))?;
+    parsed
+        .into_position::<Chess>(CastlingMode::Standard)
+        .map_err(|error| AppError::Invalid(format!("invalid chess position: {error}")))
+}
+
+fn epd4(fen: &str) -> String {
+    fen.split_whitespace()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn fullmove_number(fen: &str) -> u32 {
+    fen.split_whitespace()
+        .nth(5)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}

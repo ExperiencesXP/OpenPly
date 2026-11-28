@@ -1,0 +1,313 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ThreatReport } from '../data/appTypes';
+import { PreviewSource } from '../data/previewSource';
+import { readReviewBookmarks } from '../data/reviewBookmarks';
+import { boardModel } from './boardModel';
+import { Controller } from './actions';
+import { LiveModel } from './live';
+import { activeFen, displayedScore, isSpoilerHidden } from './selectors';
+import { initialState, Store } from './store';
+import { renderAnnotatedPgn } from '../logic/pgnExport';
+import { classifyTablebaseResponse } from '../logic/tablebase';
+import { createBranchFromUcis, updateNodeNote } from '../logic/variationTree';
+
+function stubStorage(): void {
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => values.set(k, v),
+    removeItem: (k: string) => values.delete(k),
+  });
+  vi.stubGlobal('window', {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  });
+}
+
+async function gotoFlush(ctl: Controller, ply: number): Promise<void> {
+  ctl.goto(ply);
+  await new Promise((r) => setTimeout(r, 30));
+}
+
+async function setupController(gameCount = 4): Promise<{
+  source: PreviewSource;
+  store: Store;
+  ctl: Controller;
+  gameId: string;
+}> {
+  const source = new PreviewSource(gameCount);
+  const games = await source.listGames();
+  const gameId = games[0]!.id;
+  const store = new Store(initialState(1280, 800));
+  const ctl = new Controller(store, source, new LiveModel(source));
+  await ctl.loadGame(gameId, 1);
+  return { source, store, ctl, gameId };
+}
+
+describe('Review 10 features end-to-end through Controller', () => {
+  beforeEach(() => {
+    stubStorage();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('1. Compare candidate moves steps each continuation independently from the same position', async () => {
+    const { store, ctl } = await setupController();
+    const bundle = store.state.bundle!;
+    const target = bundle.analysis.plies.find((p) => (bundle.positions[p.ply - 1]?.lines.length ?? 0) >= 2)
+      ?? bundle.analysis.plies[2]!;
+    await gotoFlush(ctl, target.ply);
+    ctl.openCompare();
+
+    const cmp = store.state.compare;
+    expect(cmp).not.toBeNull();
+    expect(cmp!.candidates.length).toBeGreaterThanOrEqual(2);
+    const first = cmp!.candidates[0]!;
+    const second = cmp!.candidates[1]!;
+    expect(first.fens[0]).toBe(second.fens[0]);
+
+    const firstStartIdx = first.idx;
+    const secondStartIdx = second.idx;
+    if (first.ucis.length > 1) {
+      ctl.stepCompareCandidate(first.id, 1);
+      expect(store.state.compare!.candidates[0]!.idx).toBe(Math.min(firstStartIdx + 1, first.ucis.length));
+      expect(store.state.compare!.candidates[1]!.idx).toBe(secondStartIdx);
+    }
+    ctl.jumpCompareCandidate(second.id, 0);
+    expect(store.state.compare!.activeId).toBe(second.id);
+    expect(activeFen(store.state)).toBe(second.fens[0]);
+    ctl.exploreFromCompare(first.id);
+    expect(store.state.explore).not.toBeNull();
+    expect(store.state.compare).toBeNull();
+  });
+
+  it('2. Show opponent threat demonstrates threat, punishment, and defence tabs', async () => {
+    const { source, store, ctl } = await setupController();
+    const customThreat: ThreatReport = {
+      fen_before: store.state.bundle!.positions[0]!.fen_before,
+      fen_after: store.state.bundle!.positions[0]!.fen_after,
+      threat: {
+        fen_start: store.state.bundle!.positions[0]!.fen_before,
+        ucis: [store.state.bundle!.analysis.plies[1]!.uci],
+        sans: [store.state.bundle!.analysis.plies[1]!.san],
+        score: { kind: 'cp', value: 180 },
+        arrows: [],
+      },
+      punishment: {
+        fen_start: store.state.bundle!.positions[0]!.fen_after,
+        ucis: [store.state.bundle!.analysis.plies[1]!.uci],
+        sans: [store.state.bundle!.analysis.plies[1]!.san],
+        score: { kind: 'cp', value: 220 },
+        arrows: [],
+      },
+      defence: null,
+      defence_supported: false,
+      threat_note: 'Opponent threatens immediate counterplay.',
+      punishment_note: 'After your move, opponent punishes directly.',
+      defence_note: 'No engine-supported defence was found.',
+    };
+    vi.spyOn(source, 'reviewThreat').mockResolvedValue(customThreat);
+
+    await gotoFlush(ctl, 1);
+    await ctl.openThreat();
+    expect(store.state.threat).not.toBeNull();
+    expect(store.state.threat!.loading).toBe(false);
+    expect(store.state.threat!.report?.defence_supported).toBe(false);
+
+    ctl.selectThreatTab('punishment');
+    expect(store.state.threat!.tab).toBe('punishment');
+    ctl.selectThreatTab('defence');
+    expect(store.state.threat!.tab).toBe('defence');
+    expect(store.state.threat!.ucis).toEqual([]);
+    ctl.closeThreat();
+    expect(store.state.threat).toBeNull();
+  });
+
+  it('3. Play out position vs Stockfish and compare continuation afterward', async () => {
+    const { store, ctl } = await setupController();
+    await gotoFlush(ctl, 2);
+    await ctl.startPlayout({ rating: 1600, userColor: 'w' });
+    expect(store.state.playout).not.toBeNull();
+    expect(store.state.playout!.fromPly).toBe(2);
+
+    const legal = [...boardModel(store.state).dests.entries()];
+    expect(legal.length).toBeGreaterThan(0);
+    const [orig, dests] = legal[0]!;
+    await ctl.playoutMove(`${orig}${dests[0]!}`);
+    expect(store.state.playout!.moves.length).toBeGreaterThanOrEqual(1);
+
+    await ctl.finishPlayout();
+    const cmp = store.state.playout!.comparison;
+    expect(cmp).not.toBeNull();
+    expect(cmp!.rows.length).toBeGreaterThanOrEqual(1);
+    expect(ctl.savePlayoutAsBranch('My playout try')).toBe(true);
+    expect(readReviewBookmarks()[0]?.branches?.[0]?.name).toBe('My playout try');
+  });
+
+  it('4. Replay without spoilers hides evals/grades before reveal and shows choices afterward', async () => {
+    const { store, ctl } = await setupController();
+    ctl.startSpoilerFree('both');
+    expect(isSpoilerHidden(store.state)).toBe(true);
+    expect(displayedScore(store.state)).toBeNull();
+    const bmBefore = boardModel(store.state);
+    expect(bmBefore.mode).toBe('spoiler');
+    expect(bmBefore.badge).toBeNull();
+    expect(bmBefore.shapes).toEqual([]);
+
+    const origMove = store.state.bundle!.game.moves[0]!;
+    ctl.spoilerMove(origMove.uci);
+    expect(store.state.ply).toBe(1);
+    expect(store.state.spoilerFree!.choices[1]?.matchedOriginal).toBe(true);
+    expect(displayedScore(store.state)).toBeNull();
+
+    ctl.revealSpoilerFree();
+    expect(isSpoilerHidden(store.state)).toBe(false);
+    expect(displayedScore(store.state)).not.toBeNull();
+  });
+
+  it('5. Save variation tree attaches named branches with notes and reloads them into Explore', async () => {
+    const { store, ctl } = await setupController();
+    const rootFen = store.state.bundle!.positions[1]!.fen_after;
+    let branch = createBranchFromUcis('Sideline', rootFen, ['g1f3', 'b8c6'])!;
+    branch = updateNodeNote(branch, branch.moves[0]!.id, 'Develops with tempo');
+
+    const saved = ctl.attachBranchToBookmark(2, branch);
+    expect(saved[0]!.branches![0]!.name).toBe('Sideline');
+
+    ctl.loadSavedBranch(saved[0]!, saved[0]!.branches![0]!, branch.moves[0]!.children[0]!.id);
+    expect(store.state.explore).not.toBeNull();
+    expect(store.state.explore!.from).toBe(2);
+    expect(store.state.explore!.history.length).toBe(3);
+  });
+
+  it('6. Tablebase view handles opt-in, 50-move rule win vs draw, and refreshes on navigation', async () => {
+    const { source, store, ctl } = await setupController();
+    const tbFen = '8/8/8/8/8/5k2/p7/R5K1 w - - 80 60';
+    const tbSpy = vi.spyOn(source, 'reviewTablebase').mockResolvedValue(
+      classifyTablebaseResponse(
+        tbFen,
+        {
+          category: 'cursed-win',
+          dtm: 25,
+          dtz: 25,
+          checkmate: false,
+          stalemate: false,
+          insufficient_material: false,
+          moves: [
+            { uci: 'a1e1', san: 'Re1', category: 'loss', dtm: -24, dtz: -24, checkmate: false },
+            { uci: 'a1a2', san: 'Rxa2', category: 'loss', dtm: -10, dtz: -10, checkmate: false },
+          ],
+        },
+        true,
+      ),
+    );
+
+    ctl.toggleTablebase();
+    await Promise.resolve();
+    expect(store.state.tablebase.open).toBe(true);
+    expect(store.state.tablebase.report?.outcome).toBe('win');
+    expect(store.state.tablebase.report?.moves.find((m) => m.uci === 'a1e1')?.fifty_move_draw).toBe(true);
+
+    await gotoFlush(ctl, 2);
+    await Promise.resolve();
+    expect(tbSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('7. Find this position in my games uses Review lookup without calling getInsights', async () => {
+    const { source, store, ctl, gameId } = await setupController(4);
+    const insightsSpy = vi.spyOn(source, 'getInsights');
+    const findSpy = vi.spyOn(source, 'reviewFindPosition');
+
+    await gotoFlush(ctl, 0);
+    ctl.toggleFindInGames();
+    await vi.waitFor(() => expect(store.state.positionMatches.loading).toBe(false));
+    await vi.waitFor(() => expect(store.state.positionMatches.result).not.toBeNull());
+
+    expect(findSpy).toHaveBeenCalledTimes(1);
+    expect(insightsSpy).not.toHaveBeenCalled();
+    expect(store.state.positionMatches.result!.matches.some((m) => m.game_id === gameId && m.ply === 0)).toBe(true);
+  });
+
+  it('8. Explain the grade tracks deeper-pass grade changes during refresh()', async () => {
+    const { source, store, ctl, gameId } = await setupController();
+    await gotoFlush(ctl, 1);
+    ctl.toggleGradeExplain();
+    expect(store.state.gradeExplainOpen).toBe(true);
+
+    const cur = structuredClone(store.state.bundle!);
+    const first = cur.analysis.plies[0]!;
+    const flippedClass = first.class === 'best' ? 'inaccuracy' : 'best';
+    const updated = structuredClone(cur);
+    updated.analysis.depth = cur.analysis.depth + 6;
+    updated.analysis.plies[0] = { ...first, class: flippedClass };
+    updated.positions[0] = { ...updated.positions[0]!, depth: cur.positions[0]!.depth + 6 };
+    vi.spyOn(source, 'getBundle').mockResolvedValue(updated);
+
+    ctl.onProgress({
+      gameId,
+      pass: 1,
+      total: updated.game.moves.length + 1,
+      depth: updated.analysis.depth,
+      status: 'complete',
+    });
+    await vi.waitFor(() => expect(store.state.gradeChanges[1]).toBeDefined());
+    expect(store.state.gradeChanges[1]).toEqual(
+      expect.objectContaining({
+        ply: 1,
+        fromClass: first.class,
+        toClass: flippedClass,
+      }),
+    );
+  });
+
+  it('9. Pin a comparison board preserves pinned position across navigation and jumps back', async () => {
+    const { store, ctl } = await setupController();
+    await gotoFlush(ctl, 3);
+    const fenAt3 = activeFen(store.state);
+    ctl.pinCurrentBoard();
+    expect(store.state.pinnedBoard?.fen).toBe(fenAt3);
+    expect(store.state.pinnedBoard?.ply).toBe(3);
+
+    await gotoFlush(ctl, 1);
+    expect(store.state.ply).toBe(1);
+    expect(store.state.pinnedBoard?.fen).toBe(fenAt3);
+
+    ctl.jumpToPinnedBoard();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(store.state.ply).toBe(3);
+    ctl.unpinBoard();
+    expect(store.state.pinnedBoard).toBeNull();
+  });
+
+  it('10. Export annotated PGN writes grades, branches, and notes and verifies reimport', async () => {
+    const { source, store } = await setupController();
+    const bundle = store.state.bundle!;
+    const rendered = renderAnnotatedPgn(bundle, {
+      game_id: bundle.game.id,
+      include_grades: true,
+      selected_classes: ['best', 'inaccuracy', 'mistake', 'miss', 'blunder', 'brilliant', 'great'],
+      include_evals: true,
+      include_clocks: true,
+      include_coach_notes: true,
+      variations: [],
+      notes: [{ ply: 1, text: 'Opening check' }],
+    });
+    expect(rendered.verified).toBe(true);
+    expect(rendered.pgn).toContain('Opening check');
+    const verified = await source.exportAnnotatedPgn!({
+      game_id: bundle.game.id,
+      include_grades: true,
+      selected_classes: ['blunder', 'mistake', 'inaccuracy'],
+      include_evals: false,
+      include_clocks: false,
+      include_coach_notes: false,
+      variations: [],
+      notes: [{ ply: 1, text: 'Key moment' }],
+    });
+    expect(verified.verified).toBe(true);
+    expect(verified.pgn).toContain('Key moment');
+  });
+});

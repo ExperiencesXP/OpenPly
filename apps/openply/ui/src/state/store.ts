@@ -1,16 +1,30 @@
-import type { AnalysisPhase, AnalysisProgress, QueueSnapshot } from '../data/appTypes';
+import type {
+  AnalysisPhase,
+  AnalysisProgress,
+  PositionLookupResult,
+  QueueSnapshot,
+  ReviewTablebaseReport,
+} from '../data/appTypes';
 import type { NavFilter } from '../logic/nav';
 import type { LayoutMetrics } from '../logic/layout';
 import type { BranchFeedback } from '../logic/branch';
+import type { CompareState } from '../logic/compare';
+import type { ThreatViewState } from '../logic/threat';
+import type { PlayoutComparison } from '../logic/playout';
+import type { SpoilerFreeState } from '../logic/spoilerFree';
+import type { GradeChange } from '../logic/gradeExplain';
 import { computeLayout } from '../logic/layout';
 import {
   DEFAULT_SETTINGS,
   type Arrow,
   type Color,
   type Game,
+  type GameResult,
+  type MoveRecord,
   type PositionEvaluation,
   type ReviewBundle,
   type ReviewSettings,
+  type Score,
   type Span,
 } from '../data/types';
 
@@ -65,7 +79,49 @@ export interface PendingPromotion {
   to: string;
   color: Color;
   /** Where the attempt came from. */
-  context: 'retry' | 'explore' | 'guess';
+  context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler';
+}
+
+export interface PlayoutState {
+  fromPly: number;
+  startFen: string;
+  userColor: Color;
+  rating: number | null;
+  fen: string;
+  moves: MoveRecord[];
+  lastMove: [string, string] | null;
+  hintArrow: Arrow | null;
+  busy: boolean;
+  finished: boolean;
+  result: GameResult;
+  feedback: string;
+  comparison: PlayoutComparison | null;
+  inspect: { side: 'original' | 'practice'; offset: number } | null;
+}
+
+export interface TablebasePanelState {
+  open: boolean;
+  loading: boolean;
+  fen: string;
+  report: ReviewTablebaseReport | null;
+  error: string | null;
+}
+
+export interface PositionMatchesState {
+  open: boolean;
+  loading: boolean;
+  fen: string;
+  result: PositionLookupResult | null;
+  error: string | null;
+}
+
+export interface PinnedBoardState {
+  fen: string;
+  ply: number;
+  label: string;
+  lastMove: [string, string] | null;
+  score: Score | null;
+  fromBranch: boolean;
 }
 
 /** A game opened before it has an analysis: what the review shows while the engine works. */
@@ -132,6 +188,16 @@ export interface AppState {
   expanded: Record<string, boolean>;
   /** Transient one-line message under the controls / in the card (kept short). */
   toast: string | null;
+  compare: CompareState | null;
+  threat: ThreatViewState | null;
+  playout: PlayoutState | null;
+  spoilerFree: SpoilerFreeState | null;
+  tablebase: TablebasePanelState;
+  positionMatches: PositionMatchesState;
+  gradeExplainOpen: boolean;
+  gradeChanges: Record<number, GradeChange>;
+  pinnedBoard: PinnedBoardState | null;
+  exportOpen: boolean;
 }
 
 export function initialState(width: number, height: number): AppState {
@@ -169,6 +235,16 @@ export function initialState(width: number, height: number): AppState {
     layout: computeLayout(width, height),
     expanded: {},
     toast: null,
+    compare: null,
+    threat: null,
+    playout: null,
+    spoilerFree: null,
+    tablebase: { open: false, loading: false, fen: '', report: null, error: null },
+    positionMatches: { open: false, loading: false, fen: '', result: null, error: null },
+    gradeExplainOpen: false,
+    gradeChanges: {},
+    pinnedBoard: null,
+    exportOpen: false,
   };
 }
 

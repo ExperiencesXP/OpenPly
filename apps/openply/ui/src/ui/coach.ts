@@ -1,12 +1,23 @@
 import { retryEligible } from '../data/types';
 import { formatScore } from '../logic/evalmath';
-import { displayedScore, plyAnalysis, plyNote, plyPosition, canRetry, guessEvaluation, destsFor, fenAtPly } from '../state/selectors';
+import {
+  displayedScore,
+  isSpoilerHidden,
+  plyAnalysis,
+  plyNote,
+  plyPosition,
+  canRetry,
+  guessEvaluation,
+  destsFor,
+  fenAtPly,
+} from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
+import { renderGradeExplainCard } from './reviewPanels';
 import { userColor } from '../state/selectors';
 import './brilliant.css';
 
@@ -67,6 +78,27 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       ? btn('analyseGuess', icons.play(14), s.searchingPosition ? 'Analysing…' : 'Analyse my move', s.searchingPosition ? 'disabled' : '') : '';
     return shell(s, 'intro', '<h2>Guess the move</h2>', `<p>${message}</p>`, actions + analyse, evalChip(s), 'guess');
   }
+  if (isSpoilerHidden(s)) {
+    const sf = s.spoilerFree!;
+    const nextPly = s.ply + 1;
+    const total = s.bundle.game.moves.length;
+    const choice = sf.choices[nextPly];
+    const pickedCount = Object.keys(sf.choices).length;
+    const status = nextPly > total
+      ? `Reached the end of the game (${pickedCount} guess${pickedCount === 1 ? '' : 'es'} recorded).`
+      : choice
+      ? `Your guess for ply ${nextPly}: ${choice.chosenSan}. Step forward or reveal all choices.`
+      : `Grades, evaluation, and result are hidden. Play move ${nextPly} on the board or step forward.`;
+    return shell(
+      s,
+      'intro',
+      `<span class="mode-ico">${icons.eyeOff(20)}</span><h2>Spoiler-free replay</h2>`,
+      `<p>${escapeHtml(status)}</p>`,
+      `${btn('revealSpoilerFree', icons.eye(14), 'Reveal game & choices', 'data-primary')}${btn('exitSpoilerFree', icons.back(14), 'Exit')}`,
+      '',
+      `spoiler|${s.ply}|${pickedCount}|${choice?.chosenUci ?? ''}`,
+    );
+  }
   if (!hasEngineAnalysis(s.bundle) && !s.explore) {
     const playable = destsFor(fenAtPly(s, s.ply)).size > 0;
     return shell(
@@ -87,7 +119,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   if (s.explore) {
     const ex = s.explore;
     const f = ex.feedback;
-    const actions = `${btn('exploreUndo', icons.prev(14), 'Undo', ex.history.length <= 1 ? 'disabled' : '')}${btn('exitExplore', icons.back(14), 'Back to review', 'data-primary')}`;
+    const actions = `${btn('exploreUndo', icons.prev(14), 'Undo', ex.history.length <= 1 ? 'disabled' : '')}${ex.history.length > 1 ? btn('saveExploreBranch', icons.gitBranch(14), 'Save branch') : ''}${btn('pinBoard', icons.pin(14), 'Pin')}${btn('exitExplore', icons.back(14), 'Back to review', 'data-primary')}`;
     const key = `explore|${ex.history.length}|${f?.status ?? 'root'}|${f?.analysis?.class ?? 'none'}|${f?.message ?? ''}`;
     if (!f) {
       return shell(
@@ -217,6 +249,13 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       parts.push(`<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`);
     }
   }
+  const gradeChange = s.gradeChanges[p.ply];
+  parts.push(
+    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">${gradeChange ? `Why this grade? · Updated at d${gradeChange.toDepth}` : 'Why this grade?'}${s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
+  );
+  if (s.gradeExplainOpen) {
+    parts.push(renderGradeExplainCard(s));
+  }
 
   const acts: string[] = [];
   const hasContinuation = !!plyPosition(s, s.ply + 1);
@@ -226,11 +265,14 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
+  acts.push(btn('openCompare', icons.columns(14), 'Compare', s.compare ? 'aria-pressed="true"' : ''));
+  acts.push(btn('openThreat', icons.shield(14), 'Threat', s.threat ? 'aria-pressed="true"' : ''));
+  acts.push(btn('startPlayout', icons.swords(14), 'Play out', s.playout ? 'aria-pressed="true"' : ''));
   acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
