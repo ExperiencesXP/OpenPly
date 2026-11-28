@@ -275,7 +275,8 @@ def join(
 
     write_joined_csv(output_rows, output, gzip_mtime)
     elos = sorted(int(row["mover_elo"]) for row in output_rows if row["mover_elo"].isdigit())
-    quartiles = statistics.quantiles(elos, n=4) if elos else []
+    # Python 3.12 requires two samples; a singleton has the same rating at every quartile.
+    quartiles = statistics.quantiles(elos, n=4) if len(elos) > 1 else elos * 3
     time_counts: dict[str, int] = {}
     for row in output_rows:
         key = row["time_class"] or "(none)"

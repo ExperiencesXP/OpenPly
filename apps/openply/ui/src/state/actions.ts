@@ -14,6 +14,8 @@ import { evaluateRetry } from '../logic/retry';
 import { Voice } from '../ui/voice';
 import {
   canRetry,
+  previewAt,
+  visiblePreview,
   fenAtPly,
   plyAnalysis,
   plyNote,
@@ -49,6 +51,9 @@ export class Controller {
   private loadToken = 0;
   /** A ply from a link, applied once the game's summary has loaded. */
   private openPly: number | null = null;
+  private stopCloudPreview: (() => void) | null;
+  private coverageRun = 0;
+  private cloudInFlight: Promise<void> | null = null;
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
@@ -66,6 +71,7 @@ export class Controller {
     private readonly source: AppSource,
     live: LiveModel,
   ) {
+    this.stopCloudPreview = store.subscribe(() => { void this.previewCloudPosition(); });
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
@@ -73,6 +79,121 @@ export class Controller {
       });
     }
     void this.refreshAnalysisQueue();
+  }
+
+  private async previewCloudPosition(): Promise<void> {
+    const { bundle, gameId, ply, settings, cloudPreview, screen, explore, variation, checkingCoverage } = this.s;
+    if (!this.stopCloudPreview || this.cloudInFlight || !this.source.reviewCloudEval ||
+        !settings.cloud_evals || !bundle || hasEngineAnalysis(bundle) || screen !== 'review' ||
+        explore || variation || checkingCoverage || Object.hasOwn(cloudPreview, ply)) return;
+    const request = this.readCloudPosition(gameId, ply, this.loadToken);
+    this.cloudInFlight = request;
+    await request;
+    this.cloudInFlight = null;
+    if (gameId !== this.s.gameId || ply !== this.s.ply) void this.previewCloudPosition();
+  }
+
+  private async readCloudPosition(gameId: string, ply: number, token: number): Promise<void> {
+    const lookup = this.source.reviewCloudEval;
+    if (!lookup) return;
+    let evaluation: PositionEvaluation | null = null;
+    try {
+      evaluation = await lookup.call(this.source, gameId, ply);
+    } catch {
+      // The placement of missing scores in the review never depends on a successful lookup.
+    }
+    if (this.stopCloudPreview && token === this.loadToken && this.s.settings.cloud_evals) {
+      this.store.set({ cloudPreview: { ...this.s.cloudPreview, [ply]: evaluation } });
+    }
+  }
+
+  async firstUncoveredPosition(): Promise<void> {
+    const { bundle, gameId, checkingCoverage, settings } = this.s;
+    if (!bundle || hasEngineAnalysis(bundle) || checkingCoverage || !settings.cloud_evals ||
+        !this.source.reviewCloudEval) return;
+    const token = this.loadToken;
+    const run = ++this.coverageRun;
+    const isCurrent = () => this.stopCloudPreview && run === this.coverageRun && token === this.loadToken &&
+      this.s.settings.cloud_evals && this.s.bundle && !hasEngineAnalysis(this.s.bundle) &&
+      this.s.screen === 'review';
+    this.stopAutoplay();
+    this.store.set({ checkingCoverage: true });
+    try {
+      await this.cloudInFlight;
+      for (let ply = 0; ply <= totalPlies(this.s) && isCurrent(); ply++) {
+        if (this.s.positionPreviews[ply]?.lines.length) continue;
+        if (!Object.hasOwn(this.s.cloudPreview, ply)) await this.readCloudPosition(gameId, ply, token);
+        if (!isCurrent()) return;
+        if (!previewAt(this.s, ply)?.evaluation.lines.length) {
+          this.goto(ply);
+          return;
+        }
+      }
+      if (isCurrent()) this.toast('Every position has an evaluation');
+    } finally {
+      if (run === this.coverageRun) this.store.set({ checkingCoverage: false });
+    }
+  }
+
+  showPreviewLine(): void {
+    const preview = visiblePreview(this.s);
+    const pv = preview?.evaluation.lines[0]?.pv;
+    if (!preview || !pv?.length) return;
+    this.stopAutoplay();
+    const variation = this.buildVariation('preview', preview.evaluation.fen, pv, preview.label, [], []);
+    if (variation) this.setVariation(variation, false);
+    else this.toast('This continuation is unavailable');
+  }
+
+  stepPreviewLine(delta: number): void {
+    const variation = this.s.variation;
+    if (variation?.kind !== 'preview') return;
+    const idx = clampPly(variation.idx + delta, variation.ucis.length);
+    this.store.set({ variation: { ...variation, idx } });
+  }
+
+  closePreviewLine(): void {
+    if (this.s.variation?.kind === 'preview') this.setVariation(null);
+  }
+
+  startGuess(): void {
+    const bundle = this.s.bundle;
+    if (!bundle || hasEngineAnalysis(bundle) || !new Chess(fenAtPly(this.s, this.s.ply)).moves().length) return;
+    this.stopAll();
+    this.store.set({ ...this.clearTransient(), guess: { uci: null, after: null } });
+  }
+
+  guessMove(uci: string): void {
+    if (!this.s.guess || this.s.guess.uci || !playUci(fenAtPly(this.s, this.s.ply), uci)) return;
+    this.store.set({ guess: { uci, after: null }, promotion: null });
+  }
+
+  endGuess(): void {
+    this.store.set({ guess: null, promotion: null });
+  }
+
+  async analyseReviewPosition(afterGuess = false): Promise<void> {
+    const analyse = this.source.analysePosition;
+    const { bundle, ply, guess, searchingPosition } = this.s;
+    if (!bundle || searchingPosition || !analyse) return;
+    const root = fenAtPly(this.s, ply);
+    const move = afterGuess && guess?.uci ? playUci(root, guess.uci) : null;
+    if (afterGuess && !move) return;
+    const token = this.loadToken;
+    this.store.set({ searchingPosition: true });
+    try {
+      const evaluation = await analyse.call(this.source, move?.chess.fen() ?? root, BRANCH_DEPTH);
+      if (token !== this.loadToken || !this.stopCloudPreview) return;
+      if (!afterGuess) {
+        this.store.set({ positionPreviews: { ...this.s.positionPreviews, [ply]: evaluation } });
+      } else if (guess && guess === this.s.guess) {
+        this.store.set({ guess: { ...guess, after: evaluation } });
+      }
+    } catch (e) {
+      if (this.stopCloudPreview && token === this.loadToken && this.s.ply === ply) this.toast(`Could not analyse the position: ${errorText(e)}`);
+    } finally {
+      if (this.stopCloudPreview && token === this.loadToken) this.store.set({ searchingPosition: false });
+    }
   }
 
   private onQueue(snapshot: QueueSnapshot): void {
@@ -89,6 +210,8 @@ export class Controller {
   }
 
   dispose(): void {
+    this.stopCloudPreview?.();
+    this.stopCloudPreview = null;
     this.unlive?.();
     this.unqueue?.();
     this.stopAll();
@@ -121,6 +244,11 @@ export class Controller {
     this.store.set({
       gameId: id,
       bundle: null,
+      cloudPreview: {},
+      positionPreviews: {},
+      checkingCoverage: false,
+      searchingPosition: false,
+      guess: null,
       loadError: null,
       pending: { id, game: null, phase: 'loading', message: null, progress: null },
       analysis: null,
@@ -384,7 +512,7 @@ export class Controller {
   private clearTransient(): Partial<ReturnType<() => typeof this.store.state>> {
     this.cancelBranchAnalysis();
     this.clearVariationTimer();
-    return { variation: null, retry: null, explore: null, promotion: null, hover: null };
+    return { variation: null, retry: null, explore: null, promotion: null, hover: null, guess: null };
   }
 
   startReview(filter: NavFilter | null = null, ply?: number): void {
@@ -425,6 +553,7 @@ export class Controller {
       next === this.navigationPly() &&
       this.s.screen === 'review' &&
       !this.s.variation &&
+      !this.s.guess &&
       !this.s.retry &&
       !this.s.explore &&
       !this.s.promotion &&
@@ -459,10 +588,12 @@ export class Controller {
   }
 
   next(): void {
-    this.goto(this.navigationPly() + 1);
+    if (this.s.variation?.kind === 'preview') this.stepPreviewLine(1);
+    else this.goto(this.navigationPly() + 1);
   }
   prev(): void {
-    this.goto(this.navigationPly() - 1);
+    if (this.s.variation?.kind === 'preview') this.stepPreviewLine(-1);
+    else this.goto(this.navigationPly() - 1);
   }
   first(): void {
     this.goto(0);
@@ -553,6 +684,8 @@ export class Controller {
   }
 
   stopAll(): void {
+    this.coverageRun++;
+    if (this.s.checkingCoverage) this.store.set({ checkingCoverage: false });
     this.cancelPendingNavigation();
     this.cancelBranchAnalysis();
     this.stopAutoplay();
@@ -565,7 +698,7 @@ export class Controller {
     this.cancelPendingNavigation();
     this.cancelBranchAnalysis();
     this.clearVariationTimer();
-    this.store.set({ variation: v, retry: null, explore: null, promotion: null });
+    this.store.set({ variation: v, retry: null, explore: null, promotion: null, guess: null });
     if (v && animate && v.ucis.length > 0) {
       this.variationTimer = window.setInterval(() => {
         const cur = this.s.variation;
@@ -969,7 +1102,7 @@ export class Controller {
 
   /* ---------------------------------------------------------------- promotion */
 
-  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore'): void {
+  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess'): void {
     this.store.set({ promotion: { from, to, color, context } });
   }
 
@@ -978,6 +1111,7 @@ export class Controller {
     if (!pr) return;
     const uci = `${pr.from}${pr.to}${piece}`;
     if (pr.context === 'retry') this.retryMove(uci);
+    else if (pr.context === 'guess') this.guessMove(uci);
     else this.exploreMove(uci);
   }
 
@@ -1058,13 +1192,14 @@ export class Controller {
     if (a === 'escape') {
       if (s.promotion) this.cancelPromotion();
       else if (s.settingsOpen) this.openSettings(false);
+      else if (s.guess) this.endGuess();
       else if (s.explore) this.exitExplore();
       else if (s.retry) this.endRetry();
       else if (s.variation) this.setVariation(null);
       else if (s.autoplay) this.stopAutoplay();
       return;
     }
-    if (s.settingsOpen || s.promotion) return;
+    if (s.settingsOpen || s.promotion || s.guess) return;
     if (s.screen === 'summary') {
       if (a === 'flip') this.flip();
       else if (a === 'next' || a === 'nextKey') this.startReview();

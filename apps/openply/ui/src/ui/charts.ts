@@ -1,9 +1,9 @@
 import { isKeyClass, type Game, type MoveClass, type PlyAnalysis } from '../data/types';
 import { evenPaceRemaining, formatClock, hasClockData } from '../logic/clock';
-import { formatScore, toWhitePov } from '../logic/evalmath';
+import { formatScore, scoreToWinPct, toWhitePov } from '../logic/evalmath';
 import { moveLabel } from '../logic/insights';
 import { analysisRev } from '../logic/refine';
-import { whiteSeries, totalPlies } from '../state/selectors';
+import { previewScoreAt, whiteSeries, totalPlies } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -116,6 +116,9 @@ abstract class Chart {
 
 /** Eval graph: white area under the white-POV curve, class dots, shared cursor, scrubbing. */
 export class EvalGraph extends Chart {
+  private cloudPreview: AppState['cloudPreview'] | null = null;
+  private positionPreviews: AppState['positionPreviews'] | null = null;
+
   update(s: AppState): void {
     this.lastState = s;
     if (!s.bundle) return;
@@ -124,11 +127,16 @@ export class EvalGraph extends Chart {
     if (w < 10 || h < 10) return;
     const analysis = s.bundle.analysis;
     this.total = totalPlies(s);
-    const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.class_labels ? JSON.stringify(s.settings.class_labels) : ''}`;
+    const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${JSON.stringify(s.settings.class_labels)}`;
+    const graded = hasEngineAnalysis(s.bundle);
+    const cloud = graded ? null : s.cloudPreview;
+    const local = graded ? null : s.positionPreviews;
     this.w = w;
     this.h = h;
-    if (key !== this.key) {
+    if (key !== this.key || cloud !== this.cloudPreview || local !== this.positionPreviews) {
       this.key = key;
+      this.cloudPreview = cloud;
+      this.positionPreviews = local;
       this.build(s, w, h);
     }
     this.moveCursor(this.cursorPly(s));
@@ -139,13 +147,28 @@ export class EvalGraph extends Chart {
   }
 
   private build(s: AppState, w: number, h: number): void {
-    if (!s.bundle || !hasEngineAnalysis(s.bundle)) {
-      this.cursor = null;
-      this.describe = () => 'No engine analysis yet';
-      this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="No engine analysis yet">
+    if (!s.bundle || !hasEngineAnalysis(s.bundle) || s.guess?.uci === null) {
+      const hidden = s.guess?.uci === null;
+      const scores = Array.from({ length: this.total + 1 }, (_, ply) => hidden ? null : previewScoreAt(s, ply));
+      const points = scores.map((score, ply) => score
+        ? { x: this.x(ply), y: 4 + (1 - scoreToWinPct(score.score) / 100) * (h - 8) } : null);
+      const path = points.map((point, ply) => point
+        ? `${points[ply - 1] ? 'L' : 'M'}${point.x},${point.y}` : '').join(' ');
+      const dots = points.map((point) => point
+        ? `<circle class="g-preview-dot" cx="${point.x}" cy="${point.y}" r="3"/>` : '').join('');
+      const label = hidden ? 'Evaluation hidden' : dots ? 'Position evaluations' : 'No evaluation yet';
+      this.describe = (ply) => {
+        const result = scores[ply];
+        return result ? `${result.source} · ${formatScore(result.score)}` : '';
+      };
+      this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">
         <rect class="g-bg" width="${w}" height="${h}" rx="6"/>
-        <text class="c-axis" x="12" y="${Math.max(18, h / 2)}">No engine analysis yet</text>
+        ${dots ? `<line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
+          <path class="g-line" d="${path}"/>${dots}`
+          : `<text class="c-axis" x="12" y="${Math.max(18, h / 2)}">${label}</text>`}
+        <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>
       </svg>`;
+      this.cursor = this.svgHost.querySelector('.g-cursor');
       return;
     }
     const series = whiteSeries(s);

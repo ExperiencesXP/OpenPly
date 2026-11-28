@@ -11,7 +11,7 @@ export interface BoardModel {
   lastMove: [string, string] | undefined;
   check: Color | undefined;
   orientation: Color;
-  mode: 'view' | 'retry' | 'explore';
+  mode: 'view' | 'retry' | 'explore' | 'guess';
   movableColor: Color | undefined;
   dests: Map<string, string[]>;
   shapes: DrawShape[];
@@ -47,6 +47,22 @@ export function boardModel(s: AppState): BoardModel {
     mode: 'view' as const,
   };
   const resetKey = `${s.retry?.attempts ?? 0}|${s.promotion ? 1 : 0}|${s.explore?.history.length ?? 0}`;
+
+  if (s.guess) {
+    const root = fenAtPly(s, s.ply);
+    const move = s.guess.uci ? playUci(root, s.guess.uci) : null;
+    const fen = move?.chess.fen() ?? root;
+    return {
+      ...base,
+      fen,
+      lastMove: lastOf(s.guess.uci),
+      check: checkOf(fen),
+      mode: move ? 'view' : 'guess',
+      movableColor: move ? undefined : turnOf(fen),
+      dests: move ? base.dests : destsFor(fen),
+      resetKey,
+    };
+  }
 
   // Explore and review branches: legal moves for the side to move, with branch feedback.
   if (s.explore) {

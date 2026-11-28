@@ -75,13 +75,21 @@ impl EvalCache for ArchiveCache {
     }
 }
 
-fn seeder() -> &'static tokio::sync::Mutex<CloudSeeder> {
-    static SEEDER: OnceLock<tokio::sync::Mutex<CloudSeeder>> = OnceLock::new();
-    SEEDER.get_or_init(|| {
-        tokio::sync::Mutex::new(
-            CloudSeeder::new(CloudClient::new()).with_policy(SeedPolicy::default()),
-        )
-    })
+fn seeder() -> &'static CloudSeeder {
+    static SEEDER: OnceLock<CloudSeeder> = OnceLock::new();
+    SEEDER.get_or_init(|| CloudSeeder::new(CloudClient::new()))
+}
+
+/// Return the visible review position independently of the local analysis queue.
+pub async fn review_position(archive: &Arc<Mutex<Archive>>, fen: &str) -> Option<PositionEval> {
+    let cache = ArchiveCache::new(archive.clone());
+    let now = crate::now_ms();
+    let width = seeder().policy().multipv;
+    if let Some(entry) = cache.get(fen).filter(|entry| entry.answers(now)) {
+        return entry.seed(fen, width, 0);
+    }
+    seeder().seed(&[fen.to_owned()], &cache, now).await;
+    cache.get(fen)?.seed(fen, width, 0)
 }
 
 fn cdb_seeder() -> &'static tokio::sync::Mutex<CloudSeeder> {
@@ -151,8 +159,7 @@ pub async fn seed_for_game(
     let mut seeded = Vec::new();
     if settings.cloud_evals_enabled() {
         let cache = ArchiveCache::new(archive.clone());
-        let seeder = seeder().lock().await;
-        let (evals, stats) = seeder.seed(&missing, &cache, crate::now_ms()).await;
+        let (evals, stats) = seeder().seed(&missing, &cache, crate::now_ms()).await;
         log_stats(game, "lichess", &stats, evals.len(), missing.len());
         seeded.extend(evals);
     }

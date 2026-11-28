@@ -41,6 +41,15 @@ pub async fn list_games(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn review_cloud_eval(
+    state: Shared<'_>,
+    id: String,
+    ply: usize,
+) -> Result<Option<PositionEval>, AppError> {
+    state.review_cloud_eval(&id, ply).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn get_game(state: Shared<'_>, id: String) -> Result<Game, AppError> {
     state.get_game(&id)
 }

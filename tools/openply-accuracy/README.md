@@ -107,7 +107,7 @@ The rating effect has a 95% whole-game cluster-bootstrap interval of **+0.177 to
 
 ## Phase 2 commands (revised gate passed; resume instructions)
 
-Run the sampler and evaluator as follows:
+Use Python 3.11 or newer. Install the board-replay dependency with `python -m pip install python-chess==1.999`, then run the sampler and evaluator.
 
 ```bash
 export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
@@ -131,7 +131,7 @@ python tools/openply-accuracy/evaluate.py \
 
 The sampler snowballs from ExperiencePoint's November 2026 opponents and their opponents, deduplicates games and players, excludes every ExperiencePoint game, saves owner-reviewed games separately, and enforces rapid/blitz, rated, at least 20 plies, seven rating bands and a three-game/player cap. Selection order is deterministic from seed `20261126`; each game can serve both players' rating bands. Raw owner and selected records are gzip JSONL.
 
-The generic parity importer requires label discovery and emits empty labels. `finalize` removes `labels.json`, `labels.txt` and the duplicate `source.pgn`, leaving `game.json` plus `accuracy.json`. `evaluate.py` stages one game at a time with a temporary empty discovery stub, invokes the unchanged `openply-parity eval`, atomically moves each completed `evals.json` into the real corpus, and deletes staging. **To resume the full evaluation, rerun the last command without `--limit 3`.** Existing `evals.json` files are skipped; no duplicate PGN corpus or persistent labels are needed.
+The generic parity importer requires label discovery and emits empty labels. `finalize` removes `labels.json`, `labels.txt` and the duplicate `source.pgn`, leaving `game.json` plus `accuracy.json`. `evaluate.py` stages one game at a time with a temporary empty discovery stub, invokes the unchanged `openply-parity eval`, atomically moves each completed `evals.json` into the real corpus, and deletes staging. **To resume the full evaluation, rerun the last command without `--limit 3`.** The evaluator replays each game and verifies its position sequence, search depth, legal MultiPV lines, thread count and engine binary fingerprint before reusing a result. Files created before request metadata was recorded are refreshed once. A failed refresh preserves the previous file. After retries, exit code 1 means at least one requested game still failed; the summary lists those games.
 
 ### Achieved Phase 2 sample (2026-11-26)
 

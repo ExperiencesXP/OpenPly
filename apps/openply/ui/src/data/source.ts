@@ -28,6 +28,7 @@ export interface ReviewSource {
   getBundle(id: string): Promise<ReviewBundle>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
+  reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
   getSettings(): Promise<ReviewSettings>;
   /**
    * Saves the settings and resolves with the effective values the backend stored. Turning the

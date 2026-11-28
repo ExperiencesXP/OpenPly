@@ -124,6 +124,10 @@ export class TauriSource implements AppSource {
     return withBookExplanations(await call<ReviewBundle>('get_bundle', { id }));
   }
 
+  reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
+    return call<PositionEvaluation | null>('review_cloud_eval', { id, ply });
+  }
+
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
