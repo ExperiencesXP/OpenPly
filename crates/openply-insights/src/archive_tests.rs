@@ -42,6 +42,13 @@ fn the_loader_reads_facts_straight_from_the_archive() {
     assert_eq!(report.games_considered, 40);
     assert_eq!(report.archive_total, 40);
     assert_eq!(report.games_analysed, 30);
+    assert_eq!(
+        report.analysis_depths,
+        [AnalysisDepthCount {
+            depth: 12,
+            games: 30,
+        }]
+    );
     assert_eq!(report.unanalysed_ids.len(), 10);
     assert_eq!(report.games_unattributed, 0);
     assert!(report.summary.mean_accuracy.is_some());
@@ -49,6 +56,34 @@ fn the_loader_reads_facts_straight_from_the_archive() {
         report.summary.wins + report.summary.draws + report.summary.losses,
         40
     );
+}
+
+#[test]
+fn stored_games_supply_recurring_choices_and_exact_review_links() {
+    let archive = archive_of(0, 5);
+    for (id, uci, san, ep_loss) in [(71, "e2e4", "e4", 0.02), (72, "d2d4", "d4", 0.15)] {
+        let (mut game, mut analysis) = queen_sortie_game(id, 4);
+        game.moves.truncate(1);
+        game.moves[0].uci = uci.into();
+        game.moves[0].san = san.into();
+        // The report replays the legal moves even if no position snapshot was imported.
+        game.moves[0].fen_after.clear();
+        analysis.plies.truncate(1);
+        analysis.plies[0].uci = uci.into();
+        analysis.plies[0].san = san.into();
+        analysis.plies[0].ep_loss = ep_loss;
+        archive.upsert_game(&game).unwrap();
+        archive.put_analysis(&analysis).unwrap();
+    }
+
+    let report = report_for(&archive, &InsightsFilter::default());
+    assert_eq!(report.recurring_positions.len(), 1);
+    let position = &report.recurring_positions[0];
+    assert_eq!(position.fen, openply_core::START_FEN);
+    assert_eq!(position.games, 2);
+    assert_eq!(position.choices[0].san, "e4");
+    assert_eq!(position.choices[1].examples[0].game_id, "chesscom:1000072");
+    assert_eq!(position.choices[1].examples[0].ply, 1);
 }
 
 #[test]

@@ -2886,6 +2886,7 @@ dependencies = [
  "openply-principles",
  "serde",
  "serde_json",
+ "shakmaty",
 ]
 
 [[package]]

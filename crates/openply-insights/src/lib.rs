@@ -17,6 +17,7 @@ pub mod detect;
 pub mod engine;
 pub mod load;
 pub mod model;
+mod positions;
 pub mod principles;
 pub mod stats;
 

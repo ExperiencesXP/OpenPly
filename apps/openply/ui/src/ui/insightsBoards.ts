@@ -1,10 +1,10 @@
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 
-/** Mount the inert, owner-oriented thumbnails in the Brilliant moves section. */
+/** Mount the inert, owner-oriented thumbnails used by the Insights report. */
 export function mountInsightBoards(root: HTMLElement): () => void {
   const boards: { api: Api; observer: ResizeObserver }[] = [];
-  for (const host of root.querySelectorAll<HTMLElement>('.ins-brilliant-board')) {
+  for (const host of root.querySelectorAll<HTMLElement>('.ins-brilliant-board, .ins-recurring-board')) {
     const fen = host.dataset['fenAfter'] ?? '';
     const uci = host.dataset['uci'] ?? '';
     if (!fen) {
