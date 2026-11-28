@@ -281,11 +281,15 @@ impl Engine {
     }
 
     async fn handshake_message(&mut self, deadline: Instant) -> Result<EngineMessage> {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(EngineError::Timeout(HANDSHAKE_TIMEOUT.as_millis() as u64));
+        let timed_out = || EngineError::Timeout(HANDSHAKE_TIMEOUT.as_millis() as u64);
+        if Instant::now() >= deadline {
+            return Err(timed_out());
         }
-        self.recv_timeout(remaining).await
+        match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+            Err(_) => Err(timed_out()),
+            Ok(None) => Err(EngineError::Crashed),
+            Ok(Some(message)) => Ok(message),
+        }
     }
 
     async fn handshake(&mut self) -> Result<()> {
@@ -757,7 +761,10 @@ mod tests {
                 assert_eq!(commands.recv().await.as_deref(), Some(command));
                 for _ in 0..3 {
                     tokio::time::sleep(HANDSHAKE_TIMEOUT / 2).await;
-                    if responses.send(EngineMessage::Info(info("info depth 1"))).is_err() {
+                    if responses
+                        .send(EngineMessage::Info(info("info depth 1")))
+                        .is_err()
+                    {
                         break;
                     }
                 }

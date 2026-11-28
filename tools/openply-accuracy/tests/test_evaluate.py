@@ -107,6 +107,13 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(self.attempts("a"), 2)
         self.assertFalse((self.corpus / "a" / "evals.json").exists())
 
+    def test_real_parity_fixture_includes_forced_moves_and_checkmate(self) -> None:
+        fixture = Path(__file__).resolve().parents[3] / "spec" / "parity" / "kjsdiweh"
+        result = evaluate.checked_evals(fixture / "game.json", fixture / "evals.json",
+                                        dict(depth=24, multipv=3, threads=2), cached=False)
+        self.assertEqual(result["positions"][-1]["lines"], [])
+        self.assertTrue(any(len(position["lines"]) == 1 for position in result["positions"]))
+
     def test_cache_validation_and_changed_request(self) -> None:
         self.run_with("", "")
         self.assertEqual(self.run_with("", "")["previously_evaluated"], 3)
