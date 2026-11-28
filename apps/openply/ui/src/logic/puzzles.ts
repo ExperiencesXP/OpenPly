@@ -127,13 +127,15 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
   if (state.status !== 'active') return state;
   const expected = state.solverMoves[state.index];
   if (!expected) return state;
+  // The first submitted move starts an attempt. Reply moves and later moves in the line share it.
+  const attempts = state.index === 0 ? state.attempts + 1 : state.attempts;
   const uci = rawUci.toLowerCase();
   const before = new Chess(state.fen);
   let played;
   try {
     played = move(before, uci);
   } catch {
-    return { ...state, status: 'failed', attempts: state.attempts + 1, feedback: 'wrong', message: 'That is not a legal move here. Try again.' };
+    return { ...state, status: 'failed', attempts, feedback: 'wrong', message: 'That is not a legal move here. Try again.' };
   }
   const normalized = `${played.from}${played.to}${played.promotion ?? ''}`;
   const isExpected = normalized === expected;
@@ -143,7 +145,7 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
     return {
       ...state,
       status: 'failed',
-      attempts: state.attempts + 1,
+      attempts,
       lastMove: { from: played.from, to: played.to },
       feedback: 'wrong',
       message: 'Not the winning idea. Retry or ask for a hint.',
@@ -166,9 +168,9 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
     fen: before.fen(),
     index,
     status: solved ? 'solved' : 'active',
-    message: solved ? `Solved in ${state.attempts + 1} ${state.attempts === 0 ? 'attempt' : 'attempts'}.` : 'Correct. Keep going.',
+    message: solved ? `Solved in ${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}.` : 'Correct. Keep going.',
     played: reply ? [...playedMoves, { uci: `${reply.from}${reply.to}${reply.promotion ?? ''}`, san: reply.san }] : playedMoves,
-    attempts: state.attempts + 1,
+    attempts,
     lastMove: reply ? { from: reply.from, to: reply.to } : { from: played.from, to: played.to },
     feedback: 'correct',
     hint: null,
