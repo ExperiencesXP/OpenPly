@@ -70,13 +70,14 @@ export class BoardView {
     const chess = new Chess(this.currentFen());
     const piece = chess.get(orig as never);
     if (!piece) return;
-    const context = m.mode === 'retry' ? 'retry' : 'explore';
+    const context = m.mode === 'retry' || m.mode === 'guess' ? m.mode : 'explore';
     if (needsPromotion(piece.type, piece.color, dest)) {
       this.ctl.requestPromotion(orig, dest, piece.color, context);
       return;
     }
     const uci = `${orig}${dest}`;
     if (context === 'retry') this.ctl.retryMove(uci);
+    else if (context === 'guess') this.ctl.guessMove(uci);
     else this.ctl.exploreMove(uci);
   }
 
