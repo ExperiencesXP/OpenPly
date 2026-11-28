@@ -133,13 +133,15 @@ export function renderAnalysedBar(s: RenderState): string {
   if (a?.running) {
     const done = a.finished + a.failed;
     action = `<span class="ins-run" role="status">Analysing ${done.toLocaleString('en-US')} of ${a.total.toLocaleString('en-US')}</span><button class="chip-btn" data-action="stop-analyse">Stop</button>`;
-  } else if (share.missing > 0 && s.kind !== 'nothing-analysed') {
+  } else if (r.unanalysed_ids.length > 0 && s.kind !== 'nothing-analysed') {
     // With nothing analysed the hero card below carries the one button.
     const why = s.engineReady ? '' : ' title="No chess engine found yet; the games queue until one is available"';
-    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${share.missing.toLocaleString('en-US')} more</span></button>`;
+    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${r.unanalysed_ids.length.toLocaleString('en-US')} more</span></button>`;
   }
   const partial = r.games_partial > 0 ? ` <span class="ins-faint">${plural(r.games_partial, 'game has only a fast pass', 'games have only a fast pass')}</span>` : '';
-  return `<div class="ins-analysed"><div class="ins-an-text"><b>${share.analysed.toLocaleString('en-US')}</b> of <b>${share.total.toLocaleString('en-US')}</b> games analysed${partial}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="Games analysed"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
+  const depths = r.analysis_depths?.length
+    ? `<ul class="ins-depths" aria-label="Stored analysis depths">${r.analysis_depths.map(({ depth, games }) => `<li>${depth > 0 ? `Depth ${depth}` : 'Unknown depth'} <b>${games.toLocaleString('en-US')}</b></li>`).join('')}</ul>` : '';
+  return `<div class="ins-analysed"><div class="ins-an-text"><b>${share.analysed.toLocaleString('en-US')}</b> of <b>${share.total.toLocaleString('en-US')}</b> games analysed${partial}${depths}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="Games analysed"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
 }
 
 /* ----------------------------------------------------------------------- states */
@@ -165,7 +167,7 @@ export function renderState(s: RenderState): string {
 export function renderNothingAnalysed(s: RenderState): string {
   const r = s.report;
   if (!r) return '';
-  const missing = r.games_considered - r.games_analysed;
+  const missing = r.unanalysed_ids.length;
   const engine = s.engineReady
     ? 'The engine is ready.'
     : 'No chess engine is set up yet; the games wait in the queue until one is. You can choose one in Settings.';
@@ -502,6 +504,28 @@ export function renderTime(r: InsightsReport): string {
   return `<section class="ins-sec" aria-labelledby="insTimeH"><div class="ins-sec-head"><h2 id="insTimeH">Time and conversion</h2><p>How you spend the clock, and what you do with winning and losing positions.</p></div><div class="ins-two"><section class="ins-card" aria-label="Time"><div class="ins-card-head"><div><h3>Clock</h3><p>Think times and time trouble.</p></div></div>${timeBody}</section><section class="ins-card" aria-label="Conversion"><div class="ins-card-head"><div><h3>Conversion</h3><p>Winning means 75% or more expected points for two of your moves in a row; losing is 25% or less.</p></div></div>${convBody}</section></div></section>`;
 }
 
+export function renderRecurringPositions(r: InsightsReport): string {
+  if (!r.recurring_positions) return '';
+  const rows = r.recurring_positions.map((position) => {
+    const color = position.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const choices = position.choices.map((choice) => {
+      const examples = choice.examples.map((example) => {
+        const href = formatRoute({ name: 'review', gameId: example.game_id, ply: example.ply });
+        return `<a href="${esc(href)}" data-game="${esc(example.game_id)}" data-ply="${example.ply}">${esc(example.opponent)} · ply ${example.ply}</a>`;
+      }).join('');
+      return `<tr><th scope="row">${esc(choice.san || choice.uci)}</th><td>${choice.games}</td><td>${(choice.mean_ep_loss * 100).toFixed(1)} pp</td><td><div class="ins-position-links">${examples}</div></td></tr>`;
+    }).join('');
+    return `<article class="ins-card ins-recurring">
+      <div><span class="ins-recurring-board" aria-hidden="true" data-fen-after="${esc(position.fen)}" data-color="${color}"></span>
+        <p>${plural(position.games, 'game', 'games')} · ${color === 'b' ? 'Black' : 'White'} to move</p></div>
+      <div class="ins-recurring-table"><table aria-label="Moves from this position"><thead><tr><th>Move</th><th>Games</th><th>Mean loss</th><th>Review examples</th></tr></thead><tbody>${choices}</tbody></table></div>
+    </article>`;
+  }).join('');
+  return `<section class="ins-sec" aria-labelledby="insRecurringH"><div class="ins-sec-head">
+    <h2 id="insRecurringH">Recurring positions</h2><p>Compare choices you made from the same position in different analysed games. Mean loss is in expected score percentage points.</p>
+    </div><div class="ins-recurring-list">${rows || '<p class="ins-empty">No positions with different choices in your analysed games match these filters.</p>'}</div></section>`;
+}
+
 /* ------------------------------------------------------------------------ Brilliant moves */
 
 function brilliantCard(m: BrilliantMove, r: InsightsReport, now: number): string {
@@ -624,6 +648,7 @@ export function renderBody(s: RenderState): string {
   if (s.kind === 'ready') parts.push(renderProgress(r, s));
   if (s.kind === 'ready') parts.push(renderBrilliants(r, s));
   parts.push(renderOpenings(r, s));
+  if (s.kind === 'ready') parts.push(renderRecurringPositions(r));
   if (s.kind === 'ready') {
     parts.push(`<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
     parts.push(renderTime(r));

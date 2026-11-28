@@ -89,9 +89,20 @@ pub struct AnalysisFacts {
     pub phase_accuracy: [Option<f64>; 3],
     /// Only a fast pass is stored.
     pub partial: bool,
+    pub depth: u16,
+    pub(crate) positions: Vec<PositionSample>,
     pub plies: Vec<PlyFacts>,
     /// Brilliant moves played by the owner, with their board positions.
     pub brilliants: Vec<BrilliantMove>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PositionSample {
+    pub fen: String,
+    pub ply: u16,
+    pub uci: String,
+    pub san: String,
+    pub ep_loss: f64,
 }
 
 /// Everything the engine knows about one game of the archive owner.
@@ -509,6 +520,35 @@ pub struct BrilliantMove {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PositionExample {
+    pub game_id: String,
+    pub ply: u16,
+    pub opponent: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PositionChoice {
+    pub uci: String,
+    pub san: String,
+    pub games: u32,
+    pub mean_ep_loss: f64,
+    pub examples: Vec<PositionExample>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecurringPosition {
+    pub fen: String,
+    pub games: u32,
+    pub choices: Vec<PositionChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisDepthCount {
+    pub depth: u16,
+    pub games: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InsightsReport {
     pub generated_at: i64,
     pub filter: InsightsFilter,
@@ -518,6 +558,11 @@ pub struct InsightsReport {
     pub games_analysed: u32,
     /// Of the analysed, games where only the fast pass is stored.
     pub games_partial: u32,
+    /// Stored analysis depth and number of games at each depth, ascending.
+    #[serde(default)]
+    pub analysis_depths: Vec<AnalysisDepthCount>,
+    #[serde(default)]
+    pub recurring_positions: Vec<RecurringPosition>,
     /// Games that match the filter but cannot be attributed to a side.
     pub games_unattributed: u32,
     /// Every game in the archive, ignoring the filter (tells an empty archive from an empty filter).
