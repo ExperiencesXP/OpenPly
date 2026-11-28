@@ -862,3 +862,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.move-cloud {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.g-preview-dot {
+  fill: currentColor;
+}
+
+.review-bookmarks {
+  max-width: min(32rem, calc(100vw - 2rem));
+  width: 100%;
+  max-height: 80vh;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.review-bookmarks::backdrop { background: rgb(0 0 0 / 52%); }
+.review-bookmarks form { display: grid; gap: 0.5rem; }
+.review-bookmarks textarea { width: 100%; min-height: 4rem; }
+.review-bookmarks header,
+.review-bookmarks li { display: flex; align-items: center; gap: 0.5rem; }
+.review-bookmarks header { justify-content: space-between; }
+.review-bookmarks ul { padding: 0; list-style: none; }
+.review-bookmarks li { margin-block: 0.5rem; }
+.review-bookmarks li button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }
+
+.bookmark-status:empty { display: none; }

@@ -10,7 +10,7 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, fenAtPly, totalPlies, visibleCloudPreview } from '../state/selectors';
+import { accuracyFor, fenAtPly, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -26,6 +26,7 @@ import { renderLoadError, renderPending } from './pending';
 import { renderAnalysisPending } from './analysisPending';
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
+import { ReviewBookmarks } from './reviewBookmarks';
 
 const SHELL = `
 <div class="app" id="appRoot" data-state="pending">
@@ -55,6 +56,7 @@ const SHELL = `
     </aside>
   </main>
   <div class="analysis-pending-host" id="analysisPending"></div>
+  <dialog class="review-bookmarks" id="reviewBookmarks" aria-labelledby="bookmarkTitle"></dialog>
   <div class="settings-host" id="settings"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>`;
@@ -82,6 +84,7 @@ export class ReviewApp {
   private lastTop = '';
   private lastPanel = '';
   private lastPendingBar = '';
+  private bookmarks!: ReviewBookmarks;
   private lastControls = '';
   private lastSettingsKey = '';
   private lastBoardSize = 0;
@@ -112,6 +115,10 @@ export class ReviewApp {
     this.moveStrip = new MoveStrip(this.$('mstrip'));
     this.coach = new CoachCard(this.$('coach'));
     this.summary = new SummaryView(this.$('summary'), ctl);
+    this.bookmarks = new ReviewBookmarks(this.$('reviewBookmarks') as HTMLDialogElement, (item) => {
+      if (this.store.state.bundle?.game.id === item.gameId) ctl.startReview(null, item.ply);
+      else this.nav.go({ name: 'review', gameId: item.gameId, ply: item.ply });
+    });
     this.openingHeader = new OpeningHeader(this.$('openingHeader'));
     this.openingExplorer = new OpeningExplorer(this.$('openingExplorer'), this.source, async (token) =>
       this.ctl.updateSettings({ lichess_explorer_token: token }),
@@ -132,6 +139,7 @@ export class ReviewApp {
       this.onResize();
       requestAnimationFrame(() => this.board?.redraw());
     } else {
+      this.bookmarks?.dialog.close();
       this.ctl.stopAll();
     }
   }
@@ -191,7 +199,7 @@ export class ReviewApp {
     this.renderToast(s);
     if (s.bundle) {
       const headerPly = s.explore ? s.explore.from + s.explore.history.length - 1 : s.ply;
-      const explorerOpen = s.screen === 'review' && s.expanded['openingExplorer'] === true;
+      const explorerOpen = s.screen === 'review' && !s.guess && !s.variation && s.expanded['openingExplorer'] === true;
       this.openingHeader.update({
         history: s.bundle.openings,
         ply: headerPly,
@@ -219,7 +227,7 @@ export class ReviewApp {
     this.strip.update(s);
     if (L.mode === 'rail') this.moveList.update(s);
     else this.moveStrip.update(s);
-    if (s.screen === 'review') this.coach.update(s);
+    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval);
     else this.summary.update(s);
 
     const controls = renderControls(s);
@@ -251,9 +259,10 @@ export class ReviewApp {
   }
 
   private analysisChip(s: AppState): string {
-    const preview = visibleCloudPreview(s);
-    if (preview?.lines.length) {
-      return `<span class="an-chip"><span class="an-source is-active">Lichess cloud</span><span>Depth ${preview.depth}</span></span>`;
+    const preview = visiblePreview(s);
+    if (s.guess) return '';
+    if (preview) {
+      return `<span class="an-chip"><span class="an-source is-active">${preview.label}</span><span>Depth ${preview.evaluation.depth}</span><button class="an-deepen" data-action="previewLine">${icons.play(12)}<span>Show line</span></button></span>`;
     }
     if (!s.bundle || !hasEngineAnalysis(s.bundle)) return '';
     const sum = analysisSummary(
@@ -309,6 +318,7 @@ export class ReviewApp {
       <div class="tb-mid">${review ? accChip : ''}${this.analysisChip(s)}</div>
       <div class="tb-right">
         <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="Read aloud" title="Read the coach aloud">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
+        <button class="icon-btn" data-action="openBookmarks" aria-label="Saved positions" title="Saved positions"${s.bundle ? '' : ' disabled'}>${icons.star(20)}</button>
         <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Review settings">${icons.gear(20)}</button>
       </div>`;
     if (html !== this.lastTop) {
@@ -358,7 +368,7 @@ export class ReviewApp {
     root.addEventListener('focusout', (e) => hover(e, false));
 
     document.addEventListener('keydown', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.bookmarks.dialog.open) return;
       const target = e.target as HTMLElement | null;
       const action = keyToAction({
         key: e.key,
@@ -408,6 +418,25 @@ export class ReviewApp {
       case 'deeper': this.store.set({ deeperOpen: !s.deeperOpen }); break;
       case 'toggleShow': ctl.toggleShow(); break;
       case 'best': ctl.best(); break;
+      case 'previewLine': ctl.showPreviewLine(); break;
+      case 'closePreviewLine': ctl.closePreviewLine(); break;
+      case 'firstUncovered': void ctl.firstUncoveredPosition(); break;
+      case 'analyseReviewPosition': void ctl.analyseReviewPosition(); break;
+      case 'analyseGuess': void ctl.analyseReviewPosition(true); break;
+      case 'openBookmarks': {
+        const game = s.bundle?.game;
+        if (!game) break;
+        ctl.stopAutoplay();
+        this.bookmarks.open(s.screen === 'review' ? {
+          gameId: game.id,
+          ply: s.ply,
+          position: s.ply === 0 ? 'Start position' : `Ply ${s.ply} · ${game.moves[s.ply - 1]?.san ?? ''}`,
+          game: `${game.white.name} – ${game.black.name}`,
+        } : null);
+        break;
+      }
+      case 'guess': ctl.startGuess(); break;
+      case 'endGuess': ctl.endGuess(); break;
       case 'retry': ctl.startRetry(); break;
       case 'retryHint': ctl.retryHint(); break;
       case 'retryReveal': ctl.retryReveal(); break;

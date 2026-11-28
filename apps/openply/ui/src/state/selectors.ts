@@ -8,8 +8,10 @@ import {
   type Color,
   type PlyAnalysis,
   type PlyPosition,
+  type PositionEvaluation,
   type Score,
 } from '../data/types';
+import { positionEvaluationAt } from '../logic/branch';
 import { clocksAtPly } from '../logic/clock';
 import { toWhitePov } from '../logic/evalmath';
 import { hasEngineAnalysis, ungradedPlies } from '../logic/unanalysed';
@@ -57,15 +59,55 @@ export function fenAtPly(s: AppState, ply: number): string {
   return s.bundle.positions[ply - 1]?.fen_after ?? START_FEN;
 }
 
-export function visibleCloudPreview(s: AppState) {
-  if (!s.settings.cloud_evals || !s.bundle || hasEngineAnalysis(s.bundle) ||
-      s.explore || s.variation || s.retry) return null;
-  return s.cloudPreview[s.ply] ?? null;
+function whiteScore(evaluation: PositionEvaluation | null | undefined): Score | null {
+  const line = evaluation?.lines[0];
+  return evaluation && line ? toWhitePov(line.score, turnOf(evaluation.fen)) : null;
+}
+
+export function previewAt(s: AppState, ply: number) {
+  const local = s.positionPreviews[ply];
+  if (local?.lines.length) return { evaluation: local, label: 'Local engine' };
+  const cloud = s.settings.cloud_evals ? s.cloudPreview[ply] : null;
+  return cloud?.lines.length ? { evaluation: cloud, label: 'Lichess cloud' } : null;
+}
+
+export function previewScoreAt(s: AppState, ply: number): { score: Score; source: string } | null {
+  const preview = previewAt(s, ply);
+  const score = whiteScore(preview?.evaluation);
+  return preview && score ? { score, source: preview.label } : null;
+}
+
+export function guessEvaluation(s: AppState) {
+  if (s.bundle && hasEngineAnalysis(s.bundle)) {
+    const evaluation = positionEvaluationAt(s.bundle, fenAtPly(s, s.ply));
+    if (evaluation?.lines.length) return { evaluation, label: 'Review analysis' };
+  }
+  return previewAt(s, s.ply);
+}
+
+export function visiblePreview(s: AppState) {
+  if (!s.bundle || (hasEngineAnalysis(s.bundle) && !s.guess) ||
+      s.explore || s.variation || s.retry || s.guess?.uci === null) return null;
+  return s.guess ? guessEvaluation(s) : previewAt(s, s.ply);
 }
 
 /** White-POV score of the position currently on screen, including a branch evaluation. */
 export function displayedScore(s: AppState): Score | null {
   if (!s.bundle) return null;
+  if (s.variation?.kind === 'preview') return null;
+  if (s.guess) {
+    if (!s.guess.uci) return null;
+    if (s.guess.after) {
+      const score = whiteScore(s.guess.after);
+      if (score) return score;
+      const board = new Chess(s.guess.after.fen);
+      if (board.isCheckmate()) return toWhitePov({ kind: 'mate', value: -1 }, board.turn());
+      if (board.isStalemate()) return { kind: 'cp', value: 0 };
+    }
+    const evaluation = guessEvaluation(s)?.evaluation;
+    const line = evaluation?.lines.find((candidate) => candidate.uci === s.guess?.uci);
+    return evaluation && line ? toWhitePov(line.score, turnOf(evaluation.fen)) : null;
+  }
   if (s.explore) {
     const p = s.explore.feedback?.analysis;
     if (p) return toWhitePov(p.score_after, p.color);
@@ -73,11 +115,7 @@ export function displayedScore(s: AppState): Score | null {
     return line ? toWhitePov(line.score, turnOf(s.explore.fen)) : null;
   }
   const plies = s.bundle.analysis.plies;
-  if (!hasEngineAnalysis(s.bundle)) {
-    const preview = visibleCloudPreview(s);
-    const line = preview?.lines[0];
-    return preview && line ? toWhitePov(line.score, turnOf(preview.fen)) : null;
-  }
+  if (!hasEngineAnalysis(s.bundle)) return whiteScore(visiblePreview(s)?.evaluation);
   if (s.retry && s.retry.status !== 'solved') {
     const p = plies[s.retry.ply - 1];
     return p ? toWhitePov(p.score_before, p.color) : null;

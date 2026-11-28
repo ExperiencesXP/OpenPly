@@ -1,6 +1,6 @@
 import { retryEligible } from '../data/types';
 import { formatScore } from '../logic/evalmath';
-import { displayedScore, plyAnalysis, plyNote, plyPosition, canRetry } from '../state/selectors';
+import { displayedScore, plyAnalysis, plyNote, plyPosition, canRetry, guessEvaluation, destsFor, fenAtPly } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
@@ -46,16 +46,40 @@ function shell(
   return { html, key };
 }
 
-export function renderCoach(s: AppState): { html: string; key: string } {
+export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
+  if (s.variation?.kind === 'preview') {
+    const line = s.variation;
+    return shell(s, 'intro', `<h2>${escapeHtml(line.label)} line</h2>`,
+      `<p class="line">${line.sans.map((san, i) => `<span class="${i < line.idx ? 'is-played' : ''}">${escapeHtml(san)}</span>`).join(' ')}</p>`,
+      '', '', 'preview-line');
+  }
+  if (s.guess) {
+    const preview = guessEvaluation(s);
+    const best = preview?.evaluation.lines[0];
+    const pick = s.guess.uci;
+    const inLines = preview?.evaluation.lines.some((line) => line.uci === pick);
+    const message = !pick ? 'Play your move on the board.' : best?.uci === pick
+      ? 'You found the top move.' : inLines ? 'Your move is one of the evaluated lines.'
+        : s.guess.after ? 'Your move was analysed.' : 'Your move has no preview score yet.';
+    const actions = pick && best ? btn('previewLine', icons.play(14), 'Show best line') : '';
+    const analyse = pick && !inLines && !s.guess.after && canAnalyse
+      ? btn('analyseGuess', icons.play(14), s.searchingPosition ? 'Analysing…' : 'Analyse my move', s.searchingPosition ? 'disabled' : '') : '';
+    return shell(s, 'intro', '<h2>Guess the move</h2>', `<p>${message}</p>`, actions + analyse, evalChip(s), 'guess');
+  }
   if (!hasEngineAnalysis(s.bundle) && !s.explore) {
+    const playable = destsFor(fenAtPly(s, s.ply)).size > 0;
     return shell(
       s,
       'intro',
       '<h2>No engine analysis yet</h2>',
-      '<p>Step through the moves or play a variation on the board. Grades and evaluations will fill in here when the first pass is ready.</p>',
-      '',
-      '',
+      '<p>Move grades appear after the first analysis pass.</p>',
+      (canLookupCloud && s.settings.cloud_evals ? btn('firstUncovered', icons.next(14),
+        s.checkingCoverage ? 'Checking positions…' : 'First position without an eval', s.checkingCoverage ? 'disabled' : '') : '') +
+      (playable ? btn('guess', icons.explore(14), 'Guess the move') : '') +
+      (canAnalyse && playable && !s.positionPreviews[s.ply] ? btn('analyseReviewPosition', icons.play(14),
+        s.searchingPosition ? 'Analysing…' : 'Analyse this position first', s.searchingPosition ? 'disabled' : '') : ''),
+      evalChip(s),
       'unanalysed',
     );
   }
@@ -217,8 +241,8 @@ export class CoachCard {
 
   constructor(private readonly el: HTMLElement) {}
 
-  update(s: AppState): void {
-    const { html, key } = renderCoach(s);
+  update(s: AppState, canAnalyse: boolean, canLookupCloud: boolean): void {
+    const { html, key } = renderCoach(s, canAnalyse, canLookupCloud);
     const regraded = s.changed.stamp !== this.stamp && s.changed.plies.includes(s.ply);
     this.stamp = s.changed.stamp;
     if (html === this.lastHtml && !regraded) return;

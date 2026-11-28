@@ -13,6 +13,16 @@ export function renderControls(s: AppState): string {
   if (s.screen === 'summary') {
     return `<button class="btn-primary wide" data-action="startReview">${icons.play(16)}<span>Start review</span></button>`;
   }
+  if (s.variation?.kind === 'preview') {
+    const line = s.variation;
+    return `<div class="ctl-row">
+      ${ib('prev', icons.prev(20), 'Previous line move', line.idx === 0)}
+      ${ib('next', icons.next(20), 'Next line move', line.idx === line.ucis.length)}
+      <span>${line.idx}/${line.ucis.length}</span>
+      ${ib('closePreviewLine', icons.back(20), 'Back to game position')}
+    </div>`;
+  }
+  if (s.guess) return `<div class="ctl-row">${ib('endGuess', icons.back(20), 'Back to game position')}</div>`;
   const total = totalPlies(s);
   const atStart = s.ply <= 0;
   const atEnd = s.ply >= total;

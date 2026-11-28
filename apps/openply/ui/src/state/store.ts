@@ -16,7 +16,7 @@ import {
 
 /** A short line played on the board from a coach button (Show, Best, Show idea, ...). */
 export interface Variation {
-  kind: 'show' | 'best' | 'visual';
+  kind: 'show' | 'best' | 'visual' | 'preview';
   /** Positions: fens[0] is the start, fens[i] is after i moves. */
   fens: string[];
   ucis: string[];
@@ -65,7 +65,7 @@ export interface PendingPromotion {
   to: string;
   color: Color;
   /** Where the attempt came from. */
-  context: 'retry' | 'explore';
+  context: 'retry' | 'explore' | 'guess';
 }
 
 /** A game opened before it has an analysis: what the review shows while the engine works. */
@@ -99,6 +99,10 @@ export interface AppState {
   gameId: string;
   bundle: ReviewBundle | null;
   cloudPreview: Record<number, PositionEvaluation | null>;
+  positionPreviews: Record<number, PositionEvaluation>;
+  checkingCoverage: boolean;
+  searchingPosition: boolean;
+  guess: { uci: string | null; after: PositionEvaluation | null } | null;
   loadError: string | null;
   pending: PendingGame | null;
   analysis: AnalysisLive | null;
@@ -136,6 +140,10 @@ export function initialState(width: number, height: number): AppState {
     gameId: '',
     bundle: null,
     cloudPreview: {},
+    positionPreviews: {},
+    checkingCoverage: false,
+    searchingPosition: false,
+    guess: null,
     loadError: null,
     pending: null,
     analysis: null,
