@@ -278,43 +278,28 @@ impl Settings {
     /// Write every key. `sealed_live` is stored as `false` when absent, which is the documented
     /// default; callers gate the transition to `true` (see [`crate::sealed_live::gate`]).
     pub fn save(&self, archive: &Archive) -> openply_core::Result<()> {
-        write(archive, KEY_ANALYSIS_DEPTH, &self.analysis_depth)?;
-        write(archive, KEY_ARROWS, &self.arrows)?;
-        write(archive, KEY_SHOW_CLASS_ON_BOARD, &self.show_class_on_board)?;
-        write(
-            archive,
-            KEY_HIGHLIGHT_KEY_MOVES_FOR,
-            &self.highlight_key_moves_for,
-        )?;
-        write(archive, KEY_SHOW_TIME_PER_MOVE, &self.show_time_per_move)?;
-        write(archive, KEY_EVAL_BAR_LOCATION, &self.eval_bar_location)?;
-        write(archive, KEY_COACH_AVATAR, &self.coach_avatar)?;
-        write(archive, KEY_VOICE, &self.voice)?;
-        write(archive, KEY_THEME, &self.theme)?;
-        write(archive, KEY_ACCURACY_METHOD, &self.accuracy_method)?;
-        write(archive, KEY_TURNING_POINT_LAYER, &self.turning_point_layer)?;
-        write(archive, KEY_CLASS_LABELS, &self.class_labels)?;
-        write(archive, KEY_ENGINE_PATH, &self.engine_path)?;
-        write(archive, KEY_ENGINE_DEPTHS, &self.engine_depths)?;
-        write(archive, KEY_ENGINE_THREADS, &self.engine_threads)?;
-        write(archive, KEY_SEALED_LIVE, &self.sealed_live.unwrap_or(false))?;
-        write(archive, KEY_CLOUD_EVALS, &self.cloud_evals.unwrap_or(false))?;
-        write(
-            archive,
-            KEY_CDB_EVALS,
-            &self.cloud_cdb_evals.unwrap_or(false),
-        )?;
-        write(
-            archive,
-            KEY_CLOUD_IMPORT_EVALS,
-            &self.cloud_import_evals.unwrap_or(false),
-        )?;
-        write(
-            archive,
-            KEY_LICHESS_EXPLORER_TOKEN,
-            &self.lichess_explorer_token,
-        )?;
-        Ok(())
+        archive.set_settings(&[
+            (KEY_ANALYSIS_DEPTH, serde_json::to_value(&self.analysis_depth)?),
+            (KEY_ARROWS, serde_json::to_value(&self.arrows)?),
+            (KEY_SHOW_CLASS_ON_BOARD, serde_json::to_value(&self.show_class_on_board)?),
+            (KEY_HIGHLIGHT_KEY_MOVES_FOR, serde_json::to_value(&self.highlight_key_moves_for)?),
+            (KEY_SHOW_TIME_PER_MOVE, serde_json::to_value(&self.show_time_per_move)?),
+            (KEY_EVAL_BAR_LOCATION, serde_json::to_value(&self.eval_bar_location)?),
+            (KEY_COACH_AVATAR, serde_json::to_value(&self.coach_avatar)?),
+            (KEY_VOICE, serde_json::to_value(&self.voice)?),
+            (KEY_THEME, serde_json::to_value(&self.theme)?),
+            (KEY_ACCURACY_METHOD, serde_json::to_value(&self.accuracy_method)?),
+            (KEY_TURNING_POINT_LAYER, serde_json::to_value(&self.turning_point_layer)?),
+            (KEY_CLASS_LABELS, serde_json::to_value(&self.class_labels)?),
+            (KEY_ENGINE_PATH, serde_json::to_value(&self.engine_path)?),
+            (KEY_ENGINE_DEPTHS, serde_json::to_value(&self.engine_depths)?),
+            (KEY_ENGINE_THREADS, serde_json::to_value(&self.engine_threads)?),
+            (KEY_SEALED_LIVE, serde_json::to_value(&self.sealed_live.unwrap_or(false))?),
+            (KEY_CLOUD_EVALS, serde_json::to_value(&self.cloud_evals.unwrap_or(false))?),
+            (KEY_CDB_EVALS, serde_json::to_value(&self.cloud_cdb_evals.unwrap_or(false))?),
+            (KEY_CLOUD_IMPORT_EVALS, serde_json::to_value(&self.cloud_import_evals.unwrap_or(false))?),
+            (KEY_LICHESS_EXPLORER_TOKEN, serde_json::to_value(&self.lichess_explorer_token)?),
+        ])
     }
 
     /// Pass ladder for this game's analysis: the engine crate's documented ladder, with the
@@ -375,10 +360,6 @@ fn read<T: DeserializeOwned>(archive: &Archive, key: &str) -> Option<T> {
         Ok(Some(value)) if !value.is_null() => serde_json::from_value(value).ok(),
         _ => None,
     }
-}
-
-fn write<T: Serialize>(archive: &Archive, key: &str, value: &T) -> openply_core::Result<()> {
-    archive.set_setting(key, &serde_json::to_value(value)?)
 }
 
 #[cfg(test)]

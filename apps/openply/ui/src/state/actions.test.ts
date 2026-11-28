@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chess } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
+import { unanalysedBundle } from '../logic/unanalysed';
 import { playUci } from '../data/chessutil';
 import { FixtureSource } from '../data/fixtureSource';
 import type { PositionEvaluation, ReviewBundle } from '../data/types';
 import { boardModel } from './boardModel';
 import { Controller } from './actions';
 import { LiveModel } from './live';
-import { fenAtPly, totalPlies } from './selectors';
+import { displayedScore, fenAtPly, totalPlies } from './selectors';
 import { Store, initialState } from './store';
 import { renderCoach } from '../ui/coach';
 
@@ -227,6 +228,106 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.ply).toBe(1);
     expect(store.state.screen).toBe('review');
     expect(store.state.pending).toBeNull();
+  });
+
+  it('previews only the visible cloud score while the first local pass is pending', async () => {
+    const game = bundle.game;
+    source.getBundle = vi.fn().mockRejectedValueOnce(new Error(`game ${game.id} has not been analysed yet`))
+      .mockResolvedValue(bundle);
+    source.getGame = vi.fn(async () => game);
+    source.engineStatus = vi.fn(async () => ({ path: null, name: null, running: false, candidates: [], threads: 1, hash_mb: 32, queued: 0, active: null }));
+    const replies: ((value: PositionEvaluation | null) => void)[] = [];
+    source.reviewCloudEval = vi.fn(() => new Promise<PositionEvaluation | null>((resolve) => replies.push(resolve)));
+    await ctl.loadGame(game.id);
+    expect(source.reviewCloudEval).not.toHaveBeenCalled();
+    store.set({ settings: { ...store.state.settings, cloud_evals: true } });
+    await vi.waitFor(() => expect(source.reviewCloudEval).toHaveBeenCalledWith(game.id, 0));
+    ctl.next();
+    await vi.advanceTimersByTimeAsync(16);
+    const line = { uci: 'e7e5', pv: ['e7e5'], depth: 30, nodes: null, score: { kind: 'cp' as const, value: 42 } };
+    replies.shift()!({ fen: fenAtPly(store.state, 0), depth: 30, lines: [line] });
+    await vi.waitFor(() => expect(source.reviewCloudEval).toHaveBeenCalledWith(game.id, 1));
+    expect(displayedScore(store.state)).toBeNull();
+    replies.shift()!({ fen: fenAtPly(store.state, 1), depth: 30, lines: [line] });
+    await vi.waitFor(() => expect(displayedScore(store.state)).toEqual({ kind: 'cp', value: -42 }));
+    expect(store.state.pending?.phase).toBe('noengine');
+    expect(store.state.bundle?.analysis.plies).toEqual([]);
+    live.push({ gameId: game.id, pass: 0, total: 20, depth: 12, status: 'partial', passes: 2 });
+    await vi.waitFor(() => expect(store.state.bundle).toBe(bundle));
+    expect(store.state.ply).toBe(1);
+    expect(displayedScore(store.state)).toEqual(bundle.analysis.plies[0].score_after);
+  });
+
+  function enterUngradedReview(): PositionEvaluation {
+    const fen = bundle.game.initial_fen;
+    const evaluation: PositionEvaluation = { fen, depth: 24, lines: [
+      { uci: 'e2e4', pv: ['e2e4', 'e7e5'], score: { kind: 'cp', value: 26 }, depth: 24, nodes: null },
+    ] };
+    store.set({ gameId: bundle.game.id, bundle: unanalysedBundle(bundle.game), ply: 0, screen: 'review',
+      settings: { ...store.state.settings, cloud_evals: true }, cloudPreview: { 0: evaluation } });
+    return evaluation;
+  }
+
+  it('steps through the cloud continuation and returns to the exact review ply', () => {
+    const evaluation = enterUngradedReview();
+    ctl.showPreviewLine();
+    ctl.next();
+    expect(boardModel(store.state).fen).toBe(playUci(evaluation.fen, 'e2e4')!.chess.fen());
+    ctl.prev();
+    expect(boardModel(store.state).fen).toBe(evaluation.fen);
+    ctl.next();
+    ctl.closePreviewLine();
+    expect(store.state.variation).toBeNull();
+    expect(store.state.ply).toBe(0);
+    expect(displayedScore(store.state)).toEqual(evaluation.lines[0].score);
+  });
+
+  it('checks the opening in order and jumps to the first position without a score', async () => {
+    const evaluation = enterUngradedReview();
+    source.reviewCloudEval = vi.fn(async (_id, ply) =>
+      ply === 1 ? { ...evaluation, fen: fenAtPly(store.state, ply) } : null);
+    await ctl.firstUncoveredPosition();
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.state.ply).toBe(2);
+    expect(Object.keys(store.state.cloudPreview)).toEqual(['0', '1', '2']);
+    expect(source.reviewCloudEval).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the local position search result without completing the game review', async () => {
+    const cloud = enterUngradedReview();
+    const evaluation = { ...cloud, depth: 10, lines: [
+      { ...cloud.lines[0], score: { kind: 'cp' as const, value: 58 }, depth: 10 },
+    ] };
+    source.analysePosition = vi.fn(async () => evaluation);
+    await ctl.analyseReviewPosition();
+    expect(source.analysePosition).toHaveBeenCalledWith(cloud.fen, 10);
+    expect(displayedScore(store.state)).toEqual(evaluation.lines[0].score);
+    expect(store.state.bundle?.analysis.plies).toEqual([]);
+    expect(source.requestAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('hides the score until a guess and can analyse a move outside the available lines', async () => {
+    const evaluation = enterUngradedReview();
+    ctl.startGuess();
+    expect(displayedScore(store.state)).toBeNull();
+    expect(boardModel(store.state).shapes).toEqual([]);
+    expect(boardModel(store.state).mode).toBe('guess');
+    ctl.guessMove('e2e4');
+    expect(displayedScore(store.state)).toEqual(evaluation.lines[0].score);
+    ctl.endGuess();
+    ctl.startGuess();
+    ctl.guessMove('d2d4');
+    const after = playUci(evaluation.fen, 'd2d4')!.chess.fen();
+    expect(boardModel(store.state).fen).toBe(after);
+    expect(displayedScore(store.state)).toBeNull();
+    source.analysePosition = vi.fn(async (): Promise<PositionEvaluation> => ({ fen: after, depth: 10, lines: [
+      { uci: 'd7d5', pv: ['d7d5'], depth: 10, nodes: null, score: { kind: 'cp', value: 31 } },
+    ] }));
+    await ctl.analyseReviewPosition(true);
+    expect(source.analysePosition).toHaveBeenCalledWith(after, 10);
+    expect(displayedScore(store.state)).toEqual({ kind: 'cp', value: -31 });
+    ctl.endGuess();
+    expect(boardModel(store.state).fen).toBe(evaluation.fen);
   });
 
   it('does not go on with an unfinished analysis when the user only asked for fast', async () => {

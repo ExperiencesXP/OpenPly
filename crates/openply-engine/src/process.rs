@@ -280,10 +280,23 @@ impl Engine {
         }
     }
 
+    async fn handshake_message(&mut self, deadline: Instant) -> Result<EngineMessage> {
+        let timed_out = || EngineError::Timeout(HANDSHAKE_TIMEOUT.as_millis() as u64);
+        if Instant::now() >= deadline {
+            return Err(timed_out());
+        }
+        match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+            Err(_) => Err(timed_out()),
+            Ok(None) => Err(EngineError::Crashed),
+            Ok(Some(message)) => Ok(message),
+        }
+    }
+
     async fn handshake(&mut self) -> Result<()> {
         self.send("uci")?;
+        let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
         loop {
-            match self.recv_timeout(HANDSHAKE_TIMEOUT).await? {
+            match self.handshake_message(deadline).await? {
                 EngineMessage::Id { name, value } => match name.as_str() {
                     "name" => self.identity.name = value,
                     "author" => self.identity.author = value,
@@ -297,8 +310,9 @@ impl Engine {
 
     async fn isready(&mut self) -> Result<()> {
         self.send("isready")?;
+        let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
         loop {
-            match self.recv_timeout(HANDSHAKE_TIMEOUT).await? {
+            match self.handshake_message(deadline).await? {
                 EngineMessage::ReadyOk => return Ok(()),
                 EngineMessage::BestMove { .. } => {
                     return Err(EngineError::Protocol(
@@ -737,6 +751,34 @@ mod tests {
             stopping: Arc::new(AtomicBool::new(false)),
         };
         (engine, writer_rx, read_tx)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn status_messages_do_not_extend_handshake_or_ready_deadlines() {
+        for command in ["uci", "isready"] {
+            let (mut engine, mut commands, responses) = channel_engine();
+            let script = tokio::spawn(async move {
+                assert_eq!(commands.recv().await.as_deref(), Some(command));
+                for _ in 0..3 {
+                    tokio::time::sleep(HANDSHAKE_TIMEOUT / 2).await;
+                    if responses
+                        .send(EngineMessage::Info(info("info depth 1")))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            let start = Instant::now();
+            let result = if command == "uci" {
+                engine.handshake().await
+            } else {
+                engine.isready().await
+            };
+            assert!(matches!(result, Err(EngineError::Timeout(_))));
+            assert_eq!(start.elapsed(), HANDSHAKE_TIMEOUT);
+            script.abort();
+        }
     }
 
     #[tokio::test(start_paused = true)]

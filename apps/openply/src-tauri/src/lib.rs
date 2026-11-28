@@ -244,6 +244,7 @@ pub fn run() {
             ipc::resume_analysis,
             ipc::analysis_queue,
             ipc::analyse_position,
+            ipc::review_cloud_eval,
             ipc::engine_status,
             ipc::install_link_host,
             ipc::uninstall_link_host,

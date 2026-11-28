@@ -63,6 +63,7 @@ pub struct SeedStats {
 
 /// Ask the cloud about a game's positions and return the evals that can seed the local passes.
 pub struct CloudSeeder {
+    lookup_gate: tokio::sync::Mutex<()>,
     source: Box<dyn EvalSource>,
     policy: SeedPolicy,
 }
@@ -70,6 +71,7 @@ pub struct CloudSeeder {
 impl CloudSeeder {
     pub fn new(source: impl EvalSource + 'static) -> CloudSeeder {
         CloudSeeder {
+            lookup_gate: tokio::sync::Mutex::new(()),
             source: Box::new(source),
             policy: SeedPolicy::default(),
         }
@@ -97,6 +99,9 @@ impl CloudSeeder {
         let mut budget = self.policy.max_lookups;
 
         for fen in fens {
+            // A visible-board lookup can join between queue positions. Recheck the cache under
+            // the same lock as the fetch so concurrent callers share a hit or miss.
+            let _lookup = self.lookup_gate.lock().await;
             if let Some(entry) = cache.get(fen).filter(|entry| entry.answers(now_ms)) {
                 stats.cached += 1;
                 if let Some(eval) = entry.seed(fen, self.policy.multipv, self.policy.min_depth) {
