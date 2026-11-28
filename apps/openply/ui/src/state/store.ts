@@ -98,6 +98,7 @@ export interface AppState {
   games: { id: string; title: string; subtitle: string }[];
   gameId: string;
   bundle: ReviewBundle | null;
+  cloudPreview: Record<number, PositionEvaluation | null>;
   loadError: string | null;
   pending: PendingGame | null;
   analysis: AnalysisLive | null;
@@ -134,6 +135,7 @@ export function initialState(width: number, height: number): AppState {
     games: [],
     gameId: '',
     bundle: null,
+    cloudPreview: {},
     loadError: null,
     pending: null,
     analysis: null,

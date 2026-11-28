@@ -10,7 +10,7 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, fenAtPly, totalPlies } from '../state/selectors';
+import { accuracyFor, fenAtPly, totalPlies, visibleCloudPreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -251,6 +251,10 @@ export class ReviewApp {
   }
 
   private analysisChip(s: AppState): string {
+    const preview = visibleCloudPreview(s);
+    if (preview?.lines.length) {
+      return `<span class="an-chip"><span class="an-source is-active">Lichess cloud</span><span>Depth ${preview.depth}</span></span>`;
+    }
     if (!s.bundle || !hasEngineAnalysis(s.bundle)) return '';
     const sum = analysisSummary(
       s.analysis,

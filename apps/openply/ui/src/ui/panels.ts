@@ -91,7 +91,14 @@ export class EvalBar {
     const score = displayedScore(s);
     const orient = orientation(s);
     el_hide(this.el, score == null);
-    if (!score) return;
+    if (!score) {
+      this.last = '';
+      this.label.textContent = '';
+      this.fill.style.removeProperty('--share');
+      this.el.removeAttribute('aria-valuenow');
+      this.el.removeAttribute('aria-valuetext');
+      return;
+    }
     const m = evalBarModel(score);
     const key = `${m.valueNow}|${m.whiteShare.toFixed(1)}|${m.label}|${m.leader}|${orient}`;
     if (key === this.last) return;

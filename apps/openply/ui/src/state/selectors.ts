@@ -57,6 +57,12 @@ export function fenAtPly(s: AppState, ply: number): string {
   return s.bundle.positions[ply - 1]?.fen_after ?? START_FEN;
 }
 
+export function visibleCloudPreview(s: AppState) {
+  if (!s.settings.cloud_evals || !s.bundle || hasEngineAnalysis(s.bundle) ||
+      s.explore || s.variation || s.retry) return null;
+  return s.cloudPreview[s.ply] ?? null;
+}
+
 /** White-POV score of the position currently on screen, including a branch evaluation. */
 export function displayedScore(s: AppState): Score | null {
   if (!s.bundle) return null;
@@ -67,7 +73,11 @@ export function displayedScore(s: AppState): Score | null {
     return line ? toWhitePov(line.score, turnOf(s.explore.fen)) : null;
   }
   const plies = s.bundle.analysis.plies;
-  if (!hasEngineAnalysis(s.bundle)) return null;
+  if (!hasEngineAnalysis(s.bundle)) {
+    const preview = visibleCloudPreview(s);
+    const line = preview?.lines[0];
+    return preview && line ? toWhitePov(line.score, turnOf(preview.fen)) : null;
+  }
   if (s.retry && s.retry.status !== 'solved') {
     const p = plies[s.retry.ply - 1];
     return p ? toWhitePov(p.score_before, p.color) : null;

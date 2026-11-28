@@ -49,6 +49,8 @@ export class Controller {
   private loadToken = 0;
   /** A ply from a link, applied once the game's summary has loaded. */
   private openPly: number | null = null;
+  private stopCloudPreview: (() => void) | null;
+  private cloudInFlight = false;
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
@@ -66,6 +68,7 @@ export class Controller {
     private readonly source: AppSource,
     live: LiveModel,
   ) {
+    this.stopCloudPreview = store.subscribe(() => { void this.previewCloudPosition(); });
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
@@ -73,6 +76,30 @@ export class Controller {
       });
     }
     void this.refreshAnalysisQueue();
+  }
+
+  private async previewCloudPosition(): Promise<void> {
+    const { bundle, gameId, ply, settings, cloudPreview, screen, explore, variation } = this.s;
+    if (!this.stopCloudPreview || this.cloudInFlight || !this.source.reviewCloudEval ||
+        !settings.cloud_evals || !bundle || hasEngineAnalysis(bundle) || screen !== 'review' ||
+        explore || variation || Object.hasOwn(cloudPreview, ply)) return;
+    const token = this.loadToken;
+    this.cloudInFlight = true;
+    let evaluation: PositionEvaluation | null = null;
+    try {
+      evaluation = await this.source.reviewCloudEval(gameId, ply);
+    } catch {
+      // Offline or running an older shell: keep the board and local queue usable.
+    } finally {
+      this.cloudInFlight = false;
+    }
+    if (!this.stopCloudPreview) return;
+    if (token === this.loadToken && this.s.settings.cloud_evals && this.s.bundle &&
+        !hasEngineAnalysis(this.s.bundle)) {
+      this.store.set({ cloudPreview: { ...this.s.cloudPreview, [ply]: evaluation } });
+    }
+    // Navigation during a fetch only requests the latest visible position.
+    if (token !== this.loadToken || ply !== this.s.ply) void this.previewCloudPosition();
   }
 
   private onQueue(snapshot: QueueSnapshot): void {
@@ -89,6 +116,8 @@ export class Controller {
   }
 
   dispose(): void {
+    this.stopCloudPreview?.();
+    this.stopCloudPreview = null;
     this.unlive?.();
     this.unqueue?.();
     this.stopAll();
@@ -121,6 +150,7 @@ export class Controller {
     this.store.set({
       gameId: id,
       bundle: null,
+      cloudPreview: {},
       loadError: null,
       pending: { id, game: null, phase: 'loading', message: null, progress: null },
       analysis: null,
