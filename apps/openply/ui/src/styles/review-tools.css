@@ -1,0 +1,621 @@
+/* Review tools: compare candidates, threat explorer, playout, spoiler-free, variation trees, tablebase, position lookup, grade explain, pinned board, PGN export */
+
+.boards-area,
+.pinned-col[hidden] {
+  display: none;
+}
+
+.pinned-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 10px);
+  padding: 10px;
+  align-self: flex-start;
+}
+
+.pinned-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pinned-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+
+.pinned-label {
+  font-weight: var(--fw-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinned-score {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.pinned-acts {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.pinned-board {
+  width: var(--pinned-board, 220px);
+  height: var(--pinned-board, 220px);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+.review-tools-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+}
+
+.review-tools-bar:empty,
+.review-drawer:empty {
+  display: none;
+}
+
+.review-tools-bar .chip-btn {
+  font-size: var(--fs-xs);
+  padding: 4px 8px;
+}
+
+.review-tools-bar .chip-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.review-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 44%;
+  overflow-y: auto;
+  flex: none;
+}
+
+.rv-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 10px);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rv-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rv-panel-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.rv-muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* Feature 1: Compare candidates */
+.cmp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.cmp-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-soft, rgba(255, 255, 255, 0.02));
+}
+
+.cmp-card.is-active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.cmp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cmp-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+}
+
+.cmp-kind {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.cmp-eval {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.cmp-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cmp-mv {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.cmp-mv.is-played {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cmp-mv.is-at {
+  background: var(--accent-soft);
+  border-color: var(--primary);
+  font-weight: var(--fw-semibold);
+}
+
+.cmp-card-foot,
+.rv-step-row,
+.po-controls,
+.po-save-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cmp-pos {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Feature 2: Opponent's threat */
+.rv-threat-note {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.rv-threat-note.is-muted {
+  color: var(--text-muted);
+}
+
+/* Feature 3 & 4: Playout & Spoiler-free comparison tables */
+.po-meta,
+.po-summary,
+.tb-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.po-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-xs);
+}
+
+.po-table-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.po-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+}
+
+.po-table th,
+.po-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.po-table tr.is-diverged {
+  background: rgba(229, 80, 63, 0.08);
+}
+
+.po-table tr.is-match {
+  background: rgba(129, 182, 76, 0.08);
+}
+
+.po-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 5px;
+  font: inherit;
+}
+
+.po-cell.is-selected {
+  border-color: var(--primary);
+  background: var(--accent-soft);
+}
+
+.po-save-row input {
+  flex: 1;
+  min-width: 140px;
+}
+
+.ml-choice {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+}
+
+.ml-choice.is-match {
+  background: rgba(129, 182, 76, 0.2);
+  color: var(--primary);
+}
+
+.ml-choice.is-diff {
+  background: rgba(240, 160, 48, 0.2);
+  color: var(--text);
+}
+
+.sf-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--surface-hover);
+}
+
+.sf-tag.is-best {
+  background: rgba(129, 182, 76, 0.2);
+  color: var(--primary);
+}
+
+/* Feature 5: Variation tree inside Saved positions dialog */
+.bm-pending,
+.bm-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.bm-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.bm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bm-item {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.bm-item-head,
+.bm-branch-head,
+.bm-node-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bm-branches {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bm-branch-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.bm-branch-acts,
+.bm-node-acts {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.bm-tree {
+  list-style: none;
+  margin: 6px 0 0;
+  padding-left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bm-node-note {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Feature 6: Tablebase */
+.tb-outcome {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  text-transform: uppercase;
+}
+
+.tb-outcome.is-win {
+  background: rgba(129, 182, 76, 0.22);
+  color: #a4d96c;
+}
+
+.tb-outcome.is-draw {
+  background: rgba(160, 170, 180, 0.2);
+}
+
+.tb-outcome.is-loss {
+  background: rgba(229, 80, 63, 0.22);
+  color: #ff8577;
+}
+
+.tb-50,
+.tb-zero {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Feature 7: Find this position in my games */
+.pm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.pm-link {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pm-link:hover {
+  background: var(--surface-hover);
+}
+
+.pm-players {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.pm-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Feature 8: Explain the grade */
+.ge-card {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, rgba(255, 255, 255, 0.03));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ge-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(240, 160, 48, 0.16);
+  font-size: var(--fs-xs);
+}
+
+.ge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.ge-grid dt {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ge-grid dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Feature 10: Export annotated PGN */
+.export-pgn {
+  max-width: 680px;
+  width: 92vw;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 16px;
+}
+
+.export-pgn header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.export-pgn header h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.ex-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ex-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.ex-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-xs);
+}
+
+.ex-section h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.ex-classes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ex-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.ex-preview {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  resize: vertical;
+}
+
+.ex-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ex-status {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ex-acts {
+  display: flex;
+  gap: 8px;
+}
+
+.sum-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}

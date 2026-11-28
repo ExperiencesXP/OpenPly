@@ -23,6 +23,9 @@ use crate::commands::{
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
+use crate::review_tools::{
+    AnnotatedPgnExport, ExportPgnOptions, PositionLookupResult, ReviewTablebaseReport, ThreatReport,
+};
 use crate::puzzles::{
     LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
 };
@@ -47,6 +50,59 @@ pub async fn review_cloud_eval(
     ply: usize,
 ) -> Result<Option<PositionEval>, AppError> {
     state.review_cloud_eval(&id, ply).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn review_threat(
+    state: Shared<'_>,
+    game_id: Option<String>,
+    ply: Option<usize>,
+    fen_before: String,
+    fen_after: String,
+    played_uci: Option<String>,
+    depth: Option<u16>,
+) -> Result<ThreatReport, AppError> {
+    state
+        .review_threat(
+            game_id.as_deref(),
+            ply,
+            &fen_before,
+            &fen_after,
+            played_uci.as_deref(),
+            depth,
+        )
+        .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn review_tablebase(
+    practice: PracticeShared<'_>,
+    fen: String,
+) -> Result<ReviewTablebaseReport, AppError> {
+    practice.review_tablebase(&fen).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn review_find_position(
+    state: Shared<'_>,
+    fen: String,
+    current_game_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<PositionLookupResult, AppError> {
+    let backend = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        backend.review_find_position(&fen, current_game_id.as_deref(), limit)
+    })
+    .await
+    .map_err(|error| AppError::Archive(error.to_string()))?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn export_annotated_pgn(
+    state: Shared<'_>,
+    options: ExportPgnOptions,
+) -> Result<AnnotatedPgnExport, AppError> {
+    state.export_annotated_pgn(&options)
 }
 
 #[tauri::command(rename_all = "snake_case")]

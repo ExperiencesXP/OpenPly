@@ -1,6 +1,6 @@
 import { isKeyClass, type Color, type PlyAnalysis } from '../data/types';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
-import { displayPlies, moveRows, userColor } from '../state/selectors';
+import { displayPlies, isSpoilerHidden, moveRows, userColor } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
@@ -30,7 +30,7 @@ function missedCell(s: AppState, p: PlyAnalysis): string {
 }
 
 function hasCloudMarker(s: AppState, ply: number): boolean {
-  return !!s.settings.cloud_evals && s.guess?.uci !== null &&
+  return !isSpoilerHidden(s) && !!s.settings.cloud_evals && s.guess?.uci !== null &&
     (!!s.cloudPreview[ply]?.lines.length || s.bundle?.positions[ply]?.source === 'lichess');
 }
 
@@ -38,16 +38,25 @@ function cloudMarker(): string {
   return '<span class="move-cloud" aria-hidden="true" title="Lichess cloud evaluation available"></span>';
 }
 
+function spoilerChoiceBadge(s: AppState, p: PlyAnalysis): string {
+  const sf = s.spoilerFree;
+  if (!sf?.revealed) return '';
+  const choice = sf.choices[p.ply];
+  if (!choice) return '';
+  return `<span class="ml-choice ${choice.matchedOriginal ? 'is-match' : 'is-diff'}" title="${escapeHtml(choice.matchedOriginal ? 'Matched played move' : `You guessed ${choice.chosenSan}`)}">${escapeHtml(choice.matchedOriginal ? '✓' : choice.chosenSan)}</span>`;
+}
+
 function cell(s: AppState, p: PlyAnalysis | null): string {
   if (!p) return '<span class="ml-cell is-empty"></span>';
-  const graded = !!s.bundle && hasEngineAnalysis(s.bundle);
+  const spoiler = isSpoilerHidden(s);
+  const graded = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
   const hl = graded && isHighlighted(s, p) ? ' is-key' : '';
   const tp = graded && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
   const missed = graded && p.best_class ? `, ${classLabel(s.settings, p.best_class)} was available` : '';
   const cloud = hasCloudMarker(s, p.ply);
   const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}` : ''}${cloud ? ', Lichess cloud evaluation available' : ''}`;
   return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}">
-    ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${cloud ? cloudMarker() : ''}${graded ? missedCell(s, p) : ''}${tp}${timeCell(s, p)}</button>`;
+    ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${cloud ? cloudMarker() : ''}${graded ? missedCell(s, p) : ''}${tp}${timeCell(s, p)}</button>`;
 }
 
 /** Landscape move list: number | white | black, with class icons and a time column. */
@@ -65,12 +74,17 @@ export class MoveList {
 
   update(s: AppState): void {
     if (!s.bundle) return;
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${JSON.stringify(s.settings.class_labels)}|${s.settings.cloud_evals}|${s.guess?.uci === null}`;
+    const spoiler = isSpoilerHidden(s);
+    const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${JSON.stringify(s.settings.class_labels)}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${spoiler ? s.ply : 'full'}|${sfRev}`;
     if (key !== this.key || this.cloudPreview !== s.cloudPreview) {
       this.key = key;
       this.cloudPreview = s.cloudPreview;
       this.current = -1;
-      this.body.innerHTML = moveRows(s)
+      const rows = moveRows(s)
+        .filter((r) => !spoiler || (r.w != null && r.w.ply <= s.ply))
+        .map((r) => (spoiler && r.b && r.b.ply > s.ply ? { ...r, b: null } : r));
+      this.body.innerHTML = rows
         .map(
           (r) =>
             `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w)}${cell(s, r.b)}</div>`,
@@ -121,13 +135,15 @@ export class MoveStrip {
 
   update(s: AppState): void {
     if (!s.bundle) return;
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}|${s.settings.cloud_evals}|${s.guess?.uci === null}`;
+    const spoiler = isSpoilerHidden(s);
+    const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${spoiler ? s.ply : 'full'}|${sfRev}`;
     if (key !== this.key || this.cloudPreview !== s.cloudPreview) {
       this.key = key;
       this.cloudPreview = s.cloudPreview;
       this.current = -1;
-      const plies = displayPlies(s);
-      const graded = !!s.bundle && hasEngineAnalysis(s.bundle);
+      const plies = spoiler ? displayPlies(s).filter((p) => p.ply <= s.ply) : displayPlies(s);
+      const graded = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
       this.track.innerHTML = plies
         .map((p) => {
           const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
@@ -140,7 +156,7 @@ export class MoveStrip {
             s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
               ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
               : '';
-          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}${graded ? `, ${classLabel(s.settings, p.class)}` : ''}${cloud ? ', Lichess cloud evaluation available' : ''}`)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span>${cloud ? cloudMarker() : ''}${missed}${time}</button>`;
+          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}${graded ? `, ${classLabel(s.settings, p.class)}` : ''}${cloud ? ', Lichess cloud evaluation available' : ''}`)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${cloud ? cloudMarker() : ''}${missed}${time}</button>`;
         })
         .join('');
     }

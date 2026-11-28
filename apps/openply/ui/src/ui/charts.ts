@@ -3,7 +3,7 @@ import { evenPaceRemaining, formatClock, hasClockData } from '../logic/clock';
 import { formatScore, scoreToWinPct, toWhitePov } from '../logic/evalmath';
 import { moveLabel } from '../logic/insights';
 import { analysisRev } from '../logic/refine';
-import { previewScoreAt, whiteSeries, totalPlies } from '../state/selectors';
+import { isSpoilerHidden, previewScoreAt, whiteSeries, totalPlies } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -127,7 +127,8 @@ export class EvalGraph extends Chart {
     if (w < 10 || h < 10) return;
     const analysis = s.bundle.analysis;
     this.total = totalPlies(s);
-    const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${JSON.stringify(s.settings.class_labels)}`;
+    const spoiler = isSpoilerHidden(s);
+    const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${spoiler}|${JSON.stringify(s.settings.class_labels)}`;
     const graded = hasEngineAnalysis(s.bundle);
     const cloud = graded ? null : s.cloudPreview;
     const local = graded ? null : s.positionPreviews;
@@ -147,8 +148,9 @@ export class EvalGraph extends Chart {
   }
 
   private build(s: AppState, w: number, h: number): void {
-    if (!s.bundle || !hasEngineAnalysis(s.bundle) || s.guess?.uci === null) {
-      const hidden = s.guess?.uci === null;
+    const spoiler = isSpoilerHidden(s);
+    if (!s.bundle || !hasEngineAnalysis(s.bundle) || s.guess?.uci === null || spoiler) {
+      const hidden = s.guess?.uci === null || spoiler;
       const scores = Array.from({ length: this.total + 1 }, (_, ply) => hidden ? null : previewScoreAt(s, ply));
       const points = scores.map((score, ply) => score
         ? { x: this.x(ply), y: 4 + (1 - scoreToWinPct(score.score) / 100) * (h - 8) } : null);
@@ -156,7 +158,7 @@ export class EvalGraph extends Chart {
         ? `${points[ply - 1] ? 'L' : 'M'}${point.x},${point.y}` : '').join(' ');
       const dots = points.map((point) => point
         ? `<circle class="g-preview-dot" cx="${point.x}" cy="${point.y}" r="3"/>` : '').join('');
-      const label = hidden ? 'Evaluation hidden' : dots ? 'Position evaluations' : 'No evaluation yet';
+      const label = spoiler ? 'Spoiler-free · evaluation hidden' : hidden ? 'Evaluation hidden' : dots ? 'Position evaluations' : 'No evaluation yet';
       this.describe = (ply) => {
         const result = scores[ply];
         return result ? `${result.source} · ${formatScore(result.score)}` : '';

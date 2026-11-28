@@ -1,0 +1,224 @@
+import type { AnnotatedPgnExport, AppSource, ExportPgnOptions } from '../data/appTypes';
+import { readReviewBookmarks, type ReviewBookmark } from '../data/reviewBookmarks';
+import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
+import { bookmarksToExportPayload, branchFromBundleBestLine, renderAnnotatedPgn } from '../logic/pgnExport';
+import { classLabel } from './format';
+import { escapeHtml, icons } from './icons';
+
+export class ExportPgnDialog {
+  private bundle: ReviewBundle | null = null;
+  private bookmarks: ReviewBookmark[] = [];
+  private includeGrades = true;
+  private selectedClasses = new Set<MoveClass>(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
+  private includeEvals = true;
+  private includeClocks = true;
+  private includeCoachNotes = false;
+  private includePositionNotes = true;
+  private includeBranchNotes = true;
+  private includeBestLines = false;
+  private selectedBranches = new Set<string>();
+  private lastExport: AnnotatedPgnExport | null = null;
+  private status = '';
+
+  constructor(
+    readonly dialog: HTMLDialogElement,
+    private readonly source: AppSource,
+    private readonly onClose: () => void,
+    private readonly onToast: (msg: string) => void,
+  ) {
+    dialog.addEventListener('close', () => this.onClose());
+    dialog.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (!btn) return;
+      const act = btn.dataset['exportAction'];
+      if (act === 'close') {
+        dialog.close();
+      } else if (act === 'copy') {
+        void this.copyPgn();
+      } else if (act === 'download') {
+        this.downloadPgn();
+      } else if (act === 'reimport') {
+        void this.testReimport();
+      } else if (act === 'allClasses') {
+        this.selectedClasses = new Set(MOVE_CLASSES);
+        void this.refreshPreview();
+      } else if (act === 'keyClasses') {
+        this.selectedClasses = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
+        void this.refreshPreview();
+      }
+    });
+    dialog.addEventListener('change', (e) => {
+      const input = e.target as HTMLInputElement;
+      const name = input.name;
+      if (name === 'includeGrades') this.includeGrades = input.checked;
+      else if (name === 'includeEvals') this.includeEvals = input.checked;
+      else if (name === 'includeClocks') this.includeClocks = input.checked;
+      else if (name === 'includeCoachNotes') this.includeCoachNotes = input.checked;
+      else if (name === 'includePositionNotes') this.includePositionNotes = input.checked;
+      else if (name === 'includeBranchNotes') this.includeBranchNotes = input.checked;
+      else if (name === 'includeBestLines') this.includeBestLines = input.checked;
+      else if (name === 'cls') {
+        const cls = input.value as MoveClass;
+        if (input.checked) this.selectedClasses.add(cls);
+        else this.selectedClasses.delete(cls);
+      } else if (name === 'branch') {
+        if (input.checked) this.selectedBranches.add(input.value);
+        else this.selectedBranches.delete(input.value);
+      }
+      void this.refreshPreview();
+    });
+  }
+
+  open(bundle: ReviewBundle): void {
+    this.bundle = bundle;
+    this.status = '';
+    try {
+      this.bookmarks = readReviewBookmarks().filter((bm) => bm.gameId === bundle.game.id);
+    } catch {
+      this.bookmarks = [];
+    }
+    this.selectedBranches = new Set(
+      this.bookmarks.flatMap((bm) => (bm.branches ?? []).map((b) => b.id)),
+    );
+    this.render();
+    if (!this.dialog.open) this.dialog.showModal();
+    void this.refreshPreview();
+  }
+
+  private buildOptions(): ExportPgnOptions | null {
+    if (!this.bundle) return null;
+    const { variations, notes } = bookmarksToExportPayload(
+      this.bookmarks,
+      this.bundle.game.id,
+      this.selectedBranches,
+      this.includePositionNotes,
+      this.includeBranchNotes,
+    );
+    if (this.includeBestLines) {
+      for (const p of this.bundle.analysis.plies) {
+        if (p.class === 'inaccuracy' || p.class === 'mistake' || p.class === 'miss' || p.class === 'blunder') {
+          const v = branchFromBundleBestLine(this.bundle, p.ply);
+          if (v) variations.push(v);
+        }
+      }
+    }
+    return {
+      game_id: this.bundle.game.id,
+      include_grades: this.includeGrades,
+      selected_classes: [...this.selectedClasses],
+      include_evals: this.includeEvals,
+      include_clocks: this.includeClocks,
+      include_coach_notes: this.includeCoachNotes,
+      variations,
+      notes,
+    };
+  }
+
+  private async refreshPreview(): Promise<void> {
+    const bundle = this.bundle;
+    const opts = this.buildOptions();
+    if (!bundle || !opts) return;
+    try {
+      this.lastExport = this.source.exportAnnotatedPgn
+        ? await this.source.exportAnnotatedPgn(opts)
+        : renderAnnotatedPgn(bundle, opts);
+    } catch {
+      this.lastExport = renderAnnotatedPgn(bundle, opts);
+    }
+    this.render();
+  }
+
+  private async copyPgn(): Promise<void> {
+    if (!this.lastExport) return;
+    try {
+      await navigator.clipboard?.writeText(this.lastExport.pgn);
+      this.status = 'PGN copied to clipboard.';
+      this.onToast('Annotated PGN copied');
+    } catch {
+      this.status = 'Copy failed; select from the preview below.';
+    }
+    this.render();
+  }
+
+  private downloadPgn(): void {
+    if (!this.lastExport || !this.bundle) return;
+    const blob = new Blob([this.lastExport.pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${this.bundle.game.id.replace(/[^a-z0-9_-]+/gi, '_')}-annotated.pgn`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.status = 'Downloaded annotated PGN.';
+    this.render();
+  }
+
+  private async testReimport(): Promise<void> {
+    if (!this.lastExport) return;
+    try {
+      const outcome = await this.source.importPgn(this.lastExport.pgn);
+      this.status = outcome.errors.length === 0
+        ? `Archive reimport verified (${outcome.parsed} parsed, ${outcome.duplicates} duplicate, ${outcome.inserted} inserted).`
+        : `Reimport reported errors: ${outcome.errors.join('; ')}`;
+    } catch (e) {
+      this.status = e instanceof Error ? e.message : String(e);
+    }
+    this.render();
+  }
+
+  private render(): void {
+    const bundle = this.bundle;
+    if (!bundle) return;
+    const branches = this.bookmarks.flatMap((bm) =>
+      (bm.branches ?? []).map((b) => ({ ply: bm.ply, branch: b })),
+    );
+    const exp = this.lastExport;
+    const verifyHtml = exp
+      ? `<span class="ep-verify ${exp.verified ? 'is-ok' : 'is-warn'}">${exp.verified ? icons.check(14) : icons.warn(14)} ${exp.verified ? `Verified reimportable (${exp.reimported_plies} plies)` : escapeHtml(exp.warning ?? 'Reimport check failed')}</span>`
+      : '';
+
+    this.dialog.innerHTML = `
+      <header class="ep-head">
+        <h2 id="exportPgnTitle">${icons.download(18)} Export annotated PGN</h2>
+        <button class="chip-btn" data-export-action="close">Close</button>
+      </header>
+      <div class="ep-grid">
+        <div class="ep-options">
+          <fieldset>
+            <legend>Grades &amp; annotations</legend>
+            <label><input type="checkbox" name="includeGrades" ${this.includeGrades ? 'checked' : ''}> Include move grades</label>
+            <div class="ep-class-presets">
+              <button type="button" class="link" data-export-action="keyClasses">Key &amp; errors</button>
+              <button type="button" class="link" data-export-action="allClasses">All classes</button>
+            </div>
+            <div class="ep-classes">
+              ${MOVE_CLASSES.map((cls) => `<label><input type="checkbox" name="cls" value="${cls}" ${this.selectedClasses.has(cls) ? 'checked' : ''} ${!this.includeGrades ? 'disabled' : ''}> ${escapeHtml(classLabel(bundle.game ? { class_labels: {} } as never : { class_labels: {} } as never, cls))}</label>`).join('')}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Comments &amp; variations</legend>
+            <label><input type="checkbox" name="includeEvals" ${this.includeEvals ? 'checked' : ''}> Engine evals ([%eval])</label>
+            <label><input type="checkbox" name="includeClocks" ${this.includeClocks ? 'checked' : ''}> Clocks ([%clk])</label>
+            <label><input type="checkbox" name="includeCoachNotes" ${this.includeCoachNotes ? 'checked' : ''}> Coach explanations</label>
+            <label><input type="checkbox" name="includePositionNotes" ${this.includePositionNotes ? 'checked' : ''}> Saved position notes</label>
+            <label><input type="checkbox" name="includeBranchNotes" ${this.includeBranchNotes ? 'checked' : ''}> Per-move variation notes</label>
+            <label><input type="checkbox" name="includeBestLines" ${this.includeBestLines ? 'checked' : ''}> Engine best lines on errors</label>
+          </fieldset>
+          ${branches.length > 0 ? `<fieldset>
+            <legend>Saved variation branches (${branches.length})</legend>
+            ${branches.map(({ ply, branch }) => `<label><input type="checkbox" name="branch" value="${escapeHtml(branch.id)}" ${this.selectedBranches.has(branch.id) ? 'checked' : ''}> Ply ${ply} · ${escapeHtml(branch.name)}</label>`).join('')}
+          </fieldset>` : ''}
+        </div>
+        <div class="ep-preview">
+          <div class="ep-verify-row">${verifyHtml}</div>
+          <textarea readonly aria-label="Annotated PGN preview">${escapeHtml(exp?.pgn ?? 'Generating…')}</textarea>
+          <p class="ep-status" role="status">${escapeHtml(this.status)}</p>
+          <footer class="ep-actions">
+            <button class="chip-btn" data-primary data-export-action="copy">Copy PGN</button>
+            <button class="chip-btn" data-export-action="download">Download .pgn</button>
+            <button class="chip-btn" data-export-action="reimport">Verify in archive importer</button>
+          </footer>
+        </div>
+      </div>`;
+  }
+}

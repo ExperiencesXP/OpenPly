@@ -244,17 +244,22 @@ export class SummaryView {
     }
     this.key = key;
     const b = s.bundle;
+    const sumActions = `<div class="sum-quick-actions">
+      <button class="chip-btn" data-action="startSpoilerFree">${icons.eyeOff(14)}<span>Replay without spoilers</span></button>
+      <button class="chip-btn" data-action="openExportPgn">${icons.download(14)}<span>Export annotated PGN</span></button>
+    </div>`;
     if (!hasEngineAnalysis(b)) {
       this.graph?.destroy();
       this.strip?.destroy();
       this.graph = null;
       this.strip = null;
-      this.el.innerHTML = '<section class="sum-coach"><p>No engine analysis yet. Step through the game while the first pass runs; the summary will appear here.</p></section>';
+      this.el.innerHTML = `<section class="sum-coach"><p>No engine analysis yet. Step through the game while the first pass runs; the summary will appear here.</p></section>${sumActions}`;
       return;
     }
     const clockOk = hasClockData(b.game);
     const html = `
       <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<p>${spansToHtml(b.summaryLine, 'best', s.settings)}</p></section>
+      ${sumActions}
       ${section(
         'Evaluation',
         `<div class="sum-graph" id="sumGraph"></div>${clockOk && s.clockOverlay ? '<div class="sum-strip" id="sumStrip"></div>' : ''}`,

@@ -37,6 +37,11 @@ import type {
   PracticeMoveChoice,
   PracticeGameInput,
   PracticeMiniReview,
+  ThreatReport,
+  ReviewTablebaseReport,
+  PositionLookupResult,
+  ExportPgnOptions,
+  AnnotatedPgnExport,
 } from './appTypes';
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
@@ -366,6 +371,40 @@ export class TauriSource implements AppSource {
 
   async practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview> {
     return call<PracticeMiniReview>('practice_finish', { input, evaluations });
+  }
+
+  async reviewThreat(input: {
+    gameId?: string | null;
+    ply?: number | null;
+    fenBefore: string;
+    fenAfter: string;
+    playedUci?: string | null;
+    depth?: number;
+  }): Promise<ThreatReport> {
+    return call<ThreatReport>('review_threat', {
+      game_id: input.gameId ?? null,
+      ply: input.ply ?? null,
+      fen_before: input.fenBefore,
+      fen_after: input.fenAfter,
+      played_uci: input.playedUci ?? null,
+      depth: input.depth ?? null,
+    });
+  }
+
+  async reviewTablebase(fen: string): Promise<ReviewTablebaseReport> {
+    return call<ReviewTablebaseReport>('review_tablebase', { fen });
+  }
+
+  async reviewFindPosition(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult> {
+    return call<PositionLookupResult>('review_find_position', {
+      fen,
+      current_game_id: currentGameId ?? null,
+      limit: limit ?? null,
+    });
+  }
+
+  async exportAnnotatedPgn(options: ExportPgnOptions): Promise<AnnotatedPgnExport> {
+    return call<AnnotatedPgnExport>('export_annotated_pgn', { options });
   }
 
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
