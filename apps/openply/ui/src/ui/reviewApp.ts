@@ -5,17 +5,20 @@ import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
 import { targetDepth } from '../logic/queue';
+import type { ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis } from '../logic/unanalysed';
+import { createBranchFromExplore } from '../logic/variationTree';
 import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, fenAtPly, totalPlies, visiblePreview } from '../state/selectors';
+import { accuracyFor, fenAtPly, isSpoilerHidden, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
 import { CoachCard } from './coach';
 import { renderControls } from './controls';
+import { ExportPgnDialog } from './exportDialog';
 import { classLabel, fmtAcc } from './format';
 import { escapeHtml, icons } from './icons';
 import { MoveList, MoveStrip } from './moves';
@@ -23,7 +26,16 @@ import { OpeningHeader } from './openingHeader';
 import { OpeningExplorer } from './openingExplorer';
 import { EvalBar, PlayerBars } from './panels';
 import { renderLoadError, renderPending } from './pending';
+import { PinnedBoardView } from './pinnedBoard';
 import { renderAnalysisPending } from './analysisPending';
+import {
+  renderComparePanel,
+  renderFindInGamesPanel,
+  renderPlayoutPanel,
+  renderSpoilerRevealPanel,
+  renderTablebasePanel,
+  renderThreatPanel,
+} from './reviewPanels';
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
 import { ReviewBookmarks } from './reviewBookmarks';
@@ -45,10 +57,13 @@ const SHELL = `
         <div class="strip" id="strip"></div>
       </div>
     </section>
+    <aside class="pinned-col" id="pinnedBoard" aria-label="Pinned comparison board" hidden></aside>
     <aside class="rail" aria-label="Review">
       <div id="openingHeader"></div>
       <div id="openingExplorer"></div>
+      <div class="review-tools-bar" id="reviewTools"></div>
       <div class="coach" id="coach"></div>
+      <div class="review-drawer" id="reviewDrawer"></div>
       <div class="summary" id="summary"></div>
       <div class="moves" id="moves"></div>
       <div class="mstrip" id="mstrip"></div>
@@ -57,6 +72,7 @@ const SHELL = `
   </main>
   <div class="analysis-pending-host" id="analysisPending"></div>
   <dialog class="review-bookmarks" id="reviewBookmarks" aria-labelledby="bookmarkTitle"></dialog>
+  <dialog class="export-pgn" id="exportPgn" aria-labelledby="exportPgnTitle"></dialog>
   <div class="settings-host" id="settings"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>`;
@@ -81,9 +97,13 @@ export class ReviewApp {
   private summary!: SummaryView;
   private openingHeader!: OpeningHeader;
   private openingExplorer!: OpeningExplorer;
+  private pinnedBoard!: PinnedBoardView;
+  private exportDialog!: ExportPgnDialog;
   private lastTop = '';
   private lastPanel = '';
   private lastPendingBar = '';
+  private lastTools = '';
+  private lastDrawer = '';
   private bookmarks!: ReviewBookmarks;
   private lastControls = '';
   private lastSettingsKey = '';
@@ -115,10 +135,24 @@ export class ReviewApp {
     this.moveStrip = new MoveStrip(this.$('mstrip'));
     this.coach = new CoachCard(this.$('coach'));
     this.summary = new SummaryView(this.$('summary'), ctl);
-    this.bookmarks = new ReviewBookmarks(this.$('reviewBookmarks') as HTMLDialogElement, (item) => {
-      if (this.store.state.bundle?.game.id === item.gameId) ctl.startReview(null, item.ply);
-      else this.nav.go({ name: 'review', gameId: item.gameId, ply: item.ply });
-    });
+    this.bookmarks = new ReviewBookmarks(
+      this.$('reviewBookmarks') as HTMLDialogElement,
+      (item) => {
+        if (this.store.state.bundle?.game.id === item.gameId) ctl.startReview(null, item.ply);
+        else this.nav.go({ name: 'review', gameId: item.gameId, ply: item.ply });
+      },
+      (item, branch, nodeId) => {
+        if (this.store.state.bundle?.game.id === item.gameId) ctl.loadSavedBranch(item, branch, nodeId);
+        else this.nav.go({ name: 'review', gameId: item.gameId, ply: item.ply });
+      },
+    );
+    this.pinnedBoard = new PinnedBoardView(this.$('pinnedBoard'));
+    this.exportDialog = new ExportPgnDialog(
+      this.$('exportPgn') as HTMLDialogElement,
+      this.source,
+      () => this.ctl.openExportPgn(false),
+      (msg) => this.store.set({ toast: msg }),
+    );
     this.openingHeader = new OpeningHeader(this.$('openingHeader'));
     this.openingExplorer = new OpeningExplorer(this.$('openingExplorer'), this.source, async (token) =>
       this.ctl.updateSettings({ lichess_explorer_token: token }),
@@ -140,6 +174,7 @@ export class ReviewApp {
       requestAnimationFrame(() => this.board?.redraw());
     } else {
       this.bookmarks?.dialog.close();
+      this.exportDialog?.dialog.close();
       this.ctl.stopAll();
     }
   }
@@ -166,8 +201,9 @@ export class ReviewApp {
     const h = this.host.clientHeight;
     if (w < 10 || h < 10) return;
     const prev = this.store.state.layout;
-    if (prev.width === w && prev.height === h) return;
-    this.store.set({ layout: computeLayout(w, h) });
+    const wantPinned = !!this.store.state.pinnedBoard;
+    if (prev.width === w && prev.height === h && (prev.pinnedBoard > 0) === wantPinned) return;
+    this.store.set({ layout: computeLayout(w, h, wantPinned) });
   }
 
   /* ----------------------------------------------------------------- render */
@@ -176,13 +212,22 @@ export class ReviewApp {
     document.documentElement.dataset['theme'] = s.settings.theme;
     const root = this.root;
     const L = s.layout;
+    const wantPinned = !!s.pinnedBoard && s.screen === 'review';
+    if (wantPinned !== (L.pinnedBoard > 0) && L.width > 10 && L.height > 10) {
+      this.store.set({ layout: computeLayout(L.width, L.height, wantPinned) });
+      return;
+    }
+    const spoilerHidden = isSpoilerHidden(s);
     root.dataset['layout'] = L.mode;
     root.dataset['screen'] = s.screen;
-    root.dataset['mode'] = s.explore ? 'explore' : s.retry ? 'retry' : 'review';
+    root.dataset['mode'] = s.playout ? 'playout' : s.compare ? 'compare' : s.threat ? 'threat' : s.explore ? 'explore' : s.retry ? 'retry' : spoilerHidden ? 'spoiler' : 'review';
+    root.dataset['pinned'] = wantPinned ? 'yes' : 'no';
+    root.dataset['spoiler'] = spoilerHidden ? 'yes' : 'no';
     root.dataset['state'] = s.bundle ? 'ready' : s.pending ? 'pending' : s.loadError ? 'error' : 'pending';
     root.dataset['clock'] = s.bundle && s.bundle.game.time_control.initial_ms > 0 ? 'yes' : 'no';
     const st = root.style;
     st.setProperty('--board', `${L.board}px`);
+    st.setProperty('--pinned-board', `${L.pinnedBoard}px`);
     st.setProperty('--rail', `${L.rail}px`);
     st.setProperty('--coach-h', `${L.coach}px`);
     st.setProperty('--graph-h', `${L.graph}px`);
@@ -230,12 +275,71 @@ export class ReviewApp {
     if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval);
     else this.summary.update(s);
 
+    this.pinnedBoard.update(s);
+    this.renderTools(s);
+    this.renderDrawer(s);
+    if (s.exportOpen && !this.exportDialog.dialog.open) this.exportDialog.open(s.bundle);
+    else if (!s.exportOpen && this.exportDialog.dialog.open) this.exportDialog.dialog.close();
+
     const controls = renderControls(s);
     if (controls !== this.lastControls) {
       this.lastControls = controls;
       this.$('controls').innerHTML = controls;
     }
     this.renderSettings(s);
+  }
+
+  private renderTools(s: AppState): void {
+    const host = this.$('reviewTools');
+    if (!s.bundle || s.screen !== 'review') {
+      if (this.lastTools) {
+        this.lastTools = '';
+        host.innerHTML = '';
+      }
+      return;
+    }
+    const spoiler = isSpoilerHidden(s);
+    const tbBtn = (action: string, icon: string, label: string, pressed = false, disabled = false) =>
+      `<button class="chip-btn" data-action="${action}" aria-pressed="${pressed}" ${disabled ? 'disabled' : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
+    const html = [
+      tbBtn('openCompare', icons.columns(14), 'Compare', !!s.compare, spoiler),
+      tbBtn('openThreat', icons.shield(14), 'Threat', !!s.threat, spoiler),
+      tbBtn('startPlayout', icons.swords(14), 'Play out', !!s.playout, spoiler),
+      tbBtn('toggleTablebase', icons.tablebase(14), 'Tablebase', s.tablebase.open, spoiler),
+      tbBtn('toggleFindInGames', icons.search(14), 'In my games', s.positionMatches.open),
+      tbBtn(s.pinnedBoard ? 'unpinBoard' : 'pinBoard', icons.pin(14), s.pinnedBoard ? 'Unpin' : 'Pin', !!s.pinnedBoard),
+      tbBtn(spoiler ? 'revealSpoilerFree' : 'startSpoilerFree', icons.eyeOff(14), spoiler ? 'Reveal' : 'No spoilers', !!s.spoilerFree),
+      tbBtn('openExportPgn', icons.download(14), 'Export PGN', s.exportOpen, spoiler),
+    ].join('');
+    if (html !== this.lastTools) {
+      this.lastTools = html;
+      host.innerHTML = html;
+    }
+  }
+
+  private renderDrawer(s: AppState): void {
+    const host = this.$('reviewDrawer');
+    if (!s.bundle || s.screen !== 'review') {
+      if (this.lastDrawer) {
+        this.lastDrawer = '';
+        host.innerHTML = '';
+      }
+      return;
+    }
+    const html = isSpoilerHidden(s)
+      ? ''
+      : [
+          renderComparePanel(s),
+          renderThreatPanel(s),
+          renderPlayoutPanel(s),
+          renderSpoilerRevealPanel(s),
+          renderTablebasePanel(s),
+          renderFindInGamesPanel(s),
+        ].join('');
+    if (html !== this.lastDrawer) {
+      this.lastDrawer = html;
+      host.innerHTML = html;
+    }
   }
 
   private renderToast(s: AppState): void {
@@ -290,13 +394,12 @@ export class ReviewApp {
   private renderTop(s: AppState): void {
     const g = s.bundle?.game ?? s.pending?.game ?? null;
     const review = s.screen === 'review' && !!s.bundle;
-    const acc = s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
+    const spoiler = isSpoilerHidden(s);
+    const acc = !spoiler && s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
     const tc = g?.time_control;
-    const sub = g
-      ? [tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '', g.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : g.result]
-          .filter(Boolean)
-          .join(' \u00b7 ')
-      : '';
+    const tcText = tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '';
+    const resText = spoiler ? 'Spoiler-free' : (g?.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : (g?.result ?? ''));
+    const sub = g ? [tcText, resText].filter(Boolean).join(' \u00b7 ') : '';
     const adj = (c: 'white' | 'black') => {
       const a = acc?.adjusted?.[c].overall;
       const o = acc?.report[c].overall;
@@ -315,8 +418,11 @@ export class ReviewApp {
           <span class="tb-sub">${escapeHtml(sub)}</span>
         </div>
       </div>
-      <div class="tb-mid">${review ? accChip : ''}${this.analysisChip(s)}</div>
+      <div class="tb-mid">${review ? accChip : ''}${spoiler ? '' : this.analysisChip(s)}</div>
       <div class="tb-right">
+        ${review ? `<button class="icon-btn${s.pinnedBoard ? ' is-on' : ''}" data-action="${s.pinnedBoard ? 'unpinBoard' : 'pinBoard'}" aria-pressed="${!!s.pinnedBoard}" aria-label="${s.pinnedBoard ? 'Unpin comparison board' : 'Pin comparison board'}" title="${s.pinnedBoard ? 'Unpin board' : 'Pin board'}">${icons.pin(20)}</button>` : ''}
+        <button class="icon-btn${s.spoilerFree ? ' is-on' : ''}" data-action="${spoiler ? 'revealSpoilerFree' : 'startSpoilerFree'}" aria-pressed="${!!s.spoilerFree}" aria-label="${spoiler ? 'Reveal game' : 'Replay without spoilers'}" title="${spoiler ? 'Reveal game' : 'Replay without spoilers'}"${s.bundle ? '' : ' disabled'}>${icons.eyeOff(20)}</button>
+        <button class="icon-btn" data-action="openExportPgn" aria-label="Export annotated PGN" title="Export annotated PGN"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.download(20)}</button>
         <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="Read aloud" title="Read the coach aloud">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
         <button class="icon-btn" data-action="openBookmarks" aria-label="Saved positions" title="Saved positions"${s.bundle ? '' : ' disabled'}>${icons.star(20)}</button>
         <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Review settings">${icons.gear(20)}</button>
@@ -352,7 +458,13 @@ export class ReviewApp {
     });
 
     root.addEventListener('change', (e) => {
-      handleLabelChange(ctl, e.target as HTMLInputElement, root);
+      const target = e.target as HTMLElement;
+      if (target.id === 'playoutRating') {
+        const val = (target as HTMLSelectElement).value;
+        void ctl.startPlayout({ rating: val === 'full' ? null : Number(val) });
+        return;
+      }
+      handleLabelChange(ctl, target as HTMLInputElement, root);
     });
 
     const hover = (e: Event, on: boolean) => {
@@ -368,7 +480,7 @@ export class ReviewApp {
     root.addEventListener('focusout', (e) => hover(e, false));
 
     document.addEventListener('keydown', (e) => {
-      if (!this.active || this.bookmarks.dialog.open) return;
+      if (!this.active || this.bookmarks.dialog.open || this.exportDialog.dialog.open) return;
       const target = e.target as HTMLElement | null;
       const action = keyToAction({
         key: e.key,
@@ -461,6 +573,77 @@ export class ReviewApp {
         break;
       case 'exitExplore': ctl.exitExplore(); break;
       case 'exploreUndo': ctl.exploreUndo(); break;
+      case 'saveExploreBranch': {
+        const game = s.bundle?.game;
+        if (!game || !s.explore || s.explore.history.length < 2) break;
+        const suggested = s.explore.feedback?.san ? `After ${s.explore.feedback.san}` : `Branch from ply ${s.explore.from}`;
+        const branch = createBranchFromExplore(suggested, s.explore.history);
+        if (!branch) break;
+        const fromPly = s.explore.from;
+        this.bookmarks.open(
+          {
+            gameId: game.id,
+            ply: fromPly,
+            position: fromPly === 0 ? 'Start position' : `Ply ${fromPly} · ${game.moves[fromPly - 1]?.san ?? ''}`,
+            game: `${game.white.name} – ${game.black.name}`,
+          },
+          { nameSuggested: branch.name, branch },
+        );
+        break;
+      }
+      case 'openCompare': ctl.openCompare(); break;
+      case 'closeCompare': ctl.closeCompare(); break;
+      case 'compareSelect':
+        if (d['id']) ctl.selectCompareCandidate(d['id']);
+        break;
+      case 'compareStep':
+        if (d['id']) ctl.stepCompareCandidate(d['id'], Number(d['delta'] ?? 0));
+        break;
+      case 'compareJump':
+        if (d['id']) ctl.jumpCompareCandidate(d['id'], Number(d['idx'] ?? 0));
+        break;
+      case 'compareExplore':
+        if (d['id']) ctl.exploreFromCompare(d['id']);
+        break;
+      case 'openThreat': void ctl.openThreat(); break;
+      case 'closeThreat': ctl.closeThreat(); break;
+      case 'threatTab':
+        if (d['tab']) ctl.selectThreatTab(d['tab'] as ThreatTab);
+        break;
+      case 'threatStep': ctl.stepThreat(Number(d['delta'] ?? 0)); break;
+      case 'threatJump': ctl.jumpThreat(Number(d['idx'] ?? 0)); break;
+      case 'startPlayout': void ctl.startPlayout(); break;
+      case 'playoutTakeback': void ctl.playoutTakeback(); break;
+      case 'playoutHint': void ctl.playoutHint(); break;
+      case 'finishPlayout': void ctl.finishPlayout(); break;
+      case 'inspectPlayout':
+        if (d['side'] === 'original' || d['side'] === 'practice') {
+          ctl.inspectPlayout(d['side'], Number(d['offset'] ?? 0));
+        }
+        break;
+      case 'savePlayoutBranch': {
+        const input = this.host.querySelector<HTMLInputElement>('#playoutBranchName');
+        ctl.savePlayoutAsBranch(input?.value ?? '');
+        break;
+      }
+      case 'closePlayout': ctl.closePlayout(); break;
+      case 'startSpoilerFree': ctl.startSpoilerFree(); break;
+      case 'revealSpoilerFree': ctl.revealSpoilerFree(); break;
+      case 'exitSpoilerFree': ctl.exitSpoilerFree(); break;
+      case 'toggleTablebase': ctl.toggleTablebase(); break;
+      case 'enableTablebase': void ctl.setTablebaseNetwork(true); break;
+      case 'playTablebaseMove':
+        if (d['uci']) {
+          if (!s.explore) ctl.startExplore();
+          ctl.exploreMove(d['uci']);
+        }
+        break;
+      case 'toggleFindInGames': ctl.toggleFindInGames(); break;
+      case 'toggleGradeExplain': ctl.toggleGradeExplain(); break;
+      case 'pinBoard': ctl.pinCurrentBoard(); break;
+      case 'unpinBoard': ctl.unpinBoard(); break;
+      case 'jumpPinned': ctl.jumpToPinnedBoard(); break;
+      case 'openExportPgn': ctl.openExportPgn(true); break;
       case 'visual': {
         const note = s.bundle?.coach[s.ply - 1];
         const b = note?.buttons[Number(d['index'])];
