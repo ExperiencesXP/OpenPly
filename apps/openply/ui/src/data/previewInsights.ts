@@ -7,6 +7,8 @@ import type {
   InsightsReport,
   OpeningRow,
   Outcome,
+  PositionChoice,
+  RecurringPosition,
   Series,
   SplitRow,
 } from './insightsTypes';
@@ -21,6 +23,14 @@ import type { AccuracyMethod, Color, PrincipleResult, Speed } from './types';
  * It exists so the screen can be designed and tested in a browser. Nothing here is product analysis.
  */
 
+export interface PreviewPositionSample {
+  fen: string;
+  uci: string;
+  san: string;
+  ply: number;
+  ep_loss: number;
+}
+
 export interface PreviewFact {
   id: string;
   t: number;
@@ -31,6 +41,8 @@ export interface PreviewFact {
   speed: Speed | null;
   platform: string;
   analysed: boolean;
+  analysisDepth?: number;
+  positions?: PreviewPositionSample[];
   opponent: string;
   opponentRating: number | null;
   rating: number | null;
@@ -87,6 +99,35 @@ function brief(f: PreviewFact, accuracy: number | null): GameBrief {
     accuracy,
     analysed: f.analysed,
   };
+}
+
+function previewRecurringPositions(facts: PreviewFact[]): RecurringPosition[] {
+  const positions = new Map<string, Map<string, PositionChoice>>();
+  for (const fact of facts) {
+    const seen = new Set<string>();
+    for (const sample of fact.positions ?? []) {
+      const key = sample.fen.trim().split(/\s+/).slice(0, 4).join(' ');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const choices = positions.get(key) ?? new Map<string, PositionChoice>();
+      positions.set(key, choices);
+      const choice = choices.get(sample.uci) ?? { uci: sample.uci, san: sample.san, games: 0, mean_ep_loss: 0, examples: [] };
+      choice.games++;
+      choice.mean_ep_loss += (sample.ep_loss - choice.mean_ep_loss) / choice.games;
+      if (choice.examples.length < 3) choice.examples.push({ game_id: fact.id, ply: sample.ply, opponent: fact.opponent });
+      choices.set(sample.uci, choice);
+    }
+  }
+  return [...positions]
+    .filter(([, choices]) => choices.size > 1)
+    .map(([fen, byMove]) => {
+      const choices = [...byMove.values()].sort((a, b) => a.mean_ep_loss - b.mean_ep_loss || a.uci.localeCompare(b.uci));
+      return { fen: `${fen} 0 1`, games: choices.reduce((n, choice) => n + choice.games, 0), choices };
+    })
+    .map((position) => ({ position, spread: position.choices.at(-1)!.mean_ep_loss - position.choices[0].mean_ep_loss }))
+    .sort((a, b) => b.spread - a.spread || b.position.games - a.position.games || a.position.fen.localeCompare(b.position.fen))
+    .slice(0, 12)
+    .map(({ position }) => position);
 }
 
 export function buildPreviewInsights(
@@ -247,6 +288,11 @@ export function buildPreviewInsights(
 
   /* ---- stand-ins for engine-derived figures ---------------------------------------------- */
   const nA = analysedFacts.length;
+  const depths = new Map<number, number>();
+  for (const fact of analysedFacts) {
+    const depth = fact.analysisDepth ?? 0;
+    depths.set(depth, (depths.get(depth) ?? 0) + 1);
+  }
   const pick = (seed: string, n: number, source: PreviewFact[]): PreviewFact[] =>
     [...source].sort((a, b) => hash(seed + a.id) - hash(seed + b.id)).slice(0, n).sort((a, b) => b.t - a.t);
   const stand = (
@@ -405,7 +451,9 @@ export function buildPreviewInsights(
     filter,
     games_considered: facts.length,
     games_analysed: nA,
-    games_partial: Math.round(nA * 0.08),
+    games_partial: analysedFacts.filter((f) => f.analysisDepth != null && f.analysisDepth < 18).length,
+    analysis_depths: [...depths].sort(([a], [b]) => a - b).map(([depth, games]) => ({ depth, games })),
+    recurring_positions: previewRecurringPositions(analysedFacts),
     games_unattributed: unattributed,
     archive_total: mode === 'empty' ? 0 : total,
     unanalysed_ids: facts.filter((f) => !f.analysed).map((f) => f.id),

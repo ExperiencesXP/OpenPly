@@ -63,6 +63,17 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         .iter()
         .filter(|g| g.analysis.as_ref().is_some_and(|a| a.partial))
         .count() as u32;
+    let mut depth_counts = std::collections::BTreeMap::new();
+    for game in &analysed {
+        if let Some(analysis) = &game.analysis {
+            *depth_counts.entry(analysis.depth).or_insert(0) += 1;
+        }
+    }
+    let analysis_depths = depth_counts
+        .into_iter()
+        .map(|(depth, games)| AnalysisDepthCount { depth, games })
+        .collect();
+    let recurring_positions = crate::positions::recurring(&games);
     let unanalysed_ids: Vec<String> = games
         .iter()
         .filter(|g| g.analysis.is_none())
@@ -92,6 +103,8 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         games_considered: games.len() as u32,
         games_analysed: analysed.len() as u32,
         games_partial,
+        analysis_depths,
+        recurring_positions,
         games_unattributed: meta.unattributed,
         archive_total: meta.archive_total,
         unanalysed_ids,

@@ -268,12 +268,33 @@ export interface BrilliantMove {
   started_at: number | null;
 }
 
+export interface PositionChoice {
+  uci: string;
+  san: string;
+  games: number;
+  mean_ep_loss: number;
+  examples: { game_id: string; ply: number; opponent: string }[];
+}
+
+export interface RecurringPosition {
+  fen: string;
+  games: number;
+  choices: PositionChoice[];
+}
+
+export interface AnalysisDepthCount {
+  depth: number;
+  games: number;
+}
+
 export interface InsightsReport {
   generated_at: number;
   filter: InsightsFilterWire;
   games_considered: number;
   games_analysed: number;
   games_partial: number;
+  analysis_depths?: AnalysisDepthCount[];
+  recurring_positions?: RecurringPosition[];
   games_unattributed: number;
   archive_total: number;
   unanalysed_ids: string[];

@@ -36,7 +36,7 @@ import { accuracyReports } from './derive';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { BrilliantMove, InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
-import { buildPreviewInsights, type PreviewFact, type PreviewMode } from './previewInsights';
+import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewPositionSample } from './previewInsights';
 import { PreviewPuzzleStore } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
@@ -716,10 +716,21 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const span = Math.max(1, this.games.length);
     const owners = new Map<string, PrincipleResult[]>();
     const brilliantMoves = new Map<string, BrilliantMove[]>();
-    for (const g of this.games) {
+    const positionsByGame = new Map<string, PreviewPositionSample[]>();
+    for (const g of attributed) {
       if (!g.template || !g.analysed) continue;
       const tpl = await this.templateBundle(g.template);
       const color = this.colourOf(g);
+      const level = 3 - this.rungsStored(g);
+      const analysis = shallower(tpl.analysis, level as Level, g.startedAt % 997);
+      const positions: PreviewPositionSample[] = [];
+      for (const ply of analysis.plies) {
+        const fen = tpl.positions[ply.ply - 1]?.fen_before;
+        if (ply.color === color && fen) {
+          positions.push({ fen, uci: ply.uci, san: ply.san, ply: ply.ply, ep_loss: ply.ep_loss });
+        }
+      }
+      positionsByGame.set(g.id, positions);
       owners.set(g.id, color === 'b' ? tpl.principles.black : tpl.principles.white);
       brilliantMoves.set(
         g.id,
@@ -763,6 +774,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
         rating,
         ...(owners.has(g.id) ? { principles: owners.get(g.id) as PrincipleResult[] } : {}),
         brilliants: brilliantMoves.get(g.id) ?? [],
+        analysisDepth: PASS_DEPTHS[this.rungsStored(g) - 1],
+        positions: positionsByGame.get(g.id),
       };
     });
     const method = (await this.getSettings()).accuracy_method;
