@@ -548,8 +548,25 @@ fn better_eval_text(ctx: &PlyCtx) -> String {
 // Better, time, deeper
 // ---------------------------------------------------------------------------------------------
 
+/// Whether the coach should share the engine's best move for a played move of this class.
+/// Best, Excellent, Brilliant, Great, Book and Forced moves are left clean; Good moves and all
+/// error classes can still share the engine's best move.
+fn should_share_best_move(class: MoveClass) -> bool {
+    matches!(
+        class,
+        MoveClass::Good
+            | MoveClass::Inaccuracy
+            | MoveClass::Mistake
+            | MoveClass::Miss
+            | MoveClass::Blunder
+    )
+}
+
 /// The missed-opportunity sentence for this ply, empty when the engine had nothing better.
 fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
+    if !should_share_best_move(ctx.class) {
+        return Vec::new();
+    }
     let Some((san, uci)) = ctx.best.as_ref() else {
         return Vec::new();
     };
@@ -564,7 +581,7 @@ fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
 }
 
 fn better(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
-    if ctx.class.is_positive() || !ctx.has_better_move() {
+    if !should_share_best_move(ctx.class) || !ctx.has_better_move() {
         return Vec::new();
     }
     let Some((san, uci)) = ctx.best.clone() else {
@@ -1069,7 +1086,8 @@ fn arrows(ctx: &PlyCtx) -> Vec<Arrow> {
         arrows.push(arrow(&motif.squares[0], &motif.squares[1], ArrowColor::Red));
     }
     // Green: what should have been played.
-    if !ctx.class.is_positive()
+    if should_share_best_move(ctx.class)
+        && ctx.has_better_move()
         && let Some((_, uci)) = ctx.best.as_ref()
         && let (Some(from), Some(to)) = (square_of(uci, 0), square_of(uci, 2))
     {

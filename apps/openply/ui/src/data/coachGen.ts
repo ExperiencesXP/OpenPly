@@ -395,7 +395,7 @@ function noteFor(
         p.ply,
       ),
     );
-    if (bestMoveSpan && bestUci !== p.uci) better.push(t('The engine slightly preferred '), bestMoveSpan, t('.'));
+    if (cls === 'good' && bestMoveSpan && bestUci !== p.uci) better.push(t('The engine preferred '), bestMoveSpan, t('.'));
   } else if (cls === 'book') {
     if (played) why.push(...bookWhy(game, p, played));
     else why.push(t(`This follows ${game.opening?.name ?? 'the opening book'}.`));
