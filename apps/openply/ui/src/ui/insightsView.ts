@@ -22,6 +22,7 @@ import { drawLineChart, nearestPoint, speedColor, type ChartDraw, type ChartPoin
 import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
 import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, type RenderState } from './insightsRender';
+import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
 
 interface Deps {
@@ -79,6 +80,9 @@ export class InsightsView {
   private resizeObserver: ResizeObserver | null = null;
   private lastWidth = 0;
   private pendingScroll: string | null = null;
+  /** The section the reader is in; the sidebar highlights it. */
+  private section: string | null = null;
+  private scrollFrame: number | null = null;
 
   private els!: { head: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
@@ -112,6 +116,7 @@ export class InsightsView {
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
     this.els.body.addEventListener('pointermove', (e) => this.onChartPointer(e));
+    this.els.body.addEventListener('scroll', () => this.scheduleSectionUpdate(), { passive: true });
     this.els.body.addEventListener('keydown', (e) => this.onChartKey(e));
     this.els.body.addEventListener('focusout', (e) => this.onChartFocusOut(e));
     document.addEventListener('click', (e) => this.onDocumentClick(e));
@@ -214,6 +219,7 @@ export class InsightsView {
         : null,
       engineReady: this.engineReady,
       now: Date.now(),
+      section: this.section,
     };
   }
 
@@ -241,7 +247,19 @@ export class InsightsView {
       const id = this.pendingScroll;
       this.pendingScroll = null;
       const el = body.querySelector<HTMLElement>(`[data-claim="${CSS.escape(id)}"]`);
-      el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      if (el) {
+        body.scrollTo({
+          top: sectionScrollTop({
+            cardTop: el.getBoundingClientRect().top,
+            bodyTop: body.getBoundingClientRect().top,
+            scrollTop: body.scrollTop,
+            maxScroll: Math.max(0, body.scrollHeight - body.clientHeight),
+            stickyOffset: this.stickyNavHeight(),
+            gap: 12,
+          }),
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        });
+      }
       el?.classList.add('is-flash');
       window.setTimeout(() => el?.classList.remove('is-flash'), 1800);
     }
@@ -446,6 +464,12 @@ export class InsightsView {
         return;
       }
     }
+    const jump = target.closest<HTMLElement>('[data-ins-jump]');
+    if (jump) {
+      e.preventDefault();
+      this.jumpTo(jump.dataset['insJump'] as string);
+      return;
+    }
     const el = target.closest<HTMLElement>('[data-action]');
     if (!el) return;
     const action = el.dataset['action'];
@@ -503,6 +527,65 @@ export class InsightsView {
         this.render();
         break;
     }
+  }
+
+  /* ---------------------------------------------------------- section nav */
+
+  /** Height of the section list when it sticks across the top (narrow windows), else 0. */
+  private stickyNavHeight(): number {
+    const nav = this.els.body.querySelector<HTMLElement>('.ins-nav');
+    if (!nav || getComputedStyle(nav).flexDirection !== 'row') return 0;
+    // Measured to its bottom edge, so the body's own padding above a stuck list is included.
+    return Math.max(0, nav.getBoundingClientRect().bottom - this.els.body.getBoundingClientRect().top);
+  }
+
+  private jumpTo(id: string): void {
+    const body = this.els.body;
+    const el = body.querySelector<HTMLElement>(`#ins-s-${CSS.escape(id)}`);
+    if (!el) return;
+    // Scroll only the report body: scrollIntoView would also move the view and carry the
+    // header and filters off screen.
+    body.scrollTo({
+      top: sectionScrollTop({
+        cardTop: el.getBoundingClientRect().top,
+        bodyTop: body.getBoundingClientRect().top,
+        scrollTop: body.scrollTop,
+        maxScroll: Math.max(0, body.scrollHeight - body.clientHeight),
+        stickyOffset: this.stickyNavHeight(),
+        gap: 12,
+      }),
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+    this.markSection(id);
+    el.querySelector<HTMLElement>('h2')?.focus?.({ preventScroll: true });
+  }
+
+  private markSection(id: string): void {
+    this.section = id;
+    this.els.body.querySelectorAll<HTMLElement>('.ins-nav a').forEach((a) => {
+      const on = a.dataset['insJump'] === id;
+      a.classList.toggle('is-current', on);
+      if (on) {
+        a.setAttribute('aria-current', 'true');
+        // Keep the highlighted chip in view when the list scrolls sideways.
+        const nav = a.parentElement;
+        if (nav && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: a.offsetLeft - nav.clientWidth / 2 + a.offsetWidth / 2 });
+      } else a.removeAttribute('aria-current');
+    });
+  }
+
+  private scheduleSectionUpdate(): void {
+    if (this.scrollFrame != null) return;
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = null;
+      const body = this.els.body;
+      const anchors = [...body.querySelectorAll<HTMLElement>('.ins-anchor')];
+      if (anchors.length === 0) return;
+      const edge = body.getBoundingClientRect().top + this.stickyNavHeight() + 16;
+      const tops = anchors.map((a) => ({ id: a.dataset['insSection'] as string, top: a.getBoundingClientRect().top }));
+      const id = currentSection(tops, edge, body.scrollTop + body.clientHeight >= body.scrollHeight - 2);
+      if (id && id !== this.section) this.markSection(id);
+    });
   }
 
   private toggle(key: string): void {
