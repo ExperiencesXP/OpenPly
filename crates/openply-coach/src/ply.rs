@@ -55,6 +55,7 @@ pub(crate) struct PlyCtx {
     /// The opponent's cheapest punishment in the position after the move.
     pub punish: Option<(String, String)>,
     pub ep_before: f64,
+    pub ep_after: f64,
     pub ep_loss: f64,
     pub ep_if_best: Option<f64>,
     pub score_before: Score,
@@ -164,6 +165,7 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
         pv_after,
         punish,
         ep_before: ply.ep_before,
+        ep_after: ply.ep_after,
         ep_loss: ply.ep_loss,
         ep_if_best: ply.ep_if_best,
         score_before: ply.score_before,
@@ -309,7 +311,7 @@ impl PlyCtx {
         motifs::contains(&self.best_motifs, "fork")
     }
 
-    fn has_better_move(&self) -> bool {
+    pub(crate) fn has_better_move(&self) -> bool {
         self.best.as_ref().is_some_and(|(_, uci)| uci != &self.uci)
     }
 
@@ -344,7 +346,7 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         Vec::new()
     };
     let time = time_clause(ctx, varier);
-    let deeper = deeper(ctx);
+    let deeper = deeper(ctx, !time.is_empty());
     let arrows = arrows(ctx);
     let buttons = buttons(ctx);
 
@@ -383,6 +385,9 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
     // which piece recaptures, and which defender is still there.
     if matches!(situation, Situation::Error(_)) {
         spans.extend(failed_lure_clause(ctx));
+    }
+    for span in crate::explain::follow_up(ctx) {
+        copy::push(&mut spans, span);
     }
     spans
 }
@@ -698,7 +703,7 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     Vec::new()
 }
 
-fn deeper(ctx: &PlyCtx) -> Vec<Vec<Span>> {
+fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     let mut rows = Vec::new();
     if let Some(row) = threat_row(ctx) {
         rows.push(row);
@@ -719,6 +724,7 @@ fn deeper(ctx: &PlyCtx) -> Vec<Vec<Span>> {
     {
         rows.push(row);
     }
+    rows.extend(crate::explain::rows(ctx, has_time_clause));
     rows
 }
 
