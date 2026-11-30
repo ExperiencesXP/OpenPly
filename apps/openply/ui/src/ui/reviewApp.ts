@@ -41,6 +41,8 @@ import {
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
 import { renderReviewTools, reviewTools } from './reviewTools';
+import { ShareImageDialog } from './shareImage';
+import { shareCardModel } from '../logic/shareCard';
 import type { SessionKind, SessionScope } from '../logic/session';
 import { ReviewBookmarks } from './reviewBookmarks';
 
@@ -78,6 +80,7 @@ const SHELL = `
   <div class="analysis-pending-host" id="analysisPending"></div>
   <dialog class="review-bookmarks" id="reviewBookmarks" aria-labelledby="bookmarkTitle"></dialog>
   <dialog class="export-pgn" id="exportPgn" aria-labelledby="exportPgnTitle"></dialog>
+  <dialog class="export-pgn share-image" id="shareImage" aria-labelledby="shareTitle"></dialog>
   <div class="settings-host" id="settings"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>`;
@@ -321,6 +324,18 @@ export class ReviewApp {
     this.$('sessionBar').innerHTML = html;
   }
 
+  private shareDialog: ShareImageDialog | null = null;
+
+  /** "Share as image": the current move as a PNG card (ui/shareImage.ts). */
+  private openShare(): void {
+    const s = this.store.state;
+    if (!s.bundle) return;
+    const model = shareCardModel(s.bundle, s.ply, s.settings);
+    if (!model) return;
+    this.shareDialog ??= new ShareImageDialog(this.$('shareImage') as HTMLDialogElement, () => {});
+    void this.shareDialog.open(model);
+  }
+
   /** Open a stop of the running session (its game, at its move). */
   private goToStop(stop: { gameId: string; ply: number } | null): void {
     if (stop) this.nav.go({ name: 'review', gameId: stop.gameId, ply: stop.ply });
@@ -512,7 +527,7 @@ export class ReviewApp {
     root.addEventListener('focusout', (e) => hover(e, false));
 
     document.addEventListener('keydown', (e) => {
-      if (!this.active || this.bookmarks.dialog.open || this.exportDialog.dialog.open) return;
+      if (!this.active || this.bookmarks.dialog.open || this.exportDialog.dialog.open || this.shareDialog?.dialog.open) return;
       const openMenu = this.root.querySelector<HTMLDetailsElement>('details.tools-more[open]');
       if (openMenu && e.key === 'Escape') {
         openMenu.open = false;
@@ -685,6 +700,7 @@ export class ReviewApp {
         break;
       case 'toggleFindInGames': ctl.toggleFindInGames(); break;
       case 'addToTraining': void ctl.addToTraining(); break;
+      case 'shareImage': this.openShare(); break;
       case 'toggleSessionSetup': ctl.toggleSessionSetup(); break;
       case 'sessionKind': ctl.setSessionSpec({ kind: d['value'] as SessionKind }); break;
       case 'sessionScope': ctl.setSessionSpec({ scope: d['value'] as SessionScope }); break;
