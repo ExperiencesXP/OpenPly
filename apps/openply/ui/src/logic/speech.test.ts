@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS, type Span } from '../data/types';
+import {
+  chunkForSpeech,
+  evalToSpeech,
+  joinSentences,
+  pickVoice,
+  rankVoices,
+  sanToSpeech,
+  spansToSpeech,
+  voiceQuality,
+  type VoiceLike,
+} from './speech';
+
+const v = (name: string, lang = 'en-US', extra: Partial<VoiceLike> = {}): VoiceLike => ({ name, lang, localService: true, default: false, ...extra });
+
+describe('sanToSpeech', () => {
+  it.each([
+    ['e4', 'e4'],
+    ['Nh6', 'knight h6'],
+    ['Nxe5+', 'knight takes e5, check'],
+    ['exd5', 'e takes d5'],
+    ['Nbd7', 'knight b to d7'],
+    ['R1xe1', 'rook 1 takes e1'],
+    ['O-O', 'castles kingside'],
+    ['O-O-O+', 'castles queenside, check'],
+    ['e8=Q#', 'e8 promotes to queen, checkmate'],
+    ['Qh5!?', 'queen h5'],
+  ])('%s -> %s', (san, spoken) => {
+    expect(sanToSpeech(san)).toBe(spoken);
+  });
+});
+
+describe('evalToSpeech', () => {
+  it.each([
+    ['+1.20', 'plus 1.2'],
+    ['−0.50', 'minus 0.5'],
+    ['0.00', 'level'],
+    ['#3', 'mate in 3'],
+    ['M4', 'mate in 4'],
+    ['#-2', 'mated in 2'],
+    ['-M2', 'mated in 2'],
+  ])('%s -> %s', (text, spoken) => {
+    expect(evalToSpeech(text)).toBe(spoken);
+  });
+});
+
+describe('spansToSpeech', () => {
+  it('says the class label and spells out moves and scores', () => {
+    const headline: Span[] = [{ kind: 'move', san: 'Nh6', uci: 'g8h6' }, { kind: 'text', text: ' is {a:class}' }];
+    expect(spansToSpeech(headline, 'inaccuracy', DEFAULT_SETTINGS)).toBe('knight h6 is an inaccuracy');
+    const why: Span[] = [{ kind: 'text', text: 'After ' }, { kind: 'move', san: 'Bxf7+', uci: 'c4f7' }, { kind: 'text', text: ' it is ' }, { kind: 'eval', text: '+2.40' }, { kind: 'text', text: '.' }];
+    expect(spansToSpeech(why, 'mistake', DEFAULT_SETTINGS)).toBe('After bishop takes f7, check it is plus 2.4.');
+  });
+
+  it('uses custom class names', () => {
+    const s = { ...DEFAULT_SETTINGS, class_labels: { blunder: 'Clown' } };
+    expect(spansToSpeech([{ kind: 'move', san: 'Qd1', uci: 'd8d1' }, { kind: 'text', text: ' is {a:class}' }], 'blunder', s)).toBe('queen d1 is a Clown');
+  });
+});
+
+describe('joinSentences and chunkForSpeech', () => {
+  it('ends each part with a full stop and capitalises it', () => {
+    expect(joinSentences(['knight h6 is good', '', 'it develops.'])).toBe('Knight h6 is good. It develops.');
+    expect(joinSentences(['e4 is book'])).toBe('e4 is book.');
+  });
+
+  it('keeps chunks under the limit and splits on sentences first', () => {
+    const text = 'One short sentence. Another short sentence. ' + 'word '.repeat(80).trim() + '. Last.';
+    const chunks = chunkForSpeech(text, 60);
+    expect(chunks.every((c) => c.length <= 60)).toBe(true);
+    expect(chunks[0]).toBe('One short sentence. Another short sentence.');
+    expect(chunks.join(' ').replace(/\s+/g, ' ')).toBe(text.replace(/\s+/g, ' '));
+  });
+});
+
+describe('voice ranking', () => {
+  it('rates natural and enhanced voices above standard and robotic ones', () => {
+    expect(voiceQuality(v('Microsoft Aria Online (Natural) - English (United States)'))).toBe('natural');
+    expect(voiceQuality(v('Samantha (Enhanced)'))).toBe('enhanced');
+    expect(voiceQuality(v('Google US English'))).toBe('enhanced');
+    expect(voiceQuality(v('Microsoft David - English (United States)'))).toBe('standard');
+    expect(voiceQuality(v('eSpeak English'))).toBe('basic');
+    expect(voiceQuality(v('Zarvox'))).toBe('basic');
+  });
+
+  it('puts the best English voice first and drops other languages', () => {
+    const voices = [
+      v('eSpeak English', 'en'),
+      v('Microsoft David - English (United States)', 'en-US', { default: true }),
+      v('Thomas', 'fr-FR'),
+      v('Daniel (Enhanced)', 'en-GB'),
+      v('Microsoft Aria Online (Natural) - English (United States)', 'en-US', { localService: false }),
+    ];
+    const ranked = rankVoices(voices, 'en-US').map((x) => x.name);
+    expect(ranked[0]).toBe('Microsoft Aria Online (Natural) - English (United States)');
+    expect(ranked).not.toContain('Thomas');
+    expect(ranked[ranked.length - 1]).toBe('eSpeak English');
+    // A British reader gets the British voice first.
+    expect(rankVoices(voices, 'en-GB')[0]!.name).toBe('Daniel (Enhanced)');
+    // A reader in another language still gets English, since the coach writes English.
+    expect(rankVoices(voices, 'fr-FR')[0]!.name).toBe('Microsoft Aria Online (Natural) - English (United States)');
+  });
+
+  it('keeps the saved voice when it exists, else falls back to the best', () => {
+    const voices = [v('Fred'), v('Samantha (Enhanced)')];
+    expect(pickVoice(voices, 'Fred')!.name).toBe('Fred');
+    expect(pickVoice(voices, 'Gone')!.name).toBe('Samantha (Enhanced)');
+    expect(pickVoice(voices, null)!.name).toBe('Samantha (Enhanced)');
+    expect(pickVoice([], null)).toBeNull();
+  });
+});
