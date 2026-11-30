@@ -352,17 +352,20 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         },
     ];
 
-    let why = why(ctx, situation, varier);
+    let (why, idea) = why(ctx, situation, varier);
     // A missed brilliant says what the engine's move would have achieved; the generic "better"
     // clause would repeat the move and the score, so only one of the two is shown.
     let missed = missed_clause(ctx);
     let better = if missed.is_empty() {
-        better(ctx, varier)
+        better(ctx)
     } else {
         Vec::new()
     };
     let time = time_clause(ctx, varier);
-    let deeper = deeper(ctx, !time.is_empty());
+    let mut deeper = deeper(ctx, !time.is_empty());
+    if let Some(idea) = idea {
+        deeper.retain(|row| row != &idea);
+    }
     let arrows = arrows(ctx);
     let buttons = buttons(ctx);
 
@@ -385,16 +388,22 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
 // Why
 // ---------------------------------------------------------------------------------------------
 
-fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
+fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, Option<Vec<Span>>) {
     let (key, pool, slots) = why_pool(ctx, situation);
-    let pawn_attack = matches!(
+    let idea = matches!(
         key,
-        "why_best" | "why_excellent" | "why_good" | "why_great" | "why_book"
+        "why_best"
+            | "why_best_check"
+            | "why_excellent"
+            | "why_good"
+            | "why_great"
+            | "why_book"
+            | "why_castled"
     )
-    .then(|| crate::explain::pawn_attack(ctx))
+    .then(|| crate::explain::move_idea(ctx))
     .flatten();
-    let (key, mut spans) = if let Some(spans) = pawn_attack {
-        ("why_pawn_attack", spans)
+    let mut spans = if let Some(idea) = &idea {
+        idea.clone()
     } else {
         let hash = copy::hash(&ctx.game_id, ctx.ply, 0x1000_0001);
         let usable: Vec<&'static str> = pool
@@ -403,9 +412,9 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
             .filter(|t| copy::render(t, &slots).is_some())
             .collect();
         let Some(template) = varier.pick(key, &usable, hash) else {
-            return Vec::new();
+            return (Vec::new(), None);
         };
-        (key, copy::render(template, &slots).unwrap_or_default())
+        copy::render(template, &slots).unwrap_or_default()
     };
     // An error that looked like a sacrifice gets one concrete sentence about why it is not one:
     // which piece recaptures, and which defender is still there.
@@ -415,7 +424,7 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
     for span in crate::explain::follow_up(ctx, key, varier) {
         copy::push(&mut spans, span);
     }
-    spans
+    (spans, idea)
 }
 
 /// "It looked like a sacrifice, but Nxf6 recaptures and the king on e7 and the rook on h8 still
@@ -495,13 +504,23 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
             if motifs::contains(&ctx.played_motifs, "mate_threat").is_some() =>
         {
             if let Some(mate) = motifs::contains(&ctx.played_motifs, "mate_threat")
-                && let Some(square) = mate.squares.last()
+                && let [from, to, ..] = mate.squares.as_slice()
             {
-                slots.sq2 = square.clone();
+                slots.sq = from.clone();
+                slots.sq2 = to.clone();
+                slots.piece = square_of(from, 0)
+                    .and_then(|sq| ctx.after.board().role_at(sq))
+                    .map(piece_name)
+                    .unwrap_or_default();
             }
             ("why_mate_threat", copy::WHY_MATE_THREAT, slots)
         }
-        Situation::Best => ("why_best", copy::WHY_BEST, slots),
+        Situation::Best => {
+            if ctx.best_pv.first() != Some(&ctx.uci) || ctx.pv_text.split_whitespace().count() < 2 {
+                slots.pv.clear();
+            }
+            ("why_best", copy::WHY_BEST, slots)
+        }
         Situation::Excellent => ("why_excellent", copy::WHY_EXCELLENT, slots),
         Situation::Good => ("why_good", copy::WHY_GOOD, slots),
         Situation::Book => ("why_book", copy::WHY_BOOK, slots),
@@ -563,10 +582,6 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
 fn base_slots(ctx: &PlyCtx) -> Slots {
     Slots {
         piece: piece_name(ctx.moved.role),
-        piece2: ctx
-            .own_loose
-            .map(|(role, ..)| piece_name(role))
-            .unwrap_or_default(),
         sq: ctx.to.to_string(),
         sq2: ctx.from.to_string(),
         san: ctx.best.clone(),
@@ -627,7 +642,7 @@ fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
     )
 }
 
-fn better(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
+fn better(ctx: &PlyCtx) -> Vec<Span> {
     if !should_share_best_move(ctx.class) || !ctx.has_better_move() {
         return Vec::new();
     }
@@ -635,84 +650,42 @@ fn better(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
         return Vec::new();
     };
 
-    // The achievement clause describes what the better move does: a concrete capture or motif when
-    // one exists, otherwise a phase-appropriate positional clause.
-    let mut slots = base_slots(ctx);
-    let mut pool: Vec<&'static str> = Vec::new();
-    let from = square_of(&uci, 0);
-    let to = square_of(&uci, 2);
-    if let Some(square) = to {
-        slots.sq = square.to_string();
-    }
-    if let Some(role) = from.and_then(|square| ctx.before.board().role_at(square)) {
-        slots.piece = piece_name(role);
-    }
-    let captured = to.and_then(|square| ctx.before.board().role_at(square));
-    match captured {
-        Some(role) => {
-            slots.piece2 = piece_name(role);
-            pool.push(copy::ACHIEVEMENT_WINS);
-        }
-        None => {
-            if let Some(pin) = motifs::contains(&ctx.best_motifs, "pin_absolute")
-                .or_else(|| motifs::contains(&ctx.best_motifs, "pin_relative"))
-                && let Some(pinned) = pin.squares.get(1)
-                && let Some(role) = square_of(pinned, 0).and_then(|s| ctx.before.board().role_at(s))
-            {
-                slots.piece2 = piece_name(role);
-                slots.sq = pinned.clone();
-                pool.push(copy::ACHIEVEMENT_PIN);
-            }
-        }
-    }
-    if ctx.mate_available {
-        // Nothing else is worth saying when the better move mates.
-        pool.clear();
-        match ctx.score_before {
-            Score::Mate(moves) if moves > 1 => {
-                slots.n = u64::from(moves.unsigned_abs());
-                pool.push(copy::ACHIEVEMENT_MATE);
-            }
-            _ => pool.push(copy::ACHIEVEMENT_MATE_IN_ONE),
-        }
-    } else if motifs::contains(&ctx.best_motifs, "fork").is_some() {
-        pool.push(copy::ACHIEVEMENT_FORK);
-    }
-    if !ctx.mate_available {
-        pool.extend(match ctx.phase {
-            Phase::Opening => copy::ACHIEVEMENTS_OPENING,
-            Phase::Middlegame => copy::ACHIEVEMENTS_MIDDLEGAME,
-            Phase::Endgame => copy::ACHIEVEMENTS_ENDGAME,
-        });
-    }
-    let usable: Vec<&'static str> = pool
-        .into_iter()
-        .filter(|t| copy::render(t, &slots).is_some())
-        .collect();
-    let hash = copy::hash(&ctx.game_id, ctx.ply, 0x2000_0002);
-    let achievement = varier
-        .pick("better", &usable, hash)
-        .and_then(|t| copy::render(t, &slots))
-        .unwrap_or_else(|| {
-            vec![Span::Text {
-                text: "keeps the position under control".to_string(),
-            }]
-        });
-
+    let explanation = match ctx.score_before {
+        Score::Mate(1) => Some(vec![Span::Text {
+            text: "It mates on the spot.".to_string(),
+        }]),
+        Score::Mate(moves) if moves > 1 => Some(vec![Span::Text {
+            text: format!("It starts a forced mate in {moves}."),
+        }]),
+        _ => crate::explain::alternative_idea(ctx, &uci),
+    };
     let mut spans = vec![Span::Move { san, uci }];
     copy::push(
         &mut spans,
         Span::Text {
-            text: " was better: it ".to_string(),
+            text: " was better.".to_string(),
         },
     );
-    for span in achievement {
-        copy::push(&mut spans, span);
+    if let Some(mut explanation) = explanation {
+        if let Some(Span::Text { text }) = explanation.first_mut()
+            && let Some(initial) = text.get_mut(..1)
+        {
+            initial.make_ascii_uppercase();
+        }
+        copy::push(
+            &mut spans,
+            Span::Text {
+                text: " ".to_string(),
+            },
+        );
+        for span in explanation {
+            copy::push(&mut spans, span);
+        }
     }
     copy::push(
         &mut spans,
         Span::Text {
-            text: ". Your score would have been ".to_string(),
+            text: " Your score would have been ".to_string(),
         },
     );
     copy::push(
