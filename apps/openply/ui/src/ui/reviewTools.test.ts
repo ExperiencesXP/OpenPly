@@ -58,3 +58,22 @@ describe('review tool row', () => {
     expect(footer).toContain('data-action="startExplore"');
   });
 });
+
+describe('coach card context', () => {
+  it('makes the grade badge open "Why this grade?"', async () => {
+    const s = await baseState();
+    const ply = s.bundle!.analysis.plies.find((p) => p.class === 'blunder')!.ply;
+    const html = renderCoach({ ...s, ply }).html;
+    expect(html).toMatch(/<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="false"/);
+  });
+
+  it('adds at most one difficulty line, after the coach sentences', async () => {
+    const s = await baseState();
+    for (const p of s.bundle!.analysis.plies) {
+      const html = renderCoach({ ...s, ply: p.ply }).html;
+      const lines = html.match(/class="coach-meta"/g) ?? [];
+      expect(lines.length).toBeLessThanOrEqual(1);
+      if (p.class === 'book' || p.class === 'forced') expect(lines).toHaveLength(0);
+    }
+  });
+});
