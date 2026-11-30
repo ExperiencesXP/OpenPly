@@ -197,10 +197,36 @@ export function buildCoachNotes(
   return analysis.plies.map((p, i) => noteFor(game, analysis, positions, p, i));
 }
 
-/** Add the same concrete book coaching to notes supplied by the desktop backend. */
+/** The class token a headline ends with: "is a mistake" for the error classes, "is best" otherwise. */
+function classToken(cls: MoveClass): string {
+  return retryEligible(cls) ? '{a:class}' : '{class}';
+}
+
+/**
+ * The desktop coach ends every headline with `" is "` and leaves the class label to the UI (see
+ * `coach_notes` in crates/openply-coach). Append the class token so the card, the share image and
+ * read-aloud all say "Nh6 is a mistake" rather than stopping at "Nh6 is".
+ *
+ * Headlines that already carry a token are returned unchanged; so is a headline that does not end
+ * in "is", which is a complete sentence of its own.
+ */
+export function headlineWithClass(headline: Span[], cls: MoveClass): Span[] {
+  if (headline.some((s) => s.kind === 'text' && /\{(a:)?class\}/.test(s.text))) return headline;
+  const last = headline[headline.length - 1];
+  if (!last || last.kind !== 'text' || !/\bis\s*$/.test(last.text)) return headline;
+  const text = `${last.text.replace(/\s*$/, '')} ${classToken(cls)}`;
+  return [...headline.slice(0, -1), t(text)];
+}
+
+/**
+ * Bring notes supplied by the desktop backend up to what the UI expects: every headline names
+ * its class, and book moves get the concrete, position-aware explanation.
+ */
 export function withBookExplanations(bundle: ReviewBundle): ReviewBundle {
-  const coach = bundle.coach.map((note, i) => {
+  const coach = bundle.coach.map((original, i) => {
     const p = bundle.analysis.plies[i];
+    const headline = headlineWithClass(original.headline, original.class);
+    const note = headline === original.headline ? original : { ...original, headline };
     const pos = bundle.positions[i];
     if (!p || p.class !== 'book' || !pos) return note;
     const played = describeMove(p.uci, pos.fen_before, p.san);
@@ -243,8 +269,7 @@ function noteFor(
   const ifBest: Score | null = pos.lines[0]?.score ?? null;
 
   // headline -------------------------------------------------------------
-  const nounClass = retryEligible(cls);
-  const headline: Span[] = [mv(p.san, p.uci), t(nounClass ? ' is {a:class}' : ' is {class}')];
+  const headline: Span[] = [mv(p.san, p.uci), t(` is ${classToken(cls)}`)];
 
   const why: Span[] = [];
   const better: Span[] = [];
