@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use openply_core::GameId;
 use openply_core::archive::GameQuery;
-use openply_puzzles::generate::generate_from_analysis;
+use openply_puzzles::generate::{NotAPuzzle, generate_from_analysis, puzzle_for_move};
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
 use openply_puzzles::store::{
     AttemptOutcome, AttemptRecord, DatabaseStatus, ImportSummary, PuzzleError, PuzzleStats,
@@ -21,6 +22,29 @@ pub struct PuzzleGeneration {
     pub games: usize,
     pub generated: usize,
     pub inserted: usize,
+}
+
+/// What "Add to training" did with one review move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrainingStatus {
+    /// A new puzzle is in the training set.
+    Added,
+    /// The move was already a puzzle (added before, or by "generate from my games").
+    AlreadyThere,
+    /// Only inaccuracies, mistakes, misses and blunders can be drills.
+    NotAnError,
+    /// The stored analysis has no replayable best line for this position.
+    NoSolution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrainingAdd {
+    pub status: TrainingStatus,
+    /// The puzzle's id when it exists (added or already there).
+    pub puzzle_id: Option<String>,
+    /// Solver moves in the drill (1 for a single-move drill).
+    pub solver_moves: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -373,6 +397,56 @@ impl Backend {
             games: summaries.len(),
             generated: generated.len(),
             inserted,
+        })
+    }
+
+    /// "Add to training": turn one reviewed move into a puzzle from its stored analysis. Any
+    /// error qualifies (see [`puzzle_for_move`]); adding the same move twice is a no-op.
+    pub fn add_training_puzzle(&self, id: &str, ply: u16) -> Result<TrainingAdd, AppError> {
+        let (game, analysis, evals) = {
+            let archive = self.archive();
+            let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
+            let game_id = GameId(id.to_string());
+            let game = archive
+                .get_game(&game_id)?
+                .ok_or_else(|| AppError::GameNotFound(id.to_string()))?;
+            let analysis = archive
+                .get_analysis(&game.id, None)?
+                .ok_or_else(|| AppError::NotAnalysed(id.to_string()))?;
+            let evals = archive.get_evals(&game.id, None)?;
+            (game, analysis, evals)
+        };
+        let puzzle = match puzzle_for_move(&game, &analysis, evals.as_ref(), ply) {
+            Ok(puzzle) => puzzle,
+            Err(NotAPuzzle::NotAnError) | Err(NotAPuzzle::NoSuchMove) => {
+                return Ok(TrainingAdd {
+                    status: TrainingStatus::NotAnError,
+                    puzzle_id: None,
+                    solver_moves: 0,
+                });
+            }
+            Err(NotAPuzzle::NoSolution) => {
+                return Ok(TrainingAdd {
+                    status: TrainingStatus::NoSolution,
+                    puzzle_id: None,
+                    solver_moves: 0,
+                });
+            }
+        };
+        let solver_moves = puzzle.moves.len().div_ceil(2);
+        let puzzle_id = puzzle.id.clone();
+        let existed = self.puzzles.get(&puzzle_id)?.is_some();
+        if !existed {
+            self.puzzles.import_puzzles(std::slice::from_ref(&puzzle))?;
+        }
+        Ok(TrainingAdd {
+            status: if existed {
+                TrainingStatus::AlreadyThere
+            } else {
+                TrainingStatus::Added
+            },
+            puzzle_id: Some(puzzle_id),
+            solver_moves,
         })
     }
 

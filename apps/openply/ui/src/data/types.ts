@@ -298,6 +298,8 @@ export interface ReviewSettings {
   accuracy_method: AccuracyMethod;
   /** Optional layer (spec 3.2): small marker on turning-point moves. */
   turning_point_layer: boolean;
+  /** Optional layer (spec 3.2): marks practical tries; absent from older shells = off. */
+  risky_layer?: boolean | null;
   /** User labels per canonical class id; missing = chess.com default. */
   class_labels: Partial<Record<MoveClass, string>>;
   /** Desktop shell only: explicit engine binary, `null`/absent = discovery. */
@@ -339,6 +341,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   theme: 'dark',
   accuracy_method: 'lichess',
   turning_point_layer: false,
+  risky_layer: false,
   class_labels: {},
   cloud_evals: false,
   cloud_cdb_evals: false,

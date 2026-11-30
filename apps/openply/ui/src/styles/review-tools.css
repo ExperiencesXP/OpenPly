@@ -619,3 +619,269 @@
   gap: 8px;
   margin: 8px 0 4px;
 }
+
+/* ---- Tool row: one line, primary chips + a More menu (ui/reviewTools.ts) ---- */
+.tools-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.review-tools-bar .tools-row .chip-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.review-tools-bar .tools-row .chip-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tools-more {
+  position: relative;
+  margin-left: auto;
+  flex: none;
+}
+.tools-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.tools-more > summary::-webkit-details-marker {
+  display: none;
+}
+.tools-more[open] > summary {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.tm-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 248px;
+  max-width: min(320px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.tm-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: calc(var(--radius) - 2px);
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+}
+.tm-item:hover:not(:disabled),
+.tm-item:focus-visible {
+  background: var(--surface-hover);
+}
+.tm-item:disabled {
+  opacity: 0.45;
+}
+.review-tools-bar .tm-item[aria-pressed='true'] .tm-label::after {
+  content: ' \00b7  open';
+  color: var(--primary);
+  font-weight: var(--fw-regular, 400);
+}
+.tm-ico {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+.tm-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tm-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.tm-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+/* Stack: the menu opens upwards, since the row sits under the board near the controls. */
+.app[data-layout='stack'] .tm-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* ---- Top bar: secondary icons inline on wide windows, folded into a menu on narrow ones ---- */
+.tb-secondary {
+  display: contents;
+}
+.tb-more {
+  display: none;
+  margin-left: 0;
+}
+.tb-more > summary {
+  display: grid;
+  place-items: center;
+}
+.app[data-layout='stack'] .tb-secondary {
+  display: none;
+}
+.app[data-layout='stack'] .tb-more {
+  display: block;
+}
+.app[data-layout='stack'] .tb-more .tm-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.tm-item[aria-pressed='true'] .tm-ico {
+  color: var(--primary);
+}
+.app[data-layout='stack'] .tb-mid {
+  min-width: 0;
+  display: flex;
+  gap: var(--sp-1);
+  overflow: hidden;
+}
+.app[data-layout='stack'] .an-chip:not(.is-busy) .an-text {
+  display: none;
+}
+.app[data-layout='stack'] .an-source:not(.is-active) {
+  display: none;
+}
+.app[data-layout='stack'] .an-chip {
+  min-width: 0;
+}
+.app[data-layout='stack'] .an-chip .an-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Review across games (logic/session.ts) ---- */
+.session-host {
+  flex: none;
+  min-width: 0;
+}
+.session-host:empty {
+  display: none;
+}
+.app[data-layout='stack'] .session-host {
+  order: 2;
+  width: 100%;
+}
+.session-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.sb-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sb-title {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  text-align: left;
+}
+.sb-where > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sb-nav .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+.sb-count {
+  min-width: 48px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.ss-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ss-label {
+  width: 44px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+}
+.ss-go {
+  display: flex;
+  justify-content: flex-end;
+}
+.tools-row.is-compact .chip-btn[aria-pressed='false'] > span {
+  display: none;
+}
+.tools-row.is-compact .chip-btn[aria-pressed='false'] {
+  padding: 0 9px;
+}
+.app[data-layout='stack'] .sb-title {
+  display: none;
+}
+.app[data-layout='stack'] .session-bar {
+  padding: 2px 4px 2px 10px;
+}
+
+/* ---- Share as image (ui/shareImage.ts) ---- */
+.share-image {
+  max-width: 760px;
+}
+.share-body {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+}
+.share-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.share-status {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+}
+.share-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

@@ -18,8 +18,17 @@ import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
-import { userColor } from '../state/selectors';
+import { riskyAt, userColor } from '../state/selectors';
+import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
+import { thinkFact } from '../logic/thinkFacts';
+import { habitLine } from '../logic/personal';
 import './brilliant.css';
+
+/** One quiet line after the coach's sentences: how hard the position was, from the stored engine lines. */
+export function renderDifficulty(d: MoveDifficulty): string {
+  const full = `${d.label}: ${d.detail}`;
+  return `<p class="coach-meta" data-tone="${d.tone}" title="${escapeHtml(`${full}. Counted from the engine lines stored for this position; a move within 5% of the best counts as good.`)}"><i class="cm-dot" aria-hidden="true"></i><span class="cm-label">${escapeHtml(d.label)}</span><span class="cm-detail">${escapeHtml(d.detail)}</span></p>`;
+}
 
 const btn = (action: string, icon: string, label: string, extra = '', title = '') =>
   `<button class="chip-btn" data-action="${action}" ${extra} ${title ? `title="${escapeHtml(title)}"` : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
@@ -210,7 +219,8 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  const head = `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
+  // The badge is the shortest way to "Why this grade?" (it toggles the same card).
+  const head = `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${escapeHtml(classLabel(s.settings, p.class))}: why this grade?" title="Why this grade?">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button><h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
   const chip = evalChip(s);
 
   if (s.variation) {
@@ -237,7 +247,30 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
-  if (note.time.length) parts.push(`<p class="time-clause">${icons.clock(14)}<span>${spansToHtml(note.time, p.class, s.settings)}</span></p>`);
+  // Optional Risky layer: a dubious move that left the opponent a single good reply.
+  const risky = s.settings.risky_layer ? riskyAt(s, p) : null;
+  if (risky) {
+    const opp = p.color === 'w' ? 'Black' : 'White';
+    const outcome = risky.found ? `${opp} found it.` : `${opp} missed it.`;
+    parts.push(`<p class="risky-line"><span class="risky-glyph" aria-hidden="true">!?</span><span><b>Risky.</b> Only <span class="sp sp-move" data-hover-uci="${escapeHtml(risky.refutationUci)}" tabindex="0">${escapeHtml(risky.refutationSan)}</span> held for ${opp}; every other reply cost at least ${Math.round(risky.trapGap * 100)}% of the expected score. ${outcome}</span></p>`);
+  }
+  const fact = thinkFact(s.bundle.analysis.plies, p.ply);
+  if (note.time.length || fact) {
+    const clause = note.time.length ? spansToHtml(note.time, p.class, s.settings) : '';
+    const extra = fact ? `<span class="tc-fact" data-kind="${fact.kind}">${escapeHtml(fact.text)}</span>` : '';
+    parts.push(`<p class="time-clause">${icons.clock(14)}<span>${[clause, extra].filter(Boolean).join(' ')}</span></p>`);
+  }
+  // The player's own recurring pattern behind this error, from their history at this speed.
+  const habit = s.personal?.gameId === s.gameId && s.personal
+    ? habitLine(s.personal.report, p, s.bundle.game.user_color, s.bundle.principles)
+    : null;
+  if (habit) {
+    parts.push(`<p class="habit-line" data-kind="${habit.kind}" title="From your analysed games at this time control">${icons.retry(14)}<span><b>Your pattern.</b> ${escapeHtml(habit.text)}</span></p>`);
+  }
+  // How hard the position was: a footnote after the coach's own words, so it never pushes them
+  // out of a short card.
+  const difficulty = moveDifficulty(p, plyPosition(s, p.ply));
+  if (difficulty) parts.push(renderDifficulty(difficulty));
   if (note.deeper.length) {
     const pinLabel = s.deeperPinned ? 'Unpin: close More on the next move' : 'Pin More open between moves';
     parts.push(
@@ -264,14 +297,12 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
-  acts.push(btn('openCompare', icons.columns(14), 'Compare', s.compare ? 'aria-pressed="true"' : ''));
-  acts.push(btn('openThreat', icons.shield(14), 'Threat', s.threat ? 'aria-pressed="true"' : ''));
-  acts.push(btn('startPlayout', icons.swords(14), 'Play out', s.playout ? 'aria-pressed="true"' : ''));
+  // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */

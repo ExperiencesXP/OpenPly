@@ -278,6 +278,7 @@ pub fn run() {
             ipc::list_puzzles,
             ipc::daily_puzzle,
             ipc::generate_puzzles,
+            ipc::add_training_puzzle,
             ipc::record_puzzle_attempt,
             ipc::puzzle_stats,
             ipc::puzzle_history,
