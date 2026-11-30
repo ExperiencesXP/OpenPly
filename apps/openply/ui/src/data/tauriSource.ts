@@ -49,6 +49,7 @@ import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
+import type { ReviewBookmark } from './reviewBookmarks';
 import type { SetSettingsOptions } from './source';
 import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
@@ -152,6 +153,14 @@ export class TauriSource implements AppSource {
   /** Needs `set_favourite(id: String, favourite: bool) -> ()` in the shell (not there yet). */
   async setFavourite(id: string, favourite: boolean): Promise<void> {
     await call<void>('set_favourite', { id, favourite });
+  }
+
+  listReviewBookmarks(): Promise<ReviewBookmark[]> {
+    return call<ReviewBookmark[]>('list_review_bookmarks');
+  }
+
+  async saveReviewBookmarks(items: ReviewBookmark[]): Promise<void> {
+    await call<void>('save_review_bookmarks', { items });
   }
 
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome> {

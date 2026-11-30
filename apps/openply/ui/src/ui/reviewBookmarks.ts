@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import {
   readReviewBookmarks,
+  reviewBookmarksReady,
   writeReviewBookmarks,
   type NamedBranch,
   type ReviewBookmark,
@@ -237,13 +238,16 @@ export class ReviewBookmarks {
     this.editingNote = null;
     this.addingReply = null;
     this.renamingBranch = null;
-    try {
-      this.items = readReviewBookmarks();
-      this.render();
-    } catch {
-      this.dialog.innerHTML = '<header><h2 id="bookmarkTitle">Saved positions & branches</h2><button class="chip-btn" data-close>Close</button></header><p role="alert">Could not read saved positions.</p>';
-    }
-    this.dialog.showModal();
+    // The archive copy is normally loaded long before this; wait for it if the app just started.
+    void reviewBookmarksReady().then(() => {
+      try {
+        this.items = readReviewBookmarks();
+        this.render();
+      } catch {
+        this.dialog.innerHTML = '<header><h2 id="bookmarkTitle">Saved positions & branches</h2><button class="chip-btn" data-close>Close</button></header><p role="alert">Could not read saved positions.</p>';
+      }
+      if (!this.dialog.open) this.dialog.showModal();
+    });
   }
 
   private setStatus(message: string): void {

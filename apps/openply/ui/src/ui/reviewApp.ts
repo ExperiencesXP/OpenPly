@@ -39,6 +39,7 @@ import {
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
 import { ReviewBookmarks } from './reviewBookmarks';
+import { connectReviewBookmarks, type ReviewBookmark } from '../data/reviewBookmarks';
 
 const SHELL = `
 <div class="app" id="appRoot" data-state="pending">
@@ -119,6 +120,16 @@ export class ReviewApp {
   ) {
     this.store = new Store(initialState(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight));
     this.ctl = new Controller(this.store, source, live);
+    if (source.listReviewBookmarks && source.saveReviewBookmarks) {
+      const store = {
+        list: () => source.listReviewBookmarks!(),
+        save: (items: ReviewBookmark[]) => source.saveReviewBookmarks!(items),
+      };
+      void connectReviewBookmarks(store, (error) => {
+        console.warn('Saved positions: archive unavailable', error);
+        this.ctl.toast('Could not save positions to the archive');
+      });
+    }
   }
 
   /** Build the DOM. Games are opened with `open`. */

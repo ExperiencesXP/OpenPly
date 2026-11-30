@@ -1,3 +1,4 @@
+import type { ReviewBookmark } from './reviewBookmarks';
 import type { CoachNote, GameAnalysis, Game, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
@@ -29,6 +30,10 @@ export interface ReviewSource {
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
+  /** Saved review positions in the archive. Desktop: `list_review_bookmarks`. */
+  listReviewBookmarks?(): Promise<ReviewBookmark[]>;
+  /** Replace the saved review positions. Desktop: `save_review_bookmarks`. */
+  saveReviewBookmarks?(items: ReviewBookmark[]): Promise<void>;
   getSettings(): Promise<ReviewSettings>;
   /**
    * Saves the settings and resolves with the effective values the backend stored. Turning the
