@@ -1,10 +1,11 @@
 import type { AppSource, DeepLinkEvent, EngineStatus } from '../data/appTypes';
-import { engineHealth } from '../logic/engine';
+import { baseName, engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
-import { icons } from './icons';
+import { AnalysisView } from './analysisView';
+import { escapeHtml, icons } from './icons';
 import { ImportView } from './importView';
 import { InsightsView } from './insightsView';
 import { insightsIcon } from './insightsIcon';
@@ -20,6 +21,7 @@ const TITLES: Record<RouteName, string> = {
   library: 'Library',
   insights: 'Insights',
   train: 'Train',
+  analysis: 'Analysis',
   review: 'Review',
   import: 'Import',
   settings: 'Settings',
@@ -38,6 +40,7 @@ export class Shell {
   private importView!: ImportView;
   private insights!: InsightsView;
   private train!: TrainView;
+  private analysis!: AnalysisView;
   private settings!: SettingsView;
   private route: Route = { name: 'library' };
   private pending: Route | null = null;
@@ -62,25 +65,28 @@ export class Shell {
             <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>Library</span><b class="nav-badge" id="navQueue" hidden aria-hidden="true"></b></a></li>
             <li><a class="nav-item" data-nav-route="insights" href="#/insights">${insightsIcon(22)}<span>Insights</span></a></li>
             <li><a class="nav-item" data-nav-route="train" href="#/train">${trainIcon(22)}<span>Train</span></a></li>
-            <li id="navReviewItem" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a></li>
+            <li><a class="nav-item" data-nav-route="analysis" href="#/analysis">${icons.analysis(22)}<span>Analysis</span></a></li>
+            <li id="navReviewItem" class="nav-review" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a><button class="nav-close" id="navReviewClose" aria-label="Close the review" title="Close the review">${icons.close(12)}</button></li>
             <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>Import</span></a></li>
             <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>Settings</span></a></li>
           </ul>
-          <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="Engine status" title="Engine status">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button></div>
+          <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="Engine status" title="Engine status" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
+            <div class="eng-pop" id="engPop" role="dialog" aria-label="Engine" hidden></div></div>
         </nav>
         <div class="views" id="views">
           <section class="view" id="view-library" data-view="library" hidden></section>
           <section class="view" id="view-insights" data-view="insights" hidden></section>
           <section class="view" id="view-train" data-view="train" hidden></section>
+          <section class="view" id="view-analysis" data-view="analysis" hidden aria-label="Analysis board"></section>
           <section class="view" id="view-review" data-view="review" hidden aria-label="Review"></section>
           <section class="view" id="view-import" data-view="import" hidden></section>
           <section class="view" id="view-settings" data-view="settings" hidden></section>
         </div>
       </div>`;
-    for (const name of ['library', 'insights', 'train', 'review', 'import', 'settings'] as const) {
+    for (const name of ['library', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
     }
-    const nav = { go: (r: Route) => this.navigate(r) };
+    const nav = { go: (r: Route) => this.navigate(r), closed: () => this.onReviewClosed() };
     this.review = new ReviewApp(this.view('review'), source, this.live, nav);
     this.review.start();
     const toast = (m: string) => this.review.ctl.toast(m);
@@ -117,6 +123,13 @@ export class Shell {
       go: (r) => this.navigate(r),
       toast,
     });
+    this.analysis = new AnalysisView(this.view('analysis'), {
+      source,
+      go: (r) => this.navigate(r),
+      toast,
+      getSettings: () => this.review.store.state.settings,
+      saveExplorerToken: async (token) => this.review.ctl.updateSettings({ lichess_explorer_token: token }),
+    });
     this.settings = new SettingsView(this.view('settings'), {
       source,
       ctl: this.review.ctl,
@@ -138,6 +151,8 @@ export class Shell {
     this.live.on(() => this.scheduleEngine());
     this.queue.subscribe(() => this.updateQueueBadge());
     this.accounts.subscribe(() => undefined);
+    this.queue.subscribe(() => this.renderEnginePop());
+    this.bindNav();
     void this.accounts.refresh();
     void this.refreshEngine();
     this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch(() => null);
@@ -172,6 +187,34 @@ export class Shell {
     this.apply(pending && formatRoute(pending) === formatRoute(parsed) ? pending : parsed, true);
   }
 
+  /** The open game was closed: drop its tab and leave the review screen. */
+  private onReviewClosed(): void {
+    if (this.route.name === 'review') this.navigate({ name: 'library' });
+    else this.updateNav();
+  }
+
+  private bindNav(): void {
+    this.host.querySelector('#navReviewClose')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.review.close();
+    });
+    const button = this.host.querySelector<HTMLElement>('#navEngine') as HTMLElement;
+    const pop = this.host.querySelector<HTMLElement>('#engPop') as HTMLElement;
+    button.addEventListener('click', () => this.toggleEnginePop(pop.hidden !== false));
+    pop.addEventListener('click', (e) => void this.onEngineAction(e));
+    document.addEventListener('pointerdown', (e) => {
+      if (pop.hidden) return;
+      const t = e.target as Node;
+      if (!pop.contains(t) && !button.contains(t)) this.toggleEnginePop(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !pop.hidden) {
+        this.toggleEnginePop(false);
+        button.focus();
+      }
+    });
+  }
+
   private apply(route: Route, focus: boolean): void {
     this.route = route;
     const shell = this.shellEl();
@@ -182,6 +225,7 @@ export class Shell {
     this.library.setActive(route.name === 'library', route);
     this.insights.setActive(route.name === 'insights');
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
+    this.analysis.setActive(route.name === 'analysis', route.name === 'analysis' ? route : undefined);
     this.settings.setActive(route.name === 'settings', route.name === 'settings' ? route : undefined);
     if (route.name === 'import') this.importView.apply(route);
     this.updateNav();
@@ -192,6 +236,7 @@ export class Shell {
       else if (route.name === 'import') this.importView.focusTitle();
       else if (route.name === 'insights') this.insights.focusTitle();
       else if (route.name === 'train') this.train.focusTitle();
+      else if (route.name === 'analysis') this.analysis.focusTitle();
       else if (route.name === 'settings' && !route.section) this.settings.focusTitle();
     }
     this.first = false;
@@ -250,6 +295,88 @@ export class Shell {
           : `${this.engine?.name ?? 'Engine'} is ready.`;
     b.title = text;
     b.setAttribute('aria-label', text);
+    this.renderEnginePop();
+  }
+
+  private toggleEnginePop(open: boolean): void {
+    const pop = this.host.querySelector<HTMLElement>('#engPop');
+    const button = this.host.querySelector<HTMLElement>('#navEngine');
+    if (!pop || !button) return;
+    pop.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    if (open) {
+      void this.refreshEngine();
+      void this.queue.refresh();
+      this.renderEnginePop();
+      pop.querySelector<HTMLElement>('button, a')?.focus();
+    }
+  }
+
+  /** The engine panel behind the sidebar button: what the engine is doing and what to do about it. */
+  private renderEnginePop(): void {
+    const pop = this.host.querySelector<HTMLElement>('#engPop');
+    if (!pop || pop.hidden) return;
+    const e = this.engine;
+    const health = engineHealth(e);
+    const name = e?.name ?? (e?.path ? baseName(e.path) : null) ?? (e?.candidates[0] ? 'Engine found' : 'No engine');
+    const status = health === 'missing' ? 'Not set up' : health === 'busy' ? 'Analysing' : 'Ready';
+    const count = this.queue.count;
+    const paused = this.queue.paused;
+    const view = this.queue.view();
+    const active = e?.active ?? null;
+    const queueLine = count === 0
+      ? '<p class="eng-pop-muted">No games waiting for analysis.</p>'
+      : `<p>${paused ? 'Paused' : 'Analysing'} · ${count} ${count === 1 ? 'game' : 'games'} in the queue${view?.detail ? `<br><small>${escapeHtml(view.detail)}</small>` : ''}</p>`;
+    const meter = view && count > 0 ? `<div class="eng-pop-meter" role="progressbar" aria-label="Queue progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(view.fraction * 100)}"><i style="width:${Math.round(view.fraction * 100)}%"></i></div>` : '';
+    const queueButtons = count === 0
+      ? ''
+      : `<div class="eng-pop-row">${paused
+          ? `<button class="chip-btn" data-eng="resume">${icons.play(14)}<span>Resume</span></button>`
+          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>Pause</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>Stop all</span></button>${active ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(active)}">${icons.board(14)}<span>Open game</span></button>` : ''}</div>`;
+    const facts = e && health !== 'missing'
+      ? `<dl class="eng-pop-facts"><div><dt>Threads</dt><dd>${e.threads}</dd></div><div><dt>Hash</dt><dd>${e.hash_mb} MB</dd></div>${e.path ? `<div class="is-wide"><dt>Path</dt><dd title="${escapeHtml(e.path)}">${escapeHtml(baseName(e.path))}</dd></div>` : ''}</dl>`
+      : '<p class="eng-pop-muted">OpenPly needs a UCI engine such as Stockfish on this computer to analyse games.</p>';
+    pop.innerHTML = `
+      <header class="eng-pop-head"><span class="eng-dot" data-health="${health}"></span><div><b>${escapeHtml(name)}</b><small>${status}</small></div></header>
+      ${facts}
+      <section class="eng-pop-queue"><h3>Analysis queue</h3>${queueLine}${meter}${queueButtons}</section>
+      <footer class="eng-pop-foot">
+        <button class="chip-btn" data-eng="analysis">${icons.analysis(14)}<span>Analysis board</span></button>
+        <button class="chip-btn" data-eng="settings"${health === 'missing' ? ' data-primary' : ''}>${icons.gear(14)}<span>${health === 'missing' ? 'Choose an engine' : 'Engine settings'}</span></button>
+      </footer>`;
+  }
+
+  private async onEngineAction(event: Event): Promise<void> {
+    const el = (event.target as HTMLElement).closest<HTMLElement>('[data-eng]');
+    if (!el) return;
+    const toast = (m: string) => this.review.ctl.toast(m);
+    try {
+      switch (el.dataset['eng']) {
+        case 'pause': await this.queue.pause(); break;
+        case 'resume': await this.queue.resume(); break;
+        case 'stop': {
+          const n = await this.queue.cancelAll();
+          toast(n > 0 ? `Stopped ${n} ${n === 1 ? 'game' : 'games'}` : 'Nothing to stop');
+          break;
+        }
+        case 'open':
+          this.toggleEnginePop(false);
+          this.navigate({ name: 'review', gameId: el.dataset['id'] as string });
+          return;
+        case 'analysis':
+          this.toggleEnginePop(false);
+          this.navigate({ name: 'analysis' });
+          return;
+        case 'settings':
+          this.toggleEnginePop(false);
+          this.navigate({ name: 'settings', section: 'engine' });
+          return;
+      }
+    } catch (e) {
+      toast(`Engine: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    await this.queue.refresh();
+    await this.refreshEngine();
   }
 
   /** The Library item carries a small count while games are being analysed (and says so to screen readers). */

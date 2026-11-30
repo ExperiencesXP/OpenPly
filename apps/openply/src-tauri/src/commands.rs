@@ -397,6 +397,20 @@ impl Backend {
         Ok(crate::cloud::review_position(&self.archive, fen).await)
     }
 
+    /// Lichess cloud evaluation of any position (the analysis board). `None` when cloud evaluations
+    /// are off or the cloud has no entry for the position.
+    pub async fn cloud_eval_fen(&self, fen: &str) -> Result<Option<PositionEval>, AppError> {
+        if !self.settings.get().cloud_evals_enabled() {
+            return Ok(None);
+        }
+        let parsed = shakmaty::fen::Fen::from_ascii(fen.trim().as_bytes())
+            .map_err(|error| AppError::Invalid(format!("invalid FEN: {error}")))?;
+        parsed
+            .into_position::<shakmaty::Chess>(shakmaty::CastlingMode::Standard)
+            .map_err(|error| AppError::Invalid(format!("invalid chess position: {error}")))?;
+        Ok(crate::cloud::review_position(&self.archive, fen.trim()).await)
+    }
+
     pub fn get_game(&self, id: &str) -> Result<Game, AppError> {
         self.game(id)
     }

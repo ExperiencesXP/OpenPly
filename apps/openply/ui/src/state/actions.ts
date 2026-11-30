@@ -357,6 +357,45 @@ export class Controller {
     }
   }
 
+  /**
+   * Close the open game: the review forgets it and the Review tab disappears. Analysis already
+   * queued for the game carries on in the background; only the review's own work stops.
+   */
+  closeGame(): void {
+    this.stopAll();
+    this.loadToken++;
+    this.openPly = null;
+    this.store.set({
+      gameId: '',
+      bundle: null,
+      cloudPreview: {},
+      cloudGrades: {},
+      positionPreviews: {},
+      checkingCoverage: false,
+      searchingPosition: false,
+      guess: null,
+      loadError: null,
+      pending: null,
+      analysis: null,
+      changed: { plies: [], stamp: 0 },
+      screen: 'summary',
+      filter: null,
+      variation: null,
+      retry: null,
+      explore: null,
+      promotion: null,
+      retried: [],
+      hover: null,
+      compare: null,
+      threat: null,
+      playout: null,
+      spoilerFree: null,
+      pinnedBoard: null,
+      exportOpen: false,
+      ply: 0,
+    });
+  }
+
   private showBundle(id: string, bundle: ReviewBundle): void {
     this.store.set({
       gameId: id,
