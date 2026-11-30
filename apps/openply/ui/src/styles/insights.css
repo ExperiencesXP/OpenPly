@@ -1500,7 +1500,7 @@
 }
 .ins-brilliant {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 16px;
+  grid-template-columns: 112px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--sp-3);
   min-width: 0;
@@ -1525,18 +1525,13 @@
 .ins-brilliant-board {
   display: block;
   position: relative;
-  width: 108px;
-  height: 108px;
+  /* A multiple of 8 so every square is a whole pixel (ui/miniBoard.ts draws it). */
+  width: 112px;
+  height: 112px;
   overflow: hidden;
   border-radius: var(--radius);
   pointer-events: none;
   background: var(--surface-3);
-}
-.ins-brilliant-board > cg-container {
-  /* Chessground rounds its container to whole device pixels per square. */
-  top: 50%;
-  left: 50%;
-  translate: -50% -50%;
 }
 .ins-brilliant-board.is-unavailable::after {
   content: 'Position unavailable';
@@ -1949,12 +1944,6 @@
   overflow: hidden;
   background: var(--surface-3);
   pointer-events: none;
-}
-
-.ins-recurring-board > cg-container {
-  top: 50%;
-  left: 50%;
-  translate: -50% -50%;
 }
 
 .ins-recurring p {

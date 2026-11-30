@@ -4,6 +4,7 @@
 //! Everything here is Tauri-free so the whole surface is unit-testable against a temp archive;
 //! [`crate::ipc`] is the thin `#[tauri::command]` layer over it.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -167,6 +168,29 @@ pub struct SyncOutcome {
     pub duplicates: usize,
     /// Newest `started_at` stored, so the next sync can resume.
     pub synced_until: Option<i64>,
+}
+
+/// Archive setting with each linked account's automatic-sync interval in minutes, keyed by
+/// [`auto_sync_key`]. An account without an entry is only synced when asked.
+pub const KEY_AUTO_SYNC: &str = "accounts.auto_sync";
+/// Shortest automatic-sync interval accepted, so a typo cannot hammer the platforms' APIs.
+pub const AUTO_SYNC_MIN_MINUTES: u32 = 5;
+/// Longest automatic-sync interval accepted (a week).
+pub const AUTO_SYNC_MAX_MINUTES: u32 = 7 * 24 * 60;
+
+/// A linked account as `list_accounts` sends it: the stored account plus its auto-sync interval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccountView {
+    #[serde(flatten)]
+    pub account: LinkedAccount,
+    /// Minutes between automatic syncs (the app also syncs the account when it starts), or
+    /// `None` when the account is only synced on request.
+    pub auto_sync_minutes: Option<u32>,
+}
+
+/// `chesscom:alice`: the auto-sync map key, case-insensitive like the account lookups.
+fn auto_sync_key(platform: Platform, username: &str) -> String {
+    format!("{platform:?}:{}", username.trim()).to_lowercase()
 }
 
 /// Engine status plus what the queue is doing.
@@ -906,6 +930,62 @@ impl Backend {
         Ok(lock(&self.archive).list_accounts()?)
     }
 
+    /// The linked accounts with their auto-sync intervals (what the accounts screen lists).
+    pub fn list_account_views(&self) -> Result<Vec<AccountView>, AppError> {
+        let archive = lock(&self.archive);
+        let intervals = auto_sync_map(&archive);
+        Ok(archive
+            .list_accounts()?
+            .into_iter()
+            .map(|account| {
+                let key = auto_sync_key(account.platform, &account.username);
+                AccountView {
+                    auto_sync_minutes: intervals.get(&key).copied(),
+                    account,
+                }
+            })
+            .collect())
+    }
+
+    /// Turn automatic syncing of a linked account on (every `minutes`) or off (`None`). The
+    /// interval is stored in the archive's settings, so it survives restarts and travels with
+    /// the archive; the UI runs the schedule, each run being an ordinary incremental sync.
+    pub fn set_account_auto_sync(
+        &self,
+        platform: Platform,
+        username: &str,
+        minutes: Option<u32>,
+    ) -> Result<(), AppError> {
+        let username = username.trim();
+        if let Some(minutes) = minutes
+            && !(AUTO_SYNC_MIN_MINUTES..=AUTO_SYNC_MAX_MINUTES).contains(&minutes)
+        {
+            return Err(AppError::Invalid(format!(
+                "auto-sync runs every {AUTO_SYNC_MIN_MINUTES} minutes to {} days",
+                AUTO_SYNC_MAX_MINUTES / (24 * 60)
+            )));
+        }
+        let archive = lock(&self.archive);
+        let linked = archive.list_accounts()?.into_iter().any(|account| {
+            account.platform == platform && account.username.eq_ignore_ascii_case(username)
+        });
+        if !linked {
+            return Err(AppError::Invalid(format!(
+                "{username} is not a linked account"
+            )));
+        }
+        let mut intervals = auto_sync_map(&archive);
+        let key = auto_sync_key(platform, username);
+        match minutes {
+            Some(minutes) => intervals.insert(key, minutes),
+            None => intervals.remove(&key),
+        };
+        let value = serde_json::to_value(&intervals)
+            .map_err(|error| AppError::Settings(error.to_string()))?;
+        archive.set_setting(KEY_AUTO_SYNC, &value)?;
+        Ok(())
+    }
+
     pub fn add_account(
         &self,
         platform: Platform,
@@ -949,7 +1029,18 @@ impl Backend {
     }
 
     pub fn remove_account(&self, platform: Platform, username: &str) -> Result<(), AppError> {
-        lock(&self.archive).remove_account(platform, username.trim())?;
+        let archive = lock(&self.archive);
+        archive.remove_account(platform, username.trim())?;
+        // A re-linked account starts with auto-sync off, like any new link.
+        let mut intervals = auto_sync_map(&archive);
+        if intervals
+            .remove(&auto_sync_key(platform, username))
+            .is_some()
+        {
+            let value = serde_json::to_value(&intervals)
+                .map_err(|error| AppError::Settings(error.to_string()))?;
+            archive.set_setting(KEY_AUTO_SYNC, &value)?;
+        }
         Ok(())
     }
 
@@ -1151,6 +1242,11 @@ impl Backend {
     /// Store one synced batch and report the running totals, so the import screen can count along.
     fn report_sync_batch(&self, username: &str, games: &[Game], outcome: &mut SyncOutcome) {
         outcome.record(self.store_games(games));
+        // Remember the newest game seen so the next sync (manual or automatic) asks the platform
+        // only for games from then on instead of the whole history again.
+        if let Some(newest) = games.iter().filter_map(|game| game.started_at).max() {
+            outcome.synced_until = Some(outcome.synced_until.map_or(newest, |s| s.max(newest)));
+        }
         self.events.sync_progress(&SyncProgress {
             platform: outcome.platform.clone(),
             username: username.to_string(),
@@ -1289,6 +1385,17 @@ pub fn engine_budget() -> (u16, u32) {
 
 fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
     lock(slot).take()
+}
+
+/// The stored auto-sync intervals. An unreadable entry reads as "no account auto-syncs" rather
+/// than failing the accounts screen.
+fn auto_sync_map(archive: &Archive) -> BTreeMap<String, u32> {
+    archive
+        .get_setting(KEY_AUTO_SYNC)
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1829,6 +1936,79 @@ mod tests {
             .remove_account(Platform::ChessCom, "example_player")
             .unwrap();
         assert!(backend.list_accounts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn auto_sync_is_stored_per_account_and_listed_with_it() {
+        let (_dir, backend) = backend();
+        backend.add_account(Platform::ChessCom, "Alice").unwrap();
+        backend.add_account(Platform::Lichess, "Bob").unwrap();
+        let interval = |backend: &Backend, name: &str| {
+            backend
+                .list_account_views()
+                .unwrap()
+                .into_iter()
+                .find(|view| view.account.username == name)
+                .unwrap()
+                .auto_sync_minutes
+        };
+        assert_eq!(interval(&backend, "Alice"), None);
+
+        backend
+            .set_account_auto_sync(Platform::ChessCom, " alice ", Some(60))
+            .unwrap();
+        assert_eq!(interval(&backend, "Alice"), Some(60));
+        assert_eq!(interval(&backend, "Bob"), None, "only the chosen account");
+
+        let json = serde_json::to_value(&backend.list_account_views().unwrap()[0]).unwrap();
+        assert_eq!(json["username"], "Alice", "the account's fields stay flat");
+        assert_eq!(json["auto_sync_minutes"], 60);
+
+        assert!(matches!(
+            backend.set_account_auto_sync(Platform::ChessCom, "Alice", Some(1)),
+            Err(AppError::Invalid(_))
+        ));
+        assert!(matches!(
+            backend.set_account_auto_sync(Platform::Lichess, "nobody", Some(60)),
+            Err(AppError::Invalid(_))
+        ));
+
+        backend
+            .set_account_auto_sync(Platform::ChessCom, "Alice", None)
+            .unwrap();
+        assert_eq!(interval(&backend, "Alice"), None);
+
+        backend
+            .set_account_auto_sync(Platform::Lichess, "Bob", Some(15))
+            .unwrap();
+        backend.remove_account(Platform::Lichess, "Bob").unwrap();
+        backend.add_account(Platform::Lichess, "Bob").unwrap();
+        assert_eq!(
+            interval(&backend, "Bob"),
+            None,
+            "a re-link starts with auto-sync off"
+        );
+    }
+
+    #[test]
+    fn a_sync_batch_remembers_the_newest_game_so_the_next_sync_resumes_there() {
+        let (_dir, backend) = backend();
+        let (game, _evals) = testing::analysed_fixture();
+        let mut older = game.clone();
+        older.started_at = Some(1_700_000_000_000);
+        let mut newer = game;
+        newer.started_at = Some(1_700_000_600_000);
+        let mut outcome = SyncOutcome::default();
+        backend.report_sync_batch("alice", &[newer, older.clone()], &mut outcome);
+        assert_eq!(outcome.synced_until, Some(1_700_000_600_000));
+        backend.report_sync_batch("alice", &[older], &mut outcome);
+        assert_eq!(
+            outcome.synced_until,
+            Some(1_700_000_600_000),
+            "never moves back"
+        );
+        backend.report_sync_batch("alice", &[], &mut outcome);
+        assert_eq!(outcome.synced_until, Some(1_700_000_600_000));
     }
 
     #[test]

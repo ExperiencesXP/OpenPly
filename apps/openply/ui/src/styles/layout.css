@@ -304,6 +304,71 @@
   display: none;
 }
 
+/* ================= Rail, tall (portrait monitors) =================
+   logic/layout.ts sizes the board to the frame's width and keeps at least TALL_PANEL_MIN under it.
+   The rail moves under the board as two columns: opening, tools, coach and drawers on the left,
+   the move list and controls on the right. */
+.app[data-layout='rail'][data-tall='yes'] .stage {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-content: center;
+  gap: 12px var(--sp-4);
+}
+.app[data-tall='yes'] .stage > .board-col { grid-area: 1 / 1; }
+.app[data-tall='yes'] .stage > .pinned-col { grid-area: 1 / 2; }
+/* The rail spans the board row's width (the board, plus the pinned board when there is one). */
+.app[data-layout='rail'][data-tall='yes'] .rail {
+  grid-area: 2 / 1 / 3 / 3;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  column-gap: var(--sp-3);
+  row-gap: 0;
+}
+.app[data-tall='yes'] .rail > #openingHeader { grid-area: 1 / 1; }
+.app[data-tall='yes'] .rail > #openingExplorer { grid-area: 2 / 1; }
+.app[data-tall='yes'] .rail > #sessionBar { grid-area: 3 / 1; }
+.app[data-tall='yes'] .rail > #reviewTools { grid-area: 4 / 1; }
+.app[data-tall='yes'] .rail > .coach { grid-area: 5 / 1; }
+.app[data-tall='yes'] .rail > .review-drawer { grid-area: 6 / 1; }
+.app[data-tall='yes'] .rail > .moves { grid-area: 1 / 2 / 6 / 3; }
+.app[data-tall='yes'] .rail > .controls { grid-area: 6 / 2; align-self: end; }
+/* Row gaps only after rows that hold something (an empty opening or session row takes none). */
+.app[data-tall='yes'] .rail > #openingHeader:not(:empty),
+.app[data-tall='yes'] .rail > #openingExplorer:not(:empty),
+.app[data-tall='yes'] .rail > #sessionBar:not(:empty),
+.app[data-tall='yes'] .rail > #reviewTools:not(:empty),
+.app[data-tall='yes'] .rail > .moves {
+  margin-bottom: var(--sp-3);
+}
+.app[data-tall='yes'] .rail > .review-drawer:not(:empty) {
+  margin-top: var(--sp-3);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.app[data-layout='rail'][data-tall='yes'] .coach {
+  height: auto;
+  min-height: min(var(--coach-h), 100%);
+  max-height: none;
+  overflow-y: auto;
+}
+/* The summary is one column under the board, as in the side rail; it scrolls on its own. */
+.app[data-layout='rail'][data-tall='yes'][data-screen='summary'] .rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.app[data-tall='yes'][data-screen='summary'] .rail > * {
+  margin: 0;
+}
+.app[data-tall='yes'][data-screen='summary'] .rail > .summary {
+  overflow-y: auto;
+}
+
 /* ================= Stack (portrait) ================= */
 .app[data-layout='stack'] {
   --top-h: 44px;

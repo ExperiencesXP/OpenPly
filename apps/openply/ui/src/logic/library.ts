@@ -1,6 +1,7 @@
 import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform } from '../data/appTypes';
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
+import { PERIODS, periodSince, type PeriodKey } from './periods';
 
 /** Pure library logic: filters to queries, row facts, formatting, the virtual window. */
 
@@ -16,6 +17,8 @@ export interface LibraryFilters {
   analysed: boolean;
   /** Show only practice/play-out games; ordinary views hide them. */
   practice: boolean;
+  /** Played within this interval before now (`all` for any date). */
+  period: PeriodKey;
   sort: GameSort;
 }
 
@@ -30,6 +33,7 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   favourite: false,
   analysed: false,
   practice: false,
+  period: 'all',
   sort: 'newest_first',
 };
 
@@ -39,11 +43,13 @@ export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; option
   { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
   { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
   { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
+  { key: 'period', label: 'Played', options: PERIODS.map((p): [string, string] => [p.key, p.key === 'all' ? 'Any date' : p.label]) },
 ];
 
 export const PAGE_SIZE = 100;
 
-export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE_SIZE): GameQuery {
+/** `now` is rounded down to the minute so the pages of one listing share the same date bound. */
+export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE_SIZE, now = Date.now()): GameQuery {
   const practiceView = f.practice || f.platform === 'practice';
   return {
     platform: f.platform || null,
@@ -57,6 +63,7 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     exclude_tag: practiceView ? null : 'practice',
     favourite_only: f.favourite,
     analysed_only: f.analysed,
+    started_after: periodSince(f.period, Math.floor(now / 60_000) * 60_000),
     sort: f.sort,
     limit,
     offset,
@@ -68,7 +75,8 @@ export function activeFilterCount(f: LibraryFilters): number {
   return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim()].filter(Boolean).length +
     (f.favourite ? 1 : 0) +
     (f.analysed ? 1 : 0) +
-    (f.practice ? 1 : 0);
+    (f.practice ? 1 : 0) +
+    (f.period !== 'all' ? 1 : 0);
 }
 
 export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
@@ -81,6 +89,7 @@ export function filterChips(f: LibraryFilters): { label: string; clear: string }
   if (f.result) chips.push({ label: sel('result'), clear: 'result' });
   if (f.ownerResult) chips.push({ label: sel('ownerResult'), clear: 'ownerResult' });
   if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
+  if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
   if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
   if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
   if (f.practice) chips.push({ label: 'Practice games', clear: 'practice' });

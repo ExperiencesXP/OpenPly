@@ -1,6 +1,9 @@
 /**
  * Layout decision (spec section 6). Branch on available space, never on orientation:
  * rail when (width - 320) >= 420 and height >= 480, otherwise stack.
+ * A rail window with far more height than width (a portrait monitor) puts the rail under the
+ * board instead of beside it (`tall`) when that gives a clearly bigger board and still leaves the
+ * panels their room; it is still the rail layout (full move list, desktop controls).
  * Board size is computed here (not in CSS) so it can never depend on coach text length.
  */
 
@@ -8,6 +11,8 @@ export type LayoutMode = 'rail' | 'stack';
 
 export interface LayoutMetrics {
   mode: LayoutMode;
+  /** Rail only: the rail sits under the board (tall windows) instead of beside it. */
+  tall: boolean;
   width: number;
   height: number;
   /** Board edge in px (multiple of 8, so squares are crisp). */
@@ -36,12 +41,43 @@ export function useRail(width: number, height: number): boolean {
 
 const floor8 = (n: number) => Math.max(120, Math.floor(n / 8) * 8);
 
+/** Least height the panels under a tall board get (coach and tools beside the move list). */
+export const TALL_PANEL_MIN = 380;
+/** Stacking must grow the board by at least this factor to be worth it. */
+const TALL_GAIN = 1.2;
+
+function underBoardSizes(height: number): { strip: number; graph: number } {
+  return { strip: height >= 780 ? 56 : height >= 640 ? 40 : 0, graph: height >= 780 ? 76 : height >= 640 ? 56 : 44 };
+}
+
+/**
+ * The tall rail: board on top at the frame's width, panels under it. Null when the side-by-side
+ * rail is as good (any landscape or near-square window). With a pinned board the two boards share
+ * the top row.
+ */
+function tallLayout(width: number, height: number, sideBoard: number, pinned: boolean): LayoutMetrics | null {
+  const evalBar = 24;
+  const { strip, graph } = underBoardSizes(height);
+  const underBoard = graph + (strip ? strip + 4 : 0);
+  // stage padding 12+12, player bars, three 6 px column gaps, the under-board margin, the gap
+  // to the panels. Must match layout.css (rail, tall).
+  const chrome = HEADER_H + 24 + BAR_H * 2 + 18 + 6 + underBoard + GAP;
+  const widthBound = width - PAD * 2 - evalBar - 8;
+  const heightBound = height - chrome - TALL_PANEL_MIN;
+  // The pinned column: its own padding and border (22) and the 16 px gap to the board column.
+  const board = floor8(Math.min(pinned ? Math.round((widthBound - 38) * 0.6) : widthBound, heightBound));
+  const pinnedBoard = pinned ? floor8(Math.min(widthBound - 38 - board, board)) : 0;
+  const panels = height - chrome - board;
+  if (board < sideBoard * TALL_GAIN || panels < TALL_PANEL_MIN) return null;
+  const coach = Math.round(Math.max(200, Math.min(340, panels * 0.62)));
+  return { mode: 'rail', tall: true, width, height, board, pinnedBoard, rail: 0, coach, graph, strip, evalBar };
+}
+
 export function computeLayout(width: number, height: number, pinned = false): LayoutMetrics {
   if (useRail(width, height)) {
     const rail = Math.max(320, Math.min(380, Math.round(width * 0.26)));
     const evalBar = 24;
-    const strip = height >= 780 ? 56 : height >= 640 ? 40 : 0;
-    const graph = height >= 780 ? 76 : height >= 640 ? 56 : 44;
+    const { strip, graph } = underBoardSizes(height);
     const underBoard = graph + (strip ? strip + 4 : 0);
     const chrome = HEADER_H + BAR_H * 2 + GAP * 4 + underBoard + PAD;
     const widthBound = width - rail - PAD * 3 - evalBar - 8;
@@ -51,10 +87,10 @@ export function computeLayout(width: number, height: number, pinned = false): La
       const avail = Math.max(260, widthBound - PAD);
       const board = floor8(Math.min(Math.round(avail * 0.58), heightBound));
       const pinnedBoard = floor8(Math.min(Math.max(168, avail - board - 8), board));
-      return { mode: 'rail', width, height, board, pinnedBoard, rail, coach, graph, strip, evalBar };
+      return tallLayout(width, height, board, true) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard, rail, coach, graph, strip, evalBar };
     }
     const board = floor8(Math.min(widthBound, heightBound));
-    return { mode: 'rail', width, height, board, pinnedBoard: 0, rail, coach, graph, strip, evalBar };
+    return tallLayout(width, height, board, false) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard: 0, rail, coach, graph, strip, evalBar };
   }
 
   // Stack (portrait). Coach card sits above the board, capped at ~26% of the height.
@@ -71,5 +107,5 @@ export function computeLayout(width: number, height: number, pinned = false): La
   const coachCap = Math.round(height * 0.26);
   const coach = Math.max(coachMin, Math.min(coachCap, height - fixed - board));
   const pinnedBoard = pinned ? floor8(Math.min(Math.round(widthBound * 0.44), Math.round(board * 0.56), 224)) : 0;
-  return { mode: 'stack', width, height, board, pinnedBoard, rail: 0, coach, graph, strip, evalBar };
+  return { mode: 'stack', tall: false, width, height, board, pinnedBoard, rail: 0, coach, graph, strip, evalBar };
 }
