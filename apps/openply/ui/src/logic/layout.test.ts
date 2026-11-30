@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeLayout, useRail } from './layout';
+import { TALL_PANEL_MIN, computeLayout, useRail } from './layout';
 
 describe('useRail (spec 6: width test, not aspect ratio)', () => {
   it('uses the rail when (width - 320) >= 420 and height >= 480', () => {
@@ -36,6 +36,37 @@ describe('computeLayout', () => {
     expect(l.board + l.evalBar).toBeLessThanOrEqual(390);
     expect(l.strip).toBe(28);
   });
+  it('keeps the side rail in landscape and near-square windows', () => {
+    for (const [w, h] of [[1440, 900], [1104, 780], [1280, 800], [1400, 1400], [1000, 900]] as const) {
+      expect(computeLayout(w, h).tall).toBe(false);
+    }
+    expect(computeLayout(390, 844).tall).toBe(false);
+  });
+
+  it('puts the rail under a width-sized board on a portrait monitor', () => {
+    // 1080x1920 minus the navigation column.
+    const side = 600;
+    const l = computeLayout(1004, 1920);
+    expect(l.mode).toBe('rail');
+    expect(l.tall).toBe(true);
+    expect(l.board % 8).toBe(0);
+    expect(l.board).toBeGreaterThan(side * 1.2);
+    expect(l.board + l.evalBar + 8).toBeLessThanOrEqual(1004 - 32);
+    // The panels under the board keep their room.
+    expect(1920 - l.board).toBeGreaterThanOrEqual(TALL_PANEL_MIN + 300);
+    const big = computeLayout(1364, 2560);
+    expect(big.tall).toBe(true);
+    expect(big.board).toBeGreaterThan(1200);
+  });
+
+  it('fits a pinned board beside the main one in a tall window', () => {
+    const l = computeLayout(1004, 1920, true);
+    expect(l.tall).toBe(true);
+    expect(l.pinnedBoard).toBeGreaterThan(0);
+    expect(l.pinnedBoard).toBeLessThanOrEqual(l.board);
+    expect(l.board + l.evalBar + 8 + 16 + 22 + l.pinnedBoard).toBeLessThanOrEqual(1004 - 32);
+  });
+
   it('board size does not depend on anything but the window (coach text cannot resize it)', () => {
     expect(computeLayout(390, 844).board).toBe(computeLayout(390, 844).board);
     expect(computeLayout(1000, 900).mode).toBe('rail');
