@@ -387,16 +387,26 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
 
 fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
     let (key, pool, slots) = why_pool(ctx, situation);
-    let hash = copy::hash(&ctx.game_id, ctx.ply, 0x1000_0001);
-    let usable: Vec<&'static str> = pool
-        .iter()
-        .copied()
-        .filter(|t| copy::render(t, &slots).is_some())
-        .collect();
-    let Some(template) = varier.pick(key, &usable, hash) else {
-        return Vec::new();
+    let pawn_attack = matches!(
+        key,
+        "why_best" | "why_excellent" | "why_good" | "why_great" | "why_book"
+    )
+    .then(|| crate::explain::pawn_attack(ctx))
+    .flatten();
+    let (key, mut spans) = if let Some(spans) = pawn_attack {
+        ("why_pawn_attack", spans)
+    } else {
+        let hash = copy::hash(&ctx.game_id, ctx.ply, 0x1000_0001);
+        let usable: Vec<&'static str> = pool
+            .iter()
+            .copied()
+            .filter(|t| copy::render(t, &slots).is_some())
+            .collect();
+        let Some(template) = varier.pick(key, &usable, hash) else {
+            return Vec::new();
+        };
+        (key, copy::render(template, &slots).unwrap_or_default())
     };
-    let mut spans = copy::render(template, &slots).unwrap_or_default();
     // An error that looked like a sacrifice gets one concrete sentence about why it is not one:
     // which piece recaptures, and which defender is still there.
     if matches!(situation, Situation::Error(_)) {
