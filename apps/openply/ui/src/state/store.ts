@@ -29,10 +29,12 @@ import { computeLayout } from '../logic/layout';
 import {
   DEFAULT_SETTINGS,
   type Arrow,
+  type CoachNote,
   type Color,
   type Game,
   type GameResult,
   type MoveRecord,
+  type PlyAnalysis,
   type PositionEvaluation,
   type ReviewBundle,
   type ReviewSettings,
@@ -162,11 +164,23 @@ export interface ChangedPlies {
   stamp: number;
 }
 
+export interface CloudGrade {
+  analysis: PlyAnalysis;
+  note: CoachNote | null;
+  /** True once the backend's mainline grader confirmed the provisional local grade. */
+  confirmed: boolean;
+}
+
 export interface AppState {
   games: { id: string; title: string; subtitle: string }[];
   gameId: string;
   bundle: ReviewBundle | null;
   cloudPreview: Record<number, PositionEvaluation | null>;
+  /**
+   * Provisional grades for the opening moves the Lichess cloud covers, keyed by ply (1-based),
+   * shown until the first local analysis pass lands.
+   */
+  cloudGrades: Record<number, CloudGrade>;
   positionPreviews: Record<number, PositionEvaluation>;
   checkingCoverage: boolean;
   searchingPosition: boolean;
@@ -227,6 +241,7 @@ export function initialState(width: number, height: number): AppState {
     gameId: '',
     bundle: null,
     cloudPreview: {},
+    cloudGrades: {},
     positionPreviews: {},
     checkingCoverage: false,
     searchingPosition: false,

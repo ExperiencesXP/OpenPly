@@ -8,6 +8,12 @@ describe('route <-> hash', () => {
     }
   });
 
+  it('carries an optional FEN on the analysis route', () => {
+    const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    expect(parseRoute('#/analysis')).toEqual({ name: 'analysis' });
+    expect(parseRoute(formatRoute({ name: 'analysis', fen }))).toEqual({ name: 'analysis', fen });
+  });
+
   it('carries an optional ply on the review route and round-trips it', () => {
     expect(parseRoute('#/review/chesscom%3A123?ply=16')).toEqual({ name: 'review', gameId: 'chesscom:123', ply: 16 });
     expect(formatRoute({ name: 'review', gameId: 'chesscom:123', ply: 16 })).toBe('#/review/chesscom%3A123?ply=16');

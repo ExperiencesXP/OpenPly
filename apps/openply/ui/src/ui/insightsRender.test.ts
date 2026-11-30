@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildPreviewInsights, type PreviewFact } from '../data/previewInsights';
 import type { BrilliantMove, InsightsReport, PrincipleInsight } from '../data/insightsTypes';
 import { PRINCIPLE_IDS, PRINCIPLE_LABELS } from '../data/types';
-import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind } from '../logic/insightsModel';
+import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind, wireFilter } from '../logic/insightsModel';
 import { insightsSections, renderAccuracyMethod, renderAnalysedBar, renderBody, renderBrilliants, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderOverview, renderPrinciples, renderProgress, renderTime, type RenderState } from './insightsRender';
 
 const NOW = 1_800_000_000_000;
@@ -238,6 +238,21 @@ describe('a full report', () => {
     expect(f).toContain('<option value="blitz" selected>');
     expect(f).toContain('<option value="b" selected>');
     expect(f).toContain('<option value="90d" selected>');
+  });
+
+  it('offers the past day right after All time in the period menu', () => {
+    const f = renderFilters({ ...DEFAULT_INSIGHTS_FILTERS, period: '1d' });
+    expect(f).toContain('<option value="1d" selected>Past day</option>');
+    expect(f.indexOf('value="all"')).toBeLessThan(f.indexOf('value="1d"'));
+    expect(f.indexOf('value="1d"')).toBeLessThan(f.indexOf('value="3d"'));
+  });
+
+  it('keeps only the last 24 hours of games for the past day', () => {
+    const all = facts(60);
+    const filter = wireFilter({ ...DEFAULT_INSIGHTS_FILTERS, period: '1d' }, NOW, 0);
+    const r = buildPreviewInsights(all, filter, NOW, '', 60);
+    // One game a day: today's and the one exactly 24 hours old.
+    expect(r.games_considered).toBe(2);
   });
 });
 

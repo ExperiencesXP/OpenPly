@@ -8,7 +8,7 @@ import type { PositionEvaluation, ReviewBundle } from '../data/types';
 import { boardModel } from './boardModel';
 import { Controller } from './actions';
 import { LiveModel } from './live';
-import { displayedScore, fenAtPly, totalPlies } from './selectors';
+import { cloudGradeAt, displayPlies, displayedScore, fenAtPly, isGraded, totalPlies } from './selectors';
 import { Store, initialState } from './store';
 import { renderCoach } from '../ui/coach';
 
@@ -291,6 +291,31 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.ply).toBe(2);
     expect(Object.keys(store.state.cloudPreview)).toEqual(['0', '1', '2']);
     expect(source.reviewCloudEval).toHaveBeenCalledTimes(2);
+  });
+
+  it('grades the opening moves the cloud covers before the first local pass', async () => {
+    const game = bundle.game;
+    const ungraded = unanalysedBundle(game);
+    // The cloud knows the first three positions (start, after ply 1, after ply 2) and nothing after.
+    source.reviewCloudEval = vi.fn(async (_id: string, ply: number) => {
+      if (ply > 2) return null;
+      const fen = ply === 0 ? ungraded.positions[0].fen_before : ungraded.positions[ply - 1].fen_after;
+      const best = ungraded.positions[ply]!.fen_before === fen ? game.moves[ply]!.uci : '';
+      return { fen, depth: 40, lines: [{ uci: best, pv: [best], depth: 40, nodes: null, score: { kind: 'cp' as const, value: ply % 2 === 0 ? 30 : -30 } }] };
+    });
+    source.gradeBranchMove = undefined;
+    store.set({ gameId: game.id, bundle: ungraded, ply: 0, screen: 'review',
+      settings: { ...store.state.settings, cloud_evals: true } });
+    await vi.waitFor(() => expect(Object.keys(store.state.cloudGrades)).toEqual(['1', '2']));
+    expect(source.reviewCloudEval).toHaveBeenCalledTimes(4);
+    expect(store.state.cloudGrades[1]!.analysis.class).toBe('best');
+    expect(store.state.cloudGrades[1]!.analysis.san).toBe(game.moves[0]!.san);
+    expect(isGraded(store.state, 1)).toBe(true);
+    expect(isGraded(store.state, 3)).toBe(false);
+    expect(displayPlies(store.state)[1]!.class).toBe('best');
+    // The first local pass replaces the provisional cloud grades.
+    store.set({ bundle });
+    expect(cloudGradeAt(store.state, 1)).toBeNull();
   });
 
   it('shows the local position search result without completing the game review', async () => {

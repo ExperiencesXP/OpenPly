@@ -135,6 +135,10 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation | null>('review_cloud_eval', { id, ply });
   }
 
+  cloudEvalFen(fen: string): Promise<PositionEvaluation | null> {
+    return call<PositionEvaluation | null>('cloud_eval_fen', { fen });
+  }
+
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
@@ -181,6 +185,10 @@ export class TauriSource implements AppSource {
 
   async setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void> {
     await call<void>('set_account_owner', { platform, username, is_owner: isOwner });
+  }
+
+  async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {
+    await call<void>('set_account_auto_sync', { platform, username, minutes });
   }
 
   async removeAccount(platform: string, username: string): Promise<void> {

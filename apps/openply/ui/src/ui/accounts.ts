@@ -1,4 +1,5 @@
 import { PLATFORM_LABEL, type Account, type AccountPlatform } from '../data/appTypes';
+import { autoSyncLabel, autoSyncMinutes, autoSyncOptions } from '../logic/autoSync';
 import { formatAgo, formatCount, formatPlayed } from '../logic/library';
 import { accountKey, type AccountsModel, type AccountsState } from '../state/accounts';
 import { escapeHtml, icons } from './icons';
@@ -6,6 +7,8 @@ import { escapeHtml, icons } from './icons';
 /**
  * Link chess.com / Lichess accounts and sync them. Shared by the Import and Settings screens: both
  * mount one, both read the same `AccountsModel`, so a sync started in one shows in the other.
+ * Each account has an auto-sync menu: off, or fetch its new games when the app starts and then
+ * every interval (the model runs the schedule).
  */
 export class AccountsPanel {
   private platform: AccountPlatform = 'chesscom';
@@ -120,6 +123,22 @@ export class AccountsPanel {
       this.model.link(this.platform, name).catch((err) => this.showError(err instanceof Error ? err.message : String(err)));
     });
     this.input.addEventListener('input', () => this.showError(''));
+    this.host.addEventListener('change', (e) => {
+      const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('select[data-auto-sync]');
+      if (!sel) return;
+      const minutes = sel.value === 'off' ? null : Number(sel.value);
+      const platform = sel.dataset['platform'] as AccountPlatform;
+      const user = sel.dataset['user'] as string;
+      sel.disabled = true;
+      this.model
+        .setAutoSync(platform, user, minutes)
+        .then(() => this.showError(''))
+        .catch((err) => {
+          this.showError(err instanceof Error ? err.message : String(err));
+          this.lastHtml = '';
+          this.render(this.model.state);
+        });
+    });
   }
 
   private showError(msg: string): void {
@@ -164,7 +183,9 @@ export class AccountsPanel {
     const last = a.last_sync_at
       ? `Synced ${formatAgo(a.last_sync_at)}${a.synced_until ? ` \u00b7 games up to ${formatPlayed(a.synced_until)}` : ''}`
       : 'Not synced yet';
-    let detail = `<span class="muted">${escapeHtml(last)}</span>`;
+    const minutes = autoSyncMinutes(a);
+    const auto = minutes != null ? ` \u00b7 auto-sync ${autoSyncLabel(minutes).toLowerCase()}` : '';
+    let detail = `<span class="muted">${escapeHtml(last + auto)}</span>`;
     if (sync) {
       const counts = `${formatCount(sync.fetched)} fetched · ${formatCount(sync.inserted)} new`;
       detail = `<span class="acct-prog" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>Fetching games from ${escapeHtml(label)}… <b data-sync-count>${escapeHtml(counts)}</b> · <b data-since="${sync.startedAt}">${Math.max(0, Math.round((Date.now() - sync.startedAt) / 1000))} s</b></span></span>`;
@@ -178,11 +199,26 @@ export class AccountsPanel {
     const confirming = this.confirmRemove === key;
     const actions = confirming
       ? `<span class="acct-confirm">Remove this account? Your games stay.</span><button class="chip-btn" data-act="cancelRemove" ${data}>Keep</button><button class="chip-btn is-danger" data-act="confirmRemove" ${data}>${icons.trash(14)}<span>Remove</span></button>`
-      : `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="Count games from this account as mine"><span>This is me</span></button><button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? 'Syncing' : 'Sync now'}</span></button><button class="icon-btn" data-act="remove" ${data} aria-label="Remove ${escapeHtml(a.username)}" title="Remove account">${icons.trash(16)}</button>`;
-    return `<li class="acct-item">
+      : `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="Count games from this account as mine"><span>This is me</span></button>${this.autoSyncHtml(a, data)}<button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? 'Syncing' : 'Sync now'}</span></button>`;
+    const remove = confirming ? '' : `<button class="icon-btn acct-remove" data-act="remove" ${data} aria-label="Remove ${escapeHtml(a.username)}" title="Remove account">${icons.trash(16)}</button>`;
+    return `<li class="acct-item${minutes != null ? ' is-auto' : ''}">
       <span class="acct-plat plat-${escapeHtml(a.platform)}" aria-hidden="true">${escapeHtml(label.slice(0, 1).toUpperCase())}</span>
       <div class="acct-main"><div class="acct-name"><b>${escapeHtml(a.username)}</b><span class="tag">${escapeHtml(label)}</span></div><div class="acct-detail">${detail}</div></div>
-      <div class="acct-actions">${actions}</div>
+      <div class="acct-actions">${actions}</div>${remove}
     </li>`;
+  }
+
+  /** The per-account auto-sync menu ("Auto-sync off", "Auto-sync hourly", ...). */
+  private autoSyncHtml(a: Account, data: string): string {
+    const current = autoSyncMinutes(a);
+    const options = autoSyncOptions(current)
+      .map((c) => {
+        const value = c.minutes == null ? 'off' : String(c.minutes);
+        const label = c.minutes == null ? 'Auto-sync off' : `Auto-sync ${c.label.toLowerCase()}`;
+        return `<option value="${value}"${c.minutes === current ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+      })
+      .join('');
+    const title = `Fetch new games for ${a.username} when OpenPly starts and then on this schedule. Only games newer than the last one imported are downloaded.`;
+    return `<label class="sel acct-auto${current != null ? ' is-on' : ''}" title="${escapeHtml(title)}"><span class="sr-only">Auto-sync ${escapeHtml(a.username)}</span><select data-auto-sync ${data} aria-label="Auto-sync ${escapeHtml(a.username)}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
   }
 }

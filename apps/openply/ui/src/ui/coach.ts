@@ -18,7 +18,7 @@ import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
-import { riskyAt, userColor } from '../state/selectors';
+import { cloudGradeAt, riskyAt, userColor } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
 import { habitLine } from '../logic/personal';
@@ -107,6 +107,18 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       '',
       `spoiler|${s.ply}|${pickedCount}|${choice?.chosenUci ?? ''}`,
     );
+  }
+  const cloudGrade = !s.explore && !s.variation && !s.guess ? cloudGradeAt(s, s.ply) : null;
+  if (cloudGrade) {
+    const p = cloudGrade.analysis;
+    const note = cloudGrade.note;
+    const head = note
+      ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`
+      : `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${escapeHtml(p.san)} is ${escapeHtml(classLabel(s.settings, p.class).toLowerCase())}</h2>`;
+    const parts = ['<p class="variation-label"><span class="tag">Lichess cloud · local analysis pending</span></p>'];
+    if (note?.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
+    if (note?.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+    return shell(s, p.class, head, parts.join(''), '', evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}`);
   }
   if (!hasEngineAnalysis(s.bundle) && !s.explore) {
     const playable = destsFor(fenAtPly(s, s.ply)).size > 0;

@@ -28,6 +28,13 @@ describe('PreviewSource archive', () => {
     const hit = await src.listLibrary({ player: 'THIBAULT', limit: 5 });
     expect(hit.length).toBe(5);
     expect(await src.listLibrary({ player: 'nobody-here', limit: 5 })).toHaveLength(0);
+
+    const all = await src.listLibrary({ limit: 500 });
+    const newest = Math.max(...all.map((r) => r.started_at ?? 0));
+    const recent = await src.listLibrary({ started_after: newest - 86_400_000, limit: 500 });
+    expect(recent.length).toBeGreaterThan(0);
+    expect(recent.length).toBeLessThan(all.length);
+    expect(recent.every((r) => (r.started_at ?? 0) >= newest - 86_400_000)).toBe(true);
   });
 
   it('returns complete library rows and sorts by accuracy and owning-side rating', async () => {
@@ -346,6 +353,28 @@ describe('PreviewSource import and accounts', () => {
     await src.removeAccount('chesscom', 'hikaru');
     expect((await src.listAccounts()).length).toBe(before.length);
     await expect(src.addAccount('chesscom', '  ')).rejects.toThrow(/username/);
+  });
+
+  it('stores an auto-sync interval per account and validates it like the backend', async () => {
+    const src = new PreviewSource(5, 0);
+    await src.addAccount('chesscom', 'hikaru');
+    await src.setAccountAutoSync('chesscom', 'HIKARU', 30);
+    const listed = (await src.listAccounts()).find((a) => a.username === 'hikaru');
+    expect(listed?.auto_sync_minutes).toBe(30);
+    await src.setAccountAutoSync('chesscom', 'hikaru', null);
+    expect((await src.listAccounts()).find((a) => a.username === 'hikaru')?.auto_sync_minutes).toBeNull();
+    await expect(src.setAccountAutoSync('chesscom', 'hikaru', 1)).rejects.toThrow(/5 minutes/);
+    await expect(src.setAccountAutoSync('lichess', 'nobody', 60)).rejects.toThrow(/not a linked account/);
+  });
+
+  it('only fetches games newer than the last sync, so a quick re-sync finds little', async () => {
+    const src = new PreviewSource(5, 0);
+    const first = await src.syncAccount('chesscom', 'hikaru');
+    expect(first.inserted).toBeGreaterThanOrEqual(6);
+    const again = await src.syncAccount('chesscom', 'hikaru');
+    expect(again.inserted).toBeLessThanOrEqual(1);
+    const rows = await src.listLibrary({ limit: 100 });
+    expect(rows.every((r) => (r.started_at ?? 0) <= Date.now())).toBe(true);
   });
 
   it('emits live sync totals for the account being imported', async () => {

@@ -90,6 +90,8 @@ Games against chess.com's bots are explicitly exempt from that rule.
 Enabling this is your own decision, not OpenPly's. You are responsible for how you use it, and a platform may close an account it finds breaking its own policy. OpenPly keeps the setting off until you confirm this warning.`;
 
 const TEMPLATES = ['game-1', 'game-2', 'game-3'] as const;
+/** Positions (from the start) the preview's stand-in for the Lichess cloud answers. */
+const PREVIEW_CLOUD_PLIES = 14;
 const USER = 'thibault';
 const SETTINGS_KEY = 'openply.preview.settings.v2';
 const ACCOUNTS_KEY = 'openply.preview.accounts.v1';
@@ -371,6 +373,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !q.result || g.result === q.result)
       .filter((g) => !q.favourite_only || g.favourite)
       .filter((g) => !q.analysed_only || g.analysed)
+      .filter((g) => q.started_after == null || g.startedAt >= q.started_after)
+      .filter((g) => q.started_before == null || g.startedAt <= q.started_before)
       .filter((g) => !needle || g.white.name.toLowerCase().includes(needle) || g.black.name.toLowerCase().includes(needle))
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
@@ -455,6 +459,31 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
     const coach = buildCoachNotes(game, analysis, tpl.positions);
     return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles, openings: previewOpeningHistory(game) };
+  }
+
+  /**
+   * Browser preview of the Lichess cloud: the fixtures' own evaluations, but only for opening
+   * positions (the cloud's real coverage thins out after the first moves). Never invents a score.
+   */
+  async cloudEvalFen(fen: string): Promise<PositionEvaluation | null> {
+    await this.ready;
+    if (!(await this.getSettings()).cloud_evals) return null;
+    const key = fen.split(' ').slice(0, 4).join(' ');
+    for (const template of TEMPLATES) {
+      const bundle = await this.templateBundle(template);
+      const index = bundle.positions.findIndex((p) => p.fen_before.split(' ').slice(0, 4).join(' ') === key);
+      if (index < 0 || index >= PREVIEW_CLOUD_PLIES) continue;
+      const hit = positionEvaluationAt(bundle, bundle.positions[index]!.fen_before);
+      if (hit?.lines.length) return { ...hit, fen };
+    }
+    return null;
+  }
+
+  async reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
+    const game = await this.getGame(id);
+    let fen = game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    if (ply > 0) fen = game.moves[ply - 1]?.fen_after ?? '';
+    return fen ? this.cloudEvalFen(fen) : null;
   }
 
   /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */
@@ -657,6 +686,19 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.writeJson(ACCOUNTS_KEY, this.accounts);
   }
 
+  async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {
+    if (minutes != null && !(Number.isInteger(minutes) && minutes >= 5 && minutes <= 7 * 24 * 60)) {
+      throw new Error('invalid input: auto-sync runs every 5 minutes to 7 days');
+    }
+    const list = await this.listAccounts();
+    const name = username.trim().toLowerCase();
+    if (!list.some((a) => a.platform === platform && a.username.toLowerCase() === name)) {
+      throw new Error(`invalid input: ${username} is not a linked account`);
+    }
+    this.accounts = list.map((a) => (a.platform === platform && a.username.toLowerCase() === name ? { ...a, auto_sync_minutes: minutes } : a));
+    this.writeJson(ACCOUNTS_KEY, this.accounts);
+  }
+
   async removeAccount(platform: string, username: string): Promise<void> {
     const list = await this.listAccounts();
     this.accounts = list.filter((a) => !(a.platform === platform && a.username.toLowerCase() === username.toLowerCase()));
@@ -672,8 +714,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
       throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
     }
     const rand = mulberry32(hash(name.length * 977 + this.games.length));
-    const fresh = 6 + Math.floor(rand() * 7);
     const now = Date.now();
+    // Like the backend, a sync resumes after the newest game already imported: an account synced
+    // a few minutes ago has at most a game or two to fetch.
+    const known = (await this.listAccounts()).find((a) => a.platform === platform && a.username.toLowerCase() === name.toLowerCase());
+    const since = known?.synced_until ?? null;
+    const recent = since != null && now - since < 3_600_000;
+    const fresh = recent ? Math.floor(rand() * 2) : 6 + Math.floor(rand() * 7);
+    const spacing = since != null ? Math.min(1_800_000, Math.max(1, Math.floor((now - since) / (fresh + 1)))) : 1_800_000;
     for (let i = 0; i < fresh; i++) {
       const tpl = TEMPLATES[i % 3] as (typeof TEMPLATES)[number];
       const bundle = await this.templateBundle(tpl);
@@ -687,7 +735,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         white: userWhite ? me : opp,
         black: userWhite ? opp : me,
         result: bundle.game.result,
-        startedAt: now - i * 1_800_000,
+        startedAt: now - i * spacing,
         opening: OPENINGS[Math.floor(rand() * OPENINGS.length)] as { eco: string; name: string },
         analysed: false,
         favourite: false,
@@ -700,8 +748,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
       ? list.map((a) => (a.platform === platform && a.username.toLowerCase() === name.toLowerCase() ? { ...a, last_sync_at: now, synced_until: now } : a))
       : [...list, { platform, username: name, synced_until: now, last_sync_at: now, enabled: true, is_owner: false }];
     this.writeJson(ACCOUNTS_KEY, this.accounts);
-    this.emitSync({ platform, username: name, fetched: fresh + 3, inserted: fresh });
-    return { platform, username: name, fetched: fresh + 3, inserted: fresh, updated: 0, duplicates: 3, synced_until: now };
+    const duplicates = recent ? 1 : 3;
+    this.emitSync({ platform, username: name, fetched: fresh + duplicates, inserted: fresh });
+    return { platform, username: name, fetched: fresh + duplicates, inserted: fresh, updated: 0, duplicates, synced_until: now };
   }
 
   /* ------------------------------------------------------------ analysis queue */

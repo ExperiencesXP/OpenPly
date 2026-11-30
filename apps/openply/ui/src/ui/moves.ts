@@ -1,6 +1,6 @@
 import { isKeyClass, type Color, type PlyAnalysis } from '../data/types';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
-import { displayPlies, isSpoilerHidden, moveRows, riskyAt, userColor } from '../state/selectors';
+import { cloudGradeAt, cloudGradesRev, displayPlies, isGraded, isSpoilerHidden, moveRows, riskyAt, userColor } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
@@ -40,16 +40,19 @@ function spoilerChoiceBadge(s: AppState, p: PlyAnalysis): string {
 function cell(s: AppState, p: PlyAnalysis | null): string {
   if (!p) return '<span class="ml-cell is-empty"></span>';
   const spoiler = isSpoilerHidden(s);
-  const graded = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
+  const engine = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
+  const cloud = !spoiler && !engine && !!cloudGradeAt(s, p.ply);
+  const graded = engine || cloud;
   const hl = graded && isHighlighted(s, p) ? ' is-key' : '';
-  const tp = graded && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
-  const risky = graded && s.settings.risky_layer ? riskyAt(s, p) : null;
+  const tp = engine && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
+  const risky = engine && s.settings.risky_layer ? riskyAt(s, p) : null;
   const rk = risky
     ? `<span class="ml-risky${risky.found ? ' is-refuted' : ''}" title="${escapeHtml(`Risky: only ${risky.refutationSan} answered it${risky.found ? ', and it was found' : ', and it was missed'}`)}">!?</span>`
     : '';
   const missed = graded && p.best_class === 'great' ? `, ${classLabel(s.settings, 'great')} was available` : '';
-  const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}` : ''}`;
-  return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}">
+  const via = cloud ? ' (Lichess cloud)' : '';
+  const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}${via}` : ''}`;
+  return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ' title="Graded from the Lichess cloud; the local analysis will confirm it"' : ''}>
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${rk}${timeCell(s, p)}</button>`;
 }
 
@@ -69,7 +72,7 @@ export class MoveList {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
@@ -128,14 +131,14 @@ export class MoveStrip {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
       const plies = spoiler ? displayPlies(s).filter((p) => p.ply <= s.ply) : displayPlies(s);
-      const graded = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
       this.track.innerHTML = plies
         .map((p) => {
+          const graded = !spoiler && isGraded(s, p.ply);
           const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
           const missed = graded &&
             p.best_class === 'great'

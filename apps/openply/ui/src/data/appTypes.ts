@@ -199,6 +199,8 @@ export interface Account {
   last_sync_at: number | null;
   enabled: boolean;
   is_owner: boolean;
+  /** Minutes between automatic syncs (also synced when the app starts); absent or null when off. */
+  auto_sync_minutes?: number | null;
 }
 
 export interface ImportOutcome {
@@ -305,6 +307,8 @@ export interface AppSource extends ReviewSource {
   setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void>;
   removeAccount(platform: string, username: string): Promise<void>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
+  /** Sync this account automatically every `minutes` (and when the app starts); null turns it off. */
+  setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void>;
 
   /** The insights report (claims, focus list, trend series) for the archive owner's games. Desktop command: `get_insights`. */
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
