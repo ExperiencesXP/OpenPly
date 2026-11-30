@@ -326,3 +326,28 @@
     padding-left: 28px;
   }
 }
+
+/* Stack: the opening is one line (ECO, name, Explorer) so the coach keeps its room above the board.
+   The description is in the explorer and in the summary's opening report. */
+.app[data-layout='stack'] .opening-card {
+  padding: 6px var(--sp-2) 6px var(--sp-3);
+}
+.app[data-layout='stack'] .opening-card-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.app[data-layout='stack'] .opening-card-title {
+  flex: 1;
+}
+.app[data-layout='stack'] .opening-card-title h2 {
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app[data-layout='stack'] .opening-description,
+.app[data-layout='stack'] .opening-card-meta > span {
+  display: none;
+}

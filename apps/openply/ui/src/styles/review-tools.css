@@ -619,3 +619,146 @@
   gap: 8px;
   margin: 8px 0 4px;
 }
+
+/* ---- Tool row: one line, primary chips + a More menu (ui/reviewTools.ts) ---- */
+.tools-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.review-tools-bar .tools-row .chip-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.review-tools-bar .tools-row .chip-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tools-more {
+  position: relative;
+  margin-left: auto;
+  flex: none;
+}
+.tools-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.tools-more > summary::-webkit-details-marker {
+  display: none;
+}
+.tools-more[open] > summary {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.tm-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 248px;
+  max-width: min(320px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.tm-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: calc(var(--radius) - 2px);
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+}
+.tm-item:hover:not(:disabled),
+.tm-item:focus-visible {
+  background: var(--surface-hover);
+}
+.tm-item:disabled {
+  opacity: 0.45;
+}
+.review-tools-bar .tm-item[aria-pressed='true'] .tm-label::after {
+  content: ' \00b7  open';
+  color: var(--primary);
+  font-weight: var(--fw-regular, 400);
+}
+.tm-ico {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+.tm-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tm-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.tm-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+/* Stack: the menu opens upwards, since the row sits under the board near the controls. */
+.app[data-layout='stack'] .tm-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* ---- Top bar: secondary icons inline on wide windows, folded into a menu on narrow ones ---- */
+.tb-secondary {
+  display: contents;
+}
+.tb-more {
+  display: none;
+  margin-left: 0;
+}
+.tb-more > summary {
+  display: grid;
+  place-items: center;
+}
+.app[data-layout='stack'] .tb-secondary {
+  display: none;
+}
+.app[data-layout='stack'] .tb-more {
+  display: block;
+}
+.app[data-layout='stack'] .tb-more .tm-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.tm-item[aria-pressed='true'] .tm-ico {
+  color: var(--primary);
+}
+.app[data-layout='stack'] .tb-mid {
+  min-width: 0;
+  display: flex;
+  gap: var(--sp-1);
+  overflow: hidden;
+}
+.app[data-layout='stack'] .an-chip:not(.is-busy) .an-text {
+  display: none;
+}
+.app[data-layout='stack'] .an-source:not(.is-active) {
+  display: none;
+}
+.app[data-layout='stack'] .an-chip {
+  min-width: 0;
+}
+.app[data-layout='stack'] .an-chip .an-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

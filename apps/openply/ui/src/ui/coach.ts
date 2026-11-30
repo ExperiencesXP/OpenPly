@@ -267,9 +267,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
-  acts.push(btn('openCompare', icons.columns(14), 'Compare', s.compare ? 'aria-pressed="true"' : ''));
-  acts.push(btn('openThreat', icons.shield(14), 'Threat', s.threat ? 'aria-pressed="true"' : ''));
-  acts.push(btn('startPlayout', icons.swords(14), 'Play out', s.playout ? 'aria-pressed="true"' : ''));
+  // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.

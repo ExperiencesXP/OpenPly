@@ -91,6 +91,7 @@ export const icons = {
   eyeOff: (s = 18) => S('<path d="M3 3l18 18M10.6 10.6a2.8 2.8 0 0 0 3.8 3.8M9.9 5.3A10 10 0 0 1 21.5 12a11 11 0 0 1-3.3 4.2M6.2 6.8A11.3 11.3 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.3-.4 4.7-1.1"/>', s),
   download: (s = 18) => S('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19h15"/>', s),
   gitBranch: (s = 18) => S('<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5a6 6 0 0 1-6 6H6"/>', s),
+  more: (s = 18) => S('<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>', s),
   swords: (s = 18) => S('<path d="M14.5 4.5 19.5 4.5 19.5 9.5 9.5 19.5 4.5 14.5zM4.5 4.5l5 5M14.5 14.5l5 5"/>', s),
   tablebase: (s = 18) => S('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/>', s),
   logo: (s = 24) =>
