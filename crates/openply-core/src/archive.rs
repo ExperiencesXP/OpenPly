@@ -6,6 +6,7 @@
 //! id the game is known under to its primary id (dedupe in both directions); `tags`, `evals`
 //! and `analyses` are keyed by game and profile.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -574,6 +575,67 @@ impl Archive {
         Ok(())
     }
 
+    /// Store raw evals and the graded analysis together in one transaction.
+    pub fn put_evals_and_analysis(&self, evals: &GameEvals, analysis: &GameAnalysis) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let evals_primary = self
+            .resolve_id(evals.game_id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(evals.game_id.0.clone()))?;
+        let analysis_primary = if analysis.game_id == evals.game_id {
+            evals_primary.clone()
+        } else {
+            self.resolve_id(analysis.game_id.as_str())?
+                .ok_or_else(|| CoreError::NotFound(analysis.game_id.0.clone()))?
+        };
+
+        let mut stored_evals = evals.clone();
+        stored_evals.game_id = evals_primary.clone();
+        let evals_json = serde_json::to_string(&stored_evals)?;
+        let evals_depth = stored_evals
+            .positions
+            .iter()
+            .map(|position| position.depth)
+            .min()
+            .unwrap_or(0);
+        tx.execute(
+            "INSERT INTO evals (game_id, profile_id, depth, json) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(game_id, profile_id) DO UPDATE SET
+                 json = excluded.json,
+                 depth = excluded.depth
+             WHERE excluded.depth >= evals.depth",
+            rusqlite::params![
+                evals_primary.as_str(),
+                stored_evals.profile.id,
+                evals_depth,
+                evals_json
+            ],
+        )?;
+
+        let mut stored_analysis = analysis.clone();
+        stored_analysis.game_id = analysis_primary.clone();
+        let analysis_json = serde_json::to_string(&stored_analysis)?;
+        let status = enum_text(&stored_analysis.status)?;
+        tx.execute(
+            "INSERT INTO analyses (game_id, profile_id, status, depth, created_at, json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(game_id, profile_id) DO UPDATE SET
+                 status = excluded.status,
+                 depth = excluded.depth,
+                 created_at = excluded.created_at,
+                 json = excluded.json",
+            rusqlite::params![
+                analysis_primary.as_str(),
+                stored_analysis.profile.id,
+                status,
+                stored_analysis.depth,
+                stored_analysis.created_at,
+                analysis_json
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Best stored analysis: the deepest Complete one, else the deepest Partial one.
     pub fn get_analysis(
         &self,
@@ -707,6 +769,52 @@ impl Archive {
              ON CONFLICT(fen) DO UPDATE SET json = excluded.json",
             rusqlite::params![fen, raw],
         )?;
+        Ok(())
+    }
+
+    /// Read many cached position answers in chunked queries rather than one query per FEN.
+    pub fn get_cached_positions(&self, keys: &[String]) -> Result<HashMap<String, serde_json::Value>> {
+        let mut out = HashMap::new();
+        if keys.is_empty() {
+            return Ok(out);
+        }
+        const CHUNK: usize = 500;
+        for chunk in keys.chunks(CHUNK) {
+            let placeholders = std::iter::repeat_n("?", chunk.len())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!("SELECT fen, json FROM position_cache WHERE fen IN ({placeholders})");
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (key, raw) = row?;
+                if let Ok(value) = serde_json::from_str(&raw) {
+                    out.insert(key, value);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Insert or replace many cached position answers in one transaction.
+    pub fn put_cached_positions(&self, entries: &[(String, serde_json::Value)]) -> Result<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO position_cache (fen, json) VALUES (?1, ?2)
+                 ON CONFLICT(fen) DO UPDATE SET json = excluded.json",
+            )?;
+            for (key, value) in entries {
+                let raw = serde_json::to_string(value)?;
+                stmt.execute(rusqlite::params![key, raw])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 

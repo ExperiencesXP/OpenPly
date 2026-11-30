@@ -22,6 +22,7 @@ pub mod engine;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+pub mod local_cache;
 pub mod openings;
 pub mod practice;
 pub mod puzzles;

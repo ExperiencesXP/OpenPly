@@ -113,12 +113,22 @@ pub struct QueueEntry {
 pub struct QueueSnapshot {
     pub paused: bool,
     pub active: Option<QueueEntry>,
+    /// Every game running concurrently (first element matches `active`).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub active_games: Vec<QueueEntry>,
     /// Waiting games in the order they will run (capped; see `queued_count`).
     pub queued: Vec<QueueEntry>,
     pub queued_count: usize,
     /// Measured milliseconds per searched position at each rung of the ladder; `None` until the
     /// rung has been timed in this session. The UI turns these into an ETA.
     pub ms_per_position: [Option<u32>; 3],
+    /// Configured concurrent engine worker count when greater than 1.
+    #[serde(skip_serializing_if = "is_one_or_zero", default)]
+    pub workers: usize,
+}
+
+fn is_one_or_zero(value: &usize) -> bool {
+    *value <= 1
 }
 
 /// Most queued entries a snapshot lists; the count is always exact.
@@ -146,19 +156,34 @@ pub trait SettingsSource: Send + Sync {
 pub struct AnalyseRequest<'a> {
     pub game: &'a Game,
     pub passes: &'a [Pass],
-    /// Already-analysed positions, e.g. from the sealed live store or an earlier pass.
+    /// Already-analysed positions, e.g. from the sealed live store, local cache, or an earlier pass.
     pub seed: &'a [PositionEval],
     pub engine_path: Option<&'a Path>,
+    /// Maximum pool workers this single game may borrow concurrently (1 during multi-game mass
+    /// analysis; up to pool concurrency for a single game with idle workers).
+    pub max_engines: usize,
 }
 
 /// Runs one game's passes. Real implementation: [`crate::engine::EngineRunner`].
-pub trait Runner: Send {
+pub trait Runner: Send + Sync {
     fn analyse<'a>(
-        &'a mut self,
+        &'a self,
         request: AnalyseRequest<'a>,
         progress: mpsc::UnboundedSender<Progress>,
         cancel: watch::Receiver<bool>,
     ) -> BoxFuture<'a, Result<GameEvals, EngineError>>;
+
+    /// Maximum games this runner executes concurrently. Defaults to 1 so single-worker test
+    /// doubles keep strictly serial behaviour.
+    fn concurrency(&self) -> usize {
+        1
+    }
+
+    /// Stable `(id:version:weights_hash)` fingerprint for the configured engine binary, when known
+    /// or lazily probed, so the queue can consult [`crate::local_cache::LocalEvalCache`].
+    fn profile_key<'a>(&'a self, _engine_path: Option<&'a Path>) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
 }
 
 /// Answer to `request_analysis`.
@@ -221,6 +246,10 @@ impl Jobs {
             .unwrap_or(0);
         Some(self.buffered.remove(index))
     }
+
+    fn put_back(&mut self, job: Job) {
+        self.buffered.insert(0, job);
+    }
 }
 
 /// The queue's pause switch. While it is on, the worker starts no new game and the engine searches
@@ -271,13 +300,20 @@ fn blend(previous: Option<f64>, sample_ms: f64) -> f64 {
 #[derive(Debug, Default)]
 pub struct QueueState {
     pending: Vec<GameId>,
-    active: Option<String>,
+    active: Vec<String>,
     /// Target and size of every game that is queued or running.
     entries: BTreeMap<String, QueueEntry>,
+    /// Whether each queued/running game runs progressive passes (`true` for single interactive
+    /// requests and prioritised games; `false` for background batch jobs, which jump directly to
+    /// their target pass to avoid redundant shallower searches, grading, and writes).
+    progressive: BTreeMap<String, bool>,
+    /// Original stored `first_rung` before batch direct-target adjustment, restored if prioritised.
+    base_rung: BTreeMap<String, usize>,
     cancels: BTreeMap<String, watch::Sender<bool>>,
     statuses: BTreeMap<String, AnalysisPhase>,
     pause: PauseGate,
     rung_ms: [Option<f64>; 3],
+    workers: usize,
 }
 
 impl QueueState {
@@ -290,7 +326,15 @@ impl QueueState {
     }
 
     pub fn active(&self) -> Option<&str> {
-        self.active.as_deref()
+        self.active.first().map(String::as_str)
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active.len()
+    }
+
+    pub fn is_active(&self, id: &str) -> bool {
+        self.active.iter().any(|active| active == id)
     }
 
     pub fn paused(&self) -> bool {
@@ -302,11 +346,25 @@ impl QueueState {
         self.entries.get(id).map(|entry| entry.target)
     }
 
+    fn is_progressive(&self, id: &str) -> bool {
+        self.progressive.get(id).copied().unwrap_or(true)
+    }
+
+    fn set_workers(&mut self, workers: usize) {
+        self.workers = workers.max(1);
+    }
+
     pub fn snapshot(&self) -> QueueSnapshot {
         let entry = |id: &str| self.entries.get(id).cloned();
+        let active_games: Vec<QueueEntry> = self
+            .active
+            .iter()
+            .filter_map(|id| entry(id.as_str()))
+            .collect();
         QueueSnapshot {
             paused: self.paused(),
-            active: self.active.as_deref().and_then(entry),
+            active: active_games.first().cloned(),
+            active_games,
             queued: self
                 .pending
                 .iter()
@@ -317,6 +375,7 @@ impl QueueState {
             ms_per_position: self
                 .rung_ms
                 .map(|ms| ms.map(|ms| ms.round().max(1.0) as u32)),
+            workers: self.workers.max(1),
         }
     }
 
@@ -326,16 +385,18 @@ impl QueueState {
 
     fn begin(&mut self, id: &str) {
         self.pending.retain(|pending| pending.as_str() != id);
-        self.active = Some(id.to_string());
+        if !self.is_active(id) {
+            self.active.push(id.to_string());
+        }
         self.set_status(id, AnalysisPhase::Running);
     }
 
     fn finish(&mut self, id: &str, status: AnalysisPhase) {
-        if self.active.as_deref() == Some(id) {
-            self.active = None;
-        }
+        self.active.retain(|active| active != id);
         self.cancels.remove(id);
         self.entries.remove(id);
+        self.progressive.remove(id);
+        self.base_rung.remove(id);
         self.set_status(id, status);
     }
 
@@ -399,64 +460,83 @@ impl AnalysisQueue {
 
     /// [`AnalysisQueue::request`] with what the caller knows about the game's size.
     pub fn request_sized(&self, id: &str, target: AnalysisDepth, size: Size) -> RequestOutcome {
-        let outcome = self.enqueue(id, target, size);
+        let outcome = self.enqueue(id, target, size, true);
         self.notify();
         outcome
     }
 
-    /// Queue many games in one go (one queue event, however many games). The queue still runs one
-    /// game at a time, in the order given.
+    /// Queue many games in one go (one queue event, however many games). Batch jobs jump directly
+    /// to `target` depth (skipping intermediate preview passes) and can run concurrently across
+    /// the engine pool; prioritising a waiting game restores progressive passes for immediate UI
+    /// feedback.
     pub fn request_batch(&self, items: &[BatchItem], target: AnalysisDepth) -> BatchOutcome {
         let mut outcome = BatchOutcome::default();
-        for item in items {
-            match self.enqueue(&item.id, target, item.size) {
-                RequestOutcome::Queued => outcome.queued += 1,
-                RequestOutcome::AlreadyQueued => outcome.already_queued += 1,
-                RequestOutcome::AlreadyRunning => outcome.already_running += 1,
+        let mut to_dispatch: Vec<Job> = Vec::with_capacity(items.len());
+        let mut queued_events: Vec<AnalysisProgress> = Vec::with_capacity(items.len());
+
+        {
+            let mut state = lock(&self.state);
+            for item in items {
+                match enqueue_locked(&mut state, &item.id, target, item.size, false) {
+                    EnqueueResult::Queued(cancel_rx) => {
+                        outcome.queued += 1;
+                        queued_events.push(
+                            AnalysisProgress::new(&item.id, 0, 0, 0, AnalysisPhase::Queued)
+                                .targeted(target),
+                        );
+                        to_dispatch.push(Job {
+                            id: GameId(item.id.clone()),
+                            cancel: cancel_rx,
+                        });
+                    }
+                    EnqueueResult::AlreadyQueued => outcome.already_queued += 1,
+                    EnqueueResult::AlreadyRunning => outcome.already_running += 1,
+                }
             }
         }
+
+        for event in &queued_events {
+            self.events.analysis_progress(event);
+        }
+        // Announce the full batch snapshot before releasing jobs to workers so both the UI and
+        // worker concurrency selection see the complete batch immediately.
         self.notify();
+        for job in to_dispatch {
+            let _ = self.jobs.send(job);
+        }
         outcome
     }
 
-    fn enqueue(&self, id: &str, target: AnalysisDepth, size: Size) -> RequestOutcome {
-        let mut state = lock(&self.state);
-        if state.active.as_deref() == Some(id) {
-            return RequestOutcome::AlreadyRunning;
-        }
-        if state.pending.iter().any(|pending| pending.as_str() == id) {
-            if let Some(entry) = state.entries.get_mut(id) {
-                entry.target = entry.target.max(target);
+    fn enqueue(
+        &self,
+        id: &str,
+        target: AnalysisDepth,
+        size: Size,
+        progressive: bool,
+    ) -> RequestOutcome {
+        let result = {
+            let mut state = lock(&self.state);
+            enqueue_locked(&mut state, id, target, size, progressive)
+        };
+        match result {
+            EnqueueResult::Queued(cancel_rx) => {
+                self.events.analysis_progress(
+                    &AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Queued).targeted(target),
+                );
+                let _ = self.jobs.send(Job {
+                    id: GameId(id.to_string()),
+                    cancel: cancel_rx,
+                });
+                RequestOutcome::Queued
             }
-            return RequestOutcome::AlreadyQueued;
+            EnqueueResult::AlreadyQueued => RequestOutcome::AlreadyQueued,
+            EnqueueResult::AlreadyRunning => RequestOutcome::AlreadyRunning,
         }
-        let (cancel_tx, cancel_rx) = watch::channel(false);
-        state.pending.push(GameId(id.to_string()));
-        state.entries.insert(
-            id.to_string(),
-            QueueEntry {
-                id: id.to_string(),
-                target,
-                positions: size.positions,
-                first_rung: size.first_rung,
-            },
-        );
-        state.cancels.insert(id.to_string(), cancel_tx);
-        state.set_status(id, AnalysisPhase::Queued);
-        drop(state);
-
-        self.events.analysis_progress(
-            &AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Queued).targeted(target),
-        );
-        let _ = self.jobs.send(Job {
-            id: GameId(id.to_string()),
-            cancel: cancel_rx,
-        });
-        RequestOutcome::Queued
     }
 
-    /// Move a waiting game to the front of the pending queue. The running game is never cancelled
-    /// or paused; the prioritised game is simply the next one the worker selects.
+    /// Move a waiting game to the front of the pending queue. Running games are never cancelled or
+    /// paused; the prioritised game is simply the next one a worker selects (and uses progressive
+    /// passes so an opened review shows a fast pass immediately).
     pub fn prioritise(&self, id: &str) -> bool {
         let waiting = {
             let mut state = lock(&self.state);
@@ -470,6 +550,12 @@ impl AnalysisQueue {
             if index > 0 {
                 let job = state.pending.remove(index);
                 state.pending.insert(0, job);
+            }
+            state.progressive.insert(id.to_string(), true);
+            if let Some(base) = state.base_rung.get(id).copied()
+                && let Some(entry) = state.entries.get_mut(id)
+            {
+                entry.first_rung = base;
             }
             true
         };
@@ -488,7 +574,7 @@ impl AnalysisQueue {
         cancelled
     }
 
-    /// Stop the running game and drop every queued one. Returns how many games were stopped.
+    /// Stop every running game and drop every queued one. Returns how many games were stopped.
     pub fn cancel_all(&self) -> usize {
         let ids: Vec<String> = {
             let state = lock(&self.state);
@@ -506,8 +592,8 @@ impl AnalysisQueue {
         stopped
     }
 
-    /// Hold the queue (`true`) or let it run again (`false`). Pausing never loses work: the game in
-    /// progress resumes where it stopped.
+    /// Hold the queue (`true`) or let it run again (`false`). Pausing never loses work: games in
+    /// progress resume where they stopped.
     pub fn set_paused(&self, paused: bool) {
         lock(&self.state).pause.set(paused);
         self.notify();
@@ -516,7 +602,7 @@ impl AnalysisQueue {
     fn cancel_one(&self, id: &str) -> bool {
         let mut state = lock(&self.state);
         let queued = state.pending.iter().any(|pending| pending.as_str() == id);
-        let active = state.active.as_deref() == Some(id);
+        let active = state.is_active(id);
         if !queued && !active {
             return false;
         }
@@ -545,7 +631,66 @@ impl AnalysisQueue {
     }
 }
 
-/// The worker: one task, one engine, jobs in arrival order.
+enum EnqueueResult {
+    Queued(watch::Receiver<bool>),
+    AlreadyQueued,
+    AlreadyRunning,
+}
+
+fn enqueue_locked(
+    state: &mut QueueState,
+    id: &str,
+    target: AnalysisDepth,
+    size: Size,
+    progressive: bool,
+) -> EnqueueResult {
+    if state.is_active(id) {
+        return EnqueueResult::AlreadyRunning;
+    }
+    if state.pending.iter().any(|pending| pending.as_str() == id) {
+        let was_progressive = state.is_progressive(id);
+        let upgraded_progressive = progressive && !was_progressive;
+        let base = state.base_rung.get(id).copied().unwrap_or(0);
+        if let Some(entry) = state.entries.get_mut(id) {
+            entry.target = entry.target.max(target);
+            if upgraded_progressive {
+                entry.first_rung = base;
+            } else if !was_progressive {
+                entry.first_rung = entry
+                    .first_rung
+                    .max(entry.target.rungs().saturating_sub(1));
+            }
+        }
+        if upgraded_progressive {
+            state.progressive.insert(id.to_string(), true);
+        }
+        return EnqueueResult::AlreadyQueued;
+    }
+    let (cancel_tx, cancel_rx) = watch::channel(false);
+    let effective_first_rung = if progressive {
+        size.first_rung
+    } else {
+        size.first_rung.max(target.rungs().saturating_sub(1))
+    };
+    state.pending.push(GameId(id.to_string()));
+    state.entries.insert(
+        id.to_string(),
+        QueueEntry {
+            id: id.to_string(),
+            target,
+            positions: size.positions,
+            first_rung: effective_first_rung,
+        },
+    );
+    state.progressive.insert(id.to_string(), progressive);
+    state.base_rung.insert(id.to_string(), size.first_rung);
+    state.cancels.insert(id.to_string(), cancel_tx);
+    state.set_status(id, AnalysisPhase::Queued);
+    EnqueueResult::Queued(cancel_rx)
+}
+
+/// The worker dispatcher: drains the queue across up to `runner.concurrency()` concurrent games,
+/// sharing a two-tier local position cache across all games.
 pub struct Worker {
     pub archive: Arc<Mutex<Archive>>,
     pub runner: Box<dyn Runner>,
@@ -555,29 +700,31 @@ pub struct Worker {
     pub engine: Arc<EngineState>,
 }
 
-/// The borrow-checker-friendly view of the worker for one job.
-struct Context<'a> {
-    archive: &'a Arc<Mutex<Archive>>,
-    events: &'a Arc<dyn EventSink>,
-    settings: &'a Arc<dyn SettingsSource>,
-    state: &'a Arc<Mutex<QueueState>>,
-    engine: &'a Arc<EngineState>,
+/// Owned per-job context shared across concurrent worker tasks.
+#[derive(Clone)]
+struct Context {
+    archive: Arc<Mutex<Archive>>,
+    events: Arc<dyn EventSink>,
+    settings: Arc<dyn SettingsSource>,
+    state: Arc<Mutex<QueueState>>,
+    engine: Arc<EngineState>,
+    local_cache: Arc<crate::local_cache::LocalEvalCache>,
 }
 
-impl Context<'_> {
+impl Context {
     fn emit(&self, progress: AnalysisProgress) {
         self.events.analysis_progress(&progress);
     }
 
     /// Tell the UI the queue changed.
     fn notify(&self) {
-        let snapshot = lock(self.state).snapshot();
+        let snapshot = lock(&self.state).snapshot();
         self.events.queue_changed(&snapshot);
     }
 
     /// Record the job's final status and free its slot (drops its cancel sender).
     fn status(&self, id: &str, status: AnalysisPhase) {
-        lock(self.state).finish(id, status);
+        lock(&self.state).finish(id, status);
         self.notify();
     }
 
@@ -586,40 +733,132 @@ impl Context<'_> {
     /// cancellation, so every deeper pass would stop. A pass can already be `Complete` (every
     /// position at depth >= 18) while a deeper pass is still queued.
     fn mark(&self, id: &str, status: AnalysisPhase) {
-        lock(self.state).set_status(id, status);
+        lock(&self.state).set_status(id, status);
     }
 }
 
 impl Worker {
     /// Drain the queue until every request has been handled.
-    pub async fn run(mut self, jobs: Jobs) {
+    pub async fn run(self, jobs: Jobs) {
         let mut jobs = jobs;
-        let shared_state = self.state.clone();
+        let runner: Arc<dyn Runner> = Arc::from(self.runner);
         let gate = lock(&self.state).pause.clone();
         self.engine.attach_pause(gate.clone());
+        let context = Context {
+            archive: self.archive,
+            events: self.events,
+            settings: self.settings,
+            state: self.state,
+            engine: self.engine,
+            local_cache: Arc::new(crate::local_cache::LocalEvalCache::new()),
+        };
+
+        let mut in_flight: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
+        let mut channel_closed = false;
+
         loop {
-            // Select only after the gate opens: a job prioritised while the queue is paused must be
-            // the one the worker takes next, not the request that happened to arrive first.
-            gate.wait_resumed().await;
-            let Some(job) = jobs.next(&shared_state).await else {
-                break;
+            while in_flight.try_join_next().is_some() {}
+
+            let max_workers = runner.concurrency().max(1);
+            lock(&context.state).set_workers(max_workers);
+
+            if gate.is_paused() {
+                if in_flight.is_empty() {
+                    gate.wait_resumed().await;
+                } else {
+                    tokio::select! {
+                        () = gate.wait_resumed() => {}
+                        _ = in_flight.join_next() => {}
+                    }
+                }
+                continue;
+            }
+
+            if channel_closed {
+                if in_flight.is_empty() {
+                    break;
+                }
+                let _ = in_flight.join_next().await;
+                continue;
+            }
+
+            if in_flight.len() >= max_workers {
+                let _ = in_flight.join_next().await;
+                continue;
+            }
+
+            let next_job = if in_flight.is_empty() {
+                jobs.next(&context.state).await
+            } else {
+                tokio::select! {
+                    biased;
+                    _ = in_flight.join_next() => continue,
+                    job = jobs.next(&context.state) => job,
+                }
             };
-            let Worker {
-                archive,
-                runner,
-                events,
-                settings,
-                state,
-                engine,
-            } = &mut self;
-            let context = Context {
-                archive,
-                events,
-                settings,
-                state,
-                engine,
+
+            let Some(job) = next_job else {
+                channel_closed = true;
+                continue;
             };
-            handle_job(&context, runner.as_mut(), job).await;
+
+            if gate.is_paused() {
+                jobs.put_back(job);
+                continue;
+            }
+
+            let id = job.id.as_str().to_string();
+            let settings = context.settings.settings();
+            let claim = {
+                let mut state = lock(&context.state);
+                // Cancelled while it waited (and possibly requested again since, which queued a fresh job).
+                if *job.cancel.borrow() {
+                    None
+                } else {
+                    let target = state.target_of(&id).unwrap_or(settings.analysis_depth);
+                    let progressive = state.is_progressive(&id);
+                    state.begin(&id);
+                    let other_waiting = !state.pending.is_empty();
+                    let max_engines = if in_flight.is_empty() && !other_waiting {
+                        max_workers
+                    } else {
+                        1
+                    };
+                    Some((target, progressive, max_engines))
+                }
+            };
+            let Some((target, progressive, max_engines)) = claim else {
+                continue;
+            };
+
+            if max_workers == 1 {
+                // Single-worker path runs inline (zero extra task overhead, deterministic ordering).
+                handle_job(
+                    &context,
+                    runner.as_ref(),
+                    job,
+                    settings,
+                    target,
+                    progressive,
+                    max_engines,
+                )
+                .await;
+            } else {
+                let job_context = context.clone();
+                let job_runner = Arc::clone(&runner);
+                in_flight.spawn(async move {
+                    handle_job(
+                        &job_context,
+                        job_runner.as_ref(),
+                        job,
+                        settings,
+                        target,
+                        progressive,
+                        max_engines,
+                    )
+                    .await;
+                });
+            }
         }
     }
 }
@@ -630,7 +869,7 @@ struct Run<'a> {
     settings: &'a Settings,
     /// The ladder up to the target.
     ladder: &'a [Pass],
-    /// Rungs of the ladder the stored evals already cover and this run skips.
+    /// Rungs of the ladder skipped before this run's plan.
     offset: usize,
     /// Passes this run actually executes.
     plan_len: usize,
@@ -642,6 +881,12 @@ impl Run<'_> {
     /// Depth of the rung `pass` (relative to this run's plan) stands for.
     fn depth_of(&self, pass: usize) -> u16 {
         pass_depth(self.ladder.get(self.offset + pass))
+    }
+
+    fn multipv_of(&self, pass: usize) -> u16 {
+        self.ladder
+            .get(self.offset + pass)
+            .map_or(1, |pass| pass.multipv)
     }
 
     fn event(&self, pass: usize, status: AnalysisPhase, depth: u16) -> AnalysisProgress {
@@ -664,22 +909,19 @@ struct Pace {
     last: Option<Instant>,
 }
 
-async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
+async fn handle_job(
+    context: &Context,
+    runner: &dyn Runner,
+    job: Job,
+    settings: Settings,
+    target: AnalysisDepth,
+    progressive: bool,
+    max_engines: usize,
+) {
     let id = job.id.as_str().to_string();
-    let settings = context.settings.settings();
-    let target = {
-        let mut state = lock(context.state);
-        // Cancelled while it waited (and possibly requested again since, which queued a fresh job).
-        if *job.cancel.borrow() {
-            return;
-        }
-        let target = state.target_of(&id).unwrap_or(settings.analysis_depth);
-        state.begin(&id);
-        target
-    };
 
     let loaded = {
-        let archive = lock(context.archive);
+        let archive = lock(&context.archive);
         archive.get_game(&job.id)
     };
     let game = match loaded {
@@ -699,10 +941,20 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
         }
     };
 
-    let total = game.moves.len() + 1;
+    let fens = match game_positions(&game) {
+        Ok(fens) => fens,
+        Err(error) => {
+            report_failure(context, &id, &error.to_string(), Some(target));
+            return;
+        }
+    };
+    let total = fens.len();
+    let ladder = settings.passes_to(target);
+    let engine_path = context.engine.chosen();
+
     let seed = {
         let stored = {
-            let archive = lock(context.archive);
+            let archive = lock(&context.archive);
             archive
                 .get_evals(&game.id, None)
                 .ok()
@@ -721,22 +973,56 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
             Vec::new()
         };
         let stored = crate::cloud::merge_seed(stored, server);
-        let cloud = crate::cloud::seed_for_game(context.archive, &game, &settings).await;
-        crate::cloud::merge_seed(stored, cloud)
-    };
-    let engine_path = context.engine.chosen();
+        let cloud = crate::cloud::seed_for_game_with_positions(
+            &context.archive,
+            &game,
+            &fens,
+            &stored,
+            &settings,
+        )
+        .await;
+        let mut merged = crate::cloud::merge_seed(stored, cloud);
 
-    // Only the rungs the stored evals do not cover yet, and never past the target.
-    let ladder = settings.passes_to(target);
-    let first = match game_positions(&game) {
-        Ok(fens) => first_missing_pass(&fens, &ladder, &seed),
-        Err(error) => {
-            report_failure(context, &id, &error.to_string(), Some(target));
-            return;
+        // Reuse local evaluations already computed for this engine profile across previous games.
+        let min_depth = if progressive {
+            ladder
+                .first()
+                .map(|pass| pass_depth(Some(pass)))
+                .unwrap_or(0)
+        } else {
+            ladder
+                .last()
+                .map(|pass| pass_depth(Some(pass)))
+                .unwrap_or(0)
+        };
+        let min_multipv = ladder.iter().map(|pass| pass.multipv).max().unwrap_or(1);
+        if min_depth > 0
+            && let Some(profile_key) = runner.profile_key(engine_path.as_deref()).await
+        {
+            let cached = context.local_cache.lookup(
+                &context.archive,
+                &profile_key,
+                &fens,
+                min_depth,
+                min_multipv,
+            );
+            merged = crate::cloud::merge_seed(merged, cached);
         }
+        merged
     };
-    let plan: Vec<Pass> = ladder[first.min(ladder.len())..].to_vec();
-    lock(context.state).set_plan(&id, total, first.min(ladder.len()));
+
+    // Only the rungs the stored/cached evals do not cover yet, and never past the target.
+    // Batch jobs skip intermediate preview rungs and jump straight to the target rung.
+    let first = first_missing_pass(&fens, &ladder, &seed);
+    let (offset, plan): (usize, Vec<Pass>) = if first >= ladder.len() {
+        (ladder.len(), Vec::new())
+    } else if progressive {
+        (first, ladder[first..].to_vec())
+    } else {
+        let last_rung = ladder.len() - 1;
+        (last_rung, vec![ladder[last_rung].clone()])
+    };
+    lock(&context.state).set_plan(&id, total, offset);
 
     if plan.is_empty() {
         let seed_depth = seed
@@ -745,7 +1031,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
             .map(|position| position.depth)
             .min()
             .unwrap_or(0);
-        let stored = lock(context.archive)
+        let stored = lock(&context.archive)
             .get_analysis(&game.id, None)
             .ok()
             .flatten()
@@ -770,13 +1056,13 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
 
     context.notify();
     context
-        .emit(AnalysisProgress::new(&id, first, total, 0, AnalysisPhase::Running).targeted(target));
+        .emit(AnalysisProgress::new(&id, offset, total, 0, AnalysisPhase::Running).targeted(target));
 
     let run = Run {
         game: &game,
         settings: &settings,
         ladder: &ladder,
-        offset: first.min(ladder.len()),
+        offset,
         plan_len: plan.len(),
         total,
         target,
@@ -789,6 +1075,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
         passes: &plan,
         seed: &seed,
         engine_path: engine_path.as_deref(),
+        max_engines,
     };
     let analyse = runner.analyse(request, progress_tx, job.cancel);
     tokio::pin!(analyse);
@@ -798,7 +1085,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
         tokio::select! {
             message = progress_rx.recv(), if !drained => {
                 match message {
-                    Some(progress) => on_progress(context, &run, &mut pace, progress),
+                    Some(progress) => on_progress(context, &run, &mut pace, progress).await,
                     // The runner dropped its sender: stop polling it and wait for the result.
                     None => drained = true,
                 }
@@ -809,7 +1096,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
 
     // Anything the runner sent before returning is still queued: grade it in order.
     while let Ok(progress) = progress_rx.try_recv() {
-        on_progress(context, &run, &mut pace, progress);
+        on_progress(context, &run, &mut pace, progress).await;
     }
 
     match outcome {
@@ -818,7 +1105,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
                 // Nothing left to search (the seed already covers the target) but nothing stored
                 // yet either: store whatever the runner produced.
                 let depth = stored_depth(&evals);
-                if let Err(error) = store_pass(context, &game, &settings, &evals, depth) {
+                if let Err(error) = store_pass(context, &game, &settings, &evals, depth).await {
                     report_failure(context, &id, &error, Some(target));
                     return;
                 }
@@ -836,7 +1123,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
             } else {
                 // Each pass already announced its status (`mark`); now free the slot with the
                 // last one so the queue moves on.
-                let last = lock(context.state)
+                let last = lock(&context.state)
                     .status(&id)
                     .filter(|status| {
                         matches!(status, AnalysisPhase::Partial | AnalysisPhase::Complete)
@@ -857,7 +1144,7 @@ async fn handle_job(context: &Context<'_>, runner: &mut dyn Runner, job: Job) {
     }
 }
 
-fn on_progress(context: &Context<'_>, run: &Run<'_>, pace: &mut Pace, progress: Progress) {
+async fn on_progress(context: &Context, run: &Run<'_>, pace: &mut Pace, progress: Progress) {
     let id = run.game.id.as_str().to_string();
     match progress {
         Progress::Position { pass, index, .. } => {
@@ -867,7 +1154,7 @@ fn on_progress(context: &Context<'_>, run: &Run<'_>, pace: &mut Pace, progress: 
             {
                 let ms = now.duration_since(last).as_secs_f64() * 1000.0;
                 if ms >= MIN_SEARCH_MS {
-                    lock(context.state).record_rung(run.offset + pass, ms);
+                    lock(&context.state).record_rung(run.offset + pass, ms);
                 }
             }
             let mut event = run.event(pass, AnalysisPhase::Running, run.depth_of(pass));
@@ -877,7 +1164,12 @@ fn on_progress(context: &Context<'_>, run: &Run<'_>, pace: &mut Pace, progress: 
         Progress::PassDone { pass, evals } => {
             pace.last = None;
             let depth = stored_depth(&evals);
-            match store_pass(context, run.game, run.settings, &evals, depth) {
+            let multipv = run.multipv_of(pass);
+            let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
+            context
+                .local_cache
+                .record(&context.archive, &profile_key, &evals.positions, multipv);
+            match store_pass(context, run.game, run.settings, &evals, depth).await {
                 Ok(()) => {
                     let complete = pass + 1 >= run.plan_len;
                     let status = if complete {
@@ -894,9 +1186,9 @@ fn on_progress(context: &Context<'_>, run: &Run<'_>, pace: &mut Pace, progress: 
     }
 }
 
-/// Grade one pass and store it.
-fn store_pass(
-    context: &Context<'_>,
+/// Grade one pass on the blocking pool and store evals + analysis in a single SQLite transaction.
+async fn store_pass(
+    context: &Context,
     game: &Game,
     settings: &Settings,
     evals: &GameEvals,
@@ -906,22 +1198,28 @@ fn store_pass(
         accuracy_method: settings.accuracy_method,
         turning_points: settings.turning_point_layer,
     };
-    let analysis = grade_game(
-        game,
-        evals,
-        &crate::commands::grade_context(game),
-        &options,
-        crate::now_ms(),
-    )
-    .map_err(|error| format!("grading failed at depth {depth}: {error}"))?;
-    let archive = lock(context.archive);
-    archive
-        .put_evals(evals)
-        .and_then(|()| archive.put_analysis(&analysis))
-        .map_err(|error| format!("could not store the analysis: {error}"))
+    let game_cloned = game.clone();
+    let evals_cloned = evals.clone();
+    let archive = Arc::clone(&context.archive);
+    tokio::task::spawn_blocking(move || {
+        let analysis = grade_game(
+            &game_cloned,
+            &evals_cloned,
+            &crate::commands::grade_context(&game_cloned),
+            &options,
+            crate::now_ms(),
+        )
+        .map_err(|error| format!("grading failed at depth {depth}: {error}"))?;
+        let archive = lock(&archive);
+        archive
+            .put_evals_and_analysis(&evals_cloned, &analysis)
+            .map_err(|error| format!("could not store the analysis: {error}"))
+    })
+    .await
+    .map_err(|error| format!("grading task failed: {error}"))?
 }
 
-fn report_failure(context: &Context<'_>, id: &str, message: &str, target: Option<AnalysisDepth>) {
+fn report_failure(context: &Context, id: &str, message: &str, target: Option<AnalysisDepth>) {
     tracing::warn!(game = %id, error = %message, "analysis failed");
     context.status(id, AnalysisPhase::Failed);
     let mut event = AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Failed);
@@ -1004,9 +1302,12 @@ mod tests {
     #[derive(Default)]
     struct RunLog {
         calls: AtomicUsize,
+        in_flight: AtomicUsize,
+        max_in_flight: AtomicUsize,
         passes: Mutex<Vec<Vec<Pass>>>,
         seeds: Mutex<Vec<usize>>,
         games: Mutex<Vec<String>>,
+        max_engines: Mutex<Vec<usize>>,
     }
 
     /// Emits one `Position` per position and a `PassDone` per pass, at the depths the request's
@@ -1014,15 +1315,27 @@ mod tests {
     /// to cancel mid-run.
     struct FakeRunner {
         delay: Option<Duration>,
+        workers: usize,
+        profile_key: Option<String>,
         log: Arc<RunLog>,
     }
 
     impl FakeRunner {
         fn new(delay: Option<Duration>) -> (FakeRunner, Arc<RunLog>) {
+            Self::with_workers(delay, 1, None)
+        }
+
+        fn with_workers(
+            delay: Option<Duration>,
+            workers: usize,
+            profile_key: Option<String>,
+        ) -> (FakeRunner, Arc<RunLog>) {
             let log = Arc::new(RunLog::default());
             (
                 FakeRunner {
                     delay,
+                    workers: workers.max(1),
+                    profile_key,
                     log: log.clone(),
                 },
                 log,
@@ -1031,24 +1344,65 @@ mod tests {
     }
 
     impl Runner for FakeRunner {
+        fn concurrency(&self) -> usize {
+            self.workers
+        }
+
+        fn profile_key<'a>(&'a self, _engine_path: Option<&'a Path>) -> BoxFuture<'a, Option<String>> {
+            let key = self.profile_key.clone();
+            Box::pin(async move { key })
+        }
+
         fn analyse<'a>(
-            &'a mut self,
+            &'a self,
             request: AnalyseRequest<'a>,
             progress: mpsc::UnboundedSender<Progress>,
             cancel: watch::Receiver<bool>,
         ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
             Box::pin(async move {
+                let now_in_flight = self.log.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                self.log
+                    .max_in_flight
+                    .fetch_max(now_in_flight, Ordering::SeqCst);
+                struct Guard<'b>(&'b AtomicUsize);
+                impl Drop for Guard<'_> {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                let _guard = Guard(&self.log.in_flight);
+
                 self.log.calls.fetch_add(1, Ordering::SeqCst);
                 lock(&self.log.passes).push(request.passes.to_vec());
                 lock(&self.log.seeds).push(request.seed.len());
                 lock(&self.log.games).push(request.game.id.as_str().to_string());
+                lock(&self.log.max_engines).push(request.max_engines);
                 let total = request.game.moves.len() + 1;
                 let mut evals = if request.passes.is_empty() {
-                    // The real engine returns the seed unchanged when there is no pass left to run.
+                    // Mirror real `analyse_game_with`: keep every game position in order, reusing
+                    // seeds where present and leaving terminal gaps with empty lines.
+                    let fens = game_positions(request.game).unwrap_or_default();
+                    let positions = fens
+                        .into_iter()
+                        .map(|fen| {
+                            request
+                                .seed
+                                .iter()
+                                .rev()
+                                .find(|e| e.fen == fen)
+                                .cloned()
+                                .unwrap_or(PositionEval {
+                                    fen,
+                                    depth: 0,
+                                    lines: Vec::new(),
+                                    source: None,
+                                })
+                        })
+                        .collect();
                     GameEvals {
                         game_id: request.game.id.clone(),
                         profile: testing::profile(),
-                        positions: request.seed.to_vec(),
+                        positions,
                     }
                 } else {
                     deep_evals(request.game, 0)
@@ -1961,6 +2315,154 @@ mod tests {
             state.snapshot().ms_per_position,
             [None, Some(50), None],
             "an unknown rung is ignored"
+        );
+    }
+
+    fn build_with_workers(
+        settings: Settings,
+        delay: Option<Duration>,
+        workers: usize,
+        profile_key: Option<String>,
+    ) -> Harness {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let archive = Archive::open(&dir.path().join("openply.sqlite")).expect("archive");
+        let game = testing::game();
+        archive.upsert_game(&game).expect("store game");
+        let archive = Arc::new(Mutex::new(archive));
+        let sink = Arc::new(Sink::default());
+        let (queue, jobs, state) = AnalysisQueue::new(sink.clone());
+        let (runner, log) = FakeRunner::with_workers(delay, workers, profile_key);
+        let engine = Arc::new(EngineState::new());
+        let worker = Worker {
+            archive: archive.clone(),
+            runner: Box::new(runner),
+            events: sink.clone(),
+            settings: Arc::new(FixedSettings(settings)),
+            state: state.clone(),
+            engine: engine.clone(),
+        };
+        tokio::spawn(worker.run(jobs));
+        Harness {
+            _dir: dir,
+            archive,
+            queue,
+            state,
+            sink,
+            log,
+            engine,
+            game,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn batch_requests_skip_intermediate_passes_unless_prioritised() {
+        let harness = harness(Settings::default(), None);
+        harness.add_game("chesscom:b1");
+        harness.queue.set_paused(true);
+
+        let first = harness.id();
+        harness
+            .queue
+            .request_batch(&items(&[&first, "chesscom:b1"]), Deep);
+        // Prioritising b1 moves it first and restores progressive passes for immediate UI feedback.
+        assert!(harness.queue.prioritise("chesscom:b1"));
+        let snapshot = harness.queue.snapshot();
+        assert_eq!(snapshot.queued[0].id, "chesscom:b1");
+        assert_eq!(snapshot.queued[0].first_rung, 0);
+        assert_eq!(snapshot.queued[1].id, first);
+        assert_eq!(snapshot.queued[1].first_rung, 1);
+
+        harness.queue.set_paused(false);
+        wait_for_n(AnalysisPhase::Complete, 2, &harness.sink).await;
+        harness.idle().await;
+
+        let passes = lock(&harness.log.passes).clone();
+        assert_eq!(passes.len(), 2);
+        assert_eq!(
+            passes[0].len(),
+            2,
+            "prioritised game runs progressive fast+deep passes: {passes:?}"
+        );
+        assert_eq!(
+            passes[1].len(),
+            1,
+            "background batch game jumps directly to depth 18: {passes:?}"
+        );
+        assert_eq!(passes[1][0].limit, SearchLimit::Depth(18));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_workers_analyse_multiple_games_in_parallel() {
+        let harness = build_with_workers(Settings::default(), Some(Duration::from_millis(12)), 3, None);
+        for id in ["chesscom:m1", "chesscom:m2", "chesscom:m3", "chesscom:m4"] {
+            harness.add_game(id);
+        }
+        let first = harness.id();
+        let ids = [
+            first.as_str(),
+            "chesscom:m1",
+            "chesscom:m2",
+            "chesscom:m3",
+            "chesscom:m4",
+        ];
+        harness.queue.request_batch(&items(&ids), Fast);
+
+        wait_for_n(AnalysisPhase::Complete, 5, &harness.sink).await;
+        harness.idle().await;
+
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 5);
+        let peak = harness.log.max_in_flight.load(Ordering::SeqCst);
+        assert!(
+            (2..=3).contains(&peak),
+            "expected 2..=3 games running concurrently, saw peak {peak}"
+        );
+        assert!(
+            harness
+                .sink
+                .snapshots()
+                .iter()
+                .any(|s| s.active_games.len() >= 2 && s.workers == 3),
+            "snapshots report concurrent active games and worker count"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn single_game_with_idle_workers_borrows_all_pool_engines() {
+        let harness = build_with_workers(Settings::default(), None, 4, None);
+        harness.queue.request(&harness.id(), Fast);
+        wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(lock(&harness.log.max_engines).clone(), vec![4]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cross_game_local_cache_seeds_shared_positions_on_subsequent_games() {
+        let profile_key = crate::local_cache::profile_cache_key(&testing::profile());
+        let harness = build_with_workers(Settings::default(), None, 1, Some(profile_key));
+        harness.add_game("chesscom:same-opening");
+
+        // Analyse game 1 to Deep (depth 18): populates the cross-game local eval cache.
+        harness.queue.request(&harness.id(), Deep);
+        wait_for_n(AnalysisPhase::Complete, 1, &harness.sink).await;
+        harness.idle().await;
+
+        // Game 2 has the exact same positions: seeded from the local cache at depth 18 so it needs
+        // zero engine search passes!
+        harness.queue.request("chesscom:same-opening", Deep);
+        wait_for_n(AnalysisPhase::Complete, 2, &harness.sink).await;
+        harness.idle().await;
+
+        let passes = lock(&harness.log.passes).clone();
+        assert_eq!(passes.len(), 2);
+        assert_eq!(passes[0].len(), 2, "first game ran fast + deep");
+        assert!(
+            passes[1].is_empty(),
+            "second game reused cached local evals and skipped all search passes: {passes:?}"
+        );
+        assert_eq!(
+            lock(&harness.log.seeds)[1],
+            harness.game.moves.len(),
+            "all non-terminal positions were seeded from the local cache"
         );
     }
 }

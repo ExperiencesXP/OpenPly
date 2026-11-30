@@ -118,6 +118,13 @@ describe('QueueModel', () => {
     expect(model.paused).toBe(false);
   });
 
+  it('counts all concurrent active games alongside waiting games', () => {
+    const { model, push } = setup();
+    push(snap({ active: entry('a'), activeGames: [entry('a'), entry('b')], queued: [entry('c')], queuedCount: 1, workers: 2 }));
+    expect(model.count).toBe(3);
+    expect(model.view()?.running).toBe(2);
+  });
+
   it('unsubscribes everywhere on dispose', async () => {
     const { model, off } = setup();
     await Promise.resolve();

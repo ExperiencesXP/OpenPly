@@ -1,5 +1,5 @@
 import type { AppSource, QueueSnapshot, Unsubscribe } from '../data/appTypes';
-import { queueView, type QueueView } from '../logic/queue';
+import { activeEntries, queueView, type QueueView } from '../logic/queue';
 import type { LiveModel } from './live';
 
 type Listener = (snapshot: QueueSnapshot | null) => void;
@@ -52,7 +52,7 @@ export class QueueModel {
   private apply(snapshot: QueueSnapshot): void {
     this.version++;
     this.snapshot = snapshot;
-    if (!snapshot.active && snapshot.queuedCount === 0) this.finished = 0;
+    if (activeEntries(snapshot).length === 0 && snapshot.queuedCount === 0) this.finished = 0;
     this.emit();
   }
 
@@ -63,7 +63,7 @@ export class QueueModel {
 
   /** Games running or waiting. */
   get count(): number {
-    return this.snapshot ? this.snapshot.queuedCount + (this.snapshot.active ? 1 : 0) : 0;
+    return this.snapshot ? this.snapshot.queuedCount + activeEntries(this.snapshot).length : 0;
   }
 
   get paused(): boolean {
