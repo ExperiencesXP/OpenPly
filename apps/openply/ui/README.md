@@ -54,12 +54,12 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 - **Layout rule** (review, `logic/layout.ts`): rail when `(width - 320) >= 420 && height >= 480`, else stack, measured
   on the review's own container (the window minus the navigation). The board size is computed in JS, so coach text can
   never resize it; the eval bar always has the board's exact height.
+- **Colours**: green better, red threat, orange main idea / hover, blue only for the opponent's plan. No emoji; class
+  icons are drawn SVG.
 - **Saved positions** (bookmarks, notes, named branches) live in the archive (`list_review_bookmarks` /
   `save_review_bookmarks`, schema v5). `data/reviewBookmarks.ts` keeps a synchronous in-memory copy and writes the
   whole list back in order. On first start it merges any bookmarks left in localStorage into the archive and clears
   them from the webview. Without the commands (the browser preview, an older shell) it keeps using localStorage.
-- **Colours**: green better, red threat, orange main idea / hover, blue only for the opponent's plan. No emoji; class
-  icons are drawn SVG.
 
 ## Backend gaps (what the UI calls that the shell does not have yet)
 
