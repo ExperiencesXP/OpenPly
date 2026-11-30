@@ -54,6 +54,10 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 - **Layout rule** (review, `logic/layout.ts`): rail when `(width - 320) >= 420 && height >= 480`, else stack, measured
   on the review's own container (the window minus the navigation). The board size is computed in JS, so coach text can
   never resize it; the eval bar always has the board's exact height.
+- **Review tools** (`ui/reviewTools.ts`): one row, never wrapping. Compare, Threat and Play out are chips; every other
+  tool goes in the **More** menu, and an open menu tool is promoted to the row until it is closed. New review features
+  register in `reviewTools()` instead of adding chips. The coach card's footer holds only actions about the current move,
+  and the top bar's secondary icons fold into a menu in the stack layout.
 - **Colours**: green better, red threat, orange main idea / hover, blue only for the opponent's plan. No emoji; class
   icons are drawn SVG.
 

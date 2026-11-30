@@ -1,0 +1,98 @@
+import { isSpoilerHidden } from '../state/selectors';
+import type { AppState } from '../state/store';
+import { escapeHtml, icons } from './icons';
+
+/**
+ * The review's tool row. One line, always: a few primary tools as chips, everything else in a
+ * "More" menu. A tool in the menu that is currently open is promoted to the row so the user can
+ * see (and close) what is showing. New review features register here instead of adding chips.
+ *
+ * Pin, spoiler-free and PGN export are not listed: the top bar already carries them as icons.
+ */
+export interface ReviewTool {
+  id: string;
+  action: string;
+  icon: string;
+  label: string;
+  /** One short line under the label in the menu. */
+  hint: string;
+  tier: 'primary' | 'more';
+  pressed: boolean;
+  disabled: boolean;
+  /** Extra data attributes for the button (already escaped). */
+  data?: string;
+}
+
+export function reviewTools(s: AppState): ReviewTool[] {
+  const spoiler = isSpoilerHidden(s);
+  return [
+    {
+      id: 'compare',
+      action: 'openCompare',
+      icon: icons.columns(14),
+      label: 'Compare',
+      hint: 'Your move beside the engine’s lines',
+      tier: 'primary',
+      pressed: !!s.compare,
+      disabled: spoiler,
+    },
+    {
+      id: 'threat',
+      action: 'openThreat',
+      icon: icons.shield(14),
+      label: 'Threat',
+      hint: 'What the opponent wanted here',
+      tier: 'primary',
+      pressed: !!s.threat,
+      disabled: spoiler,
+    },
+    {
+      id: 'playout',
+      action: 'startPlayout',
+      icon: icons.swords(14),
+      label: 'Play out',
+      hint: 'Play on from here against the engine',
+      tier: 'primary',
+      pressed: !!s.playout,
+      disabled: spoiler,
+    },
+    {
+      id: 'tablebase',
+      action: 'toggleTablebase',
+      icon: icons.tablebase(14),
+      label: 'Tablebase',
+      hint: 'Perfect play with 7 pieces or fewer',
+      tier: 'more',
+      pressed: s.tablebase.open,
+      disabled: spoiler,
+    },
+    {
+      id: 'findInGames',
+      action: 'toggleFindInGames',
+      icon: icons.search(14),
+      label: 'In my games',
+      hint: 'Other games that reached this position',
+      tier: 'more',
+      pressed: s.positionMatches.open,
+      disabled: false,
+    },
+  ];
+}
+
+function chip(t: ReviewTool): string {
+  return `<button class="chip-btn" data-action="${t.action}" data-tool="${t.id}" aria-pressed="${t.pressed}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''} title="${escapeHtml(t.hint)}">${t.icon}<span>${escapeHtml(t.label)}</span></button>`;
+}
+
+function menuItem(t: ReviewTool): string {
+  return `<button class="tm-item" role="menuitem" data-action="${t.action}" data-tool="${t.id}" aria-pressed="${t.pressed}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''}><span class="tm-ico">${t.icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(t.label)}</span><span class="tm-hint">${escapeHtml(t.hint)}</span></span></button>`;
+}
+
+/** The tool row's markup: primary chips, open overflow tools, then the More menu. */
+export function renderReviewTools(s: AppState, tools: ReviewTool[] = reviewTools(s)): string {
+  const row = tools.filter((t) => t.tier === 'primary' || t.pressed);
+  const menu = tools.filter((t) => t.tier === 'more');
+  const more = menu.length
+    ? `<details class="tools-more"><summary class="chip-btn" aria-label="More review tools" title="More review tools">${icons.more(14)}<span>More</span></summary><div class="tm-menu" role="menu">${menu.map(menuItem).join('')}</div></details>`
+    : '';
+  return `<div class="tools-row" role="toolbar" aria-label="Review tools">${row.map(chip).join('')}${more}</div>`;
+}
