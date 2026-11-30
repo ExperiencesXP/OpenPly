@@ -417,3 +417,77 @@ button.ct-n:hover {
   padding-left: 14px;
   list-style: disc;
 }
+
+/* ---- This game against the owner's usual level (logic/personal.ts) ---- */
+.acc-vs {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.acc-vs b {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.acc-vs[data-tone='up'] b {
+  color: var(--c-best);
+}
+.acc-vs[data-tone='down'] b {
+  color: var(--c-mistake);
+}
+
+/* ---- Missed wins and swindles ---- */
+.cv-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cv-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 6px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--text-faint);
+}
+.cv-row:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.cv-tag {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+.cv-tag[data-tone='missed'] {
+  color: var(--c-mistake);
+  background: color-mix(in srgb, var(--c-mistake) 14%, transparent);
+}
+.cv-tag[data-tone='saved'] {
+  color: var(--c-best);
+  background: color-mix(in srgb, var(--c-best) 14%, transparent);
+}
+.cv-move {
+  font-weight: var(--fw-bold);
+  color: var(--text);
+  white-space: nowrap;
+}
+.cv-eval {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

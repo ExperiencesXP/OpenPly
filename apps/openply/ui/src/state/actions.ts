@@ -34,6 +34,7 @@ import {
   turnOf,
   userColor,
 } from './selectors';
+import type { InsightsReport } from '../data/insightsTypes';
 import type { LiveModel } from './live';
 import type { ExploreState, PendingGame, Store, Variation } from './store';
 
@@ -67,6 +68,8 @@ export class Controller {
   private loadToken = 0;
   /** A ply from a link, applied once the game's summary has loaded. */
   private openPly: number | null = null;
+  /** One insights report per speed for the session: the owner's history changes slowly. */
+  private personalReports = new Map<string, Promise<InsightsReport>>();
   private stopCloudPreview: (() => void) | null;
   private coverageRun = 0;
   private cloudInFlight: Promise<void> | null = null;
@@ -321,8 +324,33 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
+    void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) this.openAt(this.openPly);
+  }
+
+  /**
+   * Load the owner's own history for the personal context (habits, usual level). Only for a game
+   * with exactly one owner side, and silently skipped when insights are unavailable: the review
+   * never depends on it.
+   */
+  private async loadPersonal(id: string, bundle: ReviewBundle): Promise<void> {
+    if (this.s.personal?.gameId !== id) this.store.set({ personal: null });
+    if (!bundle.game.user_color || typeof this.source.getInsights !== 'function') return;
+    const speed = bundle.game.time_control.speed ?? null;
+    const key = speed ?? 'any';
+    let pending = this.personalReports.get(key);
+    if (!pending) {
+      pending = this.source.getInsights({ speed, tz_offset_min: new Date().getTimezoneOffset() });
+      this.personalReports.set(key, pending);
+      pending.catch(() => this.personalReports.delete(key));
+    }
+    try {
+      const report = await pending;
+      if (this.s.gameId === id) this.store.set({ personal: { gameId: id, report, loadedAt: Date.now() } });
+    } catch {
+      /* no personal context: the review is complete without it */
+    }
   }
 
   /** Open the real game immediately, with SAN/FEN navigation but no invented analysis. */

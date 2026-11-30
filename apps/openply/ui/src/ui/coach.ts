@@ -21,6 +21,7 @@ import { renderGradeExplainCard } from './reviewPanels';
 import { userColor } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
+import { habitLine } from '../logic/personal';
 import './brilliant.css';
 
 /** One quiet line after the coach's sentences: how hard the position was, from the stored engine lines. */
@@ -252,6 +253,13 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const extra = fact ? `<span class="tc-fact" data-kind="${fact.kind}">${escapeHtml(fact.text)}</span>` : '';
     parts.push(`<p class="time-clause">${icons.clock(14)}<span>${[clause, extra].filter(Boolean).join(' ')}</span></p>`);
   }
+  // The player's own recurring pattern behind this error, from their history at this speed.
+  const habit = s.personal?.gameId === s.gameId && s.personal
+    ? habitLine(s.personal.report, p, s.bundle.game.user_color, s.bundle.principles)
+    : null;
+  if (habit) {
+    parts.push(`<p class="habit-line" data-kind="${habit.kind}" title="From your analysed games at this time control">${icons.retry(14)}<span><b>Your pattern.</b> ${escapeHtml(habit.text)}</span></p>`);
+  }
   // How hard the position was: a footnote after the coach's own words, so it never pushes them
   // out of a short card.
   const difficulty = moveDifficulty(p, plyPosition(s, p.ply));
@@ -287,7 +295,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
