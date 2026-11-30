@@ -255,7 +255,7 @@ pub fn speed_for_platform(tc: &TimeControl, platform: Platform) -> Option<Speed>
     match platform {
         Platform::ChessCom => speed_chesscom(tc),
         Platform::Lichess => speed_lichess(tc),
-        Platform::Otb | Platform::Unknown => speed_fide(tc),
+        Platform::Otb | Platform::Unknown | Platform::Practice => speed_fide(tc),
     }
 }
 

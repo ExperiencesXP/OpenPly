@@ -905,6 +905,7 @@ mod tests {
                 })
                 .collect(),
             opening: None,
+            origin: None,
             pgn: String::new(),
             tags: Vec::new(),
             favourite: false,

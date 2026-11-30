@@ -13,6 +13,7 @@ import {
   namesFromTitle,
   needsMore,
   openingFromSubtitle,
+  originLabel,
   outcomeFor,
   passPercent,
   queryFromFilters,
@@ -42,6 +43,21 @@ describe('queryFromFilters', () => {
     expect(q.limit).toBe(PAGE_SIZE);
     expect(q.offset).toBe(200);
     expect(q.sort).toBe('newest_first');
+  });
+
+  it('hides practice games by default and filters to them when asked', () => {
+    const base = queryFromFilters(DEFAULT_FILTERS, 0);
+    expect(base.tag).toBeNull();
+    expect(base.exclude_tag).toBe('practice');
+
+    const practice = queryFromFilters({ ...DEFAULT_FILTERS, practice: true }, 0);
+    expect(practice.tag).toBe('practice');
+    expect(practice.exclude_tag).toBeNull();
+    const byPlatform = queryFromFilters({ ...DEFAULT_FILTERS, platform: 'practice' }, 0);
+    expect(byPlatform.tag).toBe('practice');
+    expect(byPlatform.exclude_tag).toBeNull();
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, practice: true })).toBe(1);
+    expect(filterChips({ ...DEFAULT_FILTERS, practice: true })).toEqual([{ label: 'Practice games', clear: 'practice' }]);
   });
 
   it('trims the player and upper-cases the ECO code', () => {
@@ -124,6 +140,12 @@ describe('row facts', () => {
     expect(namesFromTitle('A vs B')).toEqual({ white: 'A', black: 'B' });
     expect(openingFromSubtitle('Sicilian Defense \u00b7 0-1')).toBe('Sicilian Defense');
     expect(openingFromSubtitle('Game \u00b7 1-0')).toBeNull();
+  });
+
+  it('names a practice origin by ply and source game, with a start-position form', () => {
+    expect(originLabel({ ply: 17, label: 'Alice vs Bob' })).toBe('Ply 17 from Alice vs Bob');
+    expect(originLabel({ ply: 0, label: 'Alice vs Bob' })).toBe('Start position of Alice vs Bob');
+    expect(originLabel({ ply: 9, label: '  ' })).toBe('Ply 9 from another game');
   });
 });
 

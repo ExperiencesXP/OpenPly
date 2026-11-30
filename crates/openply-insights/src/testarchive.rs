@@ -65,6 +65,7 @@ pub fn real_game(
             opening.into(),
             Some(6),
         )),
+        origin: None,
         pgn: format!("[Event \"t{i}\"]\n\n*\n"),
         tags: vec![],
         favourite: false,

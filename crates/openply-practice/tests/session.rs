@@ -17,6 +17,7 @@ fn fixture() -> (PracticeGameInput, Vec<PositionEval>) {
         result: GameResult::BlackWins,
         started_at: 100,
         moves: parsed.moves.clone(),
+        origin: None,
     };
     let game = build_practice_game(&input, 1_000).unwrap();
     let fens = game_fens(&game).unwrap();
@@ -50,6 +51,7 @@ fn a_practice_game_is_legal_tagged_and_graded_by_the_existing_pipeline() {
     let game = build_practice_game(&input, 1_000).unwrap();
     assert!(game.id.as_str().starts_with("practice:"));
     assert_eq!(game.tags, vec!["practice"]);
+    assert_eq!(game.platform, openply_core::Platform::Practice);
     assert_eq!(game.user_color, Some(Color::Black));
     assert_eq!(game.result, GameResult::BlackWins);
     assert_eq!(game.moves.len(), 4);

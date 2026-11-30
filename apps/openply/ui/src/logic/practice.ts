@@ -8,7 +8,7 @@ import type {
   TablebaseResponse,
 } from '../data/appTypes';
 import { legalDests, playUci } from '../data/chessutil';
-import type { Color, GameResult, MoveRecord, PositionEvaluation } from '../data/types';
+import type { Color, GameOrigin, GameResult, MoveRecord, PositionEvaluation } from '../data/types';
 
 export interface PracticeSessionOptions {
   lesson?: PracticeLesson;
@@ -18,6 +18,8 @@ export interface PracticeSessionOptions {
   exact?: boolean;
   startedAt?: number;
   seed?: number;
+  /** Set when the session begins from a position inside an archived game. */
+  origin?: GameOrigin | null;
 }
 
 /** Interactive play state. The view only renders this object and forwards board/actions to it. */
@@ -25,6 +27,7 @@ export class PracticeSession {
   readonly userColor: Color;
   readonly lesson: PracticeLesson | null;
   readonly rating: number | null;
+  readonly origin: GameOrigin | null;
   judging: 'exact' | 'approximate' = 'approximate';
   feedback = '';
   moves: MoveRecord[] = [];
@@ -53,6 +56,7 @@ export class PracticeSession {
     this.chess = new Chess(this.initialFen);
     this.userColor = options.userColor ?? (this.chess.turn() === 'w' ? 'w' : 'b');
     this.rating = options.rating ?? null;
+    this.origin = options.origin ?? null;
     this.exactRequested = options.exact === true && this.lesson != null;
     this.startedAt = options.startedAt ?? Date.now();
     this.seed = options.seed ?? 1;
@@ -256,6 +260,7 @@ export class PracticeSession {
       result: this.result,
       started_at: this.startedAt,
       moves: this.moves,
+      origin: this.origin,
     };
     const review = await this.source.practiceFinish(input, [...this.evaluations.values()]);
     if (this.lesson) {

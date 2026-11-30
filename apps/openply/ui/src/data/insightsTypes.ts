@@ -5,7 +5,7 @@ import type { Color, MoveClass, Phase, PrincipleId, Speed } from './types';
  * (crates/openply-insights/src/model.rs). Field names are snake_case as on the wire.
  */
 
-export type InsightsPlatform = 'chesscom' | 'lichess' | 'otb' | 'unknown';
+export type InsightsPlatform = 'chesscom' | 'lichess' | 'otb' | 'unknown' | 'practice';
 
 /** `get_insights(filter)`. Every field is optional; they combine with AND. */
 export interface InsightsFilterWire {
