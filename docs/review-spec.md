@@ -107,7 +107,11 @@ inclusive" (as in the Criterion column) and documents it.
 - **Turning point** (R3's "Critical"): marks the moves where the game was decided; feeds the
   insights engine. Shown as a small marker, not as a 12th class.
 - **Risky**: a move that scores well in the human/reference database but is dubious to the engine
-  (R2 rec 14). Arrives later, once a reference database exists.
+  (R2 rec 14). Until a reference database exists, the layer uses what the stored analysis knows: an
+  Inaccuracy or Mistake after which the opponent had exactly one good reply (within 0.05 EP of
+  their best) and every other stored reply cost at least 0.10 EP. The move list marks it `!?`, and
+  the coach names the one reply and whether it was found (`ui/src/logic/risky.ts`). It never
+  changes a grade.
 - **Custom labels (decided, Q1):** class names default to chess.com's. The user can rename any
   class in settings (for example Brilliant → "Sigma", Blunder → "Clown"). Labels are display text
   only: criteria, colours, counts and exports always use the canonical class id.

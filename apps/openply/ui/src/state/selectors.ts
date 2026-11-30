@@ -1,3 +1,4 @@
+import { riskyMove, type RiskyMove } from '../logic/risky';
 import { Chess } from 'chess.js';
 import { accuracyReports } from '../data/derive';
 import { legalDests } from '../data/chessutil';
@@ -63,6 +64,16 @@ export function plyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
 
 export function plyPosition(s: AppState, ply = s.ply): PlyPosition | null {
   return ply >= 1 ? (s.bundle?.positions[ply - 1] ?? null) : null;
+}
+
+/** Key of one move in the "Add to training" results. */
+export function trainingKey(gameId: string, ply: number): string {
+  return `${gameId}:${ply}`;
+}
+
+/** The Risky layer's verdict on move `p` (logic/risky.ts), from the reply position after it. */
+export function riskyAt(s: AppState, p: PlyAnalysis): RiskyMove | null {
+  return riskyMove(p, plyPosition(s, p.ply + 1), s.bundle?.analysis.plies[p.ply] ?? null);
 }
 
 export function plyNote(s: AppState, ply = s.ply): CoachNote | null {

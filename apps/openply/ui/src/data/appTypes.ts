@@ -18,7 +18,7 @@ import type {
   AnalysisDepth,
 } from './types';
 import type {
-  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
+  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewSource } from './source';
@@ -313,6 +313,8 @@ export interface AppSource extends ReviewSource {
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]>;
   dailyPuzzle(date: string): Promise<Puzzle | null>;
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration>;
+  /** "Add to training": one reviewed error becomes a puzzle. Desktop: `add_training_puzzle`. */
+  addTrainingPuzzle?(gameId: string, ply: number): Promise<TrainingAdd>;
   recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome>;
   puzzleStats(): Promise<PuzzleStats>;
   puzzleHistory(limit: number): Promise<AttemptRecord[]>;

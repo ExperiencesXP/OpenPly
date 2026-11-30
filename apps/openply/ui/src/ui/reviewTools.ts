@@ -1,4 +1,5 @@
-import { isSpoilerHidden } from '../state/selectors';
+import { retryEligible } from '../data/types';
+import { isSpoilerHidden, trainingKey } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { escapeHtml, icons } from './icons';
 
@@ -23,9 +24,14 @@ export interface ReviewTool {
   data?: string;
 }
 
-export function reviewTools(s: AppState): ReviewTool[] {
+/** What the backend can do; tools it cannot serve are left out rather than shown disabled. */
+export interface ToolCapabilities {
+  training: boolean;
+}
+
+export function reviewTools(s: AppState, caps: ToolCapabilities = { training: false }): ReviewTool[] {
   const spoiler = isSpoilerHidden(s);
-  return [
+  const tools: ReviewTool[] = [
     {
       id: 'compare',
       action: 'openCompare',
@@ -77,6 +83,30 @@ export function reviewTools(s: AppState): ReviewTool[] {
       disabled: false,
     },
   ];
+  if (caps.training) tools.push(trainingTool(s, spoiler));
+  return tools;
+}
+
+/** "Add to training": only for an error at the current move, and once per move. */
+function trainingTool(s: AppState, spoiler: boolean): ReviewTool {
+  const p = s.bundle?.analysis.plies[s.ply - 1];
+  const status = s.gameId ? s.training[trainingKey(s.gameId, s.ply)] : undefined;
+  const isError = !!p && retryEligible(p.class);
+  const done = status === 'added' || status === 'already_there';
+  return {
+    id: 'training',
+    action: 'addToTraining',
+    icon: done ? icons.check(14) : icons.plus(14),
+    label: done ? 'In training' : status === 'busy' ? 'Adding…' : 'Add to training',
+    hint: done
+      ? 'Waiting in Train \u2192 Puzzles'
+      : isError
+        ? 'Drill this move later in Train \u2192 Puzzles'
+        : 'Step to an inaccuracy, mistake or blunder',
+    tier: 'more',
+    pressed: false,
+    disabled: spoiler || !isError || done || status === 'busy' || !!s.explore,
+  };
 }
 
 function chip(t: ReviewTool): string {

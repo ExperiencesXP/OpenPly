@@ -26,6 +26,8 @@ pub const KEY_VOICE: &str = "voice";
 pub const KEY_THEME: &str = "theme";
 pub const KEY_ACCURACY_METHOD: &str = "accuracy_method";
 pub const KEY_TURNING_POINT_LAYER: &str = "turning_point_layer";
+/// Optional class layer (spec 3.2), off by default: marks practical tries (see the UI's logic/risky.ts).
+pub const KEY_RISKY_LAYER: &str = "risky_layer";
 pub const KEY_CLASS_LABELS: &str = "class_labels";
 pub const KEY_ENGINE_PATH: &str = "engine.path";
 pub const KEY_ENGINE_DEPTHS: &str = "engine.depths";
@@ -134,6 +136,9 @@ pub struct Settings {
     pub theme: ThemeName,
     pub accuracy_method: AccuracyMethod,
     pub turning_point_layer: bool,
+    /// Optional "Risky" layer; `None` from older clients means off.
+    #[serde(default)]
+    pub risky_layer: Option<bool>,
     /// User labels per canonical class id; a missing entry means chess.com's default name.
     pub class_labels: BTreeMap<MoveClass, String>,
     /// Explicit engine binary. `None` = use discovery.
@@ -181,6 +186,7 @@ impl Default for Settings {
             theme: ThemeName::Dark,
             accuracy_method: AccuracyMethod::Lichess,
             turning_point_layer: false,
+            risky_layer: Some(false),
             class_labels: BTreeMap::new(),
             engine_path: None,
             engine_depths: None,
@@ -208,6 +214,7 @@ impl std::fmt::Debug for Settings {
             .field("theme", &self.theme)
             .field("accuracy_method", &self.accuracy_method)
             .field("turning_point_layer", &self.turning_point_layer)
+            .field("risky_layer", &self.risky_layer)
             .field("class_labels", &self.class_labels)
             .field("engine_path", &self.engine_path)
             .field("engine_depths", &self.engine_depths)
@@ -261,6 +268,7 @@ impl Settings {
         if let Some(value) = read(archive, KEY_TURNING_POINT_LAYER) {
             settings.turning_point_layer = value;
         }
+        settings.risky_layer = Some(read(archive, KEY_RISKY_LAYER).unwrap_or(false));
         if let Some(value) = read(archive, KEY_CLASS_LABELS) {
             settings.class_labels = value;
         }
@@ -290,6 +298,7 @@ impl Settings {
             (KEY_THEME, serde_json::to_value(&self.theme)?),
             (KEY_ACCURACY_METHOD, serde_json::to_value(&self.accuracy_method)?),
             (KEY_TURNING_POINT_LAYER, serde_json::to_value(&self.turning_point_layer)?),
+            (KEY_RISKY_LAYER, serde_json::to_value(self.risky_layer.unwrap_or(false))?),
             (KEY_CLASS_LABELS, serde_json::to_value(&self.class_labels)?),
             (KEY_ENGINE_PATH, serde_json::to_value(&self.engine_path)?),
             (KEY_ENGINE_DEPTHS, serde_json::to_value(&self.engine_depths)?),
@@ -508,6 +517,7 @@ mod tests {
             theme: ThemeName::Light,
             accuracy_method: AccuracyMethod::ChessComStyle,
             turning_point_layer: true,
+            risky_layer: Some(true),
             ..Settings::default()
         };
         settings

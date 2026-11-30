@@ -18,7 +18,7 @@ import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
-import { userColor } from '../state/selectors';
+import { riskyAt, userColor } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
 import { habitLine } from '../logic/personal';
@@ -247,6 +247,13 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+  // Optional Risky layer: a dubious move that left the opponent a single good reply.
+  const risky = s.settings.risky_layer ? riskyAt(s, p) : null;
+  if (risky) {
+    const opp = p.color === 'w' ? 'Black' : 'White';
+    const outcome = risky.found ? `${opp} found it.` : `${opp} missed it.`;
+    parts.push(`<p class="risky-line"><span class="risky-glyph" aria-hidden="true">!?</span><span><b>Risky.</b> Only <span class="sp sp-move" data-hover-uci="${escapeHtml(risky.refutationUci)}" tabindex="0">${escapeHtml(risky.refutationSan)}</span> held for ${opp}; every other reply cost at least ${Math.round(risky.trapGap * 100)}% of the expected score. ${outcome}</span></p>`);
+  }
   const fact = thinkFact(s.bundle.analysis.plies, p.ply);
   if (note.time.length || fact) {
     const clause = note.time.length ? spansToHtml(note.time, p.class, s.settings) : '';
@@ -295,7 +302,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
