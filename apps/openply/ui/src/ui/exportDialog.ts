@@ -1,5 +1,5 @@
 import type { AnnotatedPgnExport, AppSource, ExportPgnOptions } from '../data/appTypes';
-import { readReviewBookmarks, type ReviewBookmark } from '../data/reviewBookmarks';
+import { readReviewBookmarks, reviewBookmarksReady, type ReviewBookmark } from '../data/reviewBookmarks';
 import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
 import { bookmarksToExportPayload, branchFromBundleBestLine, renderAnnotatedPgn } from '../logic/pgnExport';
 import { classLabel } from './format';
@@ -69,7 +69,18 @@ export class ExportPgnDialog {
     });
   }
 
+  private opening = false;
+
   open(bundle: ReviewBundle): void {
+    if (this.opening) return;
+    this.opening = true;
+    void reviewBookmarksReady().then(() => {
+      this.opening = false;
+      this.show(bundle);
+    });
+  }
+
+  private show(bundle: ReviewBundle): void {
     this.bundle = bundle;
     this.status = '';
     try {

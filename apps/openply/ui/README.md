@@ -63,6 +63,10 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
   and a one-line session bar above the tool row steps through them across games (each stop is a `#/review/<id>?ply=`).
 - **Colours**: green better, red threat, orange main idea / hover, blue only for the opponent's plan. No emoji; class
   icons are drawn SVG.
+- **Saved positions** (bookmarks, notes, named branches) live in the archive (`list_review_bookmarks` /
+  `save_review_bookmarks`, schema v5). `data/reviewBookmarks.ts` keeps a synchronous in-memory copy and writes the
+  whole list back in order. On first start it merges any bookmarks left in localStorage into the archive and clears
+  them from the webview. Without the commands (the browser preview, an older shell) it keeps using localStorage.
 
 ## Backend gaps (what the UI calls that the shell does not have yet)
 

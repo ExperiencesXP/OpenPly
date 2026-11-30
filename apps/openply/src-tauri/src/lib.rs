@@ -223,6 +223,8 @@ pub fn run() {
             ipc::get_game,
             ipc::get_analysis,
             ipc::set_favourite,
+            ipc::list_review_bookmarks,
+            ipc::save_review_bookmarks,
             ipc::get_coach_notes,
             ipc::get_summary_line,
             ipc::grade_branch_move,
