@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
-use openply_core::archive::{Archive, GameQuery, GameSummary, OwnerSide, UpsertOutcome};
+use openply_core::archive::{
+    Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark, UpsertOutcome,
+};
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
     MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult, Speed,
@@ -403,6 +405,17 @@ impl Backend {
     /// archive is `GameNotFound` rather than a silent no-op, so the UI can revert the star honestly.
     pub fn set_favourite(&self, id: &str, favourite: bool) -> Result<(), AppError> {
         lock(&self.archive).set_favourite(&GameId(id.to_string()), favourite)?;
+        Ok(())
+    }
+
+    /// Every saved review position (bookmarks, notes and named branches), newest first.
+    pub fn review_bookmarks(&self) -> Result<Vec<ReviewBookmark>, AppError> {
+        Ok(lock(&self.archive).review_bookmarks()?)
+    }
+
+    /// Replace the saved review positions with the UI's list, in one archive transaction.
+    pub fn save_review_bookmarks(&self, items: &[ReviewBookmark]) -> Result<(), AppError> {
+        lock(&self.archive).replace_review_bookmarks(items, crate::now_ms())?;
         Ok(())
     }
 
@@ -2370,6 +2383,26 @@ mod tests {
             backend.set_favourite("chesscom:none", true),
             Err(AppError::GameNotFound(_))
         ));
+    }
+
+    #[test]
+    fn review_bookmarks_persist_through_the_backend() {
+        let (_dir, backend) = backend();
+        assert!(backend.review_bookmarks().unwrap().is_empty());
+        let item = ReviewBookmark {
+            game_id: "lichess:abc".into(),
+            ply: 7,
+            position: "Ply 7 · Nf3".into(),
+            game: "A – B".into(),
+            note: "Why not d4?".into(),
+            branches: Some(serde_json::json!([])),
+        };
+        backend
+            .save_review_bookmarks(std::slice::from_ref(&item))
+            .unwrap();
+        assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
+        backend.save_review_bookmarks(&[]).unwrap();
+        assert!(backend.review_bookmarks().unwrap().is_empty());
     }
 
     #[test]

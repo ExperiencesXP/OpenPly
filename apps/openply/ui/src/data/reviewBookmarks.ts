@@ -58,13 +58,128 @@ function isBookmark(value: unknown): value is ReviewBookmark {
     (item.branches === undefined || (Array.isArray(item.branches) && item.branches.every(isNamedBranch)));
 }
 
-export function readReviewBookmarks(): ReviewBookmark[] {
+/**
+ * Where saved positions live. In the desktop app that is the archive (`list_review_bookmarks` /
+ * `save_review_bookmarks`), so notes and branches are part of the user's data like their games.
+ * Without one (the browser preview, tests, an older shell) they stay in this webview's
+ * localStorage, exactly as before.
+ *
+ * Callers read and write synchronously: with an archive connected, reads come from an in-memory
+ * copy and every write replaces the stored list in order, in the background.
+ */
+export interface ReviewBookmarkStore {
+  list(): Promise<ReviewBookmark[]>;
+  save(items: ReviewBookmark[]): Promise<void>;
+}
+
+let archive: ReviewBookmarkStore | null = null;
+let cache: ReviewBookmark[] = [];
+let ready: Promise<void> = Promise.resolve();
+let saving: Promise<void> = Promise.resolve();
+let reportError: (error: unknown) => void = () => {};
+
+function readLocal(): ReviewBookmark[] {
   const raw = localStorage.getItem(KEY);
   if (!raw) return [];
-  const items: unknown = JSON.parse(raw);
+  let items: unknown;
+  try {
+    items = JSON.parse(raw);
+  } catch {
+    // Keep the unreadable value aside instead of letting the next save overwrite it.
+    try {
+      localStorage.setItem(`${KEY}.unreadable`, raw);
+    } catch {
+      /* storage full or blocked: nothing more to keep */
+    }
+    return [];
+  }
   return Array.isArray(items) ? items.filter(isBookmark) : [];
 }
 
+/** Archive items win for the same game and ply; local-only ones follow, in their own order. */
+export function mergeReviewBookmarks(primary: ReviewBookmark[], extra: ReviewBookmark[]): ReviewBookmark[] {
+  const key = (b: ReviewBookmark) => `${b.gameId}\u0000${b.ply}`;
+  const seen = new Set(primary.map(key));
+  return [...primary, ...extra.filter((b) => !seen.has(key(b)))];
+}
+
+export function readReviewBookmarks(): ReviewBookmark[] {
+  return archive ? cache.slice() : readLocal();
+}
+
 export function writeReviewBookmarks(items: ReviewBookmark[]): void {
-  localStorage.setItem(KEY, JSON.stringify(items));
+  if (!archive) {
+    localStorage.setItem(KEY, JSON.stringify(items));
+    return;
+  }
+  const store = archive;
+  const snapshot = items.slice();
+  cache = snapshot;
+  // Saves run one after another, so the archive always ends with the latest list.
+  saving = saving.then(() => store.save(snapshot)).catch((error: unknown) => reportError(error));
+}
+
+/**
+ * Move saved positions into the archive. Bookmarks still in localStorage (from before this
+ * existed) are merged in once and then removed from the webview. If the archive cannot be read,
+ * localStorage stays in use for this session and nothing is lost.
+ */
+export function connectReviewBookmarks(
+  store: ReviewBookmarkStore,
+  onError: (error: unknown) => void = () => {},
+): Promise<void> {
+  reportError = onError;
+  ready = (async () => {
+    let stored: ReviewBookmark[];
+    try {
+      stored = (await store.list()).filter(isBookmark);
+    } catch (error) {
+      archive = null;
+      onError(error);
+      return;
+    }
+    let local: ReviewBookmark[] = [];
+    try {
+      local = readLocal();
+    } catch {
+      local = [];
+    }
+    archive = store;
+    cache = stored;
+    if (local.length === 0) return;
+    const merged = mergeReviewBookmarks(stored, local);
+    try {
+      await store.save(merged);
+    } catch (error) {
+      archive = null;
+      onError(error);
+      return;
+    }
+    cache = merged;
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      /* the archive has them; a leftover copy merges harmlessly next time */
+    }
+  })();
+  return ready;
+}
+
+/** Resolves once saved positions can be read (immediately without an archive). */
+export function reviewBookmarksReady(): Promise<void> {
+  return ready;
+}
+
+/** Resolves when every write so far has reached the archive. */
+export function flushReviewBookmarks(): Promise<void> {
+  return saving;
+}
+
+/** Tests: forget the archive connection and the in-memory copy. */
+export function resetReviewBookmarkStore(): void {
+  archive = null;
+  cache = [];
+  ready = Promise.resolve();
+  saving = Promise.resolve();
+  reportError = () => {};
 }
