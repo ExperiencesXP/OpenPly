@@ -2332,6 +2332,15 @@ mod tests {
     }
 
     #[test]
+    fn starring_a_game_that_is_not_stored_is_reported() {
+        let (_dir, backend) = backend();
+        assert!(matches!(
+            backend.set_favourite("chesscom:none", true),
+            Err(AppError::GameNotFound(_))
+        ));
+    }
+
+    #[test]
     fn review_bookmarks_persist_through_the_backend() {
         let (_dir, backend) = backend();
         assert!(backend.review_bookmarks().unwrap().is_empty());
@@ -2349,15 +2358,6 @@ mod tests {
         assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
         backend.save_review_bookmarks(&[]).unwrap();
         assert!(backend.review_bookmarks().unwrap().is_empty());
-    }
-
-    #[test]
-    fn starring_a_game_that_is_not_stored_is_reported() {
-        let (_dir, backend) = backend();
-        assert!(matches!(
-            backend.set_favourite("chesscom:none", true),
-            Err(AppError::GameNotFound(_))
-        ));
     }
 
     #[test]
