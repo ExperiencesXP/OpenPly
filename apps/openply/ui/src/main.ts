@@ -13,6 +13,7 @@ import './styles/insights.css';
 import './styles/openings.css';
 import './styles/principles.css';
 import './styles/train.css';
+import './styles/analysis.css';
 import './styles/puzzles.css';
 import './styles/batch.css';
 import type { AppSource } from './data/appTypes';

@@ -52,6 +52,15 @@ pub async fn review_cloud_eval(
     state.review_cloud_eval(&id, ply).await
 }
 
+/// Cloud evaluation of one position by FEN, for the analysis board.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cloud_eval_fen(
+    state: Shared<'_>,
+    fen: String,
+) -> Result<Option<PositionEval>, AppError> {
+    state.cloud_eval_fen(&fen).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn review_threat(
     state: Shared<'_>,

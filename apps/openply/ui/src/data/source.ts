@@ -30,6 +30,8 @@ export interface ReviewSource {
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
+  /** Lichess cloud evaluation of any position (the analysis board). Desktop command: `cloud_eval_fen`. */
+  cloudEvalFen?(fen: string): Promise<PositionEvaluation | null>;
   /** Saved review positions in the archive. Desktop: `list_review_bookmarks`. */
   listReviewBookmarks?(): Promise<ReviewBookmark[]>;
   /** Replace the saved review positions. Desktop: `save_review_bookmarks`. */

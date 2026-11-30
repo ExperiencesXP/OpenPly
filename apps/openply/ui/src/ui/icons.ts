@@ -74,6 +74,7 @@ export const icons = {
   clock: (s = 16) => S('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s),
   library: (s = 22) => S('<rect x="3.5" y="4.5" width="17" height="4.2" rx="1.2"/><path d="M5.2 8.7v8.6a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.7M10 12.6h4"/>', s),
   board: (s = 22) => S('<rect x="3.8" y="3.8" width="16.4" height="16.4" rx="2.2"/><path d="M3.8 12h16.4M12 3.8v16.4"/><rect x="12" y="3.8" width="8.2" height="8.2" fill="currentColor" stroke="none" opacity=".9"/><rect x="3.8" y="12" width="8.2" height="8.2" fill="currentColor" stroke="none" opacity=".9"/>', s),
+  analysis: (s = 22) => S('<rect x="3.6" y="3.6" width="12" height="12" rx="1.8"/><path d="M3.6 9.6h12M9.6 3.6v12"/><circle cx="16.4" cy="16.4" r="3.7" fill="var(--surface, #fff)"/><path d="M19.1 19.1l2.1 2.1"/>', s),
   importIcon: (s = 22) => S('<path d="M12 4.2v10.2M7.8 10.4l4.2 4.2 4.2-4.2M4.8 18.8h14.4"/>', s),
   search: (s = 18) => S('<circle cx="10.6" cy="10.6" r="6.2"/><path d="M15.2 15.2l5 5"/>', s),
   starFilled: (s = 18) => F('<path d="M12 3.6l2.6 5.5 6 .7-4.5 4.1 1.3 5.9-5.4-3.1-5.4 3.1 1.3-5.9-4.5-4.1 6-.7z"/>', s),

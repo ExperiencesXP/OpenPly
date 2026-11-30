@@ -6,10 +6,11 @@ export type Route =
   | { name: 'review'; gameId: string; ply?: number }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
+  | { name: 'analysis'; fen?: string }
   | { name: 'train'; section?: string }
   | { name: 'settings'; section?: string };
 
-export const ROUTE_NAMES = ['library', 'insights', 'train', 'review', 'import', 'settings'] as const;
+export const ROUTE_NAMES = ['library', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
 export type RouteName = (typeof ROUTE_NAMES)[number];
 
 export const DEFAULT_ROUTE: Route = { name: 'library' };
@@ -38,6 +39,10 @@ export function parseRoute(hash: string): Route {
     }
     case 'insights':
       return { name: 'insights' };
+    case 'analysis': {
+      const fen = params.get('fen');
+      return fen ? { name: 'analysis', fen } : { name: 'analysis' };
+    }
     case 'train':
       return parts.length <= 2 && parts[1] ? { name: 'train', section: safeDecode(parts[1]) } : parts.length === 1 ? { name: 'train' } : DEFAULT_ROUTE;
     case 'puzzles':
@@ -68,6 +73,8 @@ export function formatRoute(route: Route): string {
     }
     case 'insights':
       return '#/insights';
+    case 'analysis':
+      return route.fen ? `#/analysis?fen=${encodeURIComponent(route.fen)}` : '#/analysis';
     case 'train':
       return route.section ? `#/train/${encodeURIComponent(route.section)}` : '#/train';
     case 'settings':

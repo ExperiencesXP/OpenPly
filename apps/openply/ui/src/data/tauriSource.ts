@@ -135,6 +135,10 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation | null>('review_cloud_eval', { id, ply });
   }
 
+  cloudEvalFen(fen: string): Promise<PositionEvaluation | null> {
+    return call<PositionEvaluation | null>('cloud_eval_fen', { fen });
+  }
+
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }

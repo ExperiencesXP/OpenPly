@@ -12,7 +12,7 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, fenAtPly, isSpoilerHidden, totalPlies, visiblePreview } from '../state/selectors';
+import { accuracyFor, activeFen, fenAtPly, isSpoilerHidden, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -88,6 +88,8 @@ const SHELL = `
 
 export interface ReviewNav {
   go(route: Route): void;
+  /** The open game was closed (the Review tab goes away). */
+  closed?(): void;
 }
 
 /** The game review: summary and step-through, live while the engine refines the analysis. */
@@ -207,6 +209,15 @@ export class ReviewApp {
       return;
     }
     void this.ctl.loadGame(id, ply ?? null);
+  }
+
+  /** Close the open game; the shell hides the Review tab and leaves the review screen. */
+  close(): void {
+    this.bookmarks?.dialog.close();
+    this.exportDialog?.dialog.close();
+    this.ctl.closeGame();
+    this.lastBoardSize = 0;
+    this.nav.closed?.();
   }
 
   get openGameId(): string {
@@ -464,9 +475,11 @@ export class ReviewApp {
         <button class="icon-btn" data-action="openExportPgn" aria-label="Export annotated PGN" title="Export annotated PGN"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.download(20)}</button>
         <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="Read aloud" title="Read the coach aloud">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
         <button class="icon-btn" data-action="openBookmarks" aria-label="Saved positions" title="Saved positions"${s.bundle ? '' : ' disabled'}>${icons.star(20)}</button>
+        <button class="icon-btn" data-action="openAnalysis" aria-label="Open this position in the analysis board" title="Open in analysis board"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.analysis(20)}</button>
         </div>
         ${this.topMenu(s, review, spoiler)}
         <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Review settings">${icons.gear(20)}</button>
+        <button class="icon-btn tb-close" data-action="closeGame" aria-label="Close this game" title="Close this game">${icons.close(18)}</button>
       </div>`;
     if (html !== this.lastTop) {
       this.lastTop = html;
@@ -484,6 +497,7 @@ export class ReviewApp {
       item('openExportPgn', icons.download(16), 'Export annotated PGN', false, !s.bundle || spoiler),
       item('voice', s.settings.voice ? icons.speaker(16) : icons.speakerOff(16), 'Read the coach aloud', s.settings.voice),
       item('openBookmarks', icons.star(16), 'Saved positions', false, !s.bundle),
+      item('openAnalysis', icons.analysis(16), 'Open in analysis board', false, !s.bundle || spoiler),
     ].join('');
     return `<details class="tools-more tb-more"><summary class="icon-btn" aria-label="More" title="More">${icons.more(20)}</summary><div class="tm-menu" role="menu">${items}</div></details>`;
   }
@@ -744,6 +758,8 @@ export class ReviewApp {
       case 'deepen': void ctl.deepen(); break;
       case 'retryAnalysis': ctl.retryAnalysis(); break;
       case 'openLibrary': this.nav.go({ name: 'library' }); break;
+      case 'closeGame': this.close(); break;
+      case 'openAnalysis': if (this.store.state.bundle) this.nav.go({ name: 'analysis', fen: activeFen(this.store.state) }); break;
       case 'goSettings': this.nav.go({ name: 'settings', section: d['section'] }); break;
     }
   }

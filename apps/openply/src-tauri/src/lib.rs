@@ -266,6 +266,7 @@ pub fn run() {
             ipc::analysis_queue,
             ipc::analyse_position,
             ipc::review_cloud_eval,
+            ipc::cloud_eval_fen,
             ipc::review_threat,
             ipc::review_tablebase,
             ipc::review_find_position,
