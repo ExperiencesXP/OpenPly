@@ -230,13 +230,10 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
 
   const parts: string[] = [];
   if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
-  if (note.missed?.length) {
-    // The engine's move would have been brilliant (or great): badge it with that class, not the
-    // played move's, and say what it would have done.
-    const missedClass = p.best_class === 'great' ? 'great' : 'brilliant';
-    const label = classLabel(s.settings, missedClass);
+  if (note.missed?.length && p.best_class === 'great') {
+    const label = classLabel(s.settings, 'great');
     parts.push(
-      `<p class="missed is-${missedClass}">${classBadge(missedClass, 18, label)}<span>${spansToHtml(note.missed, missedClass, s.settings)}</span></p>`,
+      `<p class="missed is-great">${classBadge('great', 18, label)}<span>${spansToHtml(note.missed, 'great', s.settings)}</span></p>`,
     );
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);

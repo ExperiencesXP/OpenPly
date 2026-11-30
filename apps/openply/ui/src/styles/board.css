@@ -21,6 +21,7 @@ cg-board square.check {
 }
 cg-board square.move-dest {
   background: radial-gradient(rgba(20, 85, 30, 0.5) 20%, rgba(0, 0, 0, 0) 22%);
+  z-index: 2;
 }
 cg-board square.move-dest.oc,
 cg-board square.premove-dest.oc {
@@ -32,6 +33,7 @@ cg-board square.move-dest:hover {
 cg-board square.hint {
   box-shadow: inset 0 0 0 4px rgba(240, 160, 48, 0.95);
   background: rgba(240, 160, 48, 0.28);
+  z-index: 2;
 }
 
 /* Edge coordinates inside the board (chess.com style), tinted opposite to their square. */
@@ -41,6 +43,7 @@ cg-board square.hint {
   font-size: clamp(9px, calc(var(--board) / 8 * 0.17), 13px);
   opacity: 1;
   text-transform: none;
+  z-index: 2;
 }
 .cg-wrap coords.ranks {
   left: 3px;
@@ -98,5 +101,19 @@ cg-board square.hint {
 .cg-wrap piece.queen.black { background-image: url('../assets/pieces/cburnett/bQ.svg'); }
 .cg-wrap piece.king.black { background-image: url('../assets/pieces/cburnett/bK.svg'); }
 
-/* Arrows keep their own colour contract; opacity set per brush. */
-.cg-wrap .cg-shapes { opacity: 1; }
+/* Custom SVG overlay layers: tile marks under pieces (z:1), redesigned arrows above pieces (z:5). */
+.op-board-marks,
+.op-board-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+.op-board-marks {
+  z-index: 1;
+}
+.op-board-arrows {
+  z-index: 5;
+}
