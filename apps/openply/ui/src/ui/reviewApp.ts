@@ -493,7 +493,7 @@ export class ReviewApp {
     // Typing into a label field must not rebuild the panel, so labels are excluded from the key.
     const { class_labels: _labels, ...rest } = s.settings;
     void _labels;
-    const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(','), !!s.bundle, this.ctl.voice.voices().length]) : '';
+    const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(','), !!s.bundle, this.ctl.voice.voices().length, this.ctl.voice.menu().neural]) : '';
     if (key === this.lastSettingsKey) return;
     this.lastSettingsKey = key;
     host.innerHTML = s.settingsOpen ? renderSettings(s, this.ctl.voice.menu()) : '';

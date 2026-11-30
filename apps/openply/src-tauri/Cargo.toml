@@ -29,6 +29,7 @@ openply-principles = { workspace = true }
 openply-puzzles = { workspace = true }
 reqwest = { workspace = true }
 zstd = { workspace = true }
+sha2 = { workspace = true }
 openply-link = { workspace = true }
 openply-practice = { workspace = true }
 serde = { workspace = true }
