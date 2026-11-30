@@ -253,6 +253,7 @@ pub fn run() {
             ipc::import_pgn,
             ipc::sync_account,
             ipc::list_accounts,
+            ipc::set_account_auto_sync,
             ipc::add_account,
             ipc::set_account_owner,
             ipc::remove_account,
