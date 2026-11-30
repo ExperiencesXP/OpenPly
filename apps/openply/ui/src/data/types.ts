@@ -333,9 +333,18 @@ export interface VoiceOptions {
   rate: number;
   /** 1 = the voice's own. */
   pitch: number;
+  /**
+   * A downloaded neural voice model (`src/tts/catalog.json` id), or `null`/absent for the system
+   * voice. Until the model is on disk the system voice keeps reading.
+   */
+  model?: string | null;
+  /** The voice within that model (`af_heart`, `Bella`, ...); absent = the model's default. */
+  neural_voice?: string | null;
+  /** Run neural voices on the GPU when the system offers WebGPU; absent = yes. */
+  gpu?: boolean | null;
 }
 
-export const DEFAULT_VOICE_OPTIONS: VoiceOptions = { name: null, rate: 1, pitch: 1 };
+export const DEFAULT_VOICE_OPTIONS: VoiceOptions = { name: null, rate: 1, pitch: 1, model: null, neural_voice: null, gpu: true };
 
 export interface EngineDepths {
   fast: number;

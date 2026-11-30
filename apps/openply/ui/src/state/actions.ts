@@ -281,6 +281,7 @@ export class Controller {
   async initSettings(): Promise<void> {
     try {
       this.store.set({ settings: await this.source.getSettings() });
+      if (this.s.settings.voice) void this.voice.refreshModels().then(() => this.voice.warm(this.s.settings.voice_options));
     } catch (e) {
       this.toast(`Could not read the settings: ${errorText(e)}`);
     }
@@ -1955,6 +1956,8 @@ export class Controller {
     const settings = { ...before, ...patch };
     this.store.set({ settings });
     if (!settings.voice) this.voice.cancel();
+    // Load a neural voice in the background as soon as read-aloud will need it.
+    else if (patch.voice || patch.voice_options) void this.voice.warm(settings.voice_options);
     try {
       const saved = await this.source.setSettings(settings);
       // The backend answers with what it stored (it can normalise, e.g. the engine path).

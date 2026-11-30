@@ -55,6 +55,7 @@ directories = "6"
 regex = "1"
 tempfile = "3"
 zstd = "0.13"
+sha2 = "0.10"
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
