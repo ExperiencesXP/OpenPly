@@ -35,10 +35,13 @@ import {
   renderSpoilerRevealPanel,
   renderTablebasePanel,
   renderThreatPanel,
+  renderSessionBar,
+  renderSessionSetupPanel,
 } from './reviewPanels';
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
 import { renderReviewTools, reviewTools } from './reviewTools';
+import type { SessionKind, SessionScope } from '../logic/session';
 import { ReviewBookmarks } from './reviewBookmarks';
 
 const SHELL = `
@@ -62,6 +65,7 @@ const SHELL = `
     <aside class="rail" aria-label="Review">
       <div id="openingHeader"></div>
       <div id="openingExplorer"></div>
+      <div class="session-host" id="sessionBar"></div>
       <div class="review-tools-bar" id="reviewTools"></div>
       <div class="coach" id="coach"></div>
       <div class="review-drawer" id="reviewDrawer"></div>
@@ -279,6 +283,7 @@ export class ReviewApp {
 
     this.pinnedBoard.update(s);
     this.renderTools(s);
+    this.renderSessionBar(s);
     this.renderDrawer(s);
     if (s.exportOpen && !this.exportDialog.dialog.open) this.exportDialog.open(s.bundle);
     else if (!s.exportOpen && this.exportDialog.dialog.open) this.exportDialog.dialog.close();
@@ -307,6 +312,20 @@ export class ReviewApp {
     }
   }
 
+  private lastSessionBar = '';
+
+  private renderSessionBar(s: AppState): void {
+    const html = s.bundle ? renderSessionBar(s) : '';
+    if (html === this.lastSessionBar) return;
+    this.lastSessionBar = html;
+    this.$('sessionBar').innerHTML = html;
+  }
+
+  /** Open a stop of the running session (its game, at its move). */
+  private goToStop(stop: { gameId: string; ply: number } | null): void {
+    if (stop) this.nav.go({ name: 'review', gameId: stop.gameId, ply: stop.ply });
+  }
+
   private renderDrawer(s: AppState): void {
     const host = this.$('reviewDrawer');
     if (!s.bundle || s.screen !== 'review') {
@@ -325,6 +344,7 @@ export class ReviewApp {
           renderSpoilerRevealPanel(s),
           renderTablebasePanel(s),
           renderFindInGamesPanel(s),
+          renderSessionSetupPanel(s),
         ].join('');
     if (html !== this.lastDrawer) {
       this.lastDrawer = html;
@@ -665,6 +685,12 @@ export class ReviewApp {
         break;
       case 'toggleFindInGames': ctl.toggleFindInGames(); break;
       case 'addToTraining': void ctl.addToTraining(); break;
+      case 'toggleSessionSetup': ctl.toggleSessionSetup(); break;
+      case 'sessionKind': ctl.setSessionSpec({ kind: d['value'] as SessionKind }); break;
+      case 'sessionScope': ctl.setSessionSpec({ scope: d['value'] as SessionScope }); break;
+      case 'startSession': void ctl.startSession().then((stop) => this.goToStop(stop)); break;
+      case 'sessionStep': this.goToStop(ctl.sessionStep(Number(d['delta'] ?? 0))); break;
+      case 'endSession': ctl.endSession(); break;
       case 'toggleGradeExplain': ctl.toggleGradeExplain(); break;
       case 'pinBoard': ctl.pinCurrentBoard(); break;
       case 'unpinBoard': ctl.unpinBoard(); break;

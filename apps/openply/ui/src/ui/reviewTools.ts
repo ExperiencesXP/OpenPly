@@ -83,6 +83,16 @@ export function reviewTools(s: AppState, caps: ToolCapabilities = { training: fa
       disabled: false,
     },
   ];
+  tools.push({
+    id: 'session',
+    action: 'toggleSessionSetup',
+    icon: icons.library(14),
+    label: 'Review across games',
+    hint: 'Step through your blunders in many games',
+    tier: 'more',
+    pressed: s.sessionSetup.open,
+    disabled: spoiler,
+  });
   if (caps.training) tools.push(trainingTool(s, spoiler));
   return tools;
 }
@@ -110,7 +120,7 @@ function trainingTool(s: AppState, spoiler: boolean): ReviewTool {
 }
 
 function chip(t: ReviewTool): string {
-  return `<button class="chip-btn" data-action="${t.action}" data-tool="${t.id}" aria-pressed="${t.pressed}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''} title="${escapeHtml(t.hint)}">${t.icon}<span>${escapeHtml(t.label)}</span></button>`;
+  return `<button class="chip-btn" data-action="${t.action}" data-tool="${t.id}" aria-pressed="${t.pressed}" aria-label="${escapeHtml(t.label)}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''} title="${escapeHtml(`${t.label}: ${t.hint}`)}">${t.icon}<span>${escapeHtml(t.label)}</span></button>`;
 }
 
 function menuItem(t: ReviewTool): string {
@@ -124,5 +134,7 @@ export function renderReviewTools(s: AppState, tools: ReviewTool[] = reviewTools
   const more = menu.length
     ? `<details class="tools-more"><summary class="chip-btn" aria-label="More review tools" title="More review tools">${icons.more(14)}<span>More</span></summary><div class="tm-menu" role="menu">${menu.map(menuItem).join('')}</div></details>`
     : '';
-  return `<div class="tools-row" role="toolbar" aria-label="Review tools">${row.map(chip).join('')}${more}</div>`;
+  // With a menu tool promoted, the row stays one line: the tools that are not open show as icons.
+  const compact = row.length > 3;
+  return `<div class="tools-row${compact ? ' is-compact' : ''}" role="toolbar" aria-label="Review tools">${row.map(chip).join('')}${more}</div>`;
 }

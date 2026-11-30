@@ -762,3 +762,99 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---- Review across games (logic/session.ts) ---- */
+.session-host {
+  flex: none;
+  min-width: 0;
+}
+.session-host:empty {
+  display: none;
+}
+.app[data-layout='stack'] .session-host {
+  order: 2;
+  width: 100%;
+}
+.session-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.sb-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sb-title {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  text-align: left;
+}
+.sb-where > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sb-nav .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+.sb-count {
+  min-width: 48px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.ss-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ss-label {
+  width: 44px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+}
+.ss-go {
+  display: flex;
+  justify-content: flex-end;
+}
+.tools-row.is-compact .chip-btn[aria-pressed='false'] > span {
+  display: none;
+}
+.tools-row.is-compact .chip-btn[aria-pressed='false'] {
+  padding: 0 9px;
+}
+.app[data-layout='stack'] .sb-title {
+  display: none;
+}
+.app[data-layout='stack'] .session-bar {
+  padding: 2px 4px 2px 10px;
+}
