@@ -492,6 +492,37 @@
 .more-btn:hover {
   color: var(--text);
 }
+.more-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.more-row .more-btn {
+  margin-top: 0;
+}
+.more-pin {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+.more-pin:hover,
+.more-pin:focus-visible {
+  color: var(--text);
+  opacity: 1;
+}
+.more-pin.is-pinned {
+  color: var(--cls, var(--text));
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.more-pin.is-pinned svg {
+  fill: currentColor;
+}
 .deeper {
   margin-top: 4px;
   display: grid;

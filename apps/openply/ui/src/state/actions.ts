@@ -1,3 +1,4 @@
+import { writeDeeperPinned } from '../data/coachPrefs';
 import { Chess } from 'chess.js';
 import type { AnalysisProgress, AppSource, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
@@ -312,7 +313,7 @@ export class Controller {
       ply: bundle.analysis.plies.length,
       flipped: false,
       coachCollapsed: false,
-      deeperOpen: false,
+      deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
@@ -332,7 +333,7 @@ export class Controller {
       ply,
       flipped: false,
       coachCollapsed: false,
-      deeperOpen: false,
+      deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
   }
@@ -583,7 +584,7 @@ export class Controller {
       screen: 'review',
       filter,
       ply: clampPly(first, totalPlies(this.s)),
-      deeperOpen: false,
+      deeperOpen: this.s.deeperPinned,
     });
     this.speakCard();
   }
@@ -616,7 +617,7 @@ export class Controller {
       !this.s.explore &&
       !this.s.promotion &&
       !this.s.hover &&
-      !this.s.deeperOpen
+      (!this.s.deeperOpen || this.s.deeperPinned)
     ) {
       return;
     }
@@ -629,7 +630,7 @@ export class Controller {
       const next = this.pendingPly;
       this.pendingPly = null;
       if (next == null || !this.s.bundle) return;
-      this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: false });
+      this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: this.s.deeperPinned });
       this.speakCard();
     });
   }
@@ -1541,7 +1542,7 @@ export class Controller {
       screen: 'review',
       ply: 0,
       filter: null,
-      deeperOpen: false,
+      deeperOpen: this.s.deeperPinned,
       spoilerFree: { side: defaultSide, revealed: false, choices: {} },
     });
   }
@@ -1698,6 +1699,20 @@ export class Controller {
   }
 
   /* --------------------------------------------------- grade explain & pin/pgn */
+
+  /** Open or close the coach's "More" section. Closing it also releases a pin. */
+  toggleDeeper(): void {
+    const open = !this.s.deeperOpen;
+    if (!open && this.s.deeperPinned) writeDeeperPinned(false);
+    this.store.set({ deeperOpen: open, deeperPinned: open && this.s.deeperPinned });
+  }
+
+  /** Pin the "More" section open between moves (pinning opens it), or release the pin. */
+  toggleDeeperPin(): void {
+    const pinned = !this.s.deeperPinned;
+    writeDeeperPinned(pinned);
+    this.store.set({ deeperPinned: pinned, deeperOpen: pinned || this.s.deeperOpen });
+  }
 
   toggleGradeExplain(): void {
     this.store.set({ gradeExplainOpen: !this.s.gradeExplainOpen });
