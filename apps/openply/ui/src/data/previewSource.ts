@@ -48,7 +48,7 @@ import type { BrilliantMove, InsightsFilterWire, InsightsReport, Outcome } from 
 import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewPositionSample } from './previewInsights';
 import { PreviewPuzzleStore } from './previewPuzzles';
 import type {
-  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
+  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
@@ -920,6 +920,22 @@ export class PreviewSource extends FixtureSource implements AppSource {
     await this.ready;
     const bundles = await Promise.all(this.games.slice(0, 3).map((game) => this.getBundle(game.id)));
     return this.puzzleBackend.generate(bundles, includeOpponent);
+  }
+
+  /** Preview stand-in for `add_training_puzzle`: remembers the moves, grades like the shell. */
+  private trainingIds = new Set<string>();
+
+  async addTrainingPuzzle(gameId: string, ply: number): Promise<TrainingAdd> {
+    const bundle = await this.getBundle(gameId);
+    const p = bundle.analysis.plies[ply - 1];
+    if (!p || !['inaccuracy', 'mistake', 'miss', 'blunder'].includes(p.class)) {
+      return { status: 'not_an_error', puzzle_id: null, solver_moves: 0 };
+    }
+    if (p.best_pv.length === 0) return { status: 'no_solution', puzzle_id: null, solver_moves: 0 };
+    const id = `game:${gameId}:${ply}`;
+    const existed = this.trainingIds.has(id);
+    this.trainingIds.add(id);
+    return { status: existed ? 'already_there' : 'added', puzzle_id: id, solver_moves: 1 };
   }
 
   recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {

@@ -1,6 +1,6 @@
 use openply_core::{Game, GameAnalysis, GameEvals};
 use openply_puzzles::csv::{play, position};
-use openply_puzzles::generate::generate_from_analysis;
+use openply_puzzles::generate::{NotAPuzzle, generate_from_analysis, puzzle_for_move};
 use openply_puzzles::model::{PuzzleConvention, PuzzleSource};
 use serde_json::json;
 use shakmaty::EnPassantMode;
@@ -123,5 +123,79 @@ fn a_back_rank_mate_is_tagged_from_the_existing_motif_detector() {
             .themes
             .iter()
             .any(|theme| theme == "backRankMate")
+    );
+}
+
+#[test]
+fn a_picked_error_from_a_level_position_is_a_single_move_drill() {
+    let fen = fen_after(SAMPLE, "e8d7");
+    let game = game(&fen, "a2b3");
+    // Not a clear win, so the automatic generator skips it, but the user can still train it.
+    let level = analysis(
+        json!({"kind":"cp","value":80}),
+        vec!["a2e6", "d7d8", "f7f8"],
+    );
+    assert!(generate_from_analysis(&game, &level, None, false).is_empty());
+    let evals = evals(
+        &fen,
+        vec![
+            json!({"uci":"a2e6","score":{"kind":"cp","value":80},"pv":["a2e6"],"depth":24,"nodes":null}),
+            json!({"uci":"a2b1","score":{"kind":"cp","value":45},"pv":["a2b1"],"depth":24,"nodes":null}),
+            json!({"uci":"a3c1","score":{"kind":"cp","value":-60},"pv":["a3c1"],"depth":24,"nodes":null}),
+        ],
+    );
+    let puzzle = puzzle_for_move(&game, &level, Some(&evals), 1).unwrap();
+    assert_eq!(
+        puzzle.moves,
+        ["a2e6"],
+        "the follow-up is not forcing, so only the move"
+    );
+    assert_eq!(puzzle.accepted_moves, ["a2b1"], "within 50cp of the best");
+    assert_eq!(
+        puzzle.id, "game:lichess:fixture:1",
+        "the same id the generator would use"
+    );
+}
+
+#[test]
+fn a_picked_winning_error_keeps_the_forcing_line() {
+    let fen = fen_after(SAMPLE, "e8d7");
+    let game = game(&fen, "a2b3");
+    let winning = analysis(
+        json!({"kind":"mate","value":2}),
+        vec!["a2e6", "d7d8", "f7f8", "d8e8"],
+    );
+    let puzzle = puzzle_for_move(&game, &winning, None, 1).unwrap();
+    assert_eq!(puzzle.moves, ["a2e6", "d7d8", "f7f8"]);
+}
+
+#[test]
+fn picked_moves_that_cannot_be_drills_say_why() {
+    let fen = fen_after(SAMPLE, "e8d7");
+    let game = game(&fen, "a2b3");
+    let level = analysis(json!({"kind":"cp","value":80}), vec!["a2e6"]);
+    assert_eq!(
+        puzzle_for_move(&game, &level, None, 2).unwrap_err(),
+        NotAPuzzle::NoSuchMove
+    );
+
+    let mut good = level.clone();
+    good.plies[0].class = openply_core::MoveClass::Good;
+    assert_eq!(
+        puzzle_for_move(&game, &good, None, 1).unwrap_err(),
+        NotAPuzzle::NotAnError
+    );
+
+    let mut no_line = level.clone();
+    no_line.plies[0].best_pv.clear();
+    assert_eq!(
+        puzzle_for_move(&game, &no_line, None, 1).unwrap_err(),
+        NotAPuzzle::NoSolution
+    );
+
+    let illegal = analysis(json!({"kind":"cp","value":80}), vec!["e2e4"]);
+    assert_eq!(
+        puzzle_for_move(&game, &illegal, None, 1).unwrap_err(),
+        NotAPuzzle::NoSolution
     );
 }

@@ -31,9 +31,22 @@ import {
   plyNote,
   plyPosition,
   totalPlies,
+  trainingKey,
   turnOf,
   userColor,
 } from './selectors';
+import type { InsightsReport } from '../data/insightsTypes';
+import type { TrainingStatus } from '../data/puzzleTypes';
+import {
+  KIND_LABEL,
+  collectStops,
+  sessionQuery,
+  sessionTitle,
+  stepSession,
+  type ReviewSession,
+  type SessionSpec,
+  type SessionStop,
+} from '../logic/session';
 import type { LiveModel } from './live';
 import type { ExploreState, PendingGame, Store, Variation } from './store';
 
@@ -58,6 +71,21 @@ function positionKey(fen: string): string {
 
 const t = (text: string): Span => ({ kind: 'text', text });
 
+function trainingMessage(status: TrainingStatus, solverMoves: number): string {
+  switch (status) {
+    case 'added':
+      return solverMoves > 1
+        ? `Added to training: a ${solverMoves}-move puzzle in Train`
+        : 'Added to training: find the better move in Train';
+    case 'already_there':
+      return 'Already in your training puzzles';
+    case 'not_an_error':
+      return 'Only inaccuracies, mistakes, misses and blunders can be trained';
+    case 'no_solution':
+      return 'No engine line is stored for this position yet';
+  }
+}
+
 /** All user intents. The DOM layer calls these; they only touch the store. */
 export class Controller {
   private autoplayTimer: number | null = null;
@@ -67,6 +95,8 @@ export class Controller {
   private loadToken = 0;
   /** A ply from a link, applied once the game's summary has loaded. */
   private openPly: number | null = null;
+  /** One insights report per speed for the session: the owner's history changes slowly. */
+  private personalReports = new Map<string, Promise<InsightsReport>>();
   private stopCloudPreview: (() => void) | null;
   private coverageRun = 0;
   private cloudInFlight: Promise<void> | null = null;
@@ -321,8 +351,119 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
+    void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) this.openAt(this.openPly);
+  }
+
+  /* ------------------------------------------------- review across games */
+
+  toggleSessionSetup(): void {
+    const setup = this.s.sessionSetup;
+    this.store.set({ sessionSetup: { ...setup, open: !setup.open, error: null } });
+  }
+
+  setSessionSpec(patch: Partial<SessionSpec>): void {
+    const setup = this.s.sessionSetup;
+    this.store.set({ sessionSetup: { ...setup, spec: { ...setup.spec, ...patch }, error: null } });
+  }
+
+  /**
+   * Collect the stops for the chosen kind of move in the owner's recent analysed games and start
+   * the session. Resolves with the first stop to open, or null (with the reason in the panel).
+   */
+  async startSession(): Promise<SessionStop | null> {
+    const bundle = this.s.bundle;
+    const setup = this.s.sessionSetup;
+    if (!bundle || setup.loading) return null;
+    const spec = setup.spec;
+    this.store.set({ sessionSetup: { ...setup, loading: true, error: null } });
+    try {
+      const rows = await this.source.listLibrary(sessionQuery(spec, bundle.game));
+      const games = await Promise.all(
+        rows.map(async (row) => {
+          const analysis = await this.source.getAnalysis(row.id).catch(() => null);
+          if (!analysis) return null;
+          // Older shells fill the owner side lazily; ask the game when the row lacks it.
+          const owner = row.user_color !== undefined ? row.user_color : (await this.source.getGame(row.id)).user_color;
+          return { row: { ...row, user_color: owner }, analysis };
+        }),
+      );
+      const usable = games.filter((g): g is NonNullable<typeof g> => g !== null);
+      const stops = collectStops(usable, spec.kind);
+      if (stops.length === 0) {
+        const what = KIND_LABEL[spec.kind].toLowerCase();
+        this.store.set({
+          sessionSetup: { ...this.s.sessionSetup, loading: false, error: `No ${what} of yours in ${usable.length} analysed game${usable.length === 1 ? '' : 's'}.` },
+        });
+        return null;
+      }
+      const session: ReviewSession = { spec, title: sessionTitle(spec, bundle.game), stops, index: 0, games: usable.length };
+      this.store.set({ session, sessionSetup: { ...this.s.sessionSetup, open: false, loading: false } });
+      return stops[0]!;
+    } catch (e) {
+      this.store.set({ sessionSetup: { ...this.s.sessionSetup, loading: false, error: errorText(e) } });
+      return null;
+    }
+  }
+
+  /** The next (or previous) stop, now current; null at either end. */
+  sessionStep(delta: number): SessionStop | null {
+    const session = this.s.session;
+    if (!session) return null;
+    const next = stepSession(session, delta);
+    if (!next) return null;
+    this.store.set({ session: next });
+    return next.stops[next.index]!;
+  }
+
+  endSession(): void {
+    this.store.set({ session: null });
+  }
+
+  /** "Add to training": the current move becomes a puzzle in Train. */
+  async addToTraining(): Promise<void> {
+    const { bundle, gameId, ply } = this.s;
+    const add = this.source.addTrainingPuzzle?.bind(this.source);
+    if (!bundle || !gameId || !add || ply < 1) return;
+    const key = trainingKey(gameId, ply);
+    const prev = this.s.training[key];
+    if (prev === 'busy' || prev === 'added' || prev === 'already_there') return;
+    this.store.set({ training: { ...this.s.training, [key]: 'busy' } });
+    try {
+      const result = await add(gameId, ply);
+      this.store.set({ training: { ...this.s.training, [key]: result.status } });
+      this.toast(trainingMessage(result.status, result.solver_moves));
+    } catch (e) {
+      const { [key]: _drop, ...rest } = this.s.training;
+      void _drop;
+      this.store.set({ training: rest });
+      this.toast(`Could not add to training: ${errorText(e)}`);
+    }
+  }
+
+  /**
+   * Load the owner's own history for the personal context (habits, usual level). Only for a game
+   * with exactly one owner side, and silently skipped when insights are unavailable: the review
+   * never depends on it.
+   */
+  private async loadPersonal(id: string, bundle: ReviewBundle): Promise<void> {
+    if (this.s.personal?.gameId !== id) this.store.set({ personal: null });
+    if (!bundle.game.user_color || typeof this.source.getInsights !== 'function') return;
+    const speed = bundle.game.time_control.speed ?? null;
+    const key = speed ?? 'any';
+    let pending = this.personalReports.get(key);
+    if (!pending) {
+      pending = this.source.getInsights({ speed, tz_offset_min: new Date().getTimezoneOffset() });
+      this.personalReports.set(key, pending);
+      pending.catch(() => this.personalReports.delete(key));
+    }
+    try {
+      const report = await pending;
+      if (this.s.gameId === id) this.store.set({ personal: { gameId: id, report, loadedAt: Date.now() } });
+    } catch {
+      /* no personal context: the review is complete without it */
+    }
   }
 
   /** Open the real game immediately, with SAN/FEN navigation but no invented analysis. */

@@ -2319,6 +2319,51 @@ mod tests {
     }
 
     #[test]
+    fn a_reviewed_error_can_be_added_to_training_once() {
+        use crate::puzzles::TrainingStatus;
+        let (_dir, backend, game) = with_fixture_game();
+        // Make the game's first move a mistake whose best line is another legal first move.
+        let mut analysis = backend.get_analysis(game.id.as_str()).unwrap();
+        assert_eq!(game.initial_fen, START_FEN);
+        let index = 0;
+        let alternative = if analysis.plies[0].uci == "g1f3" { "d2d4" } else { "g1f3" };
+        analysis.plies[index].class = MoveClass::Mistake;
+        analysis.plies[index].best_pv = vec![alternative.to_string(), "g8f6".to_string()];
+        lock(&backend.archive).put_analysis(&analysis).unwrap();
+        let error = analysis.plies[index].clone();
+        let added = backend
+            .add_training_puzzle(game.id.as_str(), error.ply)
+            .unwrap();
+        assert_eq!(added.status, TrainingStatus::Added);
+        assert!(added.solver_moves >= 1);
+        let id = added.puzzle_id.clone().unwrap();
+        assert!(backend.puzzles.get(&id).unwrap().is_some());
+
+        let again = backend
+            .add_training_puzzle(game.id.as_str(), error.ply)
+            .unwrap();
+        assert_eq!(again.status, TrainingStatus::AlreadyThere);
+        assert_eq!(again.puzzle_id, Some(id));
+
+        let good = analysis
+            .plies
+            .iter()
+            .find(|p| matches!(p.class, MoveClass::Best | MoveClass::Book))
+            .unwrap();
+        assert_eq!(
+            backend
+                .add_training_puzzle(game.id.as_str(), good.ply)
+                .unwrap()
+                .status,
+            TrainingStatus::NotAnError
+        );
+        assert!(matches!(
+            backend.add_training_puzzle("chesscom:none", 1),
+            Err(AppError::GameNotFound(_))
+        ));
+    }
+
+    #[test]
     fn starring_a_game_that_is_not_stored_is_reported() {
         let (_dir, backend) = backend();
         assert!(matches!(

@@ -35,9 +35,15 @@ import {
   renderSpoilerRevealPanel,
   renderTablebasePanel,
   renderThreatPanel,
+  renderSessionBar,
+  renderSessionSetupPanel,
 } from './reviewPanels';
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
+import { renderReviewTools, reviewTools } from './reviewTools';
+import { ShareImageDialog } from './shareImage';
+import { shareCardModel } from '../logic/shareCard';
+import type { SessionKind, SessionScope } from '../logic/session';
 import { ReviewBookmarks } from './reviewBookmarks';
 
 const SHELL = `
@@ -61,6 +67,7 @@ const SHELL = `
     <aside class="rail" aria-label="Review">
       <div id="openingHeader"></div>
       <div id="openingExplorer"></div>
+      <div class="session-host" id="sessionBar"></div>
       <div class="review-tools-bar" id="reviewTools"></div>
       <div class="coach" id="coach"></div>
       <div class="review-drawer" id="reviewDrawer"></div>
@@ -73,6 +80,7 @@ const SHELL = `
   <div class="analysis-pending-host" id="analysisPending"></div>
   <dialog class="review-bookmarks" id="reviewBookmarks" aria-labelledby="bookmarkTitle"></dialog>
   <dialog class="export-pgn" id="exportPgn" aria-labelledby="exportPgnTitle"></dialog>
+  <dialog class="export-pgn share-image" id="shareImage" aria-labelledby="shareTitle"></dialog>
   <div class="settings-host" id="settings"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>`;
@@ -278,6 +286,7 @@ export class ReviewApp {
 
     this.pinnedBoard.update(s);
     this.renderTools(s);
+    this.renderSessionBar(s);
     this.renderDrawer(s);
     if (s.exportOpen && !this.exportDialog.dialog.open) this.exportDialog.open(s.bundle);
     else if (!s.exportOpen && this.exportDialog.dialog.open) this.exportDialog.dialog.close();
@@ -299,23 +308,37 @@ export class ReviewApp {
       }
       return;
     }
-    const spoiler = isSpoilerHidden(s);
-    const tbBtn = (action: string, icon: string, label: string, pressed = false, disabled = false) =>
-      `<button class="chip-btn" data-action="${action}" aria-pressed="${pressed}" ${disabled ? 'disabled' : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
-    const html = [
-      tbBtn('openCompare', icons.columns(14), 'Compare', !!s.compare, spoiler),
-      tbBtn('openThreat', icons.shield(14), 'Threat', !!s.threat, spoiler),
-      tbBtn('startPlayout', icons.swords(14), 'Play out', !!s.playout, spoiler),
-      tbBtn('toggleTablebase', icons.tablebase(14), 'Tablebase', s.tablebase.open, spoiler),
-      tbBtn('toggleFindInGames', icons.search(14), 'In my games', s.positionMatches.open),
-      tbBtn(s.pinnedBoard ? 'unpinBoard' : 'pinBoard', icons.pin(14), s.pinnedBoard ? 'Unpin' : 'Pin', !!s.pinnedBoard),
-      tbBtn(spoiler ? 'revealSpoilerFree' : 'startSpoilerFree', icons.eyeOff(14), spoiler ? 'Reveal' : 'No spoilers', !!s.spoilerFree),
-      tbBtn('openExportPgn', icons.download(14), 'Export PGN', s.exportOpen, spoiler),
-    ].join('');
+    const html = renderReviewTools(s, reviewTools(s, { training: !!this.source.addTrainingPuzzle }));
     if (html !== this.lastTools) {
       this.lastTools = html;
       host.innerHTML = html;
     }
+  }
+
+  private lastSessionBar = '';
+
+  private renderSessionBar(s: AppState): void {
+    const html = s.bundle ? renderSessionBar(s) : '';
+    if (html === this.lastSessionBar) return;
+    this.lastSessionBar = html;
+    this.$('sessionBar').innerHTML = html;
+  }
+
+  private shareDialog: ShareImageDialog | null = null;
+
+  /** "Share as image": the current move as a PNG card (ui/shareImage.ts). */
+  private openShare(): void {
+    const s = this.store.state;
+    if (!s.bundle) return;
+    const model = shareCardModel(s.bundle, s.ply, s.settings);
+    if (!model) return;
+    this.shareDialog ??= new ShareImageDialog(this.$('shareImage') as HTMLDialogElement, () => {});
+    void this.shareDialog.open(model);
+  }
+
+  /** Open a stop of the running session (its game, at its move). */
+  private goToStop(stop: { gameId: string; ply: number } | null): void {
+    if (stop) this.nav.go({ name: 'review', gameId: stop.gameId, ply: stop.ply });
   }
 
   private renderDrawer(s: AppState): void {
@@ -336,6 +359,7 @@ export class ReviewApp {
           renderSpoilerRevealPanel(s),
           renderTablebasePanel(s),
           renderFindInGamesPanel(s),
+          renderSessionSetupPanel(s),
         ].join('');
     if (html !== this.lastDrawer) {
       this.lastDrawer = html;
@@ -421,17 +445,34 @@ export class ReviewApp {
       </div>
       <div class="tb-mid">${review ? accChip : ''}${spoiler ? '' : this.analysisChip(s)}</div>
       <div class="tb-right">
+        <div class="tb-secondary">
         ${review ? `<button class="icon-btn${s.pinnedBoard ? ' is-on' : ''}" data-action="${s.pinnedBoard ? 'unpinBoard' : 'pinBoard'}" aria-pressed="${!!s.pinnedBoard}" aria-label="${s.pinnedBoard ? 'Unpin comparison board' : 'Pin comparison board'}" title="${s.pinnedBoard ? 'Unpin board' : 'Pin board'}">${icons.pin(20)}</button>` : ''}
         <button class="icon-btn${s.spoilerFree ? ' is-on' : ''}" data-action="${spoiler ? 'revealSpoilerFree' : 'startSpoilerFree'}" aria-pressed="${!!s.spoilerFree}" aria-label="${spoiler ? 'Reveal game' : 'Replay without spoilers'}" title="${spoiler ? 'Reveal game' : 'Replay without spoilers'}"${s.bundle ? '' : ' disabled'}>${icons.eyeOff(20)}</button>
         <button class="icon-btn" data-action="openExportPgn" aria-label="Export annotated PGN" title="Export annotated PGN"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.download(20)}</button>
         <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="Read aloud" title="Read the coach aloud">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
         <button class="icon-btn" data-action="openBookmarks" aria-label="Saved positions" title="Saved positions"${s.bundle ? '' : ' disabled'}>${icons.star(20)}</button>
+        </div>
+        ${this.topMenu(s, review, spoiler)}
         <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Review settings">${icons.gear(20)}</button>
       </div>`;
     if (html !== this.lastTop) {
       this.lastTop = html;
       this.$('topbar').innerHTML = html;
     }
+  }
+
+  /** Narrow windows: the secondary top-bar icons fold into one menu (CSS picks which is shown). */
+  private topMenu(s: AppState, review: boolean, spoiler: boolean): string {
+    const item = (action: string, icon: string, label: string, pressed: boolean, disabled = false) =>
+      `<button class="tm-item" role="menuitem" data-action="${action}" aria-pressed="${pressed}"${disabled ? ' disabled' : ''}><span class="tm-ico">${icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(label)}</span></span></button>`;
+    const items = [
+      review ? item(s.pinnedBoard ? 'unpinBoard' : 'pinBoard', icons.pin(16), s.pinnedBoard ? 'Unpin board' : 'Pin board', !!s.pinnedBoard) : '',
+      item(spoiler ? 'revealSpoilerFree' : 'startSpoilerFree', icons.eyeOff(16), spoiler ? 'Reveal game' : 'Replay without spoilers', !!s.spoilerFree, !s.bundle),
+      item('openExportPgn', icons.download(16), 'Export annotated PGN', false, !s.bundle || spoiler),
+      item('voice', s.settings.voice ? icons.speaker(16) : icons.speakerOff(16), 'Read the coach aloud', s.settings.voice),
+      item('openBookmarks', icons.star(16), 'Saved positions', false, !s.bundle),
+    ].join('');
+    return `<details class="tools-more tb-more"><summary class="icon-btn" aria-label="More" title="More">${icons.more(20)}</summary><div class="tm-menu" role="menu">${items}</div></details>`;
   }
 
   private renderSettings(s: AppState): void {
@@ -453,7 +494,12 @@ export class ReviewApp {
     const root = this.host;
     const ctl = this.ctl;
     root.addEventListener('click', (e) => {
-      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+      const target = e.target as HTMLElement;
+      // The More menu closes on any click outside it and after a pick inside it.
+      root.querySelectorAll<HTMLDetailsElement>('details.tools-more[open]').forEach((menu) => {
+        if (!menu.contains(target) || target.closest('.tm-item')) menu.open = false;
+      });
+      const el = target.closest<HTMLElement>('[data-action]');
       if (!el || (el as HTMLButtonElement).disabled) return;
       this.dispatch(el);
     });
@@ -481,7 +527,14 @@ export class ReviewApp {
     root.addEventListener('focusout', (e) => hover(e, false));
 
     document.addEventListener('keydown', (e) => {
-      if (!this.active || this.bookmarks.dialog.open || this.exportDialog.dialog.open) return;
+      if (!this.active || this.bookmarks.dialog.open || this.exportDialog.dialog.open || this.shareDialog?.dialog.open) return;
+      const openMenu = this.root.querySelector<HTMLDetailsElement>('details.tools-more[open]');
+      if (openMenu && e.key === 'Escape') {
+        openMenu.open = false;
+        openMenu.querySelector<HTMLElement>('summary')?.focus();
+        e.preventDefault();
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const action = keyToAction({
         key: e.key,
@@ -646,6 +699,14 @@ export class ReviewApp {
         }
         break;
       case 'toggleFindInGames': ctl.toggleFindInGames(); break;
+      case 'addToTraining': void ctl.addToTraining(); break;
+      case 'shareImage': this.openShare(); break;
+      case 'toggleSessionSetup': ctl.toggleSessionSetup(); break;
+      case 'sessionKind': ctl.setSessionSpec({ kind: d['value'] as SessionKind }); break;
+      case 'sessionScope': ctl.setSessionSpec({ scope: d['value'] as SessionScope }); break;
+      case 'startSession': void ctl.startSession().then((stop) => this.goToStop(stop)); break;
+      case 'sessionStep': this.goToStop(ctl.sessionStep(Number(d['delta'] ?? 0))); break;
+      case 'endSession': ctl.endSession(); break;
       case 'toggleGradeExplain': ctl.toggleGradeExplain(); break;
       case 'pinBoard': ctl.pinCurrentBoard(); break;
       case 'unpinBoard': ctl.unpinBoard(); break;

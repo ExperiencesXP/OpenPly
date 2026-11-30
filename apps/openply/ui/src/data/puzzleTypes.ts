@@ -92,6 +92,16 @@ export interface PuzzleStats {
   current_streak: number;
 }
 
+/** `add_training_puzzle`: what "Add to training" did with one review move. */
+export type TrainingStatus = 'added' | 'already_there' | 'not_an_error' | 'no_solution';
+
+export interface TrainingAdd {
+  status: TrainingStatus;
+  puzzle_id: string | null;
+  /** Solver moves in the drill (1 for a single-move drill). */
+  solver_moves: number;
+}
+
 export interface PuzzleGeneration {
   games: number;
   generated: number;

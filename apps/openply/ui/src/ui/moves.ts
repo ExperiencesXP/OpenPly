@@ -1,6 +1,6 @@
 import { isKeyClass, type Color, type PlyAnalysis } from '../data/types';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
-import { displayPlies, isSpoilerHidden, moveRows, userColor } from '../state/selectors';
+import { displayPlies, isSpoilerHidden, moveRows, riskyAt, userColor } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
@@ -43,10 +43,14 @@ function cell(s: AppState, p: PlyAnalysis | null): string {
   const graded = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
   const hl = graded && isHighlighted(s, p) ? ' is-key' : '';
   const tp = graded && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
+  const risky = graded && s.settings.risky_layer ? riskyAt(s, p) : null;
+  const rk = risky
+    ? `<span class="ml-risky${risky.found ? ' is-refuted' : ''}" title="${escapeHtml(`Risky: only ${risky.refutationSan} answered it${risky.found ? ', and it was found' : ', and it was missed'}`)}">!?</span>`
+    : '';
   const missed = graded && p.best_class === 'great' ? `, ${classLabel(s.settings, 'great')} was available` : '';
   const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}` : ''}`;
   return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}">
-    ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${timeCell(s, p)}</button>`;
+    ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${rk}${timeCell(s, p)}</button>`;
 }
 
 /** Landscape move list: number | white | black, with class icons and a time column. */
@@ -65,7 +69,7 @@ export class MoveList {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;

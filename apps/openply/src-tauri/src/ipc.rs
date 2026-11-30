@@ -27,7 +27,7 @@ use crate::review_tools::{
     AnnotatedPgnExport, ExportPgnOptions, PositionLookupResult, ReviewTablebaseReport, ThreatReport,
 };
 use crate::puzzles::{
-    LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
+    LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport, TrainingAdd,
 };
 use crate::queue::{QueueSnapshot, RequestOutcome};
 use crate::sealed_live::SealedLiveWarning;
@@ -528,6 +528,16 @@ pub async fn generate_puzzles(
     include_opponent: bool,
 ) -> Result<PuzzleGeneration, AppError> {
     state.generate_puzzles(include_opponent)
+}
+
+/// "Add to training" from the review: one move becomes a puzzle.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn add_training_puzzle(
+    state: Shared<'_>,
+    id: String,
+    ply: u16,
+) -> Result<TrainingAdd, AppError> {
+    state.add_training_puzzle(&id, ply)
 }
 
 #[tauri::command(rename_all = "snake_case")]
