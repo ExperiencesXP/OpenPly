@@ -1,11 +1,12 @@
 //! Practice services shared by the Tauri commands. Engine searches go through [`Backend`], so a
 //! practice opponent uses the same single Stockfish process as review analysis.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use openply_core::archive::{Archive, GameQuery};
-use openply_core::{Color, PositionEval};
+use openply_core::archive::{Archive, GameQuery, GameSort};
+use openply_core::{Color, Game, GameId, GameOrigin, PositionEval};
 use openply_practice::lessons::{Lesson, lessons};
 use openply_practice::repertoire::{
     MoveStat, Repertoire, ReviewSchedule, position_stats, repertoire_from_pgn,
@@ -32,11 +33,15 @@ pub struct PracticeBackend {
 
 impl PracticeBackend {
     pub fn open(path: &Path) -> Result<PracticeBackend, AppError> {
-        Ok(PracticeBackend {
+        let backend = PracticeBackend {
             archive_path: path.to_path_buf(),
             store: Mutex::new(PracticeStore::open(path)?),
             tablebase: TablebaseClient::lichess()?,
-        })
+        };
+        // Repair practice games archived before origins were stored. Best effort: a failed scan
+        // must never stop the app from opening its archive.
+        let _ = backend.backfill_origins();
+        Ok(backend)
     }
 
     pub fn lessons() -> &'static [Lesson] {
@@ -45,6 +50,94 @@ impl PracticeBackend {
 
     fn store(&self) -> MutexGuard<'_, PracticeStore> {
         self.store.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Fill `origin` on legacy practice games by locating the position they started from in the
+    /// archive. Candidates are visited newest first and must not start after the practice, so the
+    /// game most recently reviewed is the one chosen when positions transposed. Only the stored
+    /// game JSON is rewritten; no analysis is touched.
+    fn backfill_origins(&self) -> Result<(), AppError> {
+        let archive = Archive::open(&self.archive_path)?;
+        let practice = archive.list_games(&GameQuery {
+            tag: Some("practice".into()),
+            limit: Some(2_000),
+            ..GameQuery::default()
+        })?;
+        let practice_ids: HashSet<&str> = practice.iter().map(|row| row.id.as_str()).collect();
+        let mut wanted: HashMap<String, Vec<(GameId, Option<i64>)>> = HashMap::new();
+        for row in &practice {
+            if row.origin.is_some() {
+                continue;
+            }
+            let Some(game) = archive.get_game(&row.id)? else {
+                continue;
+            };
+            wanted
+                .entry(fen_key(&game.initial_fen))
+                .or_default()
+                .push((row.id.clone(), row.started_at));
+        }
+        if wanted.is_empty() {
+            return Ok(());
+        }
+
+        // A deep archive is capped: a source older than this many games is left alone rather than
+        // making every startup walk the whole library.
+        let candidates = archive.list_games(&GameQuery {
+            sort: Some(GameSort::NewestFirst),
+            limit: Some(10_000),
+            ..GameQuery::default()
+        })?;
+        for summary in candidates {
+            if practice_ids.contains(summary.id.as_str()) {
+                continue;
+            }
+            let relevant = wanted.values().flatten().any(|(_, started)| {
+                source_started_before(summary.started_at, *started)
+            });
+            if !relevant {
+                continue;
+            }
+            let Some(game) = archive.get_game(&summary.id)? else {
+                continue;
+            };
+            let Ok(fens) = game_fens(&game) else {
+                continue;
+            };
+            let label = format!("{} vs {}", summary.white.name, summary.black.name);
+            for (index, fen) in fens.iter().enumerate() {
+                let Some(bucket) = wanted.remove(&fen_key(fen)) else {
+                    continue;
+                };
+                let mut keep = Vec::new();
+                for (practice_id, started_at) in bucket {
+                    if !source_started_before(summary.started_at, started_at) {
+                        keep.push((practice_id, started_at));
+                        continue;
+                    }
+                    let Some(mut stored) = archive.get_game(&practice_id)? else {
+                        continue;
+                    };
+                    if stored.origin.is_some() {
+                        continue;
+                    }
+                    stored.origin = Some(GameOrigin {
+                        game_id: summary.id.clone(),
+                        ply: u16::try_from(index).unwrap_or(u16::MAX),
+                        label: label.clone(),
+                        short_label: Self::origin_short_label(&game),
+                    });
+                    archive.upsert_game(&stored)?;
+                }
+                if !keep.is_empty() {
+                    wanted.insert(fen_key(fen), keep);
+                }
+            }
+            if wanted.is_empty() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub fn overview(&self) -> Result<PracticeOverview, AppError> {
@@ -193,6 +286,14 @@ impl PracticeBackend {
         })
     }
 
+    fn origin_short_label(game: &Game) -> Option<String> {
+        match game.user_color {
+            Some(Color::White) => Some(game.black.name.clone()),
+            Some(Color::Black) => Some(game.white.name.clone()),
+            None => None,
+        }
+    }
+
     pub fn position_from_game(
         &self,
         backend: &Backend,
@@ -218,6 +319,12 @@ impl PracticeBackend {
             result: openply_core::GameResult::Unknown,
             started_at: crate::now_ms(),
             moves: Vec::new(),
+            origin: Some(openply_core::GameOrigin {
+                game_id: game.id.clone(),
+                ply,
+                label: format!("{} vs {}", game.white.name, game.black.name),
+                short_label: Self::origin_short_label(&game),
+            }),
         })
     }
 
@@ -277,6 +384,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Position identity that ignores halfmove and move counters, for matching a practice start.
+fn fen_key(fen: &str) -> String {
+    fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ")
+}
+
+/// A source game must not have started after the practice that came from it. An undated game on
+/// either side stays eligible rather than silently disabling the repair.
+fn source_started_before(source: Option<i64>, practice: Option<i64>) -> bool {
+    match (source, practice) {
+        (Some(source), Some(practice)) => source <= practice,
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -286,7 +407,7 @@ mod tests {
     use openply_core::{Color, GameEvals, LinkedAccount, Platform};
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
-    use openply_practice::session::PracticeGameInput;
+    use openply_practice::session::{PracticeGameInput, build_practice_game, game_fens};
     use openply_practice::store::PracticeStore;
     use openply_practice::tablebase::TablebaseResponse;
     use tokio::sync::{mpsc, watch};
@@ -392,6 +513,62 @@ mod tests {
         assert_eq!(practice.repertoires().unwrap().len(), 1);
     }
 
+    #[test]
+    fn legacy_practice_games_get_their_origin_back_from_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        let mut source = openply_import::pgn::parse_pgn(
+            "[Event \"x\"]\n[White \"Me\"]\n[Black \"A\"]\n[Result \"1-0\"]\n\n\
+             1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0",
+            None,
+            10,
+        )
+        .remove(0)
+        .unwrap();
+        source.started_at = Some(1_700_000_000_000);
+        source.platform = Platform::ChessCom;
+        source.user_color = Some(Color::White);
+        let fens = game_fens(&source).unwrap();
+        {
+            let archive = Archive::open(&path).unwrap();
+            archive
+                .upsert_account(&LinkedAccount {
+                    platform: Platform::ChessCom,
+                    username: "Me".into(),
+                    synced_until: None,
+                    last_sync_at: None,
+                    enabled: true,
+                    is_owner: true,
+                })
+                .unwrap();
+            archive.upsert_game(&source).unwrap();
+            let input = PracticeGameInput {
+                initial_fen: fens[3].clone(),
+                user_color: Color::White,
+                result: openply_core::GameResult::Unknown,
+                started_at: 1_700_000_900_000,
+                moves: Vec::new(),
+                origin: None,
+            };
+            let practice = build_practice_game(&input, 1_700_000_900_000).unwrap();
+            archive.upsert_game(&practice).unwrap();
+        }
+
+        let _practice = PracticeBackend::open(&path).unwrap();
+        let archive = Archive::open(&path).unwrap();
+        let rows = archive
+            .list_games(&openply_core::archive::GameQuery {
+                tag: Some("practice".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let origin = rows[0].origin.as_ref().expect("origin backfilled");
+        assert_eq!(origin.game_id, source.id);
+        assert_eq!(origin.ply, 3);
+        assert_eq!(origin.label, "Me vs A");
+        assert_eq!(origin.short_label.as_deref(), Some("A"));
+    }
+
     #[tokio::test]
     async fn finishing_a_practice_game_saves_tagged_game_evals_and_analysis() {
         let dir = tempfile::tempdir().unwrap();
@@ -404,6 +581,7 @@ mod tests {
             result: game.result,
             started_at: 1_700_000_000_000,
             moves: game.moves.clone(),
+            origin: None,
         };
         let review = practice
             .finish_practice(&backend, input, evals.positions)
@@ -412,6 +590,12 @@ mod tests {
         assert!(review.accuracy.is_some());
         let stored = backend.get_game(&review.game_id).unwrap();
         assert_eq!(stored.tags, vec!["practice"]);
+        assert_eq!(stored.platform, Platform::Practice);
+        assert_eq!(
+            stored.user_color,
+            Some(Color::Black),
+            "a practice game belongs to the player who played it"
+        );
         let archive = backend.archive();
         let archive = archive.lock().unwrap();
         assert!(archive.get_evals(&stored.id, None).unwrap().is_some());

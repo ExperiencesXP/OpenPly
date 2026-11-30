@@ -2,9 +2,9 @@
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_core::{
-    Backend, Color, DelayKind, EngineProfile, Game, GameAnalysis, GameEvals, GameId, GameResult,
-    GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval, Source, SpeedOrigin,
-    TimeControl,
+    Backend, Color, DelayKind, EngineProfile, Game, GameAnalysis, GameEvals, GameId, GameOrigin,
+    GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval, Source,
+    SpeedOrigin, TimeControl,
 };
 use serde::{Deserialize, Serialize};
 use shakmaty::fen::Fen;
@@ -21,6 +21,9 @@ pub struct PracticeGameInput {
     pub result: GameResult,
     pub started_at: i64,
     pub moves: Vec<MoveRecord>,
+    /// Set when the practice began from a position in an archived game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<GameOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -128,7 +131,7 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
         id: GameId(format!("practice:{}:{hash:016x}", input.started_at.max(0))),
         alternate_ids: Vec::new(),
         source: Source::Pgn,
-        platform: Platform::Otb,
+        platform: Platform::Practice,
         external_id: None,
         url: None,
         white: if input.user_color == Color::White {
@@ -160,6 +163,7 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
         initial_fen,
         moves: input.moves.clone(),
         opening: None,
+        origin: input.origin.clone(),
         pgn: String::new(),
         tags: vec!["practice".to_string()],
         favourite: false,

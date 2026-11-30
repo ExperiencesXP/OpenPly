@@ -45,4 +45,19 @@ describe('the opening review header', () => {
     expect(empty).toContain('Opening not named');
     expect(empty).toContain('data-action="toggleOpeningExplorer"');
   });
+
+  it('names a practice origin and links to the source game at its ply', () => {
+    const origin = renderOpeningHeader({
+      history: undefined,
+      ply: 0,
+      explorerOpen: false,
+      origin: { game_id: 'lichess:abc', ply: 17, label: 'Alice vs Bob' },
+    });
+    expect(origin).toContain('Ply 17 from');
+    expect(origin).toContain('data-action="openOrigin"');
+    expect(origin).toContain('data-game="lichess:abc"');
+    expect(origin).toContain('data-ply="17"');
+    expect(origin).toContain('Alice vs Bob');
+    expect(origin).not.toContain('Opening not named');
+  });
 });

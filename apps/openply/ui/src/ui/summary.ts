@@ -168,7 +168,17 @@ function keyMomentsBlock(s: AppState): string {
 }
 
 function openingBlock(s: AppState): string {
-  const o = openingReport(s.bundle!.game, s.bundle!.analysis);
+  const game = s.bundle!.game;
+  if (game.origin) {
+    const origin = game.origin;
+    const prefix = origin.ply > 0 ? `Ply ${origin.ply} from ` : 'Start position of ';
+    return section(
+      'Opening',
+      `<p class="op-name">${escapeHtml(prefix)}<button class="link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="Open the source game at this position">${escapeHtml(origin.label.trim() || 'another game')}</button></p>
+      <p class="muted small">This game began from that position, so its moves are not a fresh opening. The link opens the source review at the same ply.</p>`,
+    );
+  }
+  const o = openingReport(game, s.bundle!.analysis);
   const row = (k: string, v: string) => `<div class="kv"><dt>${k}</dt><dd>${v}</dd></div>`;
   const who = (c: Color) => escapeHtml(sideName(s, c));
   return section(
@@ -236,6 +246,7 @@ export class SummaryView {
       s.retried,
       s.settings.theme,
       analysisRev(s.bundle.analysis),
+      s.bundle.game.origin,
     ]);
     if (key === this.key) {
       this.graph?.update(s);

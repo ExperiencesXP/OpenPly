@@ -291,6 +291,7 @@ mod tests {
             initial_fen: openply_core::START_FEN.to_string(),
             moves,
             opening: None,
+            origin: None,
             pgn: String::new(),
             tags: Vec::new(),
             favourite: false,

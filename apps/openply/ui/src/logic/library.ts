@@ -14,6 +14,8 @@ export interface LibraryFilters {
   eco: string;
   favourite: boolean;
   analysed: boolean;
+  /** Show only practice/play-out games; ordinary views hide them. */
+  practice: boolean;
   sort: GameSort;
 }
 
@@ -27,11 +29,12 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   eco: '',
   favourite: false,
   analysed: false,
+  practice: false,
   sort: 'newest_first',
 };
 
 export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; options: [string, string][] }[] = [
-  { key: 'platform', label: 'Platform', options: [['', 'Any platform'], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', 'Over the board'], ['unknown', 'Other']] },
+  { key: 'platform', label: 'Platform', options: [['', 'Any platform'], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', 'Over the board'], ['unknown', 'Other'], ['practice', 'Practice']] },
   { key: 'speed', label: 'Speed', options: [['', 'Any speed'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] },
   { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
   { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
@@ -41,6 +44,7 @@ export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; option
 export const PAGE_SIZE = 100;
 
 export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE_SIZE): GameQuery {
+  const practiceView = f.practice || f.platform === 'practice';
   return {
     platform: f.platform || null,
     speed: f.speed || null,
@@ -49,6 +53,8 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     owner_result: f.ownerResult || null,
     player: f.player.trim() || null,
     opening_eco: f.eco.trim().toUpperCase() || null,
+    tag: practiceView ? 'practice' : null,
+    exclude_tag: practiceView ? null : 'practice',
     favourite_only: f.favourite,
     analysed_only: f.analysed,
     sort: f.sort,
@@ -61,7 +67,8 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
 export function activeFilterCount(f: LibraryFilters): number {
   return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim()].filter(Boolean).length +
     (f.favourite ? 1 : 0) +
-    (f.analysed ? 1 : 0);
+    (f.analysed ? 1 : 0) +
+    (f.practice ? 1 : 0);
 }
 
 export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
@@ -76,6 +83,7 @@ export function filterChips(f: LibraryFilters): { label: string; clear: string }
   if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
   if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
   if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
+  if (f.practice) chips.push({ label: 'Practice games', clear: 'practice' });
   return chips;
 }
 
@@ -92,6 +100,12 @@ export function namesFromTitle(title: string): { white: string; black: string } 
 export function openingFromSubtitle(subtitle: string): string | null {
   const name = subtitle.split(' \u00b7 ')[0]?.trim();
   return name && name !== 'Game' ? name : null;
+}
+
+/** "Ply 17 from Alice vs Bob" for a game started from another game's position. */
+export function originLabel(origin: { ply: number; label: string }): string {
+  const from = origin.label.trim() || 'another game';
+  return origin.ply > 0 ? `Ply ${origin.ply} from ${from}` : `Start position of ${from}`;
 }
 
 /** The full owner relationship, preferring the backend's query-time derivation. */

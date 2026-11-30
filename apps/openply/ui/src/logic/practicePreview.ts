@@ -283,7 +283,20 @@ export class PracticePreviewStore {
       if (!played) throw new Error('Illegal archived move');
       chess = played.chess;
     }
-    return { initial_fen: chess.fen(), user_color: game.user_color ?? chess.turn(), result: '*', started_at: Date.now(), moves: [] };
+    return {
+      initial_fen: chess.fen(),
+      user_color: game.user_color ?? chess.turn(),
+      result: '*',
+      started_at: Date.now(),
+      moves: [],
+      origin: {
+        game_id: game.id,
+        ply,
+        label: `${game.white.name} vs ${game.black.name}`,
+        short_label:
+          game.user_color === 'w' ? game.black.name : game.user_color === 'b' ? game.white.name : null,
+      },
+    };
   }
 
   async practiceFinish(input: PracticeGameInput, _evaluations: unknown): Promise<PracticeMiniReview> {

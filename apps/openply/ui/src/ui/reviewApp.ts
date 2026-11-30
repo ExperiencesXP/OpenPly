@@ -249,6 +249,7 @@ export class ReviewApp {
         history: s.bundle.openings,
         ply: headerPly,
         explorerOpen,
+        origin: s.bundle.game.origin ?? null,
       });
       this.openingExplorer.update({
         fen: s.explore?.fen ?? fenAtPly(s, s.ply),
@@ -614,6 +615,11 @@ export class ReviewApp {
       case 'threatStep': ctl.stepThreat(Number(d['delta'] ?? 0)); break;
       case 'threatJump': ctl.jumpThreat(Number(d['idx'] ?? 0)); break;
       case 'startPlayout': void ctl.startPlayout(); break;
+      case 'openOrigin':
+        if (d['game']) {
+          this.nav.go({ name: 'review', gameId: d['game'], ply: Number(d['ply'] ?? 0) });
+        }
+        break;
       case 'playoutTakeback': void ctl.playoutTakeback(); break;
       case 'playoutHint': void ctl.playoutHint(); break;
       case 'finishPlayout': void ctl.finishPlayout(); break;

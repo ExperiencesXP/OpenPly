@@ -281,6 +281,55 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* A practice row's opening cell links back to the game it was started from. The link must sit
+   above the row-wide `lr-main` overlay and keep the cell's ellipsis. */
+.lr-origin-link {
+  position: relative;
+  z-index: 2;
+  display: inline;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: baseline;
+}
+.lr-origin-link:hover {
+  text-decoration: underline;
+}
+.lr-origin-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.lr-origin-short {
+  display: none;
+}
+.is-compact .lr-origin-full {
+  display: none;
+}
+.is-compact .lr-origin-short {
+  display: inline;
+}
+/* A practice row spends its compact meta line on the origin, which is the one fact the row
+   cannot otherwise explain. The platform stays; the date moves out of the way. */
+.is-compact .lib-row.has-origin .lr-meta .lr-open-n {
+  flex: 1 1 auto;
+}
+.is-compact .lib-row.has-origin .lr-meta > span:last-of-type,
+.is-compact .lib-row.has-origin .lr-meta > i:last-of-type {
+  display: none;
+}
+/* Give the whole compact meta line to the origin; the row is already filtered to Practice. */
+.is-compact .lib-row.has-origin .lr-meta > span:not(.lr-open-n),
+.is-compact .lib-row.has-origin .lr-meta > i:not(:last-of-type) {
+  display: none;
+}
 .lr-tc,
 .lr-date {
   display: flex;

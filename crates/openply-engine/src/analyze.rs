@@ -347,6 +347,7 @@ mod tests {
                 })
                 .collect(),
             opening: None::<Opening>,
+            origin: None,
             pgn: String::new(),
             tags: Vec::new(),
             favourite: false,

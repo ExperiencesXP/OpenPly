@@ -187,6 +187,7 @@ pub(crate) fn game_from_fen_san(id: &str, fen: &str, sans: &[&str]) -> Game {
             "Philidor Defense".to_string(),
             Some(6),
         )),
+        origin: None,
         pgn: String::new(),
         tags: Vec::new(),
         favourite: false,
