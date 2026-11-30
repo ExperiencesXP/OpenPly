@@ -79,6 +79,8 @@ export interface RenderState {
   analyse: AnalyseStatus | null;
   engineReady: boolean;
   now: number;
+  /** The section the reader is in, highlighted in the sidebar. */
+  section?: string | null;
 }
 
 const fmt1 = (n: number): string => n.toFixed(1);
@@ -636,25 +638,144 @@ export function renderFindings(r: InsightsReport, s: RenderState): string {
 
 /* ------------------------------------------------------------------------- page */
 
+/* --------------------------------------------------------------------- overview */
+
+/** The time control with the most dated points, for the headline rating. */
+function mainSeries(series: Series[]): Series | null {
+  return [...series].sort((a, b) => b.points.length - a.points.length)[0] ?? null;
+}
+
+function signed(n: number, digits = 0): string {
+  const v = digits ? n.toFixed(digits) : String(Math.round(n));
+  return n > 0 ? `+${v}` : n < 0 ? `\u2212${v.replace('-', '')}` : v;
+}
+
+/** One line in the overview's "At a glance" list; clicking it jumps to the section that explains it. */
+function glanceRow(tone: 'weak' | 'strong' | 'info', label: string, text: string, jump: string, claim?: string): string {
+  const icon = tone === 'weak' ? icons.warn(16) : tone === 'strong' ? icons.star(16) : icons.info(16);
+  return `<li><button class="ins-glance" ${claim ? `data-action="goto-claim" data-id="${esc(claim)}"` : `data-ins-jump="${jump}"`} data-tone="${tone}"><span class="ins-glance-icon" aria-hidden="true">${icon}</span><span class="ins-glance-text"><small>${esc(label)}</small><b>${esc(text)}</b></span><span class="ins-glance-go" aria-hidden="true">${icons.chevronRight(14)}</span></button></li>`;
+}
+
+/**
+ * The top of the page: the record, accuracy, rating and analysis coverage as four tiles, and the
+ * few things most worth reading below, each a link to its section.
+ */
+export function renderOverview(r: InsightsReport, s: RenderState): string {
+  const sm = r.summary;
+  const games = sm.wins + sm.draws + sm.losses;
+  const tiles: string[] = [];
+
+  const score = sm.score ?? (games > 0 ? (sm.wins + sm.draws / 2) / games : null);
+  tiles.push(
+    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">Record</span><b>${score != null ? pctText(score) : '\u2013'}<span class="ins-kpi-unit">score</span></b>${games > 0 ? recordBar(sm.wins, sm.draws, sm.losses) : ''}<small>${sm.wins} won \u00b7 ${sm.draws} drawn \u00b7 ${sm.losses} lost</small></div>`,
+  );
+
+  let accSub = s.kind === 'ready' ? accuracyMethodLabel(s.accuracyMethod) : 'Needs analysed games';
+  let accTone = '';
+  if (sm.recent_accuracy != null && sm.previous_accuracy != null) {
+    const d = sm.recent_accuracy - sm.previous_accuracy;
+    accTone = Math.abs(d) < 0.05 ? '' : d > 0 ? 'up' : 'down';
+    accSub = Math.abs(d) < 0.05 ? 'Last 20 games level with the 20 before' : `Last 20 games ${signed(d, 1)} vs the 20 before`;
+  }
+  tiles.push(
+    `<div class="ins-tile ins-kpi"${accTone ? ` data-trend="${accTone}"` : ''}><span class="ins-tile-label">Accuracy</span><b>${sm.mean_accuracy != null ? `${fmt1(sm.mean_accuracy)}<span class="ins-kpi-unit">%</span>` : '\u2013'}</b><small>${accTone ? `<span class="ins-kpi-trend" aria-hidden="true">${accTone === 'up' ? '\u25b2' : '\u25bc'}</span>` : ''}${esc(accSub)}</small></div>`,
+  );
+
+  const rs = mainSeries(r.trends.rating);
+  if (rs && rs.points.length > 0) {
+    const last = rs.points[rs.points.length - 1]!.value;
+    const first = rs.points[0]!.value;
+    const d = last - first;
+    const trend = rs.points.length < 2 || d === 0 ? '' : d > 0 ? 'up' : 'down';
+    const label = speedLabel(rs.speed) || rs.speed;
+    tiles.push(
+      `<div class="ins-tile ins-kpi"${trend ? ` data-trend="${trend}"` : ''}><span class="ins-tile-label">${esc(label)} rating</span><b>${Math.round(last)}</b><small>${trend ? `<span class="ins-kpi-trend" aria-hidden="true">${trend === 'up' ? '\u25b2' : '\u25bc'}</span>${signed(d)} over ${plural(rs.points.length, 'game', 'games')}` : `Over ${plural(rs.points.length, 'game', 'games')}`}</small></div>`,
+    );
+  } else {
+    tiles.push(`<div class="ins-tile ins-kpi"><span class="ins-tile-label">Rating</span><b>\u2013</b><small>No rated games with dates in this selection</small></div>`);
+  }
+
+  const share = analysedShare(r);
+  tiles.push(
+    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">Analysed</span><b>${share.percent}<span class="ins-kpi-unit">%</span></b><span class="ins-kpi-bar" aria-hidden="true"><i style="width:${share.percent}%"></i></span><small>${share.analysed.toLocaleString('en-US')} of ${plural(share.total, 'game', 'games')}</small></div>`,
+  );
+
+  const glance: string[] = [];
+  const top = r.focus[0];
+  if (top) {
+    const impact = formatImpact(top.rating_points);
+    const pts = impact ? ` \u00b7 ${impact}` : '';
+    glance.push(glanceRow('weak', 'Top priority', `${top.headline}${pts}`, 'focus'));
+  }
+  const strength = r.claims.find((c) => c.kind === 'strength' && c.status === 'established') ?? r.claims.find((c) => c.kind === 'strength' && c.status === 'emerging');
+  if (strength) glance.push(glanceRow('strong', 'Strength', strength.title, 'findings', strength.id));
+  const openings = r.trends.openings.filter((o) => o.variation == null && o.games >= 5);
+  if (openings.length >= 2) {
+    const best = [...openings].sort((a, b) => b.score - a.score || b.games - a.games)[0]!;
+    const worst = [...openings].sort((a, b) => a.score - b.score || b.games - a.games)[0]!;
+    const side = (o: OpeningRow) => (o.color === 'w' ? 'as White' : 'as Black');
+    glance.push(glanceRow('info', 'Best opening', `${best.name} ${side(best)}: ${pctText(best.score)} in ${plural(best.games, 'game', 'games')}`, 'openings'));
+    if (worst !== best && worst.score < 0.5) glance.push(glanceRow('weak', 'Toughest opening', `${worst.name} ${side(worst)}: ${pctText(worst.score)} in ${plural(worst.games, 'game', 'games')}`, 'openings'));
+  }
+  const brilliants = r.brilliants.length;
+  if (brilliants > 0 && s.kind === 'ready') glance.push(glanceRow('strong', 'Highlights', `${plural(brilliants, 'brilliant move', 'brilliant moves')} to replay`, 'brilliants'));
+
+  const span = sm.first_game_at != null && sm.last_game_at != null ? `${formatPlayed(sm.first_game_at, s.now)} \u2013 ${formatPlayed(sm.last_game_at, s.now)}` : '';
+  const sub = `${plural(r.games_considered, 'game', 'games')}${span ? `, ${esc(span)}` : ''}.`;
+  return `<section class="ins-sec ins-overview" aria-labelledby="insOverH"><div class="ins-sec-head"><h2 id="insOverH">Overview</h2><p>${sub} The headline numbers for this selection; the list links to the section that explains each one.</p></div><div class="ins-kpis">${tiles.join('')}</div>${glance.length ? `<ul class="ins-glance-list" aria-label="At a glance">${glance.join('')}</ul>` : ''}</section>`;
+}
+
+/* ------------------------------------------------------------------------- page */
+
+/** A section of the report as the sidebar lists it. */
+export interface InsightsSection {
+  id: string;
+  label: string;
+  /** A small count beside the label (findings, brilliant moves, ...). */
+  count?: number;
+  html: string;
+}
+
+/** The sections of the report for this state, in page order. Empty sections are left out. */
+export function insightsSections(s: RenderState): InsightsSection[] {
+  const r = s.report as InsightsReport;
+  const ready = s.kind === 'ready';
+  const out: InsightsSection[] = [];
+  const add = (id: string, label: string, html: string, count?: number) => {
+    if (html) out.push({ id, label, html, ...(count ? { count } : {}) });
+  };
+  add('overview', 'Overview', (s.kind === 'nothing-analysed' ? renderNothingAnalysed(s) : renderGate(r, true)) + renderOverview(r, s));
+  add('focus', 'Focus next', renderFocus(r, s), r.focus.length);
+  add('principles', 'Principles', renderPrinciples(r, s));
+  if (ready) add('progress', 'Progress', renderProgress(r, s));
+  if (ready) add('brilliants', 'Brilliant moves', renderBrilliants(r, s), r.brilliants.length);
+  add('openings', 'Openings', renderOpenings(r, s));
+  if (ready) add('positions', 'Recurring positions', renderRecurringPositions(r), r.recurring_positions?.length ?? 0);
+  if (ready) {
+    add('moves', 'Moves and errors', `<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
+    add('time', 'Time and conversion', renderTime(r));
+  }
+  add('splits', 'Colour, speed, hour', renderSplits(r));
+  add('findings', 'All findings', renderFindings(r, s), r.claims.length);
+  return out;
+}
+
+export function renderInsightsNav(sections: InsightsSection[], current: string | null): string {
+  return `<nav class="ins-nav" aria-label="Insights sections"><span class="ins-nav-title" aria-hidden="true">On this page</span>${sections
+    .map(
+      (sec) =>
+        `<a href="#ins-s-${sec.id}" data-ins-jump="${sec.id}"${sec.id === current ? ' class="is-current" aria-current="true"' : ''}><span>${esc(sec.label)}</span>${sec.count ? `<small>${sec.count.toLocaleString('en-US')}</small>` : ''}</a>`,
+    )
+    .join('')}</nav>`;
+}
+
 /** The whole scrolling body for a given state. */
 export function renderBody(s: RenderState): string {
   if (s.kind === 'loading' || s.kind === 'error' || s.kind === 'empty-archive' || s.kind === 'no-match') return renderState(s);
   const r = s.report as InsightsReport;
-  const parts: string[] = [];
-  if (s.kind === 'nothing-analysed') parts.push(renderNothingAnalysed(s));
-  else parts.push(renderGate(r, true));
-  parts.push(renderFocus(r, s));
-  parts.push(renderPrinciples(r, s));
-  if (s.kind === 'ready') parts.push(renderProgress(r, s));
-  if (s.kind === 'ready') parts.push(renderBrilliants(r, s));
-  parts.push(renderOpenings(r, s));
-  if (s.kind === 'ready') parts.push(renderRecurringPositions(r));
-  if (s.kind === 'ready') {
-    parts.push(`<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
-    parts.push(renderTime(r));
-  }
-  parts.push(renderSplits(r));
-  parts.push(renderFindings(r, s));
-  parts.push(`<footer class="ins-foot">Generated ${esc(formatPlayed(r.generated_at, s.now))} from ${plural(r.games_considered, 'game', 'games')}${r.games_unattributed > 0 ? `; ${plural(r.games_unattributed, 'game', 'games')} without exactly one owner side are left out` : ''}. Everything is computed on this computer.</footer>`);
-  return parts.join('');
+  const sections = insightsSections(s);
+  const current = s.section && sections.some((x) => x.id === s.section) ? s.section : (sections[0]?.id ?? null);
+  const main = sections.map((sec) => `<div class="ins-anchor" id="ins-s-${sec.id}" data-ins-section="${sec.id}">${sec.html}</div>`).join('');
+  const foot = `<footer class="ins-foot">Generated ${esc(formatPlayed(r.generated_at, s.now))} from ${plural(r.games_considered, 'game', 'games')}${r.games_unattributed > 0 ? `; ${plural(r.games_unattributed, 'game', 'games')} without exactly one owner side are left out` : ''}. Everything is computed on this computer.</footer>`;
+  return `<div class="ins-layout">${renderInsightsNav(sections, current)}<div class="ins-main">${main}${foot}</div></div>`;
 }
