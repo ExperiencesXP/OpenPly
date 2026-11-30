@@ -1082,3 +1082,65 @@
   height: 100%;
   background-size: cover;
 }
+
+/* ---- Coach: the grade badge is a button to "Why this grade?" ---- */
+.badge-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+}
+.badge-btn:hover,
+.badge-btn[aria-expanded='true'] {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.badge-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ---- Coach: one quiet line on how hard the position was (logic/difficulty.ts) ---- */
+.coach-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.cm-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.coach-meta[data-tone='medium'] .cm-dot {
+  background: var(--c-inaccuracy);
+}
+.coach-meta[data-tone='hard'] .cm-dot {
+  background: var(--c-mistake);
+}
+.cm-label {
+  flex: none;
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.cm-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cm-detail::before {
+  content: '\00b7  ';
+}
+.tc-fact {
+  color: var(--text);
+}

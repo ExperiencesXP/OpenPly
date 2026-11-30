@@ -19,7 +19,15 @@ import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
 import { userColor } from '../state/selectors';
+import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
+import { thinkFact } from '../logic/thinkFacts';
 import './brilliant.css';
+
+/** One quiet line after the coach's sentences: how hard the position was, from the stored engine lines. */
+export function renderDifficulty(d: MoveDifficulty): string {
+  const full = `${d.label}: ${d.detail}`;
+  return `<p class="coach-meta" data-tone="${d.tone}" title="${escapeHtml(`${full}. Counted from the engine lines stored for this position; a move within 5% of the best counts as good.`)}"><i class="cm-dot" aria-hidden="true"></i><span class="cm-label">${escapeHtml(d.label)}</span><span class="cm-detail">${escapeHtml(d.detail)}</span></p>`;
+}
 
 const btn = (action: string, icon: string, label: string, extra = '', title = '') =>
   `<button class="chip-btn" data-action="${action}" ${extra} ${title ? `title="${escapeHtml(title)}"` : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
@@ -210,7 +218,8 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  const head = `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
+  // The badge is the shortest way to "Why this grade?" (it toggles the same card).
+  const head = `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${escapeHtml(classLabel(s.settings, p.class))}: why this grade?" title="Why this grade?">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button><h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
   const chip = evalChip(s);
 
   if (s.variation) {
@@ -237,7 +246,16 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
-  if (note.time.length) parts.push(`<p class="time-clause">${icons.clock(14)}<span>${spansToHtml(note.time, p.class, s.settings)}</span></p>`);
+  const fact = thinkFact(s.bundle.analysis.plies, p.ply);
+  if (note.time.length || fact) {
+    const clause = note.time.length ? spansToHtml(note.time, p.class, s.settings) : '';
+    const extra = fact ? `<span class="tc-fact" data-kind="${fact.kind}">${escapeHtml(fact.text)}</span>` : '';
+    parts.push(`<p class="time-clause">${icons.clock(14)}<span>${[clause, extra].filter(Boolean).join(' ')}</span></p>`);
+  }
+  // How hard the position was: a footnote after the coach's own words, so it never pushes them
+  // out of a short card.
+  const difficulty = moveDifficulty(p, plyPosition(s, p.ply));
+  if (difficulty) parts.push(renderDifficulty(difficulty));
   if (note.deeper.length) {
     const pinLabel = s.deeperPinned ? 'Unpin: close More on the next move' : 'Pin More open between moves';
     parts.push(
