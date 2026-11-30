@@ -14,6 +14,15 @@ import type { ThreatViewState } from '../logic/threat';
 import type { PlayoutComparison } from '../logic/playout';
 import type { SpoilerFreeState } from '../logic/spoilerFree';
 import type { GradeChange } from '../logic/gradeExplain';
+import type { InsightsReport } from '../data/insightsTypes';
+
+/** The insights report behind the review's personal context, for one game. */
+export interface PersonalContext {
+  gameId: string;
+  report: InsightsReport;
+  /** When it arrived: views key their caches on this, since reports may lack a timestamp. */
+  loadedAt: number;
+}
 import { computeLayout } from '../logic/layout';
 import {
   DEFAULT_SETTINGS,
@@ -191,6 +200,8 @@ export interface AppState {
   expanded: Record<string, boolean>;
   /** Transient one-line message under the controls / in the card (kept short). */
   toast: string | null;
+  /** The owner's own history at this game's speed (habits, usual level); null until loaded. */
+  personal: PersonalContext | null;
   compare: CompareState | null;
   threat: ThreatViewState | null;
   playout: PlayoutState | null;
@@ -239,6 +250,7 @@ export function initialState(width: number, height: number): AppState {
     layout: computeLayout(width, height),
     expanded: {},
     toast: null,
+    personal: null,
     compare: null,
     threat: null,
     playout: null,

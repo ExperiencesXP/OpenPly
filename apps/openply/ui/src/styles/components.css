@@ -1144,3 +1144,21 @@
 .tc-fact {
   color: var(--text);
 }
+
+/* ---- Coach: the player's own recurring pattern behind this error ---- */
+.habit-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.habit-line svg {
+  margin-top: 3px;
+  flex: none;
+  color: var(--c-inaccuracy);
+}
+.habit-line b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}

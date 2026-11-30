@@ -25,6 +25,7 @@ import { analysisRev } from '../logic/refine';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { classBadge, escapeHtml, icons } from './icons';
 import { renderPrinciplesPanel } from './principles';
+import { conversionMoments, levelComparison, type ConversionMoment, type LevelComparison } from '../logic/personal';
 
 const CAUSE_LABEL: Record<string, string> = {
   hung_piece: 'Hung a piece',
@@ -61,6 +62,15 @@ function playersAccuracy(s: AppState): string {
   const seg = `<div class="seg seg-sm" role="group" aria-label="Accuracy method">
     <button data-action="accMethod" data-method="lichess" aria-pressed="${method === 'lichess'}">Lichess</button>
     <button data-action="accMethod" data-method="chess_com_style" aria-pressed="${method === 'chess_com_style'}" title="An approximation built on expected points; chess.com does not publish its formula">chess.com-style</button></div>`;
+  const owner = b.game.user_color;
+  const ownAcc = owner ? (owner === 'w' ? acc.report.white : acc.report.black) : null;
+  const level = owner && ownAcc && s.personal?.gameId === s.gameId && s.personal
+    ? levelComparison(s.personal.report, b.game.time_control.speed, ownAcc.overall, {
+        opening: ownAcc.opening,
+        middlegame: ownAcc.middlegame,
+        endgame: ownAcc.endgame,
+      })
+    : null;
   const card = (c: Color) => {
     const p = c === 'w' ? b.game.white : b.game.black;
     const a: SideAccuracy = c === 'w' ? acc.report.white : acc.report.black;
@@ -72,10 +82,24 @@ function playersAccuracy(s: AppState): string {
       <div class="acc-rating">${p.rating ? `Rating ${p.rating}` : 'Unrated'}</div>
       <div class="acc-num" data-fk="acc:${c}" data-fv="${fmtAcc(a.overall)}">${fmtAcc(a.overall)}${showAdj ? `<span class="acc-adj" title="Accuracy if your retried moves had been played in the game">${fmtAcc(adj!.overall)} adj.</span>` : ''}</div>
       <div class="acc-label">Accuracy</div>
-      <dl class="acc-phases">${PHASES.map((ph) => `<div><dt>${ph.label.slice(0, 4)}.</dt><dd>${fmtAcc(phaseOfSide(a, ph.id))}</dd></div>`).join('')}</dl>
+      ${level && c === owner ? levelLine(level) : ''}
+      <dl class="acc-phases">${PHASES.map((ph) => {
+        const vs = level && c === owner ? level.phases[ph.id] : undefined;
+        const tip = vs ? ` title="${escapeHtml(`Your ${level!.speed} ${ph.label.toLowerCase()} average: ${fmtAcc(vs.average)} (${signed(vs.delta)})`)}"` : '';
+        return `<div${tip}><dt>${ph.label.slice(0, 4)}.</dt><dd>${fmtAcc(phaseOfSide(a, ph.id))}</dd></div>`;
+      }).join('')}</dl>
     </div>`;
   };
   return section('Players', `<div class="acc-grid">${card('w')}${card('b')}</div>`, seg, 'sec-players');
+}
+
+const signed = (x: number) => `${x >= 0 ? '+' : '\u2212'}${Math.abs(x).toFixed(1)}`;
+
+/** One line under the owner's accuracy: this game against their usual level at this speed. */
+function levelLine(level: LevelComparison): string {
+  const tone = Math.abs(level.delta) < 2 ? 'even' : level.delta > 0 ? 'up' : 'down';
+  const tip = `${signed(level.delta)} against your ${level.speed} average of ${fmtAcc(level.average)}, the mean accuracy of your ${level.games} analysed ${level.speed} games. Hover a phase for its own average.`;
+  return `<div class="acc-vs" data-tone="${tone}" title="${escapeHtml(tip)}"><b>${signed(level.delta)}</b> vs avg ${fmtAcc(level.average)}</div>`;
 }
 
 function classTable(s: AppState): string {
@@ -197,6 +221,20 @@ function extras(s: AppState): string {
   const b = s.bundle!;
   const principlesHtml = renderPrinciplesPanel(b.principles, { w: sideName(s, 'w'), b: sideName(s, 'b') }, s.expanded);
 
+  const moments = conversionMoments(b.game, b.analysis);
+  const owner = b.game.user_color;
+  const momentRow = (m: ConversionMoment) => {
+    const label = owner
+      ? m.thrower === owner ? 'Missed win' : 'Swindle'
+      : `${m.thrower === 'w' ? 'White' : 'Black'} let it go`;
+    const tone = owner ? (m.thrower === owner ? 'missed' : 'saved') : 'neutral';
+    const moveNo = `${Math.ceil(m.ply / 2)}${m.thrower === 'w' ? '.' : '\u2026'} ${m.san}`;
+    const tip = `${m.thrower === 'w' ? 'White' : 'Black'} went from ${m.before} to ${m.after}${m.recovered ? ', and still won' : ''}. Open this move.`;
+    return `<li><button class="cv-row" data-action="goto" data-ply="${m.ply}" data-review="1" title="${escapeHtml(tip)}"><span class="cv-tag" data-tone="${tone}">${escapeHtml(label)}</span><span class="cv-move">${escapeHtml(moveNo)}</span><span class="cv-eval">${escapeHtml(m.before)} \u2192 ${escapeHtml(m.after)}</span>${icons.chevronRight(14)}</button></li>`;
+  };
+  const momentsHtml = moments.length
+    ? `<ol class="cv-list">${moments.map(momentRow).join('')}</ol>`
+    : '<p class="muted small">No winning position was let go in this game.</p>';
   const conv = (c: Color) => {
     const v = conversion(b.game, b.analysis, c);
     const res = v.result === 'won' ? 'won' : v.result === 'lost' ? 'lost' : v.result === 'drawn' ? 'drew' : 'result unknown';
@@ -218,7 +256,7 @@ function extras(s: AppState): string {
 
   return `<section class="sum-section"><div class="sum-h"><h3>Deeper insight</h3></div>
     ${expandable(s, 'principles', 'Principles', principlesHtml)}
-    ${expandable(s, 'conversion', 'Conversion', conv('w') + conv('b'))}
+    ${expandable(s, 'conversion', `Missed wins and swindles${moments.length ? ` \u00b7 ${moments.length}` : ''}`, conv('w') + conv('b') + momentsHtml)}
     ${expandable(s, 'causes', 'Why the blunders happened', causeRows('w') + causeRows('b'))}
     ${expandable(s, 'tactics', 'Tactics found and missed', tac('w') + tac('b'))}
   </section>`;
@@ -247,6 +285,7 @@ export class SummaryView {
       s.settings.theme,
       analysisRev(s.bundle.analysis),
       s.bundle.game.origin,
+      s.personal?.gameId === s.gameId ? s.personal?.loadedAt : null,
     ]);
     if (key === this.key) {
       this.graph?.update(s);
