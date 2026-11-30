@@ -863,15 +863,6 @@
   text-overflow: ellipsis;
 }
 
-.move-cloud {
-  display: inline-block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
 .g-preview-dot {
   fill: currentColor;
 }
