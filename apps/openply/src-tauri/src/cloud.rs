@@ -131,7 +131,6 @@ pub async fn seed_for_game(
         // An unplayable game: the runner reports it, there is nothing to seed.
         return Vec::new();
     };
-    let deepest = deepest_pass(settings);
     let stored = {
         let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
         archive
@@ -141,16 +140,32 @@ pub async fn seed_for_game(
             .map(|evals| evals.positions)
             .unwrap_or_default()
     };
+    seed_for_game_with_positions(archive, game, &positions, &stored, settings).await
+}
+
+/// [`seed_for_game`] reusing already-computed `positions` and already-loaded `stored` evals.
+pub async fn seed_for_game_with_positions(
+    archive: &Arc<Mutex<Archive>>,
+    game: &Game,
+    positions: &[String],
+    stored: &[PositionEval],
+    settings: &Settings,
+) -> Vec<PositionEval> {
+    if !settings.cloud_evals_enabled() && !settings.cdb_evals_enabled() {
+        return Vec::new();
+    }
+    let deepest = deepest_pass(settings);
     // Positions the local engine still has to search. `game_positions` and the stored evals both
     // come from the same FEN writer, so the strings compare directly.
-    let covered: HashSet<String> = stored
+    let covered: HashSet<&str> = stored
         .iter()
         .filter(|eval| eval.depth >= deepest)
-        .map(|eval| eval.fen.clone())
+        .map(|eval| eval.fen.as_str())
         .collect();
     let missing: Vec<String> = positions
-        .into_iter()
-        .filter(|fen| !covered.contains(fen))
+        .iter()
+        .filter(|fen| !covered.contains(fen.as_str()))
+        .cloned()
         .collect();
     if missing.is_empty() {
         return Vec::new();
