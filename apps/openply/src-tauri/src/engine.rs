@@ -145,10 +145,6 @@ impl EngineState {
         inner.running_threads.or(inner.wanted_threads)
     }
 
-    fn running_threads(&self) -> Option<u16> {
-        self.lock().running_threads
-    }
-
     /// The worker hands its pause switch over so searches can wait on it between positions.
     pub fn attach_pause(&self, gate: PauseGate) {
         self.lock().pause = Some(gate);
@@ -255,7 +251,39 @@ pub fn profile_for(identity: &EngineIdentity, threads: u16, hash_mb: u32) -> Eng
     }
 }
 
-/// One bounded branch-position search. Implementations share the same UCI process as game analysis.
+/// Most independent engine processes the pool starts concurrently. Bounding the process count
+/// keeps NNUE resident memory modest on high-core-count machines while delivering near-linear
+/// throughput across positions and games.
+pub const MAX_WORKERS: usize = 8;
+
+/// How a total `(threads, hash_mb)` budget is partitioned across independent engine processes.
+///
+/// Running `W` 1-thread engines in parallel scales far closer to linear throughput than Stockfish
+/// Lazy SMP on a single `W`-thread engine at review depths (12–24), while staying strictly within
+/// the user's configured CPU thread and hash memory budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolLayout {
+    pub workers: usize,
+    pub threads_per_worker: u16,
+    pub hash_per_worker: u32,
+}
+
+/// Partition `(total_threads, total_hash_mb)` across independent engine workers without exceeding
+/// either budget.
+pub fn pool_layout(total_threads: u16, total_hash_mb: u32) -> PoolLayout {
+    let total_threads = total_threads.max(1);
+    let total_hash_mb = total_hash_mb.max(1);
+    let workers = usize::from(total_threads).min(MAX_WORKERS);
+    let threads_per_worker = (total_threads / workers as u16).max(1);
+    let hash_per_worker = (total_hash_mb / workers as u32).max(1);
+    PoolLayout {
+        workers,
+        threads_per_worker,
+        hash_per_worker,
+    }
+}
+
+/// One bounded branch-position search. Implementations share the same UCI pool as game analysis.
 pub trait PositionAnalyser: Send + Sync {
     fn analyse_position<'a>(
         &'a self,
@@ -266,29 +294,89 @@ pub trait PositionAnalyser: Send + Sync {
 
 const POSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// The process behind both queue searches and branch searches. The async lock is acquired for one
-/// UCI search at a time, never for a whole game, so queued branch work interleaves at position
-/// boundaries without a second engine or overlapping commands on one protocol stream.
-#[derive(Clone)]
-struct SharedEngine {
-    state: Arc<EngineState>,
-    /// Threads to use when the settings have not said anything (the constructor's argument).
-    threads: u16,
-    hash_mb: u32,
+struct EngineSlot {
     engine: Arc<tokio::sync::Mutex<Option<Engine>>>,
-    /// The running process's identity and the thread count it was started with.
-    identity: Arc<Mutex<Option<(EngineIdentity, u16)>>>,
+    leased: std::sync::atomic::AtomicBool,
+    preempt_gen: std::sync::atomic::AtomicU64,
+    preempt_notify: tokio::sync::Notify,
 }
 
-impl SharedEngine {
-    fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> SharedEngine {
-        SharedEngine {
-            state,
-            threads,
-            hash_mb,
+impl EngineSlot {
+    fn new() -> Arc<EngineSlot> {
+        Arc::new(EngineSlot {
             engine: Arc::new(tokio::sync::Mutex::new(None)),
-            identity: Arc::new(Mutex::new(None)),
+            leased: std::sync::atomic::AtomicBool::new(false),
+            preempt_gen: std::sync::atomic::AtomicU64::new(0),
+            preempt_notify: tokio::sync::Notify::new(),
+        })
+    }
+}
+
+struct PoolInner {
+    layout: PoolLayout,
+    configured_threads: u16,
+    configured_path: Option<PathBuf>,
+    slots: Vec<Arc<EngineSlot>>,
+}
+
+impl PoolInner {
+    fn new(threads: u16, hash_mb: u32) -> PoolInner {
+        let layout = pool_layout(threads, hash_mb);
+        let slots = (0..layout.workers).map(|_| EngineSlot::new()).collect();
+        PoolInner {
+            layout,
+            configured_threads: threads.max(1),
+            configured_path: None,
+            slots,
         }
+    }
+}
+
+/// A warm pool of supervised UCI engine processes shared by both queue analysis and branch
+/// searches. The async per-slot lock is held only for one UCI search at a time, so branch work
+/// still interleaves cleanly without exceeding the user's thread or hash budget.
+struct SharedPool {
+    state: Arc<EngineState>,
+    /// Threads to use when the settings have not said anything (the constructor's argument).
+    default_threads: u16,
+    hash_mb: u32,
+    inner: Arc<tokio::sync::RwLock<PoolInner>>,
+    slot_released: tokio::sync::Notify,
+    slot_idle: tokio::sync::Notify,
+    branch_waiting: std::sync::atomic::AtomicUsize,
+    branch_done: tokio::sync::Notify,
+    /// The running pool's identity and the total thread budget it was configured with.
+    identity: Mutex<Option<(EngineIdentity, u16)>>,
+}
+
+impl SharedPool {
+    fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> Arc<SharedPool> {
+        let initial_threads = state.wanted_threads().unwrap_or(threads).max(1);
+        Arc::new(SharedPool {
+            state,
+            default_threads: threads.max(1),
+            hash_mb: hash_mb.max(1),
+            inner: Arc::new(tokio::sync::RwLock::new(PoolInner::new(
+                initial_threads,
+                hash_mb,
+            ))),
+            slot_released: tokio::sync::Notify::new(),
+            slot_idle: tokio::sync::Notify::new(),
+            branch_waiting: std::sync::atomic::AtomicUsize::new(0),
+            branch_done: tokio::sync::Notify::new(),
+            identity: Mutex::new(None),
+        })
+    }
+
+    fn wanted_threads(&self) -> u16 {
+        self.state
+            .wanted_threads()
+            .unwrap_or(self.default_threads)
+            .max(1)
+    }
+
+    fn concurrency(&self) -> usize {
+        pool_layout(self.wanted_threads(), self.hash_mb).workers
     }
 
     fn profile(&self) -> Option<EngineProfile> {
@@ -299,30 +387,46 @@ impl SharedEngine {
             .map(|(identity, threads)| profile_for(identity, *threads, self.hash_mb))
     }
 
-    fn wanted_threads(&self) -> u16 {
-        self.state.wanted_threads().unwrap_or(self.threads)
-    }
-
-    /// Between games: a running engine started with another thread count is shut down cleanly so
-    /// the next start picks the new one up. Never called mid-game.
-    async fn apply_threads(&self) {
+    /// Reconfigure the pool between games whenever the configured thread budget or engine path
+    /// changed. Acquiring the write lock naturally waits for in-flight games to finish without
+    /// interrupting them.
+    async fn reconfigure_if_needed(&self, path: Option<&Path>) {
         let wanted = self.wanted_threads();
-        let mut slot = self.engine.lock().await;
-        if slot.is_none()
-            || self
-                .state
-                .running_threads()
-                .is_none_or(|have| have == wanted)
+        let wanted_path = path.map(Path::to_path_buf);
         {
+            let guard = self.inner.read().await;
+            let path_matches =
+                wanted_path.is_none() || guard.configured_path.as_deref() == path;
+            if guard.configured_threads == wanted && path_matches {
+                return;
+            }
+        }
+        let mut guard = self.inner.write().await;
+        let path_matches = wanted_path.is_none() || guard.configured_path.as_deref() == path;
+        if guard.configured_threads == wanted && path_matches {
             return;
         }
-        if let Some(engine) = slot.take() {
+        let old_slots = std::mem::take(&mut guard.slots);
+        let mut shut_down_any = false;
+        for slot in old_slots {
+            if let Some(engine) = slot.engine.lock().await.take() {
+                shut_down_any = true;
+                let _ = engine.shutdown().await;
+            }
+        }
+        if shut_down_any {
             tracing::info!(
                 threads = wanted,
-                "restarting the engine with a new thread count"
+                "restarting the engine pool with updated configuration"
             );
-            let _ = engine.shutdown().await;
         }
+        let layout = pool_layout(wanted, self.hash_mb);
+        guard.layout = layout;
+        guard.configured_threads = wanted;
+        if wanted_path.is_some() {
+            guard.configured_path = wanted_path;
+        }
+        guard.slots = (0..layout.workers).map(|_| EngineSlot::new()).collect();
         *self
             .identity
             .lock()
@@ -330,65 +434,75 @@ impl SharedEngine {
         self.state.set_running(false, None);
     }
 
-    async fn ensure_started(
+    async fn ensure_slot_started(
         &self,
-        slot: &mut Option<Engine>,
+        slot_guard: &mut Option<Engine>,
+        layout: PoolLayout,
+        total_threads: u16,
         path: Option<&Path>,
     ) -> EngineResult<()> {
-        if slot.is_some() {
+        if slot_guard.is_some() {
             return Ok(());
         }
         let path = path.ok_or_else(|| {
             EngineError::NotFound("no engine is configured and none was discovered".to_string())
         })?;
-        let threads = self.wanted_threads();
         let config = EngineConfig {
             path: path.to_path_buf(),
-            threads,
-            hash_mb: self.hash_mb,
+            threads: layout.threads_per_worker,
+            hash_mb: layout.hash_per_worker,
             options: Vec::new(),
         };
         let engine = Engine::start(config).await?;
+        let name = engine.identity().name.clone();
         *self
             .identity
             .lock()
             .unwrap_or_else(|error| error.into_inner()) =
-            Some((engine.identity().clone(), threads));
-        self.state
-            .set_running(true, Some(engine.identity().name.clone()));
-        self.state.set_running_threads(Some(threads));
-        *slot = Some(engine);
+            Some((engine.identity().clone(), total_threads));
+        self.state.set_running(true, Some(name));
+        self.state.set_running_threads(Some(total_threads));
+        *slot_guard = Some(engine);
         Ok(())
     }
 
-    async fn recover<T>(&self, result: &EngineResult<T>) {
-        if matches!(
-            result,
-            Err(EngineError::Crashed
-                | EngineError::Protocol(_)
-                | EngineError::Timeout(_)
-                | EngineError::Io(_))
-        ) {
-            // A dead or confused process must not be reused for the next job.
-            *self.engine.lock().await = None;
-            *self
-                .identity
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()) = None;
-            self.state.set_running(false, None);
+    async fn recover_slot<T>(&self, slot: &EngineSlot, result: &EngineResult<T>) {
+        if let Err(error) = result {
+            self.recover_slot_err(slot, error).await;
         }
     }
 
-    async fn start_game(&self) -> EngineResult<()> {
-        self.apply_threads().await;
-        let path = self.state.chosen();
-        let result = {
-            let mut slot = self.engine.lock().await;
-            self.ensure_started(&mut slot, path.as_deref()).await?;
-            GameEngine::new_game(slot.as_mut().expect("engine started")).await
-        };
-        self.recover(&result).await;
-        result
+    async fn recover_slot_err(&self, slot: &EngineSlot, error: &EngineError) {
+        if matches!(
+            error,
+            EngineError::Crashed
+                | EngineError::Protocol(_)
+                | EngineError::Timeout(_)
+                | EngineError::Io(_)
+        ) {
+            // A dead or confused process must not be reused for the next job.
+            *slot.engine.lock().await = None;
+            let any_alive = {
+                let guard = self.inner.read().await;
+                let mut alive = false;
+                for candidate in &guard.slots {
+                    if let Ok(locked) = candidate.engine.try_lock()
+                        && locked.is_some()
+                    {
+                        alive = true;
+                        break;
+                    }
+                }
+                alive
+            };
+            if !any_alive {
+                *self
+                    .identity
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = None;
+                self.state.set_running(false, None);
+            }
+        }
     }
 
     async fn wait_while_paused(&self, cancel: &mut watch::Receiver<bool>) -> EngineResult<()> {
@@ -411,6 +525,206 @@ impl SharedEngine {
         Ok(())
     }
 
+    async fn wait_for_branch_priority(
+        &self,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> EngineResult<()> {
+        while self
+            .branch_waiting
+            .load(std::sync::atomic::Ordering::Acquire)
+            > 0
+        {
+            if *cancel.borrow() {
+                return Err(EngineError::Cancelled);
+            }
+            let notified = self.branch_done.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self
+                .branch_waiting
+                .load(std::sync::atomic::Ordering::Acquire)
+                == 0
+            {
+                break;
+            }
+            tokio::select! {
+                () = notified => {}
+                changed = cancel.changed() => {
+                    if changed.is_err() || *cancel.borrow() {
+                        return Err(EngineError::Cancelled);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Acquire between `1` and `max_engines` slots from the pool under a shared read guard.
+    /// Waits for at least one slot if all are currently busy, honouring cancellation.
+    async fn lease_slots(
+        self: &Arc<Self>,
+        max_engines: usize,
+        path: PathBuf,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> EngineResult<Vec<SlotLease>> {
+        let want = max_engines.max(1);
+        loop {
+            if *cancel.borrow() {
+                return Err(EngineError::Cancelled);
+            }
+            let notified = self.slot_released.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let guard = Arc::new(self.inner.clone().read_owned().await);
+            let layout = guard.layout;
+            let total_threads = guard.configured_threads;
+            let mut acquired = Vec::new();
+            for slot in &guard.slots {
+                if acquired.len() >= want {
+                    break;
+                }
+                if slot
+                    .leased
+                    .compare_exchange(
+                        false,
+                        true,
+                        std::sync::atomic::Ordering::AcqRel,
+                        std::sync::atomic::Ordering::Acquire,
+                    )
+                    .is_ok()
+                {
+                    acquired.push(SlotLease {
+                        pool: Arc::clone(self),
+                        _guard: Arc::clone(&guard),
+                        slot: Arc::clone(slot),
+                        layout,
+                        total_threads,
+                        path: path.clone(),
+                    });
+                }
+            }
+            if !acquired.is_empty() {
+                return Ok(acquired);
+            }
+            drop(guard);
+            tokio::select! {
+                () = notified => {}
+                changed = cancel.changed() => {
+                    if changed.is_err() || *cancel.borrow() {
+                        return Err(EngineError::Cancelled);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn ensure_profile(self: &Arc<Self>, path: Option<&Path>) -> Option<EngineProfile> {
+        if let Some(profile) = self.profile() {
+            return Some(profile);
+        }
+        let path = path?;
+        self.reconfigure_if_needed(Some(path)).await;
+        let guard = self.inner.read().await;
+        let slot = guard.slots.first()?.clone();
+        let layout = guard.layout;
+        let total_threads = guard.configured_threads;
+        let mut engine = slot.engine.lock().await;
+        let result = if self
+            .ensure_slot_started(&mut engine, layout, total_threads, Some(path))
+            .await
+            .is_ok()
+        {
+            self.profile()
+        } else {
+            None
+        };
+        drop(engine);
+        self.slot_idle.notify_waiters();
+        result
+    }
+}
+
+struct BranchWaitGuard {
+    pool: Arc<SharedPool>,
+}
+
+impl BranchWaitGuard {
+    fn enter(pool: &Arc<SharedPool>) -> BranchWaitGuard {
+        pool.branch_waiting
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        BranchWaitGuard {
+            pool: Arc::clone(pool),
+        }
+    }
+}
+
+impl Drop for BranchWaitGuard {
+    fn drop(&mut self) {
+        self.pool
+            .branch_waiting
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        self.pool.branch_done.notify_waiters();
+    }
+}
+
+/// RAII lease on one pool slot for game analysis. Releases the slot automatically on drop.
+struct SlotLease {
+    pool: Arc<SharedPool>,
+    _guard: Arc<tokio::sync::OwnedRwLockReadGuard<PoolInner>>,
+    slot: Arc<EngineSlot>,
+    layout: PoolLayout,
+    total_threads: u16,
+    path: PathBuf,
+}
+
+impl Drop for SlotLease {
+    fn drop(&mut self) {
+        self.slot
+            .leased
+            .store(false, std::sync::atomic::Ordering::Release);
+        self.pool.slot_released.notify_waiters();
+    }
+}
+
+impl SlotLease {
+    async fn ensure_started(&self) -> EngineResult<()> {
+        let mut engine = self.slot.engine.lock().await;
+        let result = self
+            .pool
+            .ensure_slot_started(
+                &mut engine,
+                self.layout,
+                self.total_threads,
+                Some(self.path.as_path()),
+            )
+            .await;
+        drop(engine);
+        self.pool.slot_idle.notify_waiters();
+        result
+    }
+
+    async fn start_game(&self) -> EngineResult<()> {
+        let result = {
+            let mut engine = self.slot.engine.lock().await;
+            match self
+                .pool
+                .ensure_slot_started(
+                    &mut engine,
+                    self.layout,
+                    self.total_threads,
+                    Some(self.path.as_path()),
+                )
+                .await
+            {
+                Ok(()) => GameEngine::new_game(engine.as_mut().expect("engine started")).await,
+                Err(error) => Err(error),
+            }
+        };
+        self.pool.slot_idle.notify_waiters();
+        self.pool.recover_slot(&self.slot, &result).await;
+        result
+    }
+
     async fn search_one(
         &self,
         fen: &str,
@@ -418,27 +732,154 @@ impl SharedEngine {
         multipv: u16,
         cancel: &mut watch::Receiver<bool>,
     ) -> EngineResult<PositionEval> {
-        // A paused queue holds the engine idle between positions; a cancel still gets through.
-        self.wait_while_paused(cancel).await?;
-        let path = self.state.chosen();
-        let result = {
-            let mut slot = self.engine.lock().await;
-            self.ensure_started(&mut slot, path.as_deref()).await?;
-            GameEngine::analyse_one(
-                slot.as_mut().expect("engine started"),
+        loop {
+            // A paused queue holds the engine idle between positions; a cancel still gets through.
+            self.pool.wait_while_paused(cancel).await?;
+            // Yield at position boundaries if an interactive branch search is waiting for a slot.
+            self.pool.wait_for_branch_priority(cancel).await?;
+
+            // Acquire the slot mutex while remaining responsive to cancellation if a branch search
+            // currently holds it.
+            let mut engine = loop {
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+                tokio::select! {
+                    locked = self.slot.engine.lock() => break locked,
+                    changed = cancel.changed() => {
+                        if changed.is_err() || *cancel.borrow() {
+                            return Err(EngineError::Cancelled);
+                        }
+                    }
+                }
+            };
+
+            if *cancel.borrow() {
+                drop(engine);
+                self.pool.slot_idle.notify_waiters();
+                return Err(EngineError::Cancelled);
+            }
+            if self
+                .pool
+                .branch_waiting
+                .load(std::sync::atomic::Ordering::Acquire)
+                > 0
+            {
+                drop(engine);
+                self.pool.slot_idle.notify_waiters();
+                continue;
+            }
+
+            let preempt_gen = self
+                .slot
+                .preempt_gen
+                .load(std::sync::atomic::Ordering::Acquire);
+            if let Err(error) = self
+                .pool
+                .ensure_slot_started(
+                    &mut engine,
+                    self.layout,
+                    self.total_threads,
+                    Some(self.path.as_path()),
+                )
+                .await
+            {
+                drop(engine);
+                self.pool.slot_idle.notify_waiters();
+                self.pool.recover_slot_err(&self.slot, &error).await;
+                return Err(error);
+            }
+
+            if self
+                .slot
+                .preempt_gen
+                .load(std::sync::atomic::Ordering::Acquire)
+                != preempt_gen
+                || self
+                    .pool
+                    .branch_waiting
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    > 0
+            {
+                drop(engine);
+                self.pool.slot_idle.notify_waiters();
+                continue;
+            }
+
+            // Bridge both the game's cancel receiver and interactive branch preemption into one
+            // search-scoped cancel signal. If preempted, `Engine::analyse_one` sends `stop`,
+            // drains `bestmove`, and we seamlessly retry once the branch search has claimed the
+            // slot (with Stockfish's transposition table still warm).
+            let (local_tx, mut local_rx) = watch::channel(false);
+            let mut game_cancel = cancel.clone();
+            let slot_ref = Arc::clone(&self.slot);
+            let preempted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let preempted_flag = Arc::clone(&preempted);
+            let watcher = tokio::spawn(async move {
+                loop {
+                    if *game_cancel.borrow() {
+                        let _ = local_tx.send(true);
+                        break;
+                    }
+                    let notified = slot_ref.preempt_notify.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    if slot_ref
+                        .preempt_gen
+                        .load(std::sync::atomic::Ordering::Acquire)
+                        != preempt_gen
+                    {
+                        preempted_flag.store(true, std::sync::atomic::Ordering::Release);
+                        let _ = local_tx.send(true);
+                        break;
+                    }
+                    tokio::select! {
+                        () = notified => {
+                            if slot_ref
+                                .preempt_gen
+                                .load(std::sync::atomic::Ordering::Acquire)
+                                != preempt_gen
+                            {
+                                preempted_flag.store(true, std::sync::atomic::Ordering::Release);
+                                let _ = local_tx.send(true);
+                                break;
+                            }
+                        }
+                        changed = game_cancel.changed() => {
+                            if changed.is_err() || *game_cancel.borrow() {
+                                let _ = local_tx.send(true);
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+
+            let result = GameEngine::analyse_one(
+                engine.as_mut().expect("engine started"),
                 fen,
                 limit,
                 multipv,
-                cancel,
+                &mut local_rx,
             )
-            .await
-        };
-        self.recover(&result).await;
-        result
+            .await;
+            watcher.abort();
+            drop(engine);
+            self.pool.slot_idle.notify_waiters();
+
+            if matches!(result, Err(EngineError::Cancelled))
+                && preempted.load(std::sync::atomic::Ordering::Acquire)
+                && !*cancel.borrow()
+            {
+                continue;
+            }
+            self.pool.recover_slot(&self.slot, &result).await;
+            return result;
+        }
     }
 }
 
-impl GameEngine for SharedEngine {
+impl GameEngine for SlotLease {
     fn new_game<'a>(&'a mut self) -> SearchFuture<'a, EngineResult<()>> {
         Box::pin(self.start_game())
     }
@@ -454,20 +895,94 @@ impl GameEngine for SharedEngine {
     }
 }
 
-impl PositionAnalyser for SharedEngine {
+#[derive(Clone)]
+struct PoolPositionAnalyser {
+    pool: Arc<SharedPool>,
+}
+
+impl PositionAnalyser for PoolPositionAnalyser {
     fn analyse_position<'a>(
         &'a self,
         fen: &'a str,
         depth: u16,
     ) -> BoxFuture<'a, EngineResult<PositionEval>> {
         Box::pin(async move {
-            let path = self.state.chosen();
-            let result = {
-                let mut slot = self.engine.lock().await;
-                self.ensure_started(&mut slot, path.as_deref()).await?;
-                bounded_position(slot.as_mut().expect("engine started"), fen, depth).await
+            let path = self.pool.state.chosen();
+            let guard = self.pool.inner.read().await;
+            if guard.slots.is_empty() {
+                return Err(EngineError::NotFound(
+                    "no engine worker slot available".to_string(),
+                ));
+            }
+            let layout = guard.layout;
+            let total_threads = guard.configured_threads;
+
+            // Claim the first idle worker across the pool (preferring unleased slots, then any
+            // slot currently between positions). If every slot is mid-search, cleanly preempt one
+            // background worker so interactive branch evaluation responds immediately instead of
+            // waiting behind a long depth-24 position.
+            let waiting = BranchWaitGuard::enter(&self.pool);
+            let mut preempted_once = false;
+            let (slot, mut engine) = loop {
+                let notified = self.pool.slot_idle.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+
+                if let Some((slot, engine)) = guard
+                    .slots
+                    .iter()
+                    .filter(|s| !s.leased.load(std::sync::atomic::Ordering::Acquire))
+                    .find_map(|s| {
+                        Arc::clone(&s.engine)
+                            .try_lock_owned()
+                            .ok()
+                            .map(|e| (Arc::clone(s), e))
+                    })
+                {
+                    break (slot, engine);
+                }
+
+                if let Some((slot, engine)) = guard.slots.iter().find_map(|s| {
+                    Arc::clone(&s.engine)
+                        .try_lock_owned()
+                        .ok()
+                        .map(|e| (Arc::clone(s), e))
+                }) {
+                    break (slot, engine);
+                }
+
+                if !preempted_once
+                    && let Some(target) = guard
+                        .slots
+                        .iter()
+                        .rev()
+                        .find(|s| s.leased.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    target
+                        .preempt_gen
+                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                    target.preempt_notify.notify_waiters();
+                    preempted_once = true;
+                }
+
+                notified.await;
             };
-            self.recover(&result).await;
+            drop(waiting);
+
+            let result = match self
+                .pool
+                .ensure_slot_started(&mut engine, layout, total_threads, path.as_deref())
+                .await
+            {
+                Ok(()) => {
+                    bounded_position(engine.as_mut().expect("engine started"), fen, depth).await
+                }
+                Err(error) => Err(error),
+            };
+            drop(engine);
+            self.pool.slot_idle.notify_waiters();
+            drop(guard);
+            self.pool.recover_slot(&slot, &result).await;
             result
         })
     }
@@ -495,43 +1010,58 @@ async fn bounded_position(
     }
 }
 
-/// Owns the app's single engine process and restarts it after a crash.
+/// Owns the app's warm UCI engine pool and restarts crashed or reconfigured workers.
 pub struct EngineRunner {
-    shared: SharedEngine,
+    pool: Arc<SharedPool>,
 }
 
 impl EngineRunner {
     pub fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> EngineRunner {
         EngineRunner {
-            shared: SharedEngine::new(state, threads, hash_mb),
+            pool: SharedPool::new(state, threads, hash_mb),
         }
     }
 
-    /// A cloneable handle to the same process the queue uses, not a second engine.
+    /// A cloneable handle to the same engine pool the queue uses.
     pub fn position_analyser(&self) -> Arc<dyn PositionAnalyser> {
-        Arc::new(self.shared.clone())
+        Arc::new(PoolPositionAnalyser {
+            pool: Arc::clone(&self.pool),
+        })
     }
 
     /// Profile of the running engine, if it has started.
     pub fn profile(&self) -> Option<EngineProfile> {
-        self.shared.profile()
+        self.pool.profile()
     }
 
     pub fn threads(&self) -> u16 {
-        self.shared.threads
+        self.pool.default_threads
     }
 
     pub fn hash_mb(&self) -> u32 {
-        self.shared.hash_mb
+        self.pool.hash_mb
     }
 }
 
 impl Runner for EngineRunner {
+    fn concurrency(&self) -> usize {
+        self.pool.concurrency()
+    }
+
+    fn profile_key<'a>(&'a self, engine_path: Option<&'a Path>) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            self.pool
+                .ensure_profile(engine_path)
+                .await
+                .map(|profile| crate::local_cache::profile_cache_key(&profile))
+        })
+    }
+
     fn analyse<'a>(
-        &'a mut self,
+        &'a self,
         request: AnalyseRequest<'a>,
         progress: mpsc::UnboundedSender<Progress>,
-        cancel: watch::Receiver<bool>,
+        mut cancel: watch::Receiver<bool>,
     ) -> BoxFuture<'a, EngineResult<GameEvals>> {
         Box::pin(async move {
             let Some(path) = request.engine_path else {
@@ -539,26 +1069,38 @@ impl Runner for EngineRunner {
                     "no engine is configured and none was discovered".to_string(),
                 ));
             };
-            self.shared.apply_threads().await;
-            {
-                let mut slot = self.shared.engine.lock().await;
-                self.shared.ensure_started(&mut slot, Some(path)).await?;
-            }
+            self.pool.reconfigure_if_needed(Some(path)).await;
+            let mut leases = self
+                .pool
+                .lease_slots(request.max_engines.max(1), path.to_path_buf(), &mut cancel)
+                .await?;
+            leases[0].ensure_started().await?;
             let profile = self
                 .profile()
                 .ok_or_else(|| EngineError::Spawn("the engine reported no identity".to_string()))?;
-            let result = analyse_game_with(
-                &mut self.shared,
-                &profile,
-                request.game,
-                request.passes,
-                request.seed,
-                progress,
-                cancel,
-            )
-            .await;
-            self.shared.recover(&result).await;
-            result
+            if leases.len() > 1 {
+                openply_engine::analyze::analyse_game_parallel(
+                    leases,
+                    &profile,
+                    request.game,
+                    request.passes,
+                    request.seed,
+                    progress,
+                    cancel,
+                )
+                .await
+            } else {
+                analyse_game_with(
+                    &mut leases[0],
+                    &profile,
+                    request.game,
+                    request.passes,
+                    request.seed,
+                    progress,
+                    cancel,
+                )
+                .await
+            }
         })
     }
 }
@@ -631,12 +1173,60 @@ mod tests {
         assert!(state.status(3, HASH_MB).max_threads >= 1);
     }
 
+    #[test]
+    fn pool_layout_partitions_threads_and_hash_without_exceeding_either_budget() {
+        assert_eq!(
+            pool_layout(1, 512),
+            PoolLayout {
+                workers: 1,
+                threads_per_worker: 1,
+                hash_per_worker: 512,
+            }
+        );
+        assert_eq!(
+            pool_layout(2, 512),
+            PoolLayout {
+                workers: 2,
+                threads_per_worker: 1,
+                hash_per_worker: 256,
+            }
+        );
+        assert_eq!(
+            pool_layout(4, 512),
+            PoolLayout {
+                workers: 4,
+                threads_per_worker: 1,
+                hash_per_worker: 128,
+            }
+        );
+        assert_eq!(
+            pool_layout(16, 512),
+            PoolLayout {
+                workers: MAX_WORKERS,
+                threads_per_worker: 2,
+                hash_per_worker: 64,
+            }
+        );
+        for total in [1u16, 2, 3, 4, 7, 8, 12, 16, 32] {
+            let layout = pool_layout(total, HASH_MB);
+            assert!(layout.workers >= 1 && layout.workers <= MAX_WORKERS);
+            assert!(
+                layout.workers as u16 * layout.threads_per_worker <= total,
+                "total={total} layout={layout:?}"
+            );
+            assert!(
+                layout.workers as u32 * layout.hash_per_worker <= HASH_MB,
+                "total={total} layout={layout:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_paused_queue_holds_the_next_search_until_resumed_or_cancelled() {
         let state = Arc::new(EngineState::new());
         let gate = PauseGate::default();
         state.attach_pause(gate.clone());
-        let shared = SharedEngine::new(state, 2, 16);
+        let shared = SharedPool::new(state, 2, 16);
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
 
         // Open: no waiting.
@@ -789,7 +1379,7 @@ mod tests {
     #[tokio::test]
     async fn without_an_engine_the_runner_reports_that_plainly() {
         let state = Arc::new(EngineState::new());
-        let mut runner = EngineRunner::new(state.clone(), 2, HASH_MB);
+        let runner = EngineRunner::new(state.clone(), 2, HASH_MB);
         let game = crate::testing::game();
         let passes = crate::testing::evals(&game);
         let (tx, _rx) = mpsc::unbounded_channel();
@@ -799,6 +1389,7 @@ mod tests {
             passes: &[],
             seed: &passes.positions,
             engine_path: None,
+            max_engines: 1,
         };
         let error = runner.analyse(request, tx, cancel_rx).await.unwrap_err();
         assert!(matches!(error, EngineError::NotFound(_)), "{error}");
@@ -808,7 +1399,7 @@ mod tests {
     #[tokio::test]
     async fn a_missing_binary_is_not_reported_as_running() {
         let state = Arc::new(EngineState::new());
-        let mut runner = EngineRunner::new(state.clone(), 2, HASH_MB);
+        let runner = EngineRunner::new(state.clone(), 2, HASH_MB);
         let game = crate::testing::game();
         let (tx, _rx) = mpsc::unbounded_channel();
         let (_cancel_tx, cancel_rx) = watch::channel(false);
@@ -817,12 +1408,13 @@ mod tests {
             passes: &[],
             seed: &[],
             engine_path: Some(Path::new("C:/no/such/stockfish.exe")),
+            max_engines: 1,
         };
         assert!(runner.analyse(request, tx, cancel_rx).await.is_err());
         assert!(!state.status(1, HASH_MB).running);
     }
 
-    /// Changing the Threads setting restarts the one engine process between games, and the new
+    /// Changing the Threads setting restarts the engine pool between games, and the new
     /// count shows in the status and in the profile stamped on the next analysis.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_new_thread_count_restarts_the_engine_between_games() {
@@ -838,7 +1430,7 @@ mod tests {
         let state = Arc::new(EngineState::new());
         state.choose(Some(path.clone()));
         state.set_threads(1);
-        let mut runner = EngineRunner::new(state.clone(), 2, 16);
+        let runner = EngineRunner::new(state.clone(), 2, 16);
         let game = crate::testing::game();
         let passes = vec![Pass {
             limit: SearchLimit::Depth(6),
@@ -854,6 +1446,7 @@ mod tests {
                 passes: &passes,
                 seed: &[],
                 engine_path: Some(path.as_path()),
+                max_engines: usize::from(wanted),
             };
             let evals = runner.analyse(request, tx, cancel_rx).await.unwrap();
             assert_eq!(evals.profile.threads, wanted, "stamped on the analysis");
@@ -881,7 +1474,7 @@ mod tests {
         let path = PathBuf::from(path);
         let state = Arc::new(EngineState::new());
         state.choose(Some(path.clone()));
-        let mut runner = EngineRunner::new(state, 2, 32);
+        let runner = EngineRunner::new(state, 2, 32);
         let positions = runner.position_analyser();
         let finished = Arc::new(AtomicBool::new(false));
         let game = crate::testing::game();
@@ -898,6 +1491,7 @@ mod tests {
                 passes: &passes,
                 seed: &[],
                 engine_path: Some(path.as_path()),
+                max_engines: 2,
             };
             let result = runner.analyse(request, progress_tx, cancel_rx).await;
             done.store(true, Ordering::SeqCst);

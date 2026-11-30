@@ -133,11 +133,18 @@ function activeCost(snapshot: QueueSnapshot, entry: QueueEntry, live: Live): num
   return here * Math.max(0, p.total - done) + rest;
 }
 
+/** Active entries running right now, supporting both single-worker and multi-worker snapshots. */
+export function activeEntries(snapshot: QueueSnapshot): QueueEntry[] {
+  if (snapshot.activeGames && snapshot.activeGames.length > 0) return snapshot.activeGames;
+  return snapshot.active ? [snapshot.active] : [];
+}
+
 /** Milliseconds the whole queue still needs; null while any needed rung has not been timed yet. */
 export function etaMs(snapshot: QueueSnapshot, live: Live): number | null {
+  const active = activeEntries(snapshot);
   let total = 0;
-  if (snapshot.active) {
-    const cost = activeCost(snapshot, snapshot.active, live);
+  for (const entry of active) {
+    const cost = activeCost(snapshot, entry, live);
     if (cost == null) return null;
     total += cost;
   }
@@ -148,8 +155,11 @@ export function etaMs(snapshot: QueueSnapshot, live: Live): number | null {
   }
   // Games beyond the snapshot's list are priced like the average listed one.
   const hidden = snapshot.queuedCount - snapshot.queued.length;
-  if (hidden > 0 && snapshot.queued.length > 0) total += (total / (snapshot.queued.length + (snapshot.active ? 1 : 0))) * hidden;
-  return total;
+  if (hidden > 0 && snapshot.queued.length > 0) {
+    total += (total / (snapshot.queued.length + active.length)) * hidden;
+  }
+  const concurrency = Math.max(1, snapshot.workers ?? 1, active.length);
+  return total / concurrency;
 }
 
 /** "under a minute", "about 4 min", "about 1 h 20 min". */
@@ -178,6 +188,8 @@ export interface QueueView {
   total: number;
   /** 1-based number of the game being analysed. */
   position: number;
+  /** Number of games currently running in parallel. */
+  running: number;
   paused: boolean;
   /** Share of the whole run that is done, 0..1. */
   fraction: number;
@@ -191,23 +203,33 @@ export interface QueueView {
  * Null when there is nothing to show.
  */
 export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: number): QueueView | null {
-  if (!snapshot || (!snapshot.active && snapshot.queuedCount === 0)) return null;
+  if (!snapshot) return null;
+  const active = activeEntries(snapshot);
+  if (active.length === 0 && snapshot.queuedCount === 0) return null;
   const waiting = snapshot.queuedCount;
-  const running = snapshot.active ? 1 : 0;
+  const running = active.length;
   const total = finished + running + waiting;
-  const p = snapshot.active ? live.get(snapshot.active.id) : undefined;
-  const share = snapshot.active ? activeFraction(snapshot.active, p) : 0;
+  const share = active.reduce((sum, entry) => sum + activeFraction(entry, live.get(entry.id)), 0);
   let detail = '';
-  if (snapshot.active && p && p.status !== 'queued') {
-    const last = rungOf(snapshot.active.target);
-    const rungs = Math.max(1, last - snapshot.active.firstRung + 1);
-    const pass = Math.min(rungs, Math.max(1, p.pass - snapshot.active.firstRung + 1));
-    const pct = p.index != null && p.total > 0 ? Math.round(((p.index + 1) / p.total) * 100) : null;
-    detail = [`pass ${pass} of ${rungs}`, p.depth ? `depth ${p.depth}` : '', pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
+  if (running > 1) {
+    const first = active[0]!;
+    const p = live.get(first.id);
+    detail = [`${running} in parallel`, p?.depth ? `depth ${p.depth}` : ''].filter(Boolean).join(' · ');
+  } else if (running === 1) {
+    const first = active[0]!;
+    const p = live.get(first.id);
+    if (p && p.status !== 'queued') {
+      const last = rungOf(first.target);
+      const rungs = Math.max(1, last - first.firstRung + 1);
+      const pass = Math.min(rungs, Math.max(1, p.pass - first.firstRung + 1));
+      const pct = p.index != null && p.total > 0 ? Math.round(((p.index + 1) / p.total) * 100) : null;
+      detail = [`pass ${pass} of ${rungs}`, p.depth ? `depth ${p.depth}` : '', pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
+    }
   }
   return {
     total,
-    position: Math.min(total, finished + (running ? 1 : 0)),
+    position: Math.min(total, finished + (running > 0 ? 1 : 0)),
+    running,
     paused: snapshot.paused,
     fraction: total > 0 ? Math.min(1, (finished + share) / total) : 0,
     etaMs: etaMs(snapshot, live),

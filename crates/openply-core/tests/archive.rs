@@ -1149,6 +1149,41 @@ fn position_cache_stores_json_by_fen_and_survives_reopening() {
 }
 
 #[test]
+fn batched_position_cache_round_trips_many_keys() {
+    let (_dir, archive) = open_temp();
+    let entries: Vec<(String, serde_json::Value)> = (0..12)
+        .map(|i| (format!("local:p:fen-{i}"), serde_json::json!({ "depth": 18, "i": i })))
+        .collect();
+    archive.put_cached_positions(&entries).unwrap();
+
+    let keys: Vec<String> = (0..15).map(|i| format!("local:p:fen-{i}")).collect();
+    let loaded = archive.get_cached_positions(&keys).unwrap();
+    assert_eq!(loaded.len(), 12);
+    assert_eq!(loaded["local:p:fen-5"]["i"], 5);
+    assert!(!loaded.contains_key("local:p:fen-14"));
+}
+
+#[test]
+fn put_evals_and_analysis_stores_both_atomically() {
+    let (_dir, archive) = open_temp();
+    let stored = game("chesscom:atomic");
+    archive.upsert_game(&stored).unwrap();
+
+    let e = evals("chesscom:atomic", "stockfish", 18);
+    let a = analysis("chesscom:atomic", AnalysisStatus::Complete, 18, Some(91.0), Some(88.0));
+    archive.put_evals_and_analysis(&e, &a).unwrap();
+
+    assert_eq!(
+        archive.get_evals(&stored.id, None).unwrap().unwrap().positions[0].depth,
+        18
+    );
+    assert_eq!(
+        archive.get_analysis(&stored.id, None).unwrap().unwrap().depth,
+        18
+    );
+}
+
+#[test]
 fn two_handles_share_one_file() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("shared.sqlite");

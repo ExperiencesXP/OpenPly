@@ -136,10 +136,14 @@ export interface QueueEntry {
 export interface QueueSnapshot {
   paused: boolean;
   active: QueueEntry | null;
+  /** Every game running concurrently when multiple engine workers are active. */
+  activeGames?: QueueEntry[];
   queued: QueueEntry[];
   queuedCount: number;
   /** Measured milliseconds per searched position at each rung; null until that rung was timed. */
   msPerPosition: (number | null)[];
+  /** Configured concurrent worker count when greater than 1. */
+  workers?: number;
 }
 
 /** What `request_analysis_batch` did (snake_case: it is a command result, not an event). */

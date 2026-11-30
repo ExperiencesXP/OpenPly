@@ -60,14 +60,22 @@ pub fn parse_line(line: &str) -> EngineMessage {
     let Some(head) = tokens.next() else {
         return EngineMessage::Other(String::new());
     };
-    let rest: Vec<&str> = tokens.collect();
     match head {
         "uciok" => EngineMessage::UciOk,
         "readyok" => EngineMessage::ReadyOk,
-        "id" => parse_id(line, &rest),
-        "option" => parse_option(line, &rest),
-        "info" => parse_info(line, &rest),
-        "bestmove" => parse_bestmove(line, &rest),
+        "info" => parse_info(line, tokens),
+        "id" => {
+            let rest: Vec<&str> = tokens.collect();
+            parse_id(line, &rest)
+        }
+        "option" => {
+            let rest: Vec<&str> = tokens.collect();
+            parse_option(line, &rest)
+        }
+        "bestmove" => {
+            let rest: Vec<&str> = tokens.collect();
+            parse_bestmove(line, &rest)
+        }
         _ => EngineMessage::Other(line.to_string()),
     }
 }
@@ -136,8 +144,9 @@ fn parse_option(line: &str, rest: &[&str]) -> EngineMessage {
     }
 }
 
-fn parse_info(line: &str, rest: &[&str]) -> EngineMessage {
-    if rest.first() == Some(&"string") {
+fn parse_info<'a>(line: &str, tokens: impl Iterator<Item = &'a str>) -> EngineMessage {
+    let mut tokens = tokens.peekable();
+    if tokens.peek() == Some(&"string") {
         return EngineMessage::Other(line.to_string());
     }
 
@@ -154,52 +163,43 @@ fn parse_info(line: &str, rest: &[&str]) -> EngineMessage {
     };
     let mut recognized = false;
     let mut has_currmove = false;
-    let mut i = 0;
-    while i < rest.len() {
-        let token = rest[i];
-        let next = rest.get(i + 1).copied();
+
+    while let Some(token) = tokens.next() {
         match token {
             // `currmove` lines are progress chatter, not evaluations: they must never overwrite a
             // real line, so a currmove line without a PV is reported as unknown.
             "currmove" => {
                 has_currmove = true;
-                i += 1;
             }
             "depth" => {
-                info.depth = next.and_then(|t| t.parse::<u16>().ok());
+                info.depth = tokens.next().and_then(|t| t.parse::<u16>().ok());
                 recognized |= info.depth.is_some();
-                i += 2;
             }
             "seldepth" => {
-                info.seldepth = next.and_then(|t| t.parse::<u16>().ok());
+                info.seldepth = tokens.next().and_then(|t| t.parse::<u16>().ok());
                 recognized |= info.seldepth.is_some();
-                i += 2;
             }
             "multipv" => {
-                if let Some(v) = next.and_then(|t| t.parse::<u16>().ok()) {
+                if let Some(v) = tokens.next().and_then(|t| t.parse::<u16>().ok()) {
                     info.multipv = v.max(1);
                     recognized = true;
                 }
-                i += 2;
             }
             "nodes" => {
-                info.nodes = next.and_then(|t| t.parse::<u64>().ok());
+                info.nodes = tokens.next().and_then(|t| t.parse::<u64>().ok());
                 recognized |= info.nodes.is_some();
-                i += 2;
             }
             "nps" => {
-                info.nps = next.and_then(|t| t.parse::<u64>().ok());
+                info.nps = tokens.next().and_then(|t| t.parse::<u64>().ok());
                 recognized |= info.nps.is_some();
-                i += 2;
             }
             "time" => {
-                info.time_ms = next.and_then(|t| t.parse::<u64>().ok());
+                info.time_ms = tokens.next().and_then(|t| t.parse::<u64>().ok());
                 recognized |= info.time_ms.is_some();
-                i += 2;
             }
             "score" => {
-                let kind = next;
-                let value = rest.get(i + 2).and_then(|t| t.parse::<i32>().ok());
+                let kind = tokens.next();
+                let value = tokens.next().and_then(|t| t.parse::<i32>().ok());
                 match (kind, value) {
                     (Some("cp"), Some(v)) => {
                         info.score = Some(Score::Cp(v));
@@ -211,29 +211,26 @@ fn parse_info(line: &str, rest: &[&str]) -> EngineMessage {
                     }
                     _ => {}
                 }
-                i += 3;
-                if let Some(&bound) = rest.get(i) {
-                    match bound {
-                        "lowerbound" => {
-                            info.bound = Some(Bound::Lower);
-                            recognized |= info.score.is_some();
-                            i += 1;
-                        }
-                        "upperbound" => {
-                            info.bound = Some(Bound::Upper);
-                            recognized |= info.score.is_some();
-                            i += 1;
-                        }
-                        _ => {}
+                match tokens.peek().copied() {
+                    Some("lowerbound") => {
+                        tokens.next();
+                        info.bound = Some(Bound::Lower);
+                        recognized |= info.score.is_some();
                     }
+                    Some("upperbound") => {
+                        tokens.next();
+                        info.bound = Some(Bound::Upper);
+                        recognized |= info.score.is_some();
+                    }
+                    _ => {}
                 }
             }
             "pv" => {
-                info.pv = rest[i + 1..].iter().map(|s| s.to_string()).collect();
+                info.pv = tokens.map(str::to_string).collect();
                 recognized |= !info.pv.is_empty();
                 break;
             }
-            _ => i += 1,
+            _ => {}
         }
     }
 

@@ -75,6 +75,7 @@ pub struct Engine {
     rx: mpsc::UnboundedReceiver<EngineMessage>,
     identity: EngineIdentity,
     stopping: Arc<AtomicBool>,
+    last_multipv: Option<u16>,
 }
 
 impl Engine {
@@ -121,6 +122,7 @@ impl Engine {
                 weights_hash: String::new(),
             },
             stopping: Arc::new(AtomicBool::new(false)),
+            last_multipv: None,
         };
 
         engine.handshake().await?;
@@ -178,7 +180,10 @@ impl Engine {
         let multipv = multipv.max(1);
 
         self.stopping.store(false, Ordering::SeqCst);
-        self.send(format!("setoption name MultiPV value {multipv}"))?;
+        if self.last_multipv != Some(multipv) {
+            self.send(format!("setoption name MultiPV value {multipv}"))?;
+            self.last_multipv = Some(multipv);
+        }
         self.send(format!("position fen {}", fen.trim()))?;
         self.send(go_command(limit))?;
 
@@ -407,11 +412,16 @@ fn record_line(best: &mut [Option<Line>], info: &InfoLine) {
 }
 
 async fn writer_loop(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<String>) {
+    let mut batch = String::with_capacity(256);
     while let Some(line) = rx.recv().await {
-        if stdin.write_all(line.as_bytes()).await.is_err() {
-            break;
+        batch.clear();
+        batch.push_str(&line);
+        batch.push('\n');
+        while let Ok(next) = rx.try_recv() {
+            batch.push_str(&next);
+            batch.push('\n');
         }
-        if stdin.write_all(b"\n").await.is_err() {
+        if stdin.write_all(batch.as_bytes()).await.is_err() {
             break;
         }
         if stdin.flush().await.is_err() {
@@ -749,8 +759,65 @@ mod tests {
                 weights_hash: String::new(),
             },
             stopping: Arc::new(AtomicBool::new(false)),
+            last_multipv: None,
         };
         (engine, writer_rx, read_tx)
+    }
+
+    #[tokio::test]
+    async fn multipv_option_is_only_sent_when_the_width_changes() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            let mut sent = Vec::new();
+            for _ in 0..3 {
+                loop {
+                    let command = commands.recv().await.unwrap();
+                    let is_go = command.starts_with("go ");
+                    sent.push(command);
+                    if is_go {
+                        break;
+                    }
+                }
+                responses
+                    .send(EngineMessage::Info(info(
+                        "info depth 10 score cp 15 pv e2e4",
+                    )))
+                    .unwrap();
+                responses
+                    .send(EngineMessage::BestMove {
+                        uci: "e2e4".into(),
+                        ponder: None,
+                    })
+                    .unwrap();
+            }
+            sent
+        });
+
+        engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(10), 2)
+            .await
+            .unwrap();
+        engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(10), 2)
+            .await
+            .unwrap();
+        engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(10), 3)
+            .await
+            .unwrap();
+
+        let sent = script.await.unwrap();
+        let multipv_cmds: Vec<&String> = sent
+            .iter()
+            .filter(|cmd| cmd.starts_with("setoption name MultiPV"))
+            .collect();
+        assert_eq!(
+            multipv_cmds,
+            vec![
+                &"setoption name MultiPV value 2".to_string(),
+                &"setoption name MultiPV value 3".to_string(),
+            ]
+        );
     }
 
     #[tokio::test(start_paused = true)]

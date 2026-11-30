@@ -171,4 +171,27 @@ describe('queue panel', () => {
     expect(v.position).toBe(0);
     expect(v.fraction).toBe(0);
   });
+
+  it('scales ETA by concurrent workers and aggregates progress across active games', () => {
+    const a = entry('a', { target: 'deep', firstRung: 1 });
+    const b = entry('b', { target: 'deep', firstRung: 1 });
+    const c = entry('c', { target: 'deep', firstRung: 1 });
+    const d = entry('d', { target: 'deep', firstRung: 1 });
+    const s = snap({
+      active: a,
+      activeGames: [a, b],
+      queued: [c, d],
+      queuedCount: 2,
+      workers: 2,
+    });
+    // a is 50% through rung 1 (30 left), b is 0% (60 left), c and d are 60 each -> 210 positions * 400ms / 2 workers = 42_000 ms
+    const map = live(ev({ gameId: 'a', pass: 1, index: 29, depth: 18 }));
+    expect(etaMs(s, map)).toBe(42_000);
+    const v = queueView(s, map, 1)!;
+    expect(v.total).toBe(5);
+    expect(v.running).toBe(2);
+    expect(v.detail).toBe('2 in parallel · depth 18');
+    // 1 finished + 0.5 of a + 0 of b out of 5 games = 0.3
+    expect(v.fraction).toBeCloseTo(1.5 / 5, 5);
+  });
 });
