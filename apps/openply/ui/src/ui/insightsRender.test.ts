@@ -3,7 +3,7 @@ import { buildPreviewInsights, type PreviewFact } from '../data/previewInsights'
 import type { BrilliantMove, InsightsReport, PrincipleInsight } from '../data/insightsTypes';
 import { PRINCIPLE_IDS, PRINCIPLE_LABELS } from '../data/types';
 import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind } from '../logic/insightsModel';
-import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderBrilliants, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderPrinciples, renderProgress, renderTime, type RenderState } from './insightsRender';
+import { insightsSections, renderAccuracyMethod, renderAnalysedBar, renderBody, renderBrilliants, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderOverview, renderPrinciples, renderProgress, renderTime, type RenderState } from './insightsRender';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -366,10 +366,10 @@ describe('the principles panel', () => {
   it('sits after the focus area and before the long findings', () => {
     const html = renderBody(state(withPrinciples({})));
     const at = (s: string) => html.indexOf(s);
-    expect(at('Focus next')).toBeGreaterThan(-1);
-    expect(at('id="insPrH"')).toBeGreaterThan(at('Focus next'));
-    expect(at('id="insPrH"')).toBeLessThan(at('Results by opening'));
-    expect(at('id="insPrH"')).toBeLessThan(at('All findings'));
+    expect(at('id="insFocusH"')).toBeGreaterThan(-1);
+    expect(at('id="insPrH"')).toBeGreaterThan(at('id="insFocusH"'));
+    expect(at('id="insPrH"')).toBeLessThan(at('id="insOpenH"'));
+    expect(at('id="insPrH"')).toBeLessThan(at('id="insFindH"'));
   });
 
   it('shows all eight cards in two phase groups', () => {
@@ -492,5 +492,59 @@ describe('recurring positions and stored depths', () => {
     expect(html).toContain('Depth 12 <b>1</b>');
     expect(html).toContain('Depth 18 <b>2</b>');
     expect(html).toContain('Analyse 1 more');
+  });
+});
+
+describe('section sidebar and overview', () => {
+  it('lists every rendered section once, in page order, with a matching anchor', () => {
+    const s = state(report(120));
+    const sections = insightsSections(s);
+    const ids = sections.map((x) => x.id);
+    expect(ids[0]).toBe('overview');
+    expect(ids).toContain('focus');
+    expect(ids).toContain('openings');
+    expect(ids[ids.length - 1]).toBe('findings');
+    expect(new Set(ids).size).toBe(ids.length);
+    const html = renderBody(s);
+    expect(html).toContain('class="ins-nav"');
+    let last = -1;
+    for (const id of ids) {
+      expect(html).toContain(`data-ins-jump="${id}"`);
+      const at = html.indexOf(`id="ins-s-${id}"`);
+      expect(at).toBeGreaterThan(last);
+      last = at;
+    }
+  });
+
+  it('highlights the current section, defaulting to the overview', () => {
+    const r = report(120);
+    expect(renderBody(state(r))).toMatch(/<a href="#ins-s-overview" data-ins-jump="overview" class="is-current"/);
+    expect(renderBody(state(r, { section: 'openings' }))).toMatch(/data-ins-jump="openings" class="is-current"/);
+    expect(renderBody(state(r, { section: 'gone' }))).toMatch(/data-ins-jump="overview" class="is-current"/);
+  });
+
+  it('leaves analysis-only sections out of the sidebar when nothing is analysed', () => {
+    const r = buildPreviewInsights(facts(30, 1_000_000).map((f) => ({ ...f, analysed: false })), {}, NOW, '', 30);
+    const ids = insightsSections(state(r)).map((x) => x.id);
+    expect(ids).not.toContain('progress');
+    expect(ids).not.toContain('moves');
+    expect(ids).toContain('overview');
+    expect(renderBody(state(r))).toContain('Your games are not analysed yet');
+  });
+
+  it('shows the record, accuracy, rating and coverage, and links the top priority', () => {
+    const r = report(120);
+    const html = renderOverview(r, state(r));
+    expect(html).toContain('Record');
+    expect(html).toContain('Accuracy');
+    expect(html).toContain('rating');
+    expect(html).toContain('Analysed');
+    const sm = r.summary;
+    expect(html).toContain(`${sm.wins} won`);
+    if (r.focus[0]) {
+      expect(html).toContain('Top priority');
+      expect(html).toContain('data-ins-jump="focus"');
+    }
+    expect(html).not.toContain('<img src=x');
   });
 });
