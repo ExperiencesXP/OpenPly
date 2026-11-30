@@ -144,7 +144,12 @@ export function boardModel(s: AppState): BoardModel {
     if (p && (s.settings.arrows === 'coach' || s.settings.arrows === 'both') && note) {
       shapes.push(...note.arrows.map(toShape));
     }
-    if (p?.best_uci && p.best_uci !== p.uci && (s.settings.arrows === 'best' || s.settings.arrows === 'both')) {
+    if (
+      p?.best_uci &&
+      p.best_uci !== p.uci &&
+      shouldShareBestMove(p.class) &&
+      (s.settings.arrows === 'best' || s.settings.arrows === 'both')
+    ) {
       shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));
     }
     return {
@@ -237,7 +242,7 @@ export function boardModel(s: AppState): BoardModel {
     const mode = s.settings.arrows;
     const note = plyNote(s);
     if ((mode === 'coach' || mode === 'both') && note) shapes.push(...note.arrows.map(toShape));
-    if ((mode === 'best' || mode === 'both') && p.best_uci && p.best_uci !== p.uci) {
+    if ((mode === 'best' || mode === 'both') && p.best_uci && p.best_uci !== p.uci && shouldShareBestMove(p.class)) {
       shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));
     }
   }
@@ -258,9 +263,13 @@ export function boardModel(s: AppState): BoardModel {
     movableColor: canTryMove ? turnOf(fen) : undefined,
     dests: canTryMove ? destsFor(fen) : new Map<string, string[]>(),
     shapes: [...shapes, ...hoverShapes],
-    badge: s.screen === 'review' && p && !hidden && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.best_class ?? p.class } : null,
+    badge: s.screen === 'review' && p && !hidden && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.class } : null,
     resetKey,
   };
+}
+
+function shouldShareBestMove(cls: MoveClass): boolean {
+  return cls === 'good' || cls === 'inaccuracy' || cls === 'mistake' || cls === 'miss' || cls === 'blunder';
 }
 
 /** Position of a square as percentages of the board edge (top-left corner of the square). */
