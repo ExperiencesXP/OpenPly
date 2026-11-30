@@ -59,6 +59,10 @@ pub(crate) struct PlyCtx {
     pub ep_loss: f64,
     pub ep_if_best: Option<f64>,
     pub score_before: Score,
+    /// Score after the move, mover's point of view.
+    pub score_after: Score,
+    /// A reply that mates at once in the position after the move, read off the board.
+    pub mate_reply: Option<(String, String)>,
     /// The mover had mate before the move.
     pub mate_available: bool,
     pub opening: String,
@@ -133,6 +137,12 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
         .and_then(|uci| helpers::san_of(&before, uci));
     let pv_san = san_line(&before, &ply.best_pv, 3);
     let sacrifice = sacrifice_in_line(&before, &ply.best_pv);
+    // A move that mates leaves no reply to look for.
+    let mate_reply = if is_mate {
+        None
+    } else {
+        helpers::mating_reply(&after)
+    };
     let pv_after = if pv_san.first() == Some(&ply.san) {
         pv_san.get(1..).unwrap_or(&[]).join(" ")
     } else {
@@ -169,6 +179,8 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
         ep_loss: ply.ep_loss,
         ep_if_best: ply.ep_if_best,
         score_before: ply.score_before,
+        score_after: ply.score_after,
+        mate_reply,
         mate_available: matches!(ply.score_before, Score::Mate(m) if m > 0),
         opening: game
             .opening
@@ -275,6 +287,10 @@ fn situation(ctx: &PlyCtx) -> Situation {
 }
 
 fn cause(ctx: &PlyCtx) -> Cause {
+    // A mate in one outranks everything else the move did: a hung piece no longer matters.
+    if ctx.mate_reply.is_some() {
+        return Cause::Mate;
+    }
     match ctx.cause {
         Some(BlunderCause::HungPiece) if ctx.own_loose.is_some() => Cause::Hung,
         Some(BlunderCause::Mate) => Cause::Mate,
@@ -386,7 +402,7 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> Vec<Span> {
     if matches!(situation, Situation::Error(_)) {
         spans.extend(failed_lure_clause(ctx));
     }
-    for span in crate::explain::follow_up(ctx) {
+    for span in crate::explain::follow_up(ctx, key, varier) {
         copy::push(&mut spans, span);
     }
     spans
@@ -449,6 +465,10 @@ fn failed_lure_clause(ctx: &PlyCtx) -> Vec<Span> {
     spans
 }
 
+/// The pool key of the why sentence that already names the opponent's mate in one, so the
+/// follow-up does not repeat it.
+pub(crate) const WHY_MATE_IN_ONE_KEY: &str = "why_mate_in_one";
+
 fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'static str], Slots) {
     let mut slots = base_slots(ctx);
     match situation {
@@ -503,13 +523,25 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
             }
             Cause::Tactic if ctx.class == MoveClass::Miss => {
                 if ctx.mate_available && slots.san.is_some() {
-                    ("why_miss_mate", copy::WHY_MISS_MATE, slots)
+                    match ctx.score_before {
+                        Score::Mate(moves) if moves > 1 => {
+                            slots.n = u64::from(moves.unsigned_abs());
+                            ("why_miss_mate", copy::WHY_MISS_MATE, slots)
+                        }
+                        _ => ("why_miss_mate", copy::WHY_MISS_MATE_IN_ONE, slots),
+                    }
                 } else {
                     ("why_miss", copy::WHY_MISS, slots)
                 }
             }
             Cause::Tactic => ("why_tactic", copy::WHY_TACTIC, slots),
-            Cause::Mate => ("why_mate", copy::WHY_MATE_ALLOWED, slots),
+            Cause::Mate => match ctx.mate_reply.clone() {
+                Some(reply) => {
+                    slots.san2 = Some(reply);
+                    (WHY_MATE_IN_ONE_KEY, copy::WHY_MATE_IN_ONE_ALLOWED, slots)
+                }
+                None => ("why_mate", copy::WHY_MATE_ALLOWED, slots),
+            },
             Cause::Endgame => ("why_endgame", copy::WHY_ENDGAME, slots),
             Cause::Light => ("why_inaccuracy", copy::WHY_INACCURACY, slots),
             Cause::Other => ("why_other", copy::WHY_OTHER, slots),
@@ -626,7 +658,13 @@ fn better(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     if ctx.mate_available {
         // Nothing else is worth saying when the better move mates.
         pool.clear();
-        pool.push(copy::ACHIEVEMENT_MATE);
+        match ctx.score_before {
+            Score::Mate(moves) if moves > 1 => {
+                slots.n = u64::from(moves.unsigned_abs());
+                pool.push(copy::ACHIEVEMENT_MATE);
+            }
+            _ => pool.push(copy::ACHIEVEMENT_MATE_IN_ONE),
+        }
     } else if motifs::contains(&ctx.best_motifs, "fork").is_some() {
         pool.push(copy::ACHIEVEMENT_FORK);
     }
