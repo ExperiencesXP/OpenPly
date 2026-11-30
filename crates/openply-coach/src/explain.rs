@@ -356,6 +356,102 @@ fn check_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     ])
 }
 
+/// A quiet pawn push that threatens to win a bishop or knight. Check the opponent's legal
+/// replies before offering a retreat or a trade as a way to save material.
+pub(crate) fn pawn_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
+    let board = ctx.after.board();
+    if ctx.moved.role != Role::Pawn
+        || board.role_at(ctx.to) != Some(Role::Pawn)
+        || ctx.from.file() != ctx.to.file()
+        || ctx.after.is_check()
+    {
+        return None;
+    }
+
+    let targets = board.attacks_from(ctx.to)
+        & board.by_color(ctx.after.turn())
+        & (board.bishops() | board.knights());
+    let target = targets.single_square()?;
+    let role = board.role_at(target)?;
+    let threat = ctx.after.clone().swap_turn().ok()?;
+    let capture = threat
+        .capture_moves()
+        .into_iter()
+        .find(|mv| mv.from() == Some(ctx.to) && mv.to() == target)?;
+    if openply_analysis::see::capture_gain(&threat, capture) <= 0 {
+        return None;
+    }
+
+    let replies = ctx.after.legal_moves();
+    if replies.is_empty() {
+        return None;
+    }
+
+    let mut retreats = false;
+    let mut trade = None;
+    for reply in replies {
+        if reply.from() != Some(target) {
+            continue;
+        }
+        if reply.to() == ctx.to && openply_analysis::see::capture_gain(&ctx.after, reply) >= 0 {
+            return None;
+        }
+        let Ok(next) = ctx.after.clone().play(reply) else {
+            continue;
+        };
+        let recaptures = next.capture_moves();
+        let can_recapture = recaptures.iter().any(|mv| mv.to() == reply.to());
+        match reply.capture() {
+            None if !can_recapture => retreats = true,
+            Some(taken)
+                if trade.is_none()
+                    && matches!(taken, Role::Bishop | Role::Knight)
+                    && can_recapture
+                    && openply_analysis::see::capture_gain(&ctx.after, reply) == 0 =>
+            {
+                trade = Some((taken, reply));
+            }
+            _ => {}
+        }
+    }
+
+    let mut spans = vec![
+        text("the pawn on "),
+        square(ctx.to),
+        text(format!(" kicks the {} on ", piece_name(role))),
+        square(target),
+        text("."),
+    ];
+    let side = side_name(ctx.after.turn());
+    if let Some((taken, reply)) = trade {
+        let san = shakmaty::san::SanPlus::from_move(ctx.after.clone(), reply).to_string();
+        let choice = if retreats {
+            "retreat or trade"
+        } else {
+            "trade"
+        };
+        spans.extend([
+            text(format!(
+                " {side} can {choice} it for the {} on ",
+                piece_name(taken)
+            )),
+            square(reply.to()),
+            text(" with "),
+            Span::Move {
+                san,
+                uci: helpers::uci_of(reply),
+            },
+            text("."),
+        ]);
+    } else if retreats {
+        spans.push(text(format!(
+            " {side} can retreat the {}.",
+            piece_name(role)
+        )));
+    }
+    Some(spans)
+}
+
 /// Opponent pieces the moved piece now attacks that are worth at least as much as it, or that
 /// nothing defends.
 fn targets_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
@@ -637,7 +733,7 @@ fn clock_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{coach_notes, copy, testkit};
+    use crate::{Span, coach_notes, copy, testkit};
     use openply_core::{MoveClass, Score};
 
     fn deeper_text(
@@ -684,6 +780,59 @@ mod tests {
             .find(|n| n.ply == ply)
             .expect("note");
         testkit::plain(&note.why)
+    }
+
+    #[test]
+    fn pawn_kick_names_the_bishop_and_its_retreat_or_trade() {
+        let game = testkit::game_from_san(
+            "pgn:pawn-kick",
+            &["e4", "e5", "Nf3", "Nc6", "Bb5", "Nf6", "O-O", "a6"],
+        );
+        for class in [MoveClass::Best, MoveClass::Book] {
+            let analysis =
+                testkit::analysis_for(&game, &[testkit::Script::new(8, class, 0.5, 0.5)]);
+            let notes = coach_notes(&game, &analysis);
+            let why = &notes.last().expect("note for a6").why;
+            assert_eq!(
+                testkit::plain(why),
+                "the pawn on a6 kicks the bishop on b5. White can retreat or trade it for the knight on c6 with Bxc6."
+            );
+            assert!(why.iter().any(|span| matches!(
+                span,
+                Span::Move { san, uci } if san == "Bxc6" && uci == "b5c6"
+            )));
+        }
+    }
+
+    #[test]
+    fn an_unrecapturable_capture_is_not_called_a_trade() {
+        let game = testkit::game_from_fen_san(
+            "pgn:pawn-kick-without-recapture",
+            "r3k3/p7/2n5/1B6/8/8/8/4K3 b - - 0 4",
+            &["a6"],
+        );
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.5, 0.5)],
+            1,
+        );
+        assert!(why.contains("kicks the bishop on b5"), "{why}");
+        assert!(!why.contains("trade"), "{why}");
+    }
+
+    #[test]
+    fn a_pinned_pawn_cannot_kick_a_bishop() {
+        let game = testkit::game_from_fen_san(
+            "pgn:pinned-pawn",
+            "k7/p7/2n5/1B6/8/8/8/R3K3 b - - 0 4",
+            &["a6"],
+        );
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.5, 0.5)],
+            1,
+        );
+        assert!(!why.contains("kicks"), "{why}");
     }
 
     fn says_one_of(text: &str, pool: &[&str]) -> bool {
