@@ -16,6 +16,7 @@ import type { SpoilerFreeState } from '../logic/spoilerFree';
 import type { GradeChange } from '../logic/gradeExplain';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
+import type { ReviewSession, SessionSetup } from '../logic/session';
 
 /** The insights report behind the review's personal context, for one game. */
 export interface PersonalContext {
@@ -205,6 +206,9 @@ export interface AppState {
   personal: PersonalContext | null;
   /** "Add to training" results this session, by `gameId:ply`; `busy` while a request runs. */
   training: Record<string, TrainingStatus | 'busy'>;
+  /** Review across games: the running session (kept while its games open) and its setup panel. */
+  session: ReviewSession | null;
+  sessionSetup: SessionSetup;
   compare: CompareState | null;
   threat: ThreatViewState | null;
   playout: PlayoutState | null;
@@ -255,6 +259,8 @@ export function initialState(width: number, height: number): AppState {
     toast: null,
     personal: null,
     training: {},
+    session: null,
+    sessionSetup: { open: false, spec: { kind: 'blunders', scope: 'recent' }, loading: false, error: null },
     compare: null,
     threat: null,
     playout: null,

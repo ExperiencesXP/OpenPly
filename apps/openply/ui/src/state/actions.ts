@@ -37,6 +37,16 @@ import {
 } from './selectors';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
+import {
+  KIND_LABEL,
+  collectStops,
+  sessionQuery,
+  sessionTitle,
+  stepSession,
+  type ReviewSession,
+  type SessionSpec,
+  type SessionStop,
+} from '../logic/session';
 import type { LiveModel } from './live';
 import type { ExploreState, PendingGame, Store, Variation } from './store';
 
@@ -344,6 +354,71 @@ export class Controller {
     void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) this.openAt(this.openPly);
+  }
+
+  /* ------------------------------------------------- review across games */
+
+  toggleSessionSetup(): void {
+    const setup = this.s.sessionSetup;
+    this.store.set({ sessionSetup: { ...setup, open: !setup.open, error: null } });
+  }
+
+  setSessionSpec(patch: Partial<SessionSpec>): void {
+    const setup = this.s.sessionSetup;
+    this.store.set({ sessionSetup: { ...setup, spec: { ...setup.spec, ...patch }, error: null } });
+  }
+
+  /**
+   * Collect the stops for the chosen kind of move in the owner's recent analysed games and start
+   * the session. Resolves with the first stop to open, or null (with the reason in the panel).
+   */
+  async startSession(): Promise<SessionStop | null> {
+    const bundle = this.s.bundle;
+    const setup = this.s.sessionSetup;
+    if (!bundle || setup.loading) return null;
+    const spec = setup.spec;
+    this.store.set({ sessionSetup: { ...setup, loading: true, error: null } });
+    try {
+      const rows = await this.source.listLibrary(sessionQuery(spec, bundle.game));
+      const games = await Promise.all(
+        rows.map(async (row) => {
+          const analysis = await this.source.getAnalysis(row.id).catch(() => null);
+          if (!analysis) return null;
+          // Older shells fill the owner side lazily; ask the game when the row lacks it.
+          const owner = row.user_color !== undefined ? row.user_color : (await this.source.getGame(row.id)).user_color;
+          return { row: { ...row, user_color: owner }, analysis };
+        }),
+      );
+      const usable = games.filter((g): g is NonNullable<typeof g> => g !== null);
+      const stops = collectStops(usable, spec.kind);
+      if (stops.length === 0) {
+        const what = KIND_LABEL[spec.kind].toLowerCase();
+        this.store.set({
+          sessionSetup: { ...this.s.sessionSetup, loading: false, error: `No ${what} of yours in ${usable.length} analysed game${usable.length === 1 ? '' : 's'}.` },
+        });
+        return null;
+      }
+      const session: ReviewSession = { spec, title: sessionTitle(spec, bundle.game), stops, index: 0, games: usable.length };
+      this.store.set({ session, sessionSetup: { ...this.s.sessionSetup, open: false, loading: false } });
+      return stops[0]!;
+    } catch (e) {
+      this.store.set({ sessionSetup: { ...this.s.sessionSetup, loading: false, error: errorText(e) } });
+      return null;
+    }
+  }
+
+  /** The next (or previous) stop, now current; null at either end. */
+  sessionStep(delta: number): SessionStop | null {
+    const session = this.s.session;
+    if (!session) return null;
+    const next = stepSession(session, delta);
+    if (!next) return null;
+    this.store.set({ session: next });
+    return next.stops[next.index]!;
+  }
+
+  endSession(): void {
+    this.store.set({ session: null });
   }
 
   /** "Add to training": the current move becomes a puzzle in Train. */

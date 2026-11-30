@@ -58,6 +58,9 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
   tool goes in the **More** menu, and an open menu tool is promoted to the row until it is closed. New review features
   register in `reviewTools()` instead of adding chips. The coach card's footer holds only actions about the current move,
   and the top bar's secondary icons fold into a menu in the stack layout.
+- **Review across games** (`logic/session.ts`): More → Review across games collects the owner's moves of one kind
+  (blunders, mistakes and worse, misses) from the last 25 analysed games, optionally in this opening or time control,
+  and a one-line session bar above the tool row steps through them across games (each stop is a `#/review/<id>?ply=`).
 - **Colours**: green better, red threat, orange main idea / hover, blue only for the opponent's plan. No emoji; class
   icons are drawn SVG.
 

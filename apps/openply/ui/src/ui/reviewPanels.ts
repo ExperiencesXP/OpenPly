@@ -4,6 +4,7 @@ import { explainGrade } from '../logic/gradeExplain';
 import { formatPlayed } from '../logic/library';
 import { summarizeSpoilerChoices } from '../logic/spoilerFree';
 import type { ThreatTab } from '../logic/threat';
+import { KIND_LABEL, SCOPE_LABEL, type SessionKind, type SessionScope } from '../logic/session';
 import { plyAnalysis } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -302,4 +303,54 @@ export function renderFindInGamesPanel(s: AppState): string {
     </header>
     ${body}
   </section>`;
+}
+
+/** Review across games: what to step through, and where to look (logic/session.ts). */
+export function renderSessionSetupPanel(s: AppState): string {
+  const setup = s.sessionSetup;
+  if (!setup.open) return '';
+  const game = s.bundle?.game;
+  const seg = (action: string, current: string, options: [string, string, boolean?][]) =>
+    `<div class="seg seg-sm" role="group">${options
+      .map(([value, label, disabled]) => `<button data-action="${action}" data-value="${value}" aria-pressed="${current === value}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`)
+      .join('')}</div>`;
+  const kinds = (Object.keys(KIND_LABEL) as SessionKind[]).map((k): [string, string] => [k, KIND_LABEL[k]]);
+  const scopes = (Object.keys(SCOPE_LABEL) as SessionScope[]).map((k): [string, string, boolean] => [
+    k,
+    SCOPE_LABEL[k],
+    (k === 'opening' && !game?.opening?.eco) || (k === 'speed' && !game?.time_control.speed),
+  ]);
+  return `<section class="rv-panel rv-session" aria-label="Review across games">
+    <div class="rv-panel-head">
+      <h3>${icons.library(16)} Review across games</h3>
+      <button class="chip-btn" data-action="toggleSessionSetup">${icons.close(14)}<span>Close</span></button>
+    </div>
+    <p class="rv-muted">Step through your own moves of one kind in your recent analysed games, with the coach, one after another.</p>
+    <div class="ss-row"><span class="ss-label">What</span>${seg('sessionKind', setup.spec.kind, kinds)}</div>
+    <div class="ss-row"><span class="ss-label">Where</span>${seg('sessionScope', setup.spec.scope, scopes)}</div>
+    ${setup.error ? `<p class="rv-muted" role="status">${escapeHtml(setup.error)}</p>` : ''}
+    <div class="ss-go"><button class="chip-btn" data-primary data-action="startSession" ${setup.loading ? 'disabled' : ''}>${icons.play(12)}<span>${setup.loading ? 'Collecting moves…' : 'Start'}</span></button></div>
+  </section>`;
+}
+
+/** The running session: one line with where you are, previous / next and close. */
+export function renderSessionBar(s: AppState): string {
+  const session = s.session;
+  if (!session) return '';
+  const stop = session.stops[session.index]!;
+  const here = s.gameId === stop.gameId;
+  const moveNo = `${Math.ceil(stop.ply / 2)}${stop.ply % 2 ? '.' : '\u2026'} ${stop.san}`;
+  const last = session.index >= session.stops.length - 1;
+  return `<div class="session-bar" role="navigation" aria-label="Review across games">
+    <div class="sb-main">
+      <span class="sb-title">${escapeHtml(session.title)}</span>
+      <button class="sb-where link" data-action="sessionStep" data-delta="0" title="Open this stop"${here && s.ply === stop.ply ? ' aria-current="true"' : ''}>${classBadge(stop.cls, 14)}<span>${escapeHtml(stop.opponent)} \u00b7 ${escapeHtml(moveNo)}</span></button>
+    </div>
+    <div class="sb-nav">
+      <button class="icon-btn" data-action="sessionStep" data-delta="-1" aria-label="Previous stop" ${session.index === 0 ? 'disabled' : ''}>${icons.prev(16)}</button>
+      <span class="sb-count" aria-live="polite">${session.index + 1} / ${session.stops.length}</span>
+      <button class="icon-btn" data-action="sessionStep" data-delta="1" aria-label="Next stop" ${last ? 'disabled' : ''}>${icons.next(16)}</button>
+      <button class="icon-btn" data-action="endSession" aria-label="End the session" title="End the session">${icons.close(16)}</button>
+    </div>
+  </div>`;
 }
