@@ -2,8 +2,9 @@
 //! the "More" section. Everything here is read straight off the board and the stored analysis, so
 //! it names real pieces and squares and never guesses.
 
+use openply_analysis::see::capture_gain;
 use openply_core::{BlunderCause, MoveClass, Phase, Score};
-use shakmaty::{Bitboard, Board, Color, File, Position, Rank, Role, Square};
+use shakmaty::{Bitboard, Board, Chess, Color, File, Move, Piece, Position, Rank, Role, Square};
 
 use crate::Span;
 use crate::copy::{self, Slots, Varier};
@@ -264,14 +265,16 @@ fn good_stakes(ctx: &PlyCtx) -> Option<Pool> {
 pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     let mut rows = Vec::new();
     rows.push(chances_row(ctx));
-    if let Some(row) = capture_row(ctx) {
-        rows.push(row);
-    }
-    if let Some(row) = check_row(ctx) {
-        rows.push(row);
-    }
-    if let Some(row) = targets_row(ctx) {
-        rows.push(row);
+    if let Some(change) = PositionChange::played(ctx) {
+        rows.extend(
+            [
+                capture_row(&change),
+                check_row(&change),
+                attack_idea(&change),
+            ]
+            .into_iter()
+            .flatten(),
+        );
     }
     if let Some(row) = activity_row(ctx) {
         rows.push(row);
@@ -295,6 +298,158 @@ pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     rows
 }
 
+/// The same board facts are available for the played move and a legal engine alternative.
+struct PositionChange<'a> {
+    before: &'a Chess,
+    after: &'a Chess,
+    played: Move,
+    moved: Piece,
+    from: Square,
+    to: Square,
+    phase: Phase,
+}
+
+impl<'a> PositionChange<'a> {
+    fn new(before: &'a Chess, after: &'a Chess, played: Move, phase: Phase) -> Option<Self> {
+        let from = played.from()?;
+        let moved = before.board().piece_at(from)?;
+        let to = if played.is_castle() {
+            after.board().king_of(moved.color)?
+        } else {
+            played.to()
+        };
+        Some(Self {
+            before,
+            after,
+            played,
+            moved,
+            from,
+            to,
+            phase,
+        })
+    }
+
+    fn played(ctx: &'a PlyCtx) -> Option<Self> {
+        let played = crate::brilliant::move_in(&ctx.before, &ctx.uci)?;
+        Self::new(&ctx.before, &ctx.after, played, ctx.phase)
+    }
+}
+
+/// Lead with one concrete idea of the played move when the position supports it.
+pub(crate) fn move_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
+    describe_change(&PositionChange::played(ctx)?)
+}
+
+pub(crate) fn alternative_idea(ctx: &PlyCtx, uci: &str) -> Option<Vec<Span>> {
+    let played = crate::brilliant::move_in(&ctx.before, uci)?;
+    let after = ctx.before.clone().play(played).ok()?;
+    describe_change(&PositionChange::new(
+        &ctx.before,
+        &after,
+        played,
+        ctx.phase,
+    )?)
+}
+
+fn describe_change(change: &PositionChange<'_>) -> Option<Vec<Span>> {
+    promotion_idea(change)
+        .or_else(|| castling_idea(change))
+        .or_else(|| check_evasion_idea(change))
+        .or_else(|| check_row(change))
+        .or_else(|| attack_idea(change))
+        .or_else(|| capture_row(change))
+        .or_else(|| passed_pawn_row(change.after.board(), change.moved.color, change.to))
+        .or_else(|| development_idea(change))
+        .or_else(|| center_pawn_idea(change))
+}
+
+fn castling_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    let side = ctx.played.castling_side()?;
+    Some(vec![
+        text("castling brings the king to "),
+        square(ctx.to),
+        text(" and the rook to "),
+        square(side.rook_to(ctx.moved.color)),
+        text("."),
+    ])
+}
+
+fn check_evasion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    if !ctx.before.is_check() {
+        return None;
+    }
+
+    let played = ctx.played;
+    let piece = piece_name(ctx.moved.role);
+    let action = if played.is_capture() {
+        "answers the check by capturing on"
+    } else if ctx.moved.role == Role::King {
+        "steps out of check to"
+    } else {
+        "blocks the check on"
+    };
+    Some(vec![
+        text(format!("the {piece} {action} ")),
+        square(ctx.to),
+        text("."),
+    ])
+}
+
+fn promotion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    let role = ctx.played.promotion()?;
+    Some(vec![
+        text(format!("the pawn promotes to a {} on ", piece_name(role))),
+        square(ctx.to),
+        text("."),
+    ])
+}
+
+fn development_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    let home_rank = ctx.moved.color.relative_rank(Rank::First);
+    if ctx.phase != Phase::Opening
+        || ctx.from.rank() != home_rank
+        || ctx.to.rank() == home_rank
+        || !home_minor(ctx.moved.role, ctx.from.file())
+    {
+        return None;
+    }
+
+    Some(vec![
+        text(format!(
+            "this develops the {} from ",
+            piece_name(ctx.moved.role)
+        )),
+        square(ctx.from),
+        text(" to "),
+        square(ctx.to),
+        text("."),
+    ])
+}
+
+fn center_pawn_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    if ctx.phase != Phase::Opening
+        || ctx.moved.role != Role::Pawn
+        || ctx.from.file() != ctx.to.file()
+        || !matches!(ctx.to, Square::D4 | Square::E4 | Square::D5 | Square::E5)
+    {
+        return None;
+    }
+
+    let neighbor = if ctx.to.file() == File::D {
+        File::E
+    } else {
+        File::D
+    };
+    let rank = ctx.moved.color.relative_rank(Rank::Fifth);
+    Some(vec![
+        text("the pawn occupies the centre on "),
+        square(ctx.to),
+        text(" and covers "),
+        square(Square::from_coords(neighbor, rank)),
+        text("."),
+    ])
+}
+
 fn chances_row(ctx: &PlyCtx) -> Vec<Span> {
     let before = pct(ctx.ep_before);
     let after = pct(ctx.ep_after);
@@ -315,33 +470,31 @@ fn chances_row(ctx: &PlyCtx) -> Vec<Span> {
     spans
 }
 
-fn capture_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    let taken = ctx.before.board().role_at(ctx.to).or_else(|| {
-        // En passant: a pawn moving diagonally onto an empty square.
-        (ctx.moved.role == Role::Pawn && ctx.from.file() != ctx.to.file()).then_some(Role::Pawn)
-    })?;
-    if ctx.castled {
-        return None;
-    }
-    Some(vec![
+fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    let played = ctx.played;
+    let taken = played.capture()?;
+    let taken_square = if played.is_en_passant() {
+        Square::from_coords(ctx.to.file(), ctx.from.rank())
+    } else {
+        ctx.to
+    };
+    let mut spans = vec![
         text(format!("the {} on ", piece_name(ctx.moved.role))),
         square(ctx.from),
         text(format!(" takes the {} on ", piece_name(taken))),
-        square(ctx.to),
-        text(
-            match helpers::value(taken) - helpers::value(ctx.moved.role) {
-                gain if gain > 0 && ctx.moved.role != Role::King => {
-                    ", winning material even if the capturing piece is taken back."
-                }
-                0 => ", an even trade if it is recaptured.",
-                _ => ".",
-            },
-        ),
-    ])
+        square(taken_square),
+    ];
+    let gain = capture_gain(ctx.before, played);
+    spans.push(text(match gain {
+        1.. => ", gaining material in the exchange.",
+        0 => ", an even exchange.",
+        _ => ".",
+    }));
+    Some(spans)
 }
 
-fn check_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    if !ctx.after.is_check() || ctx.is_mate {
+fn check_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    if !ctx.after.is_check() || ctx.after.is_checkmate() {
         return None;
     }
     let replies = ctx.after.legal_moves().len();
@@ -350,51 +503,22 @@ fn check_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         text("it gives check to the king on "),
         square(king),
         text(match replies {
-            1 => ", which has only one legal reply.".to_string(),
-            n => format!(", which has {n} legal replies."),
+            1 => format!(
+                ". {} has only one legal reply.",
+                side_name(ctx.after.turn())
+            ),
+            n => format!(". {} has {n} legal replies.", side_name(ctx.after.turn())),
         }),
     ])
 }
 
-/// A quiet pawn push that threatens to win a bishop or knight. Check the opponent's legal
-/// replies before offering a retreat or a trade as a way to save material.
-pub(crate) fn pawn_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    let board = ctx.after.board();
-    if ctx.moved.role != Role::Pawn
-        || board.role_at(ctx.to) != Some(Role::Pawn)
-        || ctx.from.file() != ctx.to.file()
-        || ctx.after.is_check()
-    {
-        return None;
-    }
-
-    let targets = board.attacks_from(ctx.to)
-        & board.by_color(ctx.after.turn())
-        & (board.bishops() | board.knights());
-    let target = targets.single_square()?;
-    let role = board.role_at(target)?;
-    let threat = ctx.after.clone().swap_turn().ok()?;
-    let capture = threat
-        .capture_moves()
-        .into_iter()
-        .find(|mv| mv.from() == Some(ctx.to) && mv.to() == target)?;
-    if openply_analysis::see::capture_gain(&threat, capture) <= 0 {
-        return None;
-    }
-
-    let replies = ctx.after.legal_moves();
-    if replies.is_empty() {
-        return None;
-    }
-
+/// Look for a retreat or an even trade for the minor piece attacked by a pawn push.
+fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> {
     let mut retreats = false;
     let mut trade = None;
-    for reply in replies {
+    for reply in ctx.after.legal_moves() {
         if reply.from() != Some(target) {
             continue;
-        }
-        if reply.to() == ctx.to && openply_analysis::see::capture_gain(&ctx.after, reply) >= 0 {
-            return None;
         }
         let Ok(next) = ctx.after.clone().play(reply) else {
             continue;
@@ -407,7 +531,7 @@ pub(crate) fn pawn_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
                 if trade.is_none()
                     && matches!(taken, Role::Bishop | Role::Knight)
                     && can_recapture
-                    && openply_analysis::see::capture_gain(&ctx.after, reply) == 0 =>
+                    && capture_gain(ctx.after, reply) == 0 =>
             {
                 trade = Some((taken, reply));
             }
@@ -449,34 +573,55 @@ pub(crate) fn pawn_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
             piece_name(role)
         )));
     }
-    Some(spans)
+    spans
 }
 
-/// Opponent pieces the moved piece now attacks that are worth at least as much as it, or that
-/// nothing defends.
-fn targets_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    if ctx.castled {
+/// New threats to win pieces with the piece that moved. Test legal captures and the exchange
+/// on each target so a pinned attacker or an unsound capture does not produce a threat.
+fn attack_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    let board = ctx.after.board();
+    let opposing_pieces = board.by_color(ctx.after.turn()) & !(board.pawns() | board.kings());
+    if ctx.played.is_castle() || (board.attacks_from(ctx.to) & opposing_pieces).is_empty() {
         return None;
     }
-    let board = ctx.after.board();
-    let them = !ctx.moved.color;
-    let attacked = board.attacks_from(ctx.to) & board.by_color(them);
-    let mut targets: Vec<(Square, Role)> = attacked
+    let moved = board.piece_at(ctx.to)?;
+    let earlier_attacks = ctx.before.board().attacks_from(ctx.from);
+    let threat = ctx.after.clone().swap_turn().ok()?;
+    let mut targets: Vec<(Square, Role)> = threat
+        .capture_moves()
         .into_iter()
-        .filter_map(|sq| board.role_at(sq).map(|role| (sq, role)))
-        .filter(|(sq, role)| {
-            *role != Role::King
-                && (helpers::value(*role) > helpers::value(ctx.moved.role)
-                    || board.attacks_to(*sq, them, board.occupied()).is_empty())
+        .filter(|mv| mv.from() == Some(ctx.to))
+        .filter_map(|mv| {
+            let role = mv.capture()?;
+            let target = mv.to();
+            let was_attacked = moved.role == ctx.moved.role && earlier_attacks.contains(target);
+            (role != Role::Pawn && !was_attacked && capture_gain(&threat, mv) > 0)
+                .then_some((target, role))
         })
         .collect();
-    if targets.is_empty() {
+    if targets.is_empty()
+        || ctx.after.is_game_over()
+        || ctx
+            .after
+            .capture_moves()
+            .into_iter()
+            .any(|mv| mv.to() == ctx.to && capture_gain(ctx.after, mv) >= 0)
+    {
         return None;
     }
-    targets.sort_by_key(|(_, role)| -helpers::value(*role));
+    if let [(target, role @ (Role::Bishop | Role::Knight))] = targets.as_slice()
+        && ctx.moved.role == Role::Pawn
+        && moved.role == Role::Pawn
+        && ctx.from.file() == ctx.to.file()
+    {
+        return Some(pawn_kick(ctx, *target, *role));
+    }
+
+    targets.sort_by_key(|(sq, role)| (-helpers::value(*role), *sq));
+    targets.dedup();
     targets.truncate(3);
     let mut spans = vec![
-        text(format!("the {} on ", piece_name(ctx.moved.role))),
+        text(format!("the {} on ", piece_name(moved.role))),
         square(ctx.to),
         text(" now attacks "),
     ];
@@ -564,19 +709,9 @@ fn pawn_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     }
     let us = ctx.moved.color;
     let ours = board.pawns() & board.by_color(us);
-    let theirs = board.pawns() & board.by_color(!us);
     let file = ctx.to.file();
-    if (theirs & adjacent_files(file) & ahead(ctx.to, us)).is_empty() {
-        let promote_rank = us.relative_rank(Rank::Eighth);
-        let distance = ctx.to.rank().distance(promote_rank);
-        return Some(vec![
-            text("the pawn on "),
-            square(ctx.to),
-            text(format!(
-                " is passed: no enemy pawn can stop it, and it is {distance} step{} from promoting.",
-                if distance == 1 { "" } else { "s" }
-            )),
-        ]);
+    if let Some(row) = passed_pawn_row(board, us, ctx.to) {
+        return Some(row);
     }
     if (ours & file_mask(file)).count() > 1 {
         return Some(vec![
@@ -599,18 +734,42 @@ fn pawn_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     None
 }
 
+fn passed_pawn_row(board: &Board, us: Color, to: Square) -> Option<Vec<Span>> {
+    if board.role_at(to) != Some(Role::Pawn)
+        || (board.pawns() & board.by_color(!us) & adjacent_files(to.file()) & ahead(to, us)).any()
+    {
+        return None;
+    }
+
+    let promote_rank = us.relative_rank(Rank::Eighth);
+    let distance = to.rank().distance(promote_rank);
+    Some(vec![
+        text("the pawn on "),
+        square(to),
+        text(format!(
+            " is passed and is {distance} rank{} from promotion.",
+            if distance == 1 { "" } else { "s" }
+        )),
+    ])
+}
+
+fn home_minor(role: Role, file: File) -> bool {
+    matches!(
+        (role, file),
+        (Role::Knight, File::B | File::G) | (Role::Bishop, File::C | File::F)
+    )
+}
+
 fn home_minors(board: &Board, color: Color) -> usize {
     let rank = color.relative_rank(Rank::First);
     [File::B, File::C, File::F, File::G]
         .into_iter()
         .filter(|file| {
             let sq = Square::from_coords(*file, rank);
-            let role = board.role_at(sq);
             board.color_at(sq) == Some(color)
-                && match file {
-                    File::B | File::G => role == Some(Role::Knight),
-                    _ => role == Some(Role::Bishop),
-                }
+                && board
+                    .role_at(sq)
+                    .is_some_and(|role| home_minor(role, *file))
         })
         .count()
 }
@@ -835,6 +994,106 @@ mod tests {
         assert!(!why.contains("kicks"), "{why}");
     }
 
+    #[test]
+    fn new_threats_can_come_from_bishops_and_knights() {
+        for (fen, san, expected) in [
+            (
+                "4k3/8/2r5/8/8/8/4B3/4K3 w - - 0 1",
+                "Bb5",
+                "the bishop on b5 now attacks the rook on c6.",
+            ),
+            (
+                "4k3/8/8/4q3/8/8/8/1K4N1 w - - 0 1",
+                "Nf3",
+                "the knight on f3 now attacks the queen on e5.",
+            ),
+        ] {
+            let game = testkit::game_from_fen_san("test:threat", fen, &[san]);
+            let scripts = [testkit::Script::new(1, MoveClass::Best, 0.5, 0.5)];
+            assert_eq!(why_at(&game, &scripts, 1), expected);
+            assert!(
+                !deeper_text(&game, &scripts, 1)
+                    .iter()
+                    .any(|row| row == expected)
+            );
+        }
+    }
+
+    #[test]
+    fn an_existing_attack_is_not_described_as_new() {
+        let game = testkit::game_from_fen_san(
+            "test:standing-attack",
+            "4k3/8/2r5/1B6/8/8/8/4K3 w - - 0 1",
+            &["Ba4"],
+        );
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.5, 0.5)],
+            1,
+        );
+        assert!(!why.contains("now attacks"), "{why}");
+    }
+
+    #[test]
+    fn quiet_opening_moves_explain_central_control_and_development() {
+        let game = testkit::game_from_san("test:opening-ideas", &["e4", "e5", "Nf3"]);
+        let scripts = [
+            testkit::Script::new(1, MoveClass::Book, 0.5, 0.5),
+            testkit::Script::new(3, MoveClass::Excellent, 0.5, 0.5),
+        ];
+        assert_eq!(
+            why_at(&game, &scripts, 1),
+            "the pawn occupies the centre on e4 and covers d5."
+        );
+        assert_eq!(
+            why_at(&game, &scripts, 3),
+            "this develops the knight from g1 to f3."
+        );
+    }
+
+    #[test]
+    fn the_engine_alternative_uses_the_same_move_ideas() {
+        let game = testkit::game_from_san("test:better-move", &["a3"]);
+        let scripts = [testkit::Script::new(1, MoveClass::Good, 0.54, 0.50).best("e2e4", &[])];
+        let notes = coach_notes(&game, &testkit::analysis_for(&game, &scripts));
+        let better = testkit::plain(&notes[0].better);
+        assert!(
+            better.starts_with("e4 was better. The pawn occupies the centre on e4 and covers d5."),
+            "{better}"
+        );
+
+        let scripts = [testkit::Script::new(1, MoveClass::Good, 0.54, 0.50).best("h2h3", &[])];
+        let notes = coach_notes(&game, &testkit::analysis_for(&game, &scripts));
+        let better = testkit::plain(&notes[0].better);
+        assert!(
+            better.starts_with("h3 was better. Your score would have been "),
+            "{better}"
+        );
+    }
+
+    #[test]
+    fn endgame_notes_name_passed_pawns_and_promotions() {
+        for (fen, san, expected) in [
+            (
+                "4k3/8/8/4P3/8/8/8/4K3 w - - 0 1",
+                "e6",
+                "the pawn on e6 is passed and is 2 ranks from promotion.",
+            ),
+            (
+                "8/4P3/7k/8/8/8/8/4K3 w - - 0 1",
+                "e8=Q",
+                "the pawn promotes to a queen on e8.",
+            ),
+        ] {
+            let game = testkit::game_from_fen_san("test:pawn-ending", fen, &[san]);
+            let scripts = [testkit::Script::new(1, MoveClass::Best, 0.5, 0.5)];
+            let mut analysis = testkit::analysis_for(&game, &scripts);
+            analysis.plies[0].phase = openply_core::Phase::Endgame;
+            let notes = coach_notes(&game, &analysis);
+            assert_eq!(testkit::plain(&notes[0].why), expected);
+        }
+    }
+
     fn says_one_of(text: &str, pool: &[&str]) -> bool {
         pool.iter().any(|t| text.contains(t))
     }
@@ -1006,11 +1265,9 @@ mod tests {
             "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",
             &["exd5"],
         );
+        let why = why_at(&game, &[], 1);
+        assert!(why.contains("takes the pawn on d5"), "{why}");
         let rows = deeper_text(&game, &[], 1);
-        assert!(
-            rows.iter().any(|r| r.contains("takes the pawn on d5")),
-            "{rows:?}"
-        );
         assert!(rows.iter().any(|r| r.contains("d5 is passed")), "{rows:?}");
     }
 

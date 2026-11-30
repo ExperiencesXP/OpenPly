@@ -20,8 +20,6 @@ use crate::Span;
 pub(crate) struct Slots {
     /// The piece that moved (or the piece a sentence is about): "knight".
     pub piece: &'static str,
-    /// A second piece, e.g. the piece a better move captures.
-    pub piece2: &'static str,
     /// Square the piece moved to, or the square of the piece a sentence is about.
     pub sq: String,
     /// A second square.
@@ -48,7 +46,6 @@ impl Slots {
     pub(crate) fn has(&self, token: &str) -> bool {
         match token {
             "piece" => !self.piece.is_empty(),
-            "piece2" => !self.piece2.is_empty(),
             "sq" => !self.sq.is_empty(),
             "sq2" => !self.sq2.is_empty(),
             "san" => self.san.is_some(),
@@ -90,12 +87,6 @@ pub(crate) fn render(template: &str, slots: &Slots) -> Option<Vec<Span>> {
                         &mut spans,
                         Span::Text {
                             text: slots.piece.to_string(),
-                        },
-                    ),
-                    "piece2" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.piece2.to_string(),
                         },
                     ),
                     "sq" => push(
@@ -235,45 +226,41 @@ pub(crate) fn hash(seed: &str, ply: u16, salt: u64) -> u64 {
 // ---------------------------------------------------------------------------------------------
 
 pub(crate) const WHY_BEST: &[&str] = &[
-    "the engine picks the {piece} on {sq} as the cleanest way to keep the position.",
-    "the {piece} on {sq} does the most useful job here.",
-    "this keeps everything defended, with the {piece} on {sq}.",
-    "nothing better exists here, and the {piece} on {sq} is easy to keep playing.",
-    "the top move, and a natural one: the {piece} on {sq}.",
-    "the {piece} on {sq} holds the position together without loosening anything.",
-    "the main line after this runs {pv}, and the {piece} on {sq} starts it.",
-    "with the {piece} on {sq} the position holds, and the line {pv} is the engine's idea.",
+    "the engine rates this among the best moves here.",
+    "the {piece} on {sq} matches the engine's best evaluation.",
+    "moving the {piece} to {sq} scores as well as the engine's top choice.",
+    "this is a top engine choice for the position.",
+    "the move to {sq} gets the engine's top evaluation.",
+    "the engine finds no stronger move to play here.",
+    "the engine's line starts {pv}.",
+    "one top-rated continuation is {pv}.",
 ];
 
 pub(crate) const WHY_BEST_CHECK: &[&str] = &[
-    "the {piece} on {sq} answers the check and keeps the balance.",
-    "this meets the check with the {piece} on {sq} and holds the position together.",
-    "the {piece} on {sq} is the engine's defensive choice, keeping the game level.",
-    "the check is covered by the {piece} on {sq}, and the position stays balanced.",
-    "the {piece} on {sq} keeps the balance while dealing with the check.",
-    "a sound answer to the check: the {piece} on {sq} preserves the position.",
+    "the {piece} on {sq} answers the check.",
+    "moving the {piece} to {sq} is a top engine reply to the check.",
+    "the engine ranks this among the best ways to get out of check.",
+    "this answers the check with the {piece} on {sq}.",
+    "the move to {sq} gets out of check.",
+    "the check is answered by moving the {piece} to {sq}.",
 ];
 
 pub(crate) const WHY_EXCELLENT: &[&str] = &[
-    "the {piece} on {sq} is almost the engine's first choice.",
-    "an accurate move: the {piece} on {sq} keeps the balance.",
-    "this gives up almost nothing, and the {piece} on {sq} stays active.",
-    "the {piece} on {sq} is sound, and only a nuance separates it from the top move.",
-    "a solid choice, and the {piece} on {sq} keeps the position comfortable.",
-    "you keep the thread here, with the {piece} on {sq}.",
-    "almost the engine's move, and after the {piece} lands on {sq} the line {pv} follows.",
-    "the {piece} on {sq} keeps the balance, and the engine's line runs {pv}.",
+    "the engine rates this close to its first choice.",
+    "the {piece} on {sq} comes close to the engine's top evaluation.",
+    "this scores nearly as well as the engine's best move.",
+    "moving the {piece} to {sq} is close to the best the engine found.",
+    "the move to {sq} costs very little in the engine's evaluation.",
+    "the evaluation is close to what the engine's first choice would achieve.",
 ];
 
 pub(crate) const WHY_GOOD: &[&str] = &[
-    "the {piece} on {sq} is fine, though a slightly better move existed.",
-    "this costs a little accuracy, and the {piece} on {sq} is still playable.",
-    "reasonable, not ideal: the {piece} on {sq} lets a small edge slip.",
-    "good enough: the {piece} on {sq} keeps the game going your way.",
-    "the {piece} on {sq} leaves a small improvement on the table.",
-    "a playable move, and the position stays roughly as it was.",
-    "playable, and the {piece} on {sq} still leaves the line {pv} available.",
-    "the position stays workable with the {piece} on {sq}, and {pv} is one way forward.",
+    "the engine rates this as a reasonable move.",
+    "the move to {sq} gives up a little compared with the engine's best line.",
+    "this falls a little short of the engine's top evaluation.",
+    "the engine sees a small improvement over moving the {piece} to {sq}.",
+    "the move is within the engine's good range for this position.",
+    "the engine scores this slightly below its preferred move.",
 ];
 
 pub(crate) const WHY_CASTLED: &[&str] = &[
@@ -286,12 +273,12 @@ pub(crate) const WHY_CASTLED: &[&str] = &[
 ];
 
 pub(crate) const WHY_MATE_THREAT: &[&str] = &[
-    "the {piece} on {sq} threatens mate on {sq2}.",
-    "this brings the {piece} to {sq}, and mate follows on {sq2}.",
-    "mate is threatened on {sq2}, and there is no comfortable defence.",
-    "the {piece} on {sq} points at {sq2}, where mate is waiting.",
-    "you threaten mate on {sq2} with the {piece} on {sq}.",
-    "the threat is mate on {sq2}, and the {piece} on {sq} has created it.",
+    "the {piece} on {sq} threatens checkmate on {sq2}.",
+    "the threat is mate on {sq2} with the {piece} on {sq}.",
+    "the opponent must account for mate on {sq2} from the {piece} on {sq}.",
+    "if the threat is ignored, the {piece} on {sq} can mate on {sq2}.",
+    "the {piece} on {sq} has a mating move to {sq2} if given the chance.",
+    "mate on {sq2} is the threat from the {piece} on {sq}.",
 ];
 
 pub(crate) const WHY_MATE: &[&str] = &[
@@ -306,10 +293,11 @@ pub(crate) const WHY_MATE: &[&str] = &[
 pub(crate) const WHY_BOOK: &[&str] = &[
     "this is {opening}, straight from the book.",
     "still theory: {opening}.",
-    "{opening}, and you are following the main line.",
+    "this move is part of {opening}.",
     "a book move; the line is {opening}.",
     "{opening} covers this, and nothing new has been played yet.",
     "you stay inside {opening} here.",
+    "this move appears in the opening book.",
 ];
 
 pub(crate) const WHY_FORCED: &[&str] = &[
@@ -322,12 +310,12 @@ pub(crate) const WHY_FORCED: &[&str] = &[
 ];
 
 pub(crate) const WHY_GREAT: &[&str] = &[
-    "this was the only move that held the position together.",
-    "the {piece} on {sq} was the single good move here.",
-    "everything else lost ground, and the {piece} on {sq} was the move that worked.",
-    "the only move: the {piece} on {sq} keeps the game in balance.",
-    "you found the sole move that did not spoil the position, with the {piece} on {sq}.",
-    "the {piece} on {sq} was the one move that kept you in the game.",
+    "the engine rates this move well above the alternatives.",
+    "the move to {sq} stands out in the engine's evaluation.",
+    "the {piece} on {sq} scores better than the alternatives.",
+    "the engine sees an important difference between this move and its next choice.",
+    "moving the {piece} to {sq} makes a meaningful difference to the evaluation.",
+    "this move gives the engine a better position than the alternatives.",
 ];
 
 pub(crate) const WHY_BRILLIANT: &[&str] = &[
@@ -349,12 +337,12 @@ pub(crate) const WHY_BRILLIANT_PLAIN: &[&str] = &[
 ];
 
 pub(crate) const WHY_MISS: &[&str] = &[
-    "the win was there, and it is gone now.",
-    "you miss the punishment that was on the board.",
-    "the opponent had just handed you the game, and this gives it back.",
-    "the chance to punish the previous move disappears here.",
-    "this lets the opponent off the hook.",
-    "the advantage was yours to take, and it slips away.",
+    "a stronger continuation was available here.",
+    "the engine saw a better opportunity in this position.",
+    "this misses the engine's stronger idea.",
+    "another move would have left you with better prospects.",
+    "the engine's preferred move scores better from this position.",
+    "this falls short of what the engine found before the move.",
 ];
 
 /// A missed mate in one: {san} mated at once.
@@ -394,8 +382,8 @@ pub(crate) const WHY_TACTIC: &[&str] = &[
     "the opponent's reply {san2} now works.",
     "you allow {san2}, which wins material by force.",
     "there is a tactic here, and the opponent gets to play it: {san2}.",
-    "{san2} hits two things at once, and you cannot save both.",
-    "the move hands the initiative to {san2}.",
+    "the opponent can answer with {san2} and come out ahead in the exchange.",
+    "after this move, {san2} is a material-winning reply.",
 ];
 
 pub(crate) const WHY_MATE_ALLOWED: &[&str] = &[
@@ -418,72 +406,31 @@ pub(crate) const WHY_MATE_IN_ONE_ALLOWED: &[&str] = &[
 ];
 
 pub(crate) const WHY_ENDGAME: &[&str] = &[
-    "in this endgame the king belongs in front of the pawn, not behind it.",
-    "the ending needed patience, and this hands the opponent a way through.",
-    "the rook belongs behind the passed pawn, and this puts it in front of it.",
-    "this lets the opponent's king in, which decides the ending.",
-    "keeping the extra pawn was not worth the activity you give up.",
-    "the simpler ending was there, and this one is harder to hold.",
+    "the engine prefers a different continuation in this ending.",
+    "there was a stronger way to play the endgame.",
+    "the move lowers the evaluation of this ending.",
+    "the engine's best continuation gives better endgame prospects.",
+    "the endgame evaluation drops after the move to {sq}.",
+    "the engine would choose another move in this ending.",
 ];
 
 pub(crate) const WHY_OTHER: &[&str] = &[
-    "the move loosens the {piece} on {sq} without gaining anything.",
-    "this gives up control of {sq} and asks nothing in return.",
-    "it hands the initiative over for no compensation.",
-    "the {piece} on {sq} was doing useful work, and this moves it away from it.",
-    "nothing is lost outright, but the position is harder to play from here.",
-    "this is the quiet kind of slip that leaves you defending.",
+    "the engine rates this below the stronger continuations.",
+    "the move to {sq} drops the evaluation.",
+    "the engine preferred a different move from this position.",
+    "the position after this move scores worse than the engine's alternative.",
+    "there was a stronger continuation available.",
+    "the engine's evaluation is lower after the move to {sq}.",
 ];
 
 pub(crate) const WHY_INACCURACY: &[&str] = &[
-    "a slightly loose move, and the {piece} on {sq} was better placed where it stood.",
-    "this gives the opponent a small target on {sq}.",
-    "the position was comfortable, and this loosens it a little.",
-    "a small step in the wrong direction, because {sq} was better covered before.",
-    "the {piece} on {sq} is a little exposed now.",
-    "this is not a disaster, but the {piece} on {sq} is less useful than it was.",
+    "the engine finds an improvement over the move to {sq}.",
+    "the evaluation slips after the move to {sq}.",
+    "the engine's preferred continuation scores better.",
+    "the engine sees a more accurate move here.",
+    "the move costs some ground in the evaluation.",
+    "another move would have scored better in this position.",
 ];
-
-/// What the better move achieved, in the opening: development and king safety.
-pub(crate) const ACHIEVEMENTS_OPENING: &[&str] = &[
-    "keeps the {piece} on {sq} where it belongs",
-    "gets the last piece into the game without loosening anything",
-    "keeps the king safe before the centre opens",
-    "finishes development before the tactics start",
-    "stops the pawn break and keeps the centre",
-    "takes the sting out of the opponent's plan",
-];
-
-/// What the better move achieved, in the middlegame: space, tension, concrete tactics.
-pub(crate) const ACHIEVEMENTS_MIDDLEGAME: &[&str] = &[
-    "keeps the {piece} on {sq} where it belongs",
-    "keeps the tension, which is what the position wants",
-    "takes the sting out of the opponent's plan",
-    "stops the pawn break and keeps the centre",
-    "keeps the pieces coordinated instead of trading them off",
-    "leaves the opponent with nothing to attack",
-];
-
-/// What the better move achieved, in the endgame: king activity and passed pawns.
-pub(crate) const ACHIEVEMENTS_ENDGAME: &[&str] = &[
-    "keeps the {piece} on {sq} where it belongs",
-    "puts the king in front of the pawn, which is how endings are won",
-    "keeps the rook active instead of passive",
-    "stops the passed pawn before it runs",
-    "keeps the opposition, which is what the ending needs",
-    "trades into the ending that is actually winning",
-];
-
-/// Used when the better move takes something.
-pub(crate) const ACHIEVEMENT_WINS: &str = "wins the {piece2} on {sq}";
-/// Used when the better move is mate in one.
-pub(crate) const ACHIEVEMENT_MATE_IN_ONE: &str = "mates on the spot";
-/// Used when the better move starts a longer forced mate, {n} moves long.
-pub(crate) const ACHIEVEMENT_MATE: &str = "starts a forced mate in {n}";
-/// Used when the better move forks.
-pub(crate) const ACHIEVEMENT_FORK: &str = "forks two pieces and wins one of them";
-/// Used when the better move pins.
-pub(crate) const ACHIEVEMENT_PIN: &str = "pins the {piece2} on {sq}";
 
 pub(crate) const TIME_SCRAMBLE: &[&str] = &[
     "played with {n2} seconds left on the clock.",
@@ -895,9 +842,6 @@ mod tests {
             ("endgame", WHY_ENDGAME),
             ("other", WHY_OTHER),
             ("inaccuracy", WHY_INACCURACY),
-            ("achievements opening", ACHIEVEMENTS_OPENING),
-            ("achievements middlegame", ACHIEVEMENTS_MIDDLEGAME),
-            ("achievements endgame", ACHIEVEMENTS_ENDGAME),
             ("time scramble", TIME_SCRAMBLE),
             ("time fast", TIME_FAST),
             ("time slow", TIME_SLOW),
@@ -939,7 +883,6 @@ mod tests {
     fn every_pool_renders_with_full_slots() {
         let slots = Slots {
             piece: "knight",
-            piece2: "rook",
             sq: "f6".to_string(),
             sq2: "d8".to_string(),
             san: Some(("Nf3".to_string(), "g1f3".to_string())),
@@ -972,9 +915,6 @@ mod tests {
             WHY_ENDGAME,
             WHY_OTHER,
             WHY_INACCURACY,
-            ACHIEVEMENTS_OPENING,
-            ACHIEVEMENTS_MIDDLEGAME,
-            ACHIEVEMENTS_ENDGAME,
             TIME_SCRAMBLE,
             TIME_FAST,
             TIME_SLOW,
@@ -995,11 +935,6 @@ mod tests {
                 );
             }
         }
-        assert!(render(ACHIEVEMENT_WINS, &slots).is_some());
-        assert!(render(ACHIEVEMENT_MATE, &slots).is_some());
-        assert!(render(ACHIEVEMENT_MATE_IN_ONE, &slots).is_some());
-        assert!(render(ACHIEVEMENT_FORK, &slots).is_some());
-        assert!(render(ACHIEVEMENT_PIN, &slots).is_some());
     }
 
     #[test]
@@ -1013,9 +948,6 @@ mod tests {
             WHY_INACCURACY,
             WHY_OTHER,
             WHY_HUNG,
-            ACHIEVEMENTS_OPENING,
-            ACHIEVEMENTS_MIDDLEGAME,
-            ACHIEVEMENTS_ENDGAME,
         ] {
             for template in pool {
                 let mut rest = *template;
