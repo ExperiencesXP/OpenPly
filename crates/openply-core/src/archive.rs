@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// The owner's side in a game, derived from the owner-flagged linked accounts on its platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,6 +253,37 @@ UPDATE games SET
 WHERE platform = 'otb'
   AND EXISTS (SELECT 1 FROM tags t WHERE t.game_id = games.id AND lower(t.tag) = 'practice');
 "#;
+
+/// Review bookmarks: saved positions with the user's note and named variation branches. They are
+/// the user's own analysis, so they live in the archive of record rather than in the webview.
+/// `game_id` is kept as given (no foreign key) so a bookmark survives a re-import of its game.
+const SCHEMA_V5: &str = r#"
+CREATE TABLE IF NOT EXISTS review_bookmarks (
+    game_id TEXT NOT NULL,
+    ply INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL,
+    position TEXT NOT NULL,
+    game TEXT NOT NULL,
+    note TEXT NOT NULL,
+    branches TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, ply)
+);
+"#;
+
+/// One saved review position. Field names match the UI's `ReviewBookmark` (camelCase), and
+/// `branches` is the UI's variation tree, stored as opaque JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewBookmark {
+    pub game_id: String,
+    pub ply: u32,
+    pub position: String,
+    pub game: String,
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches: Option<serde_json::Value>,
+}
 
 const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     white_name, white_l, white_rating, white_title,
@@ -713,6 +744,78 @@ impl Archive {
         Ok(())
     }
 
+    /// Every saved review position, in the order the user keeps them (newest first).
+    pub fn review_bookmarks(&self) -> Result<Vec<ReviewBookmark>> {
+        let mut statement = self.conn.prepare(
+            "SELECT game_id, ply, position, game, note, branches FROM review_bookmarks
+             ORDER BY sort_order, game_id, ply",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (game_id, ply, position, game, note, branches) = row?;
+            let branches = match branches {
+                Some(raw) => Some(serde_json::from_str(&raw)?),
+                None => None,
+            };
+            out.push(ReviewBookmark {
+                game_id,
+                ply: ply.max(0) as u32,
+                position,
+                game,
+                note,
+                branches,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Replace the saved review positions with `items`, in one transaction. The UI edits the list
+    /// as a whole, so the archive stores exactly what it was given; a later duplicate of the same
+    /// game and ply wins over an earlier one.
+    pub fn replace_review_bookmarks(&self, items: &[ReviewBookmark], now_ms: i64) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM review_bookmarks", [])?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT INTO review_bookmarks
+                    (game_id, ply, sort_order, position, game, note, branches, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(game_id, ply) DO UPDATE SET
+                    sort_order = excluded.sort_order, position = excluded.position,
+                    game = excluded.game, note = excluded.note, branches = excluded.branches,
+                    updated_at = excluded.updated_at",
+            )?;
+            for (order, item) in items.iter().enumerate() {
+                let branches = match &item.branches {
+                    Some(value) if !value.is_null() => Some(serde_json::to_string(value)?),
+                    _ => None,
+                };
+                insert.execute(rusqlite::params![
+                    item.game_id,
+                    i64::from(item.ply),
+                    order as i64,
+                    item.position,
+                    item.game,
+                    item.note,
+                    branches,
+                    now_ms,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     // ---- internals -------------------------------------------------------------------------
 
     fn owner_side_for_game(&self, game: &Game) -> Result<OwnerSide> {
@@ -947,6 +1050,9 @@ fn migrate(conn: &Connection) -> Result<()> {
             if has_games {
                 tx.execute_batch(SCHEMA_V4)?;
             }
+        }
+        if found < 5 {
+            tx.execute_batch(SCHEMA_V5)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;

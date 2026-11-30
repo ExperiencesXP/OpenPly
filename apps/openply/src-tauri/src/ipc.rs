@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use openply_coach::{CoachNote, Span};
-use openply_core::archive::GameQuery;
+use openply_core::archive::{GameQuery, ReviewBookmark};
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
@@ -119,6 +119,21 @@ pub async fn get_analysis(state: Shared<'_>, id: String) -> Result<GameAnalysis,
 #[tauri::command(rename_all = "snake_case")]
 pub async fn set_favourite(state: Shared<'_>, id: String, favourite: bool) -> Result<(), AppError> {
     state.set_favourite(&id, favourite)
+}
+
+/// Saved review positions with their notes and named branches.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_review_bookmarks(state: Shared<'_>) -> Result<Vec<ReviewBookmark>, AppError> {
+    state.review_bookmarks()
+}
+
+/// Replace the saved review positions (the UI edits the list as a whole).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_review_bookmarks(
+    state: Shared<'_>,
+    items: Vec<ReviewBookmark>,
+) -> Result<(), AppError> {
+    state.save_review_bookmarks(&items)
 }
 
 #[tauri::command(rename_all = "snake_case")]
