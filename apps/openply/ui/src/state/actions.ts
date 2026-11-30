@@ -31,10 +31,12 @@ import {
   plyNote,
   plyPosition,
   totalPlies,
+  trainingKey,
   turnOf,
   userColor,
 } from './selectors';
 import type { InsightsReport } from '../data/insightsTypes';
+import type { TrainingStatus } from '../data/puzzleTypes';
 import type { LiveModel } from './live';
 import type { ExploreState, PendingGame, Store, Variation } from './store';
 
@@ -58,6 +60,21 @@ function positionKey(fen: string): string {
 }
 
 const t = (text: string): Span => ({ kind: 'text', text });
+
+function trainingMessage(status: TrainingStatus, solverMoves: number): string {
+  switch (status) {
+    case 'added':
+      return solverMoves > 1
+        ? `Added to training: a ${solverMoves}-move puzzle in Train`
+        : 'Added to training: find the better move in Train';
+    case 'already_there':
+      return 'Already in your training puzzles';
+    case 'not_an_error':
+      return 'Only inaccuracies, mistakes, misses and blunders can be trained';
+    case 'no_solution':
+      return 'No engine line is stored for this position yet';
+  }
+}
 
 /** All user intents. The DOM layer calls these; they only touch the store. */
 export class Controller {
@@ -327,6 +344,27 @@ export class Controller {
     void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) this.openAt(this.openPly);
+  }
+
+  /** "Add to training": the current move becomes a puzzle in Train. */
+  async addToTraining(): Promise<void> {
+    const { bundle, gameId, ply } = this.s;
+    const add = this.source.addTrainingPuzzle?.bind(this.source);
+    if (!bundle || !gameId || !add || ply < 1) return;
+    const key = trainingKey(gameId, ply);
+    const prev = this.s.training[key];
+    if (prev === 'busy' || prev === 'added' || prev === 'already_there') return;
+    this.store.set({ training: { ...this.s.training, [key]: 'busy' } });
+    try {
+      const result = await add(gameId, ply);
+      this.store.set({ training: { ...this.s.training, [key]: result.status } });
+      this.toast(trainingMessage(result.status, result.solver_moves));
+    } catch (e) {
+      const { [key]: _drop, ...rest } = this.s.training;
+      void _drop;
+      this.store.set({ training: rest });
+      this.toast(`Could not add to training: ${errorText(e)}`);
+    }
   }
 
   /**

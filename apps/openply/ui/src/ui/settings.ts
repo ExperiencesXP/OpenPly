@@ -113,7 +113,7 @@ export function layersSection(st: ReviewSettings): string {
   return `<section>
     <h3>Class layers</h3>
     ${toggle(st, 'turning_point_layer', 'Turning points', 'Marks the moves where the game was decided.')}
-    <div class="set-row is-disabled"><div class="set-text"><span class="set-label">Risky moves</span><span class="set-hint">Arrives with the reference database.</span></div><span class="tag">Soon</span></div>
+    ${toggle(st, 'risky_layer', 'Risky moves', 'Marks dubious moves that left the opponent only one good reply, and whether they found it.')}
   </section>`;
 }
 

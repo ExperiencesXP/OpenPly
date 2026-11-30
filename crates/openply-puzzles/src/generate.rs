@@ -22,110 +22,170 @@ pub fn generate_from_analysis(
     evals: Option<&GameEvals>,
     include_opponent: bool,
 ) -> Vec<Puzzle> {
-    let mut puzzles = Vec::new();
-    for ply in &analysis.plies {
-        if !matches!(
+    analysis
+        .plies
+        .iter()
+        .filter(|ply| selected_side(game, ply.color, include_opponent))
+        .filter_map(|ply| puzzle_for_ply(game, analysis, evals, ply, Rule::Automatic))
+        .collect()
+}
+
+/// Why a move the user picked cannot become a puzzle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotAPuzzle {
+    /// No such ply in the analysis.
+    NoSuchMove,
+    /// Only inaccuracies, mistakes, misses and blunders are drills: a good move has nothing to fix.
+    NotAnError,
+    /// The analysis stored no best line for this position, or it does not replay.
+    NoSolution,
+}
+
+/// The puzzle for one move the user chose to train ("Add to training" in the review).
+///
+/// Looser than the automatic generator: any inaccuracy, mistake, miss or blunder qualifies, not
+/// only those made from a clearly winning position. When the position was not a clear win, the
+/// follow-up is not forcing, so the drill is the single better move, and any stored engine line
+/// within 50cp of the best is accepted too.
+pub fn puzzle_for_move(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    ply: u16,
+) -> Result<Puzzle, NotAPuzzle> {
+    let entry = analysis
+        .plies
+        .iter()
+        .find(|p| p.ply == ply)
+        .ok_or(NotAPuzzle::NoSuchMove)?;
+    if !matches!(
+        entry.class,
+        MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder | MoveClass::Miss
+    ) {
+        return Err(NotAPuzzle::NotAnError);
+    }
+    puzzle_for_ply(game, analysis, evals, entry, Rule::Manual).ok_or(NotAPuzzle::NoSolution)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    /// Mistakes, misses and blunders from a clearly winning position, with the forcing line.
+    Automatic,
+    /// Any error the user picked; a single-move drill unless the position was a clear win.
+    Manual,
+}
+
+fn puzzle_for_ply(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    ply: &openply_core::PlyAnalysis,
+    rule: Rule,
+) -> Option<Puzzle> {
+    let winning = clear_win(ply.score_before);
+    if rule == Rule::Automatic
+        && (!matches!(
             ply.class,
             MoveClass::Mistake | MoveClass::Blunder | MoveClass::Miss
-        ) || !clear_win(ply.score_before)
-            || ply.best_pv.is_empty()
-            || !selected_side(game, ply.color, include_opponent)
-        {
-            continue;
-        }
-        let Some(fen) = fen_before(game, ply.ply) else {
-            continue;
-        };
-        let Ok(mut board) = position(&fen) else {
-            continue;
-        };
-        let mut line = Vec::new();
-        let mut legal = true;
-        for uci in ply.best_pv.iter().take(MAX_PV_PLIES) {
-            match play(&board, uci) {
-                Ok(after) => {
-                    board = after;
-                    line.push(uci.clone());
-                }
-                Err(_) => {
-                    legal = false;
-                    break;
-                }
-            }
-            if board.is_checkmate() {
-                break;
-            }
-        }
-        if !legal || line.is_empty() {
-            continue;
-        }
-        // A puzzle finishes on the solver's move, not after a trailing engine reply.
-        if line.len() % 2 == 0 {
-            line.pop();
-        }
-        if line.is_empty() {
-            continue;
-        }
-        let best_uci = line[0].clone();
-        let accepted_moves = evals
-            .and_then(|stored| stored.positions.get(usize::from(ply.ply.saturating_sub(1))))
-            .map(|evaluation| {
-                evaluation
-                    .lines
-                    .iter()
-                    .filter(|candidate| {
-                        candidate.uci != best_uci
-                            && equivalent_win(ply.score_before, candidate.score)
-                            && play(
-                                &position(&fen).unwrap_or_else(|_| board.clone()),
-                                &candidate.uci,
-                            )
-                            .is_ok()
-                    })
-                    .map(|candidate| candidate.uci.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let themes = themes(game, analysis, ply, &fen, &line);
-        let (rating, opponent) = match ply.color {
-            Color::White => (game.white.rating, game.black.name.clone()),
-            Color::Black => (game.black.rating, game.white.name.clone()),
-        };
-        puzzles.push(Puzzle {
-            id: format!("game:{}:{}", game.id.as_str(), ply.ply),
-            fen,
-            moves: line,
-            convention: PuzzleConvention::SolverFirst,
-            rating: i32::from(rating.unwrap_or(1500)),
-            rating_deviation: 200,
-            popularity: 0,
-            plays: 0,
-            themes,
-            game_url: game.url.clone(),
-            opening_tags: game
-                .opening
-                .as_ref()
-                .map(|opening| vec![opening.name.clone()])
-                .unwrap_or_default(),
-            source: PuzzleSource::Game,
-            origin: Some(PuzzleOrigin {
-                game_id: game.id.as_str().to_string(),
-                ply: ply.ply,
-                opponent,
-                player_color: ply.color,
-                mistake_class: ply.class,
-                time_control: Some(PuzzleTimeControl {
-                    raw: game.time_control.raw.clone(),
-                    initial_ms: game.time_control.initial_ms,
-                    increment_ms: game.time_control.increment_ms,
-                    speed: game.time_control.speed,
-                }),
-            }),
-            accepted_moves,
-            daily_date: None,
-        });
+        ) || !winning)
+    {
+        return None;
     }
-    puzzles
+    if ply.best_pv.is_empty() {
+        return None;
+    }
+    let fen = fen_before(game, ply.ply)?;
+    let mut board = position(&fen).ok()?;
+    let max_plies = if winning { MAX_PV_PLIES } else { 1 };
+    let mut line = Vec::new();
+    for uci in ply.best_pv.iter().take(max_plies) {
+        board = play(&board, uci).ok()?;
+        line.push(uci.clone());
+        if board.is_checkmate() {
+            break;
+        }
+    }
+    // A puzzle finishes on the solver's move, not after a trailing engine reply.
+    if line.len() % 2 == 0 {
+        line.pop();
+    }
+    if line.is_empty() {
+        return None;
+    }
+    let best_uci = line[0].clone();
+    let root = position(&fen).ok()?;
+    let accepted_moves = evals
+        .and_then(|stored| stored.positions.get(usize::from(ply.ply.saturating_sub(1))))
+        .map(|evaluation| {
+            let best_score = evaluation
+                .lines
+                .iter()
+                .find(|candidate| candidate.uci == best_uci)
+                .map(|candidate| candidate.score)
+                .unwrap_or(ply.score_before);
+            evaluation
+                .lines
+                .iter()
+                .filter(|candidate| {
+                    candidate.uci != best_uci
+                        && if winning {
+                            equivalent_win(ply.score_before, candidate.score)
+                        } else {
+                            close_enough(best_score, candidate.score)
+                        }
+                        && play(&root, &candidate.uci).is_ok()
+                })
+                .map(|candidate| candidate.uci.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let themes = themes(game, analysis, ply, &fen, &line);
+    let (rating, opponent) = match ply.color {
+        Color::White => (game.white.rating, game.black.name.clone()),
+        Color::Black => (game.black.rating, game.white.name.clone()),
+    };
+    Some(Puzzle {
+        id: format!("game:{}:{}", game.id.as_str(), ply.ply),
+        fen,
+        moves: line,
+        convention: PuzzleConvention::SolverFirst,
+        rating: i32::from(rating.unwrap_or(1500)),
+        rating_deviation: 200,
+        popularity: 0,
+        plays: 0,
+        themes,
+        game_url: game.url.clone(),
+        opening_tags: game
+            .opening
+            .as_ref()
+            .map(|opening| vec![opening.name.clone()])
+            .unwrap_or_default(),
+        source: PuzzleSource::Game,
+        origin: Some(PuzzleOrigin {
+            game_id: game.id.as_str().to_string(),
+            ply: ply.ply,
+            opponent,
+            player_color: ply.color,
+            mistake_class: ply.class,
+            time_control: Some(PuzzleTimeControl {
+                raw: game.time_control.raw.clone(),
+                initial_ms: game.time_control.initial_ms,
+                increment_ms: game.time_control.increment_ms,
+                speed: game.time_control.speed,
+            }),
+        }),
+        accepted_moves,
+        daily_date: None,
+    })
+}
+
+/// An alternative to a non-winning best move: same mate, or within the tolerance in centipawns.
+fn close_enough(best: Score, alternative: Score) -> bool {
+    match (best, alternative) {
+        (Score::Mate(best), Score::Mate(alternative)) => best == alternative,
+        (Score::Cp(best), Score::Cp(alternative)) => best - alternative <= ALTERNATIVE_TOLERANCE_CP,
+        _ => false,
+    }
 }
 
 fn selected_side(game: &Game, color: Color, include_opponent: bool) -> bool {

@@ -46,7 +46,7 @@ import type {
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
-  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration,
+  AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { SetSettingsOptions } from './source';
@@ -215,6 +215,10 @@ export class TauriSource implements AppSource {
 
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration> {
     return call<PuzzleGeneration>('generate_puzzles', { include_opponent: includeOpponent });
+  }
+
+  addTrainingPuzzle(gameId: string, ply: number): Promise<TrainingAdd> {
+    return call<TrainingAdd>('add_training_puzzle', { id: gameId, ply });
   }
 
   recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {

@@ -38,7 +38,7 @@ import {
 } from './reviewPanels';
 import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
 import { SummaryView } from './summary';
-import { renderReviewTools } from './reviewTools';
+import { renderReviewTools, reviewTools } from './reviewTools';
 import { ReviewBookmarks } from './reviewBookmarks';
 
 const SHELL = `
@@ -300,7 +300,7 @@ export class ReviewApp {
       }
       return;
     }
-    const html = renderReviewTools(s);
+    const html = renderReviewTools(s, reviewTools(s, { training: !!this.source.addTrainingPuzzle }));
     if (html !== this.lastTools) {
       this.lastTools = html;
       host.innerHTML = html;
@@ -664,6 +664,7 @@ export class ReviewApp {
         }
         break;
       case 'toggleFindInGames': ctl.toggleFindInGames(); break;
+      case 'addToTraining': void ctl.addToTraining(); break;
       case 'toggleGradeExplain': ctl.toggleGradeExplain(); break;
       case 'pinBoard': ctl.pinCurrentBoard(); break;
       case 'unpinBoard': ctl.unpinBoard(); break;

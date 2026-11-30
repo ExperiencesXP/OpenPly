@@ -1162,3 +1162,46 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
 }
+
+/* ---- Optional Risky layer (logic/risky.ts) ---- */
+.ml-risky {
+  flex: none;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 3px;
+  color: var(--c-inaccuracy);
+  background: color-mix(in srgb, var(--c-inaccuracy) 16%, transparent);
+}
+.ml-risky.is-refuted {
+  color: var(--text-faint);
+  background: var(--surface-3);
+}
+.risky-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.habit-line svg {
+  margin-top: 3px;
+  flex: none;
+  color: var(--c-inaccuracy);
+}
+.habit-line b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.risky-line b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.risky-glyph {
+  flex: none;
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--c-inaccuracy);
+}
