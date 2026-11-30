@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FixtureSource } from './fixtureSource';
-import { spansToText, withBookExplanations, buildCoachNotes } from './coachGen';
-import type { ReviewBundle } from './types';
+import { spansToText, withBookExplanations, buildCoachNotes, headlineWithClass } from './coachGen';
+import { DEFAULT_SETTINGS, retryEligible, type ReviewBundle } from './types';
+import { spansToPlain } from '../ui/format';
 
 const source = new FixtureSource();
 const textAt = (bundle: ReviewBundle, ply: number): string => spansToText(bundle.coach[ply - 1]?.why ?? []);
@@ -92,9 +93,41 @@ describe('position-aware book coaching', () => {
     expect(spansToText(enhanced.coach[0]!.why)).toContain('f1-bishop');
     expect(spansToText(enhanced.coach[0]!.headline)).toBe('e4 is {class}');
     const other = generic.coach.findIndex((note) => note.class !== 'book');
-    expect(enhanced.coach[other]).toBe(generic.coach[other]);
+    expect(enhanced.coach[other]!.why).toBe(generic.coach[other]!.why);
     expect(enhanced.analysis).toBe(b.analysis);
     expect(enhanced.game).toBe(b.game);
+  });
+});
+
+describe('class label in backend headlines', () => {
+  it('appends the class token to every bare "X is " headline, not only book moves', async () => {
+    const b = await source.getBundle('game-1');
+    const bare: ReviewBundle = {
+      ...b,
+      coach: b.coach.map((note, index) => ({
+        ...note,
+        headline: [{ kind: 'move', san: b.analysis.plies[index]!.san, uci: b.analysis.plies[index]!.uci }, { kind: 'text', text: ' is ' }],
+      })),
+    };
+    const enhanced = withBookExplanations(bare);
+    enhanced.coach.forEach((note, index) => {
+      const p = b.analysis.plies[index]!;
+      const expected = retryEligible(p.class) ? `${p.san} is {a:class}` : `${p.san} is {class}`;
+      expect(spansToText(note.headline)).toBe(expected);
+      expect(spansToPlain(note.headline, note.class, DEFAULT_SETTINGS)).not.toMatch(/ is\s*$/);
+    });
+  });
+
+  it('reads the label aloud for a non-book move', () => {
+    const headline = headlineWithClass([{ kind: 'move', san: 'Nh6', uci: 'g8h6' }, { kind: 'text', text: ' is ' }], 'inaccuracy');
+    expect(spansToPlain(headline, 'inaccuracy', DEFAULT_SETTINGS)).toBe('Nh6 is an inaccuracy');
+    const good = headlineWithClass([{ kind: 'move', san: 'Nf3', uci: 'g1f3' }, { kind: 'text', text: ' is ' }], 'good');
+    expect(spansToPlain(good, 'good', DEFAULT_SETTINGS)).toBe('Nf3 is good');
+  });
+
+  it('leaves headlines that already name the class alone', () => {
+    const h = [{ kind: 'move', san: 'e4', uci: 'e2e4' }, { kind: 'text', text: ' is {class}' }] as const;
+    expect(headlineWithClass([...h], 'book')).toEqual([...h]);
   });
 });
 
