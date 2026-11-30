@@ -4,7 +4,7 @@ import type {
   PracticeLesson,
   PracticeOverview,
 } from '../../../data/appTypes';
-import type { Color } from '../../../data/types';
+import type { Color, GameOrigin } from '../../../data/types';
 import { PracticeSession } from '../../../logic/practice';
 import { RepertoireDrill, repertoireScore } from '../../../logic/practiceRepertoire';
 import type { TrainSectionDeps } from '../registry';
@@ -195,8 +195,13 @@ export class PracticeView {
     }
   }
 
-  private async startPosition(fen: string, userColor: Color, rating: number | null): Promise<void> {
-    this.session = new PracticeSession(this.deps.source, { fen, userColor, rating });
+  private async startPosition(
+    fen: string,
+    userColor: Color,
+    rating: number | null,
+    origin: GameOrigin | null = null,
+  ): Promise<void> {
+    this.session = new PracticeSession(this.deps.source, { fen, userColor, rating, origin });
     this.drill = null;
     this.buildSessionBoard('Play from position', `Play ${userColor === 'w' ? 'White' : 'Black'}`, 'Play the position out and open the mini review.', `Opponent: ${ratingLabel(rating)}. Engine judging is approximate.`);
     await this.session.start();
@@ -209,7 +214,7 @@ export class PracticeView {
 
   private async startFromGame(gameId: string, ply: number): Promise<void> {
     const input: PracticeGameInput = await this.deps.source.practiceFromGame(gameId, ply);
-    await this.startPosition(input.initial_fen, input.user_color, 1200);
+    await this.startPosition(input.initial_fen, input.user_color, 1200, input.origin ?? null);
   }
 
   private buildSessionBoard(title: string, goalText: string, success: string, lesson: string): void {

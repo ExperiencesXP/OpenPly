@@ -61,6 +61,8 @@ pub enum Platform {
     Lichess,
     Otb,
     Unknown,
+    /// Played inside OpenPly against the built-in engine (practice and review play-outs).
+    Practice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -223,6 +225,22 @@ impl Opening {
     }
 }
 
+/// Where a game began when it was started from a position inside another game's review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameOrigin {
+    /// The source game, as the review route knows it.
+    pub game_id: GameId,
+    /// Plies played in the source game before this game began (`0` = its start position).
+    pub ply: u16,
+    /// Source game title when it was created (`"White vs Black"`), kept for lists that do not
+    /// load the source game.
+    pub label: String,
+    /// The opponent in the source game, for a compact row that cannot fit the full title. `None`
+    /// when the source game's owner side is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_label: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Game {
     pub id: GameId,
@@ -246,6 +264,10 @@ pub struct Game {
     pub initial_fen: String,
     pub moves: Vec<MoveRecord>,
     pub opening: Option<Opening>,
+    /// Set when the game was started from a position in another game (practice/play-out).
+    /// Absent on imported and ordinary games, including archives written before this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<GameOrigin>,
     /// The original PGN as received (headers and comments preserved).
     pub pgn: String,
     pub tags: Vec<String>,

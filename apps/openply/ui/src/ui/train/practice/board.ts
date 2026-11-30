@@ -3,6 +3,7 @@ import type { Api } from '@lichess-org/chessground/api';
 import { Chess } from 'chess.js';
 import type { Color } from '../../../data/types';
 import { needsPromotion } from '../../../logic/retry';
+import { BoardOverlay } from '../../boardOverlay';
 
 export interface PracticeBoardState {
   fen: string;
@@ -13,19 +14,13 @@ export interface PracticeBoardState {
   hintArrow: { orig: string; dest: string } | null;
 }
 
-const BRUSHES = {
-  green: { key: 'green', color: '#81b64c', opacity: 0.92, lineWidth: 11 },
-  red: { key: 'red', color: '#e5503f', opacity: 0.9, lineWidth: 11 },
-  orange: { key: 'orange', color: '#f0a030', opacity: 0.92, lineWidth: 11 },
-  blue: { key: 'blue', color: '#5a9bd5', opacity: 0.9, lineWidth: 11 },
-  yellow: { key: 'yellow', color: '#e6c84a', opacity: 0.9, lineWidth: 11 },
-};
-
 /** The same interactive Chessground board contract as the review board, without review state coupling. */
 export class PracticeBoard {
   private readonly cg: Api;
+  private readonly overlay: BoardOverlay;
   private readonly observer: ResizeObserver;
   private fen = new Chess().fen();
+  private lastFen = '';
   private pendingPromotion: { orig: string; dest: string; color: Color } | null = null;
 
   constructor(
@@ -44,9 +39,10 @@ export class PracticeBoard {
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
       selectable: { enabled: true },
-      drawable: { enabled: false, brushes: BRUSHES },
+      drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
     });
+    this.overlay = new BoardOverlay(host);
     this.observer = new ResizeObserver(() => this.redraw());
     this.observer.observe(root);
     root.querySelector('.promo-layer')?.addEventListener('click', (event) => this.choosePromotion(event));
@@ -107,10 +103,19 @@ export class PracticeBoard {
         rookCastle: false,
       },
       drawable: {
-        brushes: BRUSHES,
-        autoShapes: state.hintArrow ? [{ orig: state.hintArrow.orig as never, dest: state.hintArrow.dest as never, brush: 'green' }] : [],
+        enabled: false,
+        visible: false,
+        autoShapes: [],
       },
     });
+    if (state.fen !== this.lastFen) {
+      this.lastFen = state.fen;
+      this.overlay.clearUserShapes();
+    }
+    this.overlay.setOrientation(state.orientation);
+    this.overlay.setAutoShapes(
+      state.hintArrow ? [{ orig: state.hintArrow.orig as never, dest: state.hintArrow.dest as never, brush: 'green' }] : [],
+    );
     this.root.classList.toggle('is-interactive', state.interactive);
   }
 
@@ -120,6 +125,7 @@ export class PracticeBoard {
   }
 
   dispose(): void {
+    this.overlay.destroy();
     this.observer.disconnect();
     this.cg.destroy();
   }

@@ -440,6 +440,7 @@ mod tests {
                 think_ms: None,
             }],
             opening: None,
+            origin: None,
             pgn: String::new(),
             tags: vec![],
             favourite: false,

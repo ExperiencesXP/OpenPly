@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missed_brilliant_names_the_piece_the_decoy_and_the_win() {
+    fn a_missed_brilliant_shares_the_best_move_without_claiming_it_was_brilliant() {
         let game = bxf7_game();
         let analysis = testkit::analysis_for(
             &game,
@@ -301,19 +301,61 @@ mod tests {
         let note = coach_notes(&game, &analysis)
             .into_iter()
             .find(|note| note.ply == 15)
-            .expect("note for the missed brilliant");
-        let text = testkit::plain(&note.missed);
-        assert!(text.starts_with("Bxf7+ was brilliant"), "{text}");
-        assert!(text.contains("bishop"), "names the offered piece: {text}");
-        assert!(text.contains("king"), "names the piece pulled away: {text}");
-        assert!(text.contains("d8"), "names the square it left: {text}");
-        assert!(text.contains("Qxd8"), "names the winning capture: {text}");
-        assert!(text.contains("queen"), "names what it wins: {text}");
-        assert!(note.better.is_empty(), "no duplicate better clause: {text}");
+            .expect("note for the mistake");
+        assert!(note.missed.is_empty(), "missed brilliant must not be emitted");
+        let text = testkit::plain(&note.better);
+        assert!(text.starts_with("Bxf7+ was better"), "{text}");
+        assert!(!text.to_lowercase().contains("was brilliant"), "{text}");
         assert!(
             !note.why.is_empty(),
             "the played move still explains itself"
         );
+    }
+
+    #[test]
+    fn best_move_is_shared_for_good_moves_but_not_for_excellent_or_best() {
+        let game = bxf7_game();
+        let good_analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(15, MoveClass::Good, 0.85, 0.80)
+                .best("c4f7", &["c4f7"])
+                .best_class(MoveClass::Brilliant)],
+        );
+        let good_note = coach_notes(&game, &good_analysis)
+            .into_iter()
+            .find(|note| note.ply == 15)
+            .expect("good note");
+        assert!(good_note.missed.is_empty());
+        assert!(
+            testkit::plain(&good_note.better).starts_with("Bxf7+ was better"),
+            "{}",
+            testkit::plain(&good_note.better)
+        );
+        assert!(
+            good_note
+                .arrows
+                .iter()
+                .any(|a| a.color == ArrowColor::Green && a.from == "c4" && a.to == "f7")
+        );
+
+        for cls in [MoveClass::Excellent, MoveClass::Best] {
+            let analysis = testkit::analysis_for(
+                &game,
+                &[testkit::Script::new(15, cls, 0.85, 0.84)
+                    .best("c4f7", &["c4f7"])
+                    .best_class(MoveClass::Brilliant)],
+            );
+            let note = coach_notes(&game, &analysis)
+                .into_iter()
+                .find(|note| note.ply == 15)
+                .expect("note");
+            assert!(note.missed.is_empty(), "no missed clause for {cls:?}");
+            assert!(note.better.is_empty(), "no better clause for {cls:?}");
+            assert!(
+                !note.arrows.iter().any(|a| a.color == ArrowColor::Green),
+                "no green best-move arrow for {cls:?}"
+            );
+        }
     }
 
     #[test]
@@ -408,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_counts_missed_brilliants_per_side() {
+    fn the_summary_does_not_claim_missed_brilliants() {
         let game = bxf7_game();
         let analysis = testkit::analysis_for(
             &game,
@@ -417,14 +459,8 @@ mod tests {
                 .best_class(MoveClass::Brilliant)],
         );
         let text = testkit::plain(&game_summary_line(&game, &analysis));
-        assert!(text.contains("had a brilliant in hand (8.Bxf7+)"), "{text}");
-        // Without a missed class the summary says nothing about it.
-        let plain = testkit::analysis_for(
-            &game,
-            &[testkit::Script::new(15, MoveClass::Mistake, 0.85, 0.77)],
-        );
-        let text = testkit::plain(&game_summary_line(&game, &plain));
         assert!(!text.contains("in hand"), "{text}");
+        assert!(!text.to_lowercase().contains("brilliant"), "{text}");
     }
 
     #[test]
@@ -558,11 +594,14 @@ mod tests {
             if !note.class.is_positive() {
                 continue;
             }
-            assert!(
-                note.better.is_empty(),
-                "ply {} has a better clause",
-                note.ply
-            );
+            if note.class != MoveClass::Good {
+                assert!(
+                    note.better.is_empty(),
+                    "ply {} ({:?}) has a better clause",
+                    note.ply,
+                    note.class
+                );
+            }
             let text = testkit::note_text(&note).to_lowercase();
             for word in ["hanging", "blunder", "lost", "punish", "mistake"] {
                 assert!(!text.contains(word), "ply {} says {word}: {text}", note.ply);

@@ -4,20 +4,15 @@ import type { Config } from '@lichess-org/chessground/config';
 import { Chess } from 'chess.js';
 import { needsPromotion } from '../../../logic/retry';
 import { puzzleDests, type PuzzleSolveState } from '../../../logic/puzzles';
-
-const BRUSHES = {
-  green: { key: 'green', color: '#81b64c', opacity: 0.95, lineWidth: 11 },
-  red: { key: 'red', color: '#e5503f', opacity: 0.9, lineWidth: 11 },
-  orange: { key: 'orange', color: '#f0a030', opacity: 0.95, lineWidth: 11 },
-  blue: { key: 'blue', color: '#5a9bd5', opacity: 0.9, lineWidth: 11 },
-  yellow: { key: 'yellow', color: '#e6c84a', opacity: 0.9, lineWidth: 11 },
-};
+import { BoardOverlay } from '../../boardOverlay';
 
 /** Puzzle-specific Chessground shell; review's controller remains untouched. */
 export class PuzzleBoard {
   private cg: Api;
+  private overlay: BoardOverlay;
   private observer: ResizeObserver;
   private currentFen = '';
+  private lastFen = '';
   private pendingPromotion: { from: string; to: string; color: 'w' | 'b' } | null = null;
   private promoEl: HTMLElement;
 
@@ -27,7 +22,8 @@ export class PuzzleBoard {
   ) {
     root.innerHTML = '<div class="puzzle-cg"></div><div class="puzzle-promo"></div>';
     this.promoEl = root.querySelector('.puzzle-promo') as HTMLElement;
-    this.cg = Chessground(root.querySelector('.puzzle-cg') as HTMLElement, {
+    const host = root.querySelector('.puzzle-cg') as HTMLElement;
+    this.cg = Chessground(host, {
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: false,
@@ -37,9 +33,10 @@ export class PuzzleBoard {
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
       selectable: { enabled: true },
-      drawable: { enabled: false, brushes: BRUSHES },
+      drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
     });
+    this.overlay = new BoardOverlay(host);
     this.observer = new ResizeObserver(() => this.redraw());
     this.observer.observe(root);
     this.promoEl.addEventListener('click', (event) => {
@@ -128,11 +125,20 @@ export class PuzzleBoard {
         custom: new Map(hintSquare ? [[hintSquare, 'hint']] : []) as never,
       },
       drawable: {
-        autoShapes: hintMove ? [{ orig: hintMove.slice(0, 2), dest: hintMove.slice(2, 4), brush: 'orange' }] as never : [],
-        brushes: BRUSHES,
+        enabled: false,
+        visible: false,
+        autoShapes: [],
       },
     };
     this.cg.set(config);
+    if (fen !== this.lastFen) {
+      this.lastFen = fen;
+      this.overlay.clearUserShapes();
+    }
+    this.overlay.setOrientation(orientation === 'black' ? 'b' : 'w');
+    this.overlay.setAutoShapes(
+      hintMove ? [{ orig: hintMove.slice(0, 2) as never, dest: hintMove.slice(2, 4) as never, brush: 'orange' }] : [],
+    );
   }
 
   redraw(): void {
@@ -141,6 +147,7 @@ export class PuzzleBoard {
   }
 
   destroy(): void {
+    this.overlay.destroy();
     this.observer.disconnect();
     this.cg.destroy();
     this.root.innerHTML = '';

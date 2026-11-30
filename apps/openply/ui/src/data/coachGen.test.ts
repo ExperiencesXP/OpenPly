@@ -191,4 +191,25 @@ describe('only-move coaching', () => {
     const positions = [{ ...b.positions[0]!, fen_before: 'not-a-fen', fen_after: '', lines: [] }];
     expect(() => buildCoachNotes(game, analysis, positions)).not.toThrow();
   });
+
+  it('shares the best move for good moves but not for excellent moves', async () => {
+    const b = await source.getBundle('game-1');
+    const fenBefore = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const fenAfter = 'rnbqkbnr/pppppppp/8/8/8/4P3/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const make = (cls: 'good' | 'excellent') => {
+      const game = {
+        ...b.game,
+        initial_fen: fenBefore,
+        moves: [{ ...b.game.moves[0]!, ply: 1, san: 'e3', uci: 'e2e3', fen_after: fenAfter }],
+      };
+      const analysis = {
+        ...b.analysis,
+        plies: [{ ...b.analysis.plies[0]!, ply: 1, san: 'e3', uci: 'e2e3', class: cls, best_uci: 'e2e4', best_pv: ['e2e4'] }],
+      };
+      const positions = [{ ...b.positions[0]!, fen_before: fenBefore, fen_after: fenAfter, lines: [] }];
+      return buildCoachNotes(game, analysis, positions)[0]!;
+    };
+    expect(spansToText(make('good').better)).toContain('e4');
+    expect(make('excellent').better).toHaveLength(0);
+  });
 });

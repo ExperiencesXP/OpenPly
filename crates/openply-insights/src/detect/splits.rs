@@ -16,6 +16,7 @@ pub fn platform_word(p: Platform) -> &'static str {
         Platform::Lichess => "Lichess",
         Platform::Otb => "over the board",
         Platform::Unknown => "other sources",
+        Platform::Practice => "practice",
     }
 }
 

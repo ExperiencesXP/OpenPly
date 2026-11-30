@@ -127,8 +127,9 @@ describe('Review 10 features end-to-end through Controller', () => {
   });
 
   it('3. Play out position vs Stockfish and compare continuation afterward', async () => {
-    const { store, ctl } = await setupController();
+    const { source, store, ctl, gameId } = await setupController();
     await gotoFlush(ctl, 2);
+    const finish = vi.spyOn(source, 'practiceFinish');
     await ctl.startPlayout({ rating: 1600, userColor: 'w' });
     expect(store.state.playout).not.toBeNull();
     expect(store.state.playout!.fromPly).toBe(2);
@@ -140,6 +141,9 @@ describe('Review 10 features end-to-end through Controller', () => {
     expect(store.state.playout!.moves.length).toBeGreaterThanOrEqual(1);
 
     await ctl.finishPlayout();
+    const saved = finish.mock.calls.at(-1)?.[0];
+    expect(saved?.origin).toMatchObject({ game_id: gameId, ply: 2 });
+    expect(saved?.origin?.label).toContain(' vs ');
     const cmp = store.state.playout!.comparison;
     expect(cmp).not.toBeNull();
     expect(cmp!.rows.length).toBeGreaterThanOrEqual(1);

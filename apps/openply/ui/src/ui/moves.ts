@@ -22,11 +22,11 @@ function timeCell(s: AppState, p: PlyAnalysis): string {
   return `<span class="ml-time"><span class="ml-think">${formatThink(p.think_ms)}</span><span class="ml-delta ${sign}" title="Against the even-pace budget">${formatDelta(d)}</span></span>`;
 }
 
-/** The engine's move here would have been brilliant or great: a small badge next to the move. */
+/** The engine's move here would have been great: a small badge next to the move. */
 function missedCell(s: AppState, p: PlyAnalysis): string {
-  if (p.best_class !== 'brilliant' && p.best_class !== 'great') return '';
-  const label = `${classLabel(s.settings, p.best_class)} was available`;
-  return `<span class="ml-missed" title="${escapeHtml(label)}">${classBadge(p.best_class, 11, label)}</span>`;
+  if (p.best_class !== 'great') return '';
+  const label = `${classLabel(s.settings, 'great')} was available`;
+  return `<span class="ml-missed" title="${escapeHtml(label)}">${classBadge('great', 11, label)}</span>`;
 }
 
 function spoilerChoiceBadge(s: AppState, p: PlyAnalysis): string {
@@ -43,7 +43,7 @@ function cell(s: AppState, p: PlyAnalysis | null): string {
   const graded = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
   const hl = graded && isHighlighted(s, p) ? ' is-key' : '';
   const tp = graded && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
-  const missed = graded && p.best_class ? `, ${classLabel(s.settings, p.best_class)} was available` : '';
+  const missed = graded && p.best_class === 'great' ? `, ${classLabel(s.settings, 'great')} was available` : '';
   const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}` : ''}`;
   return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}">
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${timeCell(s, p)}</button>`;
@@ -134,10 +134,10 @@ export class MoveStrip {
         .map((p) => {
           const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
           const missed = graded &&
-            (p.best_class === 'brilliant' || p.best_class === 'great')
-              ? `<span class="ms-missed" title="${escapeHtml(`${classLabel(s.settings, p.best_class)} was available`)}">${classBadge(p.best_class, 10)}</span>`
+            p.best_class === 'great'
+              ? `<span class="ms-missed" title="${escapeHtml(`${classLabel(s.settings, 'great')} was available`)}">${classBadge('great', 10)}</span>`
               : '';
-                  const time =
+          const time =
             s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
               ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
               : '';

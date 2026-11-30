@@ -174,6 +174,7 @@ fn parse_block(
         initial_fen,
         moves,
         opening: None,
+        origin: None,
         pgn: block.trim().to_string(),
         tags: Vec::new(),
         favourite: false,

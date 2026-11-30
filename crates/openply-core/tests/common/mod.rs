@@ -109,6 +109,7 @@ pub fn game(id: &str) -> Game {
             "King's Pawn Game".into(),
             Some(4),
         )),
+        origin: None,
         pgn: String::new(),
         tags: Vec::new(),
         favourite: false,

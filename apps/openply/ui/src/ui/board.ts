@@ -7,22 +7,16 @@ import { boardModel, squarePercent, type BoardModel } from '../state/boardModel'
 import type { AppState } from '../state/store';
 import { needsPromotion } from '../logic/retry';
 import { classBadge } from './icons';
+import { BoardOverlay } from './boardOverlay';
 
-/** Brushes carry the arrow colour contract: green better, red threat, orange idea, blue plan. */
-const BRUSHES = {
-  green: { key: 'green', color: '#81b64c', opacity: 0.92, lineWidth: 11 },
-  red: { key: 'red', color: '#e5503f', opacity: 0.9, lineWidth: 11 },
-  orange: { key: 'orange', color: '#f0a030', opacity: 0.92, lineWidth: 11 },
-  blue: { key: 'blue', color: '#5a9bd5', opacity: 0.9, lineWidth: 11 },
-  yellow: { key: 'yellow', color: '#e6c84a', opacity: 0.9, lineWidth: 11 },
-};
-
-/** The board: Chessground plus the class badge and the promotion chooser layered on top. */
+/** The board: Chessground plus redesigned arrows/marks overlay, class badge and promotion chooser. */
 export class BoardView {
   private cg: Api;
+  private overlay: BoardOverlay;
   private badgeEl: HTMLElement;
   private promoEl: HTMLElement;
   private lastKey = '';
+  private lastPosKey = '';
   private lastPromoKey = '';
   private model: BoardModel | null = null;
 
@@ -46,9 +40,10 @@ export class BoardView {
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
       selectable: { enabled: true },
-      drawable: { enabled: false, brushes: BRUSHES },
+      drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
     });
+    this.overlay = new BoardOverlay(host);
     // Chessground caches the board's pixel size: refresh it whenever the box changes.
     new ResizeObserver(() => this.redraw()).observe(root);
     this.promoEl.addEventListener('click', (e) => {
@@ -114,9 +109,16 @@ export class BoardView {
         check: true,
         custom: new Map(m.hintSquare ? [[m.hintSquare, 'hint']] : []) as never,
       },
-      drawable: { autoShapes: m.shapes, brushes: BRUSHES },
+      drawable: { enabled: false, visible: false, autoShapes: [] },
     };
     this.cg.set(config);
+    const posKey = `${m.fen}|${m.mode}|${s.ply}`;
+    if (posKey !== this.lastPosKey) {
+      this.lastPosKey = posKey;
+      this.overlay.clearUserShapes();
+    }
+    this.overlay.setOrientation(m.orientation);
+    this.overlay.setAutoShapes(m.shapes);
     if (m.resetKey !== this.lastKey) {
       this.lastKey = m.resetKey;
       this.cg.cancelMove();

@@ -68,6 +68,8 @@ pub struct GameListItem {
     /// The time control exactly as the source wrote it (`"180+2"`, `"1/86400"`), never re-formatted.
     pub time_control_raw: String,
     pub opening: Option<Opening>,
+    /// Where a practice/play-out game was started from, when it came from another game.
+    pub origin: Option<openply_core::GameOrigin>,
     pub favourite: bool,
     /// Depth of the best stored analysis; `None` when the game has none.
     pub analysis_depth: Option<u16>,
@@ -84,10 +86,24 @@ impl GameListItem {
             .as_ref()
             .map(|opening| opening.name.clone())
             .unwrap_or_else(|| "Game".to_string());
+        let subtitle = match &summary.origin {
+            Some(origin) if origin.ply > 0 => format!(
+                "Ply {} from {} \u{b7} {}",
+                origin.ply,
+                origin.label,
+                summary.result.as_pgn()
+            ),
+            Some(origin) => format!(
+                "Start position of {} \u{b7} {}",
+                origin.label,
+                summary.result.as_pgn()
+            ),
+            None => format!("{opening} \u{b7} {}", summary.result.as_pgn()),
+        };
         GameListItem {
             id: summary.id.as_str().to_string(),
             title: format!("{} vs {}", summary.white.name, summary.black.name),
-            subtitle: format!("{opening} \u{b7} {}", summary.result.as_pgn()),
+            subtitle,
             platform: summary.platform,
             result: summary.result.as_pgn().to_string(),
             speed: speed_wire(summary.speed),
@@ -100,6 +116,7 @@ impl GameListItem {
             owner_side: summary.owner_side,
             time_control_raw: summary.time_control_raw.clone(),
             opening: summary.opening.clone(),
+            origin: summary.origin.clone(),
             favourite: summary.favourite,
             analysis_depth: summary.analysis_depth,
             ply_count: summary.ply_count,
@@ -788,7 +805,10 @@ impl Backend {
         if username.is_empty() {
             return Err(AppError::Invalid("a username is required".to_string()));
         }
-        if matches!(platform, Platform::Otb | Platform::Unknown) {
+        if matches!(
+            platform,
+            Platform::Otb | Platform::Unknown | Platform::Practice
+        ) {
             return Err(AppError::Invalid(
                 "sync is available for chess.com and Lichess accounts".to_string(),
             ));
@@ -826,7 +846,9 @@ impl Backend {
                     .fetch_games(username, &options, now, &mut on_batch)
                     .await?;
             }
-            Platform::Otb | Platform::Unknown => unreachable!("rejected above"),
+            Platform::Otb | Platform::Unknown | Platform::Practice => {
+                unreachable!("rejected above")
+            }
         }
 
         // The closing event: a sync that found nothing still has to say so, and the UI stops its
@@ -866,7 +888,10 @@ impl Backend {
         if username.is_empty() {
             return Err(AppError::Invalid("a username is required".to_string()));
         }
-        if matches!(platform, Platform::Otb | Platform::Unknown) {
+        if matches!(
+            platform,
+            Platform::Otb | Platform::Unknown | Platform::Practice
+        ) {
             return Err(AppError::Invalid(
                 "accounts are chess.com or Lichess accounts".to_string(),
             ));
