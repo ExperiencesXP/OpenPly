@@ -2,11 +2,11 @@
 //! the "More" section. Everything here is read straight off the board and the stored analysis, so
 //! it names real pieces and squares and never guesses.
 
-use openply_core::{BlunderCause, MoveClass, Phase};
+use openply_core::{BlunderCause, MoveClass, Phase, Score};
 use shakmaty::{Bitboard, Board, Color, File, Position, Rank, Role, Square};
 
 use crate::Span;
-use crate::copy;
+use crate::copy::{self, Slots, Varier};
 use crate::helpers::{self, piece_name};
 use crate::ply::PlyCtx;
 
@@ -35,29 +35,228 @@ fn pct(ep: f64) -> i64 {
     (ep.clamp(0.0, 1.0) * 100.0).round() as i64
 }
 
-/// One more sentence after "why", saying what the move costs or keeps in plain winning chances.
-/// Empty for book and forced moves, and when the swing is too small to matter.
-pub(crate) fn follow_up(ctx: &PlyCtx) -> Vec<Span> {
+/// Where the mover stands, in words a player uses. Read off expected points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    Lost,
+    Worse,
+    Level,
+    Better,
+    Winning,
+}
+
+/// At or above this expected score the mover is winning (about +3 on the Lichess curve).
+const WINNING_EP: f64 = 0.75;
+/// At or above this the mover is better (about +1).
+const BETTER_EP: f64 = 0.60;
+/// Above this and below `BETTER_EP` the game is level.
+const LEVEL_EP: f64 = 0.40;
+/// Above this and at or below `LEVEL_EP` the mover is worse; at or below it, lost.
+const WORSE_EP: f64 = 0.25;
+
+fn standing(ep: f64) -> Standing {
+    if ep >= WINNING_EP {
+        Standing::Winning
+    } else if ep >= BETTER_EP {
+        Standing::Better
+    } else if ep > LEVEL_EP {
+        Standing::Level
+    } else if ep > WORSE_EP {
+        Standing::Worse
+    } else {
+        Standing::Lost
+    }
+}
+
+/// Moves to the mover's own forced mate, when the score is one.
+fn mate_for(score: Score) -> Option<u64> {
+    match score {
+        Score::Mate(moves) if moves > 0 => Some(u64::from(moves.unsigned_abs())),
+        _ => None,
+    }
+}
+
+/// Moves to the opponent's forced mate, when the score is one.
+fn mate_against(score: Score) -> Option<u64> {
+    match score {
+        Score::Mate(moves) if moves < 0 => Some(u64::from(moves.unsigned_abs())),
+        _ => None,
+    }
+}
+
+type Pool = (&'static str, &'static [&'static str], Slots);
+
+/// One more sentence after "why", saying what the move did to the game: a winning position thrown
+/// away, a mate allowed, an edge kept. The sentence is picked by how the mover's standing changed,
+/// so a mate in one reads as a mate in one, not as two percentages. The exact numbers stay in the
+/// "More" rows.
+///
+/// `why_key` is the pool the why sentence came from, so the two sentences never say the same
+/// thing. Empty for book and forced moves, for moves that mate, and when nothing changed enough to
+/// be worth a sentence.
+pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec<Span> {
     if matches!(ctx.class, MoveClass::Book | MoveClass::Forced) || ctx.is_mate {
         return Vec::new();
     }
-    let before = pct(ctx.ep_before);
-    let after = pct(ctx.ep_after);
-    let drop = before - after;
-    if ctx.class.retry_eligible() {
-        if drop < NOTABLE_SWING_PCT {
-            return Vec::new();
+    let chosen = if ctx.class.retry_eligible() {
+        error_stakes(ctx, why_key)
+    } else if matches!(ctx.class, MoveClass::Brilliant | MoveClass::Great) {
+        good_stakes(ctx)
+    } else {
+        None
+    };
+    let Some((key, pool, slots)) = chosen else {
+        return Vec::new();
+    };
+    let usable: Vec<&'static str> = pool
+        .iter()
+        .copied()
+        .filter(|t| copy::render(t, &slots).is_some())
+        .collect();
+    let hash = copy::hash(&ctx.game_id, ctx.ply, 0x4000_0004);
+    let Some(rendered) = varier
+        .pick(key, &usable, hash)
+        .and_then(|t| copy::render(t, &slots))
+    else {
+        return Vec::new();
+    };
+    let mut spans = vec![text(" ")];
+    for span in rendered {
+        copy::push(&mut spans, span);
+    }
+    spans
+}
+
+/// What an error cost, in order of what matters most: a mate against the mover, a forced mate the
+/// mover let go, then the change of standing.
+fn error_stakes(ctx: &PlyCtx, why_key: &str) -> Option<Pool> {
+    let before = standing(ctx.ep_before);
+    let after = standing(ctx.ep_after);
+    let mut slots = Slots::default();
+
+    // The opponent can now mate.
+    let mate_next = ctx.mate_reply.is_some() || mate_against(ctx.score_after) == Some(1);
+    let against = if mate_next {
+        Some(1)
+    } else {
+        mate_against(ctx.score_after)
+    };
+    if let Some(now) = against {
+        // Already being mated: only a quicker mate is news.
+        if let Some(was) = mate_against(ctx.score_before) {
+            if now >= was {
+                return None;
+            }
+            slots.n = was;
+            slots.n2 = now;
+            return Some(("stakes_mate_sooner", copy::STAKES_MATE_SOONER, slots));
         }
-        return vec![text(format!(
-            " In plain terms, your winning chances fall from about {before}% to {after}%."
-        ))];
+        if now == 1 {
+            if why_key == crate::ply::WHY_MATE_IN_ONE_KEY {
+                // The why sentence named the mate; say what the position was worth before it.
+                return match before {
+                    Standing::Winning | Standing::Better => Some((
+                        "stakes_mate_next_from_ahead",
+                        copy::STAKES_MATE_NEXT_FROM_AHEAD,
+                        slots,
+                    )),
+                    Standing::Level | Standing::Worse => Some((
+                        "stakes_mate_next_from_open",
+                        copy::STAKES_MATE_NEXT_FROM_OPEN,
+                        slots,
+                    )),
+                    Standing::Lost => None,
+                };
+            }
+            slots.san2 = ctx.mate_reply.clone();
+            return Some(("stakes_mate_next", copy::STAKES_MATE_NEXT, slots));
+        }
+        slots.n = now;
+        return Some(if before >= Standing::Better {
+            (
+                "stakes_mate_against_from_ahead",
+                copy::STAKES_MATE_AGAINST_FROM_AHEAD,
+                slots,
+            )
+        } else {
+            ("stakes_mate_against", copy::STAKES_MATE_AGAINST, slots)
+        });
     }
-    if matches!(ctx.class, MoveClass::Brilliant | MoveClass::Great) && after >= before {
-        return vec![text(format!(
-            " It keeps your winning chances at about {after}%."
-        ))];
+
+    // The mover had a forced mate.
+    if let Some(was) = mate_for(ctx.score_before) {
+        if let Some(now) = mate_for(ctx.score_after) {
+            if now <= was {
+                return None;
+            }
+            slots.n = was;
+            slots.n2 = now;
+            return Some(("stakes_mate_slower", copy::STAKES_MATE_SLOWER, slots));
+        }
+        return Some(match after {
+            Standing::Winning => (
+                "stakes_mate_gone_winning",
+                copy::STAKES_MATE_GONE_WINNING,
+                slots,
+            ),
+            Standing::Better => ("stakes_mate_gone_edge", copy::STAKES_MATE_GONE_EDGE, slots),
+            _ => (
+                "stakes_mate_gone_thrown",
+                copy::STAKES_MATE_GONE_THROWN,
+                slots,
+            ),
+        });
     }
-    Vec::new()
+
+    // An ordinary change of standing.
+    let drop = pct(ctx.ep_before) - pct(ctx.ep_after);
+    let pool: (&'static str, &'static [&'static str]) = match (before, after) {
+        _ if after > before => return None,
+        // A small swing that happens to cross a line is not worth a sentence.
+        _ if drop < NOTABLE_SWING_PCT => return None,
+        (Standing::Winning, Standing::Winning) => {
+            ("stakes_still_winning", copy::STAKES_STILL_WINNING)
+        }
+        (Standing::Better, Standing::Better) => ("stakes_smaller_edge", copy::STAKES_SMALLER_EDGE),
+        (Standing::Level, Standing::Level) => ("stakes_still_level", copy::STAKES_STILL_LEVEL),
+        (Standing::Worse, Standing::Worse) => ("stakes_deeper", copy::STAKES_DEEPER),
+        // Telling a player in a lost position that it got more lost helps nobody.
+        (Standing::Lost, Standing::Lost) => return None,
+        (Standing::Winning, Standing::Better) => ("stakes_win_slips", copy::STAKES_WIN_SLIPS),
+        (Standing::Winning | Standing::Better, Standing::Level) => {
+            ("stakes_edge_gone", copy::STAKES_EDGE_GONE)
+        }
+        (Standing::Winning, Standing::Lost) => ("stakes_win_to_loss", copy::STAKES_WIN_TO_LOSS),
+        (Standing::Winning | Standing::Better, _) => ("stakes_turned", copy::STAKES_TURNED),
+        (Standing::Level, Standing::Worse) => ("stakes_tips", copy::STAKES_TIPS),
+        (Standing::Level, _) => ("stakes_level_to_lost", copy::STAKES_LEVEL_TO_LOST),
+        (Standing::Worse, _) => ("stakes_worse_to_lost", copy::STAKES_WORSE_TO_LOST),
+        (Standing::Lost, _) => return None,
+    };
+    Some((pool.0, pool.1, slots))
+}
+
+/// What a Brilliant or Great move secured.
+fn good_stakes(ctx: &PlyCtx) -> Option<Pool> {
+    let mut slots = Slots::default();
+    if let Some(moves) = mate_for(ctx.score_after) {
+        if moves == 1 {
+            return Some(("stakes_good_mate_next", copy::STAKES_GOOD_MATE_NEXT, slots));
+        }
+        slots.n = moves;
+        return Some(("stakes_good_mate", copy::STAKES_GOOD_MATE, slots));
+    }
+    // A sound sacrifice can show a dip before the engine sees it through; say nothing then.
+    if pct(ctx.ep_after) + NOTABLE_SWING_PCT <= pct(ctx.ep_before) {
+        return None;
+    }
+    let pool: (&'static str, &'static [&'static str]) = match standing(ctx.ep_after) {
+        Standing::Winning => ("stakes_good_winning", copy::STAKES_GOOD_WINNING),
+        Standing::Better => ("stakes_good_edge", copy::STAKES_GOOD_EDGE),
+        Standing::Level => ("stakes_good_holds", copy::STAKES_GOOD_HOLDS),
+        Standing::Worse | Standing::Lost => ("stakes_good_hangs_on", copy::STAKES_GOOD_HANGS_ON),
+    };
+    Some((pool.0, pool.1, slots))
 }
 
 /// The extra rows for the "More" section, in reading order.
@@ -438,8 +637,8 @@ fn clock_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{coach_notes, testkit};
-    use openply_core::MoveClass;
+    use crate::{coach_notes, copy, testkit};
+    use openply_core::{MoveClass, Score};
 
     fn deeper_text(
         game: &openply_core::Game,
@@ -478,19 +677,177 @@ mod tests {
         );
     }
 
+    fn why_at(game: &openply_core::Game, scripts: &[testkit::Script], ply: u16) -> String {
+        let analysis = testkit::analysis_for(game, scripts);
+        let note = coach_notes(game, &analysis)
+            .into_iter()
+            .find(|n| n.ply == ply)
+            .expect("note");
+        testkit::plain(&note.why)
+    }
+
+    fn says_one_of(text: &str, pool: &[&str]) -> bool {
+        pool.iter().any(|t| text.contains(t))
+    }
+
     #[test]
-    fn an_error_says_how_much_the_chances_drop() {
+    fn an_error_says_what_it_did_to_the_game_not_two_percentages() {
         let game = testkit::opera_game();
-        let analysis = testkit::analysis_for(
+        let why = why_at(
             &game,
             &[testkit::Script::new(18, MoveClass::Blunder, 0.42, 0.16)],
+            18,
         );
-        let note = coach_notes(&game, &analysis)
-            .into_iter()
-            .find(|n| n.ply == 18)
-            .expect("ply 18");
+        assert!(says_one_of(&why, copy::STAKES_LEVEL_TO_LOST), "{why}");
+        assert!(!why.contains('%'), "{why}");
+        assert!(!why.contains("In plain terms"), "{why}");
+    }
+
+    #[test]
+    fn each_change_of_standing_gets_its_own_sentence() {
+        let game = testkit::opera_game();
+        for (before, after, pool) in [
+            (0.95, 0.85, copy::STAKES_STILL_WINNING),
+            (0.90, 0.65, copy::STAKES_WIN_SLIPS),
+            (0.70, 0.50, copy::STAKES_EDGE_GONE),
+            (0.70, 0.30, copy::STAKES_TURNED),
+            (0.90, 0.10, copy::STAKES_WIN_TO_LOSS),
+            (0.50, 0.30, copy::STAKES_TIPS),
+            (0.35, 0.10, copy::STAKES_WORSE_TO_LOST),
+            (0.38, 0.28, copy::STAKES_DEEPER),
+        ] {
+            let why = why_at(
+                &game,
+                &[testkit::Script::new(18, MoveClass::Mistake, before, after)],
+                18,
+            );
+            assert!(says_one_of(&why, pool), "{before} -> {after}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_small_slip_or_a_lost_cause_gets_no_follow_up() {
+        let game = testkit::opera_game();
+        for (before, after) in [(0.50, 0.47), (0.61, 0.58), (0.15, 0.05)] {
+            let why = why_at(
+                &game,
+                &[testkit::Script::new(
+                    18,
+                    MoveClass::Inaccuracy,
+                    before,
+                    after,
+                )],
+                18,
+            );
+            for (_, pool) in copy::STAKES_POOLS {
+                assert!(!says_one_of(&why, pool), "{before} -> {after}: {why}");
+            }
+        }
+    }
+
+    /// Black's rook leaves the back rank, and Re8 is mate.
+    fn back_rank_game() -> openply_core::Game {
+        testkit::game_from_fen_san(
+            "test:backrank",
+            "3r2k1/5ppp/8/8/8/8/5PPP/4R1K1 b - - 0 1",
+            &["Rd2"],
+        )
+    }
+
+    #[test]
+    fn a_blundered_mate_in_one_names_the_mate_and_drops_the_percentages() {
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Blunder, 0.50, 0.0).score_after(Score::Mate(-1))],
+            1,
+        );
+        assert!(why.contains("Re8#"), "{why}");
+        assert!(why.contains("mate"), "{why}");
+        assert!(says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_OPEN), "{why}");
+        assert!(!why.contains('%'), "{why}");
+    }
+
+    #[test]
+    fn a_mate_in_one_thrown_from_a_good_position_says_so() {
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Blunder, 0.80, 0.0).score_after(Score::Mate(-1))],
+            1,
+        );
+        assert!(why.contains("Re8#"), "{why}");
+        assert!(
+            says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_AHEAD),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_longer_mate_allowed_gives_its_length() {
+        let game = testkit::opera_game();
+        let why =
+            why_at(
+                &game,
+                &[testkit::Script::new(18, MoveClass::Blunder, 0.42, 0.0)
+                    .score_after(Score::Mate(-3))],
+                18,
+            );
+        let with_three: Vec<String> = copy::STAKES_MATE_AGAINST
+            .iter()
+            .map(|t| t.replace("{n}", "3"))
+            .collect();
+        assert!(with_three.iter().any(|t| why.contains(t)), "{why}");
+    }
+
+    #[test]
+    fn a_missed_longer_mate_is_not_called_a_mate_in_one() {
+        let game = testkit::game_from_fen_san(
+            "chesscom:miss3",
+            "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1",
+            &["Rc1"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Miss, 0.99, 0.55)
+                .best("a1a8", &[])
+                .mate(3)
+                .score_after(Score::Cp(40))],
+        );
+        let note = coach_notes(&game, &analysis).remove(0);
         let why = testkit::plain(&note.why);
-        assert!(why.contains("from about 42% to 16%"), "{why}");
+        assert!(why.contains("Ra8"), "{why}");
+        assert!(
+            why.contains("mate in 3") || why.contains("in 3 moves"),
+            "{why}"
+        );
+        assert!(!why.contains("on the spot"), "{why}");
+        assert!(!why.contains("one move away"), "{why}");
+        assert!(says_one_of(&why, copy::STAKES_MATE_GONE_THROWN), "{why}");
+        let better = testkit::plain(&note.better);
+        assert!(
+            better.is_empty() || better.contains("forced mate in 3"),
+            "{better}"
+        );
+    }
+
+    #[test]
+    fn a_great_move_says_what_it_kept_without_percentages() {
+        let game = testkit::opera_game();
+        for (before, after, pool) in [
+            (0.50, 0.50, copy::STAKES_GOOD_HOLDS),
+            (0.70, 0.70, copy::STAKES_GOOD_EDGE),
+            (0.90, 0.92, copy::STAKES_GOOD_WINNING),
+            (0.20, 0.20, copy::STAKES_GOOD_HANGS_ON),
+        ] {
+            let why = why_at(
+                &game,
+                &[testkit::Script::new(20, MoveClass::Great, before, after)],
+                20,
+            );
+            assert!(says_one_of(&why, pool), "{before} -> {after}: {why}");
+            assert!(!why.contains('%'), "{why}");
+        }
     }
 
     #[test]
