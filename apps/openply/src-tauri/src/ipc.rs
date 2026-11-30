@@ -610,3 +610,32 @@ pub async fn puzzle_download_status(state: Shared<'_>) -> Result<PuzzleDownloadS
 pub async fn cancel_puzzle_download(state: Shared<'_>) -> Result<bool, AppError> {
     Ok(state.cancel_puzzle_download())
 }
+
+/* ------------------------------------------------------------------ voice models */
+
+type Voices<'a> = State<'a, Arc<crate::voice_models::VoiceModels>>;
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn voice_models_status(
+    voices: Voices<'_>,
+) -> Result<crate::voice_models::VoiceModelsStatus, AppError> {
+    Ok(voices.status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn download_voice_model(
+    voices: Voices<'_>,
+    id: String,
+) -> Result<crate::voice_models::VoiceModelsStatus, AppError> {
+    voices.download(&id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cancel_voice_download(voices: Voices<'_>) -> Result<bool, AppError> {
+    Ok(voices.cancel())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_voice_model(voices: Voices<'_>, id: String) -> Result<u64, AppError> {
+    voices.delete(&id)
+}
