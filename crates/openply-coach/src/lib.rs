@@ -22,7 +22,6 @@ pub mod motifs;
 
 mod brilliant;
 mod copy;
-mod explain;
 mod helpers;
 mod ply;
 mod summary;
@@ -470,12 +469,10 @@ mod tests {
             .into_iter()
             .find(|n| n.ply == 10)
             .expect("b5 note");
-        let why = testkit::plain(&note.why);
-        assert!(
-            why.starts_with("this loses the pawn on b5 to Nxb5."),
-            "{why}"
+        assert_eq!(
+            testkit::plain(&note.why),
+            "this loses the pawn on b5 to Nxb5."
         );
-        assert!(why.contains("from about 48% to 38%"), "{why}");
     }
 
     #[test]
