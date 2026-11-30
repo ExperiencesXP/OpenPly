@@ -94,6 +94,17 @@ export function reviewTools(s: AppState, caps: ToolCapabilities = { training: fa
     disabled: spoiler,
   });
   if (caps.training) tools.push(trainingTool(s, spoiler));
+  const hasNote = !!s.bundle && s.ply >= 1 && s.bundle.coach.some((n) => n.ply === s.ply);
+  tools.push({
+    id: 'share',
+    action: 'shareImage',
+    icon: icons.download(14),
+    label: 'Share as image',
+    hint: hasNote ? 'This move as a picture, for a chat or a coach' : 'Step to a move first',
+    tier: 'more',
+    pressed: false,
+    disabled: spoiler || !hasNote || !!s.explore,
+  });
   return tools;
 }
 

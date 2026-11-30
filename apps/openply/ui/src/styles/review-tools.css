@@ -858,3 +858,30 @@
 .app[data-layout='stack'] .session-bar {
   padding: 2px 4px 2px 10px;
 }
+
+/* ---- Share as image (ui/shareImage.ts) ---- */
+.share-image {
+  max-width: 760px;
+}
+.share-body {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+}
+.share-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.share-status {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+}
+.share-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
