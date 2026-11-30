@@ -28,6 +28,13 @@ describe('PreviewSource archive', () => {
     const hit = await src.listLibrary({ player: 'THIBAULT', limit: 5 });
     expect(hit.length).toBe(5);
     expect(await src.listLibrary({ player: 'nobody-here', limit: 5 })).toHaveLength(0);
+
+    const all = await src.listLibrary({ limit: 500 });
+    const newest = Math.max(...all.map((r) => r.started_at ?? 0));
+    const recent = await src.listLibrary({ started_after: newest - 86_400_000, limit: 500 });
+    expect(recent.length).toBeGreaterThan(0);
+    expect(recent.length).toBeLessThan(all.length);
+    expect(recent.every((r) => (r.started_at ?? 0) >= newest - 86_400_000)).toBe(true);
   });
 
   it('returns complete library rows and sorts by accuracy and owning-side rating', async () => {

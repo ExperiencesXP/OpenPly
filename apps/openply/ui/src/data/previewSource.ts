@@ -371,6 +371,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !q.result || g.result === q.result)
       .filter((g) => !q.favourite_only || g.favourite)
       .filter((g) => !q.analysed_only || g.analysed)
+      .filter((g) => q.started_after == null || g.startedAt >= q.started_after)
+      .filter((g) => q.started_before == null || g.startedAt <= q.started_before)
       .filter((g) => !needle || g.white.name.toLowerCase().includes(needle) || g.black.name.toLowerCase().includes(needle))
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)

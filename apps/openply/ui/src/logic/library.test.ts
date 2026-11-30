@@ -90,6 +90,23 @@ describe('queryFromFilters', () => {
     expect(activeFilterCount(filters)).toBe(1);
     expect(filterChips(filters)).toEqual([{ label: 'Both sides mine', clear: 'ownerResult' }]);
   });
+
+  it('filters by when the game was played, down to the past day', () => {
+    const now = 1_800_000_000_000;
+    const played = LIBRARY_SELECTS.find((s) => s.key === 'period');
+    expect(played?.options.map(([v]) => v)).toEqual(['all', '1d', '3d', '7d', '30d', '90d', '365d']);
+    expect(played?.options[0]).toEqual(['all', 'Any date']);
+    expect(played?.options[1]).toEqual(['1d', 'Past day']);
+
+    expect(queryFromFilters(DEFAULT_FILTERS, 0, PAGE_SIZE, now).started_after).toBeNull();
+    const day = { ...DEFAULT_FILTERS, period: '1d' as const };
+    expect(queryFromFilters(day, 0, PAGE_SIZE, now).started_after).toBe(now - 86_400_000);
+    // Later pages of the same listing share the bound within the minute.
+    expect(queryFromFilters(day, 100, PAGE_SIZE, now + 20_000).started_after).toBe(now - 86_400_000);
+    expect(queryFromFilters({ ...DEFAULT_FILTERS, period: '30d' }, 0, PAGE_SIZE, now).started_after).toBe(now - 30 * 86_400_000);
+    expect(activeFilterCount(day)).toBe(1);
+    expect(filterChips(day)).toEqual([{ label: 'Past day', clear: 'period' }]);
+  });
 });
 
 describe('row facts', () => {
