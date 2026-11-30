@@ -138,6 +138,16 @@ pub struct VoiceOptions {
     /// Pitch, 1.0 = the voice's own.
     #[serde(default = "one")]
     pub pitch: f32,
+    /// A downloaded neural voice model (catalogue id in `ui/src/tts/catalog.json`). `None` = the
+    /// system voice.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The voice within that model; `None` = the model's default.
+    #[serde(default)]
+    pub neural_voice: Option<String>,
+    /// Run neural voices on the GPU where the webview offers WebGPU; `None` = yes.
+    #[serde(default)]
+    pub gpu: Option<bool>,
 }
 
 fn one() -> f32 {
@@ -536,6 +546,9 @@ mod tests {
         assert_eq!(options.name, None);
         assert_eq!(options.rate, 1.0);
         assert_eq!(options.pitch, 1.0);
+        assert_eq!(options.model, None);
+        assert_eq!(options.neural_voice, None);
+        assert_eq!(options.gpu, None);
         let json = serde_json::to_value(Settings::default()).unwrap();
         assert!(json["voice_options"].is_null());
     }
@@ -556,6 +569,9 @@ mod tests {
                 name: Some("Samantha (Enhanced)".to_string()),
                 rate: 1.15,
                 pitch: 0.9,
+                model: Some("kokoro-fp32".to_string()),
+                neural_voice: Some("af_heart".to_string()),
+                gpu: Some(false),
             }),
             theme: ThemeName::Light,
             accuracy_method: AccuracyMethod::ChessComStyle,

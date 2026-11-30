@@ -30,6 +30,7 @@ pub mod queue;
 pub mod review_tools;
 pub mod sealed_live;
 pub mod settings;
+pub mod voice_models;
 #[cfg(test)]
 mod testing;
 
@@ -125,6 +126,19 @@ pub fn run() {
             focus_main(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
+        // Neural voice files for read-aloud, read by the webview's speech worker.
+        .register_asynchronous_uri_scheme_protocol(
+            voice_models::VOICE_SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                let path = request.uri().path().to_string();
+                // Model files run to hundreds of megabytes: read them off the event loop.
+                std::thread::spawn(move || {
+                    let voices = app.state::<Arc<voice_models::VoiceModels>>();
+                    responder.respond(voice_models::serve(&voices, &path));
+                });
+            },
+        )
         .setup(|app| {
             let handle = app.handle().clone();
 
@@ -158,6 +172,9 @@ pub fn run() {
                 tauri::async_runtime::spawn(worker);
             }
             app.manage(backend.clone());
+            app.manage(Arc::new(voice_models::VoiceModels::new(
+                voice_models::VoiceModels::default_root(&archive_path),
+            )));
             app.manage(Arc::new(crate::practice::PracticeBackend::open(
                 &archive_path,
             )?));
@@ -291,6 +308,10 @@ pub fn run() {
             ipc::download_puzzle_database,
             ipc::puzzle_download_status,
             ipc::cancel_puzzle_download,
+            ipc::voice_models_status,
+            ipc::download_voice_model,
+            ipc::cancel_voice_download,
+            ipc::delete_voice_model,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");
