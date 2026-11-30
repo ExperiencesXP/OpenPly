@@ -114,6 +114,21 @@ pub(crate) fn punishing_reply(pos: &Chess) -> Option<(String, String)> {
     Some((san, uci))
 }
 
+/// A move that mates at once for the side to move, in SAN: read off the board, so it never depends
+/// on the engine's mate distance.
+pub(crate) fn mating_reply(pos: &Chess) -> Option<(String, String)> {
+    for mv in pos.legal_moves() {
+        let Some(next) = pos.clone().play(mv).ok() else {
+            continue;
+        };
+        if next.is_checkmate() {
+            let uci = uci_of(mv);
+            return san_of(pos, &uci);
+        }
+    }
+    None
+}
+
 /// The side to move's first legal capture on `square`, in SAN: the move that takes the piece a
 /// sentence just called loose.
 pub(crate) fn capture_on(pos: &Chess, square: Square) -> Option<(String, String)> {

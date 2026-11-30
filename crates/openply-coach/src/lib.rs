@@ -269,6 +269,11 @@ mod tests {
                 note.ply
             );
             assert!(!text.contains("!!"), "ply {}", note.ply);
+            assert!(
+                !testkit::plain(&note.why).contains('%'),
+                "the why sentence quotes a percentage in ply {}: {text}",
+                note.ply
+            );
             assert!(!note.why.is_empty(), "ply {} has no why", note.ply);
             assert!(
                 !text.contains("  the "),
@@ -302,7 +307,10 @@ mod tests {
             .into_iter()
             .find(|note| note.ply == 15)
             .expect("note for the mistake");
-        assert!(note.missed.is_empty(), "missed brilliant must not be emitted");
+        assert!(
+            note.missed.is_empty(),
+            "missed brilliant must not be emitted"
+        );
         let text = testkit::plain(&note.better);
         assert!(text.starts_with("Bxf7+ was better"), "{text}");
         assert!(!text.to_lowercase().contains("was brilliant"), "{text}");
@@ -511,7 +519,12 @@ mod tests {
             why.starts_with("this loses the pawn on b5 to Nxb5."),
             "{why}"
         );
-        assert!(why.contains("from about 48% to 38%"), "{why}");
+        // Level before, worse after: the balance tips, and no percentages in the sentence.
+        assert!(
+            crate::copy::STAKES_TIPS.iter().any(|t| why.contains(t)),
+            "{why}"
+        );
+        assert!(!why.contains('%'), "{why}");
     }
 
     #[test]
