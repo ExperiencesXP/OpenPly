@@ -239,8 +239,10 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (note.time.length) parts.push(`<p class="time-clause">${icons.clock(14)}<span>${spansToHtml(note.time, p.class, s.settings)}</span></p>`);
   if (note.deeper.length) {
+    const pinLabel = s.deeperPinned ? 'Unpin: close More on the next move' : 'Pin More open between moves';
     parts.push(
-      `<button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? 'Less' : 'More'}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
+      `<div class="more-row"><button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? 'Less' : 'More'}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>` +
+      `<button class="more-pin${s.deeperPinned ? ' is-pinned' : ''}" data-action="deeperPin" aria-pressed="${s.deeperPinned}" aria-label="${pinLabel}" title="${pinLabel}">${icons.pin(13)}</button></div>`,
     );
     if (s.deeperOpen) {
       parts.push(`<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`);
@@ -269,7 +271,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */

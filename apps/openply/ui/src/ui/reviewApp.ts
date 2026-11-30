@@ -527,7 +527,8 @@ export class ReviewApp {
         break;
       }
       case 'coachCollapse': this.store.set({ coachCollapsed: !s.coachCollapsed }); break;
-      case 'deeper': this.store.set({ deeperOpen: !s.deeperOpen }); break;
+      case 'deeper': ctl.toggleDeeper(); break;
+      case 'deeperPin': ctl.toggleDeeperPin(); break;
       case 'toggleShow': ctl.toggleShow(); break;
       case 'best': ctl.best(); break;
       case 'previewLine': ctl.showPreviewLine(); break;
