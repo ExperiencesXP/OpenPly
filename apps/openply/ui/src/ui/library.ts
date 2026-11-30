@@ -14,6 +14,7 @@ import {
   isPassDone,
   needsMore,
   openingFromSubtitle,
+  originLabel,
   queryFromFilters,
   resultBadge,
   rowAnalysis,
@@ -138,6 +139,7 @@ export class LibraryView {
           <label class="eco"><span class="sr-only">Opening ECO code</span><input type="text" data-filter="eco" placeholder="ECO (B01)" maxlength="3" aria-label="Opening ECO code" autocomplete="off" spellcheck="false" /></label>
           <button class="tgl" data-action="toggleFav" aria-pressed="false">${icons.star(14)}<span>Favourites</span></button>
           <button class="tgl" data-action="toggleAnalysed" aria-pressed="false">${icons.check(14)}<span>Analysed</span></button>
+          <button class="tgl" data-action="togglePractice" aria-pressed="false" title="Show only practice and play-out games; they are hidden otherwise">${icons.swords(14)}<span>Practice</span></button>
         </div>
         <label class="sel sel-sort"><span class="sr-only">Sort</span><select data-filter="sort" aria-label="Sort games"><option value="newest_first">Newest first</option><option value="oldest_first">Oldest first</option><option value="accuracy_first">Highest accuracy</option><option value="rating_first">Highest rated</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
       </div>
@@ -261,6 +263,7 @@ export class LibraryView {
     if (eco && eco !== document.activeElement) eco.value = f.eco;
     this.host.querySelector('[data-action="toggleFav"]')?.setAttribute('aria-pressed', String(f.favourite));
     this.host.querySelector('[data-action="toggleAnalysed"]')?.setAttribute('aria-pressed', String(f.analysed));
+    this.host.querySelector('[data-action="togglePractice"]')?.setAttribute('aria-pressed', String(f.practice));
     const n = activeFilterCount(f);
     const badge = this.host.querySelector<HTMLElement>('.badge-n');
     if (badge) {
@@ -406,13 +409,13 @@ export class LibraryView {
     for (const node of this.nodes.values()) {
       const isStop = Number(node.dataset['index']) === this.focusIndex;
       hasStop ||= isStop;
-      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox').forEach((el) => {
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => {
         el.tabIndex = isStop ? 0 : -1;
       });
     }
     if (!hasStop) {
       const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox').forEach((el) => (el.tabIndex = 0));
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -497,6 +500,10 @@ export class LibraryView {
     const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map(), this.maximum());
     const opening = row.opening?.name ?? openingFromSubtitle(row.subtitle);
     const eco = row.opening?.eco ?? '';
+    const origin = row.origin ?? null;
+    const originText = origin ? originLabel(origin) : null;
+    const originFull = origin ? (origin.label.trim() || 'another game') : '';
+    const originShort = origin ? (origin.short_label?.trim() || originFull) : '';
     const tcText = formatTimeControl(row.time_control_raw);
     const speed = speedLabel(row.speed);
     const platform = PLATFORM_LABEL[row.platform] ?? row.platform;
@@ -520,7 +527,7 @@ export class LibraryView {
       OUTCOME_LABEL[out] || row.result,
       badge.marker,
       f.me ? `against ${opp.name}` : row.title,
-      opening ?? '',
+      originText ?? opening ?? '',
       [tcText, speed].filter(Boolean).join(' '),
       date,
       acc ? `accuracy ${acc}` : '',
@@ -531,7 +538,7 @@ export class LibraryView {
     const fav = !!row.favourite;
     // A live update must not steal the keyboard focus from the control the user is on.
     const focused = node.contains(document.activeElement) ? (document.activeElement as HTMLElement).className.split(' ').find((c) => c.startsWith('lr-')) : undefined;
-    node.className = `lib-row is-${out}${picked ? ' is-picked' : ''}`;
+    node.className = `lib-row is-${out}${picked ? ' is-picked' : ''}${origin ? ' has-origin' : ''}`;
     const selBox = `<label class="lr-sel" title="${picked ? 'Deselect' : 'Select'} this game"><input class="lr-selbox" type="checkbox" data-action="selectRow" data-id="${escapeHtml(row.id)}" ${picked ? 'checked' : ''} aria-label="Select ${escapeHtml(row.title)}" /><i aria-hidden="true">${icons.check(12)}</i></label>`;
     const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" title="${fav ? 'Favourite' : 'Add to favourites'}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? 'Your accuracy in this game' : 'Accuracy appears once the game is analysed'}"><b>${acc || '–'}</b><span>acc</span></span>`;
@@ -539,12 +546,15 @@ export class LibraryView {
     const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
     const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}</span>`;
     const statusHtml = `<span class="lr-status">${this.statusChip(a, row)}</span>`;
-    const openName = escapeHtml(opening ?? 'Opening unknown');
+    const openInner = origin
+      ? `${origin.ply > 0 ? `Ply ${origin.ply} from ` : 'Start position of '}<button class="lr-origin-link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="Open the game this practice started from"><span class="lr-origin-full">${escapeHtml(originFull)}</span><span class="lr-origin-short">${escapeHtml(originShort)}</span></button>`
+      : escapeHtml(opening ?? 'Opening unknown');
+    const openTitle = originText ?? opening ?? '';
     node.innerHTML = this.compact
       ? `${link}${selBox}${resHtml}${whoHtml}${accHtml}${favBtn}
-      <span class="lr-meta"><span class="lr-open-n">${openName}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
+      <span class="lr-meta"><span class="lr-open-n">${openInner}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
       : `${link}${selBox}${resHtml}${whoHtml}
-      <span class="lr-open" title="${escapeHtml(opening ?? '')}"><span class="lr-open-n">${openName}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
+      <span class="lr-open" title="${escapeHtml(openTitle)}"><span class="lr-open-n">${openInner}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
       <span class="lr-tc"><b>${escapeHtml(tcText || '–')}</b><span>${escapeHtml(speed || platform)}</span></span>
       <span class="lr-date"><span>${escapeHtml(date || '–')}</span><span class="lr-plat">${escapeHtml(platform)}</span></span>
       ${accHtml}${statusHtml}${favBtn}`;
@@ -675,6 +685,12 @@ export class LibraryView {
       }
       case 'toggleFav': this.setFilters({ favourite: !this.filters.favourite }); break;
       case 'toggleAnalysed': this.setFilters({ analysed: !this.filters.analysed }); break;
+      case 'togglePractice': this.setFilters({ practice: !this.filters.practice }); break;
+      case 'openOrigin':
+        if (el.dataset['game']) {
+          this.deps.go({ name: 'review', gameId: el.dataset['game'], ply: Number(el.dataset['ply'] ?? 0) });
+        }
+        break;
       case 'clearOne': this.clearOne(el.dataset['clear'] as string); break;
       case 'clearAll': this.clearAll(); break;
       case 'retryLoad': void this.load(true); break;

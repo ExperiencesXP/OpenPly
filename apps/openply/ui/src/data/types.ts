@@ -134,6 +134,17 @@ export interface Opening {
 
 export type GameResult = '1-0' | '0-1' | '1/2-1/2' | '*';
 
+/** Where a practice/play-out game was started from, when it came from another game. */
+export interface GameOrigin {
+  game_id: string;
+  /** Plies played in the source game before this one began (0 = its start position). */
+  ply: number;
+  /** Source game title at creation time, "White vs Black". */
+  label: string;
+  /** The opponent in the source game, for the compact row. */
+  short_label?: string | null;
+}
+
 export interface Game {
   id: string;
   platform: string;
@@ -150,6 +161,8 @@ export interface Game {
   initial_fen: string;
   moves: MoveRecord[];
   opening: Opening | null;
+  /** Present when the game began from a position inside another game. */
+  origin?: GameOrigin | null;
   /** Archive flag; absent in older payloads. */
   favourite?: boolean;
 }

@@ -128,6 +128,7 @@ impl Scenario {
             initial_fen: self.fen.to_string(),
             moves,
             opening: None,
+            origin: None,
             pgn: String::new(),
             tags: vec![],
             favourite: false,

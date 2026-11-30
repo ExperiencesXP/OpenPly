@@ -216,7 +216,7 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
         match platform {
             Platform::ChessCom => Source::ChessCom,
             Platform::Lichess => Source::Lichess,
-            _ => Source::Pgn,
+            Platform::Otb | Platform::Unknown | Platform::Practice => Source::Pgn,
         }
     };
     let user_color = match raw.user_color.as_deref() {
@@ -328,6 +328,7 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
                     .map(|ply| ply.clamp(0.0, f64::from(u16::MAX)) as u16),
             )
         }),
+        origin: None,
         pgn,
         tags: Vec::new(),
         favourite: false,
@@ -347,7 +348,7 @@ fn write_game(game: &Game) -> SkGameOut {
         source: match game.platform {
             Platform::ChessCom => "chesscom",
             Platform::Lichess => "lichess",
-            Platform::Otb | Platform::Unknown => "pgn",
+            Platform::Otb | Platform::Unknown | Platform::Practice => "pgn",
         },
         pgn: game.pgn.clone(),
         white: game.white.name.clone(),

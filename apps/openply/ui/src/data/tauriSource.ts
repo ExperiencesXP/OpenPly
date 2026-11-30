@@ -73,6 +73,7 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     player: query.player?.trim() ? query.player.trim() : null,
     opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
     tag: query.tag ?? null,
+    exclude_tag: query.exclude_tag ?? null,
     favourite_only: query.favourite_only ?? false,
     analysed_only: query.analysed_only ?? false,
     started_after: query.started_after ?? null,

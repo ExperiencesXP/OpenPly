@@ -26,12 +26,26 @@ describe('boardModel', async () => {
     expect(best?.dest).toBe('f6');
   });
 
-  it('marks the best-move opportunity with its counterfactual class', () => {
+  it('keeps the played move badge even when best_class is brilliant', () => {
     const missed = structuredClone(bundle);
     missed.analysis.plies[7]!.best_class = 'brilliant';
     const m = boardModel({ ...base, bundle: missed, ply: 8 });
     expect(m.shapes.find((sh) => sh.brush === 'green')).toBeDefined();
-    expect(m.badge).toEqual({ square: 'g4', cls: 'brilliant' });
+    expect(m.badge).toEqual({ square: 'g4', cls: 'blunder' });
+  });
+
+  it('shares the best-move arrow for good moves but omits it for excellent and best moves', () => {
+    const good = structuredClone(bundle);
+    good.analysis.plies[7]!.class = 'good';
+    good.coach[7]!.arrows = [];
+    expect(boardModel({ ...base, bundle: good, ply: 8 }).shapes.find((sh) => sh.brush === 'green')).toBeDefined();
+
+    for (const cls of ['excellent', 'best'] as const) {
+      const strong = structuredClone(bundle);
+      strong.analysis.plies[7]!.class = cls;
+      strong.coach[7]!.arrows = [];
+      expect(boardModel({ ...base, bundle: strong, ply: 8 }).shapes.find((sh) => sh.brush === 'green')).toBeUndefined();
+    }
   });
 
   it('draws no arrows when arrows are off', () => {

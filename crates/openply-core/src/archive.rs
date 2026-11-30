@@ -17,12 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::content_ids_for_game;
 use crate::{
-    Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameResult, LinkedAccount, Opening,
-    Platform, Player, Result, Speed,
+    Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin, GameResult, LinkedAccount,
+    Opening, Platform, Player, Result, Speed,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// The owner's side in a game, derived from the owner-flagged linked accounts on its platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +89,8 @@ pub struct GameQuery {
     pub player: Option<String>,
     pub opening_eco: Option<String>,
     pub tag: Option<String>,
+    /// Games carrying this tag are left out (the library hides practice games by default).
+    pub exclude_tag: Option<String>,
     pub favourite_only: bool,
     pub analysed_only: bool,
     /// Inclusive lower bound on `started_at` (Unix ms). Games without a date never match.
@@ -117,6 +119,9 @@ pub struct GameSummary {
     pub started_at: Option<i64>,
     pub ply_count: u16,
     pub opening: Option<crate::Opening>,
+    /// Where a practice/play-out game was started from, when it came from another game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<GameOrigin>,
     pub favourite: bool,
     /// Accuracy (default method) of the user's side, or white's when unknown, if analysed.
     pub accuracy: Option<f64>,
@@ -238,6 +243,17 @@ ALTER TABLE accounts ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 1;
 CREATE INDEX idx_accounts_owner ON accounts(platform, is_owner, username);
 "#;
 
+/// Practice games were stored as over-the-board games before the platform existed; correct both
+/// the indexed column and the JSON payload so old rows list, filter and derive their owner like
+/// games created after the fix.
+const SCHEMA_V4: &str = r#"
+UPDATE games SET
+    platform = 'practice',
+    game_json = json_set(game_json, '$.platform', 'practice')
+WHERE platform = 'otb'
+  AND EXISTS (SELECT 1 FROM tags t WHERE t.game_id = games.id AND lower(t.tag) = 'practice');
+"#;
+
 const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     white_name, white_l, white_rating, white_title,
     black_name, black_l, black_rating, black_title,
@@ -247,10 +263,13 @@ const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     opening_eco, opening_name, opening_book_plies,
     pgn, favourite, imported_at, updated_at, game_json";
 
-/// Query-time owner derivation. Only chess.com and Lichess accounts can exist, so OTB and unknown
-/// platforms naturally derive to Neither. Matching usernames case-insensitively on the same
-/// platform also covers pasted PGNs whose Site/Link identified the server.
+/// Query-time owner derivation. Practice games were played by the archive owner by construction,
+/// so their stored colour is the authority. Only chess.com and Lichess accounts can exist, so OTB
+/// and unknown platforms naturally derive to Neither. Matching usernames case-insensitively on the
+/// same platform also covers pasted PGNs whose Site/Link identified the server.
 const OWNER_SIDE_SQL: &str = "CASE \
+    WHEN g.platform = 'practice' AND g.user_color = 'w' THEN 'white' \
+    WHEN g.platform = 'practice' AND g.user_color = 'b' THEN 'black' \
     WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
                     AND lower(aw.username) = g.white_l) \
      AND EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
@@ -261,11 +280,12 @@ const OWNER_SIDE_SQL: &str = "CASE \
                     AND lower(ab.username) = g.black_l) THEN 'black' \
     ELSE 'neither' END";
 
-/// Columns [`read_summary`] expects, in order (indexes 0..=17, then the analysis JSON).
+/// Columns [`read_summary`] expects, in order (indexes 0..=18, then the analysis JSON and the
+/// owner side). `origin` is read from the stored game JSON so the list pays for no extra table.
 const SUMMARY_COLUMNS: &str = "g.id, g.platform, g.white_name, g.white_rating, g.white_title, \
     g.black_name, g.black_rating, g.black_title, g.user_color, g.result, g.speed, \
     g.time_control_raw, g.started_at, g.ply_count, g.opening_eco, g.opening_name, \
-    g.opening_book_plies, g.favourite";
+    g.opening_book_plies, g.favourite, json_extract(g.game_json, '$.origin')";
 
 impl Archive {
     /// Open (creating and migrating if needed) the archive at `path`. Enables WAL and a busy
@@ -696,6 +716,15 @@ impl Archive {
     // ---- internals -------------------------------------------------------------------------
 
     fn owner_side_for_game(&self, game: &Game) -> Result<OwnerSide> {
+        // A practice game is the archive owner's by construction; its stored colour is the
+        // authority, not a linked account (the "You" player is not an account name).
+        if game.platform == Platform::Practice {
+            return Ok(match game.user_color {
+                Some(Color::White) => OwnerSide::White,
+                Some(Color::Black) => OwnerSide::Black,
+                None => OwnerSide::Neither,
+            });
+        }
         let platform = enum_text(&game.platform)?;
         let white = game.white.name.to_lowercase();
         let black = game.black.name.to_lowercase();
@@ -908,6 +937,17 @@ fn migrate(conn: &Connection) -> Result<()> {
         if found < 3 {
             tx.execute_batch(SCHEMA_V3)?;
         }
+        if found < 4 {
+            // A pre-archive database may have only accounts; there is nothing to fix without games.
+            let has_games: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'games')",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_games {
+                tx.execute_batch(SCHEMA_V4)?;
+            }
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -1028,6 +1068,9 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         // A fresh classification is not "missing" data: it replaces empty legacy names and older
         // book revisions while leaving platform-header-only records untouched.
         stored.opening = incoming.opening.clone();
+        changed = true;
+    }
+    if fill_option(&mut stored.origin, &incoming.origin) {
         changed = true;
     }
     if stored.pgn.trim().is_empty() && !incoming.pgn.trim().is_empty() {
@@ -1203,6 +1246,13 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         );
         values.push(Value::Text(tag.to_string()));
     }
+    if let Some(tag) = &query.exclude_tag {
+        clauses.push(
+            "NOT EXISTS (SELECT 1 FROM tags t WHERE t.game_id = g.id AND lower(t.tag) = lower(?))"
+                .into(),
+        );
+        values.push(Value::Text(tag.to_string()));
+    }
     if query.favourite_only {
         clauses.push("g.favourite = 1".into());
     }
@@ -1247,8 +1297,9 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let opening_name: Option<String> = row.get(15)?;
     let opening_book_plies: Option<i64> = row.get(16)?;
     let favourite: i64 = row.get(17)?;
-    let analysis_json: Option<String> = row.get(18)?;
-    let owner_side: String = row.get(19)?;
+    let origin_json: Option<String> = row.get(18)?;
+    let analysis_json: Option<String> = row.get(19)?;
+    let owner_side: String = row.get(20)?;
 
     let owner_side: OwnerSide = enum_from_text(&owner_side)?;
     let user_color = match owner_side {
@@ -1297,6 +1348,7 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         started_at: row.get(12)?,
         ply_count: ply_count.clamp(0, i64::from(u16::MAX)) as u16,
         opening,
+        origin: origin_json.and_then(|raw| serde_json::from_str::<GameOrigin>(&raw).ok()),
         favourite: favourite != 0,
         accuracy,
         analysis_depth: analysis.map(|head| head.depth),

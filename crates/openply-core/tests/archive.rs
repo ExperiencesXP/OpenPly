@@ -4,7 +4,9 @@
 use openply_core::archive::{
     Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, UpsertOutcome,
 };
-use openply_core::{AnalysisStatus, Color, GameId, GameResult, LinkedAccount, Platform, Speed};
+use openply_core::{
+    AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Platform, Speed,
+};
 
 mod common;
 use common::{DAY, T0, analysis, evals, game};
@@ -62,6 +64,90 @@ fn old_accounts_migrate_to_owned_and_keep_later_flag_changes() {
 
     let reopened = Archive::open(&path).unwrap();
     assert!(!reopened.list_accounts().unwrap()[0].is_owner);
+}
+
+#[test]
+fn practice_games_belong_to_their_player_and_carry_their_origin() {
+    let (_dir, archive) = open_temp();
+    let mut practice = game("practice:1:abc");
+    practice.platform = Platform::Practice;
+    practice.white.name = "You".into();
+    practice.black.name = "OpenPly Engine".into();
+    practice.user_color = Some(Color::Black);
+    practice.tags = vec!["practice".into()];
+    practice.origin = Some(GameOrigin {
+        game_id: GameId("lichess:source".into()),
+        ply: 17,
+        label: "Alice vs Bob".into(),
+        short_label: Some("Bob".into()),
+    });
+    archive.upsert_game(&practice).unwrap();
+
+    let stored = archive.get_game(&practice.id).unwrap().expect("stored");
+    assert_eq!(
+        stored.user_color,
+        Some(Color::Black),
+        "the player who started the practice owns that side"
+    );
+    assert_eq!(stored.origin, practice.origin);
+
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    assert_eq!(rows[0].owner_side, OwnerSide::Black);
+    assert_eq!(rows[0].origin, practice.origin);
+
+    let hidden = GameQuery {
+        exclude_tag: Some("practice".into()),
+        ..GameQuery::default()
+    };
+    assert!(archive.list_games(&hidden).unwrap().is_empty());
+    assert_eq!(archive.count_games(&hidden).unwrap(), 0);
+    let only = GameQuery {
+        tag: Some("practice".into()),
+        ..GameQuery::default()
+    };
+    assert_eq!(archive.list_games(&only).unwrap().len(), 1);
+}
+
+#[test]
+fn legacy_practice_games_migrate_off_the_otb_platform() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("archive.sqlite");
+    {
+        let archive = Archive::open(&path).unwrap();
+        let mut practice = game("practice:legacy");
+        practice.platform = Platform::Practice;
+        practice.user_color = Some(Color::White);
+        practice.tags = vec!["practice".into()];
+        archive.upsert_game(&practice).unwrap();
+    }
+
+    // Rewrite the row the way the pre-practice-platform build stored it, then roll the version
+    // back so the migration runs on reopen.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "UPDATE games SET platform = 'otb',
+                    game_json = json_set(game_json, '$.platform', 'otb')
+             WHERE id = 'practice:legacy'",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+    }
+
+    let archive = Archive::open(&path).unwrap();
+    let stored = archive
+        .get_game(&GameId("practice:legacy".into()))
+        .unwrap()
+        .expect("stored");
+    assert_eq!(stored.platform, Platform::Practice);
+    let rows = archive.list_games(&GameQuery::default()).unwrap();
+    assert_eq!(rows[0].platform, Platform::Practice);
+    assert_eq!(
+        rows[0].owner_side,
+        OwnerSide::White,
+        "the stored colour still names the player"
+    );
 }
 
 #[test]

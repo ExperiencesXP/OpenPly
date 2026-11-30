@@ -51,6 +51,11 @@ function cancelFrame(id: number): void {
   else globalThis.clearTimeout(id);
 }
 
+/** FEN identity for "is this the same position", ignoring halfmove and move counters. */
+function positionKey(fen: string): string {
+  return fen.split(/\s+/).slice(0, 4).join(' ');
+}
+
 const t = (text: string): Span => ({ kind: 'text', text });
 
 /** All user intents. The DOM layer calls these; they only touch the store. */
@@ -1326,7 +1331,25 @@ export class Controller {
     const color = opts.userColor ?? (turnOf(startFen) === 'b' ? 'b' : 'w');
     const rating = opts.rating === undefined ? 1200 : opts.rating;
     const token = ++this.playoutToken;
-    const session = new PracticeSession(this.source, { fen: startFen, userColor: color, rating });
+    // Only claim an origin when the play-out really starts from the source game's position at
+    // that ply; a branch or a compared candidate would otherwise link to the wrong move.
+    const sourceFen =
+      fromPly <= 0 ? bundle.game.initial_fen : bundle.game.moves[fromPly - 1]?.fen_after;
+    const origin =
+      sourceFen != null && positionKey(sourceFen) === positionKey(startFen)
+        ? {
+            game_id: bundle.game.id,
+            ply: fromPly,
+            label: `${bundle.game.white.name} vs ${bundle.game.black.name}`,
+            short_label:
+              bundle.game.user_color === 'w'
+                ? bundle.game.black.name
+                : bundle.game.user_color === 'b'
+                  ? bundle.game.white.name
+                  : null,
+          }
+        : null;
+    const session = new PracticeSession(this.source, { fen: startFen, userColor: color, rating, origin });
     await session.start();
     if (token !== this.playoutToken) return;
     this.playoutSession = session;

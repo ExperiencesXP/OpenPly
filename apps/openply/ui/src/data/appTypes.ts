@@ -5,6 +5,7 @@ import type {
   CoachNote,
   Game,
   GameAnalysis,
+  GameOrigin,
   GameResult,
   MoveClass,
   MoveRecord,
@@ -38,7 +39,7 @@ export interface BranchGradeInput {
  * deeplink.rs); field names are snake_case except the events, which are camelCase on the wire.
  */
 
-export type Platform = 'chesscom' | 'lichess' | 'otb' | 'unknown';
+export type Platform = 'chesscom' | 'lichess' | 'otb' | 'unknown' | 'practice';
 
 /** Platforms an account can be linked for. */
 export type AccountPlatform = 'chesscom' | 'lichess';
@@ -48,6 +49,7 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
   lichess: 'Lichess',
   otb: 'Over the board',
   unknown: 'Other',
+  practice: 'Practice',
 };
 
 export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
@@ -64,6 +66,7 @@ export interface GameQuery {
   player?: string | null;
   opening_eco?: string | null;
   tag?: string | null;
+  exclude_tag?: string | null;
   favourite_only?: boolean;
   analysed_only?: boolean;
   started_after?: number | null;
@@ -95,6 +98,7 @@ export interface LibraryRow {
   owner_side?: OwnerSide | null;
   time_control_raw?: string | null;
   opening?: { eco: string | null; name: string } | null;
+  origin?: GameOrigin | null;
   favourite?: boolean;
   analysis_depth?: number | null;
   ply_count?: number;
@@ -609,6 +613,7 @@ export interface PracticeGameInput {
   result: GameResult;
   started_at: number;
   moves: MoveRecord[];
+  origin?: GameOrigin | null;
 }
 
 export interface PracticeMistake {

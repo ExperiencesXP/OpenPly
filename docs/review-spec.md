@@ -564,7 +564,8 @@ turn their games into the user's games.
 A game's owner side is derived at query time from its platform and player names against owned
 accounts on the **same platform**, case-insensitively: White, Black, Both, or Neither. Unknown and
 over-the-board platforms never match. PGN `Site`/`Link` headers supply the platform when present.
-The stored import-time `games.user_color` is only a legacy hint, not the authority. The public
+The stored import-time `games.user_color` is only a legacy hint, not the authority (practice
+games are the exception: their stored colour names the player who practised). The public
 `user_color` remains `Some` only for exactly one owner side, so review orientation, practice,
 puzzles and other existing callers do not treat an ambiguous game as one-sided.
 
@@ -575,3 +576,24 @@ score filters still include them. Rows for Both and Neither show the plain score
 "both yours" or "not yours" marker. Insights excludes both cases and reports them as unattributed.
 Highest-accuracy and highest-rated sorts use the one owned side, with **White as the documented
 fallback for Both and Neither**, matching the previous unknown-side behaviour.
+
+## Practice and play-out games
+
+Games created by **Play out** in Review or **Practise this position** in Train are stored with
+`platform = practice`, the tag `practice`, and the colour the user played. They are the user's own
+by construction, so their owner side comes from that stored colour rather than a linked account:
+a practice row reads **You vs OpenPly Engine**, never "not yours", and its accuracy is the user's.
+
+When the session began inside another game, the record carries `origin { game_id, ply, label }`
+(plus the source opponent for a compact row). The review summary, the opening card and the
+Library row then say **Ply n from <source game>** (instead of "Unknown opening"), with the source
+title linking to that game's review at the same ply. A session started from a bare FEN has no
+origin and keeps the ordinary opening behaviour.
+Practice games archived before the field existed are repaired once at startup by finding their
+start position in the newest earlier game that contains it; a position that is not found is left
+without an origin rather than guessed.
+
+Practice games are hidden from the Library by default because they are played from positions the
+user has already seen, so their accuracy is not comparable with real games. The filter panel's
+**Practice** toggle shows only them; Insights continues to exclude every `practice`-tagged game
+from its claims and its archive total.

@@ -104,6 +104,7 @@ pub fn game() -> Game {
             })
             .collect(),
         opening: None,
+        origin: None,
         pgn: "[Event \"Test\"]\n\n1. f3 e5 2. g4 Qh4# 0-1\n".into(),
         tags: vec!["mate".into()],
         favourite: false,
