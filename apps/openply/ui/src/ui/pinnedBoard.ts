@@ -1,27 +1,19 @@
-import { Chessground } from '@lichess-org/chessground';
-import type { Api } from '@lichess-org/chessground/api';
 import { formatScore } from '../logic/evalmath';
 import { isSpoilerHidden } from '../logic/spoilerFree';
-import { orientation, turnOf } from '../state/selectors';
+import { orientation } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { escapeHtml, icons } from './icons';
+import { renderMiniBoard } from './miniBoard';
 
-/** Side-by-side view-only pinned comparison board. */
+/**
+ * Side-by-side view-only pinned comparison board. It is a static mini board (miniBoard.ts): it
+ * never takes input, so it has no Chessground instance whose cached size could go stale.
+ */
 export class PinnedBoardView {
-  private cg: Api | null = null;
   private hostEl: HTMLElement | null = null;
   private lastKey = '';
-  private lastSize = 0;
 
-  constructor(private readonly root: HTMLElement) {
-    new ResizeObserver(() => this.redraw()).observe(root);
-  }
-
-  redraw(): void {
-    if (!this.cg) return;
-    this.cg.state.dom.bounds.clear();
-    this.cg.redrawAll();
-  }
+  constructor(private readonly root: HTMLElement) {}
 
   update(s: AppState): void {
     const pinned = s.pinnedBoard;
@@ -29,8 +21,6 @@ export class PinnedBoardView {
       this.root.hidden = true;
       if (this.lastKey) {
         this.lastKey = '';
-        this.cg?.destroy();
-        this.cg = null;
         this.hostEl = null;
         this.root.innerHTML = '';
       }
@@ -46,7 +36,7 @@ export class PinnedBoardView {
     if (key === this.lastKey) return;
     this.lastKey = key;
 
-    if (!this.cg || !this.hostEl) {
+    if (!this.hostEl) {
       this.root.innerHTML = `
         <header class="pinned-head">
           <div class="pinned-title">
@@ -61,14 +51,6 @@ export class PinnedBoardView {
         </header>
         <div class="pinned-sq"><div class="cg-host"></div></div>`;
       this.hostEl = this.root.querySelector<HTMLElement>('.cg-host');
-      if (this.hostEl) {
-        this.cg = Chessground(this.hostEl, {
-          viewOnly: true,
-          coordinates: true,
-          animation: { enabled: false },
-          highlight: { lastMove: true, check: true },
-        });
-      }
     }
 
     const labelEl = this.root.querySelector<HTMLElement>('.pinned-label');
@@ -84,16 +66,8 @@ export class PinnedBoardView {
       sqEl.style.height = `${size}px`;
     }
 
-    const turn = turnOf(pinned.fen) === 'w' ? 'white' : 'black';
-    this.cg?.set({
-      fen: pinned.fen,
-      orientation: orient,
-      turnColor: turn,
-      lastMove: pinned.lastMove ? (pinned.lastMove as never) : undefined,
-    });
-    if (size !== this.lastSize) {
-      this.lastSize = size;
-      requestAnimationFrame(() => this.redraw());
+    if (this.hostEl) {
+      renderMiniBoard(this.hostEl, { fen: pinned.fen, orientation: orient, lastMove: pinned.lastMove ?? null, coordinates: true });
     }
   }
 }
