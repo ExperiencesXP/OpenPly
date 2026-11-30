@@ -17,7 +17,10 @@ import {
   cloudSection,
   handleLabelChange,
   handleSettingsAction,
+  handleVoiceChange,
+  handleVoiceInput,
   layersSection,
+  voiceSection,
 } from './settings';
 
 interface Deps {
@@ -43,6 +46,7 @@ const SECTIONS: [string, string][] = [
   ['cloud', 'Cloud'],
   ['analysis', 'Analysis'],
   ['review', 'Review'],
+  ['voice', 'Voice'],
   ['appearance', 'Appearance'],
   ['names', 'Class names'],
   ['accounts', 'Accounts'],
@@ -88,6 +92,7 @@ export class SettingsView {
       { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
+      { id: 'voice', title: 'Voice', el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_options, deps.ctl.voice.voices().map((v) => v.name)]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
       { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },
       { id: 'names', title: 'Class names', el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
       { id: 'accounts', title: 'Accounts', el: inner('accounts'), key: () => 'static', html: () => '<section><h3>Accounts</h3><p class="set-hint pad">Linked accounts keep the library in step with chess.com and Lichess.</p><div id="setAcct"></div></section>', after: () => this.mountAccounts() },
@@ -96,6 +101,7 @@ export class SettingsView {
     ];
     this.bind();
     deps.ctl.store.subscribe(() => this.render());
+    deps.ctl.voice.onVoicesChanged(() => this.render());
     deps.live.on(() => this.scheduleEngineRefresh());
     this.render();
   }
@@ -336,6 +342,7 @@ export class SettingsView {
     this.host.addEventListener('input', (e) => {
       // The slider's readout follows the thumb; nothing is saved until it is let go.
       const t = e.target as HTMLInputElement;
+      if (handleVoiceInput(t, this.host)) return;
       if (!t.classList?.contains('thr-range')) return;
       const n = Number(t.value);
       const value = this.host.querySelector<HTMLElement>('[data-thr-value]');
@@ -349,6 +356,7 @@ export class SettingsView {
         void this.saveEngine({ engine_threads: n }, `Using ${n} ${n === 1 ? 'thread' : 'threads'}. A new count applies from the next game.`);
         return;
       }
+      if (handleVoiceChange(ctl, t, this.host)) return;
       handleLabelChange(ctl, t, this.host);
     });
     this.host.addEventListener('submit', (e) => {

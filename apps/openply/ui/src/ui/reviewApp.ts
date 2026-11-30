@@ -38,7 +38,7 @@ import {
   renderSessionBar,
   renderSessionSetupPanel,
 } from './reviewPanels';
-import { handleLabelChange, handleSettingsAction, renderSettings } from './settings';
+import { handleLabelChange, handleSettingsAction, handleVoiceChange, handleVoiceInput, renderSettings } from './settings';
 import { SummaryView } from './summary';
 import { renderReviewTools, reviewTools } from './reviewTools';
 import { ShareImageDialog } from './shareImage';
@@ -145,6 +145,8 @@ export class ReviewApp {
     this.host.innerHTML = SHELL;
     this.root = this.$('appRoot');
     const ctl = this.ctl;
+    // The platform loads its voices late; rebuild an open settings drawer when they arrive.
+    ctl.voice.onVoicesChanged(() => this.renderSettings(this.store.state));
     this.board = new BoardView(this.$('board'), ctl);
     this.evalbar = new EvalBar(this.$('evalbar'));
     this.bars = new PlayerBars(this.$('pbarTop'), this.$('pbarBottom'));
@@ -491,10 +493,10 @@ export class ReviewApp {
     // Typing into a label field must not rebuild the panel, so labels are excluded from the key.
     const { class_labels: _labels, ...rest } = s.settings;
     void _labels;
-    const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(','), !!s.bundle]) : '';
+    const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(','), !!s.bundle, this.ctl.voice.voices().length]) : '';
     if (key === this.lastSettingsKey) return;
     this.lastSettingsKey = key;
-    host.innerHTML = s.settingsOpen ? renderSettings(s) : '';
+    host.innerHTML = s.settingsOpen ? renderSettings(s, this.ctl.voice.menu()) : '';
     host.classList.toggle('is-open', s.settingsOpen);
     if (s.settingsOpen) host.querySelector<HTMLElement>('.drawer')?.focus();
   }
@@ -522,8 +524,11 @@ export class ReviewApp {
         void ctl.startPlayout({ rating: val === 'full' ? null : Number(val) });
         return;
       }
+      if (handleVoiceChange(ctl, target, root)) return;
       handleLabelChange(ctl, target as HTMLInputElement, root);
     });
+
+    root.addEventListener('input', (e) => handleVoiceInput(e.target as HTMLInputElement, root));
 
     const hover = (e: Event, on: boolean) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-hover-uci],[data-hover-square]');
