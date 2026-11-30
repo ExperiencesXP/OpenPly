@@ -52,6 +52,8 @@ import type { ExploreState, PendingGame, Store, Variation } from './store';
 
 const AUTOPLAY_MS = 1250;
 const VARIATION_MS = 850;
+/** How far into the game the cloud walk looks; the cloud rarely knows positions past this. */
+const CLOUD_OPENING_PLIES = 40;
 const BRANCH_DEPTH = 10;
 
 function requestFrame(fn: () => void): number {
@@ -100,6 +102,9 @@ export class Controller {
   private stopCloudPreview: (() => void) | null;
   private coverageRun = 0;
   private cloudInFlight: Promise<void> | null = null;
+  /** The load token the cloud opening walk last ran for (one walk per opened game). */
+  private cloudSweep = -1;
+  private cloudReads: { token: number; reads: Map<number, Promise<void>> } = { token: -1, reads: new Map() };
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
@@ -124,6 +129,7 @@ export class Controller {
   ) {
     this.stopCloudPreview = store.subscribe(() => {
       void this.previewCloudPosition();
+      this.maybeGradeCloudOpening();
       this.syncActivePanels();
     });
     this.unlive = live.on((p) => this.onProgress(p));
@@ -147,7 +153,18 @@ export class Controller {
     if (gameId !== this.s.gameId || ply !== this.s.ply) void this.previewCloudPosition();
   }
 
-  private async readCloudPosition(gameId: string, ply: number, token: number): Promise<void> {
+  /** One cloud request per position and opened game, however many callers want it at once. */
+  private readCloudPosition(gameId: string, ply: number, token: number): Promise<void> {
+    if (this.cloudReads.token !== token) this.cloudReads = { token, reads: new Map() };
+    const reads = this.cloudReads.reads;
+    const hit = reads.get(ply);
+    if (hit) return hit;
+    const read = this.fetchCloudPosition(gameId, ply, token).finally(() => reads.delete(ply));
+    reads.set(ply, read);
+    return read;
+  }
+
+  private async fetchCloudPosition(gameId: string, ply: number, token: number): Promise<void> {
     const lookup = this.source.reviewCloudEval;
     if (!lookup) return;
     let evaluation: PositionEvaluation | null = null;
@@ -300,6 +317,7 @@ export class Controller {
       gameId: id,
       bundle: null,
       cloudPreview: {},
+      cloudGrades: {},
       positionPreviews: {},
       checkingCoverage: false,
       searchingPosition: false,
@@ -483,6 +501,67 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
+  }
+
+  /**
+   * Grade the opening moves the Lichess cloud covers while the local engine is still busy: walk
+   * the mainline from the start, read the cloud evaluation of each position, and grade every move
+   * whose positions on both sides have one. The walk stops at the first position the cloud does
+   * not know (its coverage is the popular opening tree), or when the first local pass lands.
+   */
+  /** Start the cloud walk once per opened game, including when cloud evaluations are turned on later. */
+  private maybeGradeCloudOpening(): void {
+    const { bundle, gameId, settings } = this.s;
+    if (this.cloudSweep === this.loadToken || !settings.cloud_evals || !bundle || hasEngineAnalysis(bundle)) return;
+    void this.gradeCloudOpening(gameId, this.loadToken);
+  }
+
+  async gradeCloudOpening(id: string, token: number): Promise<void> {
+    const isCurrent = () =>
+      !!this.stopCloudPreview && token === this.loadToken && this.s.gameId === id &&
+      !!this.s.settings.cloud_evals && !!this.s.bundle && !hasEngineAnalysis(this.s.bundle);
+    if (!this.source.reviewCloudEval || !isCurrent() || this.cloudSweep === token) return;
+    this.cloudSweep = token;
+    try {
+      await this.walkCloudOpening(id, token, isCurrent);
+    } finally {
+      // Turning cloud evaluations off stops the walk; turning them back on starts a fresh one.
+      if (!this.s.settings.cloud_evals && this.cloudSweep === token) this.cloudSweep = -1;
+    }
+  }
+
+  private async walkCloudOpening(id: string, token: number, isCurrent: () => boolean): Promise<void> {
+    const bundle = this.s.bundle!;
+    const game = bundle.game;
+    const last = Math.min(game.moves.length, CLOUD_OPENING_PLIES);
+    for (let ply = 0; ply <= last; ply++) {
+      if (!Object.hasOwn(this.s.cloudPreview, ply)) await this.readCloudPosition(id, ply, token);
+      if (!isCurrent()) return;
+      const after = this.s.cloudPreview[ply];
+      if (!after?.lines.length) return;
+      if (ply === 0 || this.s.cloudGrades[ply]) continue;
+      const before = this.s.cloudPreview[ply - 1] ?? null;
+      const move = game.moves[ply - 1];
+      const position = bundle.positions[ply - 1];
+      if (!before || !move || !position) return;
+      const input = { game, ply, uci: move.uci, san: move.san, fenBefore: position.fen_before, before, after };
+      const local = makeBranchFeedback(input);
+      if (!local.analysis) continue;
+      const think = move.think_ms ?? null;
+      this.store.set({
+        cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis: { ...local.analysis, think_ms: think }, note: local.note, confirmed: false } },
+      });
+      const grade = this.source.gradeBranchMove;
+      if (!grade) continue;
+      try {
+        const result = await grade.call(this.source, input);
+        if (!isCurrent()) return;
+        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: think };
+        this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis, note: result.note, confirmed: true } } });
+      } catch {
+        // Keep the provisional grade; the first local pass replaces it anyway.
+      }
+    }
   }
 
   /**

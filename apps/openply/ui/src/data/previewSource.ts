@@ -90,6 +90,8 @@ Games against chess.com's bots are explicitly exempt from that rule.
 Enabling this is your own decision, not OpenPly's. You are responsible for how you use it, and a platform may close an account it finds breaking its own policy. OpenPly keeps the setting off until you confirm this warning.`;
 
 const TEMPLATES = ['game-1', 'game-2', 'game-3'] as const;
+/** Positions (from the start) the preview's stand-in for the Lichess cloud answers. */
+const PREVIEW_CLOUD_PLIES = 14;
 const USER = 'thibault';
 const SETTINGS_KEY = 'openply.preview.settings.v2';
 const ACCOUNTS_KEY = 'openply.preview.accounts.v1';
@@ -455,6 +457,31 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
     const coach = buildCoachNotes(game, analysis, tpl.positions);
     return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles, openings: previewOpeningHistory(game) };
+  }
+
+  /**
+   * Browser preview of the Lichess cloud: the fixtures' own evaluations, but only for opening
+   * positions (the cloud's real coverage thins out after the first moves). Never invents a score.
+   */
+  async cloudEvalFen(fen: string): Promise<PositionEvaluation | null> {
+    await this.ready;
+    if (!(await this.getSettings()).cloud_evals) return null;
+    const key = fen.split(' ').slice(0, 4).join(' ');
+    for (const template of TEMPLATES) {
+      const bundle = await this.templateBundle(template);
+      const index = bundle.positions.findIndex((p) => p.fen_before.split(' ').slice(0, 4).join(' ') === key);
+      if (index < 0 || index >= PREVIEW_CLOUD_PLIES) continue;
+      const hit = positionEvaluationAt(bundle, bundle.positions[index]!.fen_before);
+      if (hit?.lines.length) return { ...hit, fen };
+    }
+    return null;
+  }
+
+  async reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
+    const game = await this.getGame(id);
+    let fen = game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    if (ply > 0) fen = game.moves[ply - 1]?.fen_after ?? '';
+    return fen ? this.cloudEvalFen(fen) : null;
   }
 
   /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */

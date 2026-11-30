@@ -55,7 +55,30 @@ export function totalPlies(s: AppState): number {
 export function displayPlies(s: AppState): PlyAnalysis[] {
   const bundle = s.bundle;
   if (!bundle) return [];
-  return hasEngineAnalysis(bundle) ? bundle.analysis.plies : ungradedPlies(bundle.game);
+  if (hasEngineAnalysis(bundle)) return bundle.analysis.plies;
+  const plies = ungradedPlies(bundle.game);
+  return s.settings.cloud_evals ? plies.map((p) => s.cloudGrades[p.ply]?.analysis ?? p) : plies;
+}
+
+/**
+ * Whether move `ply` has a grade to show: every move once the engine has analysed the game,
+ * before that only the opening moves graded from the Lichess cloud.
+ */
+export function isGraded(s: AppState, ply: number): boolean {
+  if (!s.bundle) return false;
+  return hasEngineAnalysis(s.bundle) || (!!s.settings.cloud_evals && !!s.cloudGrades[ply]);
+}
+
+/** The provisional cloud grade of move `ply`, only while the game has no engine analysis. */
+export function cloudGradeAt(s: AppState, ply: number) {
+  if (!s.bundle || hasEngineAnalysis(s.bundle) || !s.settings.cloud_evals) return null;
+  return s.cloudGrades[ply] ?? null;
+}
+
+/** A key that changes whenever the provisional cloud grades do (for render caches). */
+export function cloudGradesRev(s: AppState): string {
+  if (!s.bundle || hasEngineAnalysis(s.bundle) || !s.settings.cloud_evals) return '';
+  return Object.entries(s.cloudGrades).map(([ply, g]) => `${ply}${g.analysis.class[0]}${g.confirmed ? '+' : ''}`).join(',');
 }
 
 export function plyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
