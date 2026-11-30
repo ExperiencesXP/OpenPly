@@ -187,6 +187,10 @@ export class TauriSource implements AppSource {
     await call<void>('set_account_owner', { platform, username, is_owner: isOwner });
   }
 
+  async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {
+    await call<void>('set_account_auto_sync', { platform, username, minutes });
+  }
+
   async removeAccount(platform: string, username: string): Promise<void> {
     await call<void>('remove_account', { platform, username });
   }

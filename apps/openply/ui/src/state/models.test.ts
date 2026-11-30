@@ -21,6 +21,9 @@ function fakeAccounts() {
       setAccountOwner: vi.fn(async (platform: string, username: string, isOwner: boolean) => {
         list = list.map((a) => (a.platform === platform && a.username.toLowerCase() === username.toLowerCase() ? { ...a, is_owner: isOwner } : a));
       }),
+      setAccountAutoSync: vi.fn(async (platform: string, username: string, minutes: number | null) => {
+        list = list.map((a) => (a.platform === platform && a.username.toLowerCase() === username.toLowerCase() ? { ...a, auto_sync_minutes: minutes } : a));
+      }),
       removeAccount: vi.fn(async (platform: string, username: string) => {
         list = list.filter((a) => !(a.platform === platform && a.username === username));
       }),
@@ -113,6 +116,68 @@ describe('AccountsModel', () => {
     await model.remove('lichess', 'thibault');
     expect(model.state.accounts).toEqual([]);
     expect(model.state.results[accountKey('lichess', 'thibault')]).toBeUndefined();
+  });
+
+  it('stores the auto-sync interval and syncs a newly enabled account that is due', async () => {
+    const { source } = fakeAccounts();
+    const model = new AccountsModel(source, { autoSync: false });
+    await model.link('lichess', 'thibault', false);
+    // Not started (autoSync: false): the setting is saved, nothing runs on its own.
+    await model.setAutoSync('lichess', 'thibault', 60);
+    expect(source.setAccountAutoSync).toHaveBeenCalledWith('lichess', 'thibault', 60);
+    expect(model.state.accounts[0]?.auto_sync_minutes).toBe(60);
+    expect(source.syncAccount).not.toHaveBeenCalled();
+    await model.runAutoSync(true);
+    expect(source.syncAccount).toHaveBeenCalledTimes(1);
+    expect(model.state.syncing).toEqual([]);
+  });
+
+  it('syncs only the auto-sync accounts that are due, one at a time', async () => {
+    const { source, list } = fakeAccounts();
+    const now = 1_800_000_000_000;
+    const model = new AccountsModel(source, { autoSync: false, now: () => now });
+    await model.link('lichess', 'manual', false);
+    await model.link('lichess', 'fresh', false);
+    await model.link('chesscom', 'stale', false);
+    await model.setAutoSync('lichess', 'fresh', 60);
+    await model.setAutoSync('chesscom', 'stale', 60);
+    for (const a of list()) {
+      a.last_sync_at = a.username === 'fresh' ? now - 10 * 60_000 : now - 2 * 3_600_000;
+    }
+    await model.refresh();
+    let running = 0;
+    let most = 0;
+    source.syncAccount.mockImplementation(async () => {
+      running++;
+      most = Math.max(most, running);
+      await Promise.resolve();
+      running--;
+      return outcome;
+    });
+    await model.runAutoSync(false);
+    expect(source.syncAccount.mock.calls).toEqual([['chesscom', 'stale']]);
+    // At start-up the fresh one (synced 10 min ago) is caught up too; the manual one never is.
+    source.syncAccount.mockClear();
+    await model.runAutoSync(true);
+    expect(source.syncAccount.mock.calls).toEqual([['lichess', 'fresh']]);
+    expect(most).toBe(1);
+  });
+
+  it('waits a full interval before retrying a failed automatic sync', async () => {
+    const { source } = fakeAccounts();
+    let now = 1_800_000_000_000;
+    const model = new AccountsModel(source, { autoSync: false, now: () => now });
+    await model.link('lichess', 'offline', false);
+    await model.setAutoSync('lichess', 'offline', 30);
+    source.syncAccount.mockRejectedValue(new Error('network unreachable'));
+    await model.runAutoSync(true);
+    expect(source.syncAccount).toHaveBeenCalledTimes(1);
+    now += 60_000;
+    await model.runAutoSync(false);
+    expect(source.syncAccount).toHaveBeenCalledTimes(1);
+    now += 30 * 60_000;
+    await model.runAutoSync(false);
+    expect(source.syncAccount).toHaveBeenCalledTimes(2);
   });
 
   it('reports a read error instead of an empty list', async () => {

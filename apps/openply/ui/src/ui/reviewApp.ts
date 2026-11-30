@@ -251,6 +251,7 @@ export class ReviewApp {
     }
     const spoilerHidden = isSpoilerHidden(s);
     root.dataset['layout'] = L.mode;
+    root.dataset['tall'] = L.tall ? 'yes' : 'no';
     root.dataset['screen'] = s.screen;
     root.dataset['mode'] = s.playout ? 'playout' : s.compare ? 'compare' : s.threat ? 'threat' : s.explore ? 'explore' : s.retry ? 'retry' : spoilerHidden ? 'spoiler' : 'review';
     root.dataset['pinned'] = wantPinned ? 'yes' : 'no';

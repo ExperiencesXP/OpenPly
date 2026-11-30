@@ -13,12 +13,14 @@ import type {
 } from '../data/insightsTypes';
 import type { Color, Speed } from '../data/types';
 import { isTerminal } from './library';
+import { PERIODS, periodSince, type PeriodKey } from './periods';
+
+export { PERIODS, type PeriodKey };
 
 /** Pure logic of the Insights screen: filters, view state, claim wording, table sorting, the analyse-rest queue. */
 
 /* ----------------------------------------------------------------------- filters */
 
-export type PeriodKey = 'all' | '3d' | '7d' | '30d' | '90d' | '365d';
 
 export interface InsightsFilters {
   speed: Speed | '';
@@ -28,27 +30,17 @@ export interface InsightsFilters {
 
 export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = { speed: '', colour: '', period: 'all' };
 
-export const PERIODS: { key: PeriodKey; label: string; days: number | null }[] = [
-  { key: 'all', label: 'All time', days: null },
-  { key: '3d', label: 'Last 3 days', days: 3 },
-  { key: '7d', label: 'Last 7 days', days: 7 },
-  { key: '30d', label: 'Last 30 days', days: 30 },
-  { key: '90d', label: 'Last 90 days', days: 90 },
-  { key: '365d', label: 'Last year', days: 365 },
-];
-
 export function activeInsightsFilters(f: InsightsFilters): number {
   return (f.speed ? 1 : 0) + (f.colour ? 1 : 0) + (f.period !== 'all' ? 1 : 0);
 }
 
 /** The wire filter for the screen's filters. `now` and the timezone offset are explicit for tests. */
 export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin: number): InsightsFilterWire {
-  const days = PERIODS.find((p) => p.key === f.period)?.days ?? null;
   return {
     speed: f.speed || null,
     color: f.colour || null,
     platform: null,
-    since_ms: days == null ? null : now - days * 86_400_000,
+    since_ms: periodSince(f.period, now),
     tz_offset_min: tzOffsetMin,
   };
 }
