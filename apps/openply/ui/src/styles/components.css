@@ -1040,6 +1040,50 @@
   color: var(--text-faint);
 }
 
+/* ---------- Read-aloud voice ---------- */
+.voice-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.voice-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+.voice-select:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.voice-range {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) 5ch;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+}
+.voice-slider {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.voice-range output {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
 /* ---------- Promotion chooser ---------- */
 .promo-scrim {
   position: absolute;

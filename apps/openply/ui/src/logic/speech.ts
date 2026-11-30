@@ -1,0 +1,213 @@
+/**
+ * Turning coach text into something a speech synthesiser reads well, and choosing the voice.
+ *
+ * Synthesisers read chess notation badly: "Nxe5+" comes out as "N x e 5 plus" and "+1.20" as
+ * "plus one point two zero". The helpers here spell moves and scores the way a person would say
+ * them, split long text into sentences (some engines cut an utterance off after ~15 seconds), and
+ * rank the platform's voices so the default is a natural-sounding one rather than whatever the
+ * system lists first.
+ */
+import type { MoveClass, ReviewSettings, Span } from '../data/types';
+import { resolveClassTokens } from '../ui/format';
+
+const PIECES: Record<string, string> = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
+
+/** "Nxe5+" -> "knight takes e5, check"; "O-O" -> "castles kingside"; "e8=Q#" -> "e8 promotes to queen, checkmate". */
+export function sanToSpeech(san: string): string {
+  let s = san.trim().replace(/[!?]+$/, '');
+  let suffix = '';
+  if (s.endsWith('#')) {
+    suffix = ', checkmate';
+    s = s.slice(0, -1);
+  } else if (s.endsWith('+')) {
+    suffix = ', check';
+    s = s.slice(0, -1);
+  }
+  if (/^(O-O-O|0-0-0)$/.test(s)) return `castles queenside${suffix}`;
+  if (/^(O-O|0-0)$/.test(s)) return `castles kingside${suffix}`;
+
+  const m = /^([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=?([QRBN]))?$/.exec(s);
+  if (!m) return `${san}`;
+  const [, piece, fromFile, fromRank, capture, to, promo] = m;
+  const words: string[] = [];
+  if (piece) words.push(PIECES[piece] as string);
+  const from = `${fromFile ?? ''}${fromRank ?? ''}`;
+  if (from) words.push(from);
+  if (capture) words.push('takes');
+  else if (piece && from) words.push('to');
+  words.push(to as string);
+  if (promo) words.push(`promotes to ${PIECES[promo]}`);
+  return `${words.join(' ')}${suffix}`;
+}
+
+/** "+1.20" -> "plus 1.2"; "−0.50" -> "minus 0.5"; "#3" / "M3" -> "mate in 3"; "#-2" -> "mated in 2". */
+export function evalToSpeech(text: string): string {
+  const t = text.trim().replace(/−/g, '-');
+  const mate = /^[+-]?(?:#|M)(-)?(\d+)$/i.exec(t) ?? /^(-)(?:#|M)(\d+)$/i.exec(t);
+  if (mate) {
+    const n = Number(mate[2]);
+    const against = mate[1] === '-' || t.startsWith('-');
+    return `${against ? 'mated' : 'mate'} in ${n}`;
+  }
+  const num = /^([+-])?(\d+(?:\.\d+)?)$/.exec(t);
+  if (num) {
+    const value = String(Number(num[2]));
+    if (value === '0') return 'level';
+    return `${num[1] === '-' ? 'minus' : 'plus'} ${value}`;
+  }
+  return text.replace(/−/g, 'minus ');
+}
+
+/** Coach spans as text for the voice: class tokens resolved, moves and scores spelled out. */
+export function spansToSpeech(spans: Span[], cls: MoveClass, settings: Pick<ReviewSettings, 'class_labels'>): string {
+  return spans
+    .map((s) => {
+      switch (s.kind) {
+        case 'text':
+          return resolveClassTokens(s.text, cls, settings).replace(/−/g, 'minus ');
+        case 'move':
+          return sanToSpeech(s.san);
+        case 'eval':
+          return evalToSpeech(s.text);
+        case 'square':
+          return s.text;
+      }
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Join the parts of a card into one paragraph, one sentence per part. */
+export function joinSentences(parts: string[]): string {
+  return parts
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => (/[.!?]$/.test(p) ? p : `${p}.`))
+    // Capitalise sentences, but not a square ("e4 is book" must not become "E4").
+    .map((p) => (/^[a-h][1-8]/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1)))
+    .join(' ');
+}
+
+/**
+ * Split text into utterances of at most `max` characters, on sentence ends where possible. Chrome
+ * and WebView2 stop speaking a single long utterance after about fifteen seconds.
+ */
+export function chunkForSpeech(text: string, max = 220): string[] {
+  const sentences = text.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+  const out: string[] = [];
+  let cur = '';
+  const push = (s: string) => {
+    if (s) out.push(s);
+  };
+  for (const sentence of sentences) {
+    if (sentence.length > max) {
+      push(cur);
+      cur = '';
+      // A very long sentence: break on commas, then on spaces.
+      let rest = sentence;
+      while (rest.length > max) {
+        const cut = Math.max(rest.lastIndexOf(', ', max), rest.lastIndexOf(' ', max));
+        const at = cut > max / 3 ? cut + 1 : max;
+        push(rest.slice(0, at).trim());
+        rest = rest.slice(at).trim();
+      }
+      cur = rest;
+      continue;
+    }
+    if (cur && cur.length + 1 + sentence.length > max) {
+      push(cur);
+      cur = sentence;
+    } else {
+      cur = cur ? `${cur} ${sentence}` : sentence;
+    }
+  }
+  push(cur);
+  return out;
+}
+
+/* ---------------------------------------------------------------- voices */
+
+/** The parts of `SpeechSynthesisVoice` the ranking reads; plain objects in tests. */
+export interface VoiceLike {
+  name: string;
+  lang: string;
+  localService: boolean;
+  default: boolean;
+  voiceURI?: string;
+}
+
+/** What the settings' voice section needs to know about the platform's speech synthesis. */
+export interface VoiceMenu {
+  supported: boolean;
+  /** English voices, best first (see `rankVoices`). */
+  voices: VoiceLike[];
+  /** The voice "Automatic" resolves to right now. */
+  auto: VoiceLike | null;
+}
+
+export type VoiceQuality = 'natural' | 'enhanced' | 'standard' | 'basic';
+
+const NATURAL = /\b(natural|neural|online|wavenet|journey|studio|polyglot)\b/i;
+const ENHANCED = /\b(premium|enhanced|siri)\b|\bgoogle\b/i;
+// eSpeak and macOS's novelty voices are the ones people mean by "robotic".
+const BASIC = /espeak|mbrola|\bcompact\b|albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|princess|pipe organ/i;
+
+export function voiceQuality(v: VoiceLike): VoiceQuality {
+  if (BASIC.test(v.name)) return 'basic';
+  if (NATURAL.test(v.name)) return 'natural';
+  if (ENHANCED.test(v.name)) return 'enhanced';
+  return 'standard';
+}
+
+const QUALITY_SCORE: Record<VoiceQuality, number> = { natural: 300, enhanced: 200, standard: 100, basic: 0 };
+
+/** How well a voice's language matches the reader's: exact locale, same language, or neither. */
+function langScore(voiceLang: string, wanted: string): number {
+  const v = voiceLang.toLowerCase().replace('_', '-');
+  const w = wanted.toLowerCase().replace('_', '-');
+  if (v === w) return 2;
+  if (v.split('-')[0] === w.split('-')[0]) return 1;
+  return 0;
+}
+
+/**
+ * Voices in the order to offer them: the reader's language first (the coach writes English, so
+ * English when the reader's language has no voice), then by quality, the system default breaking
+ * ties. Voices in other languages are dropped; they would read English text with a foreign accent.
+ */
+export function rankVoices<V extends VoiceLike>(voices: readonly V[], preferredLang = 'en-US'): V[] {
+  const wanted = preferredLang.toLowerCase().startsWith('en') ? preferredLang : 'en-US';
+  return voices
+    .filter((v) => langScore(v.lang, 'en') > 0)
+    .map((v, i) => ({ v, i, score: langScore(v.lang, wanted) * 1000 + QUALITY_SCORE[voiceQuality(v)] + (v.default ? 10 : 0) + (v.localService ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map((x) => x.v);
+}
+
+/** The voice to speak with: the saved one when it still exists, otherwise the best ranked. */
+export function pickVoice<V extends VoiceLike>(voices: readonly V[], name: string | null | undefined, preferredLang?: string): V | null {
+  if (name) {
+    const saved = voices.find((v) => v.name === name);
+    if (saved) return saved;
+  }
+  return rankVoices(voices, preferredLang)[0] ?? null;
+}
+
+export const QUALITY_LABEL: Record<VoiceQuality, string> = {
+  natural: 'Natural',
+  enhanced: 'Enhanced',
+  standard: 'Standard',
+  basic: 'Basic',
+};
+
+export const RATE_RANGE = { min: 0.6, max: 1.6, step: 0.05 } as const;
+export const PITCH_RANGE = { min: 0.7, max: 1.3, step: 0.05 } as const;
+
+export function clampRate(n: number): number {
+  return Number.isFinite(n) ? Math.min(RATE_RANGE.max, Math.max(RATE_RANGE.min, n)) : 1;
+}
+
+export function clampPitch(n: number): number {
+  return Number.isFinite(n) ? Math.min(PITCH_RANGE.max, Math.max(PITCH_RANGE.min, n)) : 1;
+}

@@ -294,6 +294,8 @@ export interface ReviewSettings {
   eval_bar_location: EvalBarLocation;
   coach_avatar: boolean;
   voice: boolean;
+  /** Read-aloud voice, speed and pitch; absent/`null` = the most natural voice at normal pace. */
+  voice_options?: VoiceOptions | null;
   theme: ThemeName;
   accuracy_method: AccuracyMethod;
   /** Optional layer (spec 3.2): small marker on turning-point moves. */
@@ -322,6 +324,18 @@ export interface ReviewSettings {
   /** Optional OAuth token for the Lichess-games opening explorer; masters needs none. */
   lichess_explorer_token?: string | null;
 }
+
+/** Mirrors `settings::VoiceOptions` in the desktop shell. */
+export interface VoiceOptions {
+  /** `SpeechSynthesisVoice.name`; `null` = pick automatically. */
+  name: string | null;
+  /** 1 = normal. */
+  rate: number;
+  /** 1 = the voice's own. */
+  pitch: number;
+}
+
+export const DEFAULT_VOICE_OPTIONS: VoiceOptions = { name: null, rate: 1, pitch: 1 };
 
 export interface EngineDepths {
   fast: number;

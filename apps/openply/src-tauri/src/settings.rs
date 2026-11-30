@@ -23,6 +23,8 @@ pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
 pub const KEY_VOICE: &str = "voice";
+/// Read-aloud voice, speed and pitch. Absent = the best voice the system offers, at normal pace.
+pub const KEY_VOICE_OPTIONS: &str = "voice.options";
 pub const KEY_THEME: &str = "theme";
 pub const KEY_ACCURACY_METHOD: &str = "accuracy_method";
 pub const KEY_TURNING_POINT_LAYER: &str = "turning_point_layer";
@@ -123,6 +125,25 @@ impl EngineDepths {
     }
 }
 
+/// How the coach is read aloud. The voice itself is one the platform's speech synthesis offers, so
+/// it is stored by name and matched again on load; an unknown name falls back to the automatic pick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceOptions {
+    /// `SpeechSynthesisVoice.name`. `None` = pick the most natural voice for the language.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Speaking rate, 1.0 = normal.
+    #[serde(default = "one")]
+    pub rate: f32,
+    /// Pitch, 1.0 = the voice's own.
+    #[serde(default = "one")]
+    pub pitch: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub analysis_depth: AnalysisDepth,
@@ -133,6 +154,9 @@ pub struct Settings {
     pub eval_bar_location: EvalBarLocation,
     pub coach_avatar: bool,
     pub voice: bool,
+    /// Read-aloud voice, speed and pitch. `None` = automatic voice at normal speed and pitch.
+    #[serde(default)]
+    pub voice_options: Option<VoiceOptions>,
     pub theme: ThemeName,
     pub accuracy_method: AccuracyMethod,
     pub turning_point_layer: bool,
@@ -183,6 +207,7 @@ impl Default for Settings {
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
             voice: false,
+            voice_options: None,
             theme: ThemeName::Dark,
             accuracy_method: AccuracyMethod::Lichess,
             turning_point_layer: false,
@@ -211,6 +236,7 @@ impl std::fmt::Debug for Settings {
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
             .field("voice", &self.voice)
+            .field("voice_options", &self.voice_options)
             .field("theme", &self.theme)
             .field("accuracy_method", &self.accuracy_method)
             .field("turning_point_layer", &self.turning_point_layer)
@@ -259,6 +285,7 @@ impl Settings {
         if let Some(value) = read(archive, KEY_VOICE) {
             settings.voice = value;
         }
+        settings.voice_options = read(archive, KEY_VOICE_OPTIONS);
         if let Some(value) = read(archive, KEY_THEME) {
             settings.theme = value;
         }
@@ -295,6 +322,7 @@ impl Settings {
             (KEY_EVAL_BAR_LOCATION, serde_json::to_value(&self.eval_bar_location)?),
             (KEY_COACH_AVATAR, serde_json::to_value(&self.coach_avatar)?),
             (KEY_VOICE, serde_json::to_value(&self.voice)?),
+            (KEY_VOICE_OPTIONS, serde_json::to_value(&self.voice_options)?),
             (KEY_THEME, serde_json::to_value(&self.theme)?),
             (KEY_ACCURACY_METHOD, serde_json::to_value(&self.accuracy_method)?),
             (KEY_TURNING_POINT_LAYER, serde_json::to_value(&self.turning_point_layer)?),
@@ -503,6 +531,16 @@ mod tests {
     }
 
     #[test]
+    fn voice_options_default_missing_fields() {
+        let options: VoiceOptions = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(options.name, None);
+        assert_eq!(options.rate, 1.0);
+        assert_eq!(options.pitch, 1.0);
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        assert!(json["voice_options"].is_null());
+    }
+
+    #[test]
     fn every_setting_round_trips_through_the_archive() {
         let (_dir, archive) = archive();
         let mut settings = Settings {
@@ -514,6 +552,11 @@ mod tests {
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,
             voice: true,
+            voice_options: Some(VoiceOptions {
+                name: Some("Samantha (Enhanced)".to_string()),
+                rate: 1.15,
+                pitch: 0.9,
+            }),
             theme: ThemeName::Light,
             accuracy_method: AccuracyMethod::ChessComStyle,
             turning_point_layer: true,
