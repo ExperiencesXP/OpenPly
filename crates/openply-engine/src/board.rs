@@ -26,9 +26,65 @@ pub(crate) fn apply_uci(pos: &Chess, uci: &str) -> Result<Chess, String> {
     pos.clone().play(mv).map_err(|e| e.to_string())
 }
 
+/// Terminal outcome for a position with no legal moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerminalOutcome {
+    Checkmate,
+    Stalemate,
+}
+
 /// A position no engine (or grader) can search further: checkmate or stalemate.
 pub(crate) fn is_terminal(pos: &Chess) -> bool {
-    pos.is_checkmate() || pos.is_stalemate()
+    terminal_outcome(pos).is_some()
+}
+
+pub(crate) fn terminal_outcome(pos: &Chess) -> Option<TerminalOutcome> {
+    if pos.is_checkmate() {
+        Some(TerminalOutcome::Checkmate)
+    } else if pos.is_stalemate() {
+        Some(TerminalOutcome::Stalemate)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn legal_move_count(pos: &Chess) -> usize {
+    pos.legal_moves().len()
+}
+
+/// Halfmove clock at or above which the 50-move draw horizon can affect search scores at
+/// analysis depths (24 plies from halfmove 50 is 74 < 100, leaving generous margin).
+const FIFTY_MOVE_KEY_THRESHOLD: u16 = 50;
+
+/// Position key for evaluation reuse across transpositions, repetitions, and games.
+///
+/// Fullmove count never affects an evaluation, and halfmove count only matters near the 50-move
+/// draw rule. Positions below the threshold share a 4-field EPD key; high-halfmove positions keep
+/// their halfmove clock so draw-horizon evaluations are never conflated.
+pub(crate) fn position_cache_key_from_canonical(canonical_fen: &str) -> String {
+    let mut parts = canonical_fen.split_ascii_whitespace();
+    let (Some(board), Some(turn), Some(castling), Some(ep)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return canonical_fen.trim().to_string();
+    };
+    let halfmove = parts.next();
+    let include_halfmove = halfmove
+        .and_then(|s| s.parse::<u16>().ok())
+        .is_some_and(|clock| clock >= FIFTY_MOVE_KEY_THRESHOLD);
+    if include_halfmove {
+        format!("{board} {turn} {castling} {ep} {}", halfmove.unwrap_or("0"))
+    } else {
+        format!("{board} {turn} {castling} {ep}")
+    }
+}
+
+/// Canonicalize `fen` and return its reusable position cache key.
+pub fn position_cache_key(fen: &str) -> String {
+    match parse(fen) {
+        Ok(position) => position_cache_key_from_canonical(&to_fen(&position)),
+        Err(_) => position_cache_key_from_canonical(fen.trim()),
+    }
 }
 
 #[cfg(test)]
@@ -72,8 +128,30 @@ mod tests {
         // Fool's mate.
         let mate = parse("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3").unwrap();
         assert!(is_terminal(&mate));
+        assert_eq!(terminal_outcome(&mate), Some(TerminalOutcome::Checkmate));
         let stale = parse("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
         assert!(is_terminal(&stale));
+        assert_eq!(terminal_outcome(&stale), Some(TerminalOutcome::Stalemate));
         assert!(!is_terminal(&parse(START).unwrap()));
+        assert_eq!(legal_move_count(&parse(START).unwrap()), 20);
+    }
+
+    #[test]
+    fn position_cache_key_ignores_move_counters_below_fifty_move_horizon() {
+        let a = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+        let b = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 4 12";
+        assert_eq!(position_cache_key(a), position_cache_key(b));
+        assert_eq!(
+            position_cache_key(a),
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -"
+        );
+
+        let late_a = "8/8/8/8/8/5k2/4r3/6K1 w - - 60 80";
+        let late_b = "8/8/8/8/8/5k2/4r3/6K1 w - - 85 92";
+        assert_ne!(position_cache_key(late_a), position_cache_key(late_b));
+        assert_eq!(
+            position_cache_key(late_a),
+            "8/8/8/8/8/5k2/4r3/6K1 w - - 60"
+        );
     }
 }

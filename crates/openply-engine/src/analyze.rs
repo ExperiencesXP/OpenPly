@@ -1,18 +1,32 @@
 //! Whole-game analysis in progressive passes. A pass analyses every position of the game
 //! (start position plus the position after each ply) and yields a complete `GameEvals`, so the
 //! caller can grade and show a full review after the fast pass and refine after each deeper one.
+//!
+//! Speedups built into every pass without changing grading results:
+//! - **Reverse-order search** (endgame -> opening) so position `i + 1` warms the engine's
+//!   transposition table right before position `i` is searched.
+//! - **Forced-move derivation**: a position with a single legal move has its exact evaluation
+//!   determined by its successor (`index + 1`), avoiding an engine search altogether.
+//! - **Within-game deduplication**: repeated and transposed positions share a single search.
+//! - **Parallel position analysis** ([`analyse_game_parallel`]): when multiple engine workers are
+//!   available for one game, unique positions are split into contiguous chunks (longest-work
+//!   opening chunks first, searched in reverse within each chunk for TT locality).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
-use openply_core::{EngineProfile, Game, GameEvals, PositionEval, START_FEN};
+use openply_core::{Backend, EngineProfile, Game, GameEvals, Line, PositionEval, START_FEN, Score};
 use tokio::sync::{mpsc, watch};
 
 use crate::EngineError;
 use crate::Result;
-use crate::board;
+use crate::board::{self, TerminalOutcome};
 use crate::process::{Engine, EngineHandle, SearchLimit};
+
+pub use crate::board::position_cache_key;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pass {
@@ -84,6 +98,13 @@ impl GameEngine for Engine {
     }
 }
 
+struct PositionMeta {
+    fen: String,
+    cache_key: String,
+    legal_moves: usize,
+    terminal: Option<TerminalOutcome>,
+}
+
 /// Analyse `game` with each pass in order, reusing `seed` evals (e.g. from the sealed live store)
 /// for any position already analysed at least as deep. Sends progress on `progress`; stops early
 /// with `EngineError::Cancelled` when `cancel` becomes true. Returns the deepest evals.
@@ -110,60 +131,59 @@ pub async fn analyse_game_with<E: GameEngine>(
     progress: mpsc::UnboundedSender<Progress>,
     cancel: watch::Receiver<bool>,
 ) -> Result<GameEvals> {
-    let positions = game_positions(game)?;
-    let total = positions.len();
+    let meta = game_position_meta(game)?;
+    let positions: Vec<String> = meta.iter().map(|m| m.fen.clone()).collect();
+    let total = meta.len();
 
     // `ucinewgame` once per game, before the first position of the first pass.
     engine.new_game().await?;
 
     let mut cancel = cancel;
-
-    // Working evals: seeded where the store already knows the position at some depth.
-    let mut current: Vec<Option<PositionEval>> = vec![None; total];
-    let mut seeds: HashMap<String, &PositionEval> = HashMap::new();
-    for eval in seed {
-        seeds.insert(canonical_key(&eval.fen), eval);
-    }
-    for (index, fen) in positions.iter().enumerate() {
-        if let Some(eval) = seeds.get(&canonical_key(fen)) {
-            current[index] = Some((*eval).clone());
-        }
-    }
+    let (mut current, mut known) = init_from_seed(&meta, seed);
 
     for (pass_index, pass) in passes.iter().enumerate() {
-        for index in 0..total {
+        let mut completed = 0usize;
+        // Walk backwards (endgame -> opening) so position `i + 1` warms the engine's transposition
+        // table immediately before position `i` is searched, and forced moves at `i` derive their
+        // exact score from `i + 1` without a search.
+        for index in (0..total).rev() {
             if *cancel.borrow() {
                 return Err(EngineError::Cancelled);
             }
-            let already_deep_enough = match (pass.limit, current[index].as_ref()) {
-                (SearchLimit::Depth(limit), Some(existing)) => existing.depth >= limit,
-                _ => false,
-            };
-            if !already_deep_enough {
-                // A depth search can occasionally stop making progress in a poisoned engine game
-                // state. The per-position timeout has already stopped and drained that search, so
-                // clear the state and retry only this position once. Completed positions and seeds
-                // stay intact; a second timeout is returned to the caller.
-                let mut retried_timeout = false;
-                let eval = loop {
-                    let result = engine
-                        .analyse_one(&positions[index], pass.limit, pass.multipv, &mut cancel)
-                        .await;
-                    match result {
-                        Err(EngineError::Timeout(_)) if !retried_timeout => {
-                            engine.new_game().await?;
-                            retried_timeout = true;
-                        }
-                        result => break result?,
-                    }
-                };
-                current[index] = Some(eval);
+            if let Some(outcome) = meta[index].terminal {
+                current[index] = Some(terminal_eval(&meta[index].fen, outcome));
+                emit_position(&progress, pass_index, &mut completed, total);
+                continue;
             }
-            let _ = progress.send(Progress::Position {
-                pass: pass_index,
-                index,
-                total,
-            });
+            if already_deep_enough(pass.limit, current[index].as_ref()) {
+                emit_position(&progress, pass_index, &mut completed, total);
+                continue;
+            }
+            if let Some(reused) =
+                reuse_known(&known, &meta[index], pass.limit, pass.multipv)
+            {
+                current[index] = Some(reused);
+                emit_position(&progress, pass_index, &mut completed, total);
+                continue;
+            }
+            if let Some(derived) = derive_forced_eval(game, &meta, &current, index, pass.limit) {
+                remember_eval(&mut known, &meta[index].cache_key, &derived);
+                current[index] = Some(derived);
+                emit_position(&progress, pass_index, &mut completed, total);
+                continue;
+            }
+
+            let eval = search_with_retry(
+                engine,
+                &meta[index].fen,
+                pass.limit,
+                pass.multipv,
+                &mut cancel,
+            )
+            .await?;
+            remember_eval(&mut known, &meta[index].cache_key, &eval);
+            current[index] = Some(eval);
+            emit_position(&progress, pass_index, &mut completed, total);
         }
 
         let evals = collect_evals(&positions, &current);
@@ -174,7 +194,7 @@ pub async fn analyse_game_with<E: GameEngine>(
         };
         let _ = progress.send(Progress::PassDone {
             pass: pass_index,
-            evals: game_evals.clone(),
+            evals: game_evals,
         });
     }
 
@@ -187,6 +207,494 @@ pub async fn analyse_game_with<E: GameEngine>(
     })
 }
 
+/// Analyse `game` across multiple independent engine workers in parallel.
+///
+/// With a single worker (or no passes), this runs identically to [`analyse_game_with`]. With
+/// multiple workers, unique non-forced positions are partitioned into contiguous chunks so each
+/// worker searches its chunk backwards (transposition-table reuse) while opening chunks are
+/// scheduled first (longest-processing-time-first) to avoid straggler tails.
+pub async fn analyse_game_parallel<E: GameEngine + 'static>(
+    mut engines: Vec<E>,
+    profile: &EngineProfile,
+    game: &Game,
+    passes: &[Pass],
+    seed: &[PositionEval],
+    progress: mpsc::UnboundedSender<Progress>,
+    cancel: watch::Receiver<bool>,
+) -> Result<GameEvals> {
+    if engines.is_empty() {
+        return Err(EngineError::NotFound(
+            "no engine worker available for parallel analysis".to_string(),
+        ));
+    }
+    if engines.len() == 1 || passes.is_empty() {
+        return analyse_game_with(
+            &mut engines[0],
+            profile,
+            game,
+            passes,
+            seed,
+            progress,
+            cancel,
+        )
+        .await;
+    }
+
+    let meta = game_position_meta(game)?;
+    let positions: Vec<String> = meta.iter().map(|m| m.fen.clone()).collect();
+    let total = meta.len();
+
+    // Send `ucinewgame` to every worker concurrently.
+    let mut ready_handles = Vec::with_capacity(engines.len());
+    for mut engine in engines {
+        ready_handles.push(tokio::spawn(async move {
+            let res = engine.new_game().await;
+            (engine, res)
+        }));
+    }
+    engines = Vec::with_capacity(ready_handles.len());
+    for handle in ready_handles {
+        let (engine, res) = handle
+            .await
+            .map_err(|_| EngineError::Crashed)?;
+        res?;
+        engines.push(engine);
+    }
+
+    let mut cancel = cancel;
+    let (mut current, mut known) = init_from_seed(&meta, seed);
+
+    for (pass_index, pass) in passes.iter().enumerate() {
+        if *cancel.borrow() {
+            return Err(EngineError::Cancelled);
+        }
+
+        let completed = Arc::new(AtomicUsize::new(0));
+        let mut to_search: Vec<usize> = Vec::new();
+        let mut duplicates: Vec<(usize, usize)> = Vec::new();
+        let mut forced: Vec<usize> = Vec::new();
+        let mut first_scheduled: HashMap<String, usize> = HashMap::new();
+
+        for index in 0..total {
+            if let Some(outcome) = meta[index].terminal {
+                current[index] = Some(terminal_eval(&meta[index].fen, outcome));
+                emit_position_atomic(&progress, pass_index, &completed, total);
+                continue;
+            }
+            if already_deep_enough(pass.limit, current[index].as_ref()) {
+                emit_position_atomic(&progress, pass_index, &completed, total);
+                continue;
+            }
+            if let Some(reused) =
+                reuse_known(&known, &meta[index], pass.limit, pass.multipv)
+            {
+                current[index] = Some(reused);
+                emit_position_atomic(&progress, pass_index, &completed, total);
+                continue;
+            }
+            if matches!(pass.limit, SearchLimit::Depth(_))
+                && index + 1 < total
+                && meta[index].legal_moves == 1
+            {
+                forced.push(index);
+                continue;
+            }
+            if let Some(&primary) = first_scheduled.get(&meta[index].cache_key) {
+                duplicates.push((index, primary));
+                continue;
+            }
+            first_scheduled.insert(meta[index].cache_key.clone(), index);
+            to_search.push(index);
+        }
+
+        if to_search.len() <= 2 {
+            for index in to_search.into_iter().rev() {
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+                let eval = search_with_retry(
+                    &mut engines[0],
+                    &meta[index].fen,
+                    pass.limit,
+                    pass.multipv,
+                    &mut cancel,
+                )
+                .await?;
+                remember_eval(&mut known, &meta[index].cache_key, &eval);
+                current[index] = Some(eval);
+                emit_position_atomic(&progress, pass_index, &completed, total);
+            }
+        } else {
+            let worker_count = engines.len().min(to_search.len());
+            let chunk_size = (to_search.len() / (worker_count * 3)).clamp(1, 8);
+            let chunks: VecDeque<Vec<usize>> = to_search
+                .chunks(chunk_size)
+                .map(|chunk| chunk.to_vec())
+                .collect();
+            let queue = Arc::new(Mutex::new(chunks));
+            let fens = Arc::new(positions.clone());
+            let results: Arc<Mutex<Vec<(usize, PositionEval)>>> =
+                Arc::new(Mutex::new(Vec::with_capacity(to_search.len())));
+
+            let (local_cancel_tx, local_cancel_rx) = watch::channel(*cancel.borrow());
+            let mut parent_cancel = cancel.clone();
+            let bridge_tx = local_cancel_tx.clone();
+            let cancel_bridge = tokio::spawn(async move {
+                while !*parent_cancel.borrow() {
+                    if parent_cancel.changed().await.is_err() {
+                        break;
+                    }
+                }
+                let _ = bridge_tx.send(true);
+            });
+
+            let mut handles = Vec::with_capacity(worker_count);
+            let active_engines: Vec<E> = engines.drain(..worker_count).collect();
+            for mut engine in active_engines {
+                let queue = Arc::clone(&queue);
+                let fens = Arc::clone(&fens);
+                let results = Arc::clone(&results);
+                let completed = Arc::clone(&completed);
+                let progress = progress.clone();
+                let mut worker_cancel = local_cancel_rx.clone();
+                let cancel_signal = local_cancel_tx.clone();
+                let limit = pass.limit;
+                let multipv = pass.multipv;
+                handles.push(tokio::spawn(async move {
+                    let mut worker_result = Ok(());
+                    loop {
+                        if *worker_cancel.borrow() {
+                            worker_result = Err(EngineError::Cancelled);
+                            break;
+                        }
+                        let next_chunk = {
+                            queue
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .pop_front()
+                        };
+                        let Some(chunk) = next_chunk else {
+                            break;
+                        };
+                        // Search each contiguous chunk backwards for transposition-table reuse.
+                        for index in chunk.into_iter().rev() {
+                            if *worker_cancel.borrow() {
+                                worker_result = Err(EngineError::Cancelled);
+                                break;
+                            }
+                            match search_with_retry(
+                                &mut engine,
+                                &fens[index],
+                                limit,
+                                multipv,
+                                &mut worker_cancel,
+                            )
+                            .await
+                            {
+                                Ok(eval) => {
+                                    results
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push((index, eval));
+                                    emit_position_atomic(&progress, pass_index, &completed, total);
+                                }
+                                Err(error) => {
+                                    let _ = cancel_signal.send(true);
+                                    worker_result = Err(error);
+                                    break;
+                                }
+                            }
+                        }
+                        if worker_result.is_err() {
+                            break;
+                        }
+                    }
+                    (engine, worker_result)
+                }));
+            }
+
+            let mut first_error: Option<EngineError> = None;
+            let mut returned_engines = Vec::with_capacity(worker_count + engines.len());
+            for handle in handles {
+                match handle.await {
+                    Ok((engine, Ok(()))) => returned_engines.push(engine),
+                    Ok((engine, Err(err))) => {
+                        returned_engines.push(engine);
+                        if first_error.is_none()
+                            || matches!(first_error, Some(EngineError::Cancelled))
+                                && !matches!(err, EngineError::Cancelled)
+                        {
+                            first_error = Some(err);
+                        }
+                    }
+                    Err(_) => {
+                        if first_error.is_none() {
+                            first_error = Some(EngineError::Crashed);
+                        }
+                    }
+                }
+            }
+            cancel_bridge.abort();
+            returned_engines.extend(engines);
+            engines = returned_engines;
+
+            if *cancel.borrow() {
+                return Err(EngineError::Cancelled);
+            }
+            if let Some(error) = first_error {
+                return Err(error);
+            }
+
+            let searched = std::mem::take(&mut *results.lock().unwrap_or_else(|e| e.into_inner()));
+            for (index, eval) in searched {
+                remember_eval(&mut known, &meta[index].cache_key, &eval);
+                current[index] = Some(eval);
+            }
+        }
+
+        for (dup_index, primary_index) in duplicates {
+            if let Some(mut eval) = current[primary_index].clone() {
+                eval.fen = meta[dup_index].fen.clone();
+                current[dup_index] = Some(eval);
+            }
+            emit_position_atomic(&progress, pass_index, &completed, total);
+        }
+
+        // Derive forced moves backwards so chains of consecutive forced moves resolve cleanly.
+        for index in forced.into_iter().rev() {
+            if *cancel.borrow() {
+                return Err(EngineError::Cancelled);
+            }
+            if let Some(derived) = derive_forced_eval(game, &meta, &current, index, pass.limit) {
+                remember_eval(&mut known, &meta[index].cache_key, &derived);
+                current[index] = Some(derived);
+            } else {
+                let eval = search_with_retry(
+                    &mut engines[0],
+                    &meta[index].fen,
+                    pass.limit,
+                    pass.multipv,
+                    &mut cancel,
+                )
+                .await?;
+                remember_eval(&mut known, &meta[index].cache_key, &eval);
+                current[index] = Some(eval);
+            }
+            emit_position_atomic(&progress, pass_index, &completed, total);
+        }
+
+        let evals = collect_evals(&positions, &current);
+        let game_evals = GameEvals {
+            game_id: game.id.clone(),
+            profile: profile.clone(),
+            positions: evals,
+        };
+        let _ = progress.send(Progress::PassDone {
+            pass: pass_index,
+            evals: game_evals,
+        });
+    }
+
+    Ok(GameEvals {
+        game_id: game.id.clone(),
+        profile: profile.clone(),
+        positions: collect_evals(&positions, &current),
+    })
+}
+
+/// Invert a child position's side-to-move score to the parent position's side-to-move score when
+/// stepping back one ply (e.g. across a forced move).
+pub fn invert_child_score(child: Score) -> Score {
+    match child {
+        Score::Cp(cp) => Score::Cp(cp.saturating_neg()),
+        Score::Mate(m) if m > 0 => Score::Mate(m.saturating_neg()),
+        Score::Mate(m) if m < 0 => Score::Mate(m.saturating_neg().saturating_add(1)),
+        Score::Mate(_) => Score::Mate(1),
+    }
+}
+
+fn derive_forced_eval(
+    game: &Game,
+    meta: &[PositionMeta],
+    current: &[Option<PositionEval>],
+    index: usize,
+    limit: SearchLimit,
+) -> Option<PositionEval> {
+    let SearchLimit::Depth(target_depth) = limit else {
+        return None;
+    };
+    if index + 1 >= meta.len() || meta[index].legal_moves != 1 {
+        return None;
+    }
+    let played_uci = game.moves.get(index)?.uci.clone();
+    let child_meta = &meta[index + 1];
+    if let Some(outcome) = child_meta.terminal {
+        let score = match outcome {
+            TerminalOutcome::Checkmate => Score::Mate(1),
+            TerminalOutcome::Stalemate => Score::Cp(0),
+        };
+        let depth = target_depth.max(1);
+        return Some(PositionEval {
+            fen: meta[index].fen.clone(),
+            depth,
+            lines: vec![Line {
+                uci: played_uci.clone(),
+                score,
+                pv: vec![played_uci],
+                depth,
+                nodes: None,
+            }],
+            source: Some(Backend::Desktop),
+        });
+    }
+    let child = current[index + 1].as_ref()?;
+    if child.depth < target_depth {
+        return None;
+    }
+    let best = child.best()?;
+    let score = invert_child_score(best.score);
+    let depth = child.depth.saturating_add(1);
+    let mut pv = Vec::with_capacity(best.pv.len() + 1);
+    pv.push(played_uci.clone());
+    pv.extend(best.pv.iter().cloned());
+    Some(PositionEval {
+        fen: meta[index].fen.clone(),
+        depth,
+        lines: vec![Line {
+            uci: played_uci,
+            score,
+            pv,
+            depth,
+            nodes: None,
+        }],
+        source: child.source.or(Some(Backend::Desktop)),
+    })
+}
+
+fn terminal_eval(fen: &str, _outcome: TerminalOutcome) -> PositionEval {
+    PositionEval {
+        fen: fen.to_string(),
+        depth: 0,
+        lines: Vec::new(),
+        source: Some(Backend::Desktop),
+    }
+}
+
+fn already_deep_enough(limit: SearchLimit, existing: Option<&PositionEval>) -> bool {
+    match (limit, existing) {
+        (SearchLimit::Depth(depth), Some(eval)) => eval.depth >= depth,
+        _ => false,
+    }
+}
+
+fn reuse_known(
+    known: &HashMap<String, PositionEval>,
+    meta: &PositionMeta,
+    limit: SearchLimit,
+    multipv: u16,
+) -> Option<PositionEval> {
+    let SearchLimit::Depth(depth) = limit else {
+        return None;
+    };
+    let existing = known.get(&meta.cache_key)?;
+    if existing.depth < depth {
+        return None;
+    }
+    let needed_lines = usize::from(multipv.max(1)).min(meta.legal_moves);
+    if existing.lines.len() < needed_lines || (meta.legal_moves > 0 && existing.lines.is_empty()) {
+        return None;
+    }
+    let mut eval = existing.clone();
+    eval.fen = meta.fen.clone();
+    Some(eval)
+}
+
+fn remember_eval(known: &mut HashMap<String, PositionEval>, cache_key: &str, eval: &PositionEval) {
+    if eval.lines.is_empty() {
+        return;
+    }
+    let replace = match known.get(cache_key) {
+        None => true,
+        Some(existing) => {
+            eval.depth > existing.depth
+                || (eval.depth == existing.depth && eval.lines.len() >= existing.lines.len())
+        }
+    };
+    if replace {
+        known.insert(cache_key.to_string(), eval.clone());
+    }
+}
+
+fn init_from_seed(
+    meta: &[PositionMeta],
+    seed: &[PositionEval],
+) -> (Vec<Option<PositionEval>>, HashMap<String, PositionEval>) {
+    let mut current: Vec<Option<PositionEval>> = vec![None; meta.len()];
+    let mut exact_seeds: HashMap<String, &PositionEval> = HashMap::with_capacity(seed.len());
+    let mut known: HashMap<String, PositionEval> = HashMap::with_capacity(seed.len());
+    for eval in seed {
+        let canonical = canonical_key(&eval.fen);
+        let key = board::position_cache_key_from_canonical(&canonical);
+        exact_seeds.insert(canonical, eval);
+        remember_eval(&mut known, &key, eval);
+    }
+    for (index, position) in meta.iter().enumerate() {
+        if let Some(eval) = exact_seeds.get(&position.fen) {
+            current[index] = Some((*eval).clone());
+        } else if let Some(eval) = known.get(&position.cache_key) {
+            let mut cloned = eval.clone();
+            cloned.fen = position.fen.clone();
+            current[index] = Some(cloned);
+        }
+    }
+    (current, known)
+}
+
+async fn search_with_retry<E: GameEngine>(
+    engine: &mut E,
+    fen: &str,
+    limit: SearchLimit,
+    multipv: u16,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<PositionEval> {
+    // A depth search can occasionally stop making progress in a poisoned engine game state. The
+    // per-position timeout has already stopped and drained that search, so clear the state and
+    // retry only this position once. Completed positions and seeds stay intact; a second timeout
+    // is returned to the caller.
+    let mut retried_timeout = false;
+    loop {
+        let result = engine.analyse_one(fen, limit, multipv, cancel).await;
+        match result {
+            Err(EngineError::Timeout(_)) if !retried_timeout => {
+                engine.new_game().await?;
+                retried_timeout = true;
+            }
+            result => return result,
+        }
+    }
+}
+
+fn emit_position(
+    progress: &mpsc::UnboundedSender<Progress>,
+    pass: usize,
+    completed: &mut usize,
+    total: usize,
+) {
+    let index = *completed;
+    *completed += 1;
+    let _ = progress.send(Progress::Position { pass, index, total });
+}
+
+fn emit_position_atomic(
+    progress: &mpsc::UnboundedSender<Progress>,
+    pass: usize,
+    completed: &AtomicUsize,
+    total: usize,
+) {
+    let index = completed.fetch_add(1, Ordering::Relaxed);
+    let _ = progress.send(Progress::Position { pass, index, total });
+}
+
 /// Index of the first pass that still has work to do for `positions`, given what `seed` already
 /// knows; `passes.len()` when every pass is covered.
 ///
@@ -195,24 +703,39 @@ pub async fn analyse_game_with<E: GameEngine>(
 /// none) is not counted: it can never be searched deeper. Passes after the first uncovered one are
 /// never skipped, because a deeper pass builds on the shallower ones.
 pub fn first_missing_pass(positions: &[String], passes: &[Pass], seed: &[PositionEval]) -> usize {
-    let mut known: HashMap<String, &PositionEval> = HashMap::new();
+    let mut exact: HashMap<String, &PositionEval> = HashMap::with_capacity(seed.len());
+    let mut by_key: HashMap<String, &PositionEval> = HashMap::with_capacity(seed.len());
     for eval in seed {
-        known.insert(canonical_key(&eval.fen), eval);
+        let canonical = canonical_key(&eval.fen);
+        let key = board::position_cache_key_from_canonical(&canonical);
+        exact.insert(canonical, eval);
+        by_key
+            .entry(key)
+            .and_modify(|existing| {
+                if eval.depth >= existing.depth {
+                    *existing = eval;
+                }
+            })
+            .or_insert(eval);
     }
     let last = positions.len().saturating_sub(1);
     for (pass_index, pass) in passes.iter().enumerate() {
         let SearchLimit::Depth(limit) = pass.limit else {
             return pass_index;
         };
-        let covered =
-            positions
-                .iter()
-                .enumerate()
-                .all(|(index, fen)| match known.get(&canonical_key(fen)) {
-                    Some(eval) if eval.depth >= limit => true,
-                    Some(eval) => index == last && eval.lines.is_empty(),
-                    None => false,
-                });
+        let covered = positions.iter().enumerate().all(|(index, fen)| {
+            let canonical = canonical_key(fen);
+            let matched = exact
+                .get(&canonical)
+                .or_else(|| by_key.get(&board::position_cache_key_from_canonical(&canonical)));
+            match matched {
+                Some(eval) if eval.depth >= limit => true,
+                Some(eval) => index == last && eval.lines.is_empty(),
+                None => board::parse(&canonical)
+                    .ok()
+                    .is_some_and(|pos| board::is_terminal(&pos)),
+            }
+        });
         if !covered {
             return pass_index;
         }
@@ -240,6 +763,43 @@ pub fn game_positions(game: &Game) -> Result<Vec<String>> {
         fens.push(board::to_fen(&position));
     }
     Ok(fens)
+}
+
+fn game_position_meta(game: &Game) -> Result<Vec<PositionMeta>> {
+    let initial = if game.initial_fen.trim().is_empty() {
+        START_FEN
+    } else {
+        game.initial_fen.trim()
+    };
+    let mut position = board::parse(initial).map_err(EngineError::InvalidPosition)?;
+    let mut out = Vec::with_capacity(game.moves.len() + 1);
+    let push_meta = |pos: &shakmaty::Chess, out: &mut Vec<PositionMeta>| {
+        let fen = board::to_fen(pos);
+        let cache_key = board::position_cache_key_from_canonical(&fen);
+        let terminal = board::terminal_outcome(pos);
+        let legal_moves = if terminal.is_some() {
+            0
+        } else {
+            board::legal_move_count(pos)
+        };
+        out.push(PositionMeta {
+            fen,
+            cache_key,
+            legal_moves,
+            terminal,
+        });
+    };
+    push_meta(&position, &mut out);
+    for record in &game.moves {
+        position = board::apply_uci(&position, &record.uci).map_err(|reason| {
+            EngineError::InvalidPosition(format!(
+                "ply {}: {reason}",
+                record.ply.max(out.len() as u16)
+            ))
+        })?;
+        push_meta(&position, &mut out);
+    }
+    Ok(out)
 }
 
 /// Analyse one position, honouring cancellation even in the middle of a search.
@@ -548,12 +1108,215 @@ mod tests {
         assert_eq!(
             engine.calls,
             vec![
-                positions[0].clone(),
-                positions[1].clone(),
-                positions[1].clone(),
                 positions[2].clone(),
+                positions[1].clone(),
+                positions[1].clone(),
+                positions[0].clone(),
             ]
         );
+    }
+
+    #[test]
+    fn invert_child_score_flips_cp_and_adjusts_mate_distance() {
+        assert_eq!(invert_child_score(Score::Cp(120)), Score::Cp(-120));
+        assert_eq!(invert_child_score(Score::Cp(-45)), Score::Cp(45));
+        assert_eq!(invert_child_score(Score::Mate(1)), Score::Mate(-1));
+        assert_eq!(invert_child_score(Score::Mate(3)), Score::Mate(-3));
+        assert_eq!(invert_child_score(Score::Mate(-1)), Score::Mate(2));
+        assert_eq!(invert_child_score(Score::Mate(-2)), Score::Mate(3));
+    }
+
+    #[derive(Clone)]
+    struct CountingEngine {
+        calls: Arc<Mutex<Vec<String>>>,
+        new_game_calls: Arc<AtomicUsize>,
+        delay_ms: u64,
+        score_cp: i32,
+    }
+
+    impl CountingEngine {
+        fn new(delay_ms: u64, score_cp: i32) -> Self {
+            CountingEngine {
+                calls: Arc::new(Mutex::new(Vec::new())),
+                new_game_calls: Arc::new(AtomicUsize::new(0)),
+                delay_ms,
+                score_cp,
+            }
+        }
+    }
+
+    impl GameEngine for CountingEngine {
+        fn new_game<'a>(&'a mut self) -> SearchFuture<'a, Result<()>> {
+            self.new_game_calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+
+        fn analyse_one<'a>(
+            &'a mut self,
+            fen: &'a str,
+            limit: SearchLimit,
+            multipv: u16,
+            cancel: &'a mut watch::Receiver<bool>,
+        ) -> SearchFuture<'a, Result<PositionEval>> {
+            let fen = fen.to_string();
+            let calls = Arc::clone(&self.calls);
+            let delay_ms = self.delay_ms;
+            let score_cp = self.score_cp;
+            let depth = match limit {
+                SearchLimit::Depth(d) => d,
+                _ => 12,
+            };
+            Box::pin(async move {
+                if delay_ms > 0 {
+                    tokio::select! {
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(delay_ms)) => {}
+                        _ = cancel.changed() => return Err(EngineError::Cancelled),
+                    }
+                }
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+                calls.lock().unwrap().push(fen.clone());
+                let legal = board::parse(&fen)
+                    .map(|pos| board::legal_move_count(&pos))
+                    .unwrap_or(1);
+                let count = usize::from(multipv.max(1)).min(legal.max(1));
+                let lines = (0..count)
+                    .map(|i| Line {
+                        uci: format!("m{i}"),
+                        score: Score::Cp(score_cp - i as i32 * 10),
+                        pv: vec![format!("m{i}")],
+                        depth,
+                        nodes: None,
+                    })
+                    .collect();
+                Ok(PositionEval {
+                    fen,
+                    depth,
+                    lines,
+                    source: Some(Backend::Desktop),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn forced_move_is_derived_without_an_engine_search() {
+        // Black is in check from Rh1; White's king on g6 covers g7 and h7, leaving Kg8 as the
+        // only legal move.
+        let initial = "7k/8/6K1/8/8/8/8/7R b - - 0 1";
+        let game = game_with(&[("Kg8", "h8g8")], initial);
+        let pos = board::parse(initial).unwrap();
+        assert_eq!(board::legal_move_count(&pos), 1);
+
+        let mut engine = CountingEngine::new(0, 250);
+        let passes = [Pass {
+            limit: SearchLimit::Depth(16),
+            multipv: 3,
+        }];
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let evals = analyse_game_with(&mut engine, &profile(), &game, &passes, &[], tx, cancel)
+            .await
+            .unwrap();
+
+        // Only position 1 (after the forced move) was searched; position 0 was derived.
+        assert_eq!(engine.calls.lock().unwrap().len(), 1);
+        assert_eq!(evals.positions[0].lines.len(), 1);
+        assert_eq!(evals.positions[0].lines[0].uci, "h8g8");
+        assert_eq!(evals.positions[0].lines[0].score, Score::Cp(-250));
+        assert_eq!(evals.positions[0].depth, 17);
+    }
+
+    #[tokio::test]
+    async fn repeated_positions_in_a_game_are_only_searched_once() {
+        // 1. Nf3 Nf6 2. Ng1 Ng8 returns to START_FEN (different move counters, same position key).
+        let game = game_with(
+            &[
+                ("Nf3", "g1f3"),
+                ("Nf6", "g8f6"),
+                ("Ng1", "f3g1"),
+                ("Ng8", "f6g8"),
+            ],
+            START_FEN,
+        );
+        let mut engine = CountingEngine::new(0, 25);
+        let passes = [Pass {
+            limit: SearchLimit::Depth(12),
+            multipv: 2,
+        }];
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let evals = analyse_game_with(&mut engine, &profile(), &game, &passes, &[], tx, cancel)
+            .await
+            .unwrap();
+
+        // 5 positions, but ply 0 and ply 4 are the same starting position -> only 4 searches!
+        assert_eq!(evals.positions.len(), 5);
+        assert_eq!(engine.calls.lock().unwrap().len(), 4);
+        assert_eq!(evals.positions[0].fen, START_FEN);
+        assert_eq!(
+            evals.positions[0].best().unwrap().score,
+            evals.positions[4].best().unwrap().score
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn parallel_analysis_splits_positions_across_workers_and_reports_all_positions() {
+        let game = game_with(
+            &[
+                ("e4", "e2e4"),
+                ("e5", "e7e5"),
+                ("Nf3", "g1f3"),
+                ("Nc6", "b8c6"),
+                ("Bb5", "f1b5"),
+                ("a6", "a7a6"),
+                ("Ba4", "b5a4"),
+                ("Nf6", "g8f6"),
+                ("O-O", "e1g1"),
+                ("Be7", "f8e7"),
+            ],
+            START_FEN,
+        );
+        let w1 = CountingEngine::new(5, 30);
+        let w2 = CountingEngine::new(5, 30);
+        let c1 = Arc::clone(&w1.calls);
+        let c2 = Arc::clone(&w2.calls);
+
+        let passes = [Pass {
+            limit: SearchLimit::Depth(12),
+            multipv: 2,
+        }];
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let evals = analyse_game_parallel(
+            vec![w1, w2],
+            &profile(),
+            &game,
+            &passes,
+            &[],
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(evals.positions.len(), 11);
+        let n1 = c1.lock().unwrap().len();
+        let n2 = c2.lock().unwrap().len();
+        assert_eq!(n1 + n2, 11);
+        assert!(n1 > 0 && n2 > 0, "both workers should contribute: {n1} vs {n2}");
+
+        let mut pos_events = 0;
+        let mut pass_events = 0;
+        while let Ok(msg) = rx.try_recv() {
+            match msg {
+                Progress::Position { .. } => pos_events += 1,
+                Progress::PassDone { .. } => pass_events += 1,
+            }
+        }
+        assert_eq!(pos_events, 11);
+        assert_eq!(pass_events, 1);
     }
 
     #[test]

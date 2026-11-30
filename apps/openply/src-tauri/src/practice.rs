@@ -421,7 +421,7 @@ mod tests {
     struct IdleRunner;
     impl Runner for IdleRunner {
         fn analyse<'a>(
-            &'a mut self,
+            &'a self,
             _request: AnalyseRequest<'a>,
             _progress: mpsc::UnboundedSender<Progress>,
             _cancel: watch::Receiver<bool>,

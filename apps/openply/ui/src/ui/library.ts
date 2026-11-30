@@ -879,14 +879,16 @@ export class LibraryView {
       return;
     }
     const snap = this.deps.queue.snapshot;
-    const who = snap?.active ? this.titleOf(snap.active.id) : '';
+    const who = v.running === 1 && snap?.active ? this.titleOf(snap.active.id) : '';
     const headline = v.paused
-      ? snap?.active
+      ? v.running > 0
         ? `Paused \u00b7 game ${v.position} of ${formatCount(v.total)}`
         : `Paused \u00b7 ${formatCount(v.total)} ${v.total === 1 ? 'game' : 'games'} waiting`
-      : snap?.active
-        ? `Analysing game ${v.position} of ${formatCount(v.total)}`
-        : `Starting the next of ${formatCount(v.total)} games`;
+      : v.running > 1
+        ? `Analysing ${formatCount(v.running)} games \u00b7 ${formatCount(this.deps.queue.finished)} of ${formatCount(v.total)} done`
+        : snap?.active
+          ? `Analysing game ${v.position} of ${formatCount(v.total)}`
+          : `Starting the next of ${formatCount(v.total)} games`;
     const pct = Math.round(v.fraction * 100);
     const eta = v.paused ? 'Paused: the engine is idle' : v.etaMs != null ? `${formatEta(v.etaMs)} left` : 'Estimating the time left';
     const lead = v.paused ? icons.pause(15) : '<i class="an-spin" aria-hidden="true"></i>';
