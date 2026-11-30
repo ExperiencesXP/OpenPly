@@ -26,6 +26,9 @@ pub(crate) struct Script {
     pub best_class: Option<MoveClass>,
     pub cause: Option<BlunderCause>,
     pub mate_before: Option<i32>,
+    /// The score after the move, mover's point of view, when the default derivation is wrong for
+    /// the test (a mate allowed, a mate let go).
+    pub score_after: Option<Score>,
     pub think_ms: Option<u64>,
     pub clock_ms: Option<u64>,
     pub pressure: Option<Pressure>,
@@ -44,6 +47,7 @@ impl Script {
             best_class: None,
             cause: None,
             mate_before: None,
+            score_after: None,
             think_ms: None,
             clock_ms: None,
             pressure: None,
@@ -69,6 +73,11 @@ impl Script {
 
     pub(crate) fn mate(mut self, moves: i32) -> Script {
         self.mate_before = Some(moves);
+        self
+    }
+
+    pub(crate) fn score_after(mut self, score: Score) -> Script {
+        self.score_after = Some(score);
         self
     }
 
@@ -223,9 +232,13 @@ pub(crate) fn analysis_for(game: &Game, scripts: &[Script]) -> GameAnalysis {
             Some(moves) => Score::Mate(moves),
             None => Score::Cp(((2.0 * ep_before - 1.0) * 400.0).round() as i32),
         };
-        let score_after = match script.and_then(|s| s.mate_before) {
-            Some(moves) => Score::Mate((moves - 1).max(1)),
-            None => Score::Cp(((2.0 * ep_after - 1.0) * 400.0).round() as i32),
+        let score_after = match (
+            script.and_then(|s| s.score_after),
+            script.and_then(|s| s.mate_before),
+        ) {
+            (Some(score), _) => score,
+            (None, Some(moves)) => Score::Mate((moves - 1).max(1)),
+            (None, None) => Score::Cp(((2.0 * ep_after - 1.0) * 400.0).round() as i32),
         };
         let best_uci = script.and_then(|s| s.best_uci).map(str::to_string);
         let best_pv: Vec<String> = script
