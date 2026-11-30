@@ -1,4 +1,3 @@
-import { readDeeperPinned } from '../data/coachPrefs';
 import type {
   AnalysisPhase,
   AnalysisProgress,
@@ -174,8 +173,6 @@ export interface AppState {
   autoplay: boolean;
   coachCollapsed: boolean;
   deeperOpen: boolean;
-  /** The "More" section is pinned open: navigation keeps it open instead of closing it. */
-  deeperPinned: boolean;
   clockOverlay: boolean;
   settingsOpen: boolean;
   gamePickerOpen: boolean;
@@ -224,8 +221,7 @@ export function initialState(width: number, height: number): AppState {
     flipped: false,
     autoplay: false,
     coachCollapsed: false,
-    deeperOpen: readDeeperPinned(),
-    deeperPinned: readDeeperPinned(),
+    deeperOpen: false,
     clockOverlay: true,
     settingsOpen: false,
     gamePickerOpen: false,
