@@ -201,6 +201,7 @@
   display: none;
 }
 .acct-list {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   margin-top: var(--sp-4);
@@ -223,8 +224,39 @@
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-2) var(--sp-3);
   padding: var(--sp-3) var(--sp-3);
+}
+/* The actions (owner, auto-sync, sync) sit under the name unless the list is wide; remove stays
+   in the top-right corner. */
+.acct-item > .acct-remove {
+  grid-column: 3;
+  grid-row: 1;
+}
+.acct-item > .acct-actions {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-content: flex-start;
+}
+@container (min-width: 780px) {
+  .acct-item {
+    grid-template-columns: 38px minmax(0, 1fr) auto auto;
+  }
+  .acct-item > .acct-actions {
+    grid-column: 3;
+    grid-row: 1;
+    justify-content: flex-end;
+  }
+  .acct-item > .acct-remove {
+    grid-column: 4;
+  }
+}
+.acct-auto select {
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.acct-auto.is-on select {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
 }
 .acct-item + .acct-item {
   border-top: 1px solid var(--border);
@@ -588,12 +620,8 @@
     text-align: left;
     order: 5;
   }
-  .acct-item {
-    grid-template-columns: 38px minmax(0, 1fr);
-  }
-  .acct-actions {
+  .acct-item > .acct-actions {
     grid-column: 1 / -1;
-    justify-content: flex-start;
   }
 }
 

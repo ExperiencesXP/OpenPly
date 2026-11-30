@@ -659,6 +659,19 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.writeJson(ACCOUNTS_KEY, this.accounts);
   }
 
+  async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {
+    if (minutes != null && !(Number.isInteger(minutes) && minutes >= 5 && minutes <= 7 * 24 * 60)) {
+      throw new Error('invalid input: auto-sync runs every 5 minutes to 7 days');
+    }
+    const list = await this.listAccounts();
+    const name = username.trim().toLowerCase();
+    if (!list.some((a) => a.platform === platform && a.username.toLowerCase() === name)) {
+      throw new Error(`invalid input: ${username} is not a linked account`);
+    }
+    this.accounts = list.map((a) => (a.platform === platform && a.username.toLowerCase() === name ? { ...a, auto_sync_minutes: minutes } : a));
+    this.writeJson(ACCOUNTS_KEY, this.accounts);
+  }
+
   async removeAccount(platform: string, username: string): Promise<void> {
     const list = await this.listAccounts();
     this.accounts = list.filter((a) => !(a.platform === platform && a.username.toLowerCase() === username.toLowerCase()));
@@ -674,8 +687,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
       throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
     }
     const rand = mulberry32(hash(name.length * 977 + this.games.length));
-    const fresh = 6 + Math.floor(rand() * 7);
     const now = Date.now();
+    // Like the backend, a sync resumes after the newest game already imported: an account synced
+    // a few minutes ago has at most a game or two to fetch.
+    const known = (await this.listAccounts()).find((a) => a.platform === platform && a.username.toLowerCase() === name.toLowerCase());
+    const since = known?.synced_until ?? null;
+    const recent = since != null && now - since < 3_600_000;
+    const fresh = recent ? Math.floor(rand() * 2) : 6 + Math.floor(rand() * 7);
+    const spacing = since != null ? Math.min(1_800_000, Math.max(1, Math.floor((now - since) / (fresh + 1)))) : 1_800_000;
     for (let i = 0; i < fresh; i++) {
       const tpl = TEMPLATES[i % 3] as (typeof TEMPLATES)[number];
       const bundle = await this.templateBundle(tpl);
@@ -689,7 +708,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         white: userWhite ? me : opp,
         black: userWhite ? opp : me,
         result: bundle.game.result,
-        startedAt: now - i * 1_800_000,
+        startedAt: now - i * spacing,
         opening: OPENINGS[Math.floor(rand() * OPENINGS.length)] as { eco: string; name: string },
         analysed: false,
         favourite: false,
@@ -702,8 +721,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
       ? list.map((a) => (a.platform === platform && a.username.toLowerCase() === name.toLowerCase() ? { ...a, last_sync_at: now, synced_until: now } : a))
       : [...list, { platform, username: name, synced_until: now, last_sync_at: now, enabled: true, is_owner: false }];
     this.writeJson(ACCOUNTS_KEY, this.accounts);
-    this.emitSync({ platform, username: name, fetched: fresh + 3, inserted: fresh });
-    return { platform, username: name, fetched: fresh + 3, inserted: fresh, updated: 0, duplicates: 3, synced_until: now };
+    const duplicates = recent ? 1 : 3;
+    this.emitSync({ platform, username: name, fetched: fresh + duplicates, inserted: fresh });
+    return { platform, username: name, fetched: fresh + duplicates, inserted: fresh, updated: 0, duplicates, synced_until: now };
   }
 
   /* ------------------------------------------------------------ analysis queue */
