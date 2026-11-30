@@ -85,6 +85,13 @@
   .practice-lesson-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .practice-opening-grid { grid-template-columns: 1fr; }
 }
+/* Tall windows (a portrait monitor): board on top at the frame's width, the coach under it. */
+@media (min-width: 761px) and (max-aspect-ratio: 4/5) {
+  .practice-board-layout { grid-template-columns: minmax(0, 900px); justify-content: center; }
+  .practice-board-column { max-width: 100%; }
+  .practice-board { max-width: min(100%, calc(100dvh - 520px)); margin-inline: auto; }
+  .practice-coach { max-height: none; }
+}
 @media (max-width: 760px) {
   .practice-home { padding: var(--sp-4); }
   .practice-lesson-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

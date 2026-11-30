@@ -18,8 +18,8 @@ use tauri::State;
 
 use crate::bundle::ReviewBundle;
 use crate::commands::{
-    Backend, BatchReport, BranchGrade, EngineReport, GameListItem, ImportOutcome, LinkHostReport,
-    SyncOutcome,
+    AccountView, Backend, BatchReport, BranchGrade, EngineReport, GameListItem, ImportOutcome,
+    LinkHostReport, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -50,6 +50,15 @@ pub async fn review_cloud_eval(
     ply: usize,
 ) -> Result<Option<PositionEval>, AppError> {
     state.review_cloud_eval(&id, ply).await
+}
+
+/// Cloud evaluation of one position by FEN, for the analysis board.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cloud_eval_fen(
+    state: Shared<'_>,
+    fen: String,
+) -> Result<Option<PositionEval>, AppError> {
+    state.cloud_eval_fen(&fen).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -204,8 +213,19 @@ pub async fn sync_account(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn list_accounts(state: Shared<'_>) -> Result<Vec<LinkedAccount>, AppError> {
-    state.list_accounts()
+pub async fn list_accounts(state: Shared<'_>) -> Result<Vec<AccountView>, AppError> {
+    state.list_account_views()
+}
+
+/// `minutes: None` turns automatic syncing of the account off.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_account_auto_sync(
+    state: Shared<'_>,
+    platform: Platform,
+    username: String,
+    minutes: Option<u32>,
+) -> Result<(), AppError> {
+    state.set_account_auto_sync(platform, &username, minutes)
 }
 
 #[tauri::command(rename_all = "snake_case")]

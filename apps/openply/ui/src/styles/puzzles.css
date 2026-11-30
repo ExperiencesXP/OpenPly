@@ -184,6 +184,14 @@
   .puzzle-stage { grid-template-columns: minmax(0, 1fr) minmax(280px, 320px); gap: 14px; padding: 12px; }
   .puzzle-panel { padding: 16px; }
 }
+/* Tall windows (a portrait monitor): the board on top at the frame's width and the panel under it,
+   instead of a height-bound board beside a panel with most of the screen left empty. */
+@media (min-width: 701px) and (max-aspect-ratio: 4/5) {
+  .puzzle-stage { display: flex; flex-direction: column; align-items: center; max-width: 960px; gap: 14px; overflow-y: auto; }
+  .puzzle-board-column { width: 100%; flex: none; }
+  .puzzle-board-box { width: min(100%, calc(100dvh - 520px)); max-width: 900px; }
+  .puzzle-side { width: 100%; max-width: 900px; flex: 1 0 auto; min-height: 260px; }
+}
 @media (max-width: 700px) {
   .puzzles-app { height: auto; min-height: 100%; }
   .puzzle-modebar { padding: 6px 8px; }

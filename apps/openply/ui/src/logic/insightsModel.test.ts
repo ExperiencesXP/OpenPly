@@ -4,6 +4,8 @@ import type { Claim, OpeningRow } from '../data/insightsTypes';
 import {
   AnalyseQueue,
   DEFAULT_INSIGHTS_FILTERS,
+  PERIODS,
+  activeInsightsFilters,
   analysedShare,
   claimCounts,
   formatEffect,
@@ -88,6 +90,13 @@ describe('wireFilter', () => {
     expect(w.color).toBe('b');
     expect(w.since_ms).toBe(NOW - 90 * 86_400_000);
     expect(w.tz_offset_min).toBe(300);
+  });
+
+  it('offers the past day as the shortest period, filtering to the last 24 hours', () => {
+    expect(PERIODS.map((p) => p.key)).toEqual(['all', '1d', '3d', '7d', '30d', '90d', '365d']);
+    expect(PERIODS.find((p) => p.key === '1d')?.label).toBe('Past day');
+    expect(wireFilter({ ...DEFAULT_INSIGHTS_FILTERS, period: '1d' }, NOW, 0).since_ms).toBe(NOW - 86_400_000);
+    expect(activeInsightsFilters({ ...DEFAULT_INSIGHTS_FILTERS, period: '1d' })).toBe(1);
   });
 });
 
