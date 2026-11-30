@@ -1,4 +1,5 @@
-import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
+import { DEFAULT_CLASS_LABELS, DEFAULT_VOICE_OPTIONS, MOVE_CLASSES, type ArrowMode, type MoveClass, type ReviewSettings, type VoiceOptions } from '../data/types';
+import { PITCH_RANGE, QUALITY_LABEL, RATE_RANGE, clampPitch, clampRate, voiceQuality, type VoiceLike, type VoiceMenu } from '../logic/speech';
 import { ladderDepths } from '../logic/queue';
 import type { Controller } from '../state/actions';
 import type { AppState } from '../state/store';
@@ -56,8 +57,89 @@ export function boardCoachSection(st: ReviewSettings): string {
       { value: 'right', label: 'Right' },
     ], 'Eval bar location'), 'Auto: right of the board on wide windows, left on narrow ones.')}
     ${toggle(st, 'coach_avatar', 'Coach avatar')}
-    ${toggle(st, 'voice', 'Read aloud', 'Reads the coach card; with autoplay it waits for the voice before moving on.')}
   </section>`;
+}
+
+const fmtRate = (n: number) => `${n.toFixed(2).replace(/0$/, '')}\u00d7`;
+const fmtPitch = (n: number) => (Math.abs(n - 1) < 0.001 ? 'Normal' : `${n > 1 ? '+' : '\u2212'}${Math.round(Math.abs(n - 1) * 100)}%`);
+
+function voiceOptionLabel(v: VoiceLike): string {
+  return `${v.name} \u2014 ${QUALITY_LABEL[voiceQuality(v)]}${v.localService ? '' : ', online'}`;
+}
+
+/** Read-aloud: on/off, which voice, how fast and how high, and a button to hear it. */
+export function voiceSection(st: ReviewSettings, menu: VoiceMenu): string {
+  const opts = { ...DEFAULT_VOICE_OPTIONS, ...st.voice_options };
+  const rate = clampRate(opts.rate);
+  const pitch = clampPitch(opts.pitch);
+  if (!menu.supported) {
+    return `<section>
+    <h3>Voice</h3>
+    ${toggle(st, 'voice', 'Read aloud', 'Reads the coach card; with autoplay it waits for the voice before moving on.')}
+    <p class="set-hint pad">This system offers no speech synthesis, so read-aloud stays silent here.</p>
+  </section>`;
+  }
+  const saved = opts.name;
+  const missing = saved && !menu.voices.some((v) => v.name === saved);
+  const autoName = menu.auto ? `Automatic (${escapeHtml(menu.auto.name)})` : 'Automatic';
+  const options = [
+    `<option value="" ${!saved || missing ? 'selected' : ''}>${autoName}</option>`,
+    ...menu.voices.map((v) => `<option value="${escapeHtml(v.name)}" ${v.name === saved ? 'selected' : ''}>${escapeHtml(voiceOptionLabel(v))}</option>`),
+  ].join('');
+  const hasGood = menu.voices.some((v) => voiceQuality(v) === 'natural' || voiceQuality(v) === 'enhanced');
+  const tip = menu.voices.length === 0
+    ? 'Loading the system\u2019s voices\u2026'
+    : missing
+      ? `\u201c${escapeHtml(saved)}\u201d is not installed on this computer, so the automatic voice is used.`
+      : hasGood
+        ? 'Natural and Enhanced voices sound the most human. Online voices need an internet connection.'
+        : 'Only basic voices are installed. Better ones are free: on Windows add a natural voice under Settings \u203a Time & language \u203a Speech; on macOS download an Enhanced or Premium voice under System Settings \u203a Accessibility \u203a Spoken Content.';
+  return `<section>
+    <h3>Voice</h3>
+    ${toggle(st, 'voice', 'Read aloud', 'Reads the coach card; with autoplay it waits for the voice before moving on.')}
+    <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceName">Voice</label><span class="set-hint">${tip}</span></div>
+      <div class="voice-pick"><select id="voiceName" class="voice-select" data-voice="name">${options}</select>
+      <button class="chip-btn" data-action="testVoice" title="Hear a sample sentence">${icons.speaker(14)}<span>Test</span></button></div></div>
+    <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceRate">Speed</label></div>
+      <div class="voice-range"><input id="voiceRate" class="voice-slider" type="range" data-voice="rate" min="${RATE_RANGE.min}" max="${RATE_RANGE.max}" step="${RATE_RANGE.step}" value="${rate}" aria-valuetext="${fmtRate(rate)}"><output data-voice-out="rate">${fmtRate(rate)}</output></div></div>
+    <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voicePitch">Pitch</label></div>
+      <div class="voice-range"><input id="voicePitch" class="voice-slider" type="range" data-voice="pitch" min="${PITCH_RANGE.min}" max="${PITCH_RANGE.max}" step="${PITCH_RANGE.step}" value="${pitch}" aria-valuetext="${fmtPitch(pitch)}"><output data-voice-out="pitch">${fmtPitch(pitch)}</output></div></div>
+    ${saved || rate !== 1 || pitch !== 1 ? `<div class="set-row"><div class="set-text"><span class="set-hint">Back to the automatic voice at normal speed and pitch.</span></div><button class="chip-btn" data-action="resetVoice">${icons.retry(14)}<span>Reset</span></button></div>` : ''}
+  </section>`;
+}
+
+/** The voice controls' current values, read from the form so Test plays what is on screen. */
+function voiceFromForm(root: ParentNode, st: ReviewSettings): VoiceOptions {
+  const base = { ...DEFAULT_VOICE_OPTIONS, ...st.voice_options };
+  const name = root.querySelector<HTMLSelectElement>('[data-voice="name"]')?.value;
+  const rate = root.querySelector<HTMLInputElement>('[data-voice="rate"]')?.value;
+  const pitch = root.querySelector<HTMLInputElement>('[data-voice="pitch"]')?.value;
+  return {
+    name: name === undefined ? base.name : name || null,
+    rate: rate === undefined ? base.rate : clampRate(Number(rate)),
+    pitch: pitch === undefined ? base.pitch : clampPitch(Number(pitch)),
+  };
+}
+
+/** Slider readouts follow the thumb; nothing is saved until it is let go. */
+export function handleVoiceInput(t: HTMLInputElement, root: ParentNode): boolean {
+  const key = t.dataset?.['voice'];
+  if (key !== 'rate' && key !== 'pitch') return false;
+  const n = Number(t.value);
+  const text = key === 'rate' ? fmtRate(n) : fmtPitch(n);
+  const out = root.querySelector<HTMLElement>(`[data-voice-out="${key}"]`);
+  if (out) out.textContent = text;
+  t.setAttribute('aria-valuetext', text);
+  return true;
+}
+
+/** Save a voice, speed or pitch change and let the user hear it. */
+export function handleVoiceChange(ctl: Controller, t: HTMLElement, root: ParentNode): boolean {
+  if (!t.dataset?.['voice']) return false;
+  const options = voiceFromForm(root, ctl.store.state.settings);
+  void ctl.updateSettings({ voice_options: options });
+  ctl.voice.preview(options);
+  return true;
 }
 
 export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }): string {
@@ -133,13 +215,14 @@ export function classNamesSection(st: ReviewSettings): string {
 }
 
 /** The review's quick drawer: the review-related sections only. */
-export function renderSettings(s: AppState): string {
+export function renderSettings(s: AppState, ctlVoiceMenu: VoiceMenu): string {
   const st = s.settings;
   return `<div class="drawer-scrim" data-action="closeSettings"></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-label="Review settings" tabindex="-1">
     <header class="drawer-head"><h2>Review settings</h2><button class="icon-btn" data-action="closeSettings" aria-label="Close settings">${icons.close(20)}</button></header>
     <div class="drawer-body">
       ${boardCoachSection(st)}
+      ${voiceSection(st, ctlVoiceMenu)}
       ${analysisSection(st, { recompute: !!s.bundle })}
       ${appearanceSection(st)}
       ${layersSection(st)}
@@ -177,6 +260,13 @@ export function handleSettingsAction(ctl: Controller, el: HTMLElement, root: Par
     }
     case 'recompute':
       void ctl.recompute();
+      return true;
+    case 'testVoice':
+      ctl.voice.preview(voiceFromForm(root, st));
+      return true;
+    case 'resetVoice':
+      ctl.voice.cancel();
+      void ctl.updateSettings({ voice_options: null });
       return true;
     default:
       return false;
