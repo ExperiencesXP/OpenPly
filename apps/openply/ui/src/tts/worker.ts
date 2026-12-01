@@ -61,7 +61,6 @@ async function hasGpuAdapter(): Promise<boolean> {
 }
 
 let loaded: LoadedVoiceModel | null = null;
-let loading: Promise<LoadedVoiceModel> | null = null;
 let loadedKey = '';
 
 async function readFrom(source: FileSource, path: string, url: string): Promise<ArrayBuffer> {
@@ -83,7 +82,6 @@ function post(msg: WorkerResponse, transfer: Transferable[] = []): void {
 async function load(modelId: string, source: FileSource, gpu: boolean): Promise<LoadedVoiceModel> {
   const key = `${modelId}|${gpu}`;
   if (loaded && loadedKey === key) return loaded;
-  if (loading && loadedKey === key) return loading;
   const model = findModel(modelId);
   if (!model) throw new Error(`unknown voice model ${modelId}`);
   await loaded?.release();
@@ -94,19 +92,13 @@ async function load(modelId: string, source: FileSource, gpu: boolean): Promise<
   // the CPU, and some quantised operators are not implemented for WebGPU.
   const wantsGpu = gpu && model.engine === 'kokoro' && !model.id.endsWith('q8') && (await hasGpuAdapter());
   const ort = wantsGpu ? await gpuRuntime() : await cpuRuntime();
-  loading = loadVoiceModel(model, (p) => readFrom(source, p, urls.get(p) ?? ''), ort, phonemize, {
+  loaded = await loadVoiceModel(model, (p) => readFrom(source, p, urls.get(p) ?? ''), ort, phonemize, {
     executionProviders: wantsGpu ? ['webgpu', 'wasm'] : ['wasm'],
   });
-  try {
-    loaded = await loading;
-    return loaded;
-  } finally {
-    loading = null;
-  }
+  return loaded;
 }
 
-self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
-  const msg = e.data;
+async function handle(msg: WorkerRequest): Promise<void> {
   try {
     switch (msg.type) {
       case 'load': {
@@ -132,4 +124,11 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   } catch (err) {
     post({ type: 'error', id: msg.id, message: err instanceof Error ? err.message : String(err) });
   }
+}
+
+// ONNX Runtime shares inference state across awaits. Loads and releases must also
+// wait until the current sentence has finished using the session.
+let idle = Promise.resolve();
+self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
+  idle = idle.then(() => handle(data));
 };
