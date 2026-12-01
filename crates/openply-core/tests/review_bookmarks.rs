@@ -77,7 +77,10 @@ fn a_version_4_archive_gains_the_bookmarks_table() {
     drop(Archive::open(&path).unwrap());
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch("DROP TABLE review_bookmarks").unwrap();
+        conn.execute_batch(
+            "DROP TABLE review_bookmarks; ALTER TABLE accounts DROP COLUMN sync_checkpoint;",
+        )
+        .unwrap();
         conn.pragma_update(None, "user_version", 4).unwrap();
     }
     let archive = Archive::open(&path).unwrap();
