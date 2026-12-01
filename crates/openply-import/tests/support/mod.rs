@@ -18,7 +18,10 @@ pub enum Body {
     Whole(String),
     /// Written as separate chunks with a flush between them, so a client's incremental reader sees
     /// lines (and even single JSON objects) split across reads.
-    Chunked(Vec<String>),
+    Chunked {
+        chunks: Vec<String>,
+        complete: bool,
+    },
 }
 
 pub struct Response {
@@ -54,7 +57,21 @@ impl Response {
                 "Content-Type".into(),
                 "application/x-ndjson; charset=utf-8".into(),
             )],
-            body: Body::Chunked(chunks),
+            body: Body::Chunked {
+                chunks,
+                complete: true,
+            },
+        }
+    }
+
+    pub fn interrupted(chunks: Vec<String>) -> Response {
+        Response {
+            status: 200,
+            headers: vec![("Content-Type".into(), "application/x-ndjson".into())],
+            body: Body::Chunked {
+                chunks,
+                complete: false,
+            },
         }
     }
 
@@ -81,6 +98,8 @@ pub struct Server {
 
 #[derive(Clone, Debug)]
 pub struct Recorded {
+    pub method: String,
+    pub body: String,
     /// Request line path with its query string.
     pub target: String,
     /// Header lines as sent, `Name: value`.
@@ -119,18 +138,40 @@ impl Server {
                             Ok(read) => buffer.extend_from_slice(&chunk[..read]),
                         }
                     }
-                    let head = String::from_utf8_lossy(&buffer).to_string();
+                    let body_start = buffer
+                        .windows(4)
+                        .position(|bytes| bytes == b"\r\n\r\n")
+                        .expect("end of request headers")
+                        + 4;
+                    let head = String::from_utf8_lossy(&buffer[..body_start]);
                     let mut lines = head.lines();
-                    let target = lines
-                        .next()
-                        .and_then(|line| line.split_whitespace().nth(1))
-                        .unwrap_or_default()
-                        .to_string();
+                    let mut request_line = lines.next().unwrap_or_default().split_whitespace();
+                    let method = request_line.next().unwrap_or_default().to_string();
+                    let target = request_line.next().unwrap_or_default().to_string();
                     let headers: Vec<String> = lines
-                        .filter(|line| !line.trim().is_empty())
+                        .filter(|line| !line.is_empty())
                         .map(str::to_string)
                         .collect();
-                    let request = Recorded { target, headers };
+                    let content_length = headers
+                        .iter()
+                        .filter_map(|header| header.split_once(':'))
+                        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                        .unwrap_or_default();
+                    let body_end = body_start + content_length;
+                    while buffer.len() < body_end {
+                        match socket.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                        }
+                    }
+                    let body = String::from_utf8_lossy(&buffer[body_start..body_end]).into_owned();
+                    let request = Recorded {
+                        method,
+                        target,
+                        headers,
+                        body,
+                    };
                     recorded.lock().expect("lock").push(request.clone());
 
                     let concurrent = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
@@ -163,7 +204,7 @@ impl Server {
                             let _ = socket.write_all(&out).await;
                             let _ = socket.flush().await;
                         }
-                        Body::Chunked(chunks) => {
+                        Body::Chunked { chunks, complete } => {
                             out.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
                             out.extend_from_slice(b"Connection: close\r\n\r\n");
                             let _ = socket.write_all(&out).await;
@@ -174,8 +215,10 @@ impl Server {
                                 let _ = socket.flush().await;
                                 tokio::time::sleep(Duration::from_millis(1)).await;
                             }
-                            let _ = socket.write_all(b"0\r\n\r\n").await;
-                            let _ = socket.flush().await;
+                            if complete {
+                                let _ = socket.write_all(b"0\r\n\r\n").await;
+                                let _ = socket.flush().await;
+                            }
                         }
                     }
                     in_flight.fetch_sub(1, Ordering::SeqCst);

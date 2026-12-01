@@ -156,7 +156,7 @@ async fn keeps_the_api_facts_over_the_pgn() {
 }
 
 #[tokio::test]
-async fn since_ms_stops_after_the_first_month_that_is_older() {
+async fn since_ms_does_not_request_older_end_months() {
     let server = Server::start(recorded_server()).await;
     let client = ChessComClient::with_base_url(&server.base);
     let options = SyncOptions {
@@ -168,8 +168,8 @@ async fn since_ms_stops_after_the_first_month_that_is_older() {
     assert!(batches.is_empty());
     assert_eq!(
         server.targets().len(),
-        2,
-        "only the archive list and the newest month are fetched"
+        1,
+        "only the archive list is fetched"
     );
 }
 
@@ -313,4 +313,93 @@ async fn with_base_url_keeps_archive_urls_on_the_configured_host() {
         "https://api.chess.com/pub"
     );
     assert!(ChessComClient::default().base_url().starts_with("https://"));
+}
+
+#[tokio::test]
+async fn account_sync_replays_a_late_daily_finish_across_the_month_boundary() {
+    use openply_core::archive::{Archive, GameQuery, UpsertOutcome};
+
+    const LATE: &str = include_str!("fixtures/chesscom/late-daily.json");
+    const OCTOBER: &str = r#"{"games":[
+      {"url":"https://www.chess.com/game/live/200","start_time":1793361500,"end_time":1793361600,
+       "pgn":"[Event \"Live\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0"}
+    ]}"#;
+    const CHECKPOINT: i64 = 1_793_620_800_000; // November 2, 12:00 UTC
+    let requests = AtomicUsize::new(0);
+    let server = Server::start(move |request: &Recorded| {
+        if request.target.ends_with("/games/archives") {
+            Response::json(
+                r#"{"archives":[
+                "https://api.chess.com/pub/player/alice/games/2026/09",
+                "https://api.chess.com/pub/player/alice/games/2026/10",
+                "https://api.chess.com/pub/player/alice/games/2026/11"
+            ]}"#,
+            )
+        } else if request.target.ends_with("/2026/11") {
+            // A cached response leaves out the late finish on the first scan.
+            if requests.fetch_add(1, Ordering::SeqCst) == 0 {
+                Response::json(EMPTY_MONTH)
+            } else {
+                Response::json(LATE)
+            }
+        } else if request.target.ends_with("/2026/10") {
+            if requests.load(Ordering::SeqCst) == 2 {
+                return Response::status(500);
+            }
+            Response::json(OCTOBER)
+        } else {
+            Response::json(EMPTY_MONTH)
+        }
+    })
+    .await;
+    let client = ChessComClient::with_base_url(&server.base);
+    let archive = std::sync::Mutex::new(Archive::open_in_memory().unwrap());
+    let first = client
+        .sync_finished_games("alice", None, CHECKPOINT, &mut |games| {
+            assert_eq!(games[0].started_at, Some(1_793_361_500_000));
+            archive.lock().unwrap().upsert_game(&games[0]).unwrap();
+        })
+        .await
+        .unwrap();
+    assert_eq!(first, 1);
+    for expected in [UpsertOutcome::Inserted, UpsertOutcome::Updated] {
+        let start = server.targets().len();
+        let result = client
+            .sync_finished_games(
+                "alice",
+                Some(CHECKPOINT),
+                CHECKPOINT + start as i64,
+                &mut |games| {
+                    let game = &games[0];
+                    assert_eq!(game.started_at, Some(1_775_304_000_000));
+                    assert_eq!(game.time_control.speed, Some(Speed::Daily));
+                    assert_eq!(
+                        archive.lock().unwrap().upsert_game(game).unwrap().outcome,
+                        expected
+                    );
+                },
+            )
+            .await;
+        if expected == UpsertOutcome::Inserted {
+            assert!(matches!(result, Err(ImportError::Http { status: 500, .. })));
+        } else {
+            assert_eq!(result.unwrap(), 1);
+        }
+        assert_eq!(
+            &server.targets()[start..],
+            [
+                "/pub/player/alice/games/archives",
+                "/pub/player/alice/games/2026/11",
+                "/pub/player/alice/games/2026/10",
+            ]
+        );
+    }
+    assert_eq!(
+        archive
+            .lock()
+            .unwrap()
+            .count_games(&GameQuery::default())
+            .unwrap(),
+        2
+    );
 }

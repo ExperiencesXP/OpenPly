@@ -1,0 +1,3 @@
+{"games":[
+  {"url":"https://www.chess.com/game/daily/100","rules":"chess","time_class":"daily","start_time":1775304000,"end_time":1793534400,"pgn":"[Event \"Daily\"]\n[White \"Alice\"]\n[Black \"Carol\"]\n[Result \"1-0\"]\n\n1. d4 d5 1-0"}
+]}

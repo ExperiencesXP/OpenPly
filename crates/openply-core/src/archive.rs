@@ -6,7 +6,7 @@
 //! id the game is known under to its primary id (dedupe in both directions); `tags`, `evals`
 //! and `analyses` are keyed by game and profile.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::time::Duration;
 
@@ -23,7 +23,16 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
+
+/// Provider-specific progress, committed only after an entire successful sync.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSyncCheckpoint {
+    /// Chess.com scan start or Lichess creation cutoff, in Unix milliseconds.
+    pub through_ms: i64,
+    /// Case-sensitive Lichess IDs for games whose final state is still pending.
+    pub pending_game_ids: BTreeSet<String>,
+}
 
 /// The owner's side in a game, derived from the owner-flagged linked accounts on its platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -721,6 +730,70 @@ impl Archive {
         Ok(())
     }
 
+    /// Legacy accounts have no provider checkpoint and receive a one-time full scan.
+    pub fn account_sync_checkpoint(
+        &self,
+        account: &LinkedAccount,
+    ) -> Result<Option<AccountSyncCheckpoint>> {
+        let checkpoint: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT sync_checkpoint FROM accounts WHERE platform = ?1 AND username = ?2",
+                rusqlite::params![enum_text(&account.platform)?, account.username],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        checkpoint
+            .map(|json| serde_json::from_str(&json).map_err(Into::into))
+            .transpose()
+    }
+
+    /// Keep a concurrent sync's checkpoint if it has already committed from the same base.
+    /// A sync of an existing account also leaves account edits and removals intact.
+    pub fn save_account_sync(
+        &self,
+        account: &LinkedAccount,
+        existing: bool,
+        previous: Option<&AccountSyncCheckpoint>,
+        checkpoint: &AccountSyncCheckpoint,
+    ) -> Result<()> {
+        let platform = enum_text(&account.platform)?;
+        let checkpoint = serde_json::to_string(checkpoint)?;
+        if existing {
+            let previous = previous.map(serde_json::to_string).transpose()?;
+            self.conn.execute(
+                "UPDATE accounts SET
+                     synced_until = COALESCE(MAX(synced_until, ?3), synced_until, ?3),
+                     last_sync_at = ?4,
+                     sync_checkpoint = ?5
+                 WHERE platform = ?1 AND username = ?2 AND sync_checkpoint IS ?6",
+                rusqlite::params![
+                    platform,
+                    account.username,
+                    account.synced_until,
+                    account.last_sync_at,
+                    checkpoint,
+                    previous,
+                ],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO accounts
+                     (platform, username, synced_until, last_sync_at, enabled, is_owner, sync_checkpoint)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM accounts WHERE platform = ?1 AND lower(username) = lower(?2)
+                 )",
+                rusqlite::params![
+                    platform, account.username, account.synced_until, account.last_sync_at,
+                    i64::from(account.enabled), i64::from(account.is_owner), checkpoint,
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn set_account_owner(
         &self,
         platform: Platform,
@@ -1161,6 +1234,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 5 {
             tx.execute_batch(SCHEMA_V5)?;
+        }
+        if found < 6 {
+            tx.execute_batch("ALTER TABLE accounts ADD COLUMN sync_checkpoint TEXT;")?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
