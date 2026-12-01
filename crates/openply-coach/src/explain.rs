@@ -279,7 +279,7 @@ pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     if let Some(row) = activity_row(ctx) {
         rows.push(row);
     }
-    if let Some(row) = pawn_row(ctx) {
+    if let Some(row) = pawn_structure(ctx.after.board(), ctx.to) {
         rows.push(row);
     }
     if let Some(row) = development_row(ctx) {
@@ -358,7 +358,7 @@ fn describe_change(change: &PositionChange<'_>) -> Option<Vec<Span>> {
         .or_else(|| check_row(change))
         .or_else(|| attack_idea(change))
         .or_else(|| capture_row(change))
-        .or_else(|| passed_pawn_row(change.after.board(), change.moved.color, change.to))
+        .or_else(|| pawn_structure(change.after.board(), change.to))
         .or_else(|| development_idea(change))
         .or_else(|| center_pawn_idea(change))
 }
@@ -440,12 +440,12 @@ fn center_pawn_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     } else {
         File::D
     };
-    let rank = ctx.moved.color.relative_rank(Rank::Fifth);
+    let covered = (ctx.after.board().attacks_from(ctx.to) & file_mask(neighbor)).single_square()?;
     Some(vec![
         text("the pawn occupies the centre on "),
         square(ctx.to),
         text(" and covers "),
-        square(Square::from_coords(neighbor, rank)),
+        square(covered),
         text("."),
     ])
 }
@@ -698,59 +698,67 @@ fn ahead(sq: Square, color: Color) -> Bitboard {
         })
 }
 
-fn pawn_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    if ctx.moved.role != Role::Pawn {
+/// Describe the pawn that actually occupies the destination, including after captures.
+fn pawn_structure(board: &Board, to: Square) -> Option<Vec<Span>> {
+    let pawn = board.piece_at(to)?;
+    if pawn.role != Role::Pawn {
         return None;
     }
-    let board = ctx.after.board();
-    // A promotion leaves no pawn behind to describe.
-    if board.role_at(ctx.to) != Some(Role::Pawn) {
-        return None;
-    }
-    let us = ctx.moved.color;
+    let us = pawn.color;
     let ours = board.pawns() & board.by_color(us);
-    let file = ctx.to.file();
-    if let Some(row) = passed_pawn_row(board, us, ctx.to) {
-        return Some(row);
+    let same_file = ours & file_mask(to.file());
+    let forward = ahead(to, us);
+    let neighbours = adjacent_files(to.file()) & !file_mask(to.file());
+    let enemy_blockers = board.pawns() & board.by_color(!us) & adjacent_files(to.file()) & forward;
+    // Describe the front passer. A friendly pawn ahead blocks the rear pawn on this file.
+    if enemy_blockers.is_empty() && (same_file & forward).is_empty() {
+        return Some(passed_pawn_row(us, to));
     }
-    if (ours & file_mask(file)).count() > 1 {
-        return Some(vec![
-            text("the pawn on "),
-            square(ctx.to),
-            text(format!(" is doubled on the {}-file.", file.char())),
-        ]);
+    if same_file.count() > 1 {
+        let squares = same_file.into_iter().filter(|sq| *sq != to);
+        let description = if same_file.count() == 2 {
+            " shares its file with the pawn"
+        } else {
+            " shares its file with the pawns"
+        };
+        let mut spans = vec![text("the pawn on "), square(to), text(description)];
+        for (i, sq) in squares.enumerate() {
+            spans.push(text(if i == 0 { " on " } else { " and " }));
+            spans.push(square(sq));
+        }
+        spans.push(text("."));
+        return Some(spans);
     }
-    let neighbours = [file.offset(-1), file.offset(1)]
-        .into_iter()
-        .flatten()
-        .fold(Bitboard::EMPTY, |acc, f| acc | file_mask(f));
     if (ours & neighbours).is_empty() {
         return Some(vec![
             text("the pawn on "),
-            square(ctx.to),
-            text(" is isolated: no friendly pawn on a neighbouring file can protect it."),
+            square(to),
+            text(" is isolated, with no friendly pawn on an adjacent file."),
+        ]);
+    }
+    if let Some(partner) = (ours & neighbours & Bitboard::from_rank(to.rank())).first() {
+        return Some(vec![
+            text("the pawns on "),
+            square(to),
+            text(" and "),
+            square(partner),
+            text(" stand side by side."),
         ]);
     }
     None
 }
 
-fn passed_pawn_row(board: &Board, us: Color, to: Square) -> Option<Vec<Span>> {
-    if board.role_at(to) != Some(Role::Pawn)
-        || (board.pawns() & board.by_color(!us) & adjacent_files(to.file()) & ahead(to, us)).any()
-    {
-        return None;
-    }
-
+fn passed_pawn_row(us: Color, to: Square) -> Vec<Span> {
     let promote_rank = us.relative_rank(Rank::Eighth);
     let distance = to.rank().distance(promote_rank);
-    Some(vec![
+    vec![
         text("the pawn on "),
         square(to),
         text(format!(
             " is passed and is {distance} rank{} from promotion.",
             if distance == 1 { "" } else { "s" }
         )),
-    ])
+    ]
 }
 
 fn home_minor(role: Role, file: File) -> bool {
@@ -1069,6 +1077,86 @@ mod tests {
             better.starts_with("h3 was better. Your score would have been "),
             "{better}"
         );
+    }
+
+    #[test]
+    fn structure_claims_match_the_pawns_on_the_board() {
+        for (fen, pawn, fact) in [
+            (
+                "4k3/8/8/P7/8/P7/P7/4K3 w - - 0 1",
+                "a2",
+                "shares its file with the pawns on a3 and a5",
+            ),
+            ("4k3/8/8/P7/8/P7/P7/4K3 w - - 0 1", "a5", "is passed"),
+            ("4k3/8/6p1/7P/8/8/8/4K3 w - - 0 1", "h5", "is isolated"),
+            ("4k3/8/7p/7P/8/8/8/4K3 w - - 0 1", "h5", "is isolated"),
+            ("4k3/8/8/7p/6P1/8/8/4K3 b - - 0 1", "h5", "is isolated"),
+            ("4k3/8/6P1/7p/8/8/8/4K3 b - - 0 1", "h5", "is passed"),
+            (
+                "4k3/6p1/8/8/6PP/8/8/4K3 w - - 0 1",
+                "h4",
+                "h4 and g4 stand side by side",
+            ),
+        ] {
+            let pos = crate::motifs::parse_position(fen).unwrap();
+            let row = super::pawn_structure(shakmaty::Position::board(&pos), pawn.parse().unwrap())
+                .unwrap();
+            let actual = testkit::plain(&row);
+            assert!(actual.contains(fact), "{fen}: {actual}");
+        }
+    }
+
+    #[test]
+    fn passed_pawn_geometry_matches_every_two_pawn_placement() {
+        use shakmaty::{Board, Color, Rank, Square};
+        let pawn_squares: Vec<_> = Square::ALL
+            .into_iter()
+            .filter(|sq| !matches!(sq.rank(), Rank::First | Rank::Eighth))
+            .collect();
+        for us in [Color::White, Color::Black] {
+            for &pawn in &pawn_squares {
+                for &enemy in &pawn_squares {
+                    if pawn == enemy {
+                        continue;
+                    }
+                    let mut board = Board::empty();
+                    board.set_piece_at(pawn, us.pawn());
+                    board.set_piece_at(enemy, (!us).pawn());
+                    let ahead = us.relative_rank(enemy.rank()) > us.relative_rank(pawn.rank());
+                    let passed = !ahead || pawn.file().distance(enemy.file()) > 1;
+                    let row = super::pawn_structure(&board, pawn).unwrap();
+                    assert_eq!(
+                        testkit::plain(&row).contains("is passed"),
+                        passed,
+                        "{us} {pawn} vs {enemy}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn advanced_centre_pawns_cover_the_forward_diagonal_for_each_color() {
+        for (fen, san, fact) in [
+            (
+                "4k3/3p4/8/8/4P3/8/5P2/4K3 w - - 0 1",
+                "e5",
+                "e5 and covers d6",
+            ),
+            (
+                "4k3/5p2/8/4p3/8/8/3P4/4K3 b - - 0 1",
+                "e4",
+                "e4 and covers d3",
+            ),
+        ] {
+            let game = testkit::game_from_fen_san("test:centre", fen, &[san]);
+            let why = why_at(
+                &game,
+                &[testkit::Script::new(1, MoveClass::Best, 0.5, 0.5)],
+                1,
+            );
+            assert!(why.contains(fact), "{why}");
+        }
     }
 
     #[test]
