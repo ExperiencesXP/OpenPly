@@ -29,6 +29,61 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
 }
 
 #[test]
+fn legacy_sync_cursor_is_retained_and_the_new_checkpoint_is_committed_once() {
+    use openply_core::archive::AccountSyncCheckpoint;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v5.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE accounts (
+                platform TEXT NOT NULL, username TEXT NOT NULL, synced_until INTEGER,
+                last_sync_at INTEGER, enabled INTEGER NOT NULL, is_owner INTEGER NOT NULL,
+                PRIMARY KEY (platform, username)
+            );
+            INSERT INTO accounts VALUES ('lichess', 'Alice', 1700000000000, 1700100000000, 1, 1);
+            PRAGMA user_version = 5;",
+        )
+        .unwrap();
+    }
+    let archive = Archive::open(&path).unwrap();
+    let account = archive.list_accounts().unwrap().remove(0);
+    assert_eq!(account.synced_until, Some(1_700_000_000_000));
+    assert_eq!(archive.account_sync_checkpoint(&account).unwrap(), None);
+
+    let checkpoint = AccountSyncCheckpoint {
+        through_ms: 1_700_200_000_000,
+        pending_game_ids: ["LateAbCd".into()].into(),
+    };
+    archive
+        .save_account_sync(&account, true, None, &checkpoint)
+        .unwrap();
+    let stale = AccountSyncCheckpoint {
+        through_ms: 1_700_300_000_000,
+        pending_game_ids: Default::default(),
+    };
+    // Two syncs started from the legacy cursor. The later writer cannot discard the first's IDs.
+    archive
+        .save_account_sync(&account, true, None, &stale)
+        .unwrap();
+    let reopened = Archive::open(&path).unwrap();
+    assert_eq!(
+        reopened.account_sync_checkpoint(&account).unwrap(),
+        Some(checkpoint.clone())
+    );
+    assert_eq!(reopened.list_accounts().unwrap(), vec![account.clone()]);
+
+    reopened
+        .remove_account(account.platform, &account.username)
+        .unwrap();
+    archive
+        .save_account_sync(&account, true, Some(&checkpoint), &stale)
+        .unwrap();
+    assert!(reopened.list_accounts().unwrap().is_empty());
+}
+
+#[test]
 fn old_accounts_migrate_to_owned_and_keep_later_flag_changes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("old-accounts.sqlite");
@@ -132,6 +187,8 @@ fn legacy_practice_games_migrate_off_the_otb_platform() {
             [],
         )
         .unwrap();
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN sync_checkpoint;")
+            .unwrap();
         conn.pragma_update(None, "user_version", 3).unwrap();
     }
 
