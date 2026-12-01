@@ -334,6 +334,18 @@ mod tests {
     }
 
     #[test]
+    fn voice_wasm_is_reachable_under_the_app_csp() {
+        // The speech worker fetches its ONNX Runtime WebAssembly from the app's own asset origin.
+        // Without 'self' in connect-src, WebView2 blocks that fetch and `InferenceSession.create`
+        // never resolves: every neural voice stays at "Loading ... into memory".
+        let csp = include_str!("../tauri.conf.json");
+        assert!(
+            csp.contains("connect-src 'self'"),
+            "connect-src must allow the app's own assets (the speech worker's .wasm): {csp}"
+        );
+    }
+
+    #[test]
     fn the_event_names_are_the_ones_the_ui_subscribes_to() {
         assert_eq!(EVENT_ANALYSIS_PROGRESS, "analysis-progress");
         assert_eq!(EVENT_ANALYSIS_QUEUE, "analysis-queue");
