@@ -16,7 +16,10 @@ import type { FileSource, WorkerRequest, WorkerResponse } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const threads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+// WebView2 hangs while initialising multi-threaded WebAssembly (onnxruntime-web 1.31.1): with
+// numThreads > 1 the init promise never settles. Keep one thread; these models are fast enough
+// without a pthread pool, and correctness beats a marginal speed-up.
+const threads = 1;
 
 /**
  * Two builds of onnxruntime-web ship with the app: the plain CPU one (15 MB of WebAssembly) and the
