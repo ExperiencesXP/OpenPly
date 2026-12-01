@@ -93,8 +93,8 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
       };
     case 'miss':
       return {
-        title: 'Missed decisive / tactical opportunity',
-        detail: `Lost ${pct}% expected points and missed a winning or forced tactical continuation (${rulesVersion}).`,
+        title: 'Missed opportunity',
+        detail: `The Miss rule overrode the loss band after a ${pct}% expected-points loss (${rulesVersion}).`,
       };
     case 'best':
       return {
