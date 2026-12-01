@@ -296,7 +296,7 @@ impl Game {
 pub struct LinkedAccount {
     pub platform: Platform,
     pub username: String,
-    /// Unix ms of the newest game already imported; the sync resumes after it.
+    /// Start time of the newest game imported, in Unix milliseconds.
     pub synced_until: Option<i64>,
     pub last_sync_at: Option<i64>,
     pub enabled: bool,

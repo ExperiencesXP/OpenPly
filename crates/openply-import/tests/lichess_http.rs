@@ -207,3 +207,180 @@ async fn the_default_base_is_lichess_org() {
     assert_eq!(LichessClient::new().base_url(), "https://lichess.org");
     assert_eq!(LichessClient::default().base_url(), "https://lichess.org");
 }
+
+#[tokio::test]
+async fn account_sync_remembers_an_old_active_game_until_its_finish_is_visible() {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use openply_core::archive::{Archive, GameQuery, UpsertOutcome};
+
+    const LATE_ID: &str = "LateAbCd";
+    const LATE: &str = include_str!("fixtures/lichess/late-correspondence.ndjson");
+    let phase = std::sync::Arc::new(AtomicUsize::new(0));
+    let state = phase.clone();
+    let server = Server::start(move |request: &Recorded| {
+        let phase = state.load(Ordering::SeqCst);
+        if request.target.contains("finished=false") {
+            return if phase == 0 {
+                Response::ndjson(
+                    r#"{"id":"LateAbCd","createdAt":1775304000000,"status":"started"}"#,
+                )
+            } else {
+                Response::ndjson("")
+            };
+        }
+        if request.target.starts_with("/api/games/export/_ids?") {
+            assert_eq!(request.method, "POST");
+            assert_eq!(request.body, LATE_ID, "Lichess IDs are case-sensitive");
+            assert!(request.target.contains("evals=true"));
+            return Response::ndjson(if phase == 1 { "" } else { LATE });
+        }
+        if phase == 0 {
+            assert!(!request.target.contains("since="), "legacy sync backfills");
+            let recent = NDJSON.lines().next().unwrap();
+            let ongoing = LATE.replace("\"status\":\"resign\"", "\"status\":\"started\"");
+            Response::ndjson(format!("{recent}\n{ongoing}"))
+        } else {
+            let previous = NOW_MS + (phase as i64 - 1) * 1_000 - 300_000;
+            assert!(request.target.contains(&format!("since={}", previous - 1)));
+            Response::ndjson("")
+        }
+    })
+    .await;
+    let client = LichessClient::with_base_url(&server.base).with_evals(true);
+    let archive = Mutex::new(Archive::open_in_memory().unwrap());
+    let stored = Mutex::new(Vec::new());
+    let mut store = |games: Vec<openply_core::Game>| {
+        for game in games {
+            let outcome = archive.lock().unwrap().upsert_game(&game).unwrap().outcome;
+            stored.lock().unwrap().push((game, outcome));
+        }
+    };
+    let mut checkpoint: Option<(i64, BTreeSet<String>)> = None;
+    for run in 0..4 {
+        phase.store(run, Ordering::SeqCst);
+        let prior = checkpoint.as_ref().map(|(through, ids)| (*through, ids));
+        let next = client
+            .sync_finished_games("alice", prior, NOW_MS + run as i64 * 1_000, &mut store)
+            .await
+            .unwrap();
+        let expected = if run < 2 {
+            BTreeSet::from([LATE_ID.into()])
+        } else {
+            BTreeSet::new()
+        };
+        assert_eq!(next.1, expected);
+        checkpoint = Some(next);
+    }
+    let stored = stored.lock().unwrap();
+    assert_eq!(
+        stored.len(),
+        2,
+        "recent game and subsequently discovered final PGN"
+    );
+    assert_eq!(stored[0].0.external_id.as_deref(), Some("rbro2im9"));
+    assert_eq!(stored[1].0.started_at, Some(1_775_304_000_000));
+    assert_eq!(stored[1].0.time_control.speed, Some(Speed::Correspondence));
+    assert_eq!(stored[1].1, UpsertOutcome::Inserted);
+    assert_eq!(
+        archive
+            .lock()
+            .unwrap()
+            .count_games(&GameQuery::default())
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        server
+            .targets()
+            .iter()
+            .filter(|url| url.contains("/export/_ids?"))
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn account_sync_retries_the_same_creation_range_after_the_export_is_interrupted() {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use openply_core::archive::{Archive, UpsertOutcome};
+
+    let attempts = AtomicUsize::new(0);
+    let server = Server::start(move |request: &Recorded| {
+        if request.target.contains("finished=false") {
+            return Response::ndjson("");
+        }
+        assert!(request.target.contains("since=1699999999999"));
+        let first = NDJSON.lines().next().unwrap();
+        let batch = format!("{first}\n").repeat(50);
+        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+            Response::interrupted(vec![batch])
+        } else {
+            let rest = NDJSON.lines().nth(1).unwrap();
+            Response::ndjson(format!("{batch}{rest}\n"))
+        }
+    })
+    .await;
+    let client = LichessClient::with_base_url(&server.base);
+    let archive = Mutex::new(Archive::open_in_memory().unwrap());
+    let pending = BTreeSet::new();
+    let previous = Some((1_700_000_000_000, &pending));
+    let mut outcomes = Vec::new();
+    let mut store = |games: Vec<openply_core::Game>| {
+        for game in games {
+            outcomes.push(archive.lock().unwrap().upsert_game(&game).unwrap().outcome);
+        }
+    };
+    let interrupted = client
+        .sync_finished_games("alice", previous, NOW_MS, &mut store)
+        .await;
+    assert!(matches!(interrupted, Err(ImportError::Network(_))));
+    assert_eq!(
+        outcomes.len(),
+        50,
+        "the first batch survived the disconnect"
+    );
+    let mut outcomes = Vec::new();
+    let checkpoint = client
+        .sync_finished_games("alice", previous, NOW_MS + 1_000, &mut |games| {
+            for game in games {
+                outcomes.push(archive.lock().unwrap().upsert_game(&game).unwrap().outcome);
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(checkpoint.0, NOW_MS + 1_000 - 300_000);
+    assert!(
+        outcomes[..50]
+            .iter()
+            .all(|outcome| *outcome != UpsertOutcome::Inserted)
+    );
+    assert_eq!(&outcomes[50..], &[UpsertOutcome::Inserted]);
+}
+
+#[tokio::test]
+async fn a_future_checkpoint_backfills_and_keeps_unresolved_ids() {
+    use std::collections::BTreeSet;
+
+    let server = Server::start(|request: &Recorded| {
+        assert!(!request.target.contains("since="));
+        if request.method == "POST" {
+            assert_eq!(request.body, "LateAbCd");
+        }
+        Response::ndjson("")
+    })
+    .await;
+    let client = LichessClient::with_base_url(&server.base);
+    let known = BTreeSet::from(["LateAbCd".into()]);
+    let checkpoint = client
+        .sync_finished_games("alice", Some((NOW_MS + 1, &known)), NOW_MS, &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!(checkpoint, (NOW_MS - 300_000, known));
+    assert_eq!(server.targets().len(), 3);
+}

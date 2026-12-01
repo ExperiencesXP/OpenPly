@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use reqwest::header::{ACCEPT, RETRY_AFTER};
 use serde_json::Value;
+use time::OffsetDateTime;
 
 use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 
@@ -20,6 +21,10 @@ pub const DEFAULT_BASE_URL: &str = "https://api.chess.com/pub";
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Wait used for a 429 that carries no usable `Retry-After` header.
 const FALLBACK_RETRY_AFTER: Duration = Duration::from_secs(10);
+
+// The archive index and monthly archives are cached separately (up to 12 hours).
+// Revisit a two-day overlap so a cached response cannot advance past a recent finish.
+const ARCHIVE_OVERLAP_MS: i64 = 2 * 24 * 60 * 60 * 1000;
 
 pub struct ChessComClient {
     base: String,
@@ -70,6 +75,41 @@ impl ChessComClient {
         now_ms: i64,
         on_batch: &mut (dyn FnMut(Vec<Game>) + Send),
     ) -> Result<usize> {
+        self.fetch_archives(username, options, None, now_ms, on_batch)
+            .await
+    }
+
+    /// Sync finished games since the previous successful scan began, with a cache overlap.
+    pub async fn sync_finished_games(
+        &self,
+        username: &str,
+        previous_scan_ms: Option<i64>,
+        now_ms: i64,
+        on_batch: &mut (dyn FnMut(Vec<Game>) + Send),
+    ) -> Result<usize> {
+        // A future checkpoint after a clock correction requires a backfill.
+        let since_end_ms = previous_scan_ms
+            .filter(|ms| *ms <= now_ms)
+            .map(|ms| ms.saturating_sub(ARCHIVE_OVERLAP_MS));
+        self.fetch_archives(
+            username,
+            &SyncOptions::default(),
+            since_end_ms,
+            now_ms,
+            on_batch,
+        )
+        .await
+    }
+
+    async fn fetch_archives(
+        &self,
+        username: &str,
+        options: &SyncOptions,
+        since_end_ms: Option<i64>,
+        now_ms: i64,
+        on_batch: &mut (dyn FnMut(Vec<Game>) + Send),
+    ) -> Result<usize> {
+        let first_month = since_end_ms.or(options.since_ms).and_then(archive_month);
         let user = normalize_username(username)?;
         let archives = self.archives(&user).await?;
 
@@ -80,6 +120,14 @@ impl ChessComClient {
                 break;
             }
             let url = self.archive_url(archive)?;
+            // Archives are keyed by UTC end month. Rows in earlier months cannot meet either
+            // cutoff. The order of start times within or between archives is irrelevant.
+            if first_month.as_ref().is_some_and(|month| {
+                url.rsplit_once("/games/")
+                    .is_some_and(|(_, path)| path < month.as_str())
+            }) {
+                break;
+            }
             let payload = self.get_json(&url).await?;
             let entries = payload
                 .get("games")
@@ -87,16 +135,19 @@ impl ChessComClient {
                 .ok_or_else(|| ImportError::Format(format!("no games array at {url}")))?;
 
             let mut batch = Vec::new();
-            let mut newest_start = i64::MIN;
-            // Within a month the API lists games oldest-first.
+            // The archive is ordered by end time, oldest first.
             for entry in entries.iter().rev() {
                 if reached_limit(options, total + batch.len()) {
                     break;
                 }
+                if let Some(since) = since_end_ms
+                    && end_time_ms(entry).is_some_and(|ended| ended < since)
+                {
+                    continue;
+                }
                 let Some(game) = read_game(entry, &user, now_ms) else {
                     continue;
                 };
-                newest_start = newest_start.max(game.started_at.unwrap_or(i64::MIN));
                 if let Some(since) = options.since_ms
                     && game.started_at.is_some_and(|started| started < since)
                 {
@@ -108,12 +159,6 @@ impl ChessComClient {
             total += batch.len();
             if !batch.is_empty() {
                 on_batch(batch);
-            }
-            // No older archive can hold a game newer than this month's newest one.
-            if let Some(since) = options.since_ms
-                && newest_start < since
-            {
-                break;
             }
         }
         Ok(total)
@@ -215,6 +260,20 @@ fn archive_path(archive: &str) -> Option<String> {
     Some(format!("player/{user}/games/{year}/{month}"))
 }
 
+fn archive_month(ms: i64) -> Option<String> {
+    let date = OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()?;
+    (0..=9999)
+        .contains(&date.year())
+        .then(|| format!("{:04}/{:02}", date.year(), u8::from(date.month())))
+}
+
+fn end_time_ms(entry: &Value) -> Option<i64> {
+    entry
+        .get("end_time")
+        .and_then(Value::as_i64)
+        .and_then(|seconds| seconds.checked_mul(1000))
+}
+
 fn normalize_username(username: &str) -> Result<String> {
     let trimmed = username.trim();
     if trimmed.is_empty() {
@@ -291,10 +350,7 @@ fn read_game(entry: &Value, user: &str, now_ms: i64) -> Option<Game> {
     if let Some(started) = entry.get("start_time").and_then(Value::as_i64) {
         game.started_at = Some(started.saturating_mul(1000));
     } else if game.started_at.is_none() {
-        game.started_at = entry
-            .get("end_time")
-            .and_then(Value::as_i64)
-            .map(|ended| ended.saturating_mul(1000));
+        game.started_at = end_time_ms(entry);
     }
 
     // Players: the API's names and ratings are authoritative, the PGN's may be stale.

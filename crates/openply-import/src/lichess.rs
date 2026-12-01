@@ -8,7 +8,10 @@
 //! The body is newline-delimited JSON and is read incrementally, so a long export starts arriving
 //! in the first batch instead of after the whole download.
 
-use reqwest::header::ACCEPT;
+use std::collections::BTreeSet;
+
+use reqwest::RequestBuilder;
+use reqwest::header::{ACCEPT, CONTENT_TYPE};
 
 use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 use serde_json::Value;
@@ -23,6 +26,12 @@ pub const DEFAULT_BASE_URL: &str = "https://lichess.org";
 /// Games per `on_batch` call. Lichess hands out whole exports; 50 keeps each store small enough
 /// that an interrupted sync keeps most of what it fetched.
 const BATCH_SIZE: usize = 50;
+const MAX_IDS: usize = 300;
+
+// Keep recent creations in the normal export's window to allow for replication lag
+// and clock differences when taking the ongoing-game snapshot.
+const CREATION_OVERLAP_MS: i64 = 5 * 60 * 1000;
+const EXPORT_QUERY: &str = "pgnInJson=true&clocks=true&opening=true&moves=true";
 
 pub struct LichessClient {
     base: String,
@@ -74,61 +83,17 @@ impl LichessClient {
     ) -> Result<usize> {
         let user = normalize_username(username)?;
         let url = self.export_url(&user, options);
-
-        let mut response = self
-            .http
-            .get(&url)
-            .header(ACCEPT, "application/x-ndjson")
-            .send()
-            .await
-            .map_err(|error| ImportError::Network(error.to_string()))?;
-
-        match response.status().as_u16() {
-            200 => {}
-            404 => return Err(ImportError::UserNotFound(user)),
-            // Lichess asks clients to wait a full minute after a 429; retrying fast makes it worse.
-            429 => return Err(ImportError::RateLimited("lichess.org".to_string())),
-            status => {
-                return Err(ImportError::Http {
-                    status,
-                    url: url.clone(),
-                });
-            }
-        }
-
         let mut total = 0usize;
         let mut batch = Vec::new();
-        let mut pending: Vec<u8> = Vec::new();
-
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| ImportError::Network(error.to_string()))?
-        {
-            pending.extend_from_slice(&chunk);
-            while let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
-                let line: Vec<u8> = pending.drain(..=end).collect();
-                if let Some(game) = read_line(&line, &user, now_ms)? {
-                    batch.push(game);
+        if !reached_limit(options, total) {
+            self.read_export(self.http.get(&url), &url, &user, |value| {
+                if let Some(game) = read_game(&value, &user, now_ms) {
+                    push_game(&mut batch, game, on_batch);
                     total += 1;
-                    if batch.len() >= BATCH_SIZE {
-                        on_batch(std::mem::take(&mut batch));
-                    }
                 }
-                if reached_limit(options, total) {
-                    break;
-                }
-            }
-            if reached_limit(options, total) {
-                break;
-            }
-        }
-        // A body that does not end in a newline still carries one last game.
-        if !reached_limit(options, total)
-            && let Some(game) = read_line(&pending, &user, now_ms)?
-        {
-            batch.push(game);
-            total += 1;
+                Ok(!reached_limit(options, total))
+            })
+            .await?;
         }
         if !batch.is_empty() {
             on_batch(batch);
@@ -136,17 +101,174 @@ impl LichessClient {
         Ok(total)
     }
 
-    fn export_url(&self, user: &str, options: &SyncOptions) -> String {
-        let mut url = format!(
-            "{}/api/games/user/{user}?pgnInJson=true&clocks=true&opening=true&moves=true",
+    /// Sync finished games and return the creation cutoff and unresolved case-sensitive IDs for
+    /// the next successful sync. The caller must commit both only after storing all batches.
+    pub async fn sync_finished_games(
+        &self,
+        username: &str,
+        previous: Option<(i64, &BTreeSet<String>)>,
+        now_ms: i64,
+        on_batch: &mut (dyn FnMut(Vec<Game>) + Send),
+    ) -> Result<(i64, BTreeSet<String>)> {
+        let user = normalize_username(username)?;
+        let cutoff = now_ms.saturating_sub(CREATION_OVERLAP_MS);
+        // After a clock correction, rescan without the future cutoff but keep known IDs.
+        let previous_cutoff = previous.map(|(old, _)| old).filter(|old| *old <= now_ms);
+        let cutoff = previous_cutoff.map_or(cutoff, |old| old.max(cutoff));
+        let snapshot = format!(
+            "{}/api/games/user/{user}?ongoing=true&finished=false&moves=false",
             self.base
         );
+        let mut pending = BTreeSet::new();
+        // Take this snapshot before reading finished games. A game that finishes during or
+        // after the snapshot is either in the finished export or represented by its ID here.
+        self.read_export(self.http.get(&snapshot), &snapshot, &user, |value| {
+            track_if_old(&value, cutoff, &mut pending)?;
+            Ok(true)
+        })
+        .await?;
+
+        let options = SyncOptions {
+            // Lichess may apply a strict lower bound.
+            since_ms: previous_cutoff.map(|old| old.saturating_sub(1)),
+            max_games: None,
+        };
+        // Include active records in the dated export too: the two reads can see different
+        // replicas during a finish. Active PGNs never enter the archive.
+        let url = format!("{}&ongoing=true", self.export_url(&user, &options));
+        let mut batch = Vec::new();
+        let mut resolved = BTreeSet::new();
+        self.read_export(self.http.get(&url), &url, &user, |value| {
+            match value.get("status").and_then(Value::as_str) {
+                Some("created" | "started") => track_if_old(&value, cutoff, &mut pending)?,
+                Some("aborted") => {}
+                _ => {
+                    if let Some(game) = read_game(&value, &user, now_ms) {
+                        if let Some(id) = value.get("id").and_then(Value::as_str)
+                            && (pending.remove(id)
+                                || previous.is_some_and(|(_, ids)| ids.contains(id)))
+                        {
+                            resolved.insert(id.to_string());
+                        }
+                        push_game(&mut batch, game, on_batch);
+                    }
+                }
+            }
+            Ok(true)
+        })
+        .await?;
+        if !batch.is_empty() {
+            on_batch(batch);
+        }
+
+        if let Some((_, old_pending)) = previous {
+            let disappeared: Vec<&str> = old_pending
+                .iter()
+                .filter(|id| !pending.contains(*id) && !resolved.contains(*id))
+                .map(String::as_str)
+                .collect();
+            for ids in disappeared.chunks(MAX_IDS) {
+                // A missing ID can be replication lag. Keep it until the by-ID export
+                // confirms a terminal state. Ordinary active games only use the cheap snapshot.
+                pending.extend(ids.iter().map(|id| (*id).to_string()));
+                let url = self.with_export_evals(format!(
+                    "{}/api/games/export/_ids?{EXPORT_QUERY}",
+                    self.base
+                ));
+                let request = self
+                    .http
+                    .post(&url)
+                    .header(CONTENT_TYPE, "text/plain")
+                    .body(ids.join(","));
+                let mut batch = Vec::new();
+                self.read_export(request, &url, &user, |value| {
+                    let id = value.get("id").and_then(Value::as_str);
+                    let status = value.get("status").and_then(Value::as_str);
+                    if let (Some(id), Some(status)) = (id, status)
+                        && ids.contains(&id)
+                        && !matches!(status, "created" | "started")
+                    {
+                        if status == "aborted" || !supported_variant(&value) {
+                            pending.remove(id);
+                        } else if let Some(game) = read_game(&value, &user, now_ms) {
+                            push_game(&mut batch, game, on_batch);
+                            pending.remove(id);
+                        }
+                    }
+                    Ok(true)
+                })
+                .await?;
+                if !batch.is_empty() {
+                    on_batch(batch);
+                }
+            }
+        }
+        Ok((cutoff, pending))
+    }
+
+    async fn read_export(
+        &self,
+        request: RequestBuilder,
+        url: &str,
+        user: &str,
+        mut on_record: impl FnMut(Value) -> Result<bool> + Send,
+    ) -> Result<()> {
+        let mut response = request
+            .header(ACCEPT, "application/x-ndjson")
+            .send()
+            .await
+            .map_err(|error| ImportError::Network(error.to_string()))?;
+
+        match response.status().as_u16() {
+            200 => {}
+            404 => return Err(ImportError::UserNotFound(user.to_string())),
+            // Lichess asks clients to wait a full minute after a 429; retrying fast makes it worse.
+            429 => return Err(ImportError::RateLimited("lichess.org".to_string())),
+            status => {
+                return Err(ImportError::Http {
+                    status,
+                    url: url.to_string(),
+                });
+            }
+        }
+
+        let mut pending = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| ImportError::Network(error.to_string()))?
+        {
+            // Only keep the incomplete line between chunks.
+            for part in chunk.split_inclusive(|byte| *byte == b'\n') {
+                pending.extend_from_slice(part);
+                if part.ends_with(b"\n") {
+                    if let Some(value) = read_line(&pending)?
+                        && !on_record(value)?
+                    {
+                        return Ok(());
+                    }
+                    pending.clear();
+                }
+            }
+        }
+        if let Some(value) = read_line(&pending)? {
+            on_record(value)?;
+        }
+        Ok(())
+    }
+
+    fn export_url(&self, user: &str, options: &SyncOptions) -> String {
+        let mut url = format!("{}/api/games/user/{user}?{EXPORT_QUERY}", self.base);
         if let Some(since) = options.since_ms {
             url.push_str(&format!("&since={since}"));
         }
         if let Some(max) = options.max_games {
             url.push_str(&format!("&max={max}"));
         }
+        self.with_export_evals(url)
+    }
+
+    fn with_export_evals(&self, mut url: String) -> String {
         if self.evals {
             url.push_str("&evals=true");
         }
@@ -172,8 +294,31 @@ fn reached_limit(options: &SyncOptions, count: usize) -> bool {
     options.max_games.is_some_and(|max| count >= max)
 }
 
-/// One NDJSON line as a [`Game`]; `Ok(None)` for blank lines and for games we intentionally skip.
-fn read_line(line: &[u8], user: &str, now_ms: i64) -> Result<Option<Game>> {
+fn track_if_old(value: &Value, cutoff: i64, pending: &mut BTreeSet<String>) -> Result<()> {
+    if supported_variant(value)
+        && value
+            .get("createdAt")
+            .and_then(Value::as_i64)
+            .is_none_or(|created| created < cutoff)
+    {
+        let id = value
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ImportError::Format("missing game ID in Lichess export".into()))?;
+        pending.insert(id.to_string());
+    }
+    Ok(())
+}
+
+fn push_game(batch: &mut Vec<Game>, game: Game, on_batch: &mut (dyn FnMut(Vec<Game>) + Send)) {
+    batch.push(game);
+    if batch.len() >= BATCH_SIZE {
+        on_batch(std::mem::take(batch));
+    }
+}
+
+/// One NDJSON record, ignoring blank lines (including keepalives).
+fn read_line(line: &[u8]) -> Result<Option<Value>> {
     let line = std::str::from_utf8(line)
         .map_err(|error| ImportError::Format(format!("NDJSON line is not UTF-8: {error}")))?
         .trim();
@@ -182,17 +327,20 @@ fn read_line(line: &[u8], user: &str, now_ms: i64) -> Result<Option<Game>> {
     }
     let value: Value = serde_json::from_str(line)
         .map_err(|error| ImportError::Format(format!("invalid NDJSON line: {error}")))?;
-    Ok(read_game(&value, user, now_ms))
+    Ok(Some(value))
+}
+
+fn supported_variant(value: &Value) -> bool {
+    matches!(
+        value.get("variant").and_then(Value::as_str),
+        None | Some("standard" | "fromPosition")
+    )
 }
 
 /// One `{"id": …}` export record as a [`Game`], or `None` for variants and unparsable PGNs.
 fn read_game(value: &Value, user: &str, now_ms: i64) -> Option<Game> {
-    let variant = value
-        .get("variant")
-        .and_then(Value::as_str)
-        .unwrap_or("standard");
-    if !matches!(variant, "standard" | "fromPosition") {
-        tracing::debug!(variant, "skipping a Lichess variant");
+    if !supported_variant(value) {
+        tracing::debug!(variant = ?value.get("variant"), "skipping a Lichess variant");
         return None;
     }
     let id = value.get("id").and_then(Value::as_str)?;

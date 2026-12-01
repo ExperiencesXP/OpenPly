@@ -13,14 +13,15 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
 use openply_core::archive::{
-    Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark, UpsertOutcome,
+    AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
+    UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
     MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult, Speed,
 };
 use openply_import::ImportError;
-use openply_import::chesscom::{ChessComClient, SyncOptions};
+use openply_import::chesscom::ChessComClient;
 use openply_import::lichess::LichessClient;
 use openply_link::manifest::{InstallReport, NativeHost};
 use openply_puzzles::store::PuzzleStore;
@@ -166,7 +167,7 @@ pub struct SyncOutcome {
     pub inserted: usize,
     pub updated: usize,
     pub duplicates: usize,
-    /// Newest `started_at` stored, so the next sync can resume.
+    /// Newest `started_at` stored during this sync.
     pub synced_until: Option<i64>,
 }
 
@@ -864,11 +865,11 @@ impl Backend {
                 "sync is available for chess.com and Lichess accounts".to_string(),
             ));
         }
-        let account = self.sync_account_seed(platform, username)?;
-        let options = SyncOptions {
-            since_ms: account.synced_until,
-            max_games: None,
-        };
+        let existing = self.account(platform, username)?;
+        let mut account = existing
+            .clone()
+            .unwrap_or_else(|| unlinked_sync_account(platform, username));
+        let previous = lock(&self.archive).account_sync_checkpoint(&account)?;
         let now = crate::now_ms();
 
         let mut outcome = SyncOutcome {
@@ -876,53 +877,54 @@ impl Backend {
             username: username.to_string(),
             ..SyncOutcome::default()
         };
-        match platform {
+        let mut failed = 0;
+        let mut on_batch = |games: Vec<Game>| {
+            failed += self.report_sync_batch(username, &games, &mut outcome);
+        };
+
+        let (through_ms, pending_game_ids) = match platform {
             Platform::ChessCom => {
-                let client = ChessComClient::new();
-                let mut on_batch = |games: Vec<Game>| {
-                    self.report_sync_batch(username, &games, &mut outcome);
-                };
-                client
-                    .fetch_games(username, &options, now, &mut on_batch)
+                let previous_scan = previous.as_ref().map(|checkpoint| checkpoint.through_ms);
+                ChessComClient::new()
+                    .sync_finished_games(username, previous_scan, now, &mut on_batch)
                     .await?;
+                (now, Default::default())
             }
             Platform::Lichess => {
                 // Opt-in: ask Lichess for its own analysis so the import can seed the review.
                 let client = LichessClient::new()
                     .with_evals(self.get_settings().cloud_import_evals_enabled());
-                let mut on_batch = |games: Vec<Game>| {
-                    self.report_sync_batch(username, &games, &mut outcome);
-                };
+                let prior = previous
+                    .as_ref()
+                    .map(|checkpoint| (checkpoint.through_ms, &checkpoint.pending_game_ids));
                 client
-                    .fetch_games(username, &options, now, &mut on_batch)
-                    .await?;
+                    .sync_finished_games(username, prior, now, &mut on_batch)
+                    .await?
             }
             Platform::Otb | Platform::Unknown | Platform::Practice => {
                 unreachable!("rejected above")
             }
-        }
+        };
 
-        // The closing event: a sync that found nothing still has to say so, and the UI stops its
-        // "elapsed" clock on the totals rather than on the call's return.
+        account.last_sync_at = Some(now);
+        self.finish_account_sync(
+            account,
+            existing.is_some(),
+            previous.as_ref(),
+            AccountSyncCheckpoint {
+                through_ms,
+                pending_game_ids,
+            },
+            &outcome,
+            failed,
+        )?;
+        // A sync that found nothing still emits the closing totals.
         self.events.sync_progress(&SyncProgress {
             platform: outcome.platform.clone(),
             username: username.to_string(),
             fetched: outcome.fetched,
             inserted: outcome.inserted,
         });
-
-        let synced = LinkedAccount {
-            platform,
-            username: username.to_string(),
-            synced_until: outcome.synced_until.or(account.synced_until),
-            last_sync_at: Some(now),
-            enabled: true,
-            is_owner: account.is_owner,
-        };
-        {
-            let archive = lock(&self.archive);
-            archive.upsert_account(&synced)?;
-        }
         Ok(outcome)
     }
 
@@ -1191,20 +1193,23 @@ impl Backend {
         }
     }
 
-    fn sync_account_seed(
+    fn finish_account_sync(
         &self,
-        platform: Platform,
-        username: &str,
-    ) -> Result<LinkedAccount, AppError> {
-        Ok(self.account(platform, username)?.unwrap_or(LinkedAccount {
-            platform,
-            username: username.to_string(),
-            synced_until: None,
-            last_sync_at: None,
-            enabled: true,
-            // Only the own-accounts screen's add_account path opts a new identity in.
-            is_owner: false,
-        }))
+        mut account: LinkedAccount,
+        existing: bool,
+        previous: Option<&AccountSyncCheckpoint>,
+        checkpoint: AccountSyncCheckpoint,
+        outcome: &SyncOutcome,
+        failed: usize,
+    ) -> Result<(), AppError> {
+        if failed != 0 {
+            return Err(AppError::Archive(format!(
+                "could not store {failed} synced games"
+            )));
+        }
+        account.synced_until = account.synced_until.max(outcome.synced_until);
+        lock(&self.archive).save_account_sync(&account, existing, previous, &checkpoint)?;
+        Ok(())
     }
 
     fn account(
@@ -1240,10 +1245,14 @@ impl Backend {
     }
 
     /// Store one synced batch and report the running totals, so the import screen can count along.
-    fn report_sync_batch(&self, username: &str, games: &[Game], outcome: &mut SyncOutcome) {
-        outcome.record(self.store_games(games));
-        // Remember the newest game seen so the next sync (manual or automatic) asks the platform
-        // only for games from then on instead of the whole history again.
+    fn report_sync_batch(
+        &self,
+        username: &str,
+        games: &[Game],
+        outcome: &mut SyncOutcome,
+    ) -> usize {
+        let counts = self.store_games(games);
+        outcome.record(counts);
         if let Some(newest) = games.iter().filter_map(|game| game.started_at).max() {
             outcome.synced_until = Some(outcome.synced_until.map_or(newest, |s| s.max(newest)));
         }
@@ -1253,6 +1262,19 @@ impl Backend {
             fetched: outcome.fetched,
             inserted: outcome.inserted,
         });
+        counts.failed
+    }
+}
+
+fn unlinked_sync_account(platform: Platform, username: &str) -> LinkedAccount {
+    LinkedAccount {
+        platform,
+        username: username.to_string(),
+        synced_until: None,
+        last_sync_at: None,
+        enabled: true,
+        // Only the own-accounts screen's add_account path opts a new identity in.
+        is_owner: false,
     }
 }
 
@@ -1991,7 +2013,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sync_batch_remembers_the_newest_game_so_the_next_sync_resumes_there() {
+    fn a_sync_batch_reports_the_newest_game_start() {
         let (_dir, backend) = backend();
         let (game, _evals) = testing::analysed_fixture();
         let mut older = game.clone();
@@ -2012,6 +2034,59 @@ mod tests {
     }
 
     #[test]
+    fn failed_batch_storage_leaves_the_sync_checkpoint_eligible_for_retry() {
+        let (_dir, backend) = backend();
+        let mut account = backend.add_account(Platform::Lichess, "Alice").unwrap();
+        let previous = AccountSyncCheckpoint {
+            through_ms: 1_700_000_000_000,
+            pending_game_ids: ["LateAbCd".into()].into(),
+        };
+        lock(&backend.archive)
+            .save_account_sync(&account, true, None, &previous)
+            .unwrap();
+        account.last_sync_at = Some(1_700_600_000_000);
+        let next = AccountSyncCheckpoint {
+            through_ms: 1_700_599_700_000,
+            pending_game_ids: Default::default(),
+        };
+        let outcome = SyncOutcome::default();
+        assert!(
+            backend
+                .finish_account_sync(
+                    account.clone(),
+                    true,
+                    Some(&previous),
+                    next.clone(),
+                    &outcome,
+                    1,
+                )
+                .is_err()
+        );
+        assert_eq!(
+            lock(&backend.archive)
+                .account_sync_checkpoint(&account)
+                .unwrap(),
+            Some(previous.clone())
+        );
+        backend
+            .finish_account_sync(
+                account.clone(),
+                true,
+                Some(&previous),
+                next.clone(),
+                &outcome,
+                0,
+            )
+            .unwrap();
+        assert_eq!(
+            lock(&backend.archive)
+                .account_sync_checkpoint(&account)
+                .unwrap(),
+            Some(next)
+        );
+    }
+
+    #[test]
     fn account_owner_flag_is_editable_and_new_sync_only_accounts_are_not_owned() {
         let (_dir, backend) = backend();
         let owned = backend.add_account(Platform::ChessCom, "Alice").unwrap();
@@ -2022,15 +2097,14 @@ mod tests {
         assert!(!backend.list_accounts().unwrap()[0].is_owner);
 
         let existing = backend
-            .sync_account_seed(Platform::ChessCom, "ALICE")
+            .account(Platform::ChessCom, "ALICE")
+            .unwrap()
             .unwrap();
         assert!(
             !existing.is_owner,
             "sync preserves the existing account's flag"
         );
-        let scouting = backend
-            .sync_account_seed(Platform::ChessCom, "Opponent")
-            .unwrap();
+        let scouting = unlinked_sync_account(Platform::ChessCom, "Opponent");
         assert!(
             !scouting.is_owner,
             "a direct sync is not an own-account link"
