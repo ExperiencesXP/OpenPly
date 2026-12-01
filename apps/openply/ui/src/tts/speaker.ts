@@ -102,13 +102,10 @@ export class NeuralSpeaker {
     const ctx = this.audio();
     let at = ctx.currentTime + 0.05;
     let last: Promise<void> = Promise.resolve();
-    // Ask for every piece up front; the worker answers them in order, so later sentences are
-    // ready by the time the earlier ones finish playing.
-    const results = pieces.map((piece) =>
-      this.request({ type: 'synth', model: opts.model, source: opts.source, gpu: opts.gpu, text: piece, voice: opts.voice, speed: opts.speed }),
-    );
-    for (const r of results) {
-      const res = await r;
+    // Playback is already scheduled on Web Audio while the next sentence renders.
+    for (const piece of pieces) {
+      if (gen !== this.gen) return;
+      const res = await this.request({ type: 'synth', model: opts.model, source: opts.source, gpu: opts.gpu, text: piece, voice: opts.voice, speed: opts.speed });
       if (gen !== this.gen) return;
       if (res.type !== 'audio') continue;
       this.audioSecs += res.samples.length / res.sampleRate;
@@ -139,7 +136,6 @@ export class NeuralSpeaker {
 
   private stopPlayback(): void {
     for (const s of this.playing) {
-      s.onended = null;
       try {
         s.stop();
       } catch {
