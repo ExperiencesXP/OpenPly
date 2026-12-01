@@ -24,9 +24,11 @@ export class BoardView {
     private readonly root: HTMLElement,
     private readonly ctl: Controller,
   ) {
-    root.innerHTML = `<div class="cg-host"></div><div class="badge-layer" aria-hidden="true"></div><div class="promo-layer"></div>`;
+    root.innerHTML = `<div class="cg-host"></div><div class="promo-layer"></div>`;
     const host = root.querySelector('.cg-host') as HTMLElement;
-    this.badgeEl = root.querySelector('.badge-layer') as HTMLElement;
+    this.badgeEl = document.createElement('div');
+    this.badgeEl.className = 'badge-layer';
+    this.badgeEl.setAttribute('aria-hidden', 'true');
     this.promoEl = root.querySelector('.promo-layer') as HTMLElement;
     this.cg = Chessground(host, {
       coordinates: true,
@@ -42,6 +44,8 @@ export class BoardView {
       selectable: { enabled: true },
       drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
+      // Use the same pixel-rounded board box as Chessground's last-move squares.
+      events: { insert: ({ container }) => container.appendChild(this.badgeEl) },
     });
     this.overlay = new BoardOverlay(host);
     // Chessground caches the board's pixel size: refresh it whenever the box changes.

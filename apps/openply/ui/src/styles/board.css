@@ -4,6 +4,12 @@
   height: 100%;
 }
 
+/* Chessground rounds its container to whole device pixels per square. */
+.board-sq > .cg-host > cg-container {
+  inset: 0;
+  margin: auto;
+}
+
 cg-board {
   background-color: var(--board-light);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%23eeeed2'/%3E%3Cg fill='%23769656'%3E%3Cpath id='r' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7z'/%3E%3Cuse href='%23r' y='2'/%3E%3Cuse href='%23r' y='4'/%3E%3Cuse href='%23r' y='6'/%3E%3Cuse href='%23r' x='-1' y='1'/%3E%3Cuse href='%23r' x='-1' y='3'/%3E%3Cuse href='%23r' x='-1' y='5'/%3E%3Cuse href='%23r' x='-1' y='7'/%3E%3C/g%3E%3C/svg%3E");
