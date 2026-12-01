@@ -356,6 +356,7 @@ fn describe_change(change: &PositionChange<'_>) -> Option<Vec<Span>> {
         .or_else(|| castling_idea(change))
         .or_else(|| check_evasion_idea(change))
         .or_else(|| check_row(change))
+        .or_else(|| escape_idea(change))
         .or_else(|| attack_idea(change))
         .or_else(|| capture_row(change))
         .or_else(|| pawn_structure(change.after.board(), change.to))
@@ -370,6 +371,68 @@ fn castling_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
         square(ctx.to),
         text(" and the rook to "),
         square(side.rook_to(ctx.moved.color)),
+        text("."),
+    ])
+}
+
+pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
+    let (san, uci) = ctx.engine_reply.as_ref()?;
+    let reply = crate::brilliant::move_in(&ctx.after, uci)?;
+    let target = reply.from()?;
+    let threat = ctx.after.clone().swap_turn().ok()?;
+    if !threat
+        .capture_moves()
+        .into_iter()
+        .any(|mv| mv.from() == Some(ctx.to) && mv.to() == target && capture_gain(&threat, mv) > 0)
+    {
+        return None;
+    }
+    let after_reply = ctx.after.clone().play(reply).ok()?;
+    let change = PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase)?;
+    escape_idea(&change)?;
+    Some(vec![
+        text(format!("the {} on ", piece_name(ctx.moved.role))),
+        square(ctx.to),
+        text(format!(" attacks the {} on ", piece_name(reply.role()))),
+        square(target),
+        text(format!(
+            ", but {} can move it out of the attack with ",
+            side_name(ctx.after.turn())
+        )),
+        Span::Move {
+            san: san.clone(),
+            uci: uci.clone(),
+        },
+        text("."),
+    ])
+}
+
+fn escape_idea(change: &PositionChange<'_>) -> Option<Vec<Span>> {
+    if change.played.is_capture() || change.moved.role == Role::King {
+        return None;
+    }
+    let threat = change.before.clone().swap_turn().ok()?;
+    let attack = threat
+        .capture_moves()
+        .into_iter()
+        .find(|mv| mv.to() == change.from && capture_gain(&threat, *mv) > 0)?;
+    if change
+        .after
+        .capture_moves()
+        .into_iter()
+        .any(|mv| mv.to() == change.to && capture_gain(change.after, mv) > 0)
+    {
+        return None;
+    }
+    Some(vec![
+        text(format!(
+            "the {} moves out of the {}’s attack, from ",
+            piece_name(change.moved.role),
+            piece_name(attack.role())
+        )),
+        square(change.from),
+        text(" to "),
+        square(change.to),
         text("."),
     ])
 }
@@ -486,7 +549,6 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     ];
     let gain = capture_gain(ctx.before, played);
     spans.push(text(match gain {
-        1.. => ", gaining material in the exchange.",
         0 => ", an even exchange.",
         _ => ".",
     }));
@@ -649,7 +711,10 @@ fn reach(board: &Board, sq: Square) -> usize {
 }
 
 fn activity_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    if matches!(ctx.moved.role, Role::Pawn | Role::King) || ctx.castled {
+    if matches!(ctx.moved.role, Role::Pawn | Role::King)
+        || ctx.castled
+        || ctx.before.board().role_at(ctx.to).is_some()
+    {
         return None;
     }
     let before = reach(ctx.before.board(), ctx.from);
@@ -816,25 +881,7 @@ fn king_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
             "moving the {piece} gives up the right to castle for good."
         ))]);
     }
-    // A king left in the middle only matters when the move went wrong.
-    if !ctx.class.retry_eligible() || ctx.ply < 14 {
-        return None;
-    }
-    let king = ctx.after.board().king_of(us)?;
-    let central = matches!(king.file(), File::D | File::E);
-    let home = king.rank() == us.relative_rank(Rank::First);
-    if !(central && home) {
-        return None;
-    }
-    Some(vec![
-        text("the king is still in the centre on "),
-        square(king),
-        text(if can {
-            "; castling would have tucked it away."
-        } else {
-            "; it can no longer castle, so the centre files need watching."
-        }),
-    ])
+    None
 }
 
 fn material_row(after: &shakmaty::Chess) -> Vec<Span> {

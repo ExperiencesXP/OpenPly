@@ -53,6 +53,7 @@ pub(crate) struct PlyCtx {
     /// The main line in SAN *after* the move (used when the move is the first move of the line).
     pub pv_after: String,
     /// The opponent's cheapest punishment in the position after the move.
+    pub engine_reply: Option<(String, String)>,
     pub punish: Option<(String, String)>,
     pub ep_before: f64,
     pub ep_after: f64,
@@ -73,7 +74,12 @@ pub(crate) struct PlyCtx {
 }
 
 /// Derives the context, or `None` when the position around this ply cannot be reconstructed.
-pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<PlyCtx> {
+pub(crate) fn context(
+    game: &Game,
+    ply: &PlyAnalysis,
+    index: usize,
+    next: Option<&PlyAnalysis>,
+) -> Option<PlyCtx> {
     let fen_before = if index == 0 {
         game.initial_fen.clone()
     } else {
@@ -129,14 +135,41 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
     }
     // An immediate recapture on the square the move landed on is a trade only when the played move
     // captured something too; otherwise the opponent simply takes the moved piece or pawn.
-    let punish = helpers::punishing_reply(&after)
-        .filter(|(_, uci)| captured.is_none() || square_of(uci, 2) != Some(to));
+    let next = next.filter(|n| {
+        n.ply == ply.ply.saturating_add(1)
+            && game
+                .moves
+                .get(index + 1)
+                .is_some_and(|record| record.uci == n.uci)
+    });
+    // A profitable exchange on one square can still hang the queen elsewhere.
+    // Cite a capture only when the engine recommends it or grades the actual reply positively.
+    let reply_candidates = next.into_iter().flat_map(|n| {
+        [
+            n.class.is_positive().then_some(n.uci.as_str()),
+            n.best_uci.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+    });
+    let punish = reply_candidates
+        .filter_map(|uci| {
+            let mv = crate::brilliant::move_in(&after, uci)?;
+            if mv.capture().is_none() || openply_analysis::see::capture_gain(&after, mv) <= 0 {
+                return None;
+            }
+            helpers::san_of(&after, uci)
+        })
+        .next();
     let best = ply
         .best_uci
         .as_ref()
         .and_then(|uci| helpers::san_of(&before, uci));
     let pv_san = san_line(&before, &ply.best_pv, 3);
-    let sacrifice = sacrifice_in_line(&before, &ply.best_pv);
+    let played_line = ply.best_pv.first() == Some(&ply.uci);
+    let sacrifice = played_line
+        .then(|| sacrifice_in_line(&before, &ply.best_pv))
+        .flatten();
     // A move that mates leaves no reply to look for.
     let mate_reply = if is_mate {
         None
@@ -146,7 +179,7 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
     let pv_after = if pv_san.first() == Some(&ply.san) {
         pv_san.get(1..).unwrap_or(&[]).join(" ")
     } else {
-        pv_san.join(" ")
+        String::new()
     };
 
     Some(PlyCtx {
@@ -156,6 +189,9 @@ pub(crate) fn context(game: &Game, ply: &PlyAnalysis, index: usize) -> Option<Pl
         phase: ply.phase,
         san: ply.san.clone(),
         uci: ply.uci.clone(),
+        engine_reply: next
+            .and_then(|n| n.best_uci.as_deref())
+            .and_then(|uci| helpers::san_of(&after, uci)),
         before,
         after,
         from,
@@ -401,7 +437,14 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, O
             | "why_castled"
     )
     .then(|| crate::explain::move_idea(ctx))
-    .flatten();
+    .flatten()
+    .or_else(|| {
+        if matches!(situation, Situation::Error(Cause::Light | Cause::Other)) {
+            crate::explain::answered_attack(ctx)
+        } else {
+            None
+        }
+    });
     let mut spans = if let Some(idea) = &idea {
         idea.clone()
     } else {
@@ -532,9 +575,7 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
                 slots.sq = square.to_string();
             }
             // The line only reads well starting after the move itself.
-            if !ctx.pv_after.is_empty() {
-                slots.pv = ctx.pv_after.clone();
-            }
+            slots.pv = ctx.pv_after.clone();
             if slots.pv.is_empty() {
                 ("why_brilliant_plain", copy::WHY_BRILLIANT_PLAIN, slots)
             } else {
@@ -559,6 +600,17 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
                         }
                         _ => ("why_miss_mate", copy::WHY_MISS_MATE_IN_ONE, slots),
                     }
+                } else if let Some((_, uci)) = &ctx.punish
+                    && let Some(mv) = crate::brilliant::move_in(&ctx.after, uci)
+                    && let Some(role) = mv.capture()
+                {
+                    slots.piece = piece_name(role);
+                    slots.sq = mv.to().to_string();
+                    (
+                        "why_missed_capture",
+                        &["this allows {san2}, taking the {piece} on {sq}."],
+                        slots,
+                    )
                 } else {
                     ("why_miss", copy::WHY_MISS, slots)
                 }
@@ -722,6 +774,11 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
         && (clock < LOW_CLOCK_MS || ctx.pressure == Some(Pressure::Scramble))
         && !ctx.class.is_positive()
     {
+        if slots.n2 == 1 {
+            return vec![Span::Text {
+                text: "one second remained on the clock.".into(),
+            }];
+        }
         return pick("time_scramble", copy::TIME_SCRAMBLE, varier);
     }
     if let Some(think) = ctx.think_ms
@@ -729,6 +786,11 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
         && !ctx.class.is_positive()
         && ctx.phase != Phase::Opening
     {
+        if slots.n == 1 {
+            return vec![Span::Text {
+                text: "you played this in one second.".into(),
+            }];
+        }
         return pick("time_fast", copy::TIME_FAST, varier);
     }
     if let Some(think) = ctx.think_ms
@@ -748,7 +810,14 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     }
     if !ctx.pv_text.is_empty() {
         rows.push(vec![Span::Text {
-            text: format!("the main line runs {}.", ctx.pv_text),
+            text: if ctx.best_pv.first() == Some(&ctx.uci) {
+                format!(
+                    "the engine line starting with your move is {}.",
+                    ctx.pv_text
+                )
+            } else {
+                format!("the engine preferred {}.", ctx.pv_text)
+            },
         }]);
     }
     // The concept row only describes what this move itself created, so the same standing pin is
@@ -816,45 +885,17 @@ fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
             },
         ]);
     }
-    if let Some(motif) = motifs::contains(&ctx.threat_motifs, "hanging_piece") {
-        let square = motif.squares.last()?.clone();
-        // A piece attacked on the square it just landed on is a recapture, not a threat.
-        if square == ctx.to.to_string() {
-            let (san, _) = ctx.punish.as_ref()?;
-            return Some(vec![Span::Text {
-                text: format!("the opponent's idea is {san}."),
-            }]);
-        }
-        let role = ctx.after.board().role_at(square_of(&square, 0)?)?;
-        // Only a loose rook or queen is worth a sentence; a loose knight is usually a trade.
-        if helpers::value(role) < 5 {
-            let (san, _) = ctx.punish.as_ref()?;
-            return Some(vec![Span::Text {
-                text: format!("the opponent's idea is {san}."),
-            }]);
-        }
-        let mut spans = vec![Span::Text {
-            text: format!("the opponent can take the {} on ", piece_name(role)),
-        }];
-        copy::push(
-            &mut spans,
-            Span::Square {
-                text: square.clone(),
-                square,
-            },
-        );
-        copy::push(
-            &mut spans,
-            Span::Text {
-                text: ".".to_string(),
-            },
-        );
-        return Some(spans);
-    }
-    let (san, _) = ctx.punish.as_ref()?;
-    Some(vec![Span::Text {
-        text: format!("the opponent's idea is {san}."),
-    }])
+    let (san, uci) = ctx.punish.as_ref()?;
+    Some(vec![
+        Span::Text {
+            text: "the opponent can play ".into(),
+        },
+        Span::Move {
+            san: san.clone(),
+            uci: uci.clone(),
+        },
+        Span::Text { text: ".".into() },
+    ])
 }
 
 fn describe_motif(ctx: &PlyCtx, motif: &Motif) -> Option<Vec<Span>> {
@@ -1185,6 +1226,7 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
         if let Some((_, uci)) = ctx
             .punish
             .clone()
+            .filter(|(_, uci)| square_of(uci, 2) == Some(victim))
             .or_else(|| helpers::capture_on(&ctx.after, victim))
         {
             line.push(uci);

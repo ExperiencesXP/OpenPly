@@ -81,39 +81,6 @@ pub(crate) fn ep_eval_text(ep: f64) -> String {
     format_decimal(centipawns.clamp(-1000.0, 1000.0).round() as i32)
 }
 
-/// The cheapest capture (or mate) the side to move has, in SAN: what "the punishment that existed"
-/// names on a Miss, and what a blunder allowed.
-pub(crate) fn punishing_reply(pos: &Chess) -> Option<(String, String)> {
-    let punisher = pos.turn();
-    let mut best: Option<(i32, Move)> = None;
-    for mv in pos.legal_moves() {
-        let Some(next) = pos.clone().play(mv).ok() else {
-            continue;
-        };
-        let uci = uci_of(mv);
-        if next.is_checkmate() {
-            let san = san_of(pos, &uci)?.0;
-            return Some((san, uci));
-        }
-        let Some(captured) = mv.capture() else {
-            continue;
-        };
-        let to = mv.to();
-        let defended = next
-            .board()
-            .attacks_to(to, punisher.other(), next.board().occupied())
-            .any();
-        let gain = value(captured) - if defended { value(mv.role()) } else { 0 };
-        if gain > 0 && best.is_none_or(|(best_gain, _)| gain > best_gain) {
-            best = Some((gain, mv));
-        }
-    }
-    let (_, mv) = best?;
-    let uci = uci_of(mv);
-    let san = san_of(pos, &uci)?.0;
-    Some((san, uci))
-}
-
 /// A move that mates at once for the side to move, in SAN: read off the board, so it never depends
 /// on the engine's mate distance.
 pub(crate) fn mating_reply(pos: &Chess) -> Option<(String, String)> {
@@ -225,15 +192,6 @@ mod tests {
             Some(("Nf3".to_string(), "g1f3".to_string()))
         );
         assert_eq!(san_of(&pos, "e1e5"), None);
-    }
-
-    #[test]
-    fn punishing_reply_prefers_mate_then_the_cheapest_capture() {
-        // Black to move: Qxb2 is available and the b2 pawn is undefended.
-        let pos = parse("4k3/8/8/8/7K/8/1P6/1q6 b - - 0 1");
-        let (san, uci) = punishing_reply(&pos).expect("punishment");
-        assert_eq!(uci, "b1b2");
-        assert_eq!(san, "Qxb2");
     }
 
     #[test]

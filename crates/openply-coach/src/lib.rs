@@ -158,10 +158,12 @@ pub fn coach_notes(game: &Game, analysis: &GameAnalysis) -> Vec<CoachNote> {
         .plies
         .iter()
         .enumerate()
-        .map(|(index, ply)| match ply::context(game, ply, index) {
-            Some(context) => ply::build(&context, &mut varier),
-            None => fallback_note(ply),
-        })
+        .map(
+            |(index, ply)| match ply::context(game, ply, index, analysis.plies.get(index + 1)) {
+                Some(context) => ply::build(&context, &mut varier),
+                None => fallback_note(ply),
+            },
+        )
         .collect()
 }
 
@@ -493,6 +495,35 @@ mod tests {
         assert_eq!(notes.len(), 2);
         assert!(!notes[1].why.is_empty());
         assert!(notes[1].buttons.is_empty());
+    }
+
+    #[test]
+    fn consecutive_notes_distinguish_a_sound_defence_from_a_poisoned_pawn() {
+        let game = testkit::game_from_fen_san(
+            "test:queen-under-attack",
+            "r1bqkb1r/pp3ppp/2n5/3nP3/2B5/8/PPP2PPP/RNBQK1NR w KQkq - 0 8",
+            &["Bg5", "Nxe5", "Bxd8"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(1, MoveClass::Inaccuracy, 0.62, 0.5).best("c4d5", &["c4d5"]),
+                testkit::Script::new(2, MoveClass::Miss, 0.5, 0.08).best("d8c7", &["d8c7"]),
+                testkit::Script::new(3, MoveClass::Excellent, 0.92, 0.91).best("c4d5", &["c4d5"]),
+            ],
+        );
+        let notes = coach_notes(&game, &analysis);
+        assert!(testkit::plain(&notes[0].why).contains("Qc7"));
+        assert!(!testkit::note_text(&notes[0]).contains("Nxe5"));
+        assert!(testkit::plain(&notes[1].why).contains("Bxd8, taking the queen on d8"));
+        assert!(testkit::plain(&notes[1].better).contains("queen moves out of the bishop"));
+        assert!(testkit::plain(&notes[2].why).contains("takes the queen on d8"));
+        assert!(
+            notes[2]
+                .deeper
+                .iter()
+                .any(|r| testkit::plain(r) == "the engine preferred Bxd5.")
+        );
     }
 
     #[test]
