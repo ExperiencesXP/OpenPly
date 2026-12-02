@@ -4,6 +4,7 @@ use openply_core::MoveClass;
 use shakmaty::{Chess, Move, Position, Role, Square};
 
 use crate::Span;
+use crate::actor::Actor;
 use crate::helpers;
 
 /// The sentence, or empty when there is no missed opportunity worth a paragraph.
@@ -14,6 +15,7 @@ pub(crate) fn missed(
     best_san: &str,
     best_uci: &str,
     eval: String,
+    mover: &Actor,
 ) -> Vec<Span> {
     if best_class != Some(MoveClass::Great) || best_uci == played_uci {
         return Vec::new();
@@ -30,7 +32,7 @@ pub(crate) fn missed(
         " was great: it was the move the position needed, and nothing else kept the game \
          together.",
     );
-    text(&mut spans, " Your score would have been ");
+    text(&mut spans, &format!(" {} score would have been ", mover.poss_cap));
     spans.push(Span::Eval { text: eval });
     text(&mut spans, ".");
     spans

@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// Provider-specific progress, committed only after an entire successful sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,11 +304,12 @@ const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
     opening_eco, opening_name, opening_book_plies,
     pgn, favourite, imported_at, updated_at, game_json";
 
-/// Query-time owner derivation. Practice games were played by the archive owner by construction,
-/// so their stored colour is the authority. Only chess.com and Lichess accounts can exist, so OTB
-/// and unknown platforms naturally derive to Neither. Matching usernames case-insensitively on the
-/// same platform also covers pasted PGNs whose Site/Link identified the server.
+/// Query-time owner derivation. An explicit per-game `owner_override` takes precedence when set.
+/// Otherwise practice games derive from their stored colour, and chess.com/Lichess games match
+/// owner-flagged accounts on the same platform case-insensitively (covering pasted PGNs whose
+/// Site/Link identified the server).
 const OWNER_SIDE_SQL: &str = "CASE \
+    WHEN g.owner_override IN ('white', 'black', 'both', 'neither') THEN g.owner_override \
     WHEN g.platform = 'practice' AND g.user_color = 'w' THEN 'white' \
     WHEN g.platform = 'practice' AND g.user_color = 'b' THEN 'black' \
     WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
@@ -399,10 +400,11 @@ impl Archive {
     pub fn get_game(&self, id: &GameId) -> Result<Option<Game>> {
         match self.resolve_id(id.as_str())? {
             Some(primary) => {
-                let Some(mut game) = self.load_game(&primary)? else {
+                let Some((mut game, owner_override)) = self.load_game_with_override(&primary)?
+                else {
                     return Ok(None);
                 };
-                game.user_color = match self.owner_side_for_game(&game)? {
+                game.user_color = match self.owner_side_for_game(&game, owner_override)? {
                     OwnerSide::White => Some(Color::White),
                     OwnerSide::Black => Some(Color::Black),
                     OwnerSide::Both | OwnerSide::Neither => None,
@@ -411,6 +413,55 @@ impl Archive {
             }
             None => Ok(None),
         }
+    }
+
+    /// Explicitly mark which side the archive owner played for this game, or pass `None` to
+    /// clear the override and return to automatic account matching. Returns the effective side.
+    pub fn set_game_owner_override(
+        &self,
+        id: &GameId,
+        side: Option<OwnerSide>,
+    ) -> Result<OwnerSide> {
+        let primary = self
+            .resolve_id(id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
+        let raw = side.map(|s| enum_text(&s)).transpose()?;
+        self.conn.execute(
+            "UPDATE games SET owner_override = ?1 WHERE id = ?2",
+            rusqlite::params![raw, primary.as_str()],
+        )?;
+        let Some((game, owner_override)) = self.load_game_with_override(&primary)? else {
+            return Err(CoreError::NotFound(primary.0));
+        };
+        self.owner_side_for_game(&game, owner_override)
+    }
+
+    /// The explicit per-game owner override stored on this game, or `None` when automatic.
+    pub fn get_game_owner_override(&self, id: &GameId) -> Result<Option<OwnerSide>> {
+        let Some(primary) = self.resolve_id(id.as_str())? else {
+            return Ok(None);
+        };
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT owner_override FROM games WHERE id = ?1",
+                [primary.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        raw.as_deref().map(enum_from_text).transpose()
+    }
+
+    /// The effective owner side for this game (explicit override when set, else derived).
+    pub fn get_game_owner_side(&self, id: &GameId) -> Result<Option<OwnerSide>> {
+        let Some(primary) = self.resolve_id(id.as_str())? else {
+            return Ok(None);
+        };
+        let Some((game, owner_override)) = self.load_game_with_override(&primary)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.owner_side_for_game(&game, owner_override)?))
     }
 
     /// The PGN saved before the first local edit, addressed by the primary game id.
@@ -1070,7 +1121,14 @@ impl Archive {
 
     // ---- internals -------------------------------------------------------------------------
 
-    fn owner_side_for_game(&self, game: &Game) -> Result<OwnerSide> {
+    fn owner_side_for_game(
+        &self,
+        game: &Game,
+        owner_override: Option<OwnerSide>,
+    ) -> Result<OwnerSide> {
+        if let Some(side) = owner_override {
+            return Ok(side);
+        }
         // A practice game is the archive owner's by construction; its stored colour is the
         // authority, not a linked account (the "You" player is not an account name).
         if game.platform == Platform::Practice {
@@ -1108,16 +1166,26 @@ impl Archive {
     }
 
     fn load_game(&self, id: &GameId) -> Result<Option<Game>> {
-        let json: Option<String> = self
+        Ok(self.load_game_with_override(id)?.map(|(game, _)| game))
+    }
+
+    fn load_game_with_override(&self, id: &GameId) -> Result<Option<(Game, Option<OwnerSide>)>> {
+        let row: Option<(String, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT game_json FROM games WHERE id = ?1",
+                "SELECT game_json, owner_override FROM games WHERE id = ?1",
                 [id.as_str()],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        match json {
-            Some(json) => Ok(Some(serde_json::from_str(&json)?)),
+        match row {
+            Some((json, raw_override)) => {
+                let game = serde_json::from_str(&json)?;
+                let owner_override = raw_override
+                    .as_deref()
+                    .and_then(|value| enum_from_text::<OwnerSide>(value).ok());
+                Ok(Some((game, owner_override)))
+            }
             None => Ok(None),
         }
     }
@@ -1316,6 +1384,25 @@ fn migrate(conn: &Connection) -> Result<()> {
                     pgn TEXT NOT NULL
                 );",
             )?;
+        }
+        if found < 8 {
+            let has_games: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'games')",
+                [],
+                |row| row.get(0),
+            )?;
+            let has_col: bool = if has_games {
+                tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM pragma_table_info('games') WHERE name = 'owner_override')",
+                    [],
+                    |row| row.get(0),
+                )?
+            } else {
+                true
+            };
+            if !has_col {
+                tx.execute_batch("ALTER TABLE games ADD COLUMN owner_override TEXT;")?;
+            }
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;

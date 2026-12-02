@@ -284,6 +284,9 @@ export type EvalBarLocation = 'auto' | 'left' | 'right';
 export type KeyMoveFor = 'both' | 'me' | 'opponent';
 export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
 export type ThemeName = 'dark' | 'light';
+export type CoachAddressing = 'you' | 'colors' | 'names';
+export type GameOwnerScope = 'archive' | 'session';
+export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
 
 export interface ReviewSettings {
   analysis_depth: AnalysisDepth;
@@ -293,6 +296,10 @@ export interface ReviewSettings {
   show_time_per_move: boolean;
   eval_bar_location: EvalBarLocation;
   coach_avatar: boolean;
+  /** How the coach refers to the two players ("you", "colors", "names"). */
+  coach_addressing?: CoachAddressing;
+  /** Whether marking White/Black as yourself saves to the archive or lasts only for this review. */
+  game_owner_scope?: GameOwnerScope;
   voice: boolean;
   /** Read-aloud voice, speed and pitch; absent/`null` = the most natural voice at normal pace. */
   voice_options?: VoiceOptions | null;
@@ -360,6 +367,8 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   show_time_per_move: true,
   eval_bar_location: 'auto',
   coach_avatar: true,
+  coach_addressing: 'you',
+  game_owner_scope: 'archive',
   voice: false,
   theme: 'dark',
   accuracy_method: 'lichess',

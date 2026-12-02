@@ -7,6 +7,7 @@ use openply_core::{BlunderCause, MoveClass, Phase, Score};
 use shakmaty::{Bitboard, Board, Chess, Color, File, Move, Piece, Position, Rank, Role, Square};
 
 use crate::Span;
+use crate::actor::Perspective;
 use crate::copy::{self, Slots, Varier};
 use crate::helpers::{self, piece_name};
 use crate::ply::PlyCtx;
@@ -22,13 +23,6 @@ fn square(sq: Square) -> Span {
     Span::Square {
         text: sq.to_string(),
         square: sq.to_string(),
-    }
-}
-
-fn side_name(color: Color) -> &'static str {
-    match color {
-        Color::White => "White",
-        Color::Black => "Black",
     }
 }
 
@@ -133,7 +127,7 @@ pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec
 fn error_stakes(ctx: &PlyCtx, why_key: &str) -> Option<Pool> {
     let before = standing(ctx.ep_before);
     let after = standing(ctx.ep_after);
-    let mut slots = Slots::default();
+    let mut slots = ctx.actor_slots();
 
     // The opponent can now mate.
     let mate_next = ctx.mate_reply.is_some() || mate_against(ctx.score_after) == Some(1);
@@ -239,7 +233,7 @@ fn error_stakes(ctx: &PlyCtx, why_key: &str) -> Option<Pool> {
 
 /// What a Brilliant or Great move secured.
 fn good_stakes(ctx: &PlyCtx) -> Option<Pool> {
-    let mut slots = Slots::default();
+    let mut slots = ctx.actor_slots();
     if let Some(moves) = mate_for(ctx.score_after) {
         if moves == 1 {
             return Some(("stakes_good_mate_next", copy::STAKES_GOOD_MATE_NEXT, slots));
@@ -288,7 +282,7 @@ pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     if let Some(row) = king_row(ctx) {
         rows.push(row);
     }
-    rows.push(material_row(&ctx.after));
+    rows.push(material_row(ctx));
     if let Some(row) = cause_row(ctx) {
         rows.push(row);
     }
@@ -307,10 +301,17 @@ struct PositionChange<'a> {
     from: Square,
     to: Square,
     phase: Phase,
+    perspective: &'a Perspective,
 }
 
 impl<'a> PositionChange<'a> {
-    fn new(before: &'a Chess, after: &'a Chess, played: Move, phase: Phase) -> Option<Self> {
+    fn new(
+        before: &'a Chess,
+        after: &'a Chess,
+        played: Move,
+        phase: Phase,
+        perspective: &'a Perspective,
+    ) -> Option<Self> {
         let from = played.from()?;
         let moved = before.board().piece_at(from)?;
         let to = if played.is_castle() {
@@ -326,12 +327,13 @@ impl<'a> PositionChange<'a> {
             from,
             to,
             phase,
+            perspective,
         })
     }
 
     fn played(ctx: &'a PlyCtx) -> Option<Self> {
         let played = crate::brilliant::move_in(&ctx.before, &ctx.uci)?;
-        Self::new(&ctx.before, &ctx.after, played, ctx.phase)
+        Self::new(&ctx.before, &ctx.after, played, ctx.phase, &ctx.perspective)
     }
 }
 
@@ -349,6 +351,7 @@ pub(crate) fn alternative_idea(ctx: &PlyCtx, uci: &str) -> Option<Vec<Span>> {
             &after,
             played,
             ctx.phase,
+            &ctx.perspective,
         )?)
     })
 }
@@ -391,8 +394,15 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
         return None;
     }
     let after_reply = ctx.after.clone().play(reply).ok()?;
-    let change = PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase)?;
+    let change = PositionChange::new(
+        &ctx.after,
+        &after_reply,
+        reply,
+        ctx.phase,
+        &ctx.perspective,
+    )?;
     escape_idea(&change)?;
+    let defender = ctx.perspective.of(ctx.after.turn());
     Some(vec![
         text(format!("the {} on ", piece_name(ctx.moved.role))),
         square(ctx.to),
@@ -400,7 +410,7 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
         square(target),
         text(format!(
             ", but {} can move it out of the attack with ",
-            side_name(ctx.after.turn())
+            defender.lower
         )),
         Span::Move {
             san: san.clone(),
@@ -423,7 +433,13 @@ pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
     }
 
     let played = PositionChange::played(ctx)?;
-    let best_change = PositionChange::new(&ctx.before, &after_best, best_mv, ctx.phase)?;
+    let best_change = PositionChange::new(
+        &ctx.before,
+        &after_best,
+        best_mv,
+        ctx.phase,
+        &ctx.perspective,
+    )?;
     let us = played.moved.color;
 
     if played.moved.role == Role::Pawn
@@ -454,7 +470,8 @@ pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
                 .any(|sq| !best_enemy.new_passers.contains(sq))
             {
                 let mut spans = vec![text("moving the pawn to "), square(played.to)];
-                let clause = passed_clause(&enemy.new_passers, Some(!us), true);
+                let clause =
+                    passed_clause(&enemy.new_passers, Some(!us), true, &ctx.perspective);
                 copy::push(&mut spans, text(" "));
                 for span in clause {
                     copy::push(&mut spans, span);
@@ -472,35 +489,44 @@ fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec
     let (reply_san, reply_uci) = ctx.engine_reply.as_ref()?;
     let reply = crate::brilliant::move_in(&ctx.after, reply_uci)?;
     let after_reply = ctx.after.clone().play(reply).ok()?;
-    let reply_change = PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase)?;
+    let reply_change = PositionChange::new(
+        &ctx.after,
+        &after_reply,
+        reply,
+        ctx.phase,
+        &ctx.perspective,
+    )?;
     let forced = forced_pawn_recapture(&reply_change)?;
     if !forced.must_recapture || !forced.defender_delta.has_damage() {
         return None;
     }
     if let Some(best_reply) = crate::brilliant::move_in(after_best, reply_uci)
         && let Ok(after_best_reply) = after_best.clone().play(best_reply)
-        && let Some(best_reply_change) =
-            PositionChange::new(after_best, &after_best_reply, best_reply, ctx.phase)
+        && let Some(best_reply_change) = PositionChange::new(
+            after_best,
+            &after_best_reply,
+            best_reply,
+            ctx.phase,
+            &ctx.perspective,
+        )
         && let Some(best_forced) = forced_pawn_recapture(&best_reply_change)
         && same_damage(&forced.defender_delta, &best_forced.defender_delta)
     {
         return None;
     }
 
-    let clauses = forced_recapture_clauses(&forced, false);
+    let clauses = forced_recapture_clauses(&forced, false, &ctx.perspective);
     if clauses.is_empty() {
         return None;
     }
+    let defender = ctx.perspective.of(forced.defender);
     let mut spans = vec![
         text("this allows "),
         Span::Move {
             san: reply_san.clone(),
             uci: reply_uci.clone(),
         },
-        text(format!(
-            ", forcing {} to recapture with ",
-            side_name(forced.defender)
-        )),
+        text(format!(", forcing {} to recapture with ", defender.lower)),
     ];
     match &forced.single {
         Some((san, uci)) => copy::push(
@@ -688,7 +714,7 @@ fn chances_row(ctx: &PlyCtx) -> Vec<Span> {
     let after = pct(ctx.ep_after);
     let mut spans = vec![text(format!(
         "winning chances for {}: {before}% before the move, {after}% after it",
-        side_name(ctx.moved.color)
+        ctx.mover().lower
     ))];
     if let Some(best) = ctx.ep_if_best
         && ctx.has_better_move()
@@ -727,14 +753,16 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
             }),
         );
         let finite = !forced.must_recapture;
-        let clauses = forced_recapture_clauses(&forced, finite);
+        let clauses = forced_recapture_clauses(&forced, finite, ctx.perspective);
         if !clauses.is_empty() {
             if forced.must_recapture {
+                let defender = ctx.perspective.of(forced.defender);
                 copy::push(
                     &mut spans,
                     text(format!(
-                        " {} has to recapture with ",
-                        side_name(forced.defender)
+                        " {} {} to recapture with ",
+                        defender.cap,
+                        defender.has()
                     )),
                 );
                 match &forced.single {
@@ -797,15 +825,13 @@ fn check_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     }
     let replies = ctx.after.legal_moves().len();
     let king = ctx.after.board().king_of(!ctx.moved.color)?;
+    let defender = ctx.perspective.of(ctx.after.turn());
     Some(vec![
         text("it gives check to the king on "),
         square(king),
         text(match replies {
-            1 => format!(
-                ". {} has only one legal reply.",
-                side_name(ctx.after.turn())
-            ),
-            n => format!(". {} has {n} legal replies.", side_name(ctx.after.turn())),
+            1 => format!(". {} {} only one legal reply.", defender.cap, defender.has()),
+            n => format!(". {} {} {n} legal replies.", defender.cap, defender.has()),
         }),
     ])
 }
@@ -844,7 +870,7 @@ fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> 
         square(target),
         text("."),
     ];
-    let side = side_name(ctx.after.turn());
+    let side = &ctx.perspective.of(ctx.after.turn()).cap;
     if let Some((taken, reply)) = trade {
         let san = shakmaty::san::SanPlus::from_move(ctx.after.clone(), reply).to_string();
         let choice = if retreats {
@@ -1337,14 +1363,19 @@ fn direct_capture_clauses(ctx: &PositionChange<'_>, gain: i32) -> Vec<Vec<Span>>
 
     if ctx.moved.role == Role::Pawn && ctx.played.promotion().is_none() && mover_pawn_stays {
         let own = side_pawn_delta(ctx.before, ctx.after, ctx.played, us);
-        clauses.extend(delta_clauses(&own, None, false));
+        clauses.extend(delta_clauses(&own, None, false, ctx.perspective));
         own_passers_covered = true;
     }
 
     if gain >= 0 && enemy_pawn_not_replaced {
         let enemy = side_pawn_delta(ctx.before, ctx.after, ctx.played, !us);
         if !enemy.other_isolated.is_empty() {
-            clauses.push(isolated_clause(&enemy.other_isolated, Some(!us), false));
+            clauses.push(isolated_clause(
+                &enemy.other_isolated,
+                Some(!us),
+                false,
+                ctx.perspective,
+            ));
         }
         if !own_passers_covered {
             let mut own_passers =
@@ -1353,7 +1384,7 @@ fn direct_capture_clauses(ctx: &PositionChange<'_>, gain: i32) -> Vec<Vec<Span>>
                 own_passers.retain(|sq| *sq != ctx.to);
             }
             if !own_passers.is_empty() {
-                clauses.push(passed_clause(&own_passers, None, false));
+                clauses.push(passed_clause(&own_passers, None, false, ctx.perspective));
             }
         }
     }
@@ -1361,19 +1392,29 @@ fn direct_capture_clauses(ctx: &PositionChange<'_>, gain: i32) -> Vec<Vec<Span>>
     clauses
 }
 
-fn forced_recapture_clauses(forced: &ForcedPawnRecapture, finite: bool) -> Vec<Vec<Span>> {
-    let mut clauses = delta_clauses(&forced.defender_delta, None, finite);
+fn forced_recapture_clauses(
+    forced: &ForcedPawnRecapture,
+    finite: bool,
+    perspective: &Perspective,
+) -> Vec<Vec<Span>> {
+    let mut clauses = delta_clauses(&forced.defender_delta, None, finite, perspective);
     if !forced.mover_passers.is_empty() {
         clauses.push(passed_clause(
             &forced.mover_passers,
             Some(!forced.defender),
             finite,
+            perspective,
         ));
     }
     clauses
 }
 
-fn delta_clauses(delta: &SidePawnDelta, owner: Option<Color>, finite: bool) -> Vec<Vec<Span>> {
+fn delta_clauses(
+    delta: &SidePawnDelta,
+    owner: Option<Color>,
+    finite: bool,
+    perspective: &Perspective,
+) -> Vec<Vec<Span>> {
     let mut clauses = Vec::new();
 
     if let Some(stack) = &delta.stack {
@@ -1414,7 +1455,12 @@ fn delta_clauses(delta: &SidePawnDelta, owner: Option<Color>, finite: bool) -> V
             push_squares(&mut clause, &delta.other_isolated);
             clauses.push(clause);
         } else {
-            clauses.push(isolated_clause(&delta.other_isolated, owner, finite));
+            clauses.push(isolated_clause(
+                &delta.other_isolated,
+                owner,
+                finite,
+                perspective,
+            ));
         }
     }
 
@@ -1429,17 +1475,22 @@ fn delta_clauses(delta: &SidePawnDelta, owner: Option<Color>, finite: bool) -> V
     }
 
     if !delta.new_passers.is_empty() {
-        clauses.push(passed_clause(&delta.new_passers, owner, finite));
+        clauses.push(passed_clause(&delta.new_passers, owner, finite, perspective));
     }
 
     clauses
 }
 
-fn isolated_clause(squares: &[Square], owner: Option<Color>, finite: bool) -> Vec<Span> {
+fn isolated_clause(
+    squares: &[Square],
+    owner: Option<Color>,
+    finite: bool,
+    perspective: &Perspective,
+) -> Vec<Span> {
     let verb = if finite { "isolates" } else { "isolating" };
     let noun = if squares.len() == 1 { "pawn" } else { "pawns" };
     let subject = match owner {
-        Some(side) => format!("{}'s {noun} on ", side_name(side)),
+        Some(side) => format!("{} {noun} on ", perspective.of(side).poss_lower),
         None => format!("the {noun} on "),
     };
     let mut spans = vec![text(format!("{verb} {subject}"))];
@@ -1447,12 +1498,25 @@ fn isolated_clause(squares: &[Square], owner: Option<Color>, finite: bool) -> Ve
     spans
 }
 
-fn passed_clause(squares: &[Square], given_to: Option<Color>, finite: bool) -> Vec<Span> {
+fn passed_clause(
+    squares: &[Square],
+    given_to: Option<Color>,
+    finite: bool,
+    perspective: &Perspective,
+) -> Vec<Span> {
     let lead = match (given_to, squares.len() == 1, finite) {
-        (Some(side), true, false) => format!("giving {} a passed pawn on ", side_name(side)),
-        (Some(side), true, true) => format!("gives {} a passed pawn on ", side_name(side)),
-        (Some(side), false, false) => format!("giving {} passed pawns on ", side_name(side)),
-        (Some(side), false, true) => format!("gives {} passed pawns on ", side_name(side)),
+        (Some(side), true, false) => {
+            format!("giving {} a passed pawn on ", perspective.of(side).lower)
+        }
+        (Some(side), true, true) => {
+            format!("gives {} a passed pawn on ", perspective.of(side).lower)
+        }
+        (Some(side), false, false) => {
+            format!("giving {} passed pawns on ", perspective.of(side).lower)
+        }
+        (Some(side), false, true) => {
+            format!("gives {} passed pawns on ", perspective.of(side).lower)
+        }
         (None, true, false) => "creating a passed pawn on ".to_string(),
         (None, true, true) => "creates a passed pawn on ".to_string(),
         (None, false, false) => "creating passed pawns on ".to_string(),
@@ -1623,11 +1687,15 @@ fn development_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         1 => "one minor piece still at home".to_string(),
         n => format!("{n} minor pieces still at home"),
     };
+    let us_actor = ctx.perspective.of(us);
+    let them_actor = ctx.perspective.of(!us);
     Some(vec![text(format!(
-        "development: {} has {}, {} has {}.",
-        side_name(us),
+        "development: {} {} {}, {} {} {}.",
+        us_actor.lower,
+        us_actor.has(),
         count(ours),
-        side_name(!us),
+        them_actor.lower,
+        them_actor.has(),
         count(theirs)
     ))])
 }
@@ -1648,8 +1716,8 @@ fn king_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     None
 }
 
-fn material_row(after: &shakmaty::Chess) -> Vec<Span> {
-    let board = after.board();
+fn material_row(ctx: &PlyCtx) -> Vec<Span> {
+    let board = ctx.after.board();
     let side_value = |color: Color| -> i32 {
         let m = board.material_side(color);
         i32::from(m.pawn)
@@ -1664,10 +1732,16 @@ fn material_row(after: &shakmaty::Chess) -> Vec<Span> {
     if diff == 0 {
         return vec![text(format!("material is level ({white} points each)."))];
     }
-    let leader = if diff > 0 { "White" } else { "Black" };
+    let leader = ctx.perspective.of(if diff > 0 {
+        Color::White
+    } else {
+        Color::Black
+    });
     let n = diff.abs();
     vec![text(format!(
-        "material: {leader} is up {n} point{} ({white} to {black}).",
+        "material: {} {} up {n} point{} ({white} to {black}).",
+        leader.lower,
+        leader.is(),
         if n == 1 { "" } else { "s" }
     ))]
 }
@@ -1677,10 +1751,12 @@ fn cause_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         return None;
     }
     let what = match ctx.cause? {
-        BlunderCause::HungPiece => "a piece left without enough defenders",
-        BlunderCause::OneMoveTactic => "a tactic the opponent can play straight away",
-        BlunderCause::Mate => "a mating attack",
-        BlunderCause::EndgameTechnique => "endgame technique, not a tactic",
+        BlunderCause::HungPiece => "a piece left without enough defenders".to_string(),
+        BlunderCause::OneMoveTactic => {
+            format!("a tactic {} can play straight away", ctx.other().lower)
+        }
+        BlunderCause::Mate => "a mating attack".to_string(),
+        BlunderCause::EndgameTechnique => "endgame technique, not a tactic".to_string(),
         BlunderCause::Other => return None,
     };
     Some(vec![text(format!("what went wrong: {what}."))])
@@ -1733,7 +1809,7 @@ mod tests {
         let rows = deeper_text(&game, &[], 3);
         assert!(
             rows.iter()
-                .any(|r| r.starts_with("winning chances for White")),
+                .any(|r| r.starts_with("winning chances for you")),
             "{rows:?}"
         );
         assert!(
@@ -1773,7 +1849,7 @@ mod tests {
             let why = &notes.last().expect("note for a6").why;
             assert_eq!(
                 testkit::plain(why),
-                "the pawn on a6 kicks the bishop on b5. White can retreat or trade it for the knight on c6 with Bxc6."
+                "the pawn on a6 kicks the bishop on b5. You can retreat or trade it for the knight on c6 with Bxc6."
             );
             assert!(why.iter().any(|span| matches!(
                 span,
@@ -2058,7 +2134,32 @@ mod tests {
     }
 
     fn says_one_of(text: &str, pool: &[&str]) -> bool {
-        pool.iter().any(|t| text.contains(t))
+        let pairs = [
+            (crate::actor::Actor::you(), crate::actor::Actor::opponent()),
+            (crate::actor::Actor::opponent(), crate::actor::Actor::you()),
+            (
+                crate::actor::Actor::color(openply_core::Color::White),
+                crate::actor::Actor::color(openply_core::Color::Black),
+            ),
+            (
+                crate::actor::Actor::color(openply_core::Color::Black),
+                crate::actor::Actor::color(openply_core::Color::White),
+            ),
+        ];
+        pool.iter().any(|template| {
+            pairs.iter().any(|(mover, other)| {
+                let slots = copy::Slots {
+                    n: 3,
+                    n2: 2,
+                    mover: mover.clone(),
+                    other: other.clone(),
+                    ..copy::Slots::default()
+                };
+                copy::render(template, &slots)
+                    .map(|spans| testkit::plain(&spans))
+                    .is_some_and(|rendered| text.contains(&rendered))
+            })
+        })
     }
 
     #[test]
@@ -2164,11 +2265,7 @@ mod tests {
                     .score_after(Score::Mate(-3))],
                 18,
             );
-        let with_three: Vec<String> = copy::STAKES_MATE_AGAINST
-            .iter()
-            .map(|t| t.replace("{n}", "3"))
-            .collect();
-        assert!(with_three.iter().any(|t| why.contains(t)), "{why}");
+        assert!(says_one_of(&why, copy::STAKES_MATE_AGAINST), "{why}");
     }
 
     #[test]
@@ -2285,7 +2382,7 @@ mod tests {
         let better26 = testkit::plain(&ply26.better);
         assert!(
             better26.starts_with(
-                "Qxf3 was better. The queen on f6 takes the queen on f3, an even exchange. White has to recapture with gxf3, doubling pawns on f2 and f3, isolating the pawn on h2, and exposing the king on g1."
+                "Qxf3 was better. The queen on f6 takes the queen on f3, an even exchange. You have to recapture with gxf3, doubling pawns on f2 and f3, isolating the pawn on h2, and exposing the king on g1."
             ),
             "{better26}"
         );
@@ -2298,7 +2395,7 @@ mod tests {
         let ply27 = &notes[26];
         assert_eq!(
             testkit::plain(&ply27.why),
-            "the queen on f3 takes the queen on f6, an even exchange. Black has to recapture with gxf6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
+            "the queen on f3 takes the queen on f6, an even exchange. Your opponent has to recapture with gxf6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
         );
         assert!(ply27.why.iter().any(|span| matches!(
             span,
@@ -2320,7 +2417,7 @@ mod tests {
         assert!(
             notes[35].deeper.iter().any(|row| {
                 testkit::plain(row)
-                    == "the bishop on d4 takes the pawn on b2, isolating White's pawn on a2 and creating a passed pawn on c7."
+                    == "the bishop on d4 takes the pawn on b2, isolating your pawn on a2 and creating a passed pawn on c7."
             }),
             "{:?}",
             notes[35]
@@ -2359,7 +2456,7 @@ mod tests {
         let why26 = testkit::plain(&notes[25].why);
         assert!(
             why26.starts_with(
-                "this allows Qxf6, forcing Black to recapture with gxf6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
+                "this allows Qxf6, forcing your opponent to recapture with gxf6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
             ),
             "{why26}"
         );
@@ -2374,7 +2471,7 @@ mod tests {
         let why = why_at(&game, &[], 7);
         assert_eq!(
             why,
-            "the bishop on b5 takes the knight on c6, an even exchange. Black has to recapture with a pawn, doubling pawns on c6 and c7."
+            "the bishop on b5 takes the knight on c6, an even exchange. Your opponent has to recapture with a pawn, doubling pawns on c6 and c7."
         );
     }
 
@@ -2396,7 +2493,10 @@ mod tests {
             &["Qxf5"],
         );
         let why = why_at(&forced, &[], 1);
-        assert!(why.contains("Black has to recapture with gxf5"), "{why}");
+        assert!(
+            why.contains("Your opponent has to recapture with gxf5"),
+            "{why}"
+        );
         assert!(why.contains("tripling pawns on f5, f6 and f7"), "{why}");
         assert!(
             why.contains("isolating them along with the pawn on h6"),
@@ -2414,7 +2514,10 @@ mod tests {
             &["Qxf6"],
         );
         let why = why_at(&kp, &[], 1);
-        assert!(why.contains("Black has to recapture with gxf6"), "{why}");
+        assert!(
+            why.contains("Your opponent has to recapture with gxf6"),
+            "{why}"
+        );
         assert!(why.contains("doubling pawns on f6 and f7"), "{why}");
         assert!(
             why.contains("isolating them along with the pawn on h6"),
@@ -2448,7 +2551,7 @@ mod tests {
         );
         assert_eq!(
             why_at(&isolate, &[], 1),
-            "the bishop on d4 takes the pawn on b2, isolating White's pawn on a2."
+            "the bishop on d4 takes the pawn on b2, isolating your pawn on a2."
         );
 
         // Piece capture removing the last blocker of d4.
@@ -2469,7 +2572,7 @@ mod tests {
             &["Qxf6"],
         );
         let why = why_at(&forced_passer, &[], 1);
-        assert!(why.contains("giving White a passed pawn on h4"), "{why}");
+        assert!(why.contains("giving you a passed pawn on h4"), "{why}");
 
         // Pawn push error that bypasses Black's b5 pawn and turns it into a passer.
         let blunder_passer = testkit::game_from_fen_san(
@@ -2483,7 +2586,7 @@ mod tests {
             1,
         );
         assert!(
-            why.starts_with("moving the pawn to c5 gives Black a passed pawn on b5."),
+            why.starts_with("moving the pawn to c5 gives your opponent a passed pawn on b5."),
             "{why}"
         );
     }
@@ -2575,7 +2678,7 @@ mod tests {
         );
         assert_eq!(
             why_at(&expose_only, &[], 1),
-            "the queen on f3 takes the queen on f6, an even exchange. Black has to recapture with gxf6, exposing the king on g8."
+            "the queen on f3 takes the queen on f6, an even exchange. Your opponent has to recapture with gxf6, exposing the king on g8."
         );
 
         // Qxf6 defended by Bg5: after gxf6 White can take f6 right off, so f6 is not called doubled,

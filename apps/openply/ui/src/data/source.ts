@@ -1,5 +1,5 @@
 import type { ReviewBookmark } from './reviewBookmarks';
-import type { CoachNote, GameAnalysis, Game, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
+import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * Everything the review UI needs from its backend. The FixtureSource below it implements this
@@ -18,6 +18,11 @@ export interface SetSettingsOptions {
   acknowledgedWarning?: boolean;
 }
 
+export interface GetBundleOptions {
+  /** Optional session-only owner override; leaves the archived game untouched. */
+  ownerOverride?: OwnerSide | null;
+}
+
 export interface ReviewSource {
   /** Ids of the games that can be reviewed (design fixtures in the browser). */
   listGames(): Promise<{ id: string; title: string; subtitle: string }[]>;
@@ -26,7 +31,7 @@ export interface ReviewSource {
   getCoachNotes(id: string): Promise<CoachNote[]>;
   getSummaryLine(id: string): Promise<Span[]>;
   /** The review bundle in one round trip (game + analysis + coach + positions). */
-  getBundle(id: string): Promise<ReviewBundle>;
+  getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;

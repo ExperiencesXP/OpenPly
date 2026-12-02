@@ -20,12 +20,15 @@
 
 pub mod motifs;
 
+mod actor;
 mod brilliant;
 mod copy;
 mod explain;
 mod helpers;
 mod ply;
 mod summary;
+
+pub use actor::CoachAddressing;
 
 #[cfg(test)]
 mod testkit;
@@ -129,7 +132,16 @@ pub struct CoachNote {
 /// swing, preferring a key move) and how it ended. Termination wording follows the stored
 /// `Game::termination` string; a draw and an unfinished game get their own phrasing.
 pub fn game_summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
-    summary::summary_line(game, analysis)
+    game_summary_line_with_addressing(game, analysis, CoachAddressing::You)
+}
+
+/// One-sentence summary of the game using the requested player-addressing style.
+pub fn game_summary_line_with_addressing(
+    game: &Game,
+    analysis: &GameAnalysis,
+    addressing: CoachAddressing,
+) -> Vec<Span> {
+    summary::summary_line(game, analysis, addressing)
 }
 
 /// Coach notes for every ply. Deterministic: the same inputs always give the same text; template
@@ -153,13 +165,29 @@ pub fn game_summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
 /// `Show fork`, `Show lost piece`, `Show mate`, `Show threat` and `Show idea` appear only when the
 /// motif behind them actually exists in the position; their `line` is a concrete line to replay.
 pub fn coach_notes(game: &Game, analysis: &GameAnalysis) -> Vec<CoachNote> {
+    coach_notes_with_addressing(game, analysis, CoachAddressing::You)
+}
+
+/// Coach notes for every ply using the requested player-addressing style.
+pub fn coach_notes_with_addressing(
+    game: &Game,
+    analysis: &GameAnalysis,
+    addressing: CoachAddressing,
+) -> Vec<CoachNote> {
+    let perspective = actor::Perspective::for_game(game, addressing);
     let mut varier = copy::Varier::default();
     analysis
         .plies
         .iter()
         .enumerate()
         .map(
-            |(index, ply)| match ply::context(game, ply, index, analysis.plies.get(index + 1)) {
+            |(index, ply)| match ply::context(
+                game,
+                ply,
+                index,
+                analysis.plies.get(index + 1),
+                &perspective,
+            ) {
                 Some(context) => ply::build(&context, &mut varier),
                 None => fallback_note(ply),
             },
@@ -880,5 +908,67 @@ mod tests {
         assert!(printed.contains("ply  1 [best]"));
         assert!(printed.contains("ply 18 [blunder]"));
         assert!(printed.contains("ply 19 [brilliant]"));
+    }
+
+    #[test]
+    fn coach_addressing_distinguishes_you_from_opponent_and_supports_colors_and_names() {
+        let mut game = testkit::opera_game();
+        let analysis = testkit::opera_analysis(&game);
+
+        // User is White: ply 18 is Black's blunder; better clause must say "Your opponent's score", not "Your score".
+        game.user_color = Some(openply_core::Color::White);
+        let you_notes = coach_notes_with_addressing(&game, &analysis, CoachAddressing::You);
+        let opp_blunder = you_notes.iter().find(|n| n.ply == 18).unwrap();
+        let better_opp = testkit::plain(&opp_blunder.better);
+        assert!(
+            better_opp.contains("Your opponent's score would have been"),
+            "{better_opp}"
+        );
+        assert!(!better_opp.contains("Your score"), "{better_opp}");
+
+        // User is Black: ply 18 is now the user's blunder -> "Your score would have been".
+        game.user_color = Some(openply_core::Color::Black);
+        let as_black = coach_notes_with_addressing(&game, &analysis, CoachAddressing::You);
+        let my_blunder = as_black.iter().find(|n| n.ply == 18).unwrap();
+        assert!(
+            testkit::plain(&my_blunder.better).contains("Your score would have been"),
+            "{}",
+            testkit::plain(&my_blunder.better)
+        );
+
+        // Neutral Colors mode never uses "you", "your", or "opponent".
+        let color_notes = coach_notes_with_addressing(&game, &analysis, CoachAddressing::Colors);
+        for note in &color_notes {
+            let text = testkit::note_text(note).to_ascii_lowercase();
+            for forbidden in ["you", "your", "yours", "opponent"] {
+                assert!(
+                    !text
+                        .split(|c: char| !c.is_ascii_alphabetic())
+                        .any(|w| w == forbidden),
+                    "Colors mode leaked {forbidden} on ply {}: {text}",
+                    note.ply
+                );
+            }
+        }
+        let color_blunder = color_notes.iter().find(|n| n.ply == 18).unwrap();
+        assert!(
+            testkit::plain(&color_blunder.better).contains("Black's score would have been"),
+            "{}",
+            testkit::plain(&color_blunder.better)
+        );
+
+        // Usernames mode uses the players' names ("Morphy" and "Allies").
+        let name_notes = coach_notes_with_addressing(&game, &analysis, CoachAddressing::Names);
+        let name_blunder = name_notes.iter().find(|n| n.ply == 18).unwrap();
+        assert!(
+            testkit::plain(&name_blunder.better).contains("Allies's score would have been"),
+            "{}",
+            testkit::plain(&name_blunder.better)
+        );
+
+        // You mode with user_color == None falls back to neutral White / Black.
+        game.user_color = None;
+        let fallback_notes = coach_notes_with_addressing(&game, &analysis, CoachAddressing::You);
+        assert_eq!(fallback_notes, color_notes);
     }
 }

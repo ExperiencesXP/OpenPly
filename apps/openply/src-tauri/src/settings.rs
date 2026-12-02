@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use openply_coach::CoachAddressing;
 use openply_core::archive::Archive;
 use openply_core::{AccuracyMethod, MoveClass};
 use openply_engine::analyze::{Pass, default_passes};
@@ -22,6 +23,8 @@ pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
 pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
+pub const KEY_COACH_ADDRESSING: &str = "coach_addressing";
+pub const KEY_GAME_OWNER_SCOPE: &str = "game_owner_scope";
 pub const KEY_VOICE: &str = "voice";
 /// Read-aloud voice, speed and pitch. Absent = the best voice the system offers, at normal pace.
 pub const KEY_VOICE_OPTIONS: &str = "voice.options";
@@ -95,6 +98,17 @@ pub enum ThemeName {
     Light,
 }
 
+/// Where marking White or Black as yourself in a game is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameOwnerScope {
+    /// Save per game in the archive (updates Review, Library win/loss, and Insights).
+    #[default]
+    Archive,
+    /// Apply only to the current Review session without modifying the archive.
+    Session,
+}
+
 /// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
 /// 12 / 18 / 24; a setting only overrides the depths, never the pass count or the multi-PV width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +177,12 @@ pub struct Settings {
     pub show_time_per_move: bool,
     pub eval_bar_location: EvalBarLocation,
     pub coach_avatar: bool,
+    /// How the coach refers to the two players ("you", "colors", "names").
+    #[serde(default)]
+    pub coach_addressing: CoachAddressing,
+    /// Whether marking White/Black as yourself saves to the archive or only lasts for the session.
+    #[serde(default)]
+    pub game_owner_scope: GameOwnerScope,
     pub voice: bool,
     /// Read-aloud voice, speed and pitch. `None` = automatic voice at normal speed and pitch.
     #[serde(default)]
@@ -216,6 +236,8 @@ impl Default for Settings {
             show_time_per_move: true,
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
+            coach_addressing: CoachAddressing::You,
+            game_owner_scope: GameOwnerScope::Archive,
             voice: false,
             voice_options: None,
             theme: ThemeName::Dark,
@@ -245,6 +267,8 @@ impl std::fmt::Debug for Settings {
             .field("show_time_per_move", &self.show_time_per_move)
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
+            .field("coach_addressing", &self.coach_addressing)
+            .field("game_owner_scope", &self.game_owner_scope)
             .field("voice", &self.voice)
             .field("voice_options", &self.voice_options)
             .field("theme", &self.theme)
@@ -292,6 +316,12 @@ impl Settings {
         if let Some(value) = read(archive, KEY_COACH_AVATAR) {
             settings.coach_avatar = value;
         }
+        if let Some(value) = read(archive, KEY_COACH_ADDRESSING) {
+            settings.coach_addressing = value;
+        }
+        if let Some(value) = read(archive, KEY_GAME_OWNER_SCOPE) {
+            settings.game_owner_scope = value;
+        }
         if let Some(value) = read(archive, KEY_VOICE) {
             settings.voice = value;
         }
@@ -331,6 +361,8 @@ impl Settings {
             (KEY_SHOW_TIME_PER_MOVE, serde_json::to_value(&self.show_time_per_move)?),
             (KEY_EVAL_BAR_LOCATION, serde_json::to_value(&self.eval_bar_location)?),
             (KEY_COACH_AVATAR, serde_json::to_value(&self.coach_avatar)?),
+            (KEY_COACH_ADDRESSING, serde_json::to_value(&self.coach_addressing)?),
+            (KEY_GAME_OWNER_SCOPE, serde_json::to_value(&self.game_owner_scope)?),
             (KEY_VOICE, serde_json::to_value(&self.voice)?),
             (KEY_VOICE_OPTIONS, serde_json::to_value(&self.voice_options)?),
             (KEY_THEME, serde_json::to_value(&self.theme)?),
@@ -429,6 +461,8 @@ mod tests {
         assert!(settings.show_time_per_move);
         assert_eq!(settings.eval_bar_location, EvalBarLocation::Auto);
         assert!(settings.coach_avatar);
+        assert_eq!(settings.coach_addressing, CoachAddressing::You);
+        assert_eq!(settings.game_owner_scope, GameOwnerScope::Archive);
         assert!(!settings.voice);
         assert_eq!(settings.theme, ThemeName::Dark);
         assert_eq!(settings.accuracy_method, AccuracyMethod::Lichess);
@@ -527,6 +561,8 @@ mod tests {
             "show_time_per_move",
             "eval_bar_location",
             "coach_avatar",
+            "coach_addressing",
+            "game_owner_scope",
             "voice",
             "theme",
             "accuracy_method",
@@ -537,6 +573,8 @@ mod tests {
         }
         assert_eq!(json["accuracy_method"], "lichess");
         assert_eq!(json["analysis_depth"], "deep");
+        assert_eq!(json["coach_addressing"], "you");
+        assert_eq!(json["game_owner_scope"], "archive");
         assert_eq!(json["class_labels"], serde_json::json!({}));
     }
 
@@ -564,6 +602,8 @@ mod tests {
             show_time_per_move: false,
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,
+            coach_addressing: CoachAddressing::Names,
+            game_owner_scope: GameOwnerScope::Session,
             voice: true,
             voice_options: Some(VoiceOptions {
                 name: Some("Samantha (Enhanced)".to_string()),

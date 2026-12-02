@@ -52,8 +52,8 @@ import type {
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewBookmark } from './reviewBookmarks';
-import type { SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
+import type { GetBundleOptions, SetSettingsOptions } from './source';
+import type { AnalysisDepth, CoachAddressing, CoachNote, Game, GameAnalysis, OwnerSide, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -103,6 +103,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export class TauriSource implements AppSource {
   readonly kind = 'tauri' as const;
+  private coachAddressing: CoachAddressing = 'you';
 
   async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
     const rows = await call<LibraryRow[]>('list_games', { query: wireQuery({ limit: 200 }) });
@@ -133,8 +134,10 @@ export class TauriSource implements AppSource {
     return call<Span[]>('get_summary_line', { id });
   }
 
-  async getBundle(id: string): Promise<ReviewBundle> {
-    return withBookExplanations(await call<ReviewBundle>('get_bundle', { id }));
+  async getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle> {
+    const args: Record<string, unknown> = { id };
+    if (options?.ownerOverride != null) args['owner_override'] = options.ownerOverride;
+    return withBookExplanations(await call<ReviewBundle>('get_bundle', args), this.coachAddressing);
   }
 
   reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
@@ -149,15 +152,20 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
 
-  getSettings(): Promise<ReviewSettings> {
-    return call<ReviewSettings>('get_settings');
+  async getSettings(): Promise<ReviewSettings> {
+    const settings = await call<ReviewSettings>('get_settings');
+    if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
+    return settings;
   }
 
-  setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
-    return call<ReviewSettings>('set_settings', {
+  async setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
+    if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
+    const saved = await call<ReviewSettings>('set_settings', {
       settings,
       acknowledged_warning: options.acknowledgedWarning ?? null,
     });
+    if (saved.coach_addressing) this.coachAddressing = saved.coach_addressing;
+    return saved;
   }
 
   /** Needs `set_favourite(id: String, favourite: bool) -> ()` in the shell (not there yet). */
@@ -199,6 +207,10 @@ export class TauriSource implements AppSource {
 
   async setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void> {
     await call<void>('set_account_owner', { platform, username, is_owner: isOwner });
+  }
+
+  setGameOwnerOverride(id: string, side: OwnerSide | null): Promise<OwnerSide> {
+    return call<OwnerSide>('set_game_owner_override', { id, side });
   }
 
   async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {

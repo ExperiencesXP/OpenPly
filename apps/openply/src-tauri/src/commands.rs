@@ -11,7 +11,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
+use openply_coach::{
+    CoachNote, Span, coach_notes_with_addressing, game_summary_line_with_addressing,
+};
 use openply_core::archive::{
     AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
     UpsertOutcome,
@@ -27,7 +29,7 @@ use openply_link::manifest::{InstallReport, NativeHost};
 use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
 
-use crate::bundle::{ReviewBundle, build_bundle};
+use crate::bundle::{ReviewBundle, build_bundle_with_addressing};
 use crate::puzzles::DownloadControl;
 use openply_engine::discover::Candidate;
 
@@ -528,6 +530,16 @@ impl Backend {
         Ok(())
     }
 
+    /// Explicitly mark White, Black, Both, or Neither as the owner for one game (or `None` to
+    /// clear the override and return to automatic account matching).
+    pub fn set_game_owner_override(
+        &self,
+        id: &str,
+        side: Option<OwnerSide>,
+    ) -> Result<OwnerSide, AppError> {
+        Ok(lock(&self.archive).set_game_owner_override(&GameId(id.to_string()), side)?)
+    }
+
     /// Every saved review position (bookmarks, notes and named branches), newest first.
     pub fn review_bookmarks(&self) -> Result<Vec<ReviewBookmark>, AppError> {
         Ok(lock(&self.archive).review_bookmarks()?)
@@ -603,9 +615,10 @@ impl Backend {
     ) -> Result<crate::review_tools::AnnotatedPgnExport, AppError> {
         let game = self.game(&options.game_id)?;
         let analysis = self.analysis(&options.game_id).ok();
+        let addressing = self.settings.get().coach_addressing;
         let coach = analysis
             .as_ref()
-            .map(|analysis| coach_notes(&game, analysis));
+            .map(|analysis| coach_notes_with_addressing(&game, analysis, addressing));
         Ok(crate::review_tools::render_annotated_pgn(
             &game,
             analysis.as_ref(),
@@ -626,13 +639,17 @@ impl Backend {
     pub fn get_coach_notes(&self, id: &str) -> Result<Vec<CoachNote>, AppError> {
         let game = self.game(id)?;
         let analysis = self.analysis(id)?;
-        Ok(coach_notes(&game, &analysis))
+        let addressing = self.settings.get().coach_addressing;
+        Ok(coach_notes_with_addressing(&game, &analysis, addressing))
     }
 
     pub fn get_summary_line(&self, id: &str) -> Result<Vec<Span>, AppError> {
         let game = self.game(id)?;
         let analysis = self.analysis(id)?;
-        Ok(game_summary_line(&game, &analysis))
+        let addressing = self.settings.get().coach_addressing;
+        Ok(game_summary_line_with_addressing(
+            &game, &analysis, addressing,
+        ))
     }
 
     /// Grade one branch move through the exact mainline pipeline (sacrifice detection, missed
@@ -693,7 +710,9 @@ impl Backend {
             .first()
             .cloned()
             .ok_or_else(|| AppError::Archive("branch grading returned no ply".to_string()))?;
-        let note = coach_notes(&game, &analysis).into_iter().next();
+        let note = coach_notes_with_addressing(&game, &analysis, settings.coach_addressing)
+            .into_iter()
+            .next();
         Ok(BranchGrade {
             analysis: ply,
             note,
@@ -703,13 +722,36 @@ impl Backend {
     /// The whole review in one round trip. Falls back to the analysis' own best line when the raw
     /// evals are no longer stored.
     pub fn get_bundle(&self, id: &str) -> Result<ReviewBundle, AppError> {
-        let game = self.game(id)?;
+        self.get_bundle_with_owner(id, None)
+    }
+
+    /// Build a review bundle with an optional session-only owner override (does not modify the
+    /// archive).
+    pub fn get_bundle_with_owner(
+        &self,
+        id: &str,
+        owner_override: Option<OwnerSide>,
+    ) -> Result<ReviewBundle, AppError> {
+        let mut game = self.game(id)?;
+        if let Some(side) = owner_override {
+            game.user_color = match side {
+                OwnerSide::White => Some(Color::White),
+                OwnerSide::Black => Some(Color::Black),
+                OwnerSide::Both | OwnerSide::Neither => None,
+            };
+        }
         let analysis = self.analysis(id)?;
         let evals = {
             let archive = lock(&self.archive);
             archive.get_evals(&game.id, None)?
         };
-        Ok(build_bundle(&game, &analysis, evals.as_ref()))
+        let addressing = self.settings.get().coach_addressing;
+        Ok(build_bundle_with_addressing(
+            &game,
+            &analysis,
+            evals.as_ref(),
+            addressing,
+        ))
     }
 
     // ---- settings ----------------------------------------------------------------------------
@@ -2908,4 +2950,63 @@ mod tests {
             openply_link::manifest::manifest_path(NativeHost::OpenPly).to_string_lossy()
         );
     }
+
+    #[test]
+    fn per_game_owner_override_and_coach_addressing_shape_the_review_bundle() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+
+        // Fixture links White as owner, so default bundle has user_color = Some(White).
+        let default_bundle = backend.get_bundle(id).unwrap();
+        assert_eq!(default_bundle.game.user_color, Some(openply_core::Color::White));
+
+        // Session-only override changes the bundle without mutating the archive.
+        let session_bundle = backend
+            .get_bundle_with_owner(id, Some(OwnerSide::Black))
+            .unwrap();
+        assert_eq!(session_bundle.game.user_color, Some(openply_core::Color::Black));
+        assert_eq!(
+            backend.get_bundle(id).unwrap().game.user_color,
+            Some(openply_core::Color::White)
+        );
+
+        // Persisted per-game override updates the archive and list_games.
+        let effective = backend
+            .set_game_owner_override(id, Some(OwnerSide::Black))
+            .unwrap();
+        assert_eq!(effective, OwnerSide::Black);
+        assert_eq!(
+            backend.get_bundle(id).unwrap().game.user_color,
+            Some(openply_core::Color::Black)
+        );
+
+        // Clearing override falls back to linked account ownership (White).
+        let cleared = backend.set_game_owner_override(id, None).unwrap();
+        assert_eq!(cleared, OwnerSide::White);
+        assert_eq!(
+            backend.get_bundle(id).unwrap().game.user_color,
+            Some(openply_core::Color::White)
+        );
+
+        // Coach addressing setting flows into bundle coach notes.
+        let mut settings = backend.get_settings();
+        settings.coach_addressing = openply_coach::CoachAddressing::Colors;
+        backend.set_settings(settings, None).unwrap();
+        let colors_bundle = backend.get_bundle(id).unwrap();
+        let notes_text: String = colors_bundle
+            .coach
+            .iter()
+            .flat_map(|note| note.why.iter())
+            .filter_map(|span| match span {
+                openply_coach::Span::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            !notes_text.to_lowercase().contains("your opponent"),
+            "colors mode must not use 'your opponent': {notes_text}"
+        );
+    }
 }
+
