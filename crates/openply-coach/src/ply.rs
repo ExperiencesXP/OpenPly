@@ -38,8 +38,9 @@ pub(crate) struct PlyCtx {
     pub best_class: Option<MoveClass>,
     /// The move delivered checkmate.
     pub is_mate: bool,
-    /// Why the final position is mate (guard, pins, covered squares), when it explains itself.
-    pub mate_anatomy: Option<crate::mate::Anatomy>,
+    /// Why the final position is mate (named pattern, how the move delivered it, guard, pins,
+    /// covered squares), when it explains itself.
+    pub mate: Option<crate::mate::Mate>,
     /// A piece the played line gives up, found by walking the PV.
     pub sacrifice: Option<(Role, Square)>,
     pub played_motifs: Vec<Motif>,
@@ -73,6 +74,32 @@ pub(crate) struct PlyCtx {
     pub clock_ms: Option<u64>,
     pub pressure: Option<Pressure>,
     pub cause: Option<BlunderCause>,
+}
+
+/// One earlier move of the game, as the sequence mate patterns read it.
+fn earlier_move(game: &Game, index: usize) -> Option<crate::mate::LastMove> {
+    let fen = match index {
+        0 => game.initial_fen.clone(),
+        i => game.moves.get(i - 1)?.fen_after.clone(),
+    };
+    let position = motifs::parse_position(&fen)?;
+    let mv = crate::brilliant::move_in(&position, &game.moves.get(index)?.uci)?;
+    let mut after = position;
+    after.play_unchecked(mv);
+    Some(crate::mate::LastMove {
+        role: mv.role(),
+        captured: mv.capture(),
+        to: mv.to(),
+        gave_check: after.is_check(),
+    })
+}
+
+/// The defender's move before ply `index` and the mover's move before that.
+fn recent_moves(game: &Game, index: usize) -> crate::mate::Recent {
+    crate::mate::Recent {
+        defender_last: index.checked_sub(1).and_then(|i| earlier_move(game, i)),
+        mover_previous: index.checked_sub(2).and_then(|i| earlier_move(game, i)),
+    }
 }
 
 /// Derives the context, or `None` when the position around this ply cannot be reconstructed.
@@ -171,8 +198,9 @@ pub(crate) fn context(
     } else {
         helpers::mating_reply(&after)
     };
-    let mate_anatomy = if is_mate {
-        crate::mate::anatomy(&after)
+    let mate = if is_mate {
+        crate::brilliant::move_in(&before, &ply.uci)
+            .and_then(|mv| crate::mate::analyse(&before, &mv, &recent_moves(game, index)))
     } else {
         None
     };
@@ -200,7 +228,7 @@ pub(crate) fn context(
         castled: moved.role == Role::King && from.file().distance(to.file()) == 2,
         best_class: ply.best_class,
         is_mate,
-        mate_anatomy,
+        mate,
         sacrifice,
         played_motifs,
         best_motifs,
@@ -465,14 +493,14 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, O
     };
     // A mate says why it is mate: what guards the checker, what pins a defender, what covers each
     // square the king could have run to.
-    if let Some(anatomy) = &ctx.mate_anatomy {
+    if let Some(mate) = &ctx.mate {
         copy::push(
             &mut spans,
             Span::Text {
                 text: " ".to_string(),
             },
         );
-        for span in crate::mate::render(anatomy) {
+        for span in crate::mate::render_mate(mate) {
             copy::push(&mut spans, span);
         }
     }
@@ -554,7 +582,7 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
         Situation::Best | Situation::Excellent | Situation::Good | Situation::Great
             if ctx.is_mate =>
         {
-            if ctx.mate_anatomy.is_some() {
+            if ctx.mate.is_some() {
                 // The explanation that follows says why the king is lost; the lead stays short.
                 ("why_mate", copy::WHY_MATE_EXPLAINED, slots)
             } else {
@@ -1189,8 +1217,8 @@ fn arrows(ctx: &PlyCtx) -> Vec<Arrow> {
         arrows.push(arrow(&from.to_string(), &to.to_string(), ArrowColor::Blue));
     }
     // Orange: what makes a mate a mate (the checker's guard, the pieces covering the king's squares).
-    if let Some(anatomy) = &ctx.mate_anatomy {
-        for (from, to) in crate::mate::arrows(anatomy) {
+    if let Some(mate) = &ctx.mate {
+        for (from, to) in crate::mate::arrows(&mate.anatomy) {
             arrows.push(arrow(
                 &from.to_string(),
                 &to.to_string(),

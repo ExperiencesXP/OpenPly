@@ -13,10 +13,80 @@
 //! rather than say something untrue.
 
 use shakmaty::attacks::{aligned, between, king_attacks};
-use shakmaty::{Bitboard, Board, Chess, Color, Position, Rank, Role, Square};
+use shakmaty::{Bitboard, Board, Chess, Color, Move, Position, Rank, Role, Square};
 
 use crate::Span;
 use crate::helpers::{piece_name, value};
+pub(crate) use crate::mate_patterns::{LastMove, Pattern, Recent};
+
+/// How the mating move itself delivered the mate, when that is worth a sentence of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mechanism {
+    /// O-O# or O-O-O#: the rook gives the check from `rook`.
+    Castling { rook: Square },
+    /// An en passant capture onto `to`.
+    EnPassant { to: Square },
+    /// The pawn promoted to something other than a queen.
+    Underpromotion { role: Role },
+    /// Two pieces give check at once.
+    DoubleCheck,
+    /// The moved piece unmasked the checker behind it.
+    Discovered { moved: Placed, checker: Placed },
+}
+
+/// A mate, explained: its anatomy, the named pattern it fits and how the final move delivered it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Mate {
+    pub anatomy: Anatomy,
+    pub pattern: Option<Pattern>,
+    pub mechanism: Option<Mechanism>,
+}
+
+/// Explain the mate `mv` delivers from `before`. `recent` holds the two moves before it, for the
+/// sequence patterns.
+pub(crate) fn analyse(before: &Chess, mv: &Move, recent: &Recent) -> Option<Mate> {
+    let mut after = before.clone();
+    after.play_unchecked(*mv);
+    let anatomy = anatomy(&after)?;
+    let pattern = crate::mate_patterns::detect(&after, &anatomy, recent);
+    let mechanism = mechanism(mv, &anatomy);
+    Some(Mate {
+        anatomy,
+        pattern,
+        mechanism,
+    })
+}
+
+fn mechanism(mv: &Move, a: &Anatomy) -> Option<Mechanism> {
+    if let Move::Castle { king, rook } = *mv {
+        let rook_to = Square::from_coords(
+            if rook.file() > king.file() {
+                shakmaty::File::F
+            } else {
+                shakmaty::File::D
+            },
+            king.rank(),
+        );
+        return Some(Mechanism::Castling { rook: rook_to });
+    }
+    if mv.is_en_passant() {
+        return Some(Mechanism::EnPassant { to: mv.to() });
+    }
+    if let Some(role) = mv.promotion()
+        && role != Role::Queen
+    {
+        return Some(Mechanism::Underpromotion { role });
+    }
+    if a.checkers.len() > 1 {
+        return Some(Mechanism::DoubleCheck);
+    }
+    let checker = *a.checkers.first()?;
+    let from = mv.from()?;
+    (checker.1 != mv.to()).then_some(Mechanism::Discovered {
+        moved: (mv.promotion().unwrap_or(mv.role()), from),
+        checker,
+    })
+}
 
 /// A piece and where it stands.
 pub(crate) type Placed = (Role, Square);
@@ -133,10 +203,64 @@ pub(crate) fn anatomy(pos: &Chess) -> Option<Anatomy> {
     })
 }
 
-/// The explanation as coach spans, starting with a capital letter (it follows the mate sentence).
+/// The explanation of a final position alone, starting with a capital letter.
 #[cfg(test)]
 pub(crate) fn explain(pos: &Chess) -> Option<Vec<Span>> {
     anatomy(pos).map(|a| render(&a))
+}
+
+/// The whole explanation: the named pattern, how the move delivered it, then the anatomy.
+pub(crate) fn render_mate(m: &Mate) -> Vec<Span> {
+    let mut spans = Vec::new();
+    if let Some(pattern) = m.pattern {
+        text(
+            &mut spans,
+            &format!("This is {}: {}. ", pattern.name(), pattern.gloss()),
+        );
+    }
+    match m.mechanism {
+        Some(Mechanism::Castling { rook }) => {
+            text(
+                &mut spans,
+                "It is delivered by castling: the rook lands on ",
+            );
+            square(&mut spans, rook);
+            text(&mut spans, " with check. ");
+        }
+        Some(Mechanism::EnPassant { to }) => {
+            text(&mut spans, "It comes from an en passant capture on ");
+            square(&mut spans, to);
+            text(&mut spans, ". ");
+        }
+        Some(Mechanism::Underpromotion { role }) => {
+            let name = piece_name(role);
+            text(
+                &mut spans,
+                &format!(
+                    "The pawn promotes to a {name}, not a queen, and the {name} is what mates. "
+                ),
+            );
+        }
+        Some(Mechanism::Discovered { moved, checker }) => {
+            text(
+                &mut spans,
+                &format!(
+                    "It is a discovered mate: the {} leaves ",
+                    piece_name(moved.0)
+                ),
+            );
+            square(&mut spans, moved.1);
+            text(&mut spans, " and uncovers ");
+            piece(&mut spans, checker);
+            text(&mut spans, ". ");
+        }
+        // The anatomy opens with the double check itself.
+        Some(Mechanism::DoubleCheck) | None => {}
+    }
+    for span in render(&m.anatomy) {
+        crate::copy::push(&mut spans, span);
+    }
+    merge_text(spans)
 }
 
 /// The pieces a board arrow should point from: the guard of the checker, and each piece that
@@ -364,7 +488,7 @@ pub(crate) fn render(a: &Anatomy) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
     match a.checkers.as_slice() {
         [first, second] => {
-            text(&mut spans, "It is a double check from ");
+            text(&mut spans, "It is a double-check mate from ");
             piece(&mut spans, *first);
             text(&mut spans, " and ");
             piece(&mut spans, *second);
@@ -613,7 +737,7 @@ mod tests {
         let why = said(fen);
         assert_eq!(
             why,
-            "It is a double check from the rook on e1 and the bishop on b5, so the king has to \
+            "It is a double-check mate from the rook on e1 and the bishop on b5, so the king has to \
              move. The king has no way out: d7 is covered by the bishop on b5, e7 is covered by \
              the rook on e1, and its own pawn on f7, queen on d8 and bishop on f8 are in the way."
         );

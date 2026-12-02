@@ -25,6 +25,7 @@ mod copy;
 mod explain;
 mod helpers;
 mod mate;
+mod mate_patterns;
 mod ply;
 mod summary;
 

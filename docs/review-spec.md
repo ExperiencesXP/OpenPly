@@ -492,6 +492,18 @@ decisions log). Structure per move (R1 §6, R2 rec 11):
    taken or blocked but is pinned (and by what), and what covers each square the king could have
    run to, or which of its own pieces stand there. The guard and the covering pieces get orange
    arrows. A position the module cannot account for keeps the plain mate sentence.
+   The explanation opens with the **named pattern** when the mate fits one
+   (`crates/openply-coach/src/mate_patterns.rs`, tested in both colours and on both wings): the
+   opening traps (Fool's, Scholar's, Légal's), the basic endgame mates (king and queen, box mate,
+   two bishops, bishop and knight, two knights, Stamma's), and the middlegame patterns: back rank,
+   ladder, Opera, epaulette, swallow's tail, dovetail, Cozio's, Damiano's, Damiano's bishop, Lolli's,
+   Max Lange's, support (kiss of death), kill box, triangle, railroad, blind swine, Anderssen's,
+   Mayet's, smothered, Philidor's Legacy, Arabian, corner, Anastasia's, hook, suffocation, Vuković's,
+   double knight, rainbow, Boden's (crossing diagonals), double bishop (parallel diagonals),
+   Greco's, Morphy's, Pillsbury's, Blackburne's, Balestra, Réti's, David and Goliath. Tests run most
+   specific first. Philidor's Legacy and the railroad mate also read the two moves before the mate.
+   How the move delivered the mate gets its own sentence: castling, en passant, underpromotion,
+   double check or a discovered check.
 3. **Better**: what the better move was and what it achieved ("`Nh5` keeps the tension; your score
    would have been +0.4").
 4. **Time** (when relevant): one clause, e.g. "played in 2 s with 4 minutes left" (R4 B.7).
