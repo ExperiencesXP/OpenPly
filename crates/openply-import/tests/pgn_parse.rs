@@ -3,7 +3,7 @@
 use openply_core::timecontrol::parse_pgn_time_control;
 use openply_core::{Color, GameResult, Platform, START_FEN, Source, Speed, SpeedOrigin};
 use openply_import::ImportError;
-use openply_import::pgn::parse_pgn;
+use openply_import::pgn::{edit_game_pgn, parse_pgn};
 
 const NOW_MS: i64 = 1_800_000_000_000;
 
@@ -346,4 +346,37 @@ fn names_the_game_from_positions_instead_of_platform_opening_headers() {
     assert_eq!(opening.variation.as_deref(), Some("Najdorf Variation"));
     assert_eq!(opening.book_plies, Some(10));
     assert!(!game.pgn.contains("[Opening "));
+}
+
+#[test]
+fn editing_pgn_updates_details_while_keeping_provider_metadata_and_identity() {
+    let mut game = only(BLACK_TO_MOVE);
+    game.white.rating = Some(1900);
+    game.started_at = Some(1_800_000_123_456);
+    game.favourite = true;
+    let input = BLACK_TO_MOVE
+        .replace("Alice", "Alicia")
+        .replace("1-0\n", " {My note} 1-0\n");
+    let edited = edit_game_pgn(&game, &input, NOW_MS + 1).unwrap();
+    assert_eq!(edited.pgn, input);
+    assert_eq!(edited.white.name, "Alicia");
+    assert_eq!(edited.white.rating, game.white.rating);
+    assert_eq!(edited.started_at, game.started_at);
+    assert_eq!(edited.id, game.id);
+    assert_eq!(edited.alternate_ids, game.alternate_ids);
+    assert!(edited.favourite);
+    assert!(game.analysis_inputs_match(&edited));
+}
+
+#[test]
+fn the_pgn_editor_rejects_multiple_games_illegal_moves_and_conflicting_results() {
+    let game = only(BLACK_TO_MOVE);
+    for text in [
+        format!("{BLACK_TO_MOVE}\n{BLACK_TO_MOVE}"),
+        "1. e4 * 1. d4 *".into(),
+        "1. e5 *".into(),
+        "[Result \"1-0\"]\n\n1. e4 0-1".into(),
+    ] {
+        assert!(edit_game_pgn(&game, &text, NOW_MS).is_err(), "{text}");
+    }
 }

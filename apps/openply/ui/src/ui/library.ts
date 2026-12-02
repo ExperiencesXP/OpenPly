@@ -30,6 +30,7 @@ import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import type { QueueModel } from '../state/queue';
 import { escapeHtml, icons } from './icons';
+import { PgnEditDialog } from './pgnEditDialog';
 
 export const ROW_HEIGHT = 68;
 export const ROW_HEIGHT_COMPACT = 92;
@@ -47,6 +48,7 @@ interface Deps {
   accounts: AccountsModel;
   go(route: Route): void;
   toast(message: string): void;
+  onGameEdited(id: string): void;
   getAccuracyMethod(): 'lichess' | 'chess_com_style';
   getSettings(): ReviewSettings;
 }
@@ -84,6 +86,7 @@ export class LibraryView {
   private sigs = new Map<string, string>();
   private searchTimer: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private readonly pgnEditor: PgnEditDialog;
   private loaded = false;
   private filtersOpen = false;
   private viewRows: ViewRow[] = [];
@@ -113,6 +116,11 @@ export class LibraryView {
     private readonly deps: Deps,
   ) {
     this.build();
+    this.pgnEditor = new PgnEditDialog(deps.source, (id, analysisInvalidated) => {
+      if (analysisInvalidated) deps.live.forget(id);
+      this.reload();
+      deps.onGameEdited(id);
+    }, () => this.focusTitle());
     deps.live.on((p) => this.onProgress(p));
     deps.queue.subscribe(() => this.scheduleQueue());
     deps.accounts.subscribe(() => this.refreshVisible(true));
@@ -220,7 +228,10 @@ export class LibraryView {
   /** The route became (in)active. Loads on first show. */
   setActive(active: boolean, route?: Route): void {
     this.active = active;
-    if (!active) return;
+    if (!active) {
+      this.pgnEditor.close();
+      return;
+    }
     if (route?.name === 'library' && route.player !== undefined && route.player !== this.filters.player) {
       this.els.search.value = route.player;
       this.setFilters({ player: route.player }, this.loaded);
@@ -409,13 +420,13 @@ export class LibraryView {
     for (const node of this.nodes.values()) {
       const isStop = Number(node.dataset['index']) === this.focusIndex;
       hasStop ||= isStop;
-      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => {
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => {
         el.tabIndex = isStop ? 0 : -1;
       });
     }
     if (!hasStop) {
       const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => (el.tabIndex = 0));
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -541,6 +552,8 @@ export class LibraryView {
     node.className = `lib-row is-${out}${picked ? ' is-picked' : ''}${origin ? ' has-origin' : ''}`;
     const selBox = `<label class="lr-sel" title="${picked ? 'Deselect' : 'Select'} this game"><input class="lr-selbox" type="checkbox" data-action="selectRow" data-id="${escapeHtml(row.id)}" ${picked ? 'checked' : ''} aria-label="Select ${escapeHtml(row.title)}" /><i aria-hidden="true">${icons.check(12)}</i></label>`;
     const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" title="${fav ? 'Favourite' : 'Add to favourites'}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
+    const editBtn = `<button class="lr-edit" data-action="editPgn" data-id="${escapeHtml(row.id)}" aria-label="Edit PGN for ${escapeHtml(row.title)}" title="Edit PGN">${icons.edit(16)}</button>`;
+    const actions = `<div class="lr-actions">${favBtn}${editBtn}</div>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? 'Your accuracy in this game' : 'Accuracy appears once the game is analysed'}"><b>${acc || '–'}</b><span>acc</span></span>`;
     const link = `<a class="lr-main" href="${formatRoute({ name: 'review', gameId: row.id })}" aria-label="${escapeHtml(label)}"></a>`;
     const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
@@ -551,13 +564,13 @@ export class LibraryView {
       : escapeHtml(opening ?? 'Opening unknown');
     const openTitle = originText ?? opening ?? '';
     node.innerHTML = this.compact
-      ? `${link}${selBox}${resHtml}${whoHtml}${accHtml}${favBtn}
+      ? `${link}${selBox}${resHtml}${whoHtml}${accHtml}${actions}
       <span class="lr-meta"><span class="lr-open-n">${openInner}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
       : `${link}${selBox}${resHtml}${whoHtml}
       <span class="lr-open" title="${escapeHtml(openTitle)}"><span class="lr-open-n">${openInner}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
       <span class="lr-tc"><b>${escapeHtml(tcText || '–')}</b><span>${escapeHtml(speed || platform)}</span></span>
       <span class="lr-date"><span>${escapeHtml(date || '–')}</span><span class="lr-plat">${escapeHtml(platform)}</span></span>
-      ${accHtml}${statusHtml}${favBtn}`;
+      ${accHtml}${statusHtml}${actions}`;
     node.dataset['id'] = row.id;
     node.dataset['index'] = String(i);
     if (focused) node.querySelector<HTMLElement>(`.${focused}`)?.focus({ preventScroll: true });
@@ -694,6 +707,11 @@ export class LibraryView {
       case 'clearOne': this.clearOne(el.dataset['clear'] as string); break;
       case 'clearAll': this.clearAll(); break;
       case 'retryLoad': void this.load(true); break;
+      case 'editPgn': {
+        const row = this.items.find((item) => item.id === id);
+        if (row) void this.pgnEditor.open(row.id, row.title);
+        break;
+      }
       case 'toggleFavRow': if (id) void this.toggleFavourite(id); break;
       case 'analyseRow': if (id) void this.analyse(id); break;
       case 'deepenRow': if (id) void this.deepen(id); break;

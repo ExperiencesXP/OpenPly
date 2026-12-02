@@ -292,6 +292,16 @@ export interface RemoteExplorer {
   cached: boolean;
 }
 
+export interface EditablePgn {
+  pgn: string;
+  original_pgn: string | null;
+}
+
+export interface PgnEditOutcome {
+  analysis_invalidated: boolean;
+  original_pgn: string | null;
+}
+
 /** Everything the desktop shell does, on top of the review reads. */
 export interface AppSource extends ReviewSource {
   /** `tauri` inside the desktop app, `preview` for the browser build with fixture data. */
@@ -301,6 +311,8 @@ export interface AppSource extends ReviewSource {
   /** Needs the `set_favourite` command; rejects when the backend does not have it yet. */
   setFavourite(id: string, favourite: boolean): Promise<void>;
 
+  getEditablePgn(id: string): Promise<EditablePgn>;
+  saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome>;
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome>;
   listAccounts(): Promise<Account[]>;
   addAccount(platform: AccountPlatform, username: string): Promise<Account>;
