@@ -343,12 +343,14 @@ pub(crate) fn move_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
 pub(crate) fn alternative_idea(ctx: &PlyCtx, uci: &str) -> Option<Vec<Span>> {
     let played = crate::brilliant::move_in(&ctx.before, uci)?;
     let after = ctx.before.clone().play(played).ok()?;
-    describe_change(&PositionChange::new(
-        &ctx.before,
-        &after,
-        played,
-        ctx.phase,
-    )?)
+    crate::ply::tactic_idea(&after, &ctx.best_motifs).or_else(|| {
+        describe_change(&PositionChange::new(
+            &ctx.before,
+            &after,
+            played,
+            ctx.phase,
+        )?)
+    })
 }
 
 fn describe_change(change: &PositionChange<'_>) -> Option<Vec<Span>> {
@@ -1053,7 +1055,7 @@ mod tests {
     fn new_threats_can_come_from_bishops_and_knights() {
         for (fen, san, expected) in [
             (
-                "4k3/8/2r5/8/8/8/4B3/4K3 w - - 0 1",
+                "6k1/8/2r5/8/8/8/4B3/4K3 w - - 0 1",
                 "Bb5",
                 "the bishop on b5 now attacks the rook on c6.",
             ),
