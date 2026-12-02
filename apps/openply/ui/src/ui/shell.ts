@@ -86,7 +86,14 @@ export class Shell {
     for (const name of ['library', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
     }
-    const nav = { go: (r: Route) => this.navigate(r), closed: () => this.onReviewClosed() };
+    const nav = {
+      go: (r: Route) => this.navigate(r),
+      closed: () => this.onReviewClosed(),
+      ownershipChanged: () => {
+        this.library.reload();
+        this.insights.invalidate();
+      },
+    };
     this.review = new ReviewApp(this.view('review'), source, this.live, nav);
     this.review.start();
     const toast = (m: string) => this.review.ctl.toast(m);

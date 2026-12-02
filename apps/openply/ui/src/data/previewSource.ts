@@ -53,7 +53,7 @@ import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
-import type { SetSettingsOptions } from './source';
+import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
 import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
@@ -144,6 +144,8 @@ interface PreviewGame {
   opening: { eco: string; name: string } | null;
   analysed: boolean;
   favourite: boolean;
+  /** Per-game owner override ("white" | "black" | "neither" | "both"), null = auto. */
+  ownerOverride?: OwnerSide | null;
   /** Imported games: the real PGN-derived record. */
   imported?: Game;
   pgn?: string;
@@ -422,6 +424,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private ownerSideOf(g: PreviewGame): OwnerSide {
+    if (g.ownerOverride) return g.ownerOverride;
     if (g.platform !== 'chesscom' && g.platform !== 'lichess') return 'neither';
     const matches = (name: string) => (this.accounts ?? []).some((a) => a.is_owner && a.platform === g.platform && a.username.toLowerCase() === name.toLowerCase());
     const white = matches(g.white.name);
@@ -432,9 +435,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return 'neither';
   }
 
-  private colourOf(g: PreviewGame): Color | null {
-    const side = this.ownerSideOf(g);
+  private colourOf(g: PreviewGame, override?: OwnerSide | null): Color | null {
+    const side = override ?? this.ownerSideOf(g);
     return side === 'white' ? 'w' : side === 'black' ? 'b' : null;
+  }
+
+  async setGameOwnerOverride(id: string, side: OwnerSide | null): Promise<OwnerSide> {
+    await this.ready;
+    await this.listAccounts();
+    const g = this.find(id);
+    g.ownerOverride = side;
+    return this.ownerSideOf(g);
   }
 
   private latency(): Promise<void> {
@@ -456,7 +467,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   /** What `get_bundle` returns for the passes stored so far (or the not-analysed error). */
-  override async getBundle(id: string): Promise<ReviewBundle> {
+  override async getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle> {
     await this.ready;
     await this.listAccounts();
     const g = this.find(id);
@@ -464,11 +475,23 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (!g.template) throw new Error(`game ${id} has not been analysed yet`);
     const tpl = await this.templateBundle(g.template);
     const done = this.passesDone.get(id) ?? 3;
-    const game = this.gameFor(g, tpl);
+    const game = {
+      ...this.gameFor(g, tpl),
+      user_color: this.colourOf(g, options?.ownerOverride),
+    };
+    const addressing = (await this.getSettings()).coach_addressing ?? 'you';
     const full: GameAnalysis = { ...tpl.analysis, game_id: id, depth: 24, created_at: g.startedAt };
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
-    const coach = buildCoachNotes(game, analysis, tpl.positions);
-    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles, openings: previewOpeningHistory(game) };
+    const coach = buildCoachNotes(game, analysis, tpl.positions, addressing);
+    return {
+      game,
+      analysis,
+      positions: tpl.positions,
+      coach,
+      summaryLine: buildSummaryLine(game, analysis, addressing),
+      principles: tpl.principles,
+      openings: previewOpeningHistory(game),
+    };
   }
 
   /**

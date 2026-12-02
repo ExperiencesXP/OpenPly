@@ -242,6 +242,7 @@ pub fn run() {
             ipc::get_game,
             ipc::get_analysis,
             ipc::set_favourite,
+            ipc::set_game_owner_override,
             ipc::list_review_bookmarks,
             ipc::save_review_bookmarks,
             ipc::get_coach_notes,

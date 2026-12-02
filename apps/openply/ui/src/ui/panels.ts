@@ -31,12 +31,16 @@ function playerBar(s: AppState, color: Color, player: Player): string {
   const low = clock != null && clock <= 60_000;
   const initial = (player.name[0] ?? '?').toUpperCase();
   const title = player.title ? `<span class="pl-title">${escapeHtml(player.title)}</span>` : '';
+  const isMe = s.bundle?.game.user_color === color;
+  const sideLabel = color === 'w' ? 'White' : 'Black';
+  const selfBtn = `<button class="pl-self${isMe ? ' is-me' : ''}" data-action="markSelf" data-color="${color}" aria-pressed="${isMe}" title="${isMe ? `You played ${sideLabel}. Click to clear.` : `Mark ${sideLabel} as you`}">${isMe ? 'You' : 'Me?'}</button>`;
   return `
     <span class="pl-avatar" style="--h:${hue(player.name)}" aria-hidden="true">${escapeHtml(initial)}</span>
     <span class="pl-id">
-      <span class="pl-colour ${color === 'w' ? 'is-white' : 'is-black'}" title="${color === 'w' ? 'White' : 'Black'}"></span>
+      <span class="pl-colour ${color === 'w' ? 'is-white' : 'is-black'}" title="${sideLabel}"></span>
       ${title}<span class="pl-name">${escapeHtml(player.name)}</span>
       ${player.rating ? `<span class="pl-rating">(${player.rating})</span>` : ''}
+      ${selfBtn}
       ${lead > 0 ? `<span class="pl-material" title="Material advantage">+${lead}</span>` : ''}
     </span>
     ${showClock ? `<span class="pl-clock${active ? ' is-active' : ''}${low ? ' is-low' : ''}" aria-label="Clock ${formatClock(clock)}">${formatClock(clock)}</span>` : ''}`;

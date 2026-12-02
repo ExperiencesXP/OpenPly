@@ -84,6 +84,37 @@
   color: #e3a63a;
   font-weight: var(--fw-bold);
 }
+.pl-self {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-radius: var(--radius-pill);
+  padding: 0 6px;
+  line-height: 1.5;
+  cursor: pointer;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  opacity: 0.55;
+  transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.pbar:hover .pl-self,
+.pl-self:focus-visible {
+  opacity: 1;
+}
+.pl-self:hover,
+.pl-self:focus-visible {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--accent-soft);
+}
+.pl-self.is-me {
+  opacity: 1;
+  color: var(--primary);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
 .pl-material {
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
