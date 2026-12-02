@@ -16,7 +16,7 @@
 //! [`detect_threats`] describes what the side to move in a single position threatens, which is
 //! what the coach needs for the opponent's reply after your move.
 //!
-//! Detection is a fast heuristic pass (attack maps plus one-ply lookahead), not a search: it
+//! Detection uses attack maps and short legal continuations. It
 //! decides *what to talk about*, and the engine evaluation decides how much the move cost.
 //! Over-calls are therefore possible and are confined by narrow rules, each documented on the
 //! function that implements it.
@@ -59,12 +59,12 @@ pub fn detect(fen: &str, line: &[String], max_plies: usize) -> Vec<Motif> {
         return found;
     };
     for uci in line.iter().take(line.len().min(max_plies)) {
-        let Some(after) = play_uci(&pos, uci) else {
+        let Some(mv) = crate::brilliant::move_in(&pos, uci) else {
             break;
         };
-        let mover = pos.turn();
+        let Some(after) = play(&pos, mv) else { break };
         let mut motifs: Vec<Motif> = Vec::new();
-        created_by_move(&pos, &after, mover, &mut motifs);
+        created_by_move(&pos, &after, mv, &mut motifs);
         add(&mut found, motifs);
         pos = after;
     }
@@ -98,9 +98,21 @@ pub fn contains<'a>(motifs: &'a [Motif], id: &str) -> Option<&'a Motif> {
 // ---------------------------------------------------------------------------------------------
 
 /// Motifs the move `before -> after` created for `mover`.
-fn created_by_move(before: &Chess, after: &Chess, mover: Color, out: &mut Vec<Motif>) {
-    forks(after, mover, out);
+fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut Vec<Motif>) {
+    let mover = before.turn();
+    let mut previous = Vec::new();
+    pins_and_skewers(before, mover, &mut previous);
     pins_and_skewers(after, mover, out);
+    // Sliding along the same pin or playing elsewhere doesn't create it again.
+    out.retain(|m| {
+        !matches!(m.id, "pin_absolute" | "pin_relative")
+            || !previous
+                .iter()
+                .any(|old| old.id == m.id && old.squares[1..] == m.squares[1..])
+    });
+    if let Some(fork) = fork(before, after, mv) {
+        out.push(fork);
+    }
     discovered_attack(before, after, mover, out);
     hanging_pieces(after, mover, out);
     trapped_pieces(after, mover, out);
@@ -151,43 +163,93 @@ fn threats(pos: &Chess, attacker: Color, out: &mut Vec<Motif>) {
     }
 }
 
-/// The mover's own piece forks two or more valuable targets.
-///
-/// A target counts when it is worth at least a minor piece (or is the king) and is either
-/// undefended or worth more than the forking piece. Pawn targets are ignored: a knight hitting
-/// two pawns is not the fork players mean. At most three targets are reported.
-fn forks(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
-    let board = pos.board();
-    let occupied = board.occupied();
-    for (from, piece) in board.iter() {
-        if piece.color != mover || piece.role == Role::King {
-            continue;
-        }
-        let mut targets: Vec<(i32, Square)> = Vec::new();
-        for to in board.attacks_from(from) {
-            let Some(target) = board.piece_at(to) else {
-                continue;
-            };
-            if target.color == mover {
-                continue;
-            }
-            let defended = board.attacks_to(to, target.color, occupied).any();
-            let valuable = target.role == Role::King || value(target.role) >= 3;
-            if valuable && (!defended || value(target.role) > value(piece.role)) {
-                targets.push((value(target.role), to));
-            }
-        }
-        if targets.len() < 2 {
-            continue;
-        }
-        targets.sort_by_key(|a| std::cmp::Reverse(a.0));
-        let mut squares = vec![sq(from)];
-        squares.extend(targets.iter().take(3).map(|(_, s)| sq(*s)));
-        out.push(Motif {
-            id: "fork",
-            squares,
+/// A new double attack by the moved piece. Only call it a fork when every legal
+/// reply leaves a profitable capture of one of the named targets by that piece.
+fn fork(before: &Chess, after: &Chess, mv: shakmaty::Move) -> Option<Motif> {
+    let from = mv.from()?;
+    let to = mv.to();
+    let board = after.board();
+    let attacker = board.piece_at(to)?;
+    if mv.is_castle() || attacker.role == Role::King {
+        return None;
+    }
+    let enemy = after.turn();
+    let mut targets: Vec<_> = (board.attacks_from(to) & board.by_color(enemy) & !board.pawns())
+        .into_iter()
+        .filter(|&sq| {
+            board
+                .role_at(sq)
+                .is_some_and(|role| value(role) > value(attacker.role))
+                || board.attacks_to(sq, enemy, board.occupied()).is_empty()
+        })
+        .collect();
+    if targets.len() < 2 {
+        return None;
+    }
+    // A pin to our own king can make a geometric target impossible to take.
+    if !after.is_check() {
+        let threat = after.clone().swap_turn().ok()?;
+        let captures = threat.capture_moves();
+        targets.retain(|sq| {
+            captures.iter().any(|&capture| {
+                capture.from() == Some(to)
+                    && capture.to() == *sq
+                    && openply_analysis::see::capture_gain(&threat, capture) > 0
+            })
         });
     }
+    targets.sort_by_key(|&sq| std::cmp::Reverse(board.role_at(sq).map(value)));
+    targets.truncate(2);
+    if targets.len() < 2
+        || (mv.promotion().is_none()
+            && targets
+                .iter()
+                .all(|&sq| before.board().attacks_from(from).contains(sq)))
+    {
+        return None;
+    }
+    let replies = after.legal_moves();
+    if replies.is_empty()
+        || !replies.into_iter().all(|reply| {
+            let mut next = after.clone();
+            next.play_unchecked(reply);
+            next.capture_moves().into_iter().any(|capture| {
+                capture.from() == Some(to)
+                    && targets.contains(&capture.to())
+                    && board.piece_at(capture.to()) == next.board().piece_at(capture.to())
+                    && openply_analysis::see::capture_gain(&next, capture)
+                        > reply.capture().map_or(0, value)
+            })
+        })
+    {
+        return None;
+    }
+    let mut squares = vec![sq(to)];
+    squares.extend(targets.into_iter().map(sq));
+    Some(Motif {
+        id: "fork",
+        squares,
+    })
+}
+
+/// If the front piece stepped aside, could this slider really win material
+/// on the rear square? The slider may itself be pinned to its king.
+fn relative_pin(pos: &Chess, mover: Color, from: Square, front: Square, back: Square) -> bool {
+    let mut setup = pos.to_setup(EnPassantMode::Legal);
+    setup.board.discard_piece_at(front);
+    setup.turn = mover;
+    setup.ep_square = None;
+    let Ok(open) = Chess::from_setup(setup, CastlingMode::Standard) else {
+        return false;
+    };
+    let capture = UciMove::Normal {
+        from,
+        to: back,
+        promotion: None,
+    };
+    capture
+        .to_move(&open)
+        .is_ok_and(|mv| openply_analysis::see::capture_gain(&open, mv) > 0)
 }
 
 /// Pins and skewers on the mover's own sliders.
@@ -227,7 +289,9 @@ fn pins_and_skewers(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
                         if occupant.color != mover && worth_reporting {
                             let id = if occupant.role == Role::King {
                                 Some("pin_absolute")
-                            } else if value(occupant.role) > value(front_piece.role) {
+                            } else if value(occupant.role) > value(front_piece.role)
+                                && relative_pin(pos, mover, from, front_sq, next)
+                            {
                                 Some("pin_relative")
                             } else if value(front_piece.role) > value(occupant.role) {
                                 Some("skewer")
@@ -548,24 +612,43 @@ mod tests {
 
     #[test]
     fn one_target_is_not_a_fork() {
-        let fen = "r7/8/8/3N4/8/8/8/4K3 w - - 0 1";
+        let fen = "r6k/8/8/3N4/8/8/8/4K3 w - - 0 1";
         let motifs = detect_line(fen, &["d5c7"]);
         assert!(!ids(&motifs).contains(&"fork"), "{motifs:?}");
     }
 
     #[test]
     fn pawn_fork_is_detected() {
-        let fen = "4k3/8/2n1b3/8/3P4/8/8/4K3 w - - 0 1";
+        let fen = "4k3/8/2n1n3/8/3P4/8/8/7K w - - 0 1";
         let motifs = detect_line(fen, &["d4d5"]);
         assert!(ids(&motifs).contains(&"fork"), "{motifs:?}");
     }
 
     #[test]
-    fn absolute_pin_against_the_king() {
+    fn a_countercheck_can_save_both_fork_targets() {
+        // After d5, ...Nd4+ from e6 forces White to answer the check.
+        let fen = "4k3/8/2n1n3/8/3P4/5K2/8/8 w - - 0 1";
+        assert!(contains(&detect_line(fen, &["d4d5"]), "fork").is_none());
+    }
+
+    #[test]
+    fn a_move_along_an_existing_pin_does_not_create_it() {
         let fen = "4k3/8/2n5/8/B7/8/8/4K3 w - - 0 1";
-        let motifs = detect_line(fen, &["a4b5"]);
+        assert!(contains(&detect_line(fen, &["a4b5"]), "pin_absolute").is_none());
+    }
+
+    #[test]
+    fn absolute_pin_against_the_king() {
+        let fen = "4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["e2b5"]);
         let pin = contains(&motifs, "pin_absolute").expect("absolute pin");
         assert_eq!(pin.squares, vec!["b5", "c6", "e8"]);
+    }
+
+    #[test]
+    fn pinned_slider_cannot_threaten_the_queen_behind_a_knight() {
+        let fen = "4r2k/8/6q1/3B1n2/8/8/8/4K3 w - - 0 1";
+        assert!(contains(&detect_line(fen, &["d5e4"]), "pin_relative").is_none());
     }
 
     #[test]
@@ -661,8 +744,8 @@ mod tests {
 
     #[test]
     fn max_plies_bounds_the_walk() {
-        let fen = "4k3/8/2n5/8/B7/8/8/4K3 w - - 0 1";
-        let line = vec!["a4b5".to_string(), "e8d8".to_string()];
+        let fen = "4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1";
+        let line = vec!["e2b5".to_string(), "e8d8".to_string()];
         assert!(detect(fen, &line, 0).is_empty());
         assert!(contains(&detect(fen, &line, 1), "pin_absolute").is_some());
     }
