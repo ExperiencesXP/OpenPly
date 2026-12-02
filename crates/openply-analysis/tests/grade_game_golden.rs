@@ -86,6 +86,7 @@ fn graded(fixture: &Fixture) -> GameAnalysis {
     let options = GradeOptions {
         accuracy_method: fixture.options.accuracy_method,
         turning_points: fixture.options.turning_points,
+        ..GradeOptions::default()
     };
     grade_game(
         &fixture.game,

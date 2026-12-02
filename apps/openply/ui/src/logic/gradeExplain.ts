@@ -9,13 +9,13 @@ import type {
   Score,
 } from '../data/types';
 import { formatScore, toWhitePov } from './evalmath';
-import { needsRefinement } from './refine';
-import { DEFAULT_DEPTHS } from './engine';
+import { targetDepth } from './queue';
 
 export interface GradeChange {
   ply: number;
   fromClass: MoveClass;
   toClass: MoveClass;
+  /** Stored analysis (pass) depth before and after the change. */
   fromDepth: number;
   toDepth: number;
   fromEpLoss: number;
@@ -39,12 +39,31 @@ export interface GradeExplanation {
   scoreAfterText: string;
   ruleTitle: string;
   ruleDetail: string;
+  /** Real depth of the evaluation of the position before the move. */
   positionDepth: number;
   analysisDepth: number;
   sourceLabel: string;
   sourceDetail: string;
+  /** Set when the evaluation is a cloud one deeper than the local analysis around it. */
+  cloudNote: string | null;
+  /** The loss-band cutoff the move sits on, when it is within the boundary margin of one. */
+  boundary: BoundaryExplanation | null;
+  /** A running pass can still change this grade (one of its two evaluations is below its target). */
   provisional: boolean;
   gradeChange: GradeChange | null;
+}
+
+export interface BoundaryExplanation {
+  lossPct: number;
+  cutoffPct: number;
+  below: MoveClass;
+  above: MoveClass;
+  /** Depth both evaluations behind the grade reached, when past the analysis depth (the re-check). */
+  checkedDepth: number | null;
+}
+
+function isCloud(source: EvaluationSource | null | undefined): boolean {
+  return source === 'lichess' || source === 'cdb' || source === 'cloud';
 }
 
 function sourceDescription(source: EvaluationSource | null | undefined): { label: string; detail: string } {
@@ -134,20 +153,27 @@ export function explainGrade(
   ply: number,
   gradeChange: GradeChange | null,
   analysisLive: AnalysisLive | null,
-  settings: Pick<ReviewSettings, 'engine_depths'>,
+  settings: Pick<ReviewSettings, 'engine_depths'> & Partial<Pick<ReviewSettings, 'analysis_depth'>>,
 ): GradeExplanation | null {
   if (ply < 1) return null;
   const p = bundle.analysis.plies[ply - 1];
   if (!p) return null;
   const pos = bundle.positions[ply - 1] ?? null;
+  const after = bundle.positions[ply] ?? null;
 
   const scoreBeforeWhite = toWhitePov(p.score_before, p.color);
   const scoreAfterWhite = toWhitePov(p.score_after, p.color);
-  const maxDepth = settings.engine_depths?.maximum ?? DEFAULT_DEPTHS.maximum;
-  const provisional =
-    needsRefinement(bundle.analysis, maxDepth) ||
-    analysisLive?.status === 'running' ||
-    analysisLive?.status === 'queued';
+  const positionDepth = pos?.depth || bundle.analysis.depth;
+  const afterDepth = after ? after.depth || bundle.analysis.depth : null;
+  // Only a pass that is actually queued or running can change the grade, and only when one of the
+  // two evaluations it reads is shallower than where that pass is going. A stored analysis below
+  // the configured maximum is finished, not refining: Deepen is the way further.
+  const busy =
+    analysisLive?.status === 'queued' || analysisLive?.status === 'running' || analysisLive?.status === 'partial';
+  const goal = busy ? targetDepth(analysisLive.target ?? settings.analysis_depth ?? 'maximum', settings.engine_depths) : 0;
+  const shallowest = Math.min(positionDepth, afterDepth ?? Infinity);
+  const provisional = busy && shallowest < goal;
+  const checked = Number.isFinite(shallowest) ? shallowest : 0;
   const { title, detail } = ruleForPly(p, pos, bundle.analysis.grading.rules_version);
   const src = sourceDescription(pos?.source);
 
@@ -168,10 +194,20 @@ export function explainGrade(
     scoreAfterText: formatScore(scoreAfterWhite),
     ruleTitle: title,
     ruleDetail: detail,
-    positionDepth: pos?.depth || bundle.analysis.depth,
+    positionDepth,
     analysisDepth: bundle.analysis.depth,
     sourceLabel: src.label,
     sourceDetail: src.detail,
+    cloudNote: isCloud(pos?.source) && positionDepth > bundle.analysis.depth ? `${src.label} evaluation, deeper than the rest of the analysis` : null,
+    boundary: p.boundary
+      ? {
+          lossPct: p.boundary.loss * 100,
+          cutoffPct: p.boundary.cutoff * 100,
+          below: p.boundary.below,
+          above: p.boundary.above,
+          checkedDepth: checked > bundle.analysis.depth ? checked : null,
+        }
+      : null,
     provisional,
     gradeChange,
   };

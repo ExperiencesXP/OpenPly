@@ -696,6 +696,7 @@ impl Backend {
         let options = GradeOptions {
             accuracy_method: settings.accuracy_method,
             turning_points: settings.turning_point_layer,
+            boundary_margin_ep: settings.boundary_margin_ep(),
         };
         let analysis = grade_game(
             &game,
@@ -782,6 +783,12 @@ impl Backend {
         next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
         next.cloud_cdb_evals = next.cloud_cdb_evals.or(current.cloud_cdb_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
+        // Same for the boundary margin; a value is kept inside the range the grader accepts.
+        next.boundary_margin_pct = next
+            .boundary_margin_pct
+            .or(current.boundary_margin_pct)
+            .filter(|pct| pct.is_finite())
+            .map(|pct| pct.clamp(0.0, crate::settings::MAX_BOUNDARY_MARGIN_PCT));
         next.lichess_explorer_token = match next.lichess_explorer_token {
             Some(token) => {
                 let token = token.trim().to_string();
@@ -1311,6 +1318,7 @@ impl Backend {
         let options = GradeOptions {
             accuracy_method: settings.accuracy_method,
             turning_points: settings.turning_point_layer,
+            boundary_margin_ep: settings.boundary_margin_ep(),
         };
         match grade_game(
             &game,

@@ -14,6 +14,7 @@ import type { ThreatViewState } from '../logic/threat';
 import type { PlayoutComparison } from '../logic/playout';
 import type { SpoilerFreeState } from '../logic/spoilerFree';
 import type { GradeChange } from '../logic/gradeExplain';
+import type { AnalysisDepth } from '../data/types';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import type { ReviewSession, SessionSetup } from '../logic/session';
@@ -157,6 +158,8 @@ export interface AnalysisLive {
   index: number | null;
   total: number;
   depth: number;
+  /** How deep the running request goes; absent from older shells. */
+  target?: AnalysisDepth;
 }
 
 /** Plies whose class changed in the last refinement; the UI animates them once. */

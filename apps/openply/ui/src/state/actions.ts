@@ -747,7 +747,7 @@ export class Controller {
   onProgress(p: AnalysisProgress): void {
     const s = this.s;
     if (p.gameId !== s.gameId) return;
-    const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth };
+    const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth, target: p.target };
     if (!s.bundle || !hasEngineAnalysis(s.bundle)) {
       const cur = this.pendingOf(p.gameId);
       if (!cur) return;

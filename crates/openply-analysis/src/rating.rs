@@ -159,6 +159,7 @@ mod tests {
             blunder_cause: None,
             sacrificed_material: 0,
             best_class: None,
+            boundary: None,
             move_accuracy: 100.0,
         }
     }
