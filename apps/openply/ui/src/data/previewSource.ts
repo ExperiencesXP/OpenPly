@@ -37,6 +37,10 @@ import type {
   PositionMatch,
   ExportPgnOptions,
   AnnotatedPgnExport,
+  UpdaterStatus,
+  BranchPrerequisites,
+  RemoteBranch,
+  UpdateCheckResult,
 } from './appTypes';
 import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/tablebase';
 import { renderAnnotatedPgn } from '../logic/pgnExport';
@@ -53,7 +57,7 @@ import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
-import type { SetSettingsOptions } from './source';
+import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
 import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
@@ -69,6 +73,7 @@ import {
   type ReviewBundle,
   type ReviewSettings,
   type Speed,
+  type UpdateMode,
 } from './types';
 
 /**
@@ -144,6 +149,8 @@ interface PreviewGame {
   opening: { eco: string; name: string } | null;
   analysed: boolean;
   favourite: boolean;
+  /** Per-game owner override ("white" | "black" | "neither" | "both"), null = auto. */
+  ownerOverride?: OwnerSide | null;
   /** Imported games: the real PGN-derived record. */
   imported?: Game;
   pgn?: string;
@@ -239,6 +246,46 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private progressHandlers = new Set<(p: AnalysisProgress) => void>();
   private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
+  private updaterHandlers = new Set<(s: UpdaterStatus) => void>();
+  private updaterState: UpdaterStatus = {
+    build: {
+      version: '0.1.0',
+      git_sha: '5b8b12a000000000000000000000000000000000',
+      git_short_sha: '5b8b12a',
+      git_branch: 'main',
+      git_commit_date: '2026-12-01T12:00:00Z',
+      git_dirty: false,
+      target_os: 'windows',
+      target_arch: 'x86_64',
+      install_kind: 'nsis',
+    },
+    repo: 'ExperiencesXP/OpenPly',
+    default_build_dir: '%APPDATA%\\OpenPly\\OpenPly\\data\\updater\\repo',
+    effective_build_dir: '%APPDATA%\\OpenPly\\OpenPly\\data\\updater\\repo',
+    last_check: null,
+    job: {
+      phase: 'idle',
+      mode: null,
+      target_label: null,
+      step: null,
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      installer_path: null,
+      installer_kind: null,
+      logs: [],
+      error: null,
+    },
+    prerequisites: {
+      ready: true,
+      tools: [
+        { name: 'git', available: true, version: 'git version 2.47.0', path: 'git' },
+        { name: 'node', available: true, version: 'v24.0.0', path: 'node' },
+        { name: 'npm', available: true, version: '11.0.0', path: 'npm' },
+        { name: 'cargo', available: true, version: 'cargo 1.99.1', path: 'cargo' },
+      ],
+      missing: [],
+    },
+  };
   private puzzleBackend = new PreviewPuzzleStore();
   private settingsCache: ReviewSettings | null = null;
   private linkInstalled = false;
@@ -422,6 +469,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private ownerSideOf(g: PreviewGame): OwnerSide {
+    if (g.ownerOverride) return g.ownerOverride;
     if (g.platform !== 'chesscom' && g.platform !== 'lichess') return 'neither';
     const matches = (name: string) => (this.accounts ?? []).some((a) => a.is_owner && a.platform === g.platform && a.username.toLowerCase() === name.toLowerCase());
     const white = matches(g.white.name);
@@ -432,9 +480,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return 'neither';
   }
 
-  private colourOf(g: PreviewGame): Color | null {
-    const side = this.ownerSideOf(g);
+  private colourOf(g: PreviewGame, override?: OwnerSide | null): Color | null {
+    const side = override ?? this.ownerSideOf(g);
     return side === 'white' ? 'w' : side === 'black' ? 'b' : null;
+  }
+
+  async setGameOwnerOverride(id: string, side: OwnerSide | null): Promise<OwnerSide> {
+    await this.ready;
+    await this.listAccounts();
+    const g = this.find(id);
+    g.ownerOverride = side;
+    return this.ownerSideOf(g);
   }
 
   private latency(): Promise<void> {
@@ -456,7 +512,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   /** What `get_bundle` returns for the passes stored so far (or the not-analysed error). */
-  override async getBundle(id: string): Promise<ReviewBundle> {
+  override async getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle> {
     await this.ready;
     await this.listAccounts();
     const g = this.find(id);
@@ -464,11 +520,23 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (!g.template) throw new Error(`game ${id} has not been analysed yet`);
     const tpl = await this.templateBundle(g.template);
     const done = this.passesDone.get(id) ?? 3;
-    const game = this.gameFor(g, tpl);
+    const game = {
+      ...this.gameFor(g, tpl),
+      user_color: this.colourOf(g, options?.ownerOverride),
+    };
+    const addressing = (await this.getSettings()).coach_addressing ?? 'you';
     const full: GameAnalysis = { ...tpl.analysis, game_id: id, depth: 24, created_at: g.startedAt };
     const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
-    const coach = buildCoachNotes(game, analysis, tpl.positions);
-    return { game, analysis, positions: tpl.positions, coach, summaryLine: buildSummaryLine(game, analysis), principles: tpl.principles, openings: previewOpeningHistory(game) };
+    const coach = buildCoachNotes(game, analysis, tpl.positions, addressing);
+    return {
+      game,
+      analysis,
+      positions: tpl.positions,
+      coach,
+      summaryLine: buildSummaryLine(game, analysis, addressing),
+      principles: tpl.principles,
+      openings: previewOpeningHistory(game),
+    };
   }
 
   /**
@@ -1530,6 +1598,105 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return renderAnnotatedPgn(bundle, options);
   }
 
+  async updaterStatus(): Promise<UpdaterStatus> {
+    const s = await this.getSettings();
+    return {
+      ...this.updaterState,
+      effective_build_dir: s.update_build_dir?.trim() || this.updaterState.default_build_dir,
+      job: { ...this.updaterState.job, logs: [...this.updaterState.job.logs] },
+    };
+  }
+
+  async updaterCheckPrerequisites(): Promise<BranchPrerequisites> {
+    return this.updaterState.prerequisites ?? { ready: true, tools: [], missing: [] };
+  }
+
+  async updaterListBranches(): Promise<RemoteBranch[]> {
+    return [
+      { name: 'main', sha: '5b8b12a000000000000000000000000000000000', short_sha: '5b8b12a' },
+      { name: 'dev', sha: '9f42c11000000000000000000000000000000000', short_sha: '9f42c11' },
+    ];
+  }
+
+  async updaterCheck(mode?: UpdateMode, branch?: string): Promise<UpdateCheckResult> {
+    const s = await this.getSettings();
+    const effectiveMode = mode ?? s.update_mode ?? 'branch';
+    const effectiveBranch = (branch ?? s.update_branch ?? 'main').trim() || 'main';
+    let result: UpdateCheckResult;
+    if (effectiveMode === 'releases') {
+      result = {
+        mode: 'releases',
+        checked_at_ms: Date.now(),
+        status: 'no_releases',
+        summary: 'No releases have been published yet. Switch to Branch mode to follow main or another branch.',
+        release: null,
+        branch_info: null,
+      };
+    } else {
+      const same = effectiveBranch === this.updaterState.build.git_branch;
+      result = {
+        mode: 'branch',
+        checked_at_ms: Date.now(),
+        status: same ? 'up_to_date' : 'update_available',
+        summary: same
+          ? `Up to date with ${effectiveBranch} (${this.updaterState.build.git_short_sha}).`
+          : `Ready to switch to ${effectiveBranch} (9f42c11).`,
+        release: null,
+        branch_info: {
+          branch: effectiveBranch,
+          remote_sha: same ? '5b8b12a000000000000000000000000000000000' : '9f42c11000000000000000000000000000000000',
+          remote_short_sha: same ? '5b8b12a' : '9f42c11',
+          commit_message: same ? 'Latest commit on main' : `Preview commit on ${effectiveBranch}`,
+          commit_date: '2026-12-01T12:00:00Z',
+          commit_author: 'ExperiencesXP',
+          commit_url: null,
+        },
+      };
+    }
+    this.updaterState = { ...this.updaterState, last_check: result };
+    this.emitUpdaterStatus();
+    return result;
+  }
+
+  async updaterStart(mode?: UpdateMode, branch?: string): Promise<UpdaterStatus> {
+    const s = await this.getSettings();
+    const effectiveMode = mode ?? s.update_mode ?? 'branch';
+    const effectiveBranch = (branch ?? s.update_branch ?? 'main').trim() || 'main';
+    if (effectiveMode === 'releases') {
+      throw new Error('No releases have been published yet.');
+    }
+    this.updaterState = {
+      ...this.updaterState,
+      job: {
+        phase: 'ready_to_install',
+        mode: effectiveMode,
+        target_label: `${effectiveBranch} @ 9f42c11`,
+        step: 'Installer built in preview mode.',
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        installer_path: 'preview://OpenPly_0.1.0_x64-setup.exe',
+        installer_kind: 'nsis',
+        logs: [`[preview] fetched ${effectiveBranch}`, '[preview] built UI and installer'],
+        error: null,
+      },
+    };
+    this.emitUpdaterStatus();
+    return this.updaterStatus();
+  }
+
+  async updaterCancel(): Promise<boolean> {
+    this.updaterState = {
+      ...this.updaterState,
+      job: { ...this.updaterState.job, phase: 'cancelled', step: 'Cancelled.' },
+    };
+    this.emitUpdaterStatus();
+    return true;
+  }
+
+  async updaterInstallAndRestart(): Promise<void> {
+    throw new Error('Installing updates is only available in the desktop app.');
+  }
+
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     this.progressHandlers.add(handler);
     return () => this.progressHandlers.delete(handler);
@@ -1548,6 +1715,19 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {
     this.deepHandlers.add(handler);
     return () => this.deepHandlers.delete(handler);
+  }
+
+  async onUpdaterStatus(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe> {
+    this.updaterHandlers.add(handler);
+    return () => this.updaterHandlers.delete(handler);
+  }
+
+  private emitUpdaterStatus(): void {
+    const snapshot: UpdaterStatus = {
+      ...this.updaterState,
+      job: { ...this.updaterState.job, logs: [...this.updaterState.job.logs] },
+    };
+    for (const h of this.updaterHandlers) h(snapshot);
   }
 
   /** Browser-only hook: behave as if the shell had emitted `deep-link`. */

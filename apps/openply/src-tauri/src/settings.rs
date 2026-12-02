@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use openply_coach::CoachAddressing;
 use openply_core::archive::Archive;
 use openply_core::{AccuracyMethod, MoveClass};
 use openply_engine::analyze::{Pass, default_passes};
@@ -22,6 +23,8 @@ pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
 pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
+pub const KEY_COACH_ADDRESSING: &str = "coach_addressing";
+pub const KEY_GAME_OWNER_SCOPE: &str = "game_owner_scope";
 pub const KEY_VOICE: &str = "voice";
 pub const KEY_VOICE_SKIP_BETTER: &str = "voice.skip_better";
 /// Read-aloud voice, speed and pitch. Absent = the best voice the system offers, at normal pace.
@@ -48,6 +51,16 @@ pub const KEY_BOUNDARY_MARGIN: &str = "grading.boundary_margin_pct";
 pub const MAX_BOUNDARY_MARGIN_PCT: f64 = 5.0;
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
+/// In-app updater mode (`releases` or `branch`). Default `branch`.
+pub const KEY_UPDATE_MODE: &str = "updater.mode";
+/// Git branch tracked in `branch` update mode. Default `"main"`.
+pub const KEY_UPDATE_BRANCH: &str = "updater.branch";
+/// Opt-in automatic update check when OpenPly starts (off by default).
+pub const KEY_UPDATE_CHECK_ON_STARTUP: &str = "updater.check_on_startup";
+/// Optional custom directory for the updater's managed checkout and build cache.
+pub const KEY_UPDATE_BUILD_DIR: &str = "updater.build_dir";
+/// Optional GitHub token for private Releases or authenticated GitHub API metadata.
+pub const KEY_UPDATE_GITHUB_TOKEN: &str = "updater.github_token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -85,6 +98,17 @@ pub enum KeyMoveFor {
     Opponent,
 }
 
+/// Where marking White or Black as yourself in a game is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameOwnerScope {
+    /// Save per game in the archive (updates Review, Library win/loss, and Insights).
+    #[default]
+    Archive,
+    /// Apply only to the current Review session without modifying the archive.
+    Session,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EvalBarLocation {
@@ -98,6 +122,14 @@ pub enum EvalBarLocation {
 pub enum ThemeName {
     Dark,
     Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    Releases,
+    #[default]
+    Branch,
 }
 
 /// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
@@ -168,6 +200,12 @@ pub struct Settings {
     pub show_time_per_move: bool,
     pub eval_bar_location: EvalBarLocation,
     pub coach_avatar: bool,
+    /// How the coach refers to the two players ("you", "colors", "names").
+    #[serde(default)]
+    pub coach_addressing: CoachAddressing,
+    /// Whether marking White/Black as yourself saves to the archive or only lasts for the session.
+    #[serde(default)]
+    pub game_owner_scope: GameOwnerScope,
     pub voice: bool,
     #[serde(default)]
     pub voice_skip_better: bool,
@@ -216,6 +254,22 @@ pub struct Settings {
     /// the default (1.5); 0 turns the re-check off.
     #[serde(default)]
     pub boundary_margin_pct: Option<f64>,
+    /// In-app updater mode (`releases` or `branch`). Default `branch`.
+    #[serde(default)]
+    pub update_mode: Option<UpdateMode>,
+    /// Branch tracked in `branch` update mode. Default `"main"`.
+    #[serde(default)]
+    pub update_branch: Option<String>,
+    /// Check for updates automatically when OpenPly starts (off by default).
+    #[serde(default)]
+    pub update_check_on_startup: Option<bool>,
+    /// Optional custom directory for the updater's managed git checkout and build cache.
+    #[serde(default)]
+    pub update_build_dir: Option<String>,
+    /// Optional GitHub token for private Releases or authenticated GitHub API metadata.
+    /// `None` in an incoming payload means "leave the stored token alone"; an empty string clears it.
+    #[serde(default)]
+    pub update_github_token: Option<String>,
 }
 
 impl Default for Settings {
@@ -228,6 +282,8 @@ impl Default for Settings {
             show_time_per_move: true,
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
+            coach_addressing: CoachAddressing::You,
+            game_owner_scope: GameOwnerScope::Archive,
             voice: false,
             voice_skip_better: false,
             voice_options: None,
@@ -245,6 +301,11 @@ impl Default for Settings {
             cloud_import_evals: Some(false),
             lichess_explorer_token: None,
             boundary_margin_pct: None,
+            update_mode: Some(UpdateMode::Branch),
+            update_branch: Some("main".to_string()),
+            update_check_on_startup: Some(false),
+            update_build_dir: None,
+            update_github_token: None,
         }
     }
 }
@@ -259,6 +320,8 @@ impl std::fmt::Debug for Settings {
             .field("show_time_per_move", &self.show_time_per_move)
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
+            .field("coach_addressing", &self.coach_addressing)
+            .field("game_owner_scope", &self.game_owner_scope)
             .field("voice", &self.voice)
             .field("voice_skip_better", &self.voice_skip_better)
             .field("voice_options", &self.voice_options)
@@ -277,6 +340,14 @@ impl std::fmt::Debug for Settings {
             .field(
                 "lichess_explorer_token",
                 &self.lichess_explorer_token.as_ref().map(|_| "[redacted]"),
+            )
+            .field("update_mode", &self.update_mode)
+            .field("update_branch", &self.update_branch)
+            .field("update_check_on_startup", &self.update_check_on_startup)
+            .field("update_build_dir", &self.update_build_dir)
+            .field(
+                "update_github_token",
+                &self.update_github_token.as_ref().map(|_| "[redacted]"),
             )
             .finish()
     }
@@ -308,6 +379,12 @@ impl Settings {
         if let Some(value) = read(archive, KEY_COACH_AVATAR) {
             settings.coach_avatar = value;
         }
+        if let Some(value) = read(archive, KEY_COACH_ADDRESSING) {
+            settings.coach_addressing = value;
+        }
+        if let Some(value) = read(archive, KEY_GAME_OWNER_SCOPE) {
+            settings.game_owner_scope = value;
+        }
         if let Some(value) = read(archive, KEY_VOICE) {
             settings.voice = value;
         }
@@ -335,6 +412,19 @@ impl Settings {
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
         settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
         settings.boundary_margin_pct = read(archive, KEY_BOUNDARY_MARGIN);
+        settings.update_mode = Some(read(archive, KEY_UPDATE_MODE).unwrap_or_default());
+        settings.update_branch = Some(
+            read::<String>(archive, KEY_UPDATE_BRANCH)
+                .map(|b| b.trim().to_string())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| "main".to_string()),
+        );
+        settings.update_check_on_startup =
+            Some(read(archive, KEY_UPDATE_CHECK_ON_STARTUP).unwrap_or(false));
+        settings.update_build_dir = read::<String>(archive, KEY_UPDATE_BUILD_DIR)
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty());
+        settings.update_github_token = read(archive, KEY_UPDATE_GITHUB_TOKEN);
         settings
     }
 
@@ -349,6 +439,8 @@ impl Settings {
             (KEY_SHOW_TIME_PER_MOVE, serde_json::to_value(&self.show_time_per_move)?),
             (KEY_EVAL_BAR_LOCATION, serde_json::to_value(&self.eval_bar_location)?),
             (KEY_COACH_AVATAR, serde_json::to_value(&self.coach_avatar)?),
+            (KEY_COACH_ADDRESSING, serde_json::to_value(&self.coach_addressing)?),
+            (KEY_GAME_OWNER_SCOPE, serde_json::to_value(&self.game_owner_scope)?),
             (KEY_VOICE, serde_json::to_value(&self.voice)?),
             (
                 KEY_VOICE_SKIP_BETTER,
@@ -369,6 +461,14 @@ impl Settings {
             (KEY_CLOUD_IMPORT_EVALS, serde_json::to_value(&self.cloud_import_evals.unwrap_or(false))?),
             (KEY_LICHESS_EXPLORER_TOKEN, serde_json::to_value(&self.lichess_explorer_token)?),
             (KEY_BOUNDARY_MARGIN, serde_json::to_value(self.boundary_margin_pct)?),
+            (KEY_UPDATE_MODE, serde_json::to_value(self.effective_update_mode())?),
+            (KEY_UPDATE_BRANCH, serde_json::to_value(self.effective_update_branch())?),
+            (
+                KEY_UPDATE_CHECK_ON_STARTUP,
+                serde_json::to_value(self.update_check_on_startup_enabled())?,
+            ),
+            (KEY_UPDATE_BUILD_DIR, serde_json::to_value(&self.update_build_dir)?),
+            (KEY_UPDATE_GITHUB_TOKEN, serde_json::to_value(&self.update_github_token)?),
         ])
     }
 
@@ -433,6 +533,25 @@ impl Settings {
     pub fn cloud_import_evals_enabled(&self) -> bool {
         self.cloud_import_evals.unwrap_or(false)
     }
+
+    /// Effective updater source (`releases` or `branch`). Defaults to `branch`.
+    pub fn effective_update_mode(&self) -> UpdateMode {
+        self.update_mode.unwrap_or_default()
+    }
+
+    /// Effective branch tracked in Branch mode. Defaults to `"main"`.
+    pub fn effective_update_branch(&self) -> &str {
+        self.update_branch
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("main")
+    }
+
+    /// Whether automatic update checks on startup are enabled (default off).
+    pub fn update_check_on_startup_enabled(&self) -> bool {
+        self.update_check_on_startup.unwrap_or(false)
+    }
 }
 
 fn read<T: DeserializeOwned>(archive: &Archive, key: &str) -> Option<T> {
@@ -462,6 +581,8 @@ mod tests {
         assert!(settings.show_time_per_move);
         assert_eq!(settings.eval_bar_location, EvalBarLocation::Auto);
         assert!(settings.coach_avatar);
+        assert_eq!(settings.coach_addressing, CoachAddressing::You);
+        assert_eq!(settings.game_owner_scope, GameOwnerScope::Archive);
         assert!(!settings.voice);
         assert_eq!(settings.theme, ThemeName::Dark);
         assert_eq!(settings.accuracy_method, AccuracyMethod::Lichess);
@@ -584,6 +705,8 @@ mod tests {
             "show_time_per_move",
             "eval_bar_location",
             "coach_avatar",
+            "coach_addressing",
+            "game_owner_scope",
             "voice",
             "voice_skip_better",
             "theme",
@@ -595,6 +718,8 @@ mod tests {
         }
         assert_eq!(json["accuracy_method"], "lichess");
         assert_eq!(json["analysis_depth"], "deep");
+        assert_eq!(json["coach_addressing"], "you");
+        assert_eq!(json["game_owner_scope"], "archive");
         assert_eq!(json["class_labels"], serde_json::json!({}));
     }
 
@@ -622,6 +747,8 @@ mod tests {
             show_time_per_move: false,
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,
+            coach_addressing: CoachAddressing::Names,
+            game_owner_scope: GameOwnerScope::Session,
             voice: true,
             voice_skip_better: true,
             voice_options: Some(VoiceOptions {
@@ -785,5 +912,39 @@ mod tests {
         assert_eq!(depths.for_analysis_depth(AnalysisDepth::Fast), 12);
         assert_eq!(depths.for_analysis_depth(AnalysisDepth::Deep), 18);
         assert_eq!(depths.for_analysis_depth(AnalysisDepth::Maximum), 24);
+    }
+
+    #[test]
+    fn updater_settings_round_trip_and_redact_github_token() {
+        let (_dir, archive) = archive();
+        let default = Settings::load(&archive);
+        assert_eq!(default.effective_update_mode(), UpdateMode::Branch);
+        assert_eq!(default.effective_update_branch(), "main");
+        assert!(!default.update_check_on_startup_enabled());
+        assert_eq!(default.update_build_dir, None);
+        assert_eq!(default.update_github_token, None);
+
+        let custom = Settings {
+            update_mode: Some(UpdateMode::Releases),
+            update_branch: Some("feature/updater".to_string()),
+            update_check_on_startup: Some(true),
+            update_build_dir: Some("D:/OpenPlyBuild".to_string()),
+            update_github_token: Some("ghp_secret_value".to_string()),
+            ..Settings::default()
+        };
+        custom.save(&archive).unwrap();
+
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.effective_update_mode(), UpdateMode::Releases);
+        assert_eq!(loaded.effective_update_branch(), "feature/updater");
+        assert!(loaded.update_check_on_startup_enabled());
+        assert_eq!(loaded.update_build_dir.as_deref(), Some("D:/OpenPlyBuild"));
+        assert_eq!(
+            loaded.update_github_token.as_deref(),
+            Some("ghp_secret_value")
+        );
+
+        let debug = format!("{loaded:?}");
+        assert!(!debug.contains("ghp_secret_value"), "{debug}");
     }
 }

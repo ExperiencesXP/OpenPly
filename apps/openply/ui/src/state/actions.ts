@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import type { AnalysisProgress, AppSource, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
-import { retryEligible, type Arrow, type Color, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { retryEligible, type Arrow, type Color, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
@@ -111,6 +111,7 @@ export class Controller {
   private unqueue: (() => void) | null = null;
   private navFrame: number | null = null;
   private pendingPly: number | null = null;
+  private pendingNavCallbacks: (() => void)[] = [];
   private navGeneration = 0;
   private branchGeneration = 0;
   private branchInFlight = false;
@@ -126,6 +127,7 @@ export class Controller {
     readonly store: Store,
     private readonly source: AppSource,
     live: LiveModel,
+    private readonly onOwnershipChanged?: () => void,
   ) {
     this.stopCloudPreview = store.subscribe(() => {
       void this.previewCloudPosition();
@@ -344,6 +346,7 @@ export class Controller {
       gradeChanges: {},
       pinnedBoard: null,
       exportOpen: false,
+      sessionOwnerOverride: null,
     });
     try {
       const bundle = await this.source.getBundle(id);
@@ -392,6 +395,7 @@ export class Controller {
       spoilerFree: null,
       pinnedBoard: null,
       exportOpen: false,
+      sessionOwnerOverride: null,
       ply: 0,
     });
   }
@@ -777,7 +781,8 @@ export class Controller {
     try {
       do {
         this.refreshAgain = false;
-        const next = await this.source.getBundle(id);
+        const override = this.s.sessionOwnerOverride;
+        const next = await this.source.getBundle(id, override ? { ownerOverride: override } : undefined);
         if (token !== this.loadToken) return;
         const prev = this.s.bundle;
         if (!prev) {
@@ -816,6 +821,49 @@ export class Controller {
     } finally {
       this.refreshing = false;
     }
+  }
+
+  /**
+   * Mark `color` as yourself for the open game, or clear your side when clicking the side that
+   * is already marked. Honours `settings.game_owner_scope` ('archive' saves to the archive;
+   * 'session' keeps the override for this review only).
+   */
+  async toggleSelfColor(color: Color): Promise<void> {
+    const bundle = this.s.bundle;
+    const id = this.s.gameId;
+    if (!bundle || !id) return;
+    const current = bundle.game.user_color;
+    const clearing = current === color;
+    const targetSide: OwnerSide = clearing ? 'neither' : color === 'w' ? 'white' : 'black';
+    const sideLabel = color === 'w' ? 'White' : 'Black';
+    const scope = this.s.settings.game_owner_scope ?? 'archive';
+
+    if (scope === 'archive' && typeof this.source.setGameOwnerOverride === 'function') {
+      try {
+        await this.source.setGameOwnerOverride(id, targetSide);
+        this.store.set({
+          sessionOwnerOverride: null,
+          ...(clearing ? {} : { flipped: false }),
+        });
+        this.personalReports.clear();
+        await this.refresh();
+        if (this.s.bundle && this.s.gameId === id) void this.loadPersonal(id, this.s.bundle);
+        this.onOwnershipChanged?.();
+        this.toast(clearing ? 'Cleared your side for this game' : `Marked ${sideLabel} as you`);
+      } catch (e) {
+        this.toast(`Could not update player side: ${errorText(e)}`);
+      }
+      return;
+    }
+
+    this.store.set({
+      sessionOwnerOverride: targetSide,
+      ...(clearing ? {} : { flipped: false }),
+    });
+    await this.refresh();
+    this.toast(
+      clearing ? 'Cleared your side (this review only)' : `Marked ${sideLabel} as you (this review only)`,
+    );
   }
 
   /* --------------------------------------------------------------- navigation */
@@ -869,7 +917,7 @@ export class Controller {
     this.store.set({ ...this.clearTransient(), screen: 'summary', ply: totalPlies(this.s), filter: null });
   }
 
-  goto(ply: number, opts: { keepAutoplay?: boolean } = {}): void {
+  goto(ply: number, opts: { keepAutoplay?: boolean; onApplied?: () => void } = {}): void {
     if (!this.s.bundle) return;
     if (!opts.keepAutoplay) this.stopAutoplay();
     const next = clampPly(ply, totalPlies(this.s));
@@ -884,19 +932,24 @@ export class Controller {
       !this.s.hover &&
       (!this.s.deeperOpen || this.s.deeperPinned)
     ) {
+      opts.onApplied?.();
       return;
     }
     this.pendingPly = next;
+    if (opts.onApplied) this.pendingNavCallbacks.push(opts.onApplied);
     if (this.navFrame != null) return;
     const generation = this.navGeneration;
     this.navFrame = requestFrame(() => {
       if (generation !== this.navGeneration) return;
       this.navFrame = null;
-      const next = this.pendingPly;
+      const target = this.pendingPly;
       this.pendingPly = null;
-      if (next == null || !this.s.bundle) return;
-      this.store.set({ ...this.clearTransient(), screen: 'review', ply: next, deeperOpen: this.s.deeperPinned });
+      const callbacks = this.pendingNavCallbacks;
+      this.pendingNavCallbacks = [];
+      if (target == null || !this.s.bundle) return;
+      this.store.set({ ...this.clearTransient(), screen: 'review', ply: target, deeperOpen: this.s.deeperPinned });
       this.speakCard();
+      for (const cb of callbacks) cb();
     });
   }
 
@@ -905,6 +958,7 @@ export class Controller {
     if (this.navFrame != null) cancelFrame(this.navFrame);
     this.navFrame = null;
     this.pendingPly = null;
+    this.pendingNavCallbacks = [];
   }
 
   private navigationPly(): number {
@@ -963,30 +1017,46 @@ export class Controller {
   private scheduleAutoplay(): void {
     this.clearAutoplayTimer();
     if (!this.s.autoplay) return;
-    const step = () => {
-      if (!this.s.autoplay) return;
-      if (this.navigationPly() >= totalPlies(this.s)) {
-        this.stopAutoplay();
-        return;
-      }
-      this.goto(this.navigationPly() + 1, { keepAutoplay: true });
-      if (this.navigationPly() >= totalPlies(this.s)) this.stopAutoplay();
-      else if (!this.s.settings.voice) this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
-    };
     if (this.s.settings.voice && this.voice.supported) {
-      // Narrated auto-advance: wait for the card to be read, then move on.
+      // Narrated auto-advance: wait for the current card to finish being read, advance one ply,
+      // and only arm the next onIdle listener *after* goto's animation frame has applied the move
+      // and started speaking its card. Otherwise voice.onIdle fires synchronously before speakCard
+      // runs and skips every other move.
       const narrateThenStep = () => {
         if (!this.s.autoplay) return;
         this.voice.onIdle(() => {
           if (!this.s.autoplay) return;
+          if (this.navigationPly() >= totalPlies(this.s)) {
+            this.stopAutoplay();
+            return;
+          }
           this.autoplayTimer = window.setTimeout(() => {
-            step();
-            if (this.s.autoplay) narrateThenStep();
+            if (!this.s.autoplay) return;
+            if (this.navigationPly() >= totalPlies(this.s)) {
+              this.stopAutoplay();
+              return;
+            }
+            this.goto(this.navigationPly() + 1, {
+              keepAutoplay: true,
+              onApplied: () => {
+                if (this.s.autoplay) narrateThenStep();
+              },
+            });
           }, 350);
         });
       };
       narrateThenStep();
     } else {
+      const step = () => {
+        if (!this.s.autoplay) return;
+        if (this.navigationPly() >= totalPlies(this.s)) {
+          this.stopAutoplay();
+          return;
+        }
+        this.goto(this.navigationPly() + 1, { keepAutoplay: true });
+        if (this.navigationPly() >= totalPlies(this.s)) this.stopAutoplay();
+        else this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
+      };
       this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
     }
   }
@@ -2080,6 +2150,14 @@ export class Controller {
       const saved = await this.source.setSettings(settings);
       // The backend answers with what it stored (it can normalise, e.g. the engine path).
       if (saved && JSON.stringify(saved) !== JSON.stringify(settings)) this.store.set({ settings: { ...settings, ...saved } });
+      if (
+        patch.coach_addressing !== undefined &&
+        patch.coach_addressing !== before.coach_addressing &&
+        this.s.bundle &&
+        this.s.gameId
+      ) {
+        void this.refresh();
+      }
       return true;
     } catch (e) {
       this.store.set({ settings: before });

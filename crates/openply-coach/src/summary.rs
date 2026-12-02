@@ -4,6 +4,7 @@
 use openply_core::{Color, Game, GameAnalysis, GameResult};
 
 use crate::Span;
+use crate::actor::{CoachAddressing, Perspective};
 use crate::copy::{self, Slots};
 
 /// Minimum expected-points swing (white's point of view) for a ply to count as the turning point.
@@ -11,17 +12,22 @@ const TURNING_POINT_SWING: f64 = 0.15;
 /// Above this average expected score the lead is worth calling.
 const LEANING_EP: f64 = 0.58;
 
-pub(crate) fn summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
+pub(crate) fn summary_line(
+    game: &Game,
+    analysis: &GameAnalysis,
+    addressing: CoachAddressing,
+) -> Vec<Span> {
     if analysis.plies.len() < 4 {
         return vec![Span::Text {
             text: "this game is too short to summarise.".to_string(),
         }];
     }
 
+    let perspective = Perspective::for_game(game, addressing);
     let white_ep = white_expected_scores(analysis);
     let mut slots = Slots {
-        leader: leader_text(&white_ep),
-        ending: ending_text(game),
+        leader: leader_text(&white_ep, &perspective),
+        ending: ending_text(game, &perspective),
         ..Slots::default()
     };
 
@@ -64,12 +70,14 @@ fn white_expected_scores(analysis: &GameAnalysis) -> Vec<f64> {
         .collect()
 }
 
-fn leader_text(white_ep: &[f64]) -> String {
+fn leader_text(white_ep: &[f64], perspective: &Perspective) -> String {
     let mean = white_ep.iter().sum::<f64>() / white_ep.len() as f64;
     if mean > LEANING_EP {
-        "White was better for most of the game".to_string()
+        let leader = perspective.of_core(Color::White);
+        format!("{} {} better for most of the game", leader.cap, leader.was())
     } else if mean < 1.0 - LEANING_EP {
-        "Black was better for most of the game".to_string()
+        let leader = perspective.of_core(Color::Black);
+        format!("{} {} better for most of the game", leader.cap, leader.was())
     } else {
         "the game stayed balanced for a long time".to_string()
     }
@@ -101,10 +109,10 @@ fn turning_point(analysis: &GameAnalysis, white_ep: &[f64]) -> Option<(u16, Stri
     Some((ply.ply, ply.san.clone(), ply.uci.clone()))
 }
 
-fn ending_text(game: &Game) -> String {
+fn ending_text(game: &Game, perspective: &Perspective) -> String {
     let outcome = match game.result {
-        GameResult::WhiteWins => "White won",
-        GameResult::BlackWins => "Black won",
+        GameResult::WhiteWins => format!("{} won", perspective.of_core(Color::White).lower),
+        GameResult::BlackWins => format!("{} won", perspective.of_core(Color::Black).lower),
         GameResult::Draw => return "the game ended in a draw".to_string(),
         GameResult::Unknown => return "the game stopped without a result".to_string(),
     };
@@ -136,7 +144,7 @@ mod tests {
     fn a_short_game_gets_a_plain_line() {
         let game = testkit::game_from_san("chesscom:short", &["e4", "e5"]);
         let analysis = testkit::analysis_for(&game, &[]);
-        let spans = summary_line(&game, &analysis);
+        let spans = summary_line(&game, &analysis, CoachAddressing::You);
         assert_eq!(
             spans,
             vec![Span::Text {
@@ -149,10 +157,29 @@ mod tests {
     fn the_summary_names_the_leader_the_turn_and_the_result() {
         let game = testkit::opera_game();
         let analysis = testkit::opera_analysis(&game);
-        let text = testkit::plain(&summary_line(&game, &analysis));
+
+        let you_text = testkit::plain(&summary_line(&game, &analysis, CoachAddressing::You));
+        assert!(you_text.contains("You were better"), "{you_text}");
+        assert!(you_text.contains("you won"), "{you_text}");
+        assert!(you_text.ends_with('.'), "{you_text}");
+
+        let colors_text = testkit::plain(&summary_line(&game, &analysis, CoachAddressing::Colors));
+        assert!(colors_text.contains("White was better"), "{colors_text}");
+        assert!(colors_text.contains("White won"), "{colors_text}");
+
+        let names_text = testkit::plain(&summary_line(&game, &analysis, CoachAddressing::Names));
+        assert!(names_text.contains("Morphy was better"), "{names_text}");
+        assert!(names_text.contains("Morphy won"), "{names_text}");
+    }
+
+    #[test]
+    fn the_summary_falls_back_to_colors_when_user_color_is_unknown() {
+        let mut game = testkit::opera_game();
+        game.user_color = None;
+        let analysis = testkit::opera_analysis(&game);
+        let text = testkit::plain(&summary_line(&game, &analysis, CoachAddressing::You));
         assert!(text.contains("White was better"), "{text}");
-        assert!(text.contains("won"), "{text}");
-        assert!(text.ends_with('.'), "{text}");
+        assert!(text.contains("White won"), "{text}");
     }
 
     #[test]
@@ -160,8 +187,8 @@ mod tests {
         let game = testkit::opera_game();
         let analysis = testkit::opera_analysis(&game);
         assert_eq!(
-            summary_line(&game, &analysis),
-            summary_line(&game, &analysis)
+            summary_line(&game, &analysis, CoachAddressing::You),
+            summary_line(&game, &analysis, CoachAddressing::You)
         );
     }
 
@@ -170,8 +197,18 @@ mod tests {
         let mut game = testkit::game_from_san("chesscom:t", &["e4", "e5"]);
         game.result = GameResult::BlackWins;
         game.termination = Some("Time forfeit".to_string());
-        assert_eq!(ending_text(&game), "Black won on time");
+        assert_eq!(
+            ending_text(&game, &Perspective::colors()),
+            "Black won on time"
+        );
+        assert_eq!(
+            ending_text(&game, &Perspective::for_game(&game, CoachAddressing::You)),
+            "your opponent won on time"
+        );
         game.result = GameResult::Draw;
-        assert_eq!(ending_text(&game), "the game ended in a draw");
+        assert_eq!(
+            ending_text(&game, &Perspective::colors()),
+            "the game ended in a draw"
+        );
     }
 }

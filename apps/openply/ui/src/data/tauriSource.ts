@@ -44,7 +44,13 @@ import type {
   PositionLookupResult,
   ExportPgnOptions,
   AnnotatedPgnExport,
+  UpdaterStatus,
+  BranchPrerequisites,
+  RemoteBranch,
+  UpdateCheckResult,
 } from './appTypes';
+import type { GetBundleOptions } from './source';
+import type { CoachAddressing, OwnerSide } from './types';
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
@@ -53,7 +59,7 @@ import type {
 } from './puzzleTypes';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
+import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -103,6 +109,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export class TauriSource implements AppSource {
   readonly kind = 'tauri' as const;
+  private coachAddressing: CoachAddressing = 'you';
 
   async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
     const rows = await call<LibraryRow[]>('list_games', { query: wireQuery({ limit: 200 }) });
@@ -133,8 +140,10 @@ export class TauriSource implements AppSource {
     return call<Span[]>('get_summary_line', { id });
   }
 
-  async getBundle(id: string): Promise<ReviewBundle> {
-    return withBookExplanations(await call<ReviewBundle>('get_bundle', { id }));
+  async getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle> {
+    const args: Record<string, unknown> = { id };
+    if (options?.ownerOverride != null) args['owner_override'] = options.ownerOverride;
+    return withBookExplanations(await call<ReviewBundle>('get_bundle', args), this.coachAddressing);
   }
 
   reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
@@ -149,15 +158,20 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
 
-  getSettings(): Promise<ReviewSettings> {
-    return call<ReviewSettings>('get_settings');
+  async getSettings(): Promise<ReviewSettings> {
+    const settings = await call<ReviewSettings>('get_settings');
+    if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
+    return settings;
   }
 
-  setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
-    return call<ReviewSettings>('set_settings', {
+  async setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
+    if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
+    const saved = await call<ReviewSettings>('set_settings', {
       settings,
       acknowledged_warning: options.acknowledgedWarning ?? null,
     });
+    if (saved.coach_addressing) this.coachAddressing = saved.coach_addressing;
+    return saved;
   }
 
   /** Needs `set_favourite(id: String, favourite: bool) -> ()` in the shell (not there yet). */
@@ -199,6 +213,10 @@ export class TauriSource implements AppSource {
 
   async setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void> {
     await call<void>('set_account_owner', { platform, username, is_owner: isOwner });
+  }
+
+  setGameOwnerOverride(id: string, side: OwnerSide | null): Promise<OwnerSide> {
+    return call<OwnerSide>('set_game_owner_override', { id, side });
   }
 
   async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {
@@ -443,6 +461,40 @@ export class TauriSource implements AppSource {
     return call<AnnotatedPgnExport>('export_annotated_pgn', { options });
   }
 
+  async updaterStatus(): Promise<UpdaterStatus> {
+    return call<UpdaterStatus>('updater_status');
+  }
+
+  async updaterCheckPrerequisites(): Promise<BranchPrerequisites> {
+    return call<BranchPrerequisites>('updater_check_prerequisites');
+  }
+
+  async updaterListBranches(): Promise<RemoteBranch[]> {
+    return call<RemoteBranch[]>('updater_list_branches');
+  }
+
+  async updaterCheck(mode?: UpdateMode, branch?: string): Promise<UpdateCheckResult> {
+    return call<UpdateCheckResult>('updater_check', {
+      mode: mode ?? null,
+      branch: branch ?? null,
+    });
+  }
+
+  async updaterStart(mode?: UpdateMode, branch?: string): Promise<UpdaterStatus> {
+    return call<UpdaterStatus>('updater_start', {
+      mode: mode ?? null,
+      branch: branch ?? null,
+    });
+  }
+
+  async updaterCancel(): Promise<boolean> {
+    return call<boolean>('updater_cancel');
+  }
+
+  async updaterInstallAndRestart(): Promise<void> {
+    await call<void>('updater_install_and_restart');
+  }
+
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     return listen<AnalysisProgress>('analysis-progress', (event) => handler(event.payload));
   }
@@ -457,5 +509,9 @@ export class TauriSource implements AppSource {
 
   async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {
     return listen<DeepLinkEvent>('deep-link', (event) => handler(event.payload));
+  }
+
+  async onUpdaterStatus(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe> {
+    return listen<UpdaterStatus>('updater-status', (event) => handler(event.payload));
   }
 }
