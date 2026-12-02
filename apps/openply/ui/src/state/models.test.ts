@@ -80,6 +80,29 @@ describe('AccountsModel', () => {
     expect(source.syncAccount).toHaveBeenCalledTimes(1);
   });
 
+  it('syncs idle linked accounts and keeps going after an account fails', async () => {
+    const { source } = fakeAccounts();
+    const model = new AccountsModel(source);
+    await model.link('lichess', 'thibault', false);
+    await model.link('chesscom', 'ghost', false);
+    await model.link('lichess', 'other', false);
+
+    let release!: (o: SyncOutcome) => void;
+    source.syncAccount
+      .mockImplementationOnce(() => new Promise<SyncOutcome>((resolve) => { release = resolve; }))
+      .mockRejectedValueOnce(new Error('Account unavailable'));
+    const existing = model.sync('lichess', 'THIBAULT');
+
+    await expect(model.syncLinkedAccounts()).resolves.toEqual({
+      inserted: 9, updated: 0, errors: ['ghost: Account unavailable'],
+    });
+    expect(source.syncAccount.mock.calls).toEqual([
+      ['lichess', 'THIBAULT'], ['chesscom', 'ghost'], ['lichess', 'other'],
+    ]);
+    release(outcome);
+    await existing;
+  });
+
   it('updates the visible sync with live fetched and inserted counts', async () => {
     const { source, emitProgress } = fakeAccounts();
     let release!: (o: SyncOutcome) => void;
