@@ -2,6 +2,20 @@
 #view-library {
   container-type: inline-size;
 }
+#view-library .view-head {
+  flex-wrap: wrap;
+}
+.lib-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.lib-sync-status {
+  margin: 0 var(--sp-6) var(--sp-3);
+}
+.lib-sync-status:empty {
+  margin-block: 0;
+}
 
 .lib-tools {
   display: flex;

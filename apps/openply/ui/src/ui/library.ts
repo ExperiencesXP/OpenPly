@@ -96,6 +96,7 @@ export class LibraryView {
   private queueHtml = '';
   private queueFrame: number | null = null;
   private busy = false;
+  private syncingAccounts = false;
 
   private els!: {
     root: HTMLElement;
@@ -109,6 +110,8 @@ export class LibraryView {
     rows: HTMLElement;
     overlay: HTMLElement;
     search: HTMLInputElement;
+    sync: HTMLButtonElement;
+    syncStatus: HTMLElement;
   };
 
   constructor(
@@ -123,7 +126,11 @@ export class LibraryView {
     }, () => this.focusTitle());
     deps.live.on((p) => this.onProgress(p));
     deps.queue.subscribe(() => this.scheduleQueue());
-    deps.accounts.subscribe(() => this.refreshVisible(true));
+    this.renderSyncButton();
+    deps.accounts.subscribe(() => {
+      this.renderSyncButton();
+      this.refreshVisible(true);
+    });
     deps.accounts.onGamesChanged = () => this.reload();
     deps.accounts.onOwnershipChanged = () => this.reload();
   }
@@ -135,10 +142,12 @@ export class LibraryView {
     this.host.innerHTML = `
       <header class="view-head">
         <div class="vh-title"><h1 id="libTitle" tabindex="-1">Library</h1><span class="lib-count" id="libCount" aria-live="polite"></span></div>
-        <div class="vh-actions">
+        <div class="lib-head-actions">
+          <button class="chip-btn" id="libSync" data-action="syncAccounts" disabled>${icons.retry(14)}<span>Sync accounts</span></button>
           <button class="chip-btn" data-action="goImport" data-primary>${icons.plus(14)}<span>Import games</span></button>
         </div>
       </header>
+      <p class="lib-sync-status muted" id="libSyncStatus" role="status"></p>
       <div class="lib-tools" id="libTools">
         <label class="search"><span class="sr-only">Search players</span>${icons.search(16)}<input type="search" id="libSearch" placeholder="Search players" aria-label="Search players" autocomplete="off" spellcheck="false" /></label>
         <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libFilters">${icons.filter(14)}<span>Filters</span><b class="badge-n" hidden></b></button>
@@ -174,6 +183,8 @@ export class LibraryView {
       rows: q('libRows'),
       overlay: q('libOverlay'),
       search: q<HTMLInputElement>('libSearch'),
+      sync: q<HTMLButtonElement>('libSync'),
+      syncStatus: q('libSyncStatus'),
     };
     this.host.setAttribute('aria-labelledby', 'libTitle');
     this.bind();
@@ -689,6 +700,7 @@ export class LibraryView {
     if (!el) return;
     const id = el.dataset['id'];
     switch (el.dataset['action']) {
+      case 'syncAccounts': void this.syncAccounts(); break;
       case 'goImport': this.deps.go({ name: 'import' }); break;
       case 'toggleFilters': {
         this.filtersOpen = !this.filtersOpen;
@@ -724,6 +736,39 @@ export class LibraryView {
       case 'batchDeepen': void this.runBatch('deepen'); break;
       case 'queuePause': void this.pauseOrResume(); break;
       case 'queueCancel': void this.cancelEverything(); break;
+    }
+  }
+
+  private renderSyncButton(): void {
+    const { accounts } = this.deps;
+    const linked = accounts.syncableAccounts;
+    const allSyncing = linked.length > 0 && linked.every((a) => accounts.isSyncing(a.platform, a.username));
+    const busy = this.syncingAccounts || allSyncing;
+    const text = busy ? 'Syncing…' : accounts.state.loaded && linked.length === 0 ? 'Linked accounts' : 'Sync accounts';
+    this.els.sync.disabled = !accounts.state.loaded || busy;
+    this.els.sync.querySelector('span')!.textContent = text;
+  }
+
+  private async syncAccounts(): Promise<void> {
+    if (this.els.sync.disabled) return;
+    if (this.deps.accounts.syncableAccounts.length === 0) {
+      this.deps.go({ name: 'settings', section: 'accounts' });
+      return;
+    }
+    this.syncingAccounts = true;
+    this.renderSyncButton();
+    this.els.syncStatus.textContent = 'Syncing linked accounts…';
+    try {
+      const { inserted, updated, errors } = await this.deps.accounts.syncLinkedAccounts();
+      const parts = [
+        inserted ? `${formatCount(inserted)} new` : '',
+        updated ? `${formatCount(updated)} updated` : '',
+        ...errors,
+      ].filter(Boolean);
+      this.els.syncStatus.textContent = parts.length ? parts.join(' · ') : 'Linked accounts are up to date.';
+    } finally {
+      this.syncingAccounts = false;
+      this.renderSyncButton();
     }
   }
 
