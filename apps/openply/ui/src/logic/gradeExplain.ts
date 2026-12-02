@@ -9,17 +9,32 @@ import type {
   Score,
 } from '../data/types';
 import { formatScore, toWhitePov } from './evalmath';
-import { needsRefinement } from './refine';
-import { DEFAULT_DEPTHS } from './engine';
+import { targetDepth } from './queue';
+
+/** Depth and provider of one stored position evaluation. */
+export interface EvalSnapshot {
+  depth: number;
+  source: EvaluationSource | null;
+}
 
 export interface GradeChange {
   ply: number;
   fromClass: MoveClass;
   toClass: MoveClass;
+  /** Stored analysis (pass) depth before and after the change. */
   fromDepth: number;
   toDepth: number;
   fromEpLoss: number;
   toEpLoss: number;
+  /**
+   * A grade reads two evaluations: the position before the move (best line, alternatives) and the
+   * position after it (the reply). These record each one at the old and the new pass, so the card
+   * can say which of them moved; a deep cloud eval on one side does not freeze the other.
+   */
+  beforeFrom?: EvalSnapshot | null;
+  beforeTo?: EvalSnapshot | null;
+  afterFrom?: EvalSnapshot | null;
+  afterTo?: EvalSnapshot | null;
 }
 
 export interface GradeExplanation {
@@ -39,12 +54,59 @@ export interface GradeExplanation {
   scoreAfterText: string;
   ruleTitle: string;
   ruleDetail: string;
+  /** Real depth of the evaluation of the position before the move. */
   positionDepth: number;
   analysisDepth: number;
   sourceLabel: string;
   sourceDetail: string;
+  /** The position after the move; null at the end of the game (no stored evaluation shown). */
+  afterDepth: number | null;
+  afterSourceLabel: string | null;
+  /** A running pass can still change this grade (one of its two evaluations is below its target). */
   provisional: boolean;
   gradeChange: GradeChange | null;
+  /** Which evaluation moved when the grade changed; null without a change. */
+  changeReason: string | null;
+}
+
+/** Evaluation behind position `index` of the bundle (index i = before ply i + 1). */
+export function evalSnapshotAt(bundle: Pick<ReviewBundle, 'positions'>, index: number): EvalSnapshot | null {
+  const pos = bundle.positions[index];
+  return pos ? { depth: pos.depth, source: pos.source ?? null } : null;
+}
+
+function sameSnapshot(a: EvalSnapshot | null | undefined, b: EvalSnapshot | null | undefined): boolean {
+  return (a?.depth ?? null) === (b?.depth ?? null) && (a?.source ?? null) === (b?.source ?? null);
+}
+
+function describeSnapshot(e: EvalSnapshot): string {
+  return `depth ${e.depth || '?'} (${sourceDescription(e.source).label})`;
+}
+
+/** Plain-language account of which side of the move was re-evaluated. */
+export function describeGradeChange(change: GradeChange, san: string): string | null {
+  if (change.beforeTo === undefined && change.afterTo === undefined) return null;
+  const parts: string[] = [];
+  const beforeMoved = !sameSnapshot(change.beforeFrom, change.beforeTo);
+  const afterMoved = !sameSnapshot(change.afterFrom, change.afterTo);
+  if (change.beforeTo) {
+    parts.push(
+      beforeMoved
+        ? `The position before ${san} was re-evaluated: ${change.beforeFrom ? describeSnapshot(change.beforeFrom) : 'no evaluation'} → ${describeSnapshot(change.beforeTo)}.`
+        : `The position before ${san} kept its ${describeSnapshot(change.beforeTo)} evaluation; it was not searched again.`,
+    );
+  }
+  if (change.afterTo) {
+    parts.push(
+      afterMoved
+        ? `The position after ${san} was re-evaluated: ${change.afterFrom ? describeSnapshot(change.afterFrom) : 'no evaluation'} → ${describeSnapshot(change.afterTo)}.`
+        : `The position after ${san} kept its ${describeSnapshot(change.afterTo)} evaluation.`,
+    );
+  }
+  if (!beforeMoved && afterMoved) parts.push('The grade reads both, so the reply’s deeper score moved it.');
+  else if (beforeMoved && !afterMoved) parts.push('The deeper look at the alternatives moved it.');
+  else if (!beforeMoved && !afterMoved) parts.push('Neither evaluation changed; the grade was recomputed from the stored lines.');
+  return parts.join(' ');
 }
 
 function sourceDescription(source: EvaluationSource | null | undefined): { label: string; detail: string } {
@@ -134,20 +196,25 @@ export function explainGrade(
   ply: number,
   gradeChange: GradeChange | null,
   analysisLive: AnalysisLive | null,
-  settings: Pick<ReviewSettings, 'engine_depths'>,
+  settings: Pick<ReviewSettings, 'engine_depths'> & Partial<Pick<ReviewSettings, 'analysis_depth'>>,
 ): GradeExplanation | null {
   if (ply < 1) return null;
   const p = bundle.analysis.plies[ply - 1];
   if (!p) return null;
   const pos = bundle.positions[ply - 1] ?? null;
+  const after = bundle.positions[ply] ?? null;
 
   const scoreBeforeWhite = toWhitePov(p.score_before, p.color);
   const scoreAfterWhite = toWhitePov(p.score_after, p.color);
-  const maxDepth = settings.engine_depths?.maximum ?? DEFAULT_DEPTHS.maximum;
-  const provisional =
-    needsRefinement(bundle.analysis, maxDepth) ||
-    analysisLive?.status === 'running' ||
-    analysisLive?.status === 'queued';
+  const positionDepth = pos?.depth || bundle.analysis.depth;
+  const afterDepth = after ? after.depth || bundle.analysis.depth : null;
+  // Only a pass that is actually queued or running can change the grade, and only when one of the
+  // two evaluations it reads is shallower than where that pass is going. A stored analysis below
+  // the configured maximum is finished, not refining: Deepen is the way further.
+  const busy =
+    analysisLive?.status === 'queued' || analysisLive?.status === 'running' || analysisLive?.status === 'partial';
+  const goal = busy ? targetDepth(analysisLive.target ?? settings.analysis_depth ?? 'maximum', settings.engine_depths) : 0;
+  const provisional = busy && Math.min(positionDepth, afterDepth ?? Infinity) < goal;
   const { title, detail } = ruleForPly(p, pos, bundle.analysis.grading.rules_version);
   const src = sourceDescription(pos?.source);
 
@@ -168,11 +235,14 @@ export function explainGrade(
     scoreAfterText: formatScore(scoreAfterWhite),
     ruleTitle: title,
     ruleDetail: detail,
-    positionDepth: pos?.depth || bundle.analysis.depth,
+    positionDepth,
     analysisDepth: bundle.analysis.depth,
     sourceLabel: src.label,
     sourceDetail: src.detail,
+    afterDepth,
+    afterSourceLabel: after ? sourceDescription(after.source).label : null,
     provisional,
     gradeChange,
+    changeReason: gradeChange ? describeGradeChange(gradeChange, p.san) : null,
   };
 }

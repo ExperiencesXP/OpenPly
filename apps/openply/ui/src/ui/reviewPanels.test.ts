@@ -117,7 +117,8 @@ describe('Review feature UI renderers', () => {
       },
     });
     expect(gradeHtml).toContain('Evaluation loss');
-    expect(gradeHtml).toContain('Grade changed on deeper pass');
+    expect(gradeHtml).toContain('Grade changed on a deeper pass (10 → 18)');
+    expect(gradeHtml).toContain('Before the move: depth');
 
     const tbHtml = renderTablebasePanel({
       ...s,
