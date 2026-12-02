@@ -113,6 +113,10 @@ export class TauriSource implements AppSource {
     return call<LibraryRow[]>('list_games', { query: wireQuery(query) });
   }
 
+  countLibrary(query: GameQuery): Promise<number> {
+    return call<number>('count_games', { query: wireQuery(query) });
+  }
+
   getGame(id: string): Promise<Game> {
     return call<Game>('get_game', { id });
   }

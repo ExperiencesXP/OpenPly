@@ -238,6 +238,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::list_games,
+            ipc::count_games,
             ipc::get_game,
             ipc::get_analysis,
             ipc::set_favourite,

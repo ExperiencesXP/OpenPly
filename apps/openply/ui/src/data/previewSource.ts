@@ -364,15 +364,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
     });
   }
 
-  async listLibrary(query: GameQuery): Promise<LibraryRow[]> {
-    await this.ready;
-    await this.listAccounts();
-    await this.latency();
-    // The shell's Game carries ratings/colour/time control; the preview exposes them on the row
-    // the same way a richer `list_games` would, so the lazy path stays covered by the tests.
-    const q = query;
+  private matchingGames(q: GameQuery): PreviewGame[] {
     const needle = q.player?.trim().toLowerCase();
-    const rows = this.games
+    return this.games
       .filter((g) => !q.platform || g.platform === q.platform)
       .filter((g) => !q.result || g.result === q.result)
       .filter((g) => !q.favourite_only || g.favourite)
@@ -383,8 +377,20 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
       .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
-      .map((g) => ({ game: g, row: this.rowOf(g) }))
-      .filter(({ row }) => !q.owner_result || matchesOwnerResult(row, q.owner_result));
+      .filter((g) => !q.owner_result || matchesOwnerResult(this.rowOf(g), q.owner_result));
+  }
+
+  async countLibrary(query: GameQuery): Promise<number> {
+    await this.ready;
+    await this.listAccounts();
+    return this.matchingGames(query).length;
+  }
+
+  async listLibrary(q: GameQuery): Promise<LibraryRow[]> {
+    await this.ready;
+    await this.listAccounts();
+    await this.latency();
+    const rows = this.matchingGames(q).map((g) => ({ row: this.rowOf(g) }));
     const dateDesc = (a: LibraryRow, b: LibraryRow): number =>
       (b.started_at ?? -1) - (a.started_at ?? -1) || a.id.localeCompare(b.id);
     const descending = (a: number | null, b: number | null, ar: LibraryRow, br: LibraryRow): number =>

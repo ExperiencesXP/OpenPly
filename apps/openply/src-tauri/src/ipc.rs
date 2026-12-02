@@ -44,6 +44,11 @@ pub async fn list_games(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn count_games(state: Shared<'_>, query: GameQuery) -> Result<u64, AppError> {
+    state.count_games(query)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn review_cloud_eval(
     state: Shared<'_>,
     id: String,
