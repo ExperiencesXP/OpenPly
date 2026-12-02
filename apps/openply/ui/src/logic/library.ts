@@ -241,6 +241,11 @@ export function formatCount(n: number): string {
   return n.toLocaleString('en-US');
 }
 
+export function formatLibraryCount(n: number): string {
+  const count = n >= 1_000_000 ? `${formatCount(Math.floor(n / 1_000_000))}M+` : formatCount(n);
+  return `${count} ${n === 1 ? 'game' : 'games'}`;
+}
+
 /* ------------------------------------------------------------- analysis status */
 
 export type RowAnalysis =

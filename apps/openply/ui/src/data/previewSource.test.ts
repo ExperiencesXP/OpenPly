@@ -37,6 +37,15 @@ describe('PreviewSource archive', () => {
     expect(recent.every((r) => (r.started_at ?? 0) >= newest - 86_400_000)).toBe(true);
   });
 
+  it('counts filtered games independently of pagination', async () => {
+    const src = new PreviewSource(220, 0);
+    expect(await src.countLibrary({ limit: 100, offset: 100 })).toBe(220);
+    const query = { platform: 'lichess', player: 'THIBAULT' } as const;
+    expect(await src.countLibrary({ ...query, limit: 1, offset: 1 }))
+      .toBe((await src.listLibrary(query)).length);
+    expect(await src.countLibrary({ player: 'nobody-here' })).toBe(0);
+  });
+
   it('returns complete library rows and sorts by accuracy and owning-side rating', async () => {
     const src = new PreviewSource(120, 0);
     const rows = await src.listLibrary({ limit: 120 });
