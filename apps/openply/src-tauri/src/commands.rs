@@ -1891,6 +1891,64 @@ mod tests {
     }
 
     #[test]
+    fn per_game_owner_override_and_coach_addressing_shape_the_review_bundle() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+
+        // Fixture links White as owner, so default bundle has user_color = Some(White).
+        let default_bundle = backend.get_bundle(id).unwrap();
+        assert_eq!(default_bundle.game.user_color, Some(openply_core::Color::White));
+
+        // Session-only override changes the bundle without mutating the archive.
+        let session_bundle = backend
+            .get_bundle_with_owner(id, Some(OwnerSide::Black))
+            .unwrap();
+        assert_eq!(session_bundle.game.user_color, Some(openply_core::Color::Black));
+        assert_eq!(
+            backend.get_bundle(id).unwrap().game.user_color,
+            Some(openply_core::Color::White)
+        );
+
+        // Persisted per-game override updates the archive and list_games.
+        let effective = backend
+            .set_game_owner_override(id, Some(OwnerSide::Black))
+            .unwrap();
+        assert_eq!(effective, OwnerSide::Black);
+        assert_eq!(
+            backend.get_bundle(id).unwrap().game.user_color,
+            Some(openply_core::Color::Black)
+        );
+
+        // Clearing override falls back to linked account ownership (White).
+        let cleared = backend.set_game_owner_override(id, None).unwrap();
+        assert_eq!(cleared, OwnerSide::White);
+        assert_eq!(
+            backend.get_bundle(id).unwrap().game.user_color,
+            Some(openply_core::Color::White)
+        );
+
+        // Coach addressing setting flows into bundle coach notes.
+        let mut settings = backend.get_settings();
+        settings.coach_addressing = openply_coach::CoachAddressing::Colors;
+        backend.set_settings(settings, None).unwrap();
+        let colors_bundle = backend.get_bundle(id).unwrap();
+        let notes_text: String = colors_bundle
+            .coach
+            .iter()
+            .flat_map(|note| note.why.iter())
+            .filter_map(|span| match span {
+                openply_coach::Span::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            !notes_text.to_lowercase().contains("your opponent"),
+            "colors mode must not use 'your opponent': {notes_text}"
+        );
+    }
+
+    #[test]
     fn settings_are_read_from_the_archive_and_written_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("openply.sqlite");
@@ -2948,64 +3006,6 @@ mod tests {
         assert_eq!(
             report.manifest_path,
             openply_link::manifest::manifest_path(NativeHost::OpenPly).to_string_lossy()
-        );
-    }
-
-    #[test]
-    fn per_game_owner_override_and_coach_addressing_shape_the_review_bundle() {
-        let (_dir, backend, game) = with_fixture_game();
-        let id = game.id.as_str();
-
-        // Fixture links White as owner, so default bundle has user_color = Some(White).
-        let default_bundle = backend.get_bundle(id).unwrap();
-        assert_eq!(default_bundle.game.user_color, Some(openply_core::Color::White));
-
-        // Session-only override changes the bundle without mutating the archive.
-        let session_bundle = backend
-            .get_bundle_with_owner(id, Some(OwnerSide::Black))
-            .unwrap();
-        assert_eq!(session_bundle.game.user_color, Some(openply_core::Color::Black));
-        assert_eq!(
-            backend.get_bundle(id).unwrap().game.user_color,
-            Some(openply_core::Color::White)
-        );
-
-        // Persisted per-game override updates the archive and list_games.
-        let effective = backend
-            .set_game_owner_override(id, Some(OwnerSide::Black))
-            .unwrap();
-        assert_eq!(effective, OwnerSide::Black);
-        assert_eq!(
-            backend.get_bundle(id).unwrap().game.user_color,
-            Some(openply_core::Color::Black)
-        );
-
-        // Clearing override falls back to linked account ownership (White).
-        let cleared = backend.set_game_owner_override(id, None).unwrap();
-        assert_eq!(cleared, OwnerSide::White);
-        assert_eq!(
-            backend.get_bundle(id).unwrap().game.user_color,
-            Some(openply_core::Color::White)
-        );
-
-        // Coach addressing setting flows into bundle coach notes.
-        let mut settings = backend.get_settings();
-        settings.coach_addressing = openply_coach::CoachAddressing::Colors;
-        backend.set_settings(settings, None).unwrap();
-        let colors_bundle = backend.get_bundle(id).unwrap();
-        let notes_text: String = colors_bundle
-            .coach
-            .iter()
-            .flat_map(|note| note.why.iter())
-            .filter_map(|span| match span {
-                openply_coach::Span::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert!(
-            !notes_text.to_lowercase().contains("your opponent"),
-            "colors mode must not use 'your opponent': {notes_text}"
         );
     }
 }

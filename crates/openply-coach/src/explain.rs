@@ -150,7 +150,12 @@ fn error_stakes(ctx: &PlyCtx, why_key: &str) -> Option<Pool> {
             if why_key == crate::ply::WHY_MATE_IN_ONE_KEY {
                 // The why sentence named the mate; say what the position was worth before it.
                 return match before {
-                    Standing::Winning | Standing::Better => Some((
+                    Standing::Winning => Some((
+                        "stakes_mate_next_from_winning",
+                        copy::STAKES_MATE_NEXT_FROM_WINNING,
+                        slots,
+                    )),
+                    Standing::Better => Some((
                         "stakes_mate_next_from_ahead",
                         copy::STAKES_MATE_NEXT_FROM_AHEAD,
                         slots,
@@ -2227,6 +2232,75 @@ mod tests {
     }
 
     #[test]
+    fn a_castling_mate_does_not_say_the_king_gives_check() {
+        let game = testkit::game_from_fen_san(
+            "test:castle-mate",
+            "8/8/8/8/2ppp3/2pkp1N1/8/R3K3 w Q - 0 30",
+            &["O-O-O#"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.99, 1.0).best("e1c1", &[])],
+        );
+        let note = coach_notes(&game, &analysis).remove(0);
+        let why = testkit::plain(&note.why);
+        // The lead names no piece: the rook, not the king that moved, gives the check. (The king
+        // on c1 does appear later, covering c2 and d2.)
+        let lead = why.split(" It is delivered").next().unwrap_or_default();
+        assert!(!lead.contains("king"), "{why}");
+        assert!(says_one_of(lead, copy::WHY_MATE_EXPLAINED_PLAIN), "{why}");
+        assert!(why.contains("It is delivered by castling"), "{why}");
+    }
+
+    #[test]
+    fn an_old_miss_label_that_allows_a_longer_mate_names_the_mate() {
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Miss, 0.90, 0.0).score_after(Score::Mate(-2))],
+            1,
+        );
+        assert!(!says_one_of(&why, copy::WHY_MISS), "{why}");
+    }
+
+    #[test]
+    fn a_mating_move_says_why_it_is_mate() {
+        // ...Qh2#: the king cannot take the queen because of the bishop on c7, the bishop on a6
+        // covers f1, and White's own pawns take f2 and g2.
+        let game = testkit::game_from_fen_san(
+            "test:qh2",
+            "6k1/2b2ppp/b7/8/7q/8/5PP1/6K1 b - - 0 1",
+            &["Qh2#"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.99, 1.0).best("h4h2", &[])],
+        );
+        let note = coach_notes(&game, &analysis).remove(0);
+        let why = testkit::plain(&note.why);
+        assert!(
+            why.contains(
+                "The king on g1 cannot take the queen on h2, because the bishop on c7 protects it"
+            ),
+            "{why}"
+        );
+        assert!(why.contains("f1 is covered by the bishop on a6"), "{why}");
+        assert!(
+            why.contains("its own pawns on f2 and g2 are in the way."),
+            "{why}"
+        );
+        assert!(!why.contains("nowhere to go"), "{why}");
+        let orange: Vec<(String, String)> = note
+            .arrows
+            .iter()
+            .filter(|a| a.color == crate::ArrowColor::Orange)
+            .map(|a| (a.from.clone(), a.to.clone()))
+            .collect();
+        assert!(orange.contains(&("c7".into(), "h2".into())), "{orange:?}");
+        assert!(orange.contains(&("a6".into(), "f1".into())), "{orange:?}");
+    }
+
+    #[test]
     fn a_blundered_mate_in_one_names_the_mate_and_drops_the_percentages() {
         let game = back_rank_game();
         let why = why_at(
@@ -2245,12 +2319,47 @@ mod tests {
         let game = back_rank_game();
         let why = why_at(
             &game,
-            &[testkit::Script::new(1, MoveClass::Blunder, 0.80, 0.0).score_after(Score::Mate(-1))],
+            &[testkit::Script::new(1, MoveClass::Blunder, 0.65, 0.0).score_after(Score::Mate(-1))],
             1,
         );
         assert!(why.contains("Re8#"), "{why}");
         assert!(
             says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_AHEAD),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_mate_in_one_thrown_from_a_winning_position_says_the_win_is_gone() {
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Blunder, 0.90, 0.0).score_after(Score::Mate(-1))],
+            1,
+        );
+        assert!(why.contains("Re8#"), "{why}");
+        assert!(why.contains("mate"), "{why}");
+        assert!(
+            says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_WINNING),
+            "{why}"
+        );
+        assert!(!says_one_of(&why, copy::WHY_MISS), "{why}");
+    }
+
+    #[test]
+    fn a_miss_that_allows_mate_in_one_names_the_mate() {
+        // An older analysis (rules before grading-9) may still label this a Miss: the coach must
+        // not soften it to "falls short".
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Miss, 0.90, 0.0).score_after(Score::Mate(-1))],
+            1,
+        );
+        assert!(why.contains("Re8#"), "{why}");
+        assert!(!says_one_of(&why, copy::WHY_MISS), "{why}");
+        assert!(
+            says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_WINNING),
             "{why}"
         );
     }
