@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineStatus } from '../data/appTypes';
-import { baseName, engineHealth, validateDepths } from './engine';
+import { baseName, engineHealth, validateBoundaryMargin, validateDepths } from './engine';
 
 const status = (over: Partial<EngineStatus> = {}): EngineStatus => ({
   path: 'C:\\sf\\stockfish.exe',
@@ -41,5 +41,17 @@ describe('engine health', () => {
   it('takes the file name from either slash style', () => {
     expect(baseName('C:\\Chess\\stockfish\\sf.exe')).toBe('sf.exe');
     expect(baseName('/usr/bin/stockfish')).toBe('stockfish');
+  });
+});
+
+describe('validateBoundaryMargin', () => {
+  it('takes 0 to 5 percent and rounds to a tenth', () => {
+    expect(validateBoundaryMargin('1.5')).toEqual({ ok: true, pct: 1.5 });
+    expect(validateBoundaryMargin('2,25%')).toEqual({ ok: true, pct: 2.3 });
+    expect(validateBoundaryMargin('0')).toEqual({ ok: true, pct: 0 });
+    expect(validateBoundaryMargin('6').ok).toBe(false);
+    expect(validateBoundaryMargin('-1').ok).toBe(false);
+    expect(validateBoundaryMargin('abc').ok).toBe(false);
+    expect(validateBoundaryMargin('').ok).toBe(false);
   });
 });

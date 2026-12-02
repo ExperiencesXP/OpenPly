@@ -436,6 +436,7 @@ mod tests {
             blunder_cause: None,
             sacrificed_material: 0,
             best_class: None,
+            boundary: None,
             move_accuracy: lichess_move_accuracy(ep_before * 100.0, ep_after * 100.0),
         }
     }

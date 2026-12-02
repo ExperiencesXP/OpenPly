@@ -177,6 +177,7 @@ impl Scenario {
                         .map(|(_, c)| *c),
                     sacrificed_material: 0,
                     best_class: None,
+                    boundary: None,
                     move_accuracy: 90.0,
                 }
             })

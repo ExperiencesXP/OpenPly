@@ -743,6 +743,34 @@ pub fn first_missing_pass(positions: &[String], passes: &[Pass], seed: &[Positio
     passes.len()
 }
 
+/// Re-search each of `fens` at a fixed `depth`, clearing the engine's hash (`ucinewgame`) before
+/// every one, so no transposition-table entry left by the passes can steer the result.
+///
+/// Used for the handful of positions behind grades that sit on a loss-band boundary: one cold,
+/// deeper search per position settles a grade that depth-to-depth jitter could flip, without
+/// paying for a deep search on every ply. `on_done` is called after each position.
+pub async fn recheck_positions<E: GameEngine>(
+    engine: &mut E,
+    fens: &[String],
+    depth: u16,
+    multipv: u16,
+    mut cancel: watch::Receiver<bool>,
+    mut on_done: impl FnMut(usize),
+) -> Result<Vec<PositionEval>> {
+    let mut out = Vec::with_capacity(fens.len());
+    for (index, fen) in fens.iter().enumerate() {
+        if *cancel.borrow() {
+            return Err(EngineError::Cancelled);
+        }
+        engine.new_game().await?;
+        let eval =
+            search_with_retry(engine, fen, SearchLimit::Depth(depth), multipv, &mut cancel).await?;
+        out.push(eval);
+        on_done(index);
+    }
+    Ok(out)
+}
+
 /// FENs of every position of a game: index 0 = start, index i = after ply i.
 pub fn game_positions(game: &Game) -> Result<Vec<String>> {
     let initial = if game.initial_fen.trim().is_empty() {
@@ -1076,6 +1104,28 @@ mod tests {
                 }
             })
         }
+    }
+
+    #[tokio::test]
+    async fn a_boundary_recheck_clears_the_hash_before_every_search() {
+        let game = game_with(&[("e4", "e2e4"), ("e5", "e7e5")], START_FEN);
+        let fens = game_positions(&game).unwrap()[..2].to_vec();
+        let mut engine = TimeoutOnceEngine {
+            calls: Vec::new(),
+            new_game_calls: 0,
+        };
+        // Skip the engine's scripted timeout on call 2: it is exercised by the test below.
+        engine.calls.push(String::new());
+        engine.calls.push(String::new());
+        let (_tx, cancel) = watch::channel(false);
+        let mut done = Vec::new();
+        let evals = recheck_positions(&mut engine, &fens, 24, 3, cancel, |i| done.push(i))
+            .await
+            .unwrap();
+        assert_eq!(engine.new_game_calls, 2, "one ucinewgame per position");
+        assert_eq!(evals.iter().map(|e| e.depth).collect::<Vec<_>>(), vec![24, 24]);
+        assert_eq!(evals.iter().map(|e| e.fen.as_str()).collect::<Vec<_>>(), fens.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(done, vec![0, 1]);
     }
 
     #[tokio::test]

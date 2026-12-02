@@ -199,6 +199,16 @@ export interface PlyAnalysis {
   best_class?: MoveClass | null;
   /** Lichess per-move accuracy, 0..100. */
   move_accuracy: number;
+  /** The loss-band cutoff the move's loss sits within 1.5% EP of (`GradeBoundary`); absent otherwise. */
+  boundary?: GradeBoundary | null;
+}
+
+/** `openply_core::GradeBoundary`: a cutoff a move's grade sits right on. EP values are 0..1. */
+export interface GradeBoundary {
+  loss: number;
+  cutoff: number;
+  below: MoveClass;
+  above: MoveClass;
 }
 
 export type AccuracyMethod = 'lichess' | 'chess_com_style';
@@ -325,6 +335,11 @@ export interface ReviewSettings {
   cloud_import_evals?: boolean | null;
   /** Optional OAuth token for the Lichess-games opening explorer; masters needs none. */
   lichess_explorer_token?: string | null;
+  /**
+   * Desktop shell only: how close (percent EP) a grade must sit to a loss-band cutoff to be
+   * re-checked deeper with a cleared hash. Absent/`null` = the default (1.5); 0 turns it off.
+   */
+  boundary_margin_pct?: number | null;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */
