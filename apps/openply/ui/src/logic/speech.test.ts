@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Span } from '../data/types';
+import { spansToHtml } from '../ui/format';
 import {
   chunkForSpeech,
   evalToSpeech,
@@ -51,6 +52,16 @@ describe('spansToSpeech', () => {
     expect(spansToSpeech(headline, 'inaccuracy', DEFAULT_SETTINGS)).toBe('knight h6 is an inaccuracy');
     const why: Span[] = [{ kind: 'text', text: 'After ' }, { kind: 'move', san: 'Bxf7+', uci: 'c4f7' }, { kind: 'text', text: ' it is ' }, { kind: 'eval', text: '+2.40' }, { kind: 'text', text: '.' }];
     expect(spansToSpeech(why, 'mistake', DEFAULT_SETTINGS)).toBe('After bishop takes f7, check it is plus 2.4.');
+  });
+
+  it.each([
+    ['After Kd2, consider Bb5.', 'After king d2, consider bishop b5.'],
+    ['The line is O-O Nxe5+ e8=Q#.', 'The line is castles kingside knight takes e5, check e8 promotes to queen, checkmate.'],
+    ['Control e4 in the B12 opening.', 'Control e4 in the B12 opening.'],
+  ])('reads %s aloud while preserving the displayed notation', (text, spoken) => {
+    const spans: Span[] = [{ kind: 'text', text }];
+    expect(spansToSpeech(spans, 'good', DEFAULT_SETTINGS)).toBe(spoken);
+    expect(spansToHtml(spans, 'good', DEFAULT_SETTINGS)).toBe(text);
   });
 
   it('uses custom class names', () => {
