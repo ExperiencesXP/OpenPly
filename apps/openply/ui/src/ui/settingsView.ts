@@ -1,5 +1,5 @@
-import type { AppSource, EngineStatus, LinkHostReport } from '../data/appTypes';
-import type { ReviewSettings } from '../data/types';
+import type { AppSource, EngineStatus, LinkHostReport, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
+import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_DEPTHS, baseName, engineHealth, validateDepths } from '../logic/engine';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
@@ -22,6 +22,7 @@ import {
   layersSection,
   voiceSection,
 } from './settings';
+import { updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
 import { voicePanelKey } from './voiceSettings';
 
 interface Deps {
@@ -53,9 +54,10 @@ const SECTIONS: [string, string][] = [
   ['accounts', 'Accounts'],
   ['link', 'Ply Link'],
   ['live', 'During games'],
+  ['updates', 'Updates'],
 ];
 
-/** Everything configurable: review, engine, accounts, the Ply Link host and the during-game opt-in. */
+/** Everything configurable: review, engine, accounts, the Ply Link host, during-game opt-in and updates. */
 export class SettingsView {
   private engine: EngineStatus | null = null;
   private engineError: string | null = null;
@@ -63,6 +65,17 @@ export class SettingsView {
   private link: { report: LinkHostReport | null; busy: 'install' | 'uninstall' | null; error: string | null } = { report: null, busy: null, error: null };
   private liveBusy = false;
   private liveError: string | null = null;
+  private update: UpdateSectionState = {
+    status: null,
+    branches: [],
+    checking: false,
+    loadingBranches: false,
+    error: null,
+    msg: null,
+    advancedOpen: false,
+  };
+  private unlistenUpdater: Unsubscribe | null = null;
+  private prereqsChecked = false;
   private sections: Section[] = [];
   private keys = new Map<string, string>();
   private panel: AccountsPanel | null = null;
@@ -99,11 +112,34 @@ export class SettingsView {
       { id: 'accounts', title: 'Accounts', el: inner('accounts'), key: () => 'static', html: () => '<section><h3>Accounts</h3><p class="set-hint pad">Linked accounts keep the library in step with chess.com and Lichess.</p><div id="setAcct"></div></section>', after: () => this.mountAccounts() },
       { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => this.linkHtml() },
       { id: 'live', title: 'During games', el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
+      {
+        id: 'updates',
+        title: 'Updates',
+        el: inner('updates'),
+        key: () => JSON.stringify([
+          this.update,
+          st().update_mode,
+          st().update_branch,
+          st().update_check_on_startup,
+          st().update_build_dir,
+          Boolean(st().update_github_token?.trim()),
+        ]),
+        html: () => updaterSection(st(), this.update),
+        after: () => this.scrollUpdateLog(),
+      },
     ];
     this.bind();
     deps.ctl.store.subscribe(() => this.render());
     deps.ctl.voice.onVoicesChanged(() => this.render());
     deps.live.on(() => this.scheduleEngineRefresh());
+    if (deps.source.onUpdaterStatus) {
+      void deps.source.onUpdaterStatus((status: UpdaterStatus) => {
+        this.update = { ...this.update, status };
+        this.render();
+      }).then((off) => {
+        this.unlistenUpdater = off;
+      }).catch(() => undefined);
+    }
     this.render();
   }
 
@@ -116,6 +152,7 @@ export class SettingsView {
     if (!active) return;
     void this.refreshEngine();
     void this.refreshLink();
+    void this.refreshUpdater();
     this.render();
     if (route?.section) this.jump(route.section);
   }
@@ -338,8 +375,40 @@ export class SettingsView {
         case 'readWarning':
           void this.showWarning(false);
           break;
+        case 'setUpdateMode': {
+          const mode = el.dataset['value'] === 'releases' ? 'releases' : 'branch';
+          void this.saveUpdateMode(mode);
+          break;
+        }
+        case 'listUpdateBranches':
+          void this.loadUpdateBranches();
+          break;
+        case 'checkUpdates':
+          void this.checkUpdates();
+          break;
+        case 'startUpdate':
+          void this.startUpdate();
+          break;
+        case 'cancelUpdate':
+          void this.cancelUpdate();
+          break;
+        case 'installUpdate':
+          void this.installUpdate();
+          break;
+        case 'clearUpdateBuildDir':
+          void this.saveUpdateSetting({ update_build_dir: null }, 'Using OpenPly’s default build folder.');
+          break;
+        case 'clearUpdateToken':
+          void this.saveUpdateSetting({ update_github_token: '' }, 'GitHub token cleared.');
+          break;
       }
     });
+    this.host.addEventListener('toggle', (e) => {
+      const target = e.target as HTMLElement;
+      if (target instanceof HTMLDetailsElement && target.classList.contains('upd-adv')) {
+        this.update = { ...this.update, advancedOpen: target.open };
+      }
+    }, true);
     this.host.addEventListener('input', (e) => {
       // The slider's readout follows the thumb; nothing is saved until it is let go.
       const t = e.target as HTMLInputElement;
@@ -351,14 +420,19 @@ export class SettingsView {
       t.setAttribute('aria-valuetext', `${n} ${n === 1 ? 'thread' : 'threads'}`);
     });
     this.host.addEventListener('change', (e) => {
-      const t = e.target as HTMLInputElement;
+      const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t instanceof HTMLSelectElement && t.hasAttribute('data-update-branch-select')) {
+        const picked = t.value.trim();
+        if (picked) void this.saveUpdateBranch(picked);
+        return;
+      }
       if (t.classList?.contains('thr-range')) {
         const n = Math.round(Number(t.value));
         void this.saveEngine({ engine_threads: n }, `Using ${n} ${n === 1 ? 'thread' : 'threads'}. A new count applies from the next game.`);
         return;
       }
-      if (handleVoiceChange(ctl, t, this.host)) return;
-      handleLabelChange(ctl, t, this.host);
+      if (handleVoiceChange(ctl, t as HTMLInputElement, this.host)) return;
+      handleLabelChange(ctl, t as HTMLInputElement, this.host);
     });
     this.host.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -382,8 +456,217 @@ export class SettingsView {
           return;
         }
         void this.saveEngine({ engine_depths: check.depths }, `Depths saved: ${check.depths.fast}, ${check.depths.deep}, ${check.depths.maximum}.`);
+      } else if (form.dataset['form'] === 'updateBranch') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const check = validateBranchName(String(data.get('branch') ?? ''));
+        if (!check.ok) {
+          this.update = { ...this.update, error: null, msg: { ok: false, text: check.message } };
+          this.keys.delete('updates');
+          this.render();
+          return;
+        }
+        void this.saveUpdateBranch(check.branch);
+      } else if (form.dataset['form'] === 'updateBuildDir') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const dir = String(data.get('build_dir') ?? '').trim();
+        if (!dir) {
+          void this.saveUpdateSetting({ update_build_dir: null }, 'Using OpenPly’s default build folder.');
+          return;
+        }
+        void this.saveUpdateSetting({ update_build_dir: dir }, `Build folder saved: ${dir}.`);
+      } else if (form.dataset['form'] === 'updateToken') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const token = String(data.get('token') ?? '').trim();
+        if (!token) {
+          this.update = { ...this.update, error: null, msg: { ok: false, text: 'Enter a GitHub token, or click Clear to remove the saved one.' } };
+          this.keys.delete('updates');
+          this.render();
+          return;
+        }
+        void this.saveUpdateSetting({ update_github_token: token }, 'GitHub token saved.');
       }
     });
+  }
+
+  private scrollUpdateLog(): void {
+    const pre = this.host.querySelector<HTMLElement>('#set-updates .upd-log');
+    if (pre) pre.scrollTop = pre.scrollHeight;
+  }
+
+  private async refreshUpdater(): Promise<void> {
+    if (!this.deps.source.updaterStatus) return;
+    try {
+      const status = await this.deps.source.updaterStatus();
+      this.update = { ...this.update, status, error: null };
+    } catch (e) {
+      this.update = { ...this.update, error: `Could not read updater state: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    this.render();
+    if (!this.prereqsChecked && this.deps.source.updaterCheckPrerequisites) {
+      this.prereqsChecked = true;
+      try {
+        const prerequisites = await this.deps.source.updaterCheckPrerequisites();
+        if (this.update.status) {
+          this.update = { ...this.update, status: { ...this.update.status, prerequisites } };
+          this.render();
+        }
+      } catch {
+        // Non-fatal: prerequisites will still be checked before a branch build starts.
+      }
+    }
+  }
+
+  private async saveUpdateMode(mode: UpdateMode): Promise<void> {
+    this.update = { ...this.update, error: null, msg: null };
+    const ok = await this.deps.ctl.updateSettings({ update_mode: mode });
+    if (!ok) {
+      this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? 'Could not save update source.' };
+    }
+    this.render();
+  }
+
+  private async saveUpdateBranch(branch: string): Promise<void> {
+    this.update = { ...this.update, error: null, msg: null };
+    const ok = await this.deps.ctl.updateSettings({ update_branch: branch });
+    this.update = {
+      ...this.update,
+      msg: ok
+        ? { ok: true, text: `Tracking branch “${branch}”.` }
+        : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'Could not save branch.' },
+    };
+    this.keys.delete('updates');
+    this.render();
+  }
+
+  private async saveUpdateSetting(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
+    this.update = { ...this.update, error: null, msg: null };
+    const ok = await this.deps.ctl.updateSettings(patch);
+    this.update = {
+      ...this.update,
+      msg: ok
+        ? { ok: true, text: okText }
+        : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' },
+    };
+    await this.refreshUpdater();
+  }
+
+  private async loadUpdateBranches(): Promise<void> {
+    if (!this.deps.source.updaterListBranches) return;
+    this.update = { ...this.update, loadingBranches: true, error: null, msg: null };
+    this.render();
+    try {
+      const branches: RemoteBranch[] = await this.deps.source.updaterListBranches();
+      this.update = {
+        ...this.update,
+        branches,
+        loadingBranches: false,
+        msg: branches.length > 0
+          ? { ok: true, text: `Loaded ${branches.length} ${branches.length === 1 ? 'branch' : 'branches'} from GitHub.` }
+          : { ok: false, text: 'No branches were returned from the remote repository.' },
+      };
+    } catch (e) {
+      this.update = {
+        ...this.update,
+        loadingBranches: false,
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+    this.render();
+  }
+
+  private async resolveTypedBranch(mode: UpdateMode): Promise<string | null> {
+    const st = this.deps.ctl.store.state.settings;
+    const saved = st.update_branch?.trim() || 'main';
+    if (mode !== 'branch') return saved;
+    const input = this.host.querySelector<HTMLInputElement>('#set-updates form[data-form="updateBranch"] input[name="branch"]');
+    const raw = input ? input.value : saved;
+    const check = validateBranchName(raw);
+    if (!check.ok) {
+      this.update = { ...this.update, error: null, msg: { ok: false, text: check.message } };
+      this.keys.delete('updates');
+      this.render();
+      return null;
+    }
+    if (check.branch !== saved) {
+      const ok = await this.deps.ctl.updateSettings({ update_branch: check.branch });
+      if (!ok) {
+        this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? 'Could not save branch.' };
+        this.render();
+        return null;
+      }
+    }
+    return check.branch;
+  }
+
+  private async checkUpdates(): Promise<void> {
+    if (!this.deps.source.updaterCheck) return;
+    const st = this.deps.ctl.store.state.settings;
+    const mode: UpdateMode = st.update_mode === 'releases' ? 'releases' : 'branch';
+    const branch = await this.resolveTypedBranch(mode);
+    if (!branch) return;
+    this.update = { ...this.update, checking: true, error: null, msg: null };
+    this.render();
+    try {
+      const result = await this.deps.source.updaterCheck(mode, branch);
+      const status = this.deps.source.updaterStatus ? await this.deps.source.updaterStatus() : this.update.status;
+      this.update = {
+        ...this.update,
+        checking: false,
+        status: status ? { ...status, last_check: result } : this.update.status,
+      };
+    } catch (e) {
+      this.update = {
+        ...this.update,
+        checking: false,
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+    this.render();
+  }
+
+  private async startUpdate(): Promise<void> {
+    if (!this.deps.source.updaterStart) return;
+    const st = this.deps.ctl.store.state.settings;
+    const mode: UpdateMode = st.update_mode === 'releases' ? 'releases' : 'branch';
+    const branch = await this.resolveTypedBranch(mode);
+    if (!branch) return;
+    this.update = { ...this.update, error: null, msg: null };
+    this.render();
+    try {
+      const status = await this.deps.source.updaterStart(mode, branch);
+      this.update = { ...this.update, status };
+    } catch (e) {
+      this.update = { ...this.update, error: e instanceof Error ? e.message : String(e) };
+    }
+    this.render();
+  }
+
+  private async cancelUpdate(): Promise<void> {
+    if (!this.deps.source.updaterCancel) return;
+    try {
+      await this.deps.source.updaterCancel();
+      await this.refreshUpdater();
+    } catch (e) {
+      this.update = { ...this.update, error: e instanceof Error ? e.message : String(e) };
+      this.render();
+    }
+  }
+
+  private async installUpdate(): Promise<void> {
+    if (!this.deps.source.updaterInstallAndRestart) return;
+    this.update = { ...this.update, error: null, msg: null };
+    this.render();
+    try {
+      await this.deps.source.updaterInstallAndRestart();
+    } catch (e) {
+      this.update = { ...this.update, error: e instanceof Error ? e.message : String(e) };
+      this.render();
+    }
+  }
+
+  dispose(): void {
+    this.unlistenUpdater?.();
+    this.unlistenUpdater = null;
   }
 
   private async refreshLink(): Promise<void> {

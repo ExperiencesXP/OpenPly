@@ -28,6 +28,8 @@ pub enum AppError {
     Grading(String),
     #[error("opening explorer: {0}")]
     Explorer(String),
+    #[error("updater: {0}")]
+    Update(String),
     #[error("invalid input: {0}")]
     Invalid(String),
 }

@@ -1,4 +1,4 @@
-import type { AppSource, DeepLinkEvent, EngineStatus } from '../data/appTypes';
+import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
 import { AccountsModel } from '../state/accounts';
@@ -49,6 +49,8 @@ export class Shell {
   private views = new Map<RouteName, HTMLElement>();
   private first = true;
   private unlistenDeep: (() => void) | null = null;
+  private unlistenUpdater: Unsubscribe | null = null;
+  private lastReadyNotified: string | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -68,7 +70,7 @@ export class Shell {
             <li><a class="nav-item" data-nav-route="analysis" href="#/analysis">${icons.analysis(22)}<span>Analysis</span></a></li>
             <li id="navReviewItem" class="nav-review" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a><button class="nav-close" id="navReviewClose" aria-label="Close the review" title="Close the review">${icons.close(12)}</button></li>
             <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>Import</span></a></li>
-            <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>Settings</span></a></li>
+            <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>Settings</span><i class="nav-dot" id="navUpdateDot" hidden aria-hidden="true"></i></a></li>
           </ul>
           <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="Engine status" title="Engine status" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
             <div class="eng-pop" id="engPop" role="dialog" aria-label="Engine" hidden></div></div>
@@ -161,11 +163,17 @@ export class Shell {
     void this.accounts.refresh();
     void this.refreshEngine();
     this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch(() => null);
+    if (this.source.onUpdaterStatus) {
+      this.unlistenUpdater = await this.source.onUpdaterStatus((status) => this.onUpdaterStatus(status)).catch(() => null);
+    }
     await this.review.ctl.initSettings();
     document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
     this.apply(parseRoute(location.hash), false);
     shell.dataset['ready'] = 'true';
     document.documentElement.dataset['ready'] = 'true';
+    if (this.review.store.state.settings.update_check_on_startup === true) {
+      void this.checkUpdatesOnStartup();
+    }
   }
 
   private shellEl(): HTMLElement {
@@ -398,6 +406,54 @@ export class Shell {
     link.title = n === 0 ? '' : this.queue.paused ? `Analysis paused: ${n} ${n === 1 ? 'game' : 'games'} waiting` : `Analysing ${n} ${n === 1 ? 'game' : 'games'}`;
   }
 
+  private onUpdaterStatus(status: UpdaterStatus): void {
+    const ready = status.job.phase === 'ready_to_install';
+    const available = status.last_check?.status === 'update_available';
+    this.updateSettingsBadge(ready ? 'ready' : available ? 'available' : null);
+    if (ready) {
+      const key = status.job.installer_path ?? status.job.target_label ?? 'ready';
+      if (this.lastReadyNotified !== key) {
+        this.lastReadyNotified = key;
+        if (this.route.name !== 'settings') {
+          this.review.ctl.toast('Update ready to install — open Settings → Updates');
+        }
+      }
+    }
+  }
+
+  private async checkUpdatesOnStartup(): Promise<void> {
+    if (!this.source.updaterCheck) return;
+    try {
+      const st = this.review.store.state.settings;
+      const mode = st.update_mode === 'releases' ? 'releases' : 'branch';
+      const branch = st.update_branch?.trim() || 'main';
+      const check = await this.source.updaterCheck(mode, branch);
+      if (check.status === 'update_available') {
+        this.updateSettingsBadge('available');
+        const label = check.release?.tag ?? (check.branch_info ? `${check.branch_info.branch} @ ${check.branch_info.remote_short_sha}` : 'update');
+        this.review.ctl.toast(`Update available (${label}) — open Settings → Updates`);
+      }
+    } catch {
+      // Silent on startup: never disturb opening the app when offline.
+    }
+  }
+
+  private updateSettingsBadge(state: 'available' | 'ready' | null): void {
+    const dot = this.host.querySelector<HTMLElement>('#navUpdateDot');
+    const link = this.host.querySelector<HTMLElement>('[data-nav-route="settings"]');
+    if (!dot || !link) return;
+    dot.hidden = state === null;
+    if (state) dot.dataset['state'] = state;
+    else delete dot.dataset['state'];
+    const note = state === 'ready'
+      ? ', update ready to install'
+      : state === 'available'
+        ? ', update available'
+        : '';
+    link.setAttribute('aria-label', `Settings${note}`);
+    link.title = state === 'ready' ? 'Update ready to install' : state === 'available' ? 'Update available' : '';
+  }
+
   /** For the browser build's console and the tests. */
   emitDeepLink(link: DeepLinkEvent): void {
     this.onDeepLink(link);
@@ -405,6 +461,8 @@ export class Shell {
 
   dispose(): void {
     this.unlistenDeep?.();
+    this.unlistenUpdater?.();
+    this.settings.dispose();
     this.queue.dispose();
     this.live.dispose();
   }

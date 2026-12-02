@@ -44,6 +44,16 @@ pub const KEY_CDB_EVALS: &str = "cloud.cdb_evals";
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
+/// In-app updater mode (`releases` or `branch`). Default `branch`.
+pub const KEY_UPDATE_MODE: &str = "updater.mode";
+/// Git branch tracked in `branch` update mode. Default `"main"`.
+pub const KEY_UPDATE_BRANCH: &str = "updater.branch";
+/// Opt-in automatic update check when OpenPly starts (off by default).
+pub const KEY_UPDATE_CHECK_ON_STARTUP: &str = "updater.check_on_startup";
+/// Optional custom directory for the updater's managed checkout and build cache.
+pub const KEY_UPDATE_BUILD_DIR: &str = "updater.build_dir";
+/// Optional GitHub token for private Releases or authenticated GitHub API metadata.
+pub const KEY_UPDATE_GITHUB_TOKEN: &str = "updater.github_token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -94,6 +104,14 @@ pub enum EvalBarLocation {
 pub enum ThemeName {
     Dark,
     Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    Releases,
+    #[default]
+    Branch,
 }
 
 /// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
@@ -207,6 +225,22 @@ pub struct Settings {
     /// means "leave the stored token alone"; an empty string clears it.
     #[serde(default)]
     pub lichess_explorer_token: Option<String>,
+    /// In-app updater mode (`releases` or `branch`). Default `branch`.
+    #[serde(default)]
+    pub update_mode: Option<UpdateMode>,
+    /// Branch tracked in `branch` update mode. Default `"main"`.
+    #[serde(default)]
+    pub update_branch: Option<String>,
+    /// Check for updates automatically when OpenPly starts (off by default).
+    #[serde(default)]
+    pub update_check_on_startup: Option<bool>,
+    /// Optional custom directory for the updater's managed git checkout and build cache.
+    #[serde(default)]
+    pub update_build_dir: Option<String>,
+    /// Optional GitHub token for private Releases or authenticated GitHub API metadata.
+    /// `None` in an incoming payload means "leave the stored token alone"; an empty string clears it.
+    #[serde(default)]
+    pub update_github_token: Option<String>,
 }
 
 impl Default for Settings {
@@ -235,6 +269,11 @@ impl Default for Settings {
             cloud_cdb_evals: Some(false),
             cloud_import_evals: Some(false),
             lichess_explorer_token: None,
+            update_mode: Some(UpdateMode::Branch),
+            update_branch: Some("main".to_string()),
+            update_check_on_startup: Some(false),
+            update_build_dir: None,
+            update_github_token: None,
         }
     }
 }
@@ -266,6 +305,14 @@ impl std::fmt::Debug for Settings {
             .field(
                 "lichess_explorer_token",
                 &self.lichess_explorer_token.as_ref().map(|_| "[redacted]"),
+            )
+            .field("update_mode", &self.update_mode)
+            .field("update_branch", &self.update_branch)
+            .field("update_check_on_startup", &self.update_check_on_startup)
+            .field("update_build_dir", &self.update_build_dir)
+            .field(
+                "update_github_token",
+                &self.update_github_token.as_ref().map(|_| "[redacted]"),
             )
             .finish()
     }
@@ -323,6 +370,19 @@ impl Settings {
         settings.cloud_cdb_evals = Some(read(archive, KEY_CDB_EVALS).unwrap_or(false));
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
         settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
+        settings.update_mode = Some(read(archive, KEY_UPDATE_MODE).unwrap_or_default());
+        settings.update_branch = Some(
+            read::<String>(archive, KEY_UPDATE_BRANCH)
+                .map(|b| b.trim().to_string())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| "main".to_string()),
+        );
+        settings.update_check_on_startup =
+            Some(read(archive, KEY_UPDATE_CHECK_ON_STARTUP).unwrap_or(false));
+        settings.update_build_dir = read::<String>(archive, KEY_UPDATE_BUILD_DIR)
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty());
+        settings.update_github_token = read(archive, KEY_UPDATE_GITHUB_TOKEN);
         settings
     }
 
@@ -356,6 +416,14 @@ impl Settings {
             (KEY_CDB_EVALS, serde_json::to_value(&self.cloud_cdb_evals.unwrap_or(false))?),
             (KEY_CLOUD_IMPORT_EVALS, serde_json::to_value(&self.cloud_import_evals.unwrap_or(false))?),
             (KEY_LICHESS_EXPLORER_TOKEN, serde_json::to_value(&self.lichess_explorer_token)?),
+            (KEY_UPDATE_MODE, serde_json::to_value(self.effective_update_mode())?),
+            (KEY_UPDATE_BRANCH, serde_json::to_value(self.effective_update_branch())?),
+            (
+                KEY_UPDATE_CHECK_ON_STARTUP,
+                serde_json::to_value(self.update_check_on_startup_enabled())?,
+            ),
+            (KEY_UPDATE_BUILD_DIR, serde_json::to_value(&self.update_build_dir)?),
+            (KEY_UPDATE_GITHUB_TOKEN, serde_json::to_value(&self.update_github_token)?),
         ])
     }
 
@@ -409,6 +477,25 @@ impl Settings {
     /// Whether Lichess's own server analysis is kept when importing Lichess games (default off).
     pub fn cloud_import_evals_enabled(&self) -> bool {
         self.cloud_import_evals.unwrap_or(false)
+    }
+
+    /// Effective updater source (`releases` or `branch`). Defaults to `branch`.
+    pub fn effective_update_mode(&self) -> UpdateMode {
+        self.update_mode.unwrap_or_default()
+    }
+
+    /// Effective branch tracked in Branch mode. Defaults to `"main"`.
+    pub fn effective_update_branch(&self) -> &str {
+        self.update_branch
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("main")
+    }
+
+    /// Whether automatic update checks on startup are enabled (default off).
+    pub fn update_check_on_startup_enabled(&self) -> bool {
+        self.update_check_on_startup.unwrap_or(false)
     }
 }
 
@@ -738,5 +825,39 @@ mod tests {
         assert_eq!(depths.for_analysis_depth(AnalysisDepth::Fast), 12);
         assert_eq!(depths.for_analysis_depth(AnalysisDepth::Deep), 18);
         assert_eq!(depths.for_analysis_depth(AnalysisDepth::Maximum), 24);
+    }
+
+    #[test]
+    fn updater_settings_round_trip_and_redact_github_token() {
+        let (_dir, archive) = archive();
+        let default = Settings::load(&archive);
+        assert_eq!(default.effective_update_mode(), UpdateMode::Branch);
+        assert_eq!(default.effective_update_branch(), "main");
+        assert!(!default.update_check_on_startup_enabled());
+        assert_eq!(default.update_build_dir, None);
+        assert_eq!(default.update_github_token, None);
+
+        let custom = Settings {
+            update_mode: Some(UpdateMode::Releases),
+            update_branch: Some("feature/updater".to_string()),
+            update_check_on_startup: Some(true),
+            update_build_dir: Some("D:/OpenPlyBuild".to_string()),
+            update_github_token: Some("ghp_secret_value".to_string()),
+            ..Settings::default()
+        };
+        custom.save(&archive).unwrap();
+
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.effective_update_mode(), UpdateMode::Releases);
+        assert_eq!(loaded.effective_update_branch(), "feature/updater");
+        assert!(loaded.update_check_on_startup_enabled());
+        assert_eq!(loaded.update_build_dir.as_deref(), Some("D:/OpenPlyBuild"));
+        assert_eq!(
+            loaded.update_github_token.as_deref(),
+            Some("ghp_secret_value")
+        );
+
+        let debug = format!("{loaded:?}");
+        assert!(!debug.contains("ghp_secret_value"), "{debug}");
     }
 }

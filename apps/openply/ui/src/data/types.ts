@@ -284,6 +284,7 @@ export type EvalBarLocation = 'auto' | 'left' | 'right';
 export type KeyMoveFor = 'both' | 'me' | 'opponent';
 export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
 export type ThemeName = 'dark' | 'light';
+export type UpdateMode = 'releases' | 'branch';
 
 export interface ReviewSettings {
   analysis_depth: AnalysisDepth;
@@ -325,6 +326,16 @@ export interface ReviewSettings {
   cloud_import_evals?: boolean | null;
   /** Optional OAuth token for the Lichess-games opening explorer; masters needs none. */
   lichess_explorer_token?: string | null;
+  /** Desktop shell only: update source (`releases` or `branch`). Default `branch`. */
+  update_mode?: UpdateMode | null;
+  /** Desktop shell only: branch tracked in `branch` mode. Default `"main"`. */
+  update_branch?: string | null;
+  /** Desktop shell only: check for updates automatically on startup (off by default). */
+  update_check_on_startup?: boolean | null;
+  /** Desktop shell only: optional custom directory for the updater's managed checkout and build cache. */
+  update_build_dir?: string | null;
+  /** Desktop shell only: optional GitHub token (only needed for private Releases or API metadata). */
+  update_github_token?: string | null;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */
@@ -372,6 +383,9 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,
+  update_mode: 'branch',
+  update_branch: 'main',
+  update_check_on_startup: false,
 };
 
 /* --------------------------------------------------------- principles::lib */
