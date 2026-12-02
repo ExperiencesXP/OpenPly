@@ -156,7 +156,12 @@ fn error_stakes(ctx: &PlyCtx, why_key: &str) -> Option<Pool> {
             if why_key == crate::ply::WHY_MATE_IN_ONE_KEY {
                 // The why sentence named the mate; say what the position was worth before it.
                 return match before {
-                    Standing::Winning | Standing::Better => Some((
+                    Standing::Winning => Some((
+                        "stakes_mate_next_from_winning",
+                        copy::STAKES_MATE_NEXT_FROM_WINNING,
+                        slots,
+                    )),
+                    Standing::Better => Some((
                         "stakes_mate_next_from_ahead",
                         copy::STAKES_MATE_NEXT_FROM_AHEAD,
                         slots,
@@ -2144,12 +2149,47 @@ mod tests {
         let game = back_rank_game();
         let why = why_at(
             &game,
-            &[testkit::Script::new(1, MoveClass::Blunder, 0.80, 0.0).score_after(Score::Mate(-1))],
+            &[testkit::Script::new(1, MoveClass::Blunder, 0.65, 0.0).score_after(Score::Mate(-1))],
             1,
         );
         assert!(why.contains("Re8#"), "{why}");
         assert!(
             says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_AHEAD),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_mate_in_one_thrown_from_a_winning_position_says_the_win_is_gone() {
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Blunder, 0.90, 0.0).score_after(Score::Mate(-1))],
+            1,
+        );
+        assert!(why.contains("Re8#"), "{why}");
+        assert!(why.contains("mate"), "{why}");
+        assert!(
+            says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_WINNING),
+            "{why}"
+        );
+        assert!(!says_one_of(&why, copy::WHY_MISS), "{why}");
+    }
+
+    #[test]
+    fn a_miss_that_allows_mate_in_one_names_the_mate() {
+        // An older analysis (rules before grading-9) may still label this a Miss: the coach must
+        // not soften it to "falls short".
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Miss, 0.90, 0.0).score_after(Score::Mate(-1))],
+            1,
+        );
+        assert!(why.contains("Re8#"), "{why}");
+        assert!(!says_one_of(&why, copy::WHY_MISS), "{why}");
+        assert!(
+            says_one_of(&why, copy::STAKES_MATE_NEXT_FROM_WINNING),
             "{why}"
         );
     }

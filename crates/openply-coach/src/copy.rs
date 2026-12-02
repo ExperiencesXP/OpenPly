@@ -336,13 +336,15 @@ pub(crate) const WHY_BRILLIANT_PLAIN: &[&str] = &[
     "you offer a piece for the initiative, and the offer holds.",
 ];
 
+/// A Miss with no mate involved: the opponent's previous move gave something away, and this move
+/// hands it back (rules `openply-grading-9`). Never used for a move that does harm of its own.
 pub(crate) const WHY_MISS: &[&str] = &[
-    "a stronger continuation was available here.",
-    "the engine saw a better opportunity in this position.",
-    "this misses the engine's stronger idea.",
-    "another move would have left you with better prospects.",
-    "the engine's preferred move scores better from this position.",
-    "this falls short of what the engine found before the move.",
+    "the opponent's last move left a chance here, and this lets it pass.",
+    "the opponent had just gone wrong, and this hands the advantage back.",
+    "there was something to punish in the opponent's last move, and this misses it.",
+    "the opening the opponent left is gone after this move.",
+    "this lets the opponent's mistake go unpunished.",
+    "the opponent's slip deserved an answer, and this move does not give one.",
 ];
 
 /// A missed mate in one: {san} mated at once.
@@ -474,6 +476,16 @@ pub(crate) const STAKES_MATE_NEXT: &[&str] = &[
     "The opponent can now mate in one move.",
     "Mate in one is now on the board for the opponent.",
     "One move from the opponent ends the game: {san2}.",
+];
+
+/// The why sentence already named the mate in one, and the mover was winning before the move.
+pub(crate) const STAKES_MATE_NEXT_FROM_WINNING: &[&str] = &[
+    "You were winning before this move, and it throws the whole game away.",
+    "A won position turns into a lost one in a single move.",
+    "Until this move the game was yours to win.",
+    "This loses a game that was already won.",
+    "You were winning a move ago; now the game is over.",
+    "A winning position is thrown away on the spot.",
 ];
 
 /// The why sentence already named the mate in one, and the mover was better before the move.
@@ -740,6 +752,7 @@ pub(crate) const STAKES_GOOD_HANGS_ON: &[&str] = &[
 #[cfg(test)]
 pub(crate) const STAKES_POOLS: &[(&str, &[&str])] = &[
     ("mate next", STAKES_MATE_NEXT),
+    ("mate next from winning", STAKES_MATE_NEXT_FROM_WINNING),
     ("mate next from ahead", STAKES_MATE_NEXT_FROM_AHEAD),
     ("mate next from open", STAKES_MATE_NEXT_FROM_OPEN),
     ("mate against", STAKES_MATE_AGAINST),

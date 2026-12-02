@@ -1,13 +1,13 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-8",
+  "rules_version": "openply-grading-9",
   "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
     "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
     "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture, not below 0.37 EP, no routine check evasion or queen-winning capture, and no decided position with a playable alternative (review-spec 3.7)",
-    "miss": "chess.com's own labels (review-spec 3.7): loss >= 0.20 and EP after <= 0.30; chess.com's Miss prose (R3 1.2). WintrChess's give-back rule is retired (GradeTuning::miss_give_back_enabled)."
+    "miss": "chess.com's Miss prose, read strictly (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-9: the opponent's previous move lost >= 0.10 (or the mover had a forced mate), the move loses >= 0.10, gives back at least half the gift, and ends no more than 0.05 below where the mover stood before it. A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss."
   },
   "how_to_use": "Build MoveFacts from the facts object, call the classifier, and compare class and overridden_band against the expectation. Every case is a pure function of the facts.",
   "cases": [
@@ -211,7 +211,7 @@
     },
     {
       "name": "blunder_deep",
-      "rationale": "0.45 EP lost, landing at an equal position, is a Blunder band loss (landing at or below 0.30 would be a Miss).",
+      "rationale": "0.45 EP lost, landing at an equal position, with no chance to miss, is a Blunder band loss.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -660,8 +660,8 @@
       "expected_overridden_band": null
     },
     {
-      "name": "miss_landing_zone",
-      "rationale": "A loss of at least 0.20 that leaves the mover at or below 0.30 is a Miss (fitted on chess.com's own labels, review-spec 3.7).",
+      "name": "collapse_with_nothing_to_miss_is_a_blunder",
+      "rationale": "A loss of 0.55 into a losing position, with no opponent error to capitalise on, is a Blunder. grading-6..8 called it a Miss (chess.com's labels); grading-9 reserves Miss for a missed chance.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -674,39 +674,57 @@
         "missed_forced_win": false,
         "rating": 1500
       },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_gift_handed_back",
+      "rationale": "The opponent's previous move gave away 0.30 and this move gives all of it back: a chance missed, not a new error.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.8,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.3,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
       "expected_class": "miss",
       "expected_overridden_band": "blunder"
     },
     {
       "name": "miss_at_the_loss_floor",
-      "rationale": "Loss 0.20 and EP after 0.30 are both inclusive edges of the Miss test.",
+      "rationale": "Loss 0.10 is the inclusive floor of the Miss test, here giving back all of a 0.10 gift.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
-        "ep_before": 0.5,
-        "ep_after": 0.3,
+        "ep_before": 0.6,
+        "ep_after": 0.5,
         "ep_second_best": null,
         "sacrificed_material": 0,
-        "opponent_prev_loss": 0.0,
+        "opponent_prev_loss": 0.1,
         "missed_forced_win": false,
         "rating": 1500
       },
       "expected_class": "miss",
-      "expected_overridden_band": "mistake"
+      "expected_overridden_band": "inaccuracy"
     },
     {
-      "name": "miss_not_while_still_equal",
-      "rationale": "The same loss that stays above 0.30 is a plain Blunder.",
+      "name": "miss_not_when_the_move_does_harm_of_its_own",
+      "rationale": "The gift took the mover from 0.50 to 0.80; dropping to 0.20 is worse than before the gift, so the move made a new error: a Blunder.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
-        "ep_before": 0.9,
-        "ep_after": 0.4,
+        "ep_before": 0.8,
+        "ep_after": 0.2,
         "ep_second_best": null,
         "sacrificed_material": 0,
-        "opponent_prev_loss": 0.0,
+        "opponent_prev_loss": 0.3,
         "missed_forced_win": false,
         "rating": 1500
       },
@@ -714,26 +732,8 @@
       "expected_overridden_band": null
     },
     {
-      "name": "miss_not_below_the_loss_floor",
-      "rationale": "Landing in the losing zone with less than 0.20 lost is only a Mistake.",
-      "facts": {
-        "legal_moves": 30,
-        "in_book": false,
-        "is_engine_best": false,
-        "ep_before": 0.45,
-        "ep_after": 0.28,
-        "ep_second_best": null,
-        "sacrificed_material": 0,
-        "opponent_prev_loss": 0.0,
-        "missed_forced_win": false,
-        "rating": 1500
-      },
-      "expected_class": "mistake",
-      "expected_overridden_band": null
-    },
-    {
-      "name": "miss_ignores_the_opponents_previous_move",
-      "rationale": "The give-back test is retired: an opponent error does not turn a 0.07 loss into a Miss.",
+      "name": "miss_not_for_a_small_slip_after_a_gift",
+      "rationale": "A 0.07 loss after an opponent error is graded by its loss: an Inaccuracy, not a Miss.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -751,7 +751,7 @@
     },
     {
       "name": "missed_win_flag_is_a_blunder",
-      "rationale": "chess.com labels a thrown-away forced win a Blunder, not a Miss (review-spec 3.7).",
+      "rationale": "A decisive advantage thrown away with no opponent gift and no forced mate is graded by its loss: a Blunder (miss_on_missed_win is off).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,

@@ -311,6 +311,8 @@ fn situation(ctx: &PlyCtx) -> Situation {
         MoveClass::Forced => Situation::Forced,
         MoveClass::Inaccuracy => Situation::Error(cause(ctx)),
         MoveClass::Mistake | MoveClass::Blunder => Situation::Error(cause(ctx)),
+        // A Miss lets a chance go; if the move also allows mate, the mate is the story.
+        MoveClass::Miss if ctx.mate_reply.is_some() => Situation::Error(Cause::Mate),
         MoveClass::Miss => Situation::Error(Cause::Tactic),
     }
 }

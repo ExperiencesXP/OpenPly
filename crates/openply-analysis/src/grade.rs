@@ -4,9 +4,9 @@
 //! Every threshold below carries its source. The loss bands are chess.com's published Expected
 //! Points table (`https://support.chess.com/en/articles/8572705`, fetched and confirmed by the
 //! orchestrator: R3 §1.1 and the research ledger). The special-class rules are chess.com's
-//! published *text* (§1.1/§1.2) plus WintrChess's 70-140 % give-back test for Miss (R3 §4.1,
-//! `wintrchess-lib/src/classify/lib/classifications/miss-move.ts`). chess.com publishes no maths
-//! for these, so each numeric choice is marked as ours.
+//! published *text* (§1.1/§1.2). Miss follows that text strictly (rules `openply-grading-9`): a
+//! chance the opponent handed over, or a forced mate, that the move lets slip without new damage of
+//! its own. chess.com publishes no maths for these, so each numeric choice is marked as ours.
 //!
 //! **Boundary convention.** chess.com's table overlaps at every seam. OpenPly uses
 //! *upper bound inclusive*: `loss <= 0.02` is Excellent, `0.02 < loss <= 0.05` is Good, and so on.
@@ -79,22 +79,28 @@ pub const GREAT_CHECK_MIN_LEGAL_MOVES: u32 = 4;
 /// `Great`: a check evasion winning more than a pawn may still be a critical tactic.
 pub const GREAT_CHECK_MAX_CAPTURE_GAIN: i32 = 1;
 
-/// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1).
+/// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1) for it to
+/// count as a chance.
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
-/// `Miss`: the move must give back at least this share of the opponent's gift (WintrChess's rule,
-/// R3 §4.1).
-pub const MISS_GIVE_BACK_MIN: f64 = 0.70;
-/// `Miss`: and at most this share of it.
-pub const MISS_GIVE_BACK_MAX: f64 = 1.40;
+/// `Miss`: the move must lose more than an Inaccuracy's worth: a small slip after an opponent's
+/// error is graded by its loss like any other move (ours).
+pub const MISS_MIN_LOSS_EP: f64 = 0.10;
+/// `Miss`: the move must give back at least half of the opponent's gift. Keeping most of it is
+/// still capitalising, if imperfectly (ours; WintrChess uses 70 %, R3 §4.1).
+pub const MISS_GIVE_BACK_MIN: f64 = 0.50;
+/// `Miss`: the move may leave the mover at most this much EP (a Good-sized slip) below where they
+/// stood before the opponent's error. Beyond that the move did harm of its own, and the loss bands
+/// call it what it is, usually a Blunder (ours; replaces WintrChess's 140 % ceiling, which on a
+/// large gift let a move that turned an equal game into a lost one count as a Miss).
+pub const MISS_OVERSHOOT_MAX_EP: f64 = 0.05;
 
 /// Forced mates and scores beyond the Lichess ceiling (+-1000 cp) all map to the same expected
 /// points, so EP alone cannot see a move that allows mate from -14 or throws a forced mate away.
 /// Lichess handles exactly these cases with explicit mate rules (`MateAdvice`,
 /// `lila/modules/tree/src/main/Advice.scala`, fetched 2026-11-24); OpenPly ports them below.
 ///
-/// Allowing a forced mate this short is always a Blunder, whatever the evaluation before. This is
-/// OpenPly's rule (Alexander, 2026-11-24: a move that allows mate in one "is a blunder, very
-/// obviously not the best move"); Lichess would only call it an inaccuracy from below -9.99.
+/// Retired with rules `openply-grading-6` (the lost-position rows follow chess.com's labels); from
+/// a position that was not lost every created mate is a Blunder (`mate_blunder_above_cp`).
 pub const MATE_CREATED_ALWAYS_BLUNDER_WITHIN: u32 = 3;
 /// Lichess `MateCreated`: a longer mate created from below this (mover's cp) is an Inaccuracy.
 pub const MATE_CREATED_INACCURACY_BELOW_CP: i32 = -999;
@@ -102,8 +108,8 @@ pub const MATE_CREATED_INACCURACY_BELOW_CP: i32 = -999;
 pub const MATE_CREATED_MISTAKE_BELOW_CP: i32 = -700;
 /// Lichess `MateLost`: a forced mate given up while still above this (mover's cp) is an Inaccuracy.
 pub const MATE_LOST_INACCURACY_ABOVE_CP: i32 = 999;
-/// Lichess `MateLost`: …above this a Mistake. Below it Lichess says Blunder; OpenPly says Miss,
-/// chess.com's class for "missed a forced mate or a decisive win".
+/// Lichess `MateLost`: …above this a Mistake; below it a Blunder. OpenPly grades a thrown-away mate
+/// by the loss bands, and calls it a Miss when the mover is not left worse than equal.
 pub const MATE_LOST_MISTAKE_ABOVE_CP: i32 = 700;
 /// Beyond the ceiling EP cannot tell scores apart, so a non-engine move only ties for `Best` when
 /// the raw engine score drops by at most this many centipawns (ours).
@@ -191,9 +197,11 @@ pub fn tie_refused_with(before: Score, after: Score, tuning: &GradeTuning) -> bo
         && (score_rank(before) - score_rank(after)) as f64 > tuning.saturated_tie_cp
 }
 
-/// Class of a move that walks into a forced mate from a centipawn score (rules `openply-grading-6`,
-/// fitted on chess.com's own labels, `docs/review-spec.md` section 3.7): from a position that was
-/// not lost it is a `Miss`; from a lost one a mate in `mate_short_moves` or fewer is a `Mistake`, a
+/// Class of a move that walks into a forced mate from a centipawn score. From a position that was
+/// not lost it is a `Blunder`: the move created the mate, it did not merely miss something (rules
+/// `openply-grading-9`; chess.com labels most of these Miss, which reads a self-inflicted loss as
+/// a missed chance). From a lost one (`openply-grading-6`, fitted on chess.com's own labels,
+/// `docs/review-spec.md` section 3.7) a mate in `mate_short_moves` or fewer is a `Mistake`, a
 /// longer one an `Inaccuracy`, and from deep in the lost zone only a `Good`. A mate the mover had
 /// and walks into the other side's is a `Blunder`.
 fn mate_created_class(mate_in: u32, before_cp: Option<i32>, t: &GradeTuning) -> MoveClass {
@@ -201,8 +209,8 @@ fn mate_created_class(mate_in: u32, before_cp: Option<i32>, t: &GradeTuning) -> 
         return MoveClass::Blunder;
     };
     let cp = f64::from(cp) * t.curve.engine_cp_scale;
-    if cp >= t.mate_miss_above_cp {
-        MoveClass::Miss
+    if cp >= t.mate_blunder_above_cp {
+        MoveClass::Blunder
     } else if f64::from(mate_in) <= t.mate_short_moves {
         MoveClass::Mistake
     } else if cp < t.mate_good_below_cp {
@@ -476,32 +484,42 @@ fn changes_outcome_band(facts: &MoveFacts, t: &GradeTuning) -> bool {
         .is_some_and(|second| outcome_band_with(facts.ep_after, t) > outcome_band_with(second, t))
 }
 
-/// `Miss`. chess.com publishes only prose ("fail to capitalize on your opponent's mistake ... often
-/// resulting in an equal or worse outcome"). Its own labels (77,696 moves, `docs/review-spec.md`
-/// section 3.7) show the label is a *landing zone*, not a give-back: a move that loses at least
-/// `miss_min_loss_ep` and ends with the mover at or below `miss_max_after_ep` is a Miss, whether or
-/// not the opponent just erred (71 % of those Misses follow an error-free move). WintrChess's 70-140 %
-/// give-back test is kept behind `miss_give_back_enabled` for comparison.
+/// `Miss`: a chance the move fails to take. chess.com's prose: "fail to capitalize on your
+/// opponent's mistake ... often resulting in an equal or worse outcome" (R3 §1.2). A Miss is an
+/// omission, never a fresh error, so all of these hold (rules `openply-grading-9`):
+///
+/// - **There was a chance**: the opponent's previous move gave away at least
+///   `miss_min_opponent_loss_ep`, or the mover had a forced mate (or, with `miss_on_missed_win`, a
+///   decisive advantage).
+/// - **The move let it go**: it loses at least `miss_min_loss_ep`, and, for a gift, gives back at
+///   least `miss_give_back_min` of it.
+/// - **And did no harm of its own**: for a gift, the mover ends at most `miss_overshoot_max_ep`
+///   below where they stood before it; for a mate, the mover is not left losing.
+///
+/// A move that fails any of these is graded by its loss: collapsing a sound position, hanging a
+/// piece or walking into mate is a Blunder, not a Miss. (`openply-grading-6` through `-8` called
+/// every collapse into a losing position a Miss, matching chess.com's labels; most of those are
+/// blunders.)
 fn is_miss(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
-    if t.miss_on_missed_win > 0.0 && facts.missed_forced_win {
-        return true;
-    }
-    // A forced mate thrown away into a lost position is a Blunder in chess.com's labels (15 of 15).
-    let mate_given_up = matches!(facts.mate_change, MateChange::Lost { .. });
-    if !mate_given_up
-        && loss >= t.miss_min_loss_ep - EDGE_EPS
-        && facts.ep_after <= t.miss_max_after_ep + EDGE_EPS
-        && facts.ep_before >= t.miss_min_before_ep - EDGE_EPS
-    {
-        return true;
-    }
-    if t.miss_give_back_enabled <= 0.0
-        || facts.opponent_prev_loss < t.miss_min_opponent_loss_ep - EDGE_EPS
-    {
+    if facts.is_engine_best || loss < t.miss_min_loss_ep - EDGE_EPS {
         return false;
     }
-    let give_back = loss / facts.opponent_prev_loss;
-    (t.miss_give_back_min - EDGE_EPS..=t.miss_give_back_max + EDGE_EPS).contains(&give_back)
+    if matches!(facts.mate_change, MateChange::Created { .. }) {
+        return false;
+    }
+    let not_losing_after = facts.ep_after >= t.losing_below_ep - EDGE_EPS;
+    let had_mate = matches!(facts.mate_change, MateChange::Lost { .. });
+    let had_win = t.miss_on_missed_win > 0.0 && facts.missed_forced_win;
+    if (had_mate || had_win) && not_losing_after {
+        return true;
+    }
+    let gift = facts.opponent_prev_loss;
+    if gift < t.miss_min_opponent_loss_ep - EDGE_EPS {
+        return false;
+    }
+    let gave_back_enough = loss >= t.miss_give_back_min * gift - EDGE_EPS;
+    let no_harm_of_its_own = loss <= gift + t.miss_overshoot_max_ep + EDGE_EPS;
+    gave_back_enough && no_harm_of_its_own
 }
 
 #[cfg(test)]
@@ -770,41 +788,63 @@ mod tests {
     }
 
     #[test]
-    fn miss_is_a_big_loss_that_lands_in_a_losing_position() {
-        // Fitted on chess.com's own labels: loss >= 0.20 and EP after <= 0.30.
-        let f = facts(0.80, 0.25);
+    fn a_collapse_with_no_chance_to_miss_is_a_blunder() {
+        // grading-6..8 called this a Miss (chess.com's labels); nothing was there to miss, so the
+        // move is graded by what it threw away.
+        let c = classify(&facts(0.80, 0.25));
+        assert_eq!(c.class, MoveClass::Blunder);
+        assert_eq!(c.overridden_band, None);
+        assert_eq!(classify(&facts(0.90, 0.40)).class, MoveClass::Blunder);
+        assert_eq!(classify(&facts(0.45, 0.28)).class, MoveClass::Mistake);
+    }
+
+    #[test]
+    fn miss_is_an_opponent_gift_handed_back() {
+        // The opponent's error took White from 0.50 to 0.80; the move gives it all back.
+        let mut f = facts(0.80, 0.50);
+        f.opponent_prev_loss = 0.30;
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Miss);
         assert_eq!(c.overridden_band, Some(MoveClass::Blunder));
-        // The same loss that stays above 0.30 is a Blunder instead.
-        assert_eq!(classify(&facts(0.90, 0.40)).class, MoveClass::Blunder);
-        // Landing in the losing zone with less than 0.20 lost is only a Mistake.
-        assert_eq!(classify(&facts(0.45, 0.28)).class, MoveClass::Mistake);
-        // The opponent's previous move does not matter (71 % of chess.com's Misses follow none).
-        let mut f = facts(0.80, 0.25);
-        f.opponent_prev_loss = 0.0;
+        // Giving back a Mistake-sized gift is a Miss too.
+        let mut f = facts(0.62, 0.50);
+        f.opponent_prev_loss = 0.12;
         assert_eq!(classify(&f).class, MoveClass::Miss);
-    }
-
-    #[test]
-    fn the_give_back_test_is_available_but_off() {
+        // A small slip after the gift is graded by its loss.
         let mut f = facts(0.80, 0.73);
-        f.opponent_prev_loss = 0.10;
+        f.opponent_prev_loss = 0.30;
         assert_eq!(classify(&f).class, MoveClass::Inaccuracy);
-        let tuning = GradeTuning {
-            miss_give_back_enabled: 1.0,
-            ..GradeTuning::default()
-        };
-        let c = classify_with(&f, &tuning);
-        assert_eq!(c.class, MoveClass::Miss);
-        assert_eq!(c.overridden_band, Some(MoveClass::Inaccuracy));
-        f.ep_after = 0.65;
-        assert_eq!(classify_with(&f, &tuning).class, MoveClass::Mistake);
+        // Keeping most of a big gift is still capitalising: a Mistake, not a Miss.
+        let mut f = facts(0.95, 0.80);
+        f.opponent_prev_loss = 0.45;
+        assert_eq!(classify(&f).class, MoveClass::Mistake);
     }
 
     #[test]
-    fn a_missed_forced_win_is_a_blunder_unless_asked_otherwise() {
-        // chess.com labels thrown-away mates and decisive wins Blunders, not Misses.
+    fn a_move_that_gives_back_more_than_the_gift_is_a_blunder() {
+        // The opponent's error took White from 0.50 to 0.80, and the move drops to 0.20: worse
+        // than before the gift, so the move did harm of its own.
+        let mut f = facts(0.80, 0.20);
+        f.opponent_prev_loss = 0.30;
+        assert_eq!(classify(&f).class, MoveClass::Blunder);
+        // Within a Good-sized slip of the pre-gift position is still a Miss.
+        f.ep_after = 0.45;
+        assert_eq!(classify(&f).class, MoveClass::Miss);
+        f.ep_after = 0.44;
+        assert_eq!(classify(&f).class, MoveClass::Blunder);
+    }
+
+    #[test]
+    fn the_engine_move_is_never_a_miss() {
+        let mut f = facts(0.80, 0.50);
+        f.opponent_prev_loss = 0.30;
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        assert_eq!(classify(&f).class, MoveClass::Best);
+    }
+
+    #[test]
+    fn a_thrown_away_decisive_advantage_is_a_blunder_unless_asked_otherwise() {
         let mut f = facts(0.92, 0.70);
         f.missed_forced_win = true;
         assert_eq!(classify(&f).class, MoveClass::Blunder);
@@ -815,6 +855,9 @@ mod tests {
         let c = classify_with(&f, &tuning);
         assert_eq!(c.class, MoveClass::Miss);
         assert_eq!(c.overridden_band, Some(MoveClass::Blunder));
+        // Even then, landing in a lost position is a Blunder.
+        f.ep_after = 0.20;
+        assert_eq!(classify_with(&f, &tuning).class, MoveClass::Blunder);
     }
 
     #[test]
@@ -873,13 +916,18 @@ mod tests {
     }
 
     #[test]
-    fn allowing_a_short_mate_is_a_miss_or_a_mistake_never_good() {
+    fn allowing_a_short_mate_is_a_blunder_or_a_mistake_never_good() {
         use Score::{Cp, Mate};
-        // From a position that was not lost it is a Miss (chess.com: 100 % of 75 labels).
-        for before in [Cp(150), Cp(-250)] {
+        // From a position that was not lost it is a Blunder: the move created the mate, it did not
+        // miss anything (grading-9; chess.com labels these Miss).
+        for before in [Cp(900), Cp(150), Cp(-250)] {
             for mate_in in 1..=3 {
                 let c = classify(&mate_facts(before, Mate(-mate_in)));
-                assert_eq!(c.class, MoveClass::Miss, "{before:?} -> mated in {mate_in}");
+                assert_eq!(
+                    c.class,
+                    MoveClass::Blunder,
+                    "{before:?} -> mated in {mate_in}"
+                );
             }
         }
         // From a lost one a Mistake, however lost (100 % of 228 labels, -300 to -1600 cp).
@@ -917,25 +965,26 @@ mod tests {
         );
         assert_eq!(
             classify(&mate_facts(Cp(-300), Mate(-8))).class,
-            MoveClass::Miss
+            MoveClass::Blunder
         );
         assert_eq!(
             classify(&mate_facts(Cp(50), Mate(-8))).class,
-            MoveClass::Miss
+            MoveClass::Blunder
         );
     }
 
     #[test]
     fn giving_up_a_forced_mate_is_graded_by_what_is_left() {
         use Score::{Cp, Mate};
-        // The plain EP bands decide (chess.com: Good for 160 of 202 mates thrown away into
-        // +900..+1200, Blunder at +300 and below; never Miss, never Best).
+        // Still clearly winning: the EP bands decide (chess.com: Good for 160 of 202 mates thrown
+        // away into +900..+1200). A Mistake-sized loss or more that leaves the mover at least
+        // equal missed the mate (grading-9); landing in a lost position is a Blunder.
         for (after, class) in [
             (Cp(1911), MoveClass::Good),
             (Cp(1000), MoveClass::Good),
             (Cp(700), MoveClass::Inaccuracy),
-            (Cp(300), MoveClass::Mistake),
-            (Cp(0), MoveClass::Blunder),
+            (Cp(300), MoveClass::Miss),
+            (Cp(0), MoveClass::Miss),
             (Cp(-600), MoveClass::Blunder),
         ] {
             assert_eq!(
@@ -1049,12 +1098,9 @@ mod tests {
     #[test]
     fn mate_rules_record_an_override_only_when_they_change_the_band() {
         use Score::{Cp, Mate};
-        // -0.80 -> mated in one: the band says Blunder, the mate rule says Miss (not lost before).
+        // -0.80 -> mated in one: the band and the mate rule both say Blunder.
         let c = classify(&mate_facts(Cp(-80), Mate(-1)));
-        assert_eq!(
-            (c.class, c.overridden_band),
-            (MoveClass::Miss, Some(MoveClass::Blunder))
-        );
+        assert_eq!((c.class, c.overridden_band), (MoveClass::Blunder, None));
         // -13.99 -> mated in one: the band only says Good (EP is nearly flat down there); the mate
         // rule says Mistake.
         let c = classify(&mate_facts(Cp(-1399), Mate(-1)));
