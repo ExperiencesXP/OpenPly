@@ -29,6 +29,62 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
 }
 
 #[test]
+fn pgn_edits_keep_the_first_original_and_are_not_merged_away_by_sync() {
+    let (dir, archive) = open_temp();
+    let mut incoming = game("lichess:original");
+    incoming.pgn = "1. e4 e5 2. Nf3 Nc6 *\r\n".into();
+    let id = archive.upsert_game(&incoming).unwrap().game_id;
+    archive.set_favourite(&id, true).unwrap();
+    archive
+        .put_analysis(&analysis(
+            id.as_str(),
+            AnalysisStatus::Complete,
+            18,
+            None,
+            None,
+        ))
+        .unwrap();
+    archive
+        .put_evals(&evals(id.as_str(), "stockfish-wasm", 18))
+        .unwrap();
+
+    let original = archive.get_game(&id).unwrap().unwrap();
+    let mut edited = original.clone();
+    edited.white.name = "Display name".into();
+    edited.pgn = "[White \"Display name\"]\n\n1. e4 e5 2. Nf3 Nc6 *".into();
+    assert!(!archive.save_game_pgn(&original, &edited).unwrap());
+    assert!(archive.get_analysis(&id, None).unwrap().is_some());
+
+    let previous = archive.get_game(&id).unwrap().unwrap();
+    edited.moves.truncate(2);
+    edited.pgn = "[White \"Display name\"]\n\n1. e4 e5 *".into();
+    assert!(archive.save_game_pgn(&previous, &edited).unwrap());
+    assert!(archive.save_game_pgn(&original, &edited).is_err());
+    assert!(archive.get_analysis(&id, None).unwrap().is_none());
+    assert!(archive.get_evals(&id, None).unwrap().is_none());
+    let link_host = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
+    let stale_evals = evals(id.as_str(), "stockfish-wasm", 18);
+    let stale_analysis = analysis(id.as_str(), AnalysisStatus::Complete, 18, None, None);
+    assert!(
+        !link_host
+            .put_game_analysis(&original, &stale_evals, Some(&stale_analysis))
+            .unwrap()
+    );
+    assert!(archive.get_analysis(&id, None).unwrap().is_none());
+    assert!(archive.get_evals(&id, None).unwrap().is_none());
+    assert_eq!(archive.upsert_game(&incoming).unwrap().game_id, id);
+    drop(archive);
+
+    let reopened = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
+    let saved = reopened.get_game(&id).unwrap().unwrap();
+    assert_eq!(saved.pgn, edited.pgn);
+    assert_eq!(saved.white.name, "Display name");
+    assert_eq!(saved.moves.len(), 2);
+    assert!(saved.favourite);
+    assert_eq!(reopened.original_pgn(&id).unwrap(), Some(incoming.pgn));
+}
+
+#[test]
 fn legacy_sync_cursor_is_retained_and_the_new_checkpoint_is_committed_once() {
     use openply_core::archive::AccountSyncCheckpoint;
 

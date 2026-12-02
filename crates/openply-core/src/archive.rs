@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rusqlite::named_params;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, Transaction, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params_from_iter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 /// Provider-specific progress, committed only after an entire successful sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,7 +373,12 @@ impl Archive {
                 let mut stored = self
                     .load_game(&id)?
                     .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
-                let changed = merge_missing(&mut stored, game);
+                let changed = if self.original_pgn(&id)?.is_some() {
+                    // A local edit is authoritative, including fields the user explicitly cleared.
+                    merge_alternates(&mut stored, game)
+                } else {
+                    merge_missing(&mut stored, game)
+                };
                 self.replace_row(&tx, &stored)?;
                 self.replace_tags(&tx, &stored)?;
                 self.replace_alternates(&tx, &stored)?;
@@ -406,6 +411,51 @@ impl Archive {
             }
             None => Ok(None),
         }
+    }
+
+    /// The PGN saved before the first local edit, addressed by the primary game id.
+    pub fn original_pgn(&self, id: &GameId) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT pgn FROM original_game_pgns WHERE game_id = ?1",
+                [id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Save a parsed edit and preserve the original in the same transaction.
+    pub fn save_game_pgn(&self, previous: &Game, edited: &Game) -> Result<bool> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let stored = self.stored_game(&previous.id)?;
+        if stored.pgn != previous.pgn || stored.updated_at != previous.updated_at {
+            return Err(CoreError::Invalid(
+                "This game changed in the library. Reopen the PGN editor to load the latest version.".into(),
+            ));
+        }
+
+        let mut game = edited.clone();
+        game.id = stored.id;
+        game.alternate_ids = stored.alternate_ids;
+        game.tags = stored.tags;
+        game.favourite = stored.favourite;
+        game.user_color = stored.user_color;
+        let analysis_invalidated = !previous.analysis_inputs_match(&game);
+        tx.execute(
+            "INSERT OR IGNORE INTO original_game_pgns (game_id, pgn) VALUES (?1, ?2)",
+            rusqlite::params![game.id.as_str(), stored.pgn],
+        )?;
+        self.replace_row(&tx, &game)?;
+        if analysis_invalidated {
+            tx.execute(
+                "DELETE FROM analyses WHERE game_id = ?1",
+                [game.id.as_str()],
+            )?;
+            tx.execute("DELETE FROM evals WHERE game_id = ?1", [game.id.as_str()])?;
+        }
+        tx.commit()?;
+        Ok(analysis_invalidated)
     }
 
     /// Resolve any known id (primary or alternate) to the stored primary id.
@@ -643,6 +693,27 @@ impl Archive {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Store results from a job that may have overlapped a PGN edit in another process.
+    /// Returns false if the job used inputs that the edit replaced.
+    pub fn put_game_analysis(
+        &self,
+        game: &Game,
+        evals: &GameEvals,
+        analysis: Option<&GameAnalysis>,
+    ) -> Result<bool> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let stored = self.stored_game(&game.id)?;
+        if !stored.analysis_inputs_match(game) && self.original_pgn(&stored.id)?.is_some() {
+            return Ok(false);
+        }
+        self.put_evals(evals)?;
+        if let Some(analysis) = analysis {
+            self.put_analysis(analysis)?;
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Best stored analysis: the deepest Complete one, else the deepest Partial one.
@@ -1238,6 +1309,14 @@ fn migrate(conn: &Connection) -> Result<()> {
         if found < 6 {
             tx.execute_batch("ALTER TABLE accounts ADD COLUMN sync_checkpoint TEXT;")?;
         }
+        if found < 7 {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS original_game_pgns (
+                    game_id TEXT PRIMARY KEY NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                    pgn TEXT NOT NULL
+                );",
+            )?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -1261,10 +1340,7 @@ fn normalize_for_insert(game: &Game) -> Game {
     stored
 }
 
-/// Fills fields the stored copy lacks from the incoming copy. Returns whether anything changed.
-fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
-    let mut changed = false;
-
+fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
     let mut alternates: Vec<String> = stored.alternate_ids.clone();
     alternates.push(incoming.id.0.clone());
     alternates.extend(incoming.alternate_ids.iter().cloned());
@@ -1273,10 +1349,16 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         .into_iter()
         .filter(|id| id != stored.id.as_str())
         .collect::<Vec<_>>();
-    if merged != stored.alternate_ids {
-        stored.alternate_ids = merged;
-        changed = true;
+    if merged == stored.alternate_ids {
+        return false;
     }
+    stored.alternate_ids = merged;
+    true
+}
+
+/// Fills fields the stored copy lacks from the incoming copy. Returns whether anything changed.
+fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
+    let mut changed = merge_alternates(stored, incoming);
 
     if stored.moves.is_empty() && !incoming.moves.is_empty() {
         stored.moves = incoming.moves.clone();

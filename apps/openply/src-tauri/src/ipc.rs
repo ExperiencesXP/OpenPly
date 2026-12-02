@@ -18,8 +18,8 @@ use tauri::State;
 
 use crate::bundle::ReviewBundle;
 use crate::commands::{
-    AccountView, Backend, BatchReport, BranchGrade, EngineReport, GameListItem, ImportOutcome,
-    LinkHostReport, SyncOutcome,
+    AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineReport, GameListItem,
+    ImportOutcome, LinkHostReport, PgnEditOutcome, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -192,6 +192,21 @@ pub async fn set_settings(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn get_sealed_live_warning(state: Shared<'_>) -> Result<SealedLiveWarning, AppError> {
     Ok(state.get_sealed_live_warning())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_editable_pgn(state: Shared<'_>, id: String) -> Result<EditablePgn, AppError> {
+    state.get_editable_pgn(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_game_pgn(
+    state: Shared<'_>,
+    id: String,
+    expected_pgn: String,
+    pgn: String,
+) -> Result<PgnEditOutcome, AppError> {
+    state.save_game_pgn(&id, &expected_pgn, &pgn)
 }
 
 #[tauri::command(rename_all = "snake_case")]

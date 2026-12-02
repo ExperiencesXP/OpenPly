@@ -95,6 +95,21 @@ describe('PreviewSource archive', () => {
     expect(report.games_unattributed).toBe(rows.length - attributed);
   });
 
+  it('edits a library PGN in place and keeps the original available', async () => {
+    const src = new PreviewSource(3, 0);
+    const [row] = await src.listLibrary({ limit: 1 });
+    const first = await src.getEditablePgn(row!.id);
+    const renamed = first.pgn.replace(/\[White "[^"]*"\]/, '[White "Edited White"]');
+    expect(renamed).not.toBe(first.pgn);
+    await expect(src.saveGamePgn(row!.id, first.pgn, renamed)).resolves.toEqual({
+      analysis_invalidated: false, original_pgn: first.pgn,
+    });
+    expect((await src.getGame(row!.id)).white.name).toBe('Edited White');
+    await expect(src.saveGamePgn(row!.id, first.pgn, '1. e4 *')).rejects.toThrow('changed in the library');
+    await expect(src.saveGamePgn(row!.id, renamed, '1. e5 *')).rejects.toThrow();
+    expect(await src.getEditablePgn(row!.id)).toEqual({ pgn: renamed, original_pgn: first.pgn });
+  });
+
   it('toggles favourites and filters on them', async () => {
     const src = new PreviewSource(10, 0);
     const [first] = await src.listLibrary({ limit: 1 });

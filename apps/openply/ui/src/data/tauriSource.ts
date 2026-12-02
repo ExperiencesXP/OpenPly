@@ -7,7 +7,9 @@ import type {
   AppSource,
   BatchReport,
   DeepLinkEvent,
+  EditablePgn,
   EngineStatus,
+  PgnEditOutcome,
   GameQuery,
   ImportOutcome,
   LibraryRow,
@@ -165,6 +167,14 @@ export class TauriSource implements AppSource {
 
   async saveReviewBookmarks(items: ReviewBookmark[]): Promise<void> {
     await call<void>('save_review_bookmarks', { items });
+  }
+
+  getEditablePgn(id: string): Promise<EditablePgn> {
+    return call<EditablePgn>('get_editable_pgn', { id });
+  }
+
+  saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome> {
+    return call<PgnEditOutcome>('save_game_pgn', { id, expected_pgn: expectedPgn, pgn });
   }
 
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome> {
