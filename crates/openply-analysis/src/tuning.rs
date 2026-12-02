@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-8`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-9`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -136,7 +136,7 @@ pub struct GradeTuning {
     pub great_check_max_capture_gain: f64,
     /// `Great`: a check evasion with at least this many legal replies is routine at low EP.
     pub great_check_min_legal_moves: f64,
-    /// `Miss`: the move must lose at least this much EP (a Mistake-sized loss or worse)...
+    /// `Miss`: the move must lose more than this much EP (exclusive: a Mistake-sized loss or worse)...
     pub miss_min_loss_ep: f64,
     /// ...must give back at least this share of the opponent's gift (when the chance was a gift)...
     pub miss_give_back_min: f64,

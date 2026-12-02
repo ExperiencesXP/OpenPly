@@ -70,7 +70,8 @@ still passes after a rule change without an edit is evidence that the rule did n
 `-9` makes Miss a missed chance only (an opponent's gift handed back, or a forced mate let go,
 with no new damage; docs/review-spec.md §3.8). A collapse with nothing to miss, and any mate walked
 into from a position that was not lost, is graded by its loss (usually Blunder). Cases that changed
-with it: the `miss_*` family (rewritten), `collapse_with_nothing_to_miss_is_a_blunder`, and
+with it: the `miss_*` family (rewritten; the loss floor is exclusive, so `miss_floor_is_exclusive`
+stays an Inaccuracy and `miss_just_above_the_floor` is a Miss), `collapse_with_nothing_to_miss_is_a_blunder`, and
 `short-game.json` ply 6 (Nf6, allowing Qxf7#: Miss → Blunder with cause `mate`).
 `-8` stores the tuned classification EP loss on each ply, so the per-move loss shown by the UI is
 exactly the loss that decided its class. Lichess before/after display EP and Lichess accuracy are

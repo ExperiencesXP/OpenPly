@@ -7,7 +7,7 @@
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
     "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
     "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture, not below 0.37 EP, no routine check evasion or queen-winning capture, and no decided position with a playable alternative (review-spec 3.7)",
-    "miss": "chess.com's Miss prose, read strictly (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-9: the opponent's previous move lost >= 0.10 (or the mover had a forced mate), the move loses >= 0.10, gives back at least half the gift, and ends no more than 0.05 below where the mover stood before it. A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss."
+    "miss": "chess.com's Miss prose, read strictly (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-9: the opponent's previous move lost >= 0.10 (or the mover had a forced mate), the move loses more than 0.10 (exclusive: exactly 0.10 is an Inaccuracy), gives back at least half the gift, and ends no more than 0.05 below where the mover stood before it. A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss."
   },
   "how_to_use": "Build MoveFacts from the facts object, call the classifier, and compare class and overridden_band against the expectation. Every case is a pure function of the facts.",
   "cases": [
@@ -696,8 +696,8 @@
       "expected_overridden_band": "blunder"
     },
     {
-      "name": "miss_at_the_loss_floor",
-      "rationale": "Loss 0.10 is the inclusive floor of the Miss test, here giving back all of a 0.10 gift.",
+      "name": "miss_floor_is_exclusive",
+      "rationale": "Giving back a 0.10 gift loses exactly 0.10, an Inaccuracy in the upper-bound-inclusive bands; a Miss needs a Mistake-sized loss, so this stays an Inaccuracy.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -710,8 +710,26 @@
         "missed_forced_win": false,
         "rating": 1500
       },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_just_above_the_floor",
+      "rationale": "Giving back all of a 0.11 gift loses 0.11, Mistake-sized: a Miss.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.61,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.11,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
       "expected_class": "miss",
-      "expected_overridden_band": "inaccuracy"
+      "expected_overridden_band": "mistake"
     },
     {
       "name": "miss_not_when_the_move_does_harm_of_its_own",
