@@ -48,7 +48,40 @@ function describeMove(uci: string, fen: string, san: string) {
   };
 }
 
-function moveTactic(played: NonNullable<ReturnType<typeof describeMove>>) {
+function fianchettoIdea({ move, chess }: NonNullable<ReturnType<typeof describeMove>>): Span[] | null {
+  const flank = move.to[0];
+  if (move.captured || (flank !== 'b' && flank !== 'g')) return null;
+  const white = move.color === 'w';
+  const wing = flank === 'g' ? 'kingside' : 'queenside';
+  const bishopFile = flank === 'g' ? 'f' : 'c';
+  const home: Square = `${bishopFile}${white ? '1' : '8'}`;
+  const entry: Square = `${flank}${white ? '2' : '7'}`;
+  if (move.piece === 'p' && move.from === entry) {
+    const bishop = chess.get(home);
+    return bishop?.type === 'b' && bishop.color === move.color
+      ? [t('The pawn clears '), sq(entry, entry), t(` for a possible ${wing} fianchetto.`)] : null;
+  }
+  if (move.piece !== 'b' || move.from !== home || move.to !== entry) return null;
+  const advancedPawn = (white ? ['3', '4'] : ['6', '5']).some(rank => {
+    const pawn = chess.get(`${flank}${rank}` as Square);
+    return pawn?.type === 'p' && pawn.color === move.color;
+  });
+  if (!advancedPawn) return null;
+
+  const why = [t('The bishop develops to '), sq(entry, entry),
+    t(`, completing the ${wing} fianchetto on the long diagonal.`)];
+  const inside: Square = `${bishopFile}${white ? '3' : '6'}`;
+  const blocker = chess.get(inside);
+  if (blocker) {
+    why.push(t(` The ${PIECE_NAMES[blocker.type]} on `), sq(inside, inside), t(' currently blocks the diagonal.'));
+  } else {
+    const centre: Square = `${flank === 'g' ? 'e' : 'd'}${white ? '4' : '5'}`;
+    why.push(t(' Its line reaches '), sq(centre, centre), t('.'));
+  }
+  return why;
+}
+
+function moveIdea(played: NonNullable<ReturnType<typeof describeMove>>) {
   const { move, chess } = played;
   if (chess.isGameOver()) return null;
   const nameOn = (square: Square) => sq(`${PIECE_NAMES[chess.get(square)!.type]} on ${square}`, square);
@@ -58,11 +91,14 @@ function moveTactic(played: NonNullable<ReturnType<typeof describeMove>>) {
       t(' and the '), nameOn(forks[1]!), t('.')] };
   }
   const pin = newPin(chess, move);
-  if (!pin) return null;
-  const { attacker, front, back } = pin;
-  const pinType = chess.get(back)!.type === 'k' ? 'an absolute pin' : 'a relative pin';
-  return { forks, why: [t('The '), nameOn(attacker), t(' holds the '), nameOn(front),
-    t(` in ${pinType} to the `), nameOn(back), t('.')] };
+  if (pin) {
+    const { attacker, front, back } = pin;
+    const pinType = chess.get(back)!.type === 'k' ? 'an absolute pin' : 'a relative pin';
+    return { forks, why: [t('The '), nameOn(attacker), t(' holds the '), nameOn(front),
+      t(` in ${pinType} to the `), nameOn(back), t('.')] };
+  }
+  const why = fianchettoIdea(played);
+  return why && !played.isCheck && !new Chess(move.before).inCheck() ? { forks, why } : null;
 }
 
 function pawnControls(square: string, color: 'w' | 'b'): string[] {
@@ -125,7 +161,7 @@ function bookWhy(
   game: Game,
   p: PlyAnalysis,
   played: NonNullable<ReturnType<typeof describeMove>>,
-  tactic = moveTactic(played),
+  idea = moveIdea(played),
 ): Span[] {
   const from = p.uci.slice(0, 2);
   const to = p.uci.slice(2, 4);
@@ -140,8 +176,8 @@ function bookWhy(
     return why;
   };
 
-  if (tactic) {
-    why.push(...tactic.why);
+  if (idea) {
+    why.push(...idea.why);
     return done();
   }
 
@@ -168,9 +204,6 @@ function bookWhy(
       why.push(t(` Moving off ${from} opens the ${bishop}-bishop’s diagonal.`));
     } else if (from[0] === 'c') {
       why.push(t(` Moving off ${from} opens the ${queen} queen’s queenside diagonal.`));
-    } else if (from[0] === 'g') {
-      const bishop = p.color === 'w' ? 'f1' : 'f8';
-      why.push(t(` The vacated ${from} square is available if the ${bishop}-bishop fianchettoes.`));
     }
     return done();
   }
@@ -277,12 +310,12 @@ function noteFor(
   const mover = p.color;
 
   const played = describeMove(p.uci, pos.fen_before, p.san);
-  const tactic = played && !retryEligible(cls) && cls !== 'forced' ? moveTactic(played) : null;
+  const idea = played && !retryEligible(cls) && cls !== 'forced' ? moveIdea(played) : null;
   const wasInCheck = played ? new Chess(pos.fen_before).inCheck() : false;
   const bestUci = p.best_uci;
   const best = bestUci ? describeMove(bestUci, pos.fen_before, bestUci) : null;
   const alternative = best && bestUci !== p.uci && (retryEligible(cls) || cls === 'good')
-    ? moveTactic(best) : null;
+    ? moveIdea(best) : null;
   // The engine's best reply after the played move = the best move of the next position.
   const reply =
     nextAn && nextPos && nextAn.best_uci ? describeMove(nextAn.best_uci, nextPos.fen_before, nextAn.best_uci) : null;
@@ -386,8 +419,8 @@ function noteFor(
       if (ifBest) better.push(t('; your score would have been '), ev(ifBest, mover));
       better.push(t('.'));
     }
-  } else if (tactic && cls !== 'book' && cls !== 'brilliant') {
-    why.push(...tactic.why);
+  } else if (idea && cls !== 'book' && cls !== 'brilliant') {
+    why.push(...idea.why);
   } else if (cls === 'brilliant') {
     const given = played?.move.piece ? PIECE_NAMES[played.move.piece] : 'piece';
     const got = played?.capturedName ?? 'nothing yet';
@@ -449,13 +482,13 @@ function noteFor(
       ),
     );
   } else if (cls === 'book') {
-    if (played) why.push(...bookWhy(game, p, played, tactic));
+    if (played) why.push(...bookWhy(game, p, played, idea));
     else why.push(t(`This follows ${game.opening?.name ?? 'the opening book'}.`));
   } else if (cls === 'forced') {
     why.push(t('The only legal move.'));
   }
 
-  if (cls === 'brilliant' && tactic) why.push(t(' '), ...tactic.why);
+  if (cls === 'brilliant' && idea) why.push(t(' '), ...idea.why);
   if (alternative && bestMoveSpan) {
     better.push(bestMoveSpan, t(' was better. '), ...alternative.why);
     if (ifBest) better.push(t(' Your score would have been '), ev(ifBest, mover), t('.'));
@@ -529,13 +562,13 @@ function noteFor(
       arrows: [{ from: nextAn.best_uci.slice(0, 2), to: nextAn.best_uci.slice(2, 4), color: 'red' }],
     });
   }
-  if (tactic?.forks.length) {
+  if (idea?.forks.length) {
     buttons.push({
       action: 'show_fork',
       label: 'Show fork',
       line: [],
       from_before: false,
-      arrows: tactic.forks.map(target => ({ from: toSq, to: target, color: 'orange' })),
+      arrows: idea.forks.map(target => ({ from: toSq, to: target, color: 'orange' })),
     });
   }
   if ((cls === 'brilliant' || cls === 'great') && pos.lines[0] && pos.lines[0].pv.length >= 3) {

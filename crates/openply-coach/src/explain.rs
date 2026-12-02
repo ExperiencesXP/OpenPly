@@ -361,6 +361,7 @@ fn describe_change(change: &PositionChange<'_>) -> Option<Vec<Span>> {
         .or_else(|| escape_idea(change))
         .or_else(|| attack_idea(change))
         .or_else(|| capture_row(change))
+        .or_else(|| fianchetto_idea(change))
         .or_else(|| pawn_structure(change.after.board(), change.to))
         .or_else(|| development_idea(change))
         .or_else(|| center_pawn_idea(change))
@@ -467,6 +468,65 @@ fn promotion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
         square(ctx.to),
         text("."),
     ])
+}
+
+fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+    let (wing, bishop_file, centre_file) = match ctx.to.file() {
+        File::G => ("kingside", File::F, File::E),
+        File::B => ("queenside", File::C, File::D),
+        _ => return None,
+    };
+    let us = ctx.moved.color;
+    let relative = |file, rank| Square::from_coords(file, us.relative_rank(rank));
+    let home = relative(bishop_file, Rank::First);
+    let flank = ctx.to.file();
+    let entry = relative(flank, Rank::Second);
+    let board = ctx.after.board();
+    if ctx.played.is_capture() {
+        return None;
+    }
+    if ctx.moved.role == Role::Pawn
+        && ctx.from == entry
+        && board.piece_at(home) == Some(Role::Bishop.of(us))
+    {
+        return Some(vec![
+            text("the pawn clears "),
+            square(entry),
+            text(format!(" for a possible {wing} fianchetto.")),
+        ]);
+    }
+    if ctx.moved.role != Role::Bishop
+        || ctx.from != home
+        || ctx.to != entry
+        || ![Rank::Third, Rank::Fourth]
+            .iter()
+            .any(|&rank| board.piece_at(relative(flank, rank)) == Some(Role::Pawn.of(us)))
+    {
+        return None;
+    }
+
+    let mut why = vec![
+        text("the bishop develops to "),
+        square(entry),
+        text(format!(
+            ", completing the {wing} fianchetto on the long diagonal."
+        )),
+    ];
+    let inside = relative(bishop_file, Rank::Third);
+    if let Some(piece) = board.role_at(inside) {
+        why.extend([
+            text(format!(" The {} on ", piece_name(piece))),
+            square(inside),
+            text(" currently blocks the diagonal."),
+        ]);
+    } else {
+        why.extend([
+            text(" Its line reaches "),
+            square(relative(centre_file, Rank::Fourth)),
+            text("."),
+        ]);
+    }
+    Some(why)
 }
 
 fn development_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
@@ -1106,6 +1166,51 @@ mod tests {
             why_at(&game, &scripts, 3),
             "this develops the knight from g1 to f3."
         );
+    }
+
+    #[test]
+    fn both_sides_can_prepare_and_complete_either_fianchetto() {
+        for (moves, wing, squares) in [
+            (["g3", "g6", "Bg2", "Bg7"], "kingside", ["e4", "e5"]),
+            (["b3", "b6", "Bb2", "Bb7"], "queenside", ["d4", "d5"]),
+        ] {
+            let game = testkit::game_from_san("test:fianchetto", &moves);
+            let analysis =
+                testkit::analysis_for(&game, &[testkit::Script::new(3, MoveClass::Book, 0.5, 0.5)]);
+            let notes = coach_notes(&game, &analysis);
+            for note in &notes[..2] {
+                assert!(testkit::plain(&note.why).contains(&format!("possible {wing} fianchetto")));
+            }
+            for (note, centre) in notes[2..].iter().zip(squares) {
+                let why = testkit::plain(&note.why);
+                assert!(
+                    why.contains(&format!("completing the {wing} fianchetto")),
+                    "{why}"
+                );
+                assert!(
+                    why.contains(&format!("Its line reaches {centre}.")),
+                    "{why}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_blocked_fianchetto_names_the_blocker_and_a_retreat_is_not_development() {
+        let game = testkit::game_from_san("test:blocked", &["Nf3", "Nf6", "g3", "g6", "Bg2"]);
+        let why = why_at(&game, &[], 5);
+        assert!(
+            why.contains("knight on f3 currently blocks the diagonal"),
+            "{why}"
+        );
+        assert!(!why.contains("e4"));
+
+        let game = testkit::game_from_fen_san(
+            "test:retreat",
+            "4k3/8/8/8/8/5BP1/8/4K3 w - - 0 1",
+            &["Bg2"],
+        );
+        assert!(!why_at(&game, &[], 1).contains("fianchetto"));
     }
 
     #[test]

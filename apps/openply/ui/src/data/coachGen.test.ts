@@ -248,7 +248,7 @@ describe('only-move coaching', () => {
   });
 });
 
-describe('tactical coaching', () => {
+describe('position-aware move ideas', () => {
   async function noteFor(fen: string, uci: string, cls: MoveClass = 'best', best = uci) {
     const b = await source.getBundle('game-1');
     const { chess, move } = playUci(fen, uci)!;
@@ -256,6 +256,29 @@ describe('tactical coaching', () => {
     const position = { ...b.positions[0]!, fen_before: fen, fen_after: chess.fen(), lines: [] };
     return buildCoachNotes(b.game, { ...b.analysis, plies: [ply] }, [position])[0]!;
   }
+
+  it.each([
+    ['4k3/8/8/8/8/6P1/8/4KB2 w - - 0 1', 'f1g2', 'kingside', 'e4'],
+    ['4k3/8/8/8/8/1P6/8/2B1K3 w - - 0 1', 'c1b2', 'queenside', 'd4'],
+    ['4kb2/8/6p1/8/8/8/8/4K3 b - - 0 1', 'f8g7', 'kingside', 'e5'],
+    ['2b1k3/8/1p6/8/8/8/8/4K3 b - - 0 1', 'c8b7', 'queenside', 'd5'],
+  ])('names the fianchetto completed by %s %s', async (fen, uci, wing, centre) => {
+    for (const cls of ['book', 'excellent'] as const) {
+      const why = spansToText((await noteFor(fen, uci, cls)).why);
+      expect(why).toContain(`completing the ${wing} fianchetto on the long diagonal`);
+      expect(why).toContain(`Its line reaches ${centre}.`);
+    }
+  });
+
+  it('distinguishes preparation, a blocked long diagonal and a bishop retreat', async () => {
+    const setup = await noteFor('4k3/8/8/8/8/8/1P6/2B1K3 w - - 0 1', 'b2b3');
+    expect(spansToText(setup.why)).toContain('possible queenside fianchetto');
+    const blocked = await noteFor('4k3/8/8/8/8/5NP1/8/4KB2 w - - 0 1', 'f1g2');
+    expect(spansToText(blocked.why)).toContain('knight on f3 currently blocks the diagonal');
+    expect(spansToText(blocked.why)).not.toContain('e4');
+    const retreat = await noteFor('4k3/8/8/8/8/5BP1/8/4K3 w - - 0 1', 'f3g2');
+    expect(spansToText(retreat.why)).not.toContain('fianchetto');
+  });
 
   it('names the attacker and targets of a checking fork and offers matching arrows', async () => {
     const note = await noteFor('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7');
