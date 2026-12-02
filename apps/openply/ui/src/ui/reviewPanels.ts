@@ -203,16 +203,15 @@ export function renderGradeExplainCard(s: AppState): string {
   const change = exp.gradeChange;
   const changeHtml = change
     ? `<div class="ge-change" role="status">
-        <strong>Grade changed on a deeper pass (${change.fromDepth} → ${change.toDepth}):</strong>
+        <strong>Grade changed on a deeper pass:</strong>
         ${classBadge(change.fromClass, 14)} ${escapeHtml(classLabel(s.settings, change.fromClass))}
         → ${classBadge(change.toClass, 14)} ${escapeHtml(classLabel(s.settings, change.toClass))}
-        ${exp.changeReason ? `<small class="ge-why">${escapeHtml(exp.changeReason)}</small>` : ''}
       </div>`
     : '';
-  const afterRow =
-    exp.afterDepth != null
-      ? `<span>After the move: depth ${exp.afterDepth} · ${escapeHtml(exp.afterSourceLabel ?? '')}</span>`
-      : '';
+  const b = exp.boundary;
+  const boundaryHtml = b
+    ? `<div><dt>On a grade boundary</dt><dd>${b.lossPct.toFixed(1)}% vs the ${b.cutoffPct.toFixed(0)}% ${escapeHtml(classLabel(s.settings, b.below))} / ${escapeHtml(classLabel(s.settings, b.above))} cutoff${b.checkedDepth ? `<small>Re-checked at depth ${b.checkedDepth} with a fresh hash</small>` : ''}</dd></div>`
+    : '';
 
   return `<section class="ge-card" aria-label="Grade explanation">
     ${changeHtml}
@@ -221,7 +220,8 @@ export function renderGradeExplainCard(s: AppState): string {
       <div><dt>Move accuracy</dt><dd>${exp.moveAccuracy.toFixed(1)}%</dd></div>
       <div><dt>Rule applied</dt><dd><b>${escapeHtml(exp.ruleTitle)}</b><small>${escapeHtml(exp.ruleDetail)}</small></dd></div>
       ${exp.overriddenBand ? `<div><dt>Loss band overridden</dt><dd>${escapeHtml(classLabel(s.settings, exp.overriddenBand))} → ${escapeHtml(classLabel(s.settings, exp.cls))}</dd></div>` : ''}
-      <div><dt>Depth &amp; source</dt><dd><span>Before the move: depth ${exp.positionDepth} · ${escapeHtml(exp.sourceLabel)}</span>${afterRow}<small>The grade reads both. Analysis pass depth ${exp.analysisDepth}${exp.provisional ? ' · refining…' : ''}</small></dd></div>
+      <div><dt>Depth &amp; source</dt><dd>Depth ${exp.positionDepth} · ${escapeHtml(exp.sourceLabel)}${exp.provisional ? ' · refining…' : ''}${exp.cloudNote ? `<small>${escapeHtml(exp.cloudNote)}</small>` : ''}</dd></div>
+      ${boundaryHtml}
       <div><dt>Rules version</dt><dd><code>${escapeHtml(exp.rulesVersion)}</code></dd></div>
     </dl>
   </section>`;

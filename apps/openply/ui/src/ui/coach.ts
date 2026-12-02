@@ -295,7 +295,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
   const gradeChange = s.gradeChanges[p.ply];
   parts.push(
-    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">${gradeChange ? `Why this grade? · Updated at d${gradeChange.toDepth}` : 'Why this grade?'}${s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
+    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">Why this grade?${p.boundary ? ' · Borderline' : ''}${gradeChange ? ` · Updated at d${gradeChange.toDepth}` : ''}${s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
   );
   if (s.gradeExplainOpen) {
     parts.push(renderGradeExplainCard(s));
@@ -314,7 +314,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */

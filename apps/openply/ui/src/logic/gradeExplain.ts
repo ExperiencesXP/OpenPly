@@ -11,12 +11,6 @@ import type {
 import { formatScore, toWhitePov } from './evalmath';
 import { targetDepth } from './queue';
 
-/** Depth and provider of one stored position evaluation. */
-export interface EvalSnapshot {
-  depth: number;
-  source: EvaluationSource | null;
-}
-
 export interface GradeChange {
   ply: number;
   fromClass: MoveClass;
@@ -26,15 +20,6 @@ export interface GradeChange {
   toDepth: number;
   fromEpLoss: number;
   toEpLoss: number;
-  /**
-   * A grade reads two evaluations: the position before the move (best line, alternatives) and the
-   * position after it (the reply). These record each one at the old and the new pass, so the card
-   * can say which of them moved; a deep cloud eval on one side does not freeze the other.
-   */
-  beforeFrom?: EvalSnapshot | null;
-  beforeTo?: EvalSnapshot | null;
-  afterFrom?: EvalSnapshot | null;
-  afterTo?: EvalSnapshot | null;
 }
 
 export interface GradeExplanation {
@@ -59,54 +44,26 @@ export interface GradeExplanation {
   analysisDepth: number;
   sourceLabel: string;
   sourceDetail: string;
-  /** The position after the move; null at the end of the game (no stored evaluation shown). */
-  afterDepth: number | null;
-  afterSourceLabel: string | null;
+  /** Set when the evaluation is a cloud one deeper than the local analysis around it. */
+  cloudNote: string | null;
+  /** The loss-band cutoff the move sits on, when it is within the boundary margin of one. */
+  boundary: BoundaryExplanation | null;
   /** A running pass can still change this grade (one of its two evaluations is below its target). */
   provisional: boolean;
   gradeChange: GradeChange | null;
-  /** Which evaluation moved when the grade changed; null without a change. */
-  changeReason: string | null;
 }
 
-/** Evaluation behind position `index` of the bundle (index i = before ply i + 1). */
-export function evalSnapshotAt(bundle: Pick<ReviewBundle, 'positions'>, index: number): EvalSnapshot | null {
-  const pos = bundle.positions[index];
-  return pos ? { depth: pos.depth, source: pos.source ?? null } : null;
+export interface BoundaryExplanation {
+  lossPct: number;
+  cutoffPct: number;
+  below: MoveClass;
+  above: MoveClass;
+  /** Depth both evaluations behind the grade reached, when past the analysis depth (the re-check). */
+  checkedDepth: number | null;
 }
 
-function sameSnapshot(a: EvalSnapshot | null | undefined, b: EvalSnapshot | null | undefined): boolean {
-  return (a?.depth ?? null) === (b?.depth ?? null) && (a?.source ?? null) === (b?.source ?? null);
-}
-
-function describeSnapshot(e: EvalSnapshot): string {
-  return `depth ${e.depth || '?'} (${sourceDescription(e.source).label})`;
-}
-
-/** Plain-language account of which side of the move was re-evaluated. */
-export function describeGradeChange(change: GradeChange, san: string): string | null {
-  if (change.beforeTo === undefined && change.afterTo === undefined) return null;
-  const parts: string[] = [];
-  const beforeMoved = !sameSnapshot(change.beforeFrom, change.beforeTo);
-  const afterMoved = !sameSnapshot(change.afterFrom, change.afterTo);
-  if (change.beforeTo) {
-    parts.push(
-      beforeMoved
-        ? `The position before ${san} was re-evaluated: ${change.beforeFrom ? describeSnapshot(change.beforeFrom) : 'no evaluation'} → ${describeSnapshot(change.beforeTo)}.`
-        : `The position before ${san} kept its ${describeSnapshot(change.beforeTo)} evaluation; it was not searched again.`,
-    );
-  }
-  if (change.afterTo) {
-    parts.push(
-      afterMoved
-        ? `The position after ${san} was re-evaluated: ${change.afterFrom ? describeSnapshot(change.afterFrom) : 'no evaluation'} → ${describeSnapshot(change.afterTo)}.`
-        : `The position after ${san} kept its ${describeSnapshot(change.afterTo)} evaluation.`,
-    );
-  }
-  if (!beforeMoved && afterMoved) parts.push('The grade reads both, so the reply’s deeper score moved it.');
-  else if (beforeMoved && !afterMoved) parts.push('The deeper look at the alternatives moved it.');
-  else if (!beforeMoved && !afterMoved) parts.push('Neither evaluation changed; the grade was recomputed from the stored lines.');
-  return parts.join(' ');
+function isCloud(source: EvaluationSource | null | undefined): boolean {
+  return source === 'lichess' || source === 'cdb' || source === 'cloud';
 }
 
 function sourceDescription(source: EvaluationSource | null | undefined): { label: string; detail: string } {
@@ -214,7 +171,9 @@ export function explainGrade(
   const busy =
     analysisLive?.status === 'queued' || analysisLive?.status === 'running' || analysisLive?.status === 'partial';
   const goal = busy ? targetDepth(analysisLive.target ?? settings.analysis_depth ?? 'maximum', settings.engine_depths) : 0;
-  const provisional = busy && Math.min(positionDepth, afterDepth ?? Infinity) < goal;
+  const shallowest = Math.min(positionDepth, afterDepth ?? Infinity);
+  const provisional = busy && shallowest < goal;
+  const checked = Number.isFinite(shallowest) ? shallowest : 0;
   const { title, detail } = ruleForPly(p, pos, bundle.analysis.grading.rules_version);
   const src = sourceDescription(pos?.source);
 
@@ -239,10 +198,17 @@ export function explainGrade(
     analysisDepth: bundle.analysis.depth,
     sourceLabel: src.label,
     sourceDetail: src.detail,
-    afterDepth,
-    afterSourceLabel: after ? sourceDescription(after.source).label : null,
+    cloudNote: isCloud(pos?.source) && positionDepth > bundle.analysis.depth ? `${src.label} evaluation, deeper than the rest of the analysis` : null,
+    boundary: p.boundary
+      ? {
+          lossPct: p.boundary.loss * 100,
+          cutoffPct: p.boundary.cutoff * 100,
+          below: p.boundary.below,
+          above: p.boundary.above,
+          checkedDepth: checked > bundle.analysis.depth ? checked : null,
+        }
+      : null,
     provisional,
     gradeChange,
-    changeReason: gradeChange ? describeGradeChange(gradeChange, p.san) : null,
   };
 }

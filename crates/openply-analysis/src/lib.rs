@@ -107,6 +107,9 @@ pub struct GradeOptions {
     pub accuracy_method: AccuracyMethod,
     /// Mark turning points (spec 3.2 optional layer). Computed always; UI decides visibility.
     pub turning_points: bool,
+    /// How close (expected points, either side) a loss-band grade must sit to a cutoff to be marked
+    /// as on the boundary (`PlyAnalysis::boundary`). 0 marks nothing.
+    pub boundary_margin_ep: f64,
 }
 
 impl Default for GradeOptions {
@@ -114,6 +117,7 @@ impl Default for GradeOptions {
         GradeOptions {
             accuracy_method: AccuracyMethod::Lichess,
             turning_points: true,
+            boundary_margin_ep: grade::BOUNDARY_MARGIN_EP,
         }
     }
 }
@@ -369,6 +373,8 @@ pub fn grade_game_with(
             },
         };
         let classification = grade::classify_with(&facts, tuning);
+        let boundary =
+            grade::boundary_with(&facts, &classification, tuning, options.boundary_margin_ep);
         let blunder_cause = if classification.class == MoveClass::Blunder {
             Some(if item.mate_allowed {
                 BlunderCause::Mate
@@ -403,6 +409,7 @@ pub fn grade_game_with(
             blunder_cause,
             sacrificed_material: item.sacrificed_material,
             best_class: item.best_class,
+            boundary,
             move_accuracy: accuracy::lichess_move_accuracy(
                 winprob::win_percent(item.score_before),
                 winprob::win_percent(item.score_after),
@@ -1217,6 +1224,7 @@ mod tests {
         let options = GradeOptions {
             accuracy_method: AccuracyMethod::ChessComStyle,
             turning_points: true,
+            ..GradeOptions::default()
         };
         let analysis = grade_game(&game, &evals, &context(), &options, 0).expect("graded");
         assert_eq!(analysis.accuracy.method, AccuracyMethod::ChessComStyle);

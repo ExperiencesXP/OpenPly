@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
-use openply_engine::analyze::{GameEngine, Progress, SearchFuture, analyse_game_with};
+use openply_engine::analyze::{GameEngine, Progress, SearchFuture, analyse_game_with, recheck_positions};
 use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
 use openply_engine::{EngineError, Result as EngineResult};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 
-use crate::queue::{AnalyseRequest, BoxFuture, PauseGate, Runner};
+use crate::queue::{AnalyseRequest, BoxFuture, PauseGate, RecheckRequest, Runner};
 
 /// Hash size for the app's single engine process.
 pub const HASH_MB: u32 = 512;
@@ -1054,6 +1054,37 @@ impl Runner for EngineRunner {
                 .ensure_profile(engine_path)
                 .await
                 .map(|profile| crate::local_cache::profile_cache_key(&profile))
+        })
+    }
+
+    fn recheck<'a>(
+        &'a self,
+        request: RecheckRequest<'a>,
+        progress: mpsc::UnboundedSender<usize>,
+        mut cancel: watch::Receiver<bool>,
+    ) -> BoxFuture<'a, EngineResult<Vec<PositionEval>>> {
+        Box::pin(async move {
+            let Some(path) = request.engine_path else {
+                return Err(EngineError::NotFound(
+                    "no engine is configured and none was discovered".to_string(),
+                ));
+            };
+            let mut leases = self
+                .pool
+                .lease_slots(1, path.to_path_buf(), &mut cancel)
+                .await?;
+            leases[0].ensure_started().await?;
+            recheck_positions(
+                &mut leases[0],
+                request.fens,
+                request.depth,
+                request.multipv,
+                cancel,
+                |done| {
+                    let _ = progress.send(done);
+                },
+            )
+            .await
         })
     }
 

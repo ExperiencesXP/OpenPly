@@ -1,6 +1,6 @@
 import type { AppSource, EngineStatus, LinkHostReport } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
-import { DEFAULT_DEPTHS, baseName, engineHealth, validateDepths } from '../logic/engine';
+import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, validateBoundaryMargin, validateDepths } from '../logic/engine';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
@@ -89,7 +89,7 @@ export class SettingsView {
       return JSON.stringify(rest);
     };
     this.sections = [
-      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths, st().engine_threads]), html: () => this.engineHtml() },
+      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
@@ -189,6 +189,7 @@ export class SettingsView {
     const maxThreads = Math.max(1, e?.max_threads ?? Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
     const defaultThreads = Math.min(2, maxThreads);
     const threads = Math.max(1, Math.min(maxThreads, s.engine_threads ?? defaultThreads));
+    const margin = s.boundary_margin_pct ?? DEFAULT_BOUNDARY_MARGIN_PCT;
     const label = health === 'missing' ? 'No engine found' : health === 'busy' ? 'Working' : 'Ready';
     const status = this.engineError
       ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.engineError)}</span></p>`
@@ -230,6 +231,11 @@ export class SettingsView {
           <label class="field num"><span>Deep</span><input name="deep" inputmode="numeric" value="${depths.deep}" aria-label="Deep pass depth" /></label>
           <label class="field num"><span>Maximum</span><input name="maximum" inputmode="numeric" value="${depths.maximum}" aria-label="Maximum pass depth" /></label>
           <button class="chip-btn" type="submit" data-primary>Save depths</button><button class="chip-btn" type="button" data-action="resetDepths" ${s.engine_depths ? '' : 'disabled'}>Reset</button>
+        </form></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Grade boundary re-check</span><span class="set-hint">Moves whose loss lands this close to a grade cutoff (in expected points) get one deeper search with a fresh hash, so depth jitter cannot flip the grade. Wider re-checks more moves and takes longer; 0 turns it off. Default ${DEFAULT_BOUNDARY_MARGIN_PCT}%, up to ${MAX_BOUNDARY_MARGIN_PCT}%.</span></div>
+        <form class="inline-form depths" data-form="boundaryMargin">
+          <label class="field num"><span>Margin %</span><input name="margin" inputmode="decimal" value="${margin}" aria-label="Grade boundary margin, percent" /></label>
+          <button class="chip-btn" type="submit" data-primary>Save margin</button><button class="chip-btn" type="button" data-action="resetBoundaryMargin" ${margin === DEFAULT_BOUNDARY_MARGIN_PCT ? 'disabled' : ''}>Reset</button>
         </form></div>
       ${msg}
     </section>`;
@@ -323,6 +329,9 @@ export class SettingsView {
         case 'resetThreads':
           void this.saveEngine({ engine_threads: null }, 'Threads back to the default. They apply from the next game.');
           break;
+        case 'resetBoundaryMargin':
+          void this.saveEngine({ boundary_margin_pct: DEFAULT_BOUNDARY_MARGIN_PCT }, `Boundary margin back to ${DEFAULT_BOUNDARY_MARGIN_PCT}%.`);
+          break;
         case 'resetDepths':
           void this.saveEngine({ engine_depths: null }, 'Depths reset to 12, 18 and 24.');
           break;
@@ -382,6 +391,18 @@ export class SettingsView {
           return;
         }
         void this.saveEngine({ engine_depths: check.depths }, `Depths saved: ${check.depths.fast}, ${check.depths.deep}, ${check.depths.maximum}.`);
+      } else if (form.dataset['form'] === 'boundaryMargin') {
+        const check = validateBoundaryMargin(String(data.get('margin')));
+        if (!check.ok) {
+          this.engineMsg = { ok: false, text: check.message };
+          this.keys.delete('engine');
+          this.render();
+          return;
+        }
+        void this.saveEngine(
+          { boundary_margin_pct: check.pct },
+          check.pct === 0 ? 'Boundary re-check off. It applies from the next analysis.' : `Boundary margin ${check.pct}%. It applies from the next analysis.`,
+        );
       }
     });
   }

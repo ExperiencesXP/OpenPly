@@ -42,6 +42,10 @@ pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
 pub const KEY_CDB_EVALS: &str = "cloud.cdb_evals";
 /// Opt-in keeping of Lichess's own server analysis when importing Lichess games (off by default).
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
+/// How close (percent expected points) a grade must sit to a loss-band cutoff to be re-checked.
+pub const KEY_BOUNDARY_MARGIN: &str = "grading.boundary_margin_pct";
+/// Largest boundary margin accepted, percent EP: past this most of a game's moves would qualify.
+pub const MAX_BOUNDARY_MARGIN_PCT: f64 = 5.0;
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
 
@@ -207,6 +211,11 @@ pub struct Settings {
     /// means "leave the stored token alone"; an empty string clears it.
     #[serde(default)]
     pub lichess_explorer_token: Option<String>,
+    /// Boundary re-check margin in percent expected points (`grading.boundary_margin_pct`): a
+    /// loss-band grade this close to a cutoff is re-searched deeper with a cleared hash. `None` =
+    /// the default (1.5); 0 turns the re-check off.
+    #[serde(default)]
+    pub boundary_margin_pct: Option<f64>,
 }
 
 impl Default for Settings {
@@ -235,6 +244,7 @@ impl Default for Settings {
             cloud_cdb_evals: Some(false),
             cloud_import_evals: Some(false),
             lichess_explorer_token: None,
+            boundary_margin_pct: None,
         }
     }
 }
@@ -263,6 +273,7 @@ impl std::fmt::Debug for Settings {
             .field("sealed_live", &self.sealed_live)
             .field("cloud_evals", &self.cloud_evals)
             .field("cloud_import_evals", &self.cloud_import_evals)
+            .field("boundary_margin_pct", &self.boundary_margin_pct)
             .field(
                 "lichess_explorer_token",
                 &self.lichess_explorer_token.as_ref().map(|_| "[redacted]"),
@@ -323,6 +334,7 @@ impl Settings {
         settings.cloud_cdb_evals = Some(read(archive, KEY_CDB_EVALS).unwrap_or(false));
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
         settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
+        settings.boundary_margin_pct = read(archive, KEY_BOUNDARY_MARGIN);
         settings
     }
 
@@ -356,6 +368,7 @@ impl Settings {
             (KEY_CDB_EVALS, serde_json::to_value(&self.cloud_cdb_evals.unwrap_or(false))?),
             (KEY_CLOUD_IMPORT_EVALS, serde_json::to_value(&self.cloud_import_evals.unwrap_or(false))?),
             (KEY_LICHESS_EXPLORER_TOKEN, serde_json::to_value(&self.lichess_explorer_token)?),
+            (KEY_BOUNDARY_MARGIN, serde_json::to_value(self.boundary_margin_pct)?),
         ])
     }
 
@@ -404,6 +417,16 @@ impl Settings {
     /// Whether chessdb.cn evaluations may seed analysis after Lichess (default off).
     pub fn cdb_evals_enabled(&self) -> bool {
         self.cloud_cdb_evals.unwrap_or(false)
+    }
+
+    /// The boundary margin as expected points (0..1) for the grader: the stored percentage clamped
+    /// to `0..=MAX_BOUNDARY_MARGIN_PCT`, the default when unset or not a number.
+    pub fn boundary_margin_ep(&self) -> f64 {
+        let pct = self
+            .boundary_margin_pct
+            .filter(|pct| pct.is_finite())
+            .unwrap_or(openply_analysis::grade::BOUNDARY_MARGIN_EP * 100.0);
+        pct.clamp(0.0, MAX_BOUNDARY_MARGIN_PCT) / 100.0
     }
 
     /// Whether Lichess's own server analysis is kept when importing Lichess games (default off).
@@ -505,6 +528,30 @@ mod tests {
         let loaded = Settings::load(&archive);
         assert!(!loaded.cloud_evals_enabled());
         assert!(!loaded.cloud_import_evals_enabled());
+    }
+
+    #[test]
+    fn the_boundary_margin_defaults_to_one_and_a_half_percent_and_round_trips() {
+        let (_dir, archive) = archive();
+        assert!((Settings::load(&archive).boundary_margin_ep() - 0.015).abs() < 1e-12);
+        let settings = Settings {
+            boundary_margin_pct: Some(2.5),
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.boundary_margin_pct, Some(2.5));
+        assert!((loaded.boundary_margin_ep() - 0.025).abs() < 1e-12);
+        let wild = Settings {
+            boundary_margin_pct: Some(80.0),
+            ..Settings::default()
+        };
+        assert!((wild.boundary_margin_ep() - MAX_BOUNDARY_MARGIN_PCT / 100.0).abs() < 1e-12);
+        let off = Settings {
+            boundary_margin_pct: Some(0.0),
+            ..Settings::default()
+        };
+        assert_eq!(off.boundary_margin_ep(), 0.0);
     }
 
     #[test]

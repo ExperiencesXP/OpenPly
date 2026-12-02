@@ -27,6 +27,20 @@ export function validateDepths(fast: string, deep: string, maximum: string): Dep
   return { ok: true, depths };
 }
 
+/** Boundary re-check margin, percent expected points (mirrors `grade::BOUNDARY_MARGIN_EP`). */
+export const DEFAULT_BOUNDARY_MARGIN_PCT = 1.5;
+export const MAX_BOUNDARY_MARGIN_PCT = 5;
+
+export type MarginCheck = { ok: true; pct: number } | { ok: false; message: string };
+
+/** The boundary margin from the form: a number from 0 (off) to 5, at most one decimal place. */
+export function validateBoundaryMargin(text: string): MarginCheck {
+  const v = Number(text.trim().replace(',', '.').replace(/%$/, ''));
+  if (text.trim() === '' || !Number.isFinite(v)) return { ok: false, message: 'Enter the margin as a number, like 1.5.' };
+  if (v < 0 || v > MAX_BOUNDARY_MARGIN_PCT) return { ok: false, message: `The margin goes from 0 (off) to ${MAX_BOUNDARY_MARGIN_PCT}%.` };
+  return { ok: true, pct: Math.round(v * 10) / 10 };
+}
+
 export type EngineHealth = 'ready' | 'busy' | 'missing';
 
 /** One word for the engine's state, for the status dot. */
