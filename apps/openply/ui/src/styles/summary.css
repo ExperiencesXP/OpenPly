@@ -80,16 +80,36 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.you {
+.you,
+.you-btn {
   font-size: var(--fs-2xs);
   font-weight: var(--fw-bold);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--primary);
-  background: var(--accent-soft);
   border-radius: var(--radius-pill);
   padding: 0 7px;
   line-height: 1.6;
+  flex-shrink: 0;
+}
+.you,
+.you-btn.is-me {
+  color: var(--primary);
+  background: var(--accent-soft);
+  border: 1px solid transparent;
+}
+.you-btn {
+  cursor: pointer;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  margin-left: auto;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.you-btn:hover,
+.you-btn:focus-visible {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--accent-soft);
 }
 .acc-rating {
   font-size: var(--fs-xs);

@@ -500,4 +500,115 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.explore).toBeNull();
     expect(store.state.ply).toBe(0);
   });
+
+  it('narrated autoplay reads every ply (both White and Black) without skipping odd moves', async () => {
+    vi.stubGlobal('window', globalThis);
+    // Regression: goto() defers store.set + speakCard to requestAnimationFrame; previously
+    // scheduleAutoplay called voice.onIdle synchronously before the frame ran, so odd (White)
+    // plies were interrupted after 350ms while even (Black) plies played to completion.
+    store.set({
+      ply: 0,
+      screen: 'review',
+      settings: { ...store.state.settings, voice: true },
+    });
+    await Promise.resolve();
+
+    const spoken: number[] = [];
+    let speaking = false;
+    let idleCb: (() => void) | null = null;
+    let speechTimer: ReturnType<typeof setTimeout> | null = null;
+
+    Object.defineProperty(ctl.voice, 'supported', { get: () => true });
+    vi.spyOn(ctl.voice, 'speakNote').mockImplementation((note) => {
+      if (speechTimer) clearTimeout(speechTimer);
+      spoken.push(note.ply);
+      speaking = true;
+      speechTimer = setTimeout(() => {
+        speaking = false;
+        speechTimer = null;
+        const cb = idleCb;
+        idleCb = null;
+        cb?.();
+      }, 1000);
+    });
+    vi.spyOn(ctl.voice, 'onIdle').mockImplementation((cb) => {
+      if (!speaking) cb();
+      else idleCb = cb;
+    });
+    vi.spyOn(ctl.voice, 'cancel').mockImplementation(() => {
+      if (speechTimer) clearTimeout(speechTimer);
+      speechTimer = null;
+      speaking = false;
+      idleCb = null;
+    });
+
+    ctl.toggleAutoplay();
+    expect(store.state.autoplay).toBe(true);
+
+    // 350ms pause + 16ms frame -> ply 1 (White) starts speaking.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(store.state.ply).toBe(1);
+    expect(spoken).toEqual([1]);
+
+    // Still mid-sentence for ply 1 (only 500ms of 1000ms elapsed): must NOT have skipped to ply 2!
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store.state.ply).toBe(1);
+    expect(spoken).toEqual([1]);
+
+    // Let plies 1, 2, 3, 4 each finish their 1000ms narration + 350ms pause + 16ms frame.
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(spoken.slice(0, 4)).toEqual([1, 2, 3, 4]);
+    expect(store.state.ply).toBeGreaterThanOrEqual(4);
+
+    ctl.stopAutoplay();
+  });
+
+  it('toggleSelfColor persists in archive scope, stays local in session scope, and coach_addressing refreshes', async () => {
+    vi.stubGlobal('window', globalThis);
+    const onOwnershipChanged = vi.fn();
+    const setGameOwnerOverride = vi.fn(async (_id: string, side: 'white' | 'black' | 'both' | 'neither' | null) => side ?? 'neither');
+    let currentOwner: 'w' | 'b' | null = 'w';
+    const getBundle = vi.fn(async (_id: string, opts?: { ownerOverride?: 'white' | 'black' | 'both' | 'neither' | null }) => {
+      const effective = opts?.ownerOverride
+        ? (opts.ownerOverride === 'white' ? 'w' : opts.ownerOverride === 'black' ? 'b' : null)
+        : currentOwner;
+      return { ...bundle, game: { ...bundle.game, user_color: effective } };
+    });
+    const setSettings = vi.fn(async (s) => s);
+    source.setGameOwnerOverride = setGameOwnerOverride;
+    source.getBundle = getBundle;
+    source.setSettings = setSettings;
+
+    ctl.dispose();
+    store.set({ gameId: 'game-1', bundle: { ...bundle, game: { ...bundle.game, user_color: 'w' } }, flipped: true });
+    ctl = new Controller(store, source, live, onOwnershipChanged);
+
+    // Archive scope (default): marking Black persists and resets flip.
+    currentOwner = 'b';
+    await ctl.toggleSelfColor('b');
+    expect(setGameOwnerOverride).toHaveBeenCalledWith('game-1', 'black');
+    expect(onOwnershipChanged).toHaveBeenCalledTimes(1);
+    expect(store.state.flipped).toBe(false);
+    expect(store.state.bundle?.game.user_color).toBe('b');
+
+    // Clicking the already-marked side clears it to 'neither'.
+    currentOwner = null;
+    await ctl.toggleSelfColor('b');
+    expect(setGameOwnerOverride).toHaveBeenLastCalledWith('game-1', 'neither');
+    expect(store.state.bundle?.game.user_color).toBeNull();
+
+    // Session scope: does not call setGameOwnerOverride, passes ownerOverride to getBundle.
+    store.set({ settings: { ...store.state.settings, game_owner_scope: 'session' } });
+    await ctl.toggleSelfColor('w');
+    expect(setGameOwnerOverride).toHaveBeenCalledTimes(2);
+    expect(store.state.sessionOwnerOverride).toBe('white');
+    expect(getBundle).toHaveBeenLastCalledWith('game-1', { ownerOverride: 'white' });
+    expect(store.state.bundle?.game.user_color).toBe('w');
+
+    // Changing coach_addressing refreshes the open bundle.
+    const callsBefore = getBundle.mock.calls.length;
+    await ctl.updateSettings({ coach_addressing: 'colors' });
+    expect(getBundle.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
 });
+

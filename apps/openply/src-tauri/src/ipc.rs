@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use openply_coach::{CoachNote, Span};
-use openply_core::archive::{GameQuery, ReviewBookmark};
+use openply_core::archive::{GameQuery, OwnerSide, ReviewBookmark};
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
@@ -135,6 +135,16 @@ pub async fn set_favourite(state: Shared<'_>, id: String, favourite: bool) -> Re
     state.set_favourite(&id, favourite)
 }
 
+/// Explicitly mark White, Black, Both, or Neither as yourself for one game (or `None` to clear).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_game_owner_override(
+    state: Shared<'_>,
+    id: String,
+    side: Option<OwnerSide>,
+) -> Result<OwnerSide, AppError> {
+    state.set_game_owner_override(&id, side)
+}
+
 /// Saved review positions with their notes and named branches.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn list_review_bookmarks(state: Shared<'_>) -> Result<Vec<ReviewBookmark>, AppError> {
@@ -174,8 +184,12 @@ pub async fn grade_branch_move(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_bundle(state: Shared<'_>, id: String) -> Result<ReviewBundle, AppError> {
-    state.get_bundle(&id)
+pub async fn get_bundle(
+    state: Shared<'_>,
+    id: String,
+    owner_override: Option<OwnerSide>,
+) -> Result<ReviewBundle, AppError> {
+    state.get_bundle_with_owner(&id, owner_override)
 }
 
 #[tauri::command(rename_all = "snake_case")]

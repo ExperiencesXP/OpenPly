@@ -53,7 +53,8 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
 };
 
 export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
-export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
+export type { OwnerSide } from './types';
+import type { OwnerSide } from './types';
 export type OwnerResult = 'win' | 'loss' | 'draw' | 'both' | 'neither';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
@@ -318,6 +319,8 @@ export interface AppSource extends ReviewSource {
   listAccounts(): Promise<Account[]>;
   addAccount(platform: AccountPlatform, username: string): Promise<Account>;
   setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void>;
+  /** Override which side is marked as the user for one game (null clears back to linked accounts). */
+  setGameOwnerOverride?(id: string, side: OwnerSide | null): Promise<OwnerSide>;
   removeAccount(platform: string, username: string): Promise<void>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
   /** Sync this account automatically every `minutes` (and when the app starts); null turns it off. */
