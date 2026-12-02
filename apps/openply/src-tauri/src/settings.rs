@@ -23,6 +23,7 @@ pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
 pub const KEY_VOICE: &str = "voice";
+pub const KEY_VOICE_SKIP_BETTER: &str = "voice.skip_better";
 /// Read-aloud voice, speed and pitch. Absent = the best voice the system offers, at normal pace.
 pub const KEY_VOICE_OPTIONS: &str = "voice.options";
 pub const KEY_THEME: &str = "theme";
@@ -164,6 +165,8 @@ pub struct Settings {
     pub eval_bar_location: EvalBarLocation,
     pub coach_avatar: bool,
     pub voice: bool,
+    #[serde(default)]
+    pub voice_skip_better: bool,
     /// Read-aloud voice, speed and pitch. `None` = automatic voice at normal speed and pitch.
     #[serde(default)]
     pub voice_options: Option<VoiceOptions>,
@@ -217,6 +220,7 @@ impl Default for Settings {
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
             voice: false,
+            voice_skip_better: false,
             voice_options: None,
             theme: ThemeName::Dark,
             accuracy_method: AccuracyMethod::Lichess,
@@ -246,6 +250,7 @@ impl std::fmt::Debug for Settings {
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
             .field("voice", &self.voice)
+            .field("voice_skip_better", &self.voice_skip_better)
             .field("voice_options", &self.voice_options)
             .field("theme", &self.theme)
             .field("accuracy_method", &self.accuracy_method)
@@ -295,6 +300,7 @@ impl Settings {
         if let Some(value) = read(archive, KEY_VOICE) {
             settings.voice = value;
         }
+        settings.voice_skip_better = read(archive, KEY_VOICE_SKIP_BETTER).unwrap_or_default();
         settings.voice_options = read(archive, KEY_VOICE_OPTIONS);
         if let Some(value) = read(archive, KEY_THEME) {
             settings.theme = value;
@@ -332,6 +338,10 @@ impl Settings {
             (KEY_EVAL_BAR_LOCATION, serde_json::to_value(&self.eval_bar_location)?),
             (KEY_COACH_AVATAR, serde_json::to_value(&self.coach_avatar)?),
             (KEY_VOICE, serde_json::to_value(&self.voice)?),
+            (
+                KEY_VOICE_SKIP_BETTER,
+                serde_json::to_value(&self.voice_skip_better)?,
+            ),
             (KEY_VOICE_OPTIONS, serde_json::to_value(&self.voice_options)?),
             (KEY_THEME, serde_json::to_value(&self.theme)?),
             (KEY_ACCURACY_METHOD, serde_json::to_value(&self.accuracy_method)?),
@@ -528,6 +538,7 @@ mod tests {
             "eval_bar_location",
             "coach_avatar",
             "voice",
+            "voice_skip_better",
             "theme",
             "accuracy_method",
             "turning_point_layer",
@@ -565,6 +576,7 @@ mod tests {
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,
             voice: true,
+            voice_skip_better: true,
             voice_options: Some(VoiceOptions {
                 name: Some("Samantha (Enhanced)".to_string()),
                 rate: 1.15,
