@@ -330,6 +330,25 @@ describe('PreviewSource settings and the during-game warning', () => {
     await src.uninstallLinkHost();
     expect((await src.linkHostStatus()).installed).toBe(false);
   });
+
+  it('supports checking Releases (none yet) and Branch updates in preview mode', async () => {
+    const src = new PreviewSource(5, 0);
+    const rel = await src.updaterCheck('releases');
+    expect(rel.status).toBe('no_releases');
+
+    const branches = await src.updaterListBranches();
+    expect(branches[0]?.name).toBe('main');
+
+    const mainCheck = await src.updaterCheck('branch', 'main');
+    expect(mainCheck.status).toBe('up_to_date');
+
+    const devCheck = await src.updaterCheck('branch', 'dev');
+    expect(devCheck.status).toBe('update_available');
+
+    const started = await src.updaterStart('branch', 'dev');
+    expect(started.job.phase).toBe('ready_to_install');
+    expect(started.job.target_label).toContain('dev');
+  });
 });
 
 describe('PreviewSource import and accounts', () => {

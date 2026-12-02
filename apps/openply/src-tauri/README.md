@@ -16,6 +16,7 @@ apps/openply/src-tauri/
   src/settings.rs           settings store (one archive key per field)
   src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
   src/deeplink.rs           openply:// parsing (untrusted input)
+  src/updater.rs            in-app updater (GitHub Releases and local branch builds)
   src/error.rs              AppError, serialized to one string for the UI
   tools/make_icon.py        regenerates icons/ without an image toolchain
 ```
