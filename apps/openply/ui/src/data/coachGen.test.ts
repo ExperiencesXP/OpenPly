@@ -319,5 +319,7 @@ describe('position-aware move ideas', () => {
     expect(spansToText(existing.why)).not.toMatch(/pin/i);
     const pinnedBishop = await noteFor('4r2k/8/6q1/3B1n2/8/8/8/4K3 w - - 0 1', 'd5e4');
     expect(spansToText(pinnedBishop.why)).not.toMatch(/relative pin/i);
+    const exchange = await noteFor('r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', 'b5c6', 'book');
+    expect(spansToText(exchange.why)).not.toMatch(/pin/i);
   });
 });

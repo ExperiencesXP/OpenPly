@@ -103,12 +103,23 @@ fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut 
     let mut previous = Vec::new();
     pins_and_skewers(before, mover, &mut previous);
     pins_and_skewers(after, mover, out);
-    // Sliding along the same pin or playing elsewhere doesn't create it again.
+    // Sliding along the same pin or playing elsewhere doesn't create it again, and a slider that
+    // the opponent can immediately capture profitably (for example, on an exchange like 4.Bxc6 or
+    // Qxg6) is not holding a piece in a pin.
+    let sound_pinner = |attacker: &str| -> bool {
+        let Ok(attacker_sq) = Square::from_ascii(attacker.as_bytes()) else {
+            return false;
+        };
+        !after.capture_moves().into_iter().any(|cap| {
+            cap.to() == attacker_sq && openply_analysis::see::capture_gain(after, cap) > 0
+        })
+    };
     out.retain(|m| {
         !matches!(m.id, "pin_absolute" | "pin_relative")
-            || !previous
-                .iter()
-                .any(|old| old.id == m.id && old.squares[1..] == m.squares[1..])
+            || (m.squares.first().is_some_and(|sq| sound_pinner(sq))
+                && !previous
+                    .iter()
+                    .any(|old| old.id == m.id && old.squares[1..] == m.squares[1..]))
     });
     if let Some(fork) = fork(before, after, mv) {
         out.push(fork);
@@ -643,6 +654,13 @@ mod tests {
         let motifs = detect_line(fen, &["e2b5"]);
         let pin = contains(&motifs, "pin_absolute").expect("absolute pin");
         assert_eq!(pin.squares, vec!["b5", "c6", "e8"]);
+    }
+
+    #[test]
+    fn recapturable_exchange_is_not_reported_as_a_pin() {
+        // Ruy Lopez Exchange 4.Bxc6: d7 and b7 both recapture the bishop immediately.
+        let fen = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
+        assert!(contains(&detect_line(fen, &["b5c6"]), "pin_absolute").is_none());
     }
 
     #[test]
