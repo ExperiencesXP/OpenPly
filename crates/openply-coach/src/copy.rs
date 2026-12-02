@@ -602,11 +602,11 @@ pub(crate) const STAKES_MATE_NEXT: &[&str] = &[
 
 /// The why sentence already named the mate in one, and the mover was winning before the move.
 pub(crate) const STAKES_MATE_NEXT_FROM_WINNING: &[&str] = &[
-    "You were winning before this move, and it throws the whole game away.",
+    "{M} {m:were|was} winning before this move, and it throws the whole game away.",
     "A won position turns into a lost one in a single move.",
-    "Until this move the game was yours to win.",
+    "Until this move the game was {m_yours} to win.",
     "This loses a game that was already won.",
-    "You were winning a move ago; now the game is over.",
+    "{M} {m:were|was} winning a move ago; now the game is over.",
     "A winning position is thrown away on the spot.",
 ];
 
