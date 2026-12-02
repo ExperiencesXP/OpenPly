@@ -34,9 +34,13 @@ describe('sanToSpeech', () => {
 
 describe('evalToSpeech', () => {
   it.each([
-    ['+1.20', 'plus 1.2'],
-    ['−0.50', 'minus 0.5'],
+    ['+1.20', 'plus 1 point 2'],
+    ['−0.50', 'minus 0 point 5'],
+    ['-0.05', 'minus 0 point 0 5'],
+    ['+12.34', 'plus 12 point 3 4'],
+    ['+2.00', 'plus 2'],
     ['0.00', 'level'],
+    ['-0.00', 'level'],
     ['#3', 'mate in 3'],
     ['M4', 'mate in 4'],
     ['#-2', 'mated in 2'],
@@ -51,7 +55,7 @@ describe('spansToSpeech', () => {
     const headline: Span[] = [{ kind: 'move', san: 'Nh6', uci: 'g8h6' }, { kind: 'text', text: ' is {a:class}' }];
     expect(spansToSpeech(headline, 'inaccuracy', DEFAULT_SETTINGS)).toBe('knight h6 is an inaccuracy');
     const why: Span[] = [{ kind: 'text', text: 'After ' }, { kind: 'move', san: 'Bxf7+', uci: 'c4f7' }, { kind: 'text', text: ' it is ' }, { kind: 'eval', text: '+2.40' }, { kind: 'text', text: '.' }];
-    expect(spansToSpeech(why, 'mistake', DEFAULT_SETTINGS)).toBe('After bishop takes f7, check it is plus 2.4.');
+    expect(spansToSpeech(why, 'mistake', DEFAULT_SETTINGS)).toBe('After bishop takes f7, check it is plus 2 point 4.');
   });
 
   it.each([
@@ -62,6 +66,19 @@ describe('spansToSpeech', () => {
     const spans: Span[] = [{ kind: 'text', text }];
     expect(spansToSpeech(spans, 'good', DEFAULT_SETTINGS)).toBe(spoken);
     expect(spansToHtml(spans, 'good', DEFAULT_SETTINGS)).toBe(text);
+  });
+
+  it.each([
+    ['+1.8', 'plus 1 point 8'],
+    ['-1.8', 'minus 1 point 8'],
+  ])('reads the best-move score %s aloud', (score, spoken) => {
+    const spans: Span[] = [
+      { kind: 'text', text: 'Your score would have been ' },
+      { kind: 'eval', text: score },
+      { kind: 'text', text: '.' },
+    ];
+    expect(spansToSpeech(spans, 'mistake', DEFAULT_SETTINGS)).toBe(`Your score would have been ${spoken}.`);
+    expect(spansToHtml(spans, 'mistake', DEFAULT_SETTINGS)).toContain(`>${score}<`);
   });
 
   it('uses custom class names', () => {
