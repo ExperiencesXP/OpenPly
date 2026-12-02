@@ -160,8 +160,35 @@ export class AccountsModel {
     this.onOwnershipChanged?.();
   }
 
+  get syncableAccounts(): (Account & { platform: AccountPlatform })[] {
+    return this.state.accounts.filter((account): account is Account & { platform: AccountPlatform } =>
+      account.enabled && (account.platform === 'chesscom' || account.platform === 'lichess'));
+  }
+
+  async syncLinkedAccounts(): Promise<{ inserted: number; updated: number; errors: string[] }> {
+    const summary = { inserted: 0, updated: 0, errors: [] as string[] };
+    const keys = this.syncableAccounts
+      .filter((account) => !this.isSyncing(account.platform, account.username))
+      .map((account) => accountKey(account.platform, account.username));
+    for (const key of keys) {
+      // An account can be removed or start syncing elsewhere while another one runs.
+      const account = this.syncableAccounts.find((a) => accountKey(a.platform, a.username) === key);
+      if (!account || this.isSyncing(account.platform, account.username)) continue;
+      const outcome = await this.sync(account.platform, account.username);
+      if (outcome) {
+        summary.inserted += outcome.inserted;
+        summary.updated += outcome.updated;
+      } else {
+        const result = this.state.results[key];
+        if (result && 'error' in result) summary.errors.push(`${account.username}: ${result.error}`);
+      }
+    }
+    return summary;
+  }
+
   isSyncing(platform: string, username: string): boolean {
-    return this.state.syncing.some((s) => s.platform === platform && s.username === username);
+    const key = accountKey(platform, username);
+    return this.state.syncing.some((s) => accountKey(s.platform, s.username) === key);
   }
 
   async sync(platform: AccountPlatform, username: string, auto = false): Promise<SyncOutcome | null> {
