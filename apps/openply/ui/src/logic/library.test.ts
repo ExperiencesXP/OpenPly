@@ -7,6 +7,7 @@ import {
   activeFilterCount,
   filterChips,
   formatAgo,
+  formatLibraryCount,
   formatPlayed,
   formatTimeControl,
   isPassDone,
@@ -22,6 +23,14 @@ import {
   rowFacts,
   virtualWindow,
 } from './library';
+
+it('shows full library counts below one million', () => {
+  expect(formatLibraryCount(0)).toBe('0 games');
+  expect(formatLibraryCount(1)).toBe('1 game');
+  expect(formatLibraryCount(10_432)).toBe('10,432 games');
+  expect(formatLibraryCount(999_999)).toBe('999,999 games');
+  expect(formatLibraryCount(1_234_567)).toBe('1M+ games');
+});
 
 const row = (over: Partial<LibraryRow> = {}): LibraryRow => ({
   id: 'lichess:abc',

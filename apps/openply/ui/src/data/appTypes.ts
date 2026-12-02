@@ -298,6 +298,7 @@ export interface AppSource extends ReviewSource {
   readonly kind: 'tauri' | 'preview';
 
   listLibrary(query: GameQuery): Promise<LibraryRow[]>;
+  countLibrary(query: GameQuery): Promise<number>;
   /** Needs the `set_favourite` command; rejects when the backend does not have it yet. */
   setFavourite(id: string, favourite: boolean): Promise<void>;
 
