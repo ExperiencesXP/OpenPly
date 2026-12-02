@@ -5,6 +5,7 @@ import type {
   GameBrief,
   InsightsFilterWire,
   InsightsReport,
+  MoveClassCounts,
   OpeningRow,
   Outcome,
   PositionChoice,
@@ -13,7 +14,7 @@ import type {
   SplitRow,
 } from './insightsTypes';
 import { aggregatePreviewPrinciples } from './previewPrinciples';
-import type { AccuracyMethod, Color, PrincipleResult, Speed } from './types';
+import { MOVE_CLASSES, type AccuracyMethod, type Color, type PrincipleResult, type Speed } from './types';
 
 /**
  * Browser-preview insights. The desktop app computes the real report in Rust
@@ -42,6 +43,7 @@ export interface PreviewFact {
   platform: string;
   analysed: boolean;
   analysisDepth?: number;
+  moveClassCounts?: MoveClassCounts;
   positions?: PreviewPositionSample[];
   opponent: string;
   opponentRating: number | null;
@@ -289,9 +291,14 @@ export function buildPreviewInsights(
   /* ---- stand-ins for engine-derived figures ---------------------------------------------- */
   const nA = analysedFacts.length;
   const depths = new Map<number, number>();
+  const moveClassCounts: MoveClassCounts = {};
   for (const fact of analysedFacts) {
     const depth = fact.analysisDepth ?? 0;
     depths.set(depth, (depths.get(depth) ?? 0) + 1);
+    for (const cls of MOVE_CLASSES) {
+      const count = fact.moveClassCounts?.[cls];
+      if (count) moveClassCounts[cls] = (moveClassCounts[cls] ?? 0) + count;
+    }
   }
   const pick = (seed: string, n: number, source: PreviewFact[]): PreviewFact[] =>
     [...source].sort((a, b) => hash(seed + a.id) - hash(seed + b.id)).slice(0, n).sort((a, b) => b.t - a.t);
@@ -453,6 +460,7 @@ export function buildPreviewInsights(
     games_analysed: nA,
     games_partial: analysedFacts.filter((f) => f.analysisDepth != null && f.analysisDepth < 18).length,
     analysis_depths: [...depths].sort(([a], [b]) => a - b).map(([depth, games]) => ({ depth, games })),
+    move_class_counts: moveClassCounts,
     recurring_positions: previewRecurringPositions(analysedFacts),
     games_unattributed: unattributed,
     archive_total: mode === 'empty' ? 0 : total,

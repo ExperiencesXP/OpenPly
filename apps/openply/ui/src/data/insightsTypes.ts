@@ -287,6 +287,8 @@ export interface AnalysisDepthCount {
   games: number;
 }
 
+export type MoveClassCounts = Partial<Record<MoveClass, number>>;
+
 export interface InsightsReport {
   generated_at: number;
   filter: InsightsFilterWire;
@@ -294,6 +296,7 @@ export interface InsightsReport {
   games_analysed: number;
   games_partial: number;
   analysis_depths?: AnalysisDepthCount[];
+  move_class_counts?: MoveClassCounts;
   recurring_positions?: RecurringPosition[];
   games_unattributed: number;
   archive_total: number;

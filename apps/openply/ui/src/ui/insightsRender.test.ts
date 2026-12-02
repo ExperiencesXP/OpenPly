@@ -44,6 +44,7 @@ function state(r: InsightsReport | null, over: Partial<RenderState> = {}): Rende
     speedTab: 'blitz',
     ratingTab: 'blitz',
     accuracyMethod: 'lichess',
+    classLabels: {},
     analyse: null,
     engineReady: true,
     now: NOW,
@@ -121,6 +122,38 @@ describe('too few games', () => {
   it('the focus section explains itself when there is nothing to rank', () => {
     const none = { ...r, focus: [], claims: [] };
     expect(renderFocus(none, state(none))).toContain('more would let a pattern be established');
+  });
+});
+
+describe('move classifications', () => {
+  it('charts the share of classified moves in the selected analysed games', () => {
+    const [white, black, blitz] = facts(3);
+    const games = [
+      { ...white, moveClassCounts: { book: 2, best: 27, excellent: 27 } },
+      { ...white, id: 'another', moveClassCounts: { best: 3, good: 41 } },
+      { ...white, id: 'pending', analysed: false, moveClassCounts: { blunder: 40 } },
+      { ...black, speed: 'rapid' as const, moveClassCounts: { blunder: 40 } },
+      { ...blitz, moveClassCounts: { inaccuracy: 30 } },
+    ];
+    const report = buildPreviewInsights(games, { color: 'w', speed: 'rapid' }, NOW, '', games.length);
+    expect(report.move_class_counts).toEqual({ book: 2, best: 30, excellent: 27, good: 41 });
+
+    const s = state(report, { classLabels: { book: 'Theory' } });
+    const section = insightsSections(s).find(({ id }) => id === 'classifications');
+    expect(section?.html).toContain('100 classified moves');
+    expect(section?.html).toContain('conic-gradient(var(--c-best) 0% 30%,var(--ins-class-excellent) 30% 57%');
+    expect(section?.html).toContain('badge badge-book');
+    expect(section?.html).toContain('<span>Theory</span><b>2%</b>');
+    expect(section?.html).toContain('<span>Best</span><b>30%</b>');
+    expect(section?.html).toContain('<span>Excellent</span><b>27%</b>');
+    expect(renderBody(s)).toContain('data-ins-jump="classifications"');
+  });
+
+  it('fills the pie when every move has the same classification', () => {
+    const r = { ...report(1), move_class_counts: { forced: 1 } };
+    const section = insightsSections(state(r)).find(({ id }) => id === 'classifications');
+    expect(section?.html).toContain('style="background:var(--c-forced)"');
+    expect(section?.html).toContain('<span>Forced</span><b>100%</b>');
   });
 });
 
@@ -543,6 +576,7 @@ describe('section sidebar and overview', () => {
     const ids = insightsSections(state(r)).map((x) => x.id);
     expect(ids).not.toContain('progress');
     expect(ids).not.toContain('moves');
+    expect(ids).not.toContain('classifications');
     expect(ids).toContain('overview');
     expect(renderBody(state(r))).toContain('Your games are not analysed yet');
   });

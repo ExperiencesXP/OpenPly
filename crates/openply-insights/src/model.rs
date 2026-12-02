@@ -561,6 +561,9 @@ pub struct InsightsReport {
     /// Stored analysis depth and number of games at each depth, ascending.
     #[serde(default)]
     pub analysis_depths: Vec<AnalysisDepthCount>,
+    /// Counts by classification for the owner's analysed moves in the selected games.
+    #[serde(default)]
+    pub move_class_counts: std::collections::BTreeMap<MoveClass, u32>,
     #[serde(default)]
     pub recurring_positions: Vec<RecurringPosition>,
     /// Games that match the filter but cannot be attributed to a side.

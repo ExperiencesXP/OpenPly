@@ -120,6 +120,7 @@ export class Shell {
       go: (r) => this.navigate(r),
       toast,
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
+      getClassLabels: () => this.review.store.state.settings.class_labels,
       updateAccuracyMethod: (accuracy_method) => this.review.ctl.updateSettings({ accuracy_method }),
     });
     this.train = new TrainView(this.view('train'), {

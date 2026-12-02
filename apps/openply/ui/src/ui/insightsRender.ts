@@ -11,7 +11,7 @@ import type {
   Series,
   SplitRow,
 } from '../data/insightsTypes';
-import type { AccuracyMethod } from '../data/types';
+import { MOVE_CLASSES, type AccuracyMethod, type MoveClass, type ReviewSettings } from '../data/types';
 import {
   PERIODS,
   STATUS_HINT,
@@ -47,6 +47,7 @@ import {
 import { formatPlayed, speedLabel } from '../logic/library';
 import { moveLabel } from '../logic/insights';
 import { formatRoute } from '../logic/router';
+import { classLabel } from './format';
 import { intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
 
@@ -76,6 +77,7 @@ export interface RenderState {
   speedTab: string;
   ratingTab: string;
   accuracyMethod: AccuracyMethod;
+  classLabels: ReviewSettings['class_labels'];
   analyse: AnalyseStatus | null;
   engineReady: boolean;
   now: number;
@@ -636,6 +638,41 @@ export function renderFindings(r: InsightsReport, s: RenderState): string {
   return `<section class="ins-sec" aria-labelledby="insFindH"><div class="ins-sec-head"><h2 id="insFindH">All findings</h2><p>Every claim lists the games it is built from. An established claim has at least ${r.min_established_n} observations in ${r.min_established_n} games and survived screening for chance findings (false discovery rate 5%).</p></div>${r.claims.length > 0 ? filterBar : ''}${body}</section>`;
 }
 
+/* ----------------------------------------------------------- move classifications */
+
+const classShare = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+// Best and Excellent share the same review colour. Give Excellent its own shade in the pie.
+const sliceColor = (cls: MoveClass): string => cls === 'excellent' ? 'var(--ins-class-excellent)' : `var(--c-${cls})`;
+
+function renderMoveClassifications(r: InsightsReport, classLabels: RenderState['classLabels']): string {
+  const rows = MOVE_CLASSES
+    .map((cls) => ({ cls, count: r.move_class_counts?.[cls] ?? 0 }))
+    .filter(({ count }) => count > 0);
+  const total = rows.reduce((sum, { count }) => sum + count, 0);
+  if (!total) return '';
+
+  let end = 0;
+  const slices = rows.map(({ cls, count }) => {
+    const start = end;
+    end += count;
+    return `${sliceColor(cls)} ${(start * 100) / total}% ${(end * 100) / total}%`;
+  });
+  const background = rows.length === 1 ? sliceColor(rows[0].cls) : `conic-gradient(${slices.join(',')})`;
+  const legend = rows.map(({ cls, count }) => {
+    const share = count / total;
+    const label = classLabel({ class_labels: classLabels }, cls);
+    return `<li><span aria-hidden="true">${classBadge(cls, 20)}</span><span>${esc(label)}</span><b>${share < 0.001 ? '&lt;0.1%' : classShare.format(share)}</b></li>`;
+  });
+
+  return `<section class="ins-sec" aria-labelledby="insClassH">
+    <div class="ins-sec-head"><h2 id="insClassH">Move classifications</h2><p>${plural(total, 'classified move', 'classified moves')} from your analysed games in this selection.</p></div>
+    <div class="ins-card ins-class-card">
+      <div class="ins-class-pie" aria-hidden="true" style="background:${background}"></div>
+      <ul class="ins-class-legend" role="list">${legend.join('')}</ul>
+    </div>
+  </section>`;
+}
+
 /* ------------------------------------------------------------------------- page */
 
 /* --------------------------------------------------------------------- overview */
@@ -751,6 +788,7 @@ export function insightsSections(s: RenderState): InsightsSection[] {
   if (ready) add('brilliants', 'Brilliant moves', renderBrilliants(r, s), r.brilliants.length);
   add('openings', 'Openings', renderOpenings(r, s));
   if (ready) add('positions', 'Recurring positions', renderRecurringPositions(r), r.recurring_positions?.length ?? 0);
+  add('classifications', 'Move classifications', renderMoveClassifications(r, s.classLabels));
   if (ready) {
     add('moves', 'Moves and errors', `<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
     add('time', 'Time and conversion', renderTime(r));
