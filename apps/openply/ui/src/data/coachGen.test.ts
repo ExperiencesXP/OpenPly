@@ -263,6 +263,12 @@ describe('tactical coaching', () => {
     expect(note.buttons.find(b => b.action === 'show_fork')?.arrows.map(a => a.to)).toEqual(['e8', 'a8']);
   });
 
+  it('recognises a pawn fork of both rooks without check', async () => {
+    const note = await noteFor('7k/8/2r1r3/8/3P4/8/5PPP/5RK1 w - - 0 1', 'd4d5');
+    expect(spansToText(note.why)).toContain('pawn on d5 forks the rook on c6 and the rook on e6');
+    expect(note.buttons.find(b => b.action === 'show_fork')?.arrows.map(a => a.to)).toEqual(['c6', 'e6']);
+  });
+
   it('requires both a sound move grade and a fork that survives the reply', async () => {
     for (const note of [
       await noteFor('4k3/8/2n1b3/8/3P4/8/8/4K3 w - - 0 1', 'd4d5'),
@@ -279,11 +285,13 @@ describe('tactical coaching', () => {
     expect(spansToText(note.why)).not.toMatch(/fork/i);
   });
 
-  it('distinguishes new king and queen pins and skips an existing pin', async () => {
+  it('distinguishes absolute and relative pins and skips an existing pin', async () => {
     const absolute = await noteFor('4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1', 'e2b5', 'book');
     expect(spansToText(absolute.why)).toContain('knight on c6 in an absolute pin to the king on e8');
     const relative = await noteFor('3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1', 'c1g5');
     expect(spansToText(relative.why)).toContain('knight on f6 in a relative pin to the queen on d8');
+    const rookPin = await noteFor('3rk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1', 'c1g5');
+    expect(spansToText(rookPin.why)).toContain('knight on f6 in a relative pin to the rook on d8');
     const existing = await noteFor('4k3/8/2n5/8/B7/8/8/4K3 w - - 0 1', 'a4b5');
     expect(spansToText(existing.why)).not.toMatch(/pin/i);
     const pinnedBishop = await noteFor('4r2k/8/6q1/3B1n2/8/8/8/4K3 w - - 0 1', 'd5e4');

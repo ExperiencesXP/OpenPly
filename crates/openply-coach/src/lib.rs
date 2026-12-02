@@ -697,6 +697,26 @@ mod tests {
     }
 
     #[test]
+    fn a_pawn_can_fork_two_rooks_without_check() {
+        let game = testkit::game_from_fen_san(
+            "test:rook-fork",
+            "7k/8/2r1r3/8/3P4/8/5PPP/5RK1 w - - 0 1",
+            &["d5"],
+        );
+        let note = &coach_notes(&game, &testkit::analysis_for(&game, &[]))[0];
+        let why = testkit::plain(&note.why);
+        assert!(
+            why.contains("pawn on d5 forks the rook on c6 and the rook on e6"),
+            "{why}"
+        );
+        assert!(
+            note.buttons
+                .iter()
+                .any(|b| b.action == VisualAction::ShowFork)
+        );
+    }
+
+    #[test]
     fn refuted_and_poorly_graded_forks_get_no_copy_or_visuals() {
         for (fen, san, class, uci) in [
             // The bishop on e6 can take the would-be forking pawn.
@@ -772,6 +792,11 @@ mod tests {
                 "3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
                 "Bg5",
                 "relative pin to the queen on d8",
+            ),
+            (
+                "3rk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
+                "Bg5",
+                "relative pin to the rook on d8",
             ),
         ] {
             let game = testkit::game_from_fen_san("test:pin", fen, &[san]);
