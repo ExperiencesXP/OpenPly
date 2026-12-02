@@ -30,6 +30,7 @@ pub mod queue;
 pub mod review_tools;
 pub mod sealed_live;
 pub mod settings;
+pub mod updater;
 pub mod voice_models;
 #[cfg(test)]
 mod testing;
@@ -52,6 +53,8 @@ pub const EVENT_ANALYSIS_QUEUE: &str = "analysis-queue";
 pub const EVENT_SYNC_PROGRESS: &str = "sync-progress";
 /// Event name for a validated `openply://` route.
 pub const EVENT_DEEP_LINK: &str = "deep-link";
+/// Event name for in-app updater status changes.
+pub const EVENT_UPDATER_STATUS: &str = "updater-status";
 /// Scheme the app registers.
 pub const SCHEME: &str = "openply";
 
@@ -84,6 +87,14 @@ impl EventSink for WebviewEvents {
     fn sync_progress(&self, progress: &crate::commands::SyncProgress) {
         if let Err(error) = self.app.emit(EVENT_SYNC_PROGRESS, progress) {
             tracing::warn!(%error, "could not emit sync progress");
+        }
+    }
+}
+
+impl updater::UpdaterSink for WebviewEvents {
+    fn status_changed(&self, status: &updater::UpdaterStatus) {
+        if let Err(error) = self.app.emit(EVENT_UPDATER_STATUS, status) {
+            tracing::warn!(%error, "could not emit updater status");
         }
     }
 }
@@ -174,6 +185,12 @@ pub fn run() {
             app.manage(backend.clone());
             app.manage(Arc::new(voice_models::VoiceModels::new(
                 voice_models::VoiceModels::default_root(&archive_path),
+            )));
+            app.manage(Arc::new(updater::AppUpdater::new(
+                updater::AppUpdater::default_root(&archive_path),
+                Arc::new(WebviewEvents {
+                    app: handle.clone(),
+                }),
             )));
             app.manage(Arc::new(crate::practice::PracticeBackend::open(
                 &archive_path,
@@ -318,6 +335,13 @@ pub fn run() {
             ipc::download_voice_model,
             ipc::cancel_voice_download,
             ipc::delete_voice_model,
+            ipc::updater_status,
+            ipc::updater_check_prerequisites,
+            ipc::updater_list_branches,
+            ipc::updater_check,
+            ipc::updater_start,
+            ipc::updater_cancel,
+            ipc::updater_install_and_restart,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");
@@ -355,6 +379,7 @@ mod tests {
         assert_eq!(EVENT_ANALYSIS_QUEUE, "analysis-queue");
         assert_eq!(EVENT_SYNC_PROGRESS, "sync-progress");
         assert_eq!(EVENT_DEEP_LINK, "deep-link");
+        assert_eq!(EVENT_UPDATER_STATUS, "updater-status");
         assert_eq!(SCHEME, "openply");
     }
 }
