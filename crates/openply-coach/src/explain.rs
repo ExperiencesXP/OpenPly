@@ -410,6 +410,114 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
     ])
 }
 
+/// Concrete structural explanation for a non-tactical error: allowing an engine reply that forces a
+/// damaging pawn recapture, inflicting self-damaging pawn structure on a capture, or conceding a
+/// passed pawn that the engine's best move avoided.
+pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
+    let (_, best_uci) = ctx.best.as_ref()?;
+    let best_mv = crate::brilliant::move_in(&ctx.before, best_uci)?;
+    let after_best = ctx.before.clone().play(best_mv).ok()?;
+
+    if let Some(spans) = allowed_forced_pawn_recapture(ctx, &after_best) {
+        return Some(spans);
+    }
+
+    let played = PositionChange::played(ctx)?;
+    let best_change = PositionChange::new(&ctx.before, &after_best, best_mv, ctx.phase)?;
+    let us = played.moved.color;
+
+    if played.moved.role == Role::Pawn
+        && played.played.is_capture()
+        && played.played.promotion().is_none()
+        && !has_sound_capture_on(played.after, played.to)
+    {
+        let own = side_pawn_delta(played.before, played.after, played.played, us);
+        if own.has_damage() {
+            let best_own = side_pawn_delta(best_change.before, best_change.after, best_mv, us);
+            if !same_damage(&own, &best_own) {
+                return capture_row(&played);
+            }
+        }
+    }
+
+    if played.moved.role == Role::Pawn
+        && played.played.promotion().is_none()
+        && !has_sound_capture_on(played.after, played.to)
+    {
+        let enemy = side_pawn_delta(played.before, played.after, played.played, !us);
+        let own = side_pawn_delta(played.before, played.after, played.played, us);
+        if !enemy.new_passers.is_empty() && own.new_passers.is_empty() {
+            let best_enemy = side_pawn_delta(best_change.before, best_change.after, best_mv, !us);
+            if enemy
+                .new_passers
+                .iter()
+                .any(|sq| !best_enemy.new_passers.contains(sq))
+            {
+                let mut spans = vec![text("moving the pawn to "), square(played.to)];
+                let clause = passed_clause(&enemy.new_passers, Some(!us), true);
+                copy::push(&mut spans, text(" "));
+                for span in clause {
+                    copy::push(&mut spans, span);
+                }
+                copy::push(&mut spans, text("."));
+                return Some(spans);
+            }
+        }
+    }
+
+    None
+}
+
+fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec<Span>> {
+    let (reply_san, reply_uci) = ctx.engine_reply.as_ref()?;
+    let reply = crate::brilliant::move_in(&ctx.after, reply_uci)?;
+    let after_reply = ctx.after.clone().play(reply).ok()?;
+    let reply_change = PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase)?;
+    let forced = forced_pawn_recapture(&reply_change)?;
+    if !forced.must_recapture || !forced.defender_delta.has_damage() {
+        return None;
+    }
+    if let Some(best_reply) = crate::brilliant::move_in(after_best, reply_uci)
+        && let Ok(after_best_reply) = after_best.clone().play(best_reply)
+        && let Some(best_reply_change) =
+            PositionChange::new(after_best, &after_best_reply, best_reply, ctx.phase)
+        && let Some(best_forced) = forced_pawn_recapture(&best_reply_change)
+        && same_damage(&forced.defender_delta, &best_forced.defender_delta)
+    {
+        return None;
+    }
+
+    let clauses = forced_recapture_clauses(&forced, false);
+    if clauses.is_empty() {
+        return None;
+    }
+    let mut spans = vec![
+        text("this allows "),
+        Span::Move {
+            san: reply_san.clone(),
+            uci: reply_uci.clone(),
+        },
+        text(format!(
+            ", forcing {} to recapture with ",
+            side_name(forced.defender)
+        )),
+    ];
+    match &forced.single {
+        Some((san, uci)) => copy::push(
+            &mut spans,
+            Span::Move {
+                san: san.clone(),
+                uci: uci.clone(),
+            },
+        ),
+        None => copy::push(&mut spans, text("a pawn")),
+    }
+    copy::push(&mut spans, text(", "));
+    push_clauses(&mut spans, clauses);
+    copy::push(&mut spans, text("."));
+    Some(spans)
+}
+
 fn escape_idea(change: &PositionChange<'_>) -> Option<Vec<Span>> {
     if change.played.is_capture() || change.moved.role == Role::King {
         return None;
@@ -610,10 +718,76 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
         square(taken_square),
     ];
     let gain = capture_gain(ctx.before, played);
-    spans.push(text(match gain {
-        0 => ", an even exchange.",
-        _ => ".",
-    }));
+    if let Some(forced) = forced_pawn_recapture(ctx) {
+        copy::push(
+            &mut spans,
+            text(match gain {
+                0 => ", an even exchange.",
+                _ => ".",
+            }),
+        );
+        let finite = !forced.must_recapture;
+        let clauses = forced_recapture_clauses(&forced, finite);
+        if !clauses.is_empty() {
+            if forced.must_recapture {
+                copy::push(
+                    &mut spans,
+                    text(format!(
+                        " {} has to recapture with ",
+                        side_name(forced.defender)
+                    )),
+                );
+                match &forced.single {
+                    Some((san, uci)) => copy::push(
+                        &mut spans,
+                        Span::Move {
+                            san: san.clone(),
+                            uci: uci.clone(),
+                        },
+                    ),
+                    None => copy::push(&mut spans, text("a pawn")),
+                }
+                copy::push(&mut spans, text(", "));
+            } else {
+                copy::push(&mut spans, text(" Recapturing with "));
+                match &forced.single {
+                    Some((san, uci)) => copy::push(
+                        &mut spans,
+                        Span::Move {
+                            san: san.clone(),
+                            uci: uci.clone(),
+                        },
+                    ),
+                    None => copy::push(&mut spans, text("a pawn")),
+                }
+                copy::push(&mut spans, text(" "));
+            }
+            push_clauses(&mut spans, clauses);
+            copy::push(&mut spans, text("."));
+        }
+        return Some(spans);
+    }
+
+    let clauses = direct_capture_clauses(ctx, gain);
+    if clauses.is_empty() {
+        copy::push(
+            &mut spans,
+            text(match gain {
+                0 => ", an even exchange.",
+                _ => ".",
+            }),
+        );
+    } else {
+        copy::push(
+            &mut spans,
+            text(match gain {
+                0 => ", an even exchange, ",
+                _ => ", ",
+            }),
+        );
+        push_clauses(&mut spans, clauses);
+        copy::push(&mut spans, text("."));
+    }
     Some(spans)
 }
 
@@ -812,6 +986,28 @@ fn adjacent_files(file: File) -> Bitboard {
         .fold(Bitboard::EMPTY, |acc, f| acc | file_mask(f))
 }
 
+fn neighbour_files(file: File) -> Bitboard {
+    adjacent_files(file) & !file_mask(file)
+}
+
+fn pawns_on_file(board: &Board, color: Color, file: File) -> Vec<Square> {
+    (board.pawns() & board.by_color(color) & file_mask(file))
+        .into_iter()
+        .collect()
+}
+
+fn relative_rank(color: Color, sq: Square) -> u32 {
+    u32::from(color.relative_rank(sq.rank()))
+}
+
+fn non_pawn_material(board: &Board, color: Color) -> i32 {
+    let m = board.material_side(color);
+    3 * i32::from(m.knight)
+        + 3 * i32::from(m.bishop)
+        + 5 * i32::from(m.rook)
+        + 9 * i32::from(m.queen)
+}
+
 /// Squares strictly ahead of `sq` from `color`'s side.
 fn ahead(sq: Square, color: Color) -> Bitboard {
     let rank = u32::from(sq.rank());
@@ -825,6 +1021,485 @@ fn ahead(sq: Square, color: Color) -> Bitboard {
         })
 }
 
+fn is_front_passed_pawn(board: &Board, color: Color, sq: Square) -> bool {
+    let Some(piece) = board.piece_at(sq) else {
+        return false;
+    };
+    if piece.color != color || piece.role != Role::Pawn {
+        return false;
+    }
+    let same_file = board.pawns() & board.by_color(color) & file_mask(sq.file());
+    let forward = ahead(sq, color);
+    let enemy_blockers =
+        board.pawns() & board.by_color(!color) & adjacent_files(sq.file()) & forward;
+    enemy_blockers.is_empty() && (same_file & forward).is_empty()
+}
+
+fn has_sound_capture_on(pos: &Chess, target: Square) -> bool {
+    pos.capture_moves()
+        .into_iter()
+        .any(|mv| mv.to() == target && capture_gain(pos, mv) >= 0)
+}
+
+fn has_sound_pawn_capture_on(pos: &Chess, target: Square) -> bool {
+    pos.capture_moves().into_iter().any(|mv| {
+        mv.to() == target
+            && mv.role() == Role::Pawn
+            && mv.promotion().is_none()
+            && capture_gain(pos, mv) >= 0
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PawnStack {
+    file: File,
+    squares: Vec<Square>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct KingShelterImpact {
+    king: Square,
+    directly_in_front: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SidePawnDelta {
+    stack: Option<PawnStack>,
+    stack_newly_isolated: bool,
+    other_isolated: Vec<Square>,
+    new_passers: Vec<Square>,
+    king_shelter: Option<KingShelterImpact>,
+}
+
+impl SidePawnDelta {
+    fn has_damage(&self) -> bool {
+        self.stack.is_some() || !self.other_isolated.is_empty() || self.king_shelter.is_some()
+    }
+}
+
+fn same_damage(left: &SidePawnDelta, right: &SidePawnDelta) -> bool {
+    left.stack == right.stack
+        && left.stack_newly_isolated == right.stack_newly_isolated
+        && left.other_isolated == right.other_isolated
+        && left.king_shelter == right.king_shelter
+}
+
+struct ForcedPawnRecapture {
+    defender: Color,
+    single: Option<(String, String)>,
+    must_recapture: bool,
+    defender_delta: SidePawnDelta,
+    mover_passers: Vec<Square>,
+}
+
+fn weakens_king_shelter(
+    before: &Chess,
+    after: &Chess,
+    defender: Color,
+    pawn_from: Square,
+) -> Option<KingShelterImpact> {
+    let before_board = before.board();
+    let after_board = after.board();
+    let king = before_board.king_of(defender)?;
+    if after_board.king_of(defender) != Some(king) {
+        return None;
+    }
+    let kr = relative_rank(defender, king);
+    if kr > 1 {
+        return None;
+    }
+    let on_wing = matches!(
+        king.file(),
+        File::A | File::B | File::C | File::F | File::G | File::H
+    );
+    let directly_in_front = pawn_from.file() == king.file();
+    if !on_wing && (before.castles().has_color(defender) || !directly_in_front) {
+        return None;
+    }
+    if pawn_from.file().distance(king.file()) > 1 {
+        return None;
+    }
+    let pr = relative_rank(defender, pawn_from);
+    if pr != kr + 1 && pr != kr + 2 {
+        return None;
+    }
+    let remaining_shield =
+        (after_board.pawns() & after_board.by_color(defender) & file_mask(pawn_from.file()))
+            .into_iter()
+            .any(|sq| {
+                let r = relative_rank(defender, sq);
+                r == kr + 1 || r == kr + 2
+            });
+    if remaining_shield || non_pawn_material(after_board, !defender) < 5 {
+        return None;
+    }
+    Some(KingShelterImpact {
+        king,
+        directly_in_front,
+    })
+}
+
+fn side_pawn_delta(before: &Chess, after: &Chess, mv: Move, side: Color) -> SidePawnDelta {
+    let before_board = before.board();
+    let after_board = after.board();
+    let moved_is_own_pawn =
+        before.turn() == side && mv.role() == Role::Pawn && mv.promotion().is_none();
+    let moved_from = mv.from();
+    let moved_to = mv.to();
+
+    let mut delta = SidePawnDelta::default();
+
+    if moved_is_own_pawn && moved_from.map(Square::file) != Some(moved_to.file()) {
+        let before_count = pawns_on_file(before_board, side, moved_to.file()).len();
+        let after_on_file = pawns_on_file(after_board, side, moved_to.file());
+        if after_on_file.len() > before_count && after_on_file.len() >= 2 {
+            delta.stack = Some(PawnStack {
+                file: moved_to.file(),
+                squares: after_on_file,
+            });
+        }
+        if let Some(from) = moved_from {
+            delta.king_shelter = weakens_king_shelter(before, after, side, from);
+        }
+    }
+
+    let ours_before = before_board.pawns() & before_board.by_color(side);
+    let ours_after = after_board.pawns() & after_board.by_color(side);
+    for file in File::ALL {
+        let after_pawns = pawns_on_file(after_board, side, file);
+        if after_pawns.is_empty() || (ours_after & neighbour_files(file)).any() {
+            continue;
+        }
+        let had_pawns_before = (ours_before & file_mask(file)).any();
+        let newly_isolated = if had_pawns_before {
+            (ours_before & neighbour_files(file)).any()
+        } else if moved_is_own_pawn && moved_to.file() == file {
+            moved_from.is_some_and(|from| (ours_before & neighbour_files(from.file())).any())
+        } else {
+            false
+        };
+        if newly_isolated {
+            if delta.stack.as_ref().is_some_and(|s| s.file == file) {
+                delta.stack_newly_isolated = true;
+            } else {
+                delta.other_isolated.extend(after_pawns);
+            }
+        }
+    }
+
+    for sq in ours_after {
+        if !is_front_passed_pawn(after_board, side, sq) {
+            continue;
+        }
+        let already_passed = if moved_is_own_pawn && sq == moved_to {
+            moved_from.is_some_and(|from| is_front_passed_pawn(before_board, side, from))
+        } else {
+            is_front_passed_pawn(before_board, side, sq)
+        };
+        if !already_passed {
+            delta.new_passers.push(sq);
+        }
+    }
+
+    delta
+}
+
+/// Detect when a sound capture leaves the opponent with only pawn recapture(s) on the capture
+/// square and every sound recapture damages pawn structure, exposes the king, or frees a passer.
+fn forced_pawn_recapture(change: &PositionChange<'_>) -> Option<ForcedPawnRecapture> {
+    change.played.capture()?;
+    let gain = capture_gain(change.before, change.played);
+    if gain < 0 || change.after.is_game_over() || helpers::mating_reply(change.after).is_some() {
+        return None;
+    }
+
+    let recaptures: Vec<(Move, i32)> = change
+        .after
+        .capture_moves()
+        .into_iter()
+        .filter(|mv| mv.to() == change.to)
+        .map(|mv| (mv, capture_gain(change.after, mv)))
+        .collect();
+    let best_gain = recaptures.iter().map(|(_, g)| *g).max()?;
+    if best_gain <= 0 {
+        return None;
+    }
+    let has_counter_capture = change
+        .after
+        .capture_moves()
+        .into_iter()
+        .any(|mv| mv.to() != change.to && capture_gain(change.after, mv) >= best_gain);
+    if has_counter_capture {
+        return None;
+    }
+
+    let best_recaptures: Vec<Move> = recaptures
+        .iter()
+        .filter(|(_, g)| *g == best_gain)
+        .map(|(mv, _)| *mv)
+        .collect();
+    if best_recaptures.is_empty()
+        || !best_recaptures
+            .iter()
+            .all(|mv| mv.role() == Role::Pawn && mv.promotion().is_none())
+    {
+        return None;
+    }
+
+    let us = change.moved.color;
+    let them = change.after.turn();
+    let mut deltas = Vec::with_capacity(best_recaptures.len());
+    let mut mover_passer_sets = Vec::with_capacity(best_recaptures.len());
+    for &recap in &best_recaptures {
+        let after_recap = change.after.clone().play(recap).ok()?;
+        let mut delta = side_pawn_delta(change.after, &after_recap, recap, them);
+        if has_sound_capture_on(&after_recap, change.to) {
+            if delta.stack_newly_isolated
+                && let Some(stack) = &delta.stack
+            {
+                delta
+                    .other_isolated
+                    .extend(stack.squares.iter().copied().filter(|sq| *sq != change.to));
+                delta
+                    .other_isolated
+                    .sort_by_key(|sq| (sq.file(), sq.rank()));
+            }
+            delta.stack = None;
+            delta.stack_newly_isolated = false;
+            delta.other_isolated.retain(|sq| *sq != change.to);
+        }
+        deltas.push(delta);
+        mover_passer_sets.push(side_pawn_delta(change.after, &after_recap, recap, us).new_passers);
+    }
+
+    let first = &deltas[0];
+    let stack = first
+        .stack
+        .as_ref()
+        .filter(|s| deltas.iter().all(|d| d.stack.as_ref() == Some(*s)))
+        .cloned();
+    let stack_newly_isolated = stack.is_some() && deltas.iter().all(|d| d.stack_newly_isolated);
+    let other_isolated: Vec<Square> = first
+        .other_isolated
+        .iter()
+        .copied()
+        .filter(|sq| deltas.iter().all(|d| d.other_isolated.contains(sq)))
+        .collect();
+    let king_shelter = first.king_shelter.and_then(|ks| {
+        deltas
+            .iter()
+            .all(|d| d.king_shelter.is_some_and(|other| other.king == ks.king))
+            .then_some(KingShelterImpact {
+                king: ks.king,
+                directly_in_front: deltas
+                    .iter()
+                    .all(|d| d.king_shelter.is_some_and(|other| other.directly_in_front)),
+            })
+    });
+    let mover_passers: Vec<Square> = mover_passer_sets[0]
+        .iter()
+        .copied()
+        .filter(|sq| mover_passer_sets.iter().all(|set| set.contains(sq)))
+        .collect();
+
+    let defender_delta = SidePawnDelta {
+        stack,
+        stack_newly_isolated,
+        other_isolated,
+        new_passers: Vec::new(),
+        king_shelter,
+    };
+    if !defender_delta.has_damage() && mover_passers.is_empty() {
+        return None;
+    }
+
+    let single = if best_recaptures.len() == 1 {
+        helpers::san_of(change.after, &helpers::uci_of(best_recaptures[0]))
+    } else {
+        None
+    };
+
+    Some(ForcedPawnRecapture {
+        defender: them,
+        single,
+        must_recapture: best_gain >= 3,
+        defender_delta,
+        mover_passers,
+    })
+}
+
+fn direct_capture_clauses(ctx: &PositionChange<'_>, gain: i32) -> Vec<Vec<Span>> {
+    let us = ctx.moved.color;
+    let mover_pawn_stays = !has_sound_capture_on(ctx.after, ctx.to);
+    let enemy_pawn_not_replaced = !has_sound_pawn_capture_on(ctx.after, ctx.to);
+    let mut clauses = Vec::new();
+    let mut own_passers_covered = false;
+
+    if ctx.moved.role == Role::Pawn && ctx.played.promotion().is_none() && mover_pawn_stays {
+        let own = side_pawn_delta(ctx.before, ctx.after, ctx.played, us);
+        clauses.extend(delta_clauses(&own, None, false));
+        own_passers_covered = true;
+    }
+
+    if gain >= 0 && enemy_pawn_not_replaced {
+        let enemy = side_pawn_delta(ctx.before, ctx.after, ctx.played, !us);
+        if !enemy.other_isolated.is_empty() {
+            clauses.push(isolated_clause(&enemy.other_isolated, Some(!us), false));
+        }
+        if !own_passers_covered {
+            let mut own_passers =
+                side_pawn_delta(ctx.before, ctx.after, ctx.played, us).new_passers;
+            if !mover_pawn_stays {
+                own_passers.retain(|sq| *sq != ctx.to);
+            }
+            if !own_passers.is_empty() {
+                clauses.push(passed_clause(&own_passers, None, false));
+            }
+        }
+    }
+
+    clauses
+}
+
+fn forced_recapture_clauses(forced: &ForcedPawnRecapture, finite: bool) -> Vec<Vec<Span>> {
+    let mut clauses = delta_clauses(&forced.defender_delta, None, finite);
+    if !forced.mover_passers.is_empty() {
+        clauses.push(passed_clause(
+            &forced.mover_passers,
+            Some(!forced.defender),
+            finite,
+        ));
+    }
+    clauses
+}
+
+fn delta_clauses(delta: &SidePawnDelta, owner: Option<Color>, finite: bool) -> Vec<Vec<Span>> {
+    let mut clauses = Vec::new();
+
+    if let Some(stack) = &delta.stack {
+        let mut clause = Vec::new();
+        let n = stack.squares.len();
+        if delta.stack_newly_isolated && delta.other_isolated.is_empty() {
+            let verb = if finite { "leaves" } else { "leaving" };
+            let adj = match n {
+                2 => "doubled, isolated pawns on ",
+                3 => "tripled, isolated pawns on ",
+                _ => "stacked, isolated pawns on ",
+            };
+            copy::push(&mut clause, text(format!("{verb} {adj}")));
+        } else {
+            let lead = match (n, finite) {
+                (2, false) => "doubling pawns on ".to_string(),
+                (2, true) => "doubles pawns on ".to_string(),
+                (3, false) => "tripling pawns on ".to_string(),
+                (3, true) => "triples pawns on ".to_string(),
+                (_, false) => format!("stacking {n} pawns on "),
+                (_, true) => format!("stacks {n} pawns on "),
+            };
+            copy::push(&mut clause, text(lead));
+        }
+        push_squares(&mut clause, &stack.squares);
+        clauses.push(clause);
+    }
+
+    if !delta.other_isolated.is_empty() {
+        if delta.stack_newly_isolated {
+            let verb = if finite { "isolates" } else { "isolating" };
+            let noun = if delta.other_isolated.len() == 1 {
+                "the pawn on "
+            } else {
+                "the pawns on "
+            };
+            let mut clause = vec![text(format!("{verb} them along with {noun}"))];
+            push_squares(&mut clause, &delta.other_isolated);
+            clauses.push(clause);
+        } else {
+            clauses.push(isolated_clause(&delta.other_isolated, owner, finite));
+        }
+    }
+
+    if let Some(ks) = delta.king_shelter {
+        let lead = match (ks.directly_in_front, finite) {
+            (true, false) => "exposing the king on ",
+            (true, true) => "exposes the king on ",
+            (false, false) => "weakening the shelter around the king on ",
+            (false, true) => "weakens the shelter around the king on ",
+        };
+        clauses.push(vec![text(lead), square(ks.king)]);
+    }
+
+    if !delta.new_passers.is_empty() {
+        clauses.push(passed_clause(&delta.new_passers, owner, finite));
+    }
+
+    clauses
+}
+
+fn isolated_clause(squares: &[Square], owner: Option<Color>, finite: bool) -> Vec<Span> {
+    let verb = if finite { "isolates" } else { "isolating" };
+    let noun = if squares.len() == 1 { "pawn" } else { "pawns" };
+    let subject = match owner {
+        Some(side) => format!("{}'s {noun} on ", side_name(side)),
+        None => format!("the {noun} on "),
+    };
+    let mut spans = vec![text(format!("{verb} {subject}"))];
+    push_squares(&mut spans, squares);
+    spans
+}
+
+fn passed_clause(squares: &[Square], given_to: Option<Color>, finite: bool) -> Vec<Span> {
+    let lead = match (given_to, squares.len() == 1, finite) {
+        (Some(side), true, false) => format!("giving {} a passed pawn on ", side_name(side)),
+        (Some(side), true, true) => format!("gives {} a passed pawn on ", side_name(side)),
+        (Some(side), false, false) => format!("giving {} passed pawns on ", side_name(side)),
+        (Some(side), false, true) => format!("gives {} passed pawns on ", side_name(side)),
+        (None, true, false) => "creating a passed pawn on ".to_string(),
+        (None, true, true) => "creates a passed pawn on ".to_string(),
+        (None, false, false) => "creating passed pawns on ".to_string(),
+        (None, false, true) => "creates passed pawns on ".to_string(),
+    };
+    let mut spans = vec![text(lead)];
+    push_squares(&mut spans, squares);
+    spans
+}
+
+fn push_squares(spans: &mut Vec<Span>, squares: &[Square]) {
+    for (index, &sq) in squares.iter().enumerate() {
+        if index > 0 {
+            copy::push(
+                spans,
+                text(if index + 1 == squares.len() {
+                    " and "
+                } else {
+                    ", "
+                }),
+            );
+        }
+        copy::push(spans, square(sq));
+    }
+}
+
+/// Join consequence clauses with `, ` and a final `and` (using a serial comma for three or more
+/// clauses so clauses that themselves contain `and` stay readable).
+fn push_clauses(spans: &mut Vec<Span>, clauses: Vec<Vec<Span>>) {
+    let len = clauses.len();
+    for (index, clause) in clauses.into_iter().enumerate() {
+        if index > 0 {
+            copy::push(
+                spans,
+                text(if index + 1 == len {
+                    if len >= 3 { ", and " } else { " and " }
+                } else {
+                    ", "
+                }),
+            );
+        }
+        for span in clause {
+            copy::push(spans, span);
+        }
+    }
+}
+
 /// Describe the pawn that actually occupies the destination, including after captures.
 fn pawn_structure(board: &Board, to: Square) -> Option<Vec<Span>> {
     let pawn = board.piece_at(to)?;
@@ -835,28 +1510,33 @@ fn pawn_structure(board: &Board, to: Square) -> Option<Vec<Span>> {
     let ours = board.pawns() & board.by_color(us);
     let same_file = ours & file_mask(to.file());
     let forward = ahead(to, us);
-    let neighbours = adjacent_files(to.file()) & !file_mask(to.file());
+    let neighbours = neighbour_files(to.file());
     let enemy_blockers = board.pawns() & board.by_color(!us) & adjacent_files(to.file()) & forward;
+    let is_isolated = (ours & neighbours).is_empty();
+    let count = same_file.count();
     // Describe the front passer. A friendly pawn ahead blocks the rear pawn on this file.
     if enemy_blockers.is_empty() && (same_file & forward).is_empty() {
-        return Some(passed_pawn_row(us, to));
+        return Some(passed_pawn_row(us, to, same_file));
     }
-    if same_file.count() > 1 {
-        let squares = same_file.into_iter().filter(|sq| *sq != to);
-        let description = if same_file.count() == 2 {
-            " shares its file with the pawn"
-        } else {
-            " shares its file with the pawns"
+    if count > 1 {
+        let others: Vec<Square> = same_file.into_iter().filter(|sq| *sq != to).collect();
+        let description = match count {
+            2 => " is doubled with the pawn on ".to_string(),
+            3 => " is tripled with the pawns on ".to_string(),
+            _ => {
+                let file_char = (b'a' + u32::from(to.file()) as u8) as char;
+                format!(" shares the {file_char}-file with the pawns on ")
+            }
         };
         let mut spans = vec![text("the pawn on "), square(to), text(description)];
-        for (i, sq) in squares.enumerate() {
-            spans.push(text(if i == 0 { " on " } else { " and " }));
-            spans.push(square(sq));
+        push_squares(&mut spans, &others);
+        if is_isolated {
+            copy::push(&mut spans, text(" and is isolated"));
         }
-        spans.push(text("."));
+        copy::push(&mut spans, text("."));
         return Some(spans);
     }
-    if (ours & neighbours).is_empty() {
+    if is_isolated {
         return Some(vec![
             text("the pawn on "),
             square(to),
@@ -875,17 +1555,39 @@ fn pawn_structure(board: &Board, to: Square) -> Option<Vec<Span>> {
     None
 }
 
-fn passed_pawn_row(us: Color, to: Square) -> Vec<Span> {
+fn passed_pawn_row(us: Color, to: Square, same_file: Bitboard) -> Vec<Span> {
     let promote_rank = us.relative_rank(Rank::Eighth);
     let distance = to.rank().distance(promote_rank);
-    vec![
+    let rank_word = if distance == 1 { "rank" } else { "ranks" };
+    let count = same_file.count();
+    if count <= 1 {
+        return vec![
+            text("the pawn on "),
+            square(to),
+            text(format!(
+                " is passed and is {distance} {rank_word} from promotion."
+            )),
+        ];
+    }
+    let others: Vec<Square> = same_file.into_iter().filter(|sq| *sq != to).collect();
+    let stack = match count {
+        2 => "doubled with the pawn on ".to_string(),
+        3 => "tripled with the pawns on ".to_string(),
+        _ => {
+            let file_char = (b'a' + u32::from(to.file()) as u8) as char;
+            format!("sharing the {file_char}-file with the pawns on ")
+        }
+    };
+    let mut spans = vec![
         text("the pawn on "),
         square(to),
         text(format!(
-            " is passed and is {distance} rank{} from promotion.",
-            if distance == 1 { "" } else { "s" }
+            " is passed ({distance} {rank_word} from promotion) and {stack}"
         )),
-    ]
+    ];
+    push_squares(&mut spans, &others);
+    copy::push(&mut spans, text("."));
+    spans
 }
 
 fn home_minor(role: Role, file: File) -> bool {
@@ -1239,9 +1941,28 @@ mod tests {
             (
                 "4k3/8/8/P7/8/P7/P7/4K3 w - - 0 1",
                 "a2",
-                "shares its file with the pawns on a3 and a5",
+                "is tripled with the pawns on a3 and a5 and is isolated",
             ),
-            ("4k3/8/8/P7/8/P7/P7/4K3 w - - 0 1", "a5", "is passed"),
+            (
+                "4k3/8/8/P7/8/P7/PP6/4K3 w - - 0 1",
+                "a2",
+                "is tripled with the pawns on a3 and a5.",
+            ),
+            (
+                "4k3/5p2/5p1p/8/8/8/5P2/4K3 b - - 0 1",
+                "f6",
+                "is doubled with the pawn on f7 and is isolated",
+            ),
+            (
+                "4k3/5p2/8/8/4P3/5P2/5P2/4K3 w - - 0 1",
+                "f3",
+                "is doubled with the pawn on f2.",
+            ),
+            (
+                "4k3/8/8/P7/8/P7/P7/4K3 w - - 0 1",
+                "a5",
+                "is passed (3 ranks from promotion) and tripled with the pawns on a2 and a3.",
+            ),
             ("4k3/8/6p1/7P/8/8/8/4K3 w - - 0 1", "h5", "is isolated"),
             ("4k3/8/7p/7P/8/8/8/4K3 w - - 0 1", "h5", "is isolated"),
             ("4k3/8/8/7p/6P1/8/8/4K3 b - - 0 1", "h5", "is isolated"),
@@ -1509,6 +2230,8 @@ mod tests {
         );
         let why = why_at(&game, &[], 1);
         assert!(why.contains("takes the pawn on d5"), "{why}");
+        assert!(why.contains("creating a passed pawn on d5"), "{why}");
+        assert!(!why.contains("isolat"), "{why}");
         let rows = deeper_text(&game, &[], 1);
         assert!(rows.iter().any(|r| r.contains("d5 is passed")), "{rows:?}");
     }
@@ -1522,5 +2245,349 @@ mod tests {
                 .any(|r| r.contains("gives up the right to castle")),
             "{rows:?}"
         );
+    }
+
+    fn daminkon_game() -> openply_core::Game {
+        testkit::game_from_san(
+            "chesscom:188496722432",
+            &[
+                "e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bc4", "Bc5", "d3", "d6", "Bg5", "h6",
+                "Bxf6", "Qxf6", "O-O", "O-O", "Nb5", "Bb6", "c3", "a6", "Na3", "Bg4", "d4", "Bxf3",
+                "Qxf3", "exd4", "Qxf6", "gxf6", "cxd4", "Bxd4", "Rad1", "f5", "exf5", "b5", "Bd5",
+                "Bxb2", "Bxc6", "Rad8", "Nc2", "Rfe8", "Bxe8",
+            ],
+        )
+    }
+
+    #[test]
+    fn queen_trade_forcing_pawn_recapture_explains_doubled_pawns_and_exposed_king() {
+        let game = daminkon_game();
+        let scripts = [
+            testkit::Script::new(26, MoveClass::Good, 0.67, 0.58).best("f6f3", &["f6f3", "g2f3"]),
+            testkit::Script::new(27, MoveClass::Best, 0.42, 0.42).best("f3f6", &["f3f6", "g7f6"]),
+            testkit::Script::new(28, MoveClass::Best, 0.58, 0.58).best("g7f6", &["g7f6"]),
+        ];
+        let notes = coach_notes(&game, &testkit::analysis_for(&game, &scripts));
+
+        // 7.Bxf6 and 12...Bxf3 can be met by Qxf6/Qxf3, so no forced pawn recapture is claimed.
+        let ply13 = testkit::plain(&notes[12].why);
+        assert!(!ply13.contains("has to recapture"), "{ply13}");
+        let ply24 = testkit::plain(&notes[23].why);
+        assert!(!ply24.contains("has to recapture"), "{ply24}");
+
+        // 13...exd4 (Good): d4 is recapturable so no transient doubled-pawn claim; better Qxf3
+        // explains White's forced gxf3 doubling f2/f3, isolating h2, and exposing g1.
+        let ply26 = &notes[25];
+        assert_eq!(
+            testkit::plain(&ply26.why),
+            "the pawn on e5 takes the pawn on d4."
+        );
+        let better26 = testkit::plain(&ply26.better);
+        assert!(
+            better26.starts_with(
+                "Qxf3 was better. The queen on f6 takes the queen on f3, an even exchange. White has to recapture with gxf3, doubling pawns on f2 and f3, isolating the pawn on h2, and exposing the king on g1."
+            ),
+            "{better26}"
+        );
+        assert!(ply26.better.iter().any(|span| matches!(
+            span,
+            Span::Move { san, uci } if san == "gxf3" && uci == "g2f3"
+        )));
+
+        // 14.Qxf6: forces Black's gxf6 from in front of g8, doubling and isolating f6/f7 + h6.
+        let ply27 = &notes[26];
+        assert_eq!(
+            testkit::plain(&ply27.why),
+            "the queen on f3 takes the queen on f6, an even exchange. Black has to recapture with gxf6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
+        );
+        assert!(ply27.why.iter().any(|span| matches!(
+            span,
+            Span::Move { san, uci } if san == "gxf6" && uci == "g7f6"
+        )));
+
+        // 14...gxf6 directly explains the doubled, isolated pawns and king exposure.
+        let ply28 = &notes[27];
+        assert_eq!(
+            testkit::plain(&ply28.why),
+            "the pawn on g7 takes the queen on f6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
+        );
+
+        // 17.exf5 doubles f2 and f5; 18...Bxb2 attacks a3 in why and isolates White's a2 in deeper.
+        assert_eq!(
+            testkit::plain(&notes[32].why),
+            "the pawn on e4 takes the pawn on f5, doubling pawns on f2 and f5."
+        );
+        assert!(
+            notes[35].deeper.iter().any(|row| {
+                testkit::plain(row)
+                    == "the bishop on d4 takes the pawn on b2, isolating White's pawn on a2 and creating a passed pawn on c7."
+            }),
+            "{:?}",
+            notes[35]
+                .deeper
+                .iter()
+                .map(|r| testkit::plain(r))
+                .collect::<Vec<_>>()
+        );
+
+        // Formatting invariants hold across every ply of the real game.
+        for note in &notes {
+            let text = testkit::note_text(note);
+            assert!(!text.contains("  "), "ply {}: {text}", note.ply);
+            assert!(!text.contains('{'), "ply {}: {text}", note.ply);
+        }
+        for pair in notes.windows(2) {
+            assert_ne!(
+                testkit::plain(&pair[0].why),
+                testkit::plain(&pair[1].why),
+                "ply {} and {} repeated why",
+                pair[0].ply,
+                pair[1].ply
+            );
+        }
+    }
+
+    #[test]
+    fn allowing_a_damaging_forced_recapture_explains_the_inaccuracy() {
+        let game = daminkon_game();
+        let scripts = [
+            testkit::Script::new(26, MoveClass::Inaccuracy, 0.67, 0.58)
+                .best("f6f3", &["f6f3", "g2f3"]),
+            testkit::Script::new(27, MoveClass::Best, 0.42, 0.42).best("f3f6", &["f3f6", "g7f6"]),
+        ];
+        let notes = coach_notes(&game, &testkit::analysis_for(&game, &scripts));
+        let why26 = testkit::plain(&notes[25].why);
+        assert!(
+            why26.starts_with(
+                "this allows Qxf6, forcing Black to recapture with gxf6, doubling pawns on f6 and f7, isolating them along with the pawn on h6, and exposing the king on g8."
+            ),
+            "{why26}"
+        );
+    }
+
+    #[test]
+    fn two_pawn_recaptures_only_claim_facts_true_for_both() {
+        let game = testkit::game_from_san(
+            "test:ruy-exchange",
+            &["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6"],
+        );
+        let why = why_at(&game, &[], 7);
+        assert_eq!(
+            why,
+            "the bishop on b5 takes the knight on c6, an even exchange. Black has to recapture with a pawn, doubling pawns on c6 and c7."
+        );
+    }
+
+    #[test]
+    fn tripling_pawns_is_named_both_directly_and_via_forced_recapture() {
+        let direct = testkit::game_from_fen_san(
+            "test:triple-direct",
+            "4k3/8/8/8/5n2/5PP1/4PP2/4K3 w - - 0 1",
+            &["gxf4"],
+        );
+        assert_eq!(
+            why_at(&direct, &[], 1),
+            "the pawn on g3 takes the knight on f4, tripling pawns on f2, f3 and f4."
+        );
+
+        let forced = testkit::game_from_fen_san(
+            "test:triple-forced",
+            "r4rk1/5p2/5ppp/5q2/8/5Q2/5PPP/R4RK1 w - - 0 1",
+            &["Qxf5"],
+        );
+        let why = why_at(&forced, &[], 1);
+        assert!(why.contains("Black has to recapture with gxf5"), "{why}");
+        assert!(why.contains("tripling pawns on f5, f6 and f7"), "{why}");
+        assert!(
+            why.contains("isolating them along with the pawn on h6"),
+            "{why}"
+        );
+        assert!(why.contains("exposing the king on g8"), "{why}");
+    }
+
+    #[test]
+    fn king_exposure_is_skipped_in_a_bare_endgame_and_scoped_for_wing_shield() {
+        // Pure queen trade into K+P endgame: no pieces left to attack the king.
+        let kp = testkit::game_from_fen_san(
+            "test:kp-queen-trade",
+            "6k1/5pp1/5q1p/8/8/5Q2/5PPP/6K1 w - - 0 1",
+            &["Qxf6"],
+        );
+        let why = why_at(&kp, &[], 1);
+        assert!(why.contains("Black has to recapture with gxf6"), "{why}");
+        assert!(why.contains("doubling pawns on f6 and f7"), "{why}");
+        assert!(
+            why.contains("isolating them along with the pawn on h6"),
+            "{why}"
+        );
+        assert!(
+            !why.contains("exposing") && !why.contains("shelter"),
+            "{why}"
+        );
+
+        // Adjacent wing shield pawn (h7 taking on g6 with king on g8 and rooks on board).
+        let wing = testkit::game_from_fen_san(
+            "test:wing-shield",
+            "5rk1/5ppp/6q1/8/8/6Q1/5PPP/5RK1 w - - 0 1",
+            &["Qxg6"],
+        );
+        let why = why_at(&wing, &[], 1);
+        assert!(
+            why.contains("weakening the shelter around the king on g8"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn piece_captures_name_newly_isolated_and_passed_pawns() {
+        // Bishop takes b2 with no new piece attack -> why names White's newly isolated a2 pawn.
+        let isolate = testkit::game_from_fen_san(
+            "test:piece-isolates",
+            "4k3/8/8/8/3b4/8/PP3PPP/4K3 b - - 0 1",
+            &["Bxb2"],
+        );
+        assert_eq!(
+            why_at(&isolate, &[], 1),
+            "the bishop on d4 takes the pawn on b2, isolating White's pawn on a2."
+        );
+
+        // Piece capture removing the last blocker of d4.
+        let piece_cap = testkit::game_from_fen_san(
+            "test:piece-creates-passer",
+            "4k3/8/8/R2p4/3P4/8/8/4K3 w - - 0 1",
+            &["Rxd5"],
+        );
+        assert_eq!(
+            why_at(&piece_cap, &[], 1),
+            "the rook on a5 takes the pawn on d5, creating a passed pawn on d4."
+        );
+
+        // Forced gxf6 clears the g7 blocker of White's h4 pawn.
+        let forced_passer = testkit::game_from_fen_san(
+            "test:forced-recap-passer",
+            "5rk1/5pp1/5q2/8/7P/5Q2/5PP1/5RK1 w - - 0 1",
+            &["Qxf6"],
+        );
+        let why = why_at(&forced_passer, &[], 1);
+        assert!(why.contains("giving White a passed pawn on h4"), "{why}");
+
+        // Pawn push error that bypasses Black's b5 pawn and turns it into a passer.
+        let blunder_passer = testkit::game_from_fen_san(
+            "test:concede-passer",
+            "4k3/8/2p5/1p6/2P5/8/8/4K3 w - - 0 1",
+            &["c5"],
+        );
+        let why = why_at(
+            &blunder_passer,
+            &[testkit::Script::new(1, MoveClass::Mistake, 0.50, 0.25).best("e1d2", &[])],
+            1,
+        );
+        assert!(
+            why.starts_with("moving the pawn to c5 gives Black a passed pawn on b5."),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn self_inflicted_pawn_damage_explains_avoidable_recapture_errors() {
+        // 7...gxf6 when 7...Qxf6 was available.
+        let game = testkit::game_from_san(
+            "test:avoidable-gxf6",
+            &[
+                "e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bc4", "Bc5", "d3", "d6", "Bg5", "h6",
+                "Bxf6", "gxf6",
+            ],
+        );
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(14, MoveClass::Inaccuracy, 0.50, 0.42).best("d8f6", &[])],
+            14,
+        );
+        assert!(
+            why.starts_with(
+                "the pawn on g7 takes the bishop on f6, doubling pawns on f6 and f7 and isolating the pawn on h6."
+            ),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn transient_and_counterattacked_captures_avoid_false_structure_claims() {
+        // Scotch 3...exd4: White immediately recaptures Nxd4, so d4 is not reported as doubled.
+        let scotch =
+            testkit::game_from_san("test:scotch", &["e4", "e5", "Nf3", "Nc6", "d4", "exd4"]);
+        assert_eq!(
+            why_at(&scotch, &[], 6),
+            "the pawn on e5 takes the pawn on d4, an even exchange."
+        );
+
+        // Nxc5 where bxc5 replaces the c5 pawn: must not claim d4 became passed.
+        let replaced = testkit::game_from_fen_san(
+            "test:replaced-pawn",
+            "4k3/8/1p6/2p5/3P4/3N4/8/4K3 w - - 0 1",
+            &["Nxc5"],
+        );
+        let why = why_at(&replaced, &[], 1);
+        assert!(!why.contains("passed"), "{why}");
+
+        // Bxf6 when Black can counter-take White's queen on f3: gxf6 is not forced.
+        let counter = testkit::game_from_fen_san(
+            "test:counter-capture",
+            "5rk1/5ppp/5n2/6B1/6b1/5Q2/5PPP/5RK1 w - - 0 1",
+            &["Bxf6"],
+        );
+        let why = why_at(&counter, &[], 1);
+        assert!(!why.contains("has to recapture"), "{why}");
+    }
+
+    #[test]
+    fn en_passant_capture_names_doubled_and_passed_pawns() {
+        let ep = testkit::game_from_fen_san(
+            "test:en-passant-structure",
+            "4k3/8/5p2/3pP3/8/8/3P4/4K3 w - d6 0 1",
+            &["exd6"],
+        );
+        let why = why_at(&ep, &[], 1);
+        assert_eq!(
+            why,
+            "the pawn on e5 takes the pawn on d5, leaving doubled, isolated pawns on d2 and d6 and creating a passed pawn on d6."
+        );
+    }
+
+    #[test]
+    fn pawn_trade_recapture_and_non_doubling_king_exposure_are_phrased_honestly() {
+        // Pawn takes pawn where the only recapture cxd5 doubles Black's d-pawns.
+        let pawn_trade = testkit::game_from_fen_san(
+            "test:pawn-trade-double",
+            "4k3/1p6/2pp4/3p4/4P3/8/8/4K3 w - - 0 1",
+            &["exd5"],
+        );
+        assert_eq!(
+            why_at(&pawn_trade, &[], 1),
+            "the pawn on e4 takes the pawn on d5, an even exchange. Recapturing with cxd5 doubles pawns on d5 and d6 and isolates them along with the pawn on b7."
+        );
+
+        // Forced gxf6 with no f-pawn and e6 connected: exposes the king without claiming doubling.
+        let expose_only = testkit::game_from_fen_san(
+            "test:expose-only",
+            "r3r1k1/6p1/4pq2/8/8/5Q2/5PP1/R4RK1 w - - 0 1",
+            &["Qxf6"],
+        );
+        assert_eq!(
+            why_at(&expose_only, &[], 1),
+            "the queen on f3 takes the queen on f6, an even exchange. Black has to recapture with gxf6, exposing the king on g8."
+        );
+
+        // Qxf6 defended by Bg5: after gxf6 White can take f6 right off, so f6 is not called doubled,
+        // while f7, h6 and the king on g8 are still affected.
+        let follow_up_capture = testkit::game_from_fen_san(
+            "test:followup-captures-recap",
+            "r4rk1/5pp1/5q1p/6B1/8/5Q2/5PPP/R4RK1 w - - 0 1",
+            &["Qxf6"],
+        );
+        let why = why_at(&follow_up_capture, &[], 1);
+        assert!(!why.contains("doubling"), "{why}");
+        assert!(why.contains("isolating the pawns on f7 and h6"), "{why}");
+        assert!(why.contains("exposing the king on g8"), "{why}");
     }
 }
