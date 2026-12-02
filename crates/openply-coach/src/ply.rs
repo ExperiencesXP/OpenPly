@@ -87,7 +87,8 @@ fn earlier_move(game: &Game, index: usize) -> Option<crate::mate::LastMove> {
     let mut after = position;
     after.play_unchecked(mv);
     Some(crate::mate::LastMove {
-        role: mv.role(),
+        // A promotion counts as the piece it became (a queen check, not a pawn move).
+        role: mv.promotion().unwrap_or(mv.role()),
         captured: mv.capture(),
         to: mv.to(),
         gave_check: after.is_check(),
@@ -347,8 +348,13 @@ fn situation(ctx: &PlyCtx) -> Situation {
         MoveClass::Forced => Situation::Forced,
         MoveClass::Inaccuracy => Situation::Error(cause(ctx)),
         MoveClass::Mistake | MoveClass::Blunder => Situation::Error(cause(ctx)),
-        // A Miss lets a chance go; if the move also allows mate, the mate is the story.
-        MoveClass::Miss if ctx.mate_reply.is_some() => Situation::Error(Cause::Mate),
+        // A Miss lets a chance go; if the move also allows mate (an older label could), the mate is
+        // the story, however many moves away it is.
+        MoveClass::Miss
+            if ctx.mate_reply.is_some() || matches!(ctx.score_after, Score::Mate(m) if m <= 0) =>
+        {
+            Situation::Error(Cause::Mate)
+        }
         MoveClass::Miss => Situation::Error(Cause::Tactic),
     }
 }
@@ -582,9 +588,19 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
         Situation::Best | Situation::Excellent | Situation::Good | Situation::Great
             if ctx.is_mate =>
         {
-            if ctx.mate.is_some() {
+            if let Some(mate) = &ctx.mate {
                 // The explanation that follows says why the king is lost; the lead stays short.
-                ("why_mate", copy::WHY_MATE_EXPLAINED, slots)
+                // It names a piece only when that piece is the one checker and the move was a
+                // plain one: a castling, promotion or discovered mate checks with something else.
+                if let ([checker], true) =
+                    (mate.anatomy.checkers.as_slice(), mate.mechanisms.is_empty())
+                {
+                    slots.piece = piece_name(checker.0);
+                    slots.sq = checker.1.to_string();
+                    ("why_mate", copy::WHY_MATE_EXPLAINED, slots)
+                } else {
+                    ("why_mate", copy::WHY_MATE_EXPLAINED_PLAIN, slots)
+                }
             } else {
                 ("why_mate", copy::WHY_MATE, slots)
             }
@@ -651,6 +667,9 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
                         }
                         _ => ("why_miss_mate", copy::WHY_MISS_MATE_IN_ONE, slots),
                     }
+                } else if ctx.mate_available {
+                    // A forced mate was there, but the engine's move is not recorded.
+                    ("why_miss_mate_plain", copy::WHY_MISS_MATE_PLAIN, slots)
                 } else if let Some((_, uci)) = &ctx.punish
                     && let Some(mv) = crate::brilliant::move_in(&ctx.after, uci)
                     && let Some(role) = mv.capture()

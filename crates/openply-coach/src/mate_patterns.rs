@@ -6,7 +6,7 @@
 //! endgame mates (which need the material), then the middlegame patterns, with the broad shapes
 //! (ladder, back rank) last. A position that matches none keeps the plain explanation.
 
-use shakmaty::attacks::king_attacks;
+use shakmaty::attacks::{aligned, king_attacks};
 use shakmaty::{Bitboard, Board, Chess, Color, File, Position, Rank, Role, Square};
 
 use crate::mate::{Anatomy, Placed};
@@ -190,7 +190,8 @@ impl Pattern {
                 "the king's own rook pawn blocks its corner, and the knight gives the mate"
             }
             Pattern::TwoKnights => {
-                "two knights and the king close the net, which a bare king can always avoid with best play"
+                "two knights and the king close the net; a bare king can always avoid this, but a \
+                 spare defending pawn can make it forceable (the Troitzky line)"
             }
             Pattern::Rainbow => "both bishops and both knights form an arc around the king",
             Pattern::DavidAndGoliath => "a pawn gives the final check",
@@ -242,7 +243,7 @@ impl Pattern {
             Pattern::Pillsbury => {
                 "a rook mates on the file next to the corner while a bishop covers the corner"
             }
-            Pattern::Reti => "a protected bishop mates a king boxed in by four of its own pieces",
+            Pattern::Reti => "a protected bishop mates a king boxed in by its own pieces",
             Pattern::Blackburne => "two bishops and a knight combine against the king",
             Pattern::Boden => "two bishops on crossing diagonals",
             Pattern::Balestra => {
@@ -435,13 +436,17 @@ impl Scene<'_> {
         self.flights.iter().any(|sq| test(*sq))
     }
 
-    /// Mating pieces taking part: the checker, and every piece covering a square next to the king.
+    /// Mating pieces taking part: the checker, its guards when it stands next to the king, and every
+    /// piece covering a square the king could otherwise run to. A piece that only attacks the
+    /// king's own pawns plays no part.
     fn participants(&self) -> Bitboard {
-        king_attacks(self.king)
-            .into_iter()
-            .fold(Bitboard::from(self.checker.1), |acc, sq| {
-                acc | self.covers(sq)
-            })
+        let mut acc = Bitboard::from(self.checker.1);
+        if self.adjacent() {
+            acc |= self.covers(self.checker.1);
+        }
+        self.flights
+            .iter()
+            .fold(acc, |acc, sq| acc | self.covers(*sq))
     }
 
     fn count(&self, set: Bitboard, role: Role) -> usize {
@@ -470,6 +475,7 @@ impl Scene<'_> {
 /// railroad mate) that a final position alone cannot tell apart from their shapes.
 pub(crate) fn detect(pos: &Chess, anatomy: &Anatomy, recent: &Recent) -> Option<Pattern> {
     let shape = detect_shape(pos, anatomy)?;
+    let checker_role = anatomy.checkers.first().map(|(role, _)| *role);
     let next_to_king = |sq: Square| king_attacks(anatomy.king).contains(sq);
     Some(match shape {
         Pattern::Smothered
@@ -479,10 +485,13 @@ pub(crate) fn detect(pos: &Chess, anatomy: &Anatomy, recent: &Recent) -> Option<
         {
             Pattern::PhilidorsLegacy
         }
+        // Rook and queen take turns: the previous check came from the other of the two.
         Pattern::KillBox | Pattern::Triangle
-            if recent
-                .mover_previous
-                .is_some_and(|m| m.gave_check && matches!(m.role, Role::Rook | Role::Queen)) =>
+            if recent.mover_previous.is_some_and(|m| {
+                m.gave_check
+                    && matches!(m.role, Role::Rook | Role::Queen)
+                    && Some(m.role) != checker_role
+            }) =>
         {
             Pattern::Railroad
         }
@@ -491,31 +500,48 @@ pub(crate) fn detect(pos: &Chess, anatomy: &Anatomy, recent: &Recent) -> Option<
 }
 
 fn detect_shape(pos: &Chess, anatomy: &Anatomy) -> Option<Pattern> {
-    let [checker] = anatomy.checkers.as_slice() else {
-        return None;
-    };
     let board = pos.board();
     let mated = pos.turn();
     let king = anatomy.king;
     let flights: Vec<Square> = (king_attacks(king) & !board.by_color(mated))
         .into_iter()
-        .filter(|sq| *sq != checker.1)
+        .filter(|sq| !anatomy.checkers.iter().any(|(_, c)| c == sq))
         .collect();
     let plies = 2 * (pos.fullmoves().get() - 1) + u32::from(mated == Color::Black);
-    let s = Scene {
+    let scene = |checker: Placed| Scene {
         board,
         mated,
         mating: mated.other(),
         king,
-        checker: *checker,
-        flights,
+        checker,
+        flights: flights.clone(),
         plies,
     };
-    TESTS
-        .iter()
-        .find(|(_, test)| test(&s))
-        .map(|(pattern, _)| *pattern)
+    match anatomy.checkers.as_slice() {
+        [checker] => {
+            let s = scene(*checker);
+            TESTS
+                .iter()
+                .find(|(_, test)| test(&s))
+                .map(|(pattern, _)| *pattern)
+        }
+        // A double check still has a shape when one of the two checkers draws it.
+        checkers => DOUBLE_CHECK_TESTS.iter().find_map(|(pattern, test)| {
+            checkers
+                .iter()
+                .any(|checker| test(&scene(*checker)))
+                .then_some(*pattern)
+        }),
+    }
 }
+
+/// The shapes that still read naturally when a second piece also gives check.
+const DOUBLE_CHECK_TESTS: &[(Pattern, Test)] = &[
+    (Pattern::Smothered, |s| {
+        s.checker_is(&[Role::Knight]) && s.flights.is_empty()
+    }),
+    (Pattern::BackRank, back_rank),
+];
 
 type Test = fn(&Scene<'_>) -> bool;
 
@@ -544,7 +570,9 @@ const TESTS: &[(Pattern, Test)] = &[
     }),
     (Pattern::Rainbow, |s| {
         let p = s.participants();
-        s.count(p, Role::Bishop) >= 2 && s.count(p, Role::Knight) >= 2
+        s.checker_is(&[Role::Bishop, Role::Knight])
+            && s.count(p, Role::Bishop) >= 2
+            && s.count(p, Role::Knight) >= 2
     }),
     (Pattern::DavidAndGoliath, |s| s.checker_is(&[Role::Pawn])),
     (Pattern::Smothered, |s| {
@@ -566,7 +594,10 @@ const TESTS: &[(Pattern, Test)] = &[
         s.king_in_corner()
             && s.checker_is(&[Role::Rook])
             && s.orth_adjacent()
-            && s.guarded_by(Role::Knight)
+            // The knight that guards the rook also covers the king's remaining square.
+            && (s.covers(s.checker.1) & s.board.knights())
+                .into_iter()
+                .any(|knight| s.flights_any(|sq| s.covers(sq).contains(knight)))
     }),
     (Pattern::Hook, hook),
     (Pattern::Vukovic, vukovic),
@@ -591,6 +622,7 @@ const TESTS: &[(Pattern, Test)] = &[
     (Pattern::Pillsbury, pillsbury),
     (Pattern::Reti, |s| {
         s.checker_is(&[Role::Bishop])
+            && s.adjacent()
             && (s.guarded_by(Role::Rook) || s.guarded_by(Role::Queen))
             && s.own_neighbours().count() >= 4
     }),
@@ -604,6 +636,7 @@ const TESTS: &[(Pattern, Test)] = &[
     (Pattern::DoubleBishop, |s| two_bishops(s, true)),
     (Pattern::Balestra, |s| {
         s.checker_is(&[Role::Bishop])
+            && !s.adjacent()
             && !s.flights.is_empty()
             && s.flights_all(|sq| s.covered_by(sq, Role::Queen))
     }),
@@ -633,6 +666,8 @@ const TESTS: &[(Pattern, Test)] = &[
     }),
     (Pattern::Epaulette, |s| {
         s.checker_is(&[Role::Queen])
+            && s.king.distance(s.checker.1) <= 2
+            && s.flights_all(|sq| s.covers(sq).contains(s.checker.1))
             && ((s.own_at(-1, 0) && s.own_at(1, 0) && s.along_file())
                 || (s.own_at(0, -1) && s.own_at(0, 1) && s.along_rank()))
     }),
@@ -654,8 +689,15 @@ const TESTS: &[(Pattern, Test)] = &[
     (Pattern::Triangle, |s| {
         s.checker_is(&[Role::Queen])
             && s.adjacent()
-            && s.guarded_by(Role::Rook)
             && s.own_neighbours().any()
+            // Queen, rook and king form a small triangle: the rook backs the queen from the next
+            // square, off the line through queen and king. A rook backing from afar is a support
+            // mate.
+            && (s.covers(s.checker.1) & s.board.rooks())
+                .into_iter()
+                .any(|rook| {
+                    king_attacks(s.checker.1).contains(rook) && !aligned(rook, s.checker.1, s.king)
+                })
     }),
     (Pattern::Ladder, ladder),
     (Pattern::BackRank, back_rank),
@@ -724,7 +766,9 @@ fn legals(s: &Scene<'_>) -> bool {
     let p = s.participants();
     s.plies <= 24
         && s.checker_is(&[Role::Knight])
+        // The queen was given up, not traded: the defender still has theirs.
         && (s.mine() & s.board.queens()).is_empty()
+        && (s.theirs() & s.board.queens()).any()
         && s.count(p, Role::Knight) >= 2
         && s.count(p, Role::Bishop) >= 1
         && (2..=5).contains(&xy(s.king).0)
@@ -749,10 +793,19 @@ fn blind_swine(s: &Scene<'_>) -> bool {
         .into_iter()
         .filter(|sq| xy(*sq).1 == seventh)
         .count();
+    // The second rook on the seventh takes part: it backs the checker or covers an escape square.
+    let partner = (s.mine() & s.board.rooks())
+        .without(s.checker.1)
+        .into_iter()
+        .filter(|sq| xy(*sq).1 == seventh)
+        .any(|rook| {
+            s.covers(s.checker.1).contains(rook) || s.flights_any(|sq| s.covers(sq).contains(rook))
+        });
     s.king_on_back_rank()
         && s.checker_is(&[Role::Rook])
         && xy(s.checker.1).1 == seventh
         && rooks_on_seventh >= 2
+        && partner
 }
 
 fn anderssen(s: &Scene<'_>) -> bool {
@@ -1023,7 +1076,7 @@ mod tests {
         (Pattern::Anderssen, "6kR/5pP1/7B/8/8/8/8/6K1 b - - 0 30"),
         (Pattern::BlindSwine, "5rk1/6RR/8/8/8/8/8/6K1 b - - 0 30"),
         (Pattern::KillBox, "3Rk3/2Q5/8/8/8/8/8/6K1 b - - 0 30"),
-        (Pattern::Triangle, "4k3/3pQ3/8/8/8/8/8/4R1K1 b - - 0 30"),
+        (Pattern::Triangle, "4k3/3RQp2/8/8/8/8/8/6K1 b - - 0 30"),
         (Pattern::Mayet, "5rkn/6R1/8/8/8/8/1B6/6K1 b - - 0 30"),
         (Pattern::Corner, "7k/5N1p/8/8/8/8/8/6RK b - - 0 30"),
         (Pattern::Vukovic, "7k/4N2R/6K1/8/8/8/8/8 b - - 0 50"),
@@ -1074,7 +1127,7 @@ mod tests {
             let mut after = position.clone();
             after.play_unchecked(mv);
             played.push(LastMove {
-                role: mv.role(),
+                role: mv.promotion().unwrap_or(mv.role()),
                 captured: mv.capture(),
                 to: mv.to(),
                 gave_check: after.is_check(),
@@ -1170,8 +1223,8 @@ mod tests {
     fn castling_mate_names_the_rook() {
         let m = mate_after("8/8/8/8/2ppp3/2pkp1N1/8/R3K3 w Q - 0 30", &["O-O-O#"]);
         assert_eq!(
-            m.mechanism,
-            Some(mate::Mechanism::Castling { rook: Square::D1 })
+            m.mechanisms,
+            vec![mate::Mechanism::Castling { rook: Square::D1 }]
         );
         assert!(said(&m).contains("It is delivered by castling: the rook lands on d1 with check."));
     }
@@ -1182,9 +1235,24 @@ mod tests {
             "2B5/1p1N4/8/k1P4R/1p6/2N5/8/7K b - - 0 30",
             &["b5", "cxb6#"],
         );
+        // The capture also opens the fifth rank for the rook: both are said.
         assert_eq!(
-            m.mechanism,
-            Some(mate::Mechanism::EnPassant { to: Square::B6 })
+            m.mechanisms,
+            vec![
+                mate::Mechanism::EnPassant { to: Square::B6 },
+                mate::Mechanism::Discovered {
+                    moved: (Role::Pawn, Square::C5),
+                    checker: (Role::Rook, Square::H5),
+                },
+            ]
+        );
+        assert!(
+            said(&m).contains(
+                "It comes from an en passant capture on b6. It is a discovered mate: the pawn \
+                 leaves c5 and uncovers the rook on h5."
+            ),
+            "{}",
+            said(&m)
         );
         assert!(
             said(&m).contains("It comes from an en passant capture on b6."),
@@ -1197,8 +1265,11 @@ mod tests {
     fn underpromotion_mate_names_the_piece() {
         let m = mate_after("6bn/5Ppk/6pp/8/8/8/8/6K1 w - - 0 30", &["f8=N#"]);
         assert_eq!(
-            m.mechanism,
-            Some(mate::Mechanism::Underpromotion { role: Role::Knight })
+            m.mechanisms,
+            vec![mate::Mechanism::Underpromotion {
+                role: Role::Knight,
+                mates: true
+            }]
         );
         assert_eq!(m.pattern, Some(Pattern::Smothered));
         let text = said(&m);
@@ -1214,7 +1285,7 @@ mod tests {
     #[test]
     fn double_check_mate_says_so() {
         let m = mate_after("3qkb2/5p2/8/8/8/8/4B3/4R1K1 w - - 0 30", &["Bb5#"]);
-        assert_eq!(m.mechanism, Some(mate::Mechanism::DoubleCheck));
+        assert_eq!(m.mechanisms, vec![mate::Mechanism::DoubleCheck]);
         assert!(
             said(&m)
                 .starts_with("It is a double-check mate from the rook on e1 and the bishop on b5")
@@ -1233,5 +1304,134 @@ mod tests {
             ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn an_underpromotion_that_uncovers_the_check_does_not_claim_the_new_piece_mates() {
+        // e8=N: the knight does not give check; the rook on a7 does, along the opened rank.
+        let m = mate_after("7r/R3P2k/6pp/8/2B5/8/8/6K1 w - - 0 30", &["e8=N#"]);
+        assert_eq!(
+            m.mechanisms,
+            vec![
+                mate::Mechanism::Underpromotion {
+                    role: Role::Knight,
+                    mates: false
+                },
+                mate::Mechanism::Discovered {
+                    moved: (Role::Pawn, Square::E7),
+                    checker: (Role::Rook, Square::A7),
+                },
+            ]
+        );
+        let text = said(&m);
+        assert!(
+            text.contains(
+                "The pawn promotes to a knight. It is a discovered mate: the pawn leaves e7 and \
+                 uncovers the rook on a7."
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("is what mates"), "{text}");
+    }
+
+    #[test]
+    fn a_pinned_en_passant_capture_is_named() {
+        // g4#: the pawn on h4 could take en passant on g3, but leaving the h-file opens the rook
+        // on h1 onto the king.
+        let m = mate_after("5B2/4N3/8/7k/5K1p/8/6P1/7R w - - 0 30", &["g4#"]);
+        assert_eq!(
+            m.anatomy.pinned_capturers,
+            vec![mate::Pinned {
+                piece: (Role::Pawn, Square::H4),
+                pinner: (Role::Rook, Square::H1),
+            }]
+        );
+        assert!(
+            said(&m)
+                .contains("The pawn on h4 could take it, but the rook on h1 pins it to the king."),
+            "{}",
+            said(&m)
+        );
+    }
+
+    #[test]
+    fn review_regressions_do_not_misname_the_pattern() {
+        // Knights and bishops that only hit the king's own pawns play no part: a back-rank mate.
+        assert_eq!(
+            pattern_of("4R1k1/5ppp/8/4N1N1/2B5/8/1B6/6K1 b - - 0 20"),
+            Some(Pattern::BackRank)
+        );
+        // Boden's mate with a knight hitting an own pawn is still Boden's, not Blackburne's.
+        assert_eq!(
+            pattern_of("2kr4/3p4/B4N2/8/5B2/8/8/6K1 b - - 0 30"),
+            Some(Pattern::Boden)
+        );
+        // The knight guards the rook but the bishop covers g8: not an Arabian mate.
+        assert_ne!(
+            pattern_of("7k/7R/8/6N1/2B5/8/8/6K1 b - - 0 30"),
+            Some(Pattern::Arabian)
+        );
+        // Queen, rook and king on one file: a support mate, not a triangle.
+        assert_eq!(
+            pattern_of("4k3/3pQ3/8/8/8/8/8/4R1K1 b - - 0 30"),
+            Some(Pattern::Support)
+        );
+        assert_eq!(
+            pattern_of("5rk1/5p1Q/8/8/8/8/8/6KR b - - 0 30"),
+            Some(Pattern::Support)
+        );
+        // A distant bishop check is not Réti's mate, whatever boxes the king in.
+        assert_ne!(
+            pattern_of("1bkb4/1pp5/8/5B2/8/8/8/5RK1 b - - 0 30"),
+            Some(Pattern::Reti)
+        );
+        // A second rook on the seventh that takes no part makes no blind swine.
+        assert_eq!(
+            pattern_of("5rkn/Rp4R1/8/8/8/8/1B6/6K1 b - - 0 30"),
+            Some(Pattern::Mayet)
+        );
+        // A queen checking from afar down the file is no epaulette mate.
+        assert_ne!(
+            pattern_of("3rkr2/8/7N/1B6/8/4Q3/8/6K1 b - - 0 30"),
+            Some(Pattern::Epaulette)
+        );
+        // A double check keeps its back-rank shape.
+        assert_eq!(
+            pattern_of("4R1k1/5ppp/7N/8/8/8/8/6K1 b - - 0 30"),
+            Some(Pattern::BackRank)
+        );
+    }
+
+    #[test]
+    fn two_queen_checks_with_a_rook_standing_by_are_not_a_railroad() {
+        let m = mate_after(
+            "5k2/3R1p2/8/8/8/8/8/1Q4K1 w - - 0 30",
+            &["Qb4+", "Ke8", "Qe7#"],
+        );
+        assert_eq!(m.pattern, Some(Pattern::Triangle));
+    }
+
+    #[test]
+    fn legals_mate_needs_the_queen_given_up_not_traded() {
+        let line = [
+            "e4", "e5", "Nf3", "d6", "Bc4", "Bg4", "Nc3", "g6", "Nxe5", "Bxd1", "Bxf7+", "Ke7",
+            "Nd5#",
+        ];
+        let mut position = pos(START);
+        for san in line {
+            let mv = san
+                .parse::<SanPlus>()
+                .unwrap()
+                .san
+                .to_move(&position)
+                .unwrap();
+            position.play_unchecked(mv);
+        }
+        let fen = shakmaty::fen::Fen::from_position(&position, shakmaty::EnPassantMode::Legal)
+            .to_string();
+        // Swap Black's queen on d8 for a rook: the same mate, but no queen of Black's is left.
+        let traded = fen.replacen("rn1q1bnr", "rn1r1bnr", 1);
+        assert_ne!(traded, fen, "{fen}");
+        assert_ne!(pattern_of(&traded), Some(Pattern::LegalsMate));
     }
 }

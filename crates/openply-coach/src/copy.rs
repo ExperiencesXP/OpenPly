@@ -300,6 +300,17 @@ pub(crate) const WHY_MATE_EXPLAINED: &[&str] = &[
     "the {piece} on {sq} gives check, and it is mate.",
 ];
 
+/// The lead before a mate's explanation when no single moved piece gives the check (castling,
+/// promotion, discovered or double check): it names no piece.
+pub(crate) const WHY_MATE_EXPLAINED_PLAIN: &[&str] = &[
+    "checkmate.",
+    "this is mate, and the game is over.",
+    "mate, and a clean finish.",
+    "this finishes the game with mate.",
+    "this is checkmate.",
+    "mate, and the game ends here.",
+];
+
 pub(crate) const WHY_BOOK: &[&str] = &[
     "this is {opening}, straight from the book.",
     "still theory: {opening}.",
@@ -365,6 +376,16 @@ pub(crate) const WHY_MISS_MATE_IN_ONE: &[&str] = &[
     "{san} won on the spot, and now the king gets away.",
     "mate was one move away with {san}, and this misses it.",
     "the game could have ended right here with {san}.",
+];
+
+/// A forced mate was available and let go, with no recorded engine move to name.
+pub(crate) const WHY_MISS_MATE_PLAIN: &[&str] = &[
+    "a forced mate was on the board, and this lets it go.",
+    "there was a forced mate here, and this misses it.",
+    "the position held a forced mate, and this move lets the king escape.",
+    "you had a forced mate, and this takes the pressure off.",
+    "a mating line was available, and this misses it.",
+    "the king could have been mated by force, and this lets it slip.",
 ];
 
 /// A missed longer mate: {san} started a forced mate in {n} (always more than one move).
@@ -856,6 +877,8 @@ mod tests {
             ("brilliant", WHY_BRILLIANT),
             ("brilliant plain", WHY_BRILLIANT_PLAIN),
             ("mate explained", WHY_MATE_EXPLAINED),
+            ("mate explained plain", WHY_MATE_EXPLAINED_PLAIN),
+            ("miss mate plain", WHY_MISS_MATE_PLAIN),
             ("miss", WHY_MISS),
             ("miss mate", WHY_MISS_MATE),
             ("miss mate in one", WHY_MISS_MATE_IN_ONE),
@@ -930,6 +953,8 @@ mod tests {
             WHY_BRILLIANT,
             WHY_BRILLIANT_PLAIN,
             WHY_MATE_EXPLAINED,
+            WHY_MATE_EXPLAINED_PLAIN,
+            WHY_MISS_MATE_PLAIN,
             WHY_MISS,
             WHY_MISS_MATE,
             WHY_MISS_MATE_IN_ONE,

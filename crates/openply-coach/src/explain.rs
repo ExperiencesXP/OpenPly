@@ -2131,6 +2131,38 @@ mod tests {
     }
 
     #[test]
+    fn a_castling_mate_does_not_say_the_king_gives_check() {
+        let game = testkit::game_from_fen_san(
+            "test:castle-mate",
+            "8/8/8/8/2ppp3/2pkp1N1/8/R3K3 w Q - 0 30",
+            &["O-O-O#"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.99, 1.0).best("e1c1", &[])],
+        );
+        let note = coach_notes(&game, &analysis).remove(0);
+        let why = testkit::plain(&note.why);
+        // The lead names no piece: the rook, not the king that moved, gives the check. (The king
+        // on c1 does appear later, covering c2 and d2.)
+        let lead = why.split(" It is delivered").next().unwrap_or_default();
+        assert!(!lead.contains("king"), "{why}");
+        assert!(says_one_of(lead, copy::WHY_MATE_EXPLAINED_PLAIN), "{why}");
+        assert!(why.contains("It is delivered by castling"), "{why}");
+    }
+
+    #[test]
+    fn an_old_miss_label_that_allows_a_longer_mate_names_the_mate() {
+        let game = back_rank_game();
+        let why = why_at(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Miss, 0.90, 0.0).score_after(Score::Mate(-2))],
+            1,
+        );
+        assert!(!says_one_of(&why, copy::WHY_MISS), "{why}");
+    }
+
+    #[test]
     fn a_mating_move_says_why_it_is_mate() {
         // ...Qh2#: the king cannot take the queen because of the bishop on c7, the bishop on a6
         // covers f1, and White's own pawns take f2 and g2.

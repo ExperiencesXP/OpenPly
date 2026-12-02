@@ -95,7 +95,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Book | book shape | `#D5A47D` | Position in the curated opening book (ECO-tagged) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
 | Mistake | `?` | `#DD7C2C` | 0.10 < loss ≤ 0.20 | yes | Key move |
-| Miss | X | `#FF7769` | A chance let go, never a fresh error (rules `openply-grading-9`, §3.8): the opponent's previous move gave away ≥ 0.10 EP **or** the mover had a forced mate; the move loses ≥ 0.10, gives back at least half the gift, **and** leaves the mover no more than 0.05 below where they stood before it (for a mate: not losing). A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss (usually Blunder). Walking into mate from a position that was not lost is a Blunder (§3.5). Checked before the loss bands | yes | Counted separately from Blunder; coach names the chance that was there (the mate, or the opponent's error) |
+| Miss | X | `#FF7769` | A chance let go, never a fresh error (rules `openply-grading-9`, §3.8): the opponent's previous move gave away ≥ 0.10 EP **or** the mover had a forced mate; the move loses more than 0.10 (a Mistake-sized loss), gives back at least half the gift, **and** leaves the mover no more than 0.05 below where they stood before it (for a mate: not losing). A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss (usually Blunder). Walking into mate from a position that was not lost is a Blunder (§3.5). Checked before the loss bands | yes | Counted separately from Blunder; coach names the chance that was there (the mate, or the opponent's error) |
 | Blunder | `??` | `#FA412D` | Loss > 0.20 | yes | Key move |
 | Forced | arrow | greyed | Exactly one legal move | no | Excluded from accuracy, shown grey in the table |
 
@@ -454,7 +454,7 @@ A Miss is an omission, never a fresh error. All of these hold (`grade::is_miss`)
 | Condition | Knob | Default |
 | --- | --- | --- |
 | A chance existed: the opponent's previous move lost at least this much, **or** the mover had a forced mate | `miss_min_opponent_loss_ep` | 0.10 |
-| The move lost at least this much (Mistake-sized or worse) | `miss_min_loss_ep` | 0.10 |
+| The move lost more than this (exclusive, so Mistake-sized or worse: exactly 0.10 is an Inaccuracy) | `miss_min_loss_ep` | 0.10 |
 | For a gift: it gives back at least this share of it (keeping most of it is still capitalising) | `miss_give_back_min` | 0.50 |
 | For a gift: the mover ends no more than this below where they stood before it | `miss_overshoot_max_ep` | 0.05 |
 | For a forced mate: the mover is not left in a losing position | `losing_below_ep` | 0.35 |

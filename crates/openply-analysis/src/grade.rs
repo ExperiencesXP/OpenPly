@@ -82,8 +82,9 @@ pub const GREAT_CHECK_MAX_CAPTURE_GAIN: i32 = 1;
 /// `Miss`: the opponent's previous move must have lost at least this much EP (spec 3.1) for it to
 /// count as a chance.
 pub const MISS_MIN_OPPONENT_LOSS_EP: f64 = 0.10;
-/// `Miss`: the move must lose more than an Inaccuracy's worth: a small slip after an opponent's
-/// error is graded by its loss like any other move (ours).
+/// `Miss`: the move must lose more than this, i.e. more than an Inaccuracy's worth (exclusive, as
+/// the bands are upper-bound inclusive): a small slip after an opponent's error is graded by its
+/// loss like any other move (ours).
 pub const MISS_MIN_LOSS_EP: f64 = 0.10;
 /// `Miss`: the move must give back at least half of the opponent's gift. Keeping most of it is
 /// still capitalising, if imperfectly (ours; WintrChess uses 70 %, R3 §4.1).
@@ -491,7 +492,8 @@ fn changes_outcome_band(facts: &MoveFacts, t: &GradeTuning) -> bool {
 /// - **There was a chance**: the opponent's previous move gave away at least
 ///   `miss_min_opponent_loss_ep`, or the mover had a forced mate (or, with `miss_on_missed_win`, a
 ///   decisive advantage).
-/// - **The move let it go**: it loses at least `miss_min_loss_ep`, and, for a gift, gives back at
+/// - **The move let it go**: it loses more than `miss_min_loss_ep` (a Mistake-sized loss: exactly
+///   0.10 is still an Inaccuracy in the upper-bound-inclusive bands), and, for a gift, gives back at
 ///   least `miss_give_back_min` of it.
 /// - **And did no harm of its own**: for a gift, the mover ends at most `miss_overshoot_max_ep`
 ///   below where they stood before it; for a mate, the mover is not left losing.
@@ -501,7 +503,7 @@ fn changes_outcome_band(facts: &MoveFacts, t: &GradeTuning) -> bool {
 /// every collapse into a losing position a Miss, matching chess.com's labels; most of those are
 /// blunders.)
 fn is_miss(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
-    if facts.is_engine_best || loss < t.miss_min_loss_ep - EDGE_EPS {
+    if facts.is_engine_best || loss <= t.miss_min_loss_ep + EDGE_EPS {
         return false;
     }
     if matches!(facts.mate_change, MateChange::Created { .. }) {

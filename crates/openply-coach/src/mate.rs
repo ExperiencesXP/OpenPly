@@ -13,7 +13,7 @@
 //! rather than say something untrue.
 
 use shakmaty::attacks::{aligned, between, king_attacks};
-use shakmaty::{Bitboard, Board, Chess, Color, Move, Position, Rank, Role, Square};
+use shakmaty::{Bitboard, Board, Chess, Color, EnPassantMode, Move, Position, Rank, Role, Square};
 
 use crate::Span;
 use crate::helpers::{piece_name, value};
@@ -26,8 +26,9 @@ pub(crate) enum Mechanism {
     Castling { rook: Square },
     /// An en passant capture onto `to`.
     EnPassant { to: Square },
-    /// The pawn promoted to something other than a queen.
-    Underpromotion { role: Role },
+    /// The pawn promoted to something other than a queen; `mates` when the new piece is the one
+    /// and only checker.
+    Underpromotion { role: Role, mates: bool },
     /// Two pieces give check at once.
     DoubleCheck,
     /// The moved piece unmasked the checker behind it.
@@ -39,7 +40,9 @@ pub(crate) enum Mechanism {
 pub(crate) struct Mate {
     pub anatomy: Anatomy,
     pub pattern: Option<Pattern>,
-    pub mechanism: Option<Mechanism>,
+    /// How the move delivered it, in the order the sentences read (e.g. en passant, then the
+    /// discovered check it opened).
+    pub mechanisms: Vec<Mechanism>,
 }
 
 /// Explain the mate `mv` delivers from `before`. `recent` holds the two moves before it, for the
@@ -49,15 +52,15 @@ pub(crate) fn analyse(before: &Chess, mv: &Move, recent: &Recent) -> Option<Mate
     after.play_unchecked(*mv);
     let anatomy = anatomy(&after)?;
     let pattern = crate::mate_patterns::detect(&after, &anatomy, recent);
-    let mechanism = mechanism(mv, &anatomy);
+    let mechanisms = mechanisms(mv, &anatomy);
     Some(Mate {
         anatomy,
         pattern,
-        mechanism,
+        mechanisms,
     })
 }
 
-fn mechanism(mv: &Move, a: &Anatomy) -> Option<Mechanism> {
+fn mechanisms(mv: &Move, a: &Anatomy) -> Vec<Mechanism> {
     if let Move::Castle { king, rook } = *mv {
         let rook_to = Square::from_coords(
             if rook.file() > king.file() {
@@ -67,25 +70,32 @@ fn mechanism(mv: &Move, a: &Anatomy) -> Option<Mechanism> {
             },
             king.rank(),
         );
-        return Some(Mechanism::Castling { rook: rook_to });
+        return vec![Mechanism::Castling { rook: rook_to }];
     }
+    let mut out = Vec::new();
     if mv.is_en_passant() {
-        return Some(Mechanism::EnPassant { to: mv.to() });
+        out.push(Mechanism::EnPassant { to: mv.to() });
     }
     if let Some(role) = mv.promotion()
         && role != Role::Queen
     {
-        return Some(Mechanism::Underpromotion { role });
+        out.push(Mechanism::Underpromotion {
+            role,
+            mates: a.checkers.as_slice() == [(role, mv.to())],
+        });
     }
     if a.checkers.len() > 1 {
-        return Some(Mechanism::DoubleCheck);
+        out.push(Mechanism::DoubleCheck);
+    } else if let (Some(checker), Some(from)) = (a.checkers.first(), mv.from())
+        && checker.1 != mv.to()
+    {
+        // The piece that left `from` is the pawn even when it promoted on the way.
+        out.push(Mechanism::Discovered {
+            moved: (mv.role(), from),
+            checker: *checker,
+        });
     }
-    let checker = *a.checkers.first()?;
-    let from = mv.from()?;
-    (checker.1 != mv.to()).then_some(Mechanism::Discovered {
-        moved: (mv.promotion().unwrap_or(mv.role()), from),
-        checker,
-    })
+    out
 }
 
 /// A piece and where it stands.
@@ -106,6 +116,8 @@ pub(crate) struct Anatomy {
     pub checkers: Vec<Placed>,
     /// The checker stands next to the king, and this piece protects it.
     pub guard: Option<Placed>,
+    /// In a double check, each checker next to the king with the piece that protects it.
+    pub checker_guards: Vec<(Placed, Placed)>,
     /// Defenders that attack the checker but are pinned.
     pub pinned_capturers: Vec<Pinned>,
     /// The check could be blocked in principle (a slider with a gap).
@@ -140,6 +152,7 @@ pub(crate) fn anatomy(pos: &Chess) -> Option<Anatomy> {
     }
 
     let mut guard = None;
+    let mut checker_guards = Vec::new();
     let mut pinned_capturers = Vec::new();
     let mut blockable = false;
     let mut pinned_blockers = Vec::new();
@@ -159,6 +172,22 @@ pub(crate) fn anatomy(pos: &Chess) -> Option<Anatomy> {
                 pinner: pinner(board, piece, king, mating)?,
             });
         }
+        // A pawn that just advanced two squares can also be taken en passant; in a mate that
+        // capture is illegal, so the capturing pawn must be pinned (possibly along the rank, where
+        // both pawns leave it at once).
+        if checker_role == Role::Pawn
+            && let Some(ep) = pos.ep_square(EnPassantMode::PseudoLegal)
+        {
+            let ep_capturers = board.attacks_to(ep, mated, occupied) & board.pawns();
+            for piece in ep_capturers {
+                let pin = pinner(board, piece, king, mating)
+                    .or_else(|| rank_pinner(board, piece, checker, king, mating))?;
+                pinned_capturers.push(Pinned {
+                    piece: (Role::Pawn, piece),
+                    pinner: pin,
+                });
+            }
+        }
         let gap = between(checker, king);
         if is_slider(checker_role) && gap.any() {
             blockable = true;
@@ -172,6 +201,16 @@ pub(crate) fn anatomy(pos: &Chess) -> Option<Anatomy> {
                     piece: (board.role_at(piece)?, piece),
                     pinner: pinner(board, piece, king, mating)?,
                 });
+            }
+        }
+    }
+
+    if checkers.len() > 1 {
+        for checker in &checkers {
+            if king_attacks(king).contains(checker.1) {
+                let guards = board.attacks_to(checker.1, mating, without_king);
+                checker_guards.push((*checker, cheapest(board, guards)?));
+                flight_exclude.add(checker.1);
             }
         }
     }
@@ -195,6 +234,7 @@ pub(crate) fn anatomy(pos: &Chess) -> Option<Anatomy> {
         king,
         checkers,
         guard,
+        checker_guards,
         pinned_capturers,
         blockable,
         pinned_blockers,
@@ -218,44 +258,51 @@ pub(crate) fn render_mate(m: &Mate) -> Vec<Span> {
             &format!("This is {}: {}. ", pattern.name(), pattern.gloss()),
         );
     }
-    match m.mechanism {
-        Some(Mechanism::Castling { rook }) => {
-            text(
-                &mut spans,
-                "It is delivered by castling: the rook lands on ",
-            );
-            square(&mut spans, rook);
-            text(&mut spans, " with check. ");
+    for mechanism in &m.mechanisms {
+        match *mechanism {
+            Mechanism::Castling { rook } => {
+                text(
+                    &mut spans,
+                    "It is delivered by castling: the rook lands on ",
+                );
+                square(&mut spans, rook);
+                text(&mut spans, " with check. ");
+            }
+            Mechanism::EnPassant { to } => {
+                text(&mut spans, "It comes from an en passant capture on ");
+                square(&mut spans, to);
+                text(&mut spans, ". ");
+            }
+            Mechanism::Underpromotion { role, mates } => {
+                let name = piece_name(role);
+                text(
+                    &mut spans,
+                    &if mates {
+                        format!(
+                            "The pawn promotes to a {name}, not a queen, and the {name} is what \
+                             mates. "
+                        )
+                    } else {
+                        format!("The pawn promotes to a {name}. ")
+                    },
+                );
+            }
+            Mechanism::Discovered { moved, checker } => {
+                text(
+                    &mut spans,
+                    &format!(
+                        "It is a discovered mate: the {} leaves ",
+                        piece_name(moved.0)
+                    ),
+                );
+                square(&mut spans, moved.1);
+                text(&mut spans, " and uncovers ");
+                piece(&mut spans, checker);
+                text(&mut spans, ". ");
+            }
+            // The anatomy opens with the double check itself.
+            Mechanism::DoubleCheck => {}
         }
-        Some(Mechanism::EnPassant { to }) => {
-            text(&mut spans, "It comes from an en passant capture on ");
-            square(&mut spans, to);
-            text(&mut spans, ". ");
-        }
-        Some(Mechanism::Underpromotion { role }) => {
-            let name = piece_name(role);
-            text(
-                &mut spans,
-                &format!(
-                    "The pawn promotes to a {name}, not a queen, and the {name} is what mates. "
-                ),
-            );
-        }
-        Some(Mechanism::Discovered { moved, checker }) => {
-            text(
-                &mut spans,
-                &format!(
-                    "It is a discovered mate: the {} leaves ",
-                    piece_name(moved.0)
-                ),
-            );
-            square(&mut spans, moved.1);
-            text(&mut spans, " and uncovers ");
-            piece(&mut spans, checker);
-            text(&mut spans, ". ");
-        }
-        // The anatomy opens with the double check itself.
-        Some(Mechanism::DoubleCheck) | None => {}
     }
     for span in render(&m.anatomy) {
         crate::copy::push(&mut spans, span);
@@ -302,6 +349,25 @@ fn pinner(board: &Board, piece: Square, king: Square, attacker: Color) -> Option
     revealed
         .into_iter()
         .find(|sq| aligned(*sq, piece, king) && between(*sq, king).contains(piece))
+        .and_then(|sq| board.role_at(sq).map(|role| (role, sq)))
+}
+
+/// The slider that would check the king along the rank if both `pawn` and the pawn it would take en
+/// passant (`taken`) left it.
+fn rank_pinner(
+    board: &Board,
+    pawn: Square,
+    taken: Square,
+    king: Square,
+    attacker: Color,
+) -> Option<Placed> {
+    let occupied = board.occupied();
+    let opened = occupied.without(pawn).without(taken);
+    let revealed =
+        board.attacks_to(king, attacker, opened) & !board.attacks_to(king, attacker, occupied);
+    revealed
+        .into_iter()
+        .find(|sq| sq.rank() == king.rank())
         .and_then(|sq| board.role_at(sq).map(|role| (role, sq)))
 }
 
@@ -493,6 +559,16 @@ pub(crate) fn render(a: &Anatomy) -> Vec<Span> {
             text(&mut spans, " and ");
             piece(&mut spans, *second);
             text(&mut spans, ", so the king has to move.");
+            for (checker, guard) in &a.checker_guards {
+                text(
+                    &mut spans,
+                    &format!(" It cannot take the {} on ", piece_name(checker.0)),
+                );
+                square(&mut spans, checker.1);
+                text(&mut spans, ", because ");
+                piece(&mut spans, *guard);
+                text(&mut spans, " protects it.");
+            }
         }
         [checker] => {
             let checker = *checker;
