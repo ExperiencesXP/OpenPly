@@ -1,8 +1,8 @@
 /**
  * Turning coach text into something a speech synthesiser reads well, and choosing the voice.
  *
- * Synthesisers read chess notation badly: "Nxe5+" comes out as "N x e 5 plus" and "+1.20" as
- * "plus one point two zero". The helpers here spell moves and scores the way a person would say
+ * Synthesisers read chess notation badly: "Nxe5+" comes out as "N x e 5 plus" and "+1.20" with
+ * a pause where "point" belongs. The helpers here spell moves and scores the way a person would say
  * them, split long text into sentences (some engines cut an utterance off after ~15 seconds), and
  * rank the platform's voices so the default is a natural-sounding one rather than whatever the
  * system lists first.
@@ -47,7 +47,7 @@ export function sanToSpeech(san: string): string {
   return `${words.join(' ')}${suffix}`;
 }
 
-/** "+1.20" -> "plus 1.2"; "−0.50" -> "minus 0.5"; "#3" / "M3" -> "mate in 3"; "#-2" -> "mated in 2". */
+/** "+1.20" -> "plus 1 point 2"; "−0.50" -> "minus 0 point 5"; "#3" / "M3" -> "mate in 3"; "#-2" -> "mated in 2". */
 export function evalToSpeech(text: string): string {
   const t = text.trim().replace(/−/g, '-');
   const mate = /^[+-]?(?:#|M)(-)?(\d+)$/i.exec(t) ?? /^(-)(?:#|M)(\d+)$/i.exec(t);
@@ -56,11 +56,13 @@ export function evalToSpeech(text: string): string {
     const against = mate[1] === '-' || t.startsWith('-');
     return `${against ? 'mated' : 'mate'} in ${n}`;
   }
-  const num = /^([+-])?(\d+(?:\.\d+)?)$/.exec(t);
+  const num = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(t);
   if (num) {
-    const value = String(Number(num[2]));
-    if (value === '0') return 'level';
-    return `${num[1] === '-' ? 'minus' : 'plus'} ${value}`;
+    const whole = num[2]!.replace(/^0+(?=\d)/, '');
+    const fraction = (num[3] ?? '').replace(/0+$/, '');
+    if (whole === '0' && !fraction) return 'level';
+    const sign = num[1] === '-' ? 'minus' : 'plus';
+    return fraction ? `${sign} ${whole} point ${[...fraction].join(' ')}` : `${sign} ${whole}`;
   }
   return text.replace(/−/g, 'minus ');
 }

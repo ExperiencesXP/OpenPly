@@ -45,6 +45,8 @@ import type {
   ExportPgnOptions,
   AnnotatedPgnExport,
 } from './appTypes';
+import type { GetBundleOptions } from './source';
+import type { CoachAddressing, OwnerSide } from './types';
 import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
@@ -52,8 +54,8 @@ import type {
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewBookmark } from './reviewBookmarks';
-import type { GetBundleOptions, SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachAddressing, CoachNote, Game, GameAnalysis, OwnerSide, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
+import type { SetSettingsOptions } from './source';
+import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of

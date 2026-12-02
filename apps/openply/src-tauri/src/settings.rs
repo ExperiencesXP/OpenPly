@@ -26,6 +26,7 @@ pub const KEY_COACH_AVATAR: &str = "coach_avatar";
 pub const KEY_COACH_ADDRESSING: &str = "coach_addressing";
 pub const KEY_GAME_OWNER_SCOPE: &str = "game_owner_scope";
 pub const KEY_VOICE: &str = "voice";
+pub const KEY_VOICE_SKIP_BETTER: &str = "voice.skip_better";
 /// Read-aloud voice, speed and pitch. Absent = the best voice the system offers, at normal pace.
 pub const KEY_VOICE_OPTIONS: &str = "voice.options";
 pub const KEY_THEME: &str = "theme";
@@ -83,6 +84,17 @@ pub enum KeyMoveFor {
     Opponent,
 }
 
+/// Where marking White or Black as yourself in a game is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameOwnerScope {
+    /// Save per game in the archive (updates Review, Library win/loss, and Insights).
+    #[default]
+    Archive,
+    /// Apply only to the current Review session without modifying the archive.
+    Session,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EvalBarLocation {
@@ -96,17 +108,6 @@ pub enum EvalBarLocation {
 pub enum ThemeName {
     Dark,
     Light,
-}
-
-/// Where marking White or Black as yourself in a game is stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GameOwnerScope {
-    /// Save per game in the archive (updates Review, Library win/loss, and Insights).
-    #[default]
-    Archive,
-    /// Apply only to the current Review session without modifying the archive.
-    Session,
 }
 
 /// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
@@ -184,6 +185,8 @@ pub struct Settings {
     #[serde(default)]
     pub game_owner_scope: GameOwnerScope,
     pub voice: bool,
+    #[serde(default)]
+    pub voice_skip_better: bool,
     /// Read-aloud voice, speed and pitch. `None` = automatic voice at normal speed and pitch.
     #[serde(default)]
     pub voice_options: Option<VoiceOptions>,
@@ -239,6 +242,7 @@ impl Default for Settings {
             coach_addressing: CoachAddressing::You,
             game_owner_scope: GameOwnerScope::Archive,
             voice: false,
+            voice_skip_better: false,
             voice_options: None,
             theme: ThemeName::Dark,
             accuracy_method: AccuracyMethod::Lichess,
@@ -270,6 +274,7 @@ impl std::fmt::Debug for Settings {
             .field("coach_addressing", &self.coach_addressing)
             .field("game_owner_scope", &self.game_owner_scope)
             .field("voice", &self.voice)
+            .field("voice_skip_better", &self.voice_skip_better)
             .field("voice_options", &self.voice_options)
             .field("theme", &self.theme)
             .field("accuracy_method", &self.accuracy_method)
@@ -325,6 +330,7 @@ impl Settings {
         if let Some(value) = read(archive, KEY_VOICE) {
             settings.voice = value;
         }
+        settings.voice_skip_better = read(archive, KEY_VOICE_SKIP_BETTER).unwrap_or_default();
         settings.voice_options = read(archive, KEY_VOICE_OPTIONS);
         if let Some(value) = read(archive, KEY_THEME) {
             settings.theme = value;
@@ -364,6 +370,10 @@ impl Settings {
             (KEY_COACH_ADDRESSING, serde_json::to_value(&self.coach_addressing)?),
             (KEY_GAME_OWNER_SCOPE, serde_json::to_value(&self.game_owner_scope)?),
             (KEY_VOICE, serde_json::to_value(&self.voice)?),
+            (
+                KEY_VOICE_SKIP_BETTER,
+                serde_json::to_value(&self.voice_skip_better)?,
+            ),
             (KEY_VOICE_OPTIONS, serde_json::to_value(&self.voice_options)?),
             (KEY_THEME, serde_json::to_value(&self.theme)?),
             (KEY_ACCURACY_METHOD, serde_json::to_value(&self.accuracy_method)?),
@@ -564,6 +574,7 @@ mod tests {
             "coach_addressing",
             "game_owner_scope",
             "voice",
+            "voice_skip_better",
             "theme",
             "accuracy_method",
             "turning_point_layer",
@@ -605,6 +616,7 @@ mod tests {
             coach_addressing: CoachAddressing::Names,
             game_owner_scope: GameOwnerScope::Session,
             voice: true,
+            voice_skip_better: true,
             voice_options: Some(VoiceOptions {
                 name: Some("Samantha (Enhanced)".to_string()),
                 rate: 1.15,
