@@ -155,9 +155,23 @@ function pins(chess: Chess, color: Move['color']): Pin[] {
   return found;
 }
 
+function isSoundPinner(chess: Chess, attacker: Square, mover: Move['color']): boolean {
+  const piece = chess.get(attacker);
+  if (!piece) return false;
+  return !chess.moves({ verbose: true }).some(reply => {
+    if (reply.to !== attacker || !reply.captured) return false;
+    const afterReply = new Chess(reply.after);
+    const cost = afterReply.isAttacked(attacker, mover) ? PIECE_VALUES[reply.piece] : 0;
+    return PIECE_VALUES[piece.type] > cost;
+  });
+}
+
 export function newPin(chess: Chess, move: Move): Pin | undefined {
   const after = pins(chess, move.color);
   if (!after.length) return undefined;
   const before = pins(new Chess(move.before), move.color);
-  return after.find(pin => !before.some(old => old.front === pin.front && old.back === pin.back));
+  return after.find(
+    pin => isSoundPinner(chess, pin.attacker, move.color)
+      && !before.some(old => old.front === pin.front && old.back === pin.back),
+  );
 }

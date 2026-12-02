@@ -434,6 +434,7 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, O
     .or_else(|| {
         if matches!(situation, Situation::Error(Cause::Light | Cause::Other)) {
             crate::explain::answered_attack(ctx)
+                .or_else(|| crate::explain::structural_error_idea(ctx))
         } else {
             None
         }
