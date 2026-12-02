@@ -1,0 +1,149 @@
+import type { AppSource, EditablePgn } from '../data/appTypes';
+
+export class PgnEditDialog {
+  private readonly dialog = document.createElement('dialog');
+  private readonly title: HTMLElement;
+  private readonly text: HTMLTextAreaElement;
+  private readonly status: HTMLElement;
+  private readonly error: HTMLElement;
+  private readonly download: HTMLButtonElement;
+  private readonly original: HTMLButtonElement;
+  private readonly cancel: HTMLButtonElement;
+  private readonly save: HTMLButtonElement;
+  private game: { id: string; data: EditablePgn | null } | null = null;
+  private baseline = '';
+  private saving = false;
+
+  constructor(
+    private readonly source: Pick<AppSource, 'getEditablePgn' | 'saveGamePgn'>,
+    private readonly onSaved: (id: string, analysisInvalidated: boolean) => void,
+    onFocusLost: () => void,
+  ) {
+    this.dialog.className = 'lib-pgn-dialog';
+    this.dialog.setAttribute('aria-labelledby', 'libPgnTitle');
+    this.dialog.innerHTML = `
+      <form>
+        <h2 id="libPgnTitle"></h2>
+        <p class="muted" id="libPgnHelp">Changing moves, clocks, time controls or ratings may clear saved analysis.</p>
+        <textarea spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="PGN text" aria-describedby="libPgnHelp"></textarea>
+        <p class="muted" role="status" hidden></p>
+        <p class="modal-err" role="alert" hidden></p>
+        <footer>
+          <button type="button" class="chip-btn" data-pgn="original" hidden>Download original</button>
+          <button type="button" class="chip-btn" data-pgn="download" disabled>Download PGN</button>
+          <button type="button" class="chip-btn" data-pgn="close">Close</button>
+          <button type="submit" class="btn-primary">Save PGN</button>
+        </footer>
+      </form>`;
+    this.title = this.dialog.querySelector('#libPgnTitle')!;
+    this.text = this.dialog.querySelector('textarea')!;
+    this.status = this.dialog.querySelector('[role="status"]')!;
+    this.error = this.dialog.querySelector('[role="alert"]')!;
+    this.download = this.dialog.querySelector('[data-pgn="download"]')!;
+    this.original = this.dialog.querySelector('[data-pgn="original"]')!;
+    this.cancel = this.dialog.querySelector('[data-pgn="close"]')!;
+    this.save = this.dialog.querySelector('[type="submit"]')!;
+    document.body.append(this.dialog);
+
+    this.dialog.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void this.savePgn();
+    });
+    this.dialog.addEventListener('cancel', (event) => {
+      if (this.saving) event.preventDefault();
+    });
+    this.dialog.addEventListener('close', () => {
+      if (this.dialog.open) return;
+      this.game = null;
+      if (document.activeElement === document.body) onFocusLost();
+    });
+    this.text.addEventListener('input', () => this.renderControls());
+    this.download.addEventListener('click', () => this.downloadPgn(false));
+    this.original.addEventListener('click', () => this.downloadPgn(true));
+    this.cancel.addEventListener('click', () => this.close());
+  }
+
+  async open(id: string, title: string): Promise<void> {
+    if (this.dialog.open) return;
+    const game: { id: string; data: EditablePgn | null } = { id, data: null };
+    this.game = game;
+    this.title.textContent = `Edit PGN · ${title}`;
+    this.text.value = '';
+    this.show(this.status, 'Loading PGN…');
+    this.show(this.error, '');
+    this.renderControls();
+    this.dialog.showModal();
+    try {
+      const data = await this.source.getEditablePgn(id);
+      if (this.game !== game || !this.dialog.open) return;
+      game.data = data;
+      this.text.value = data.pgn;
+      this.baseline = this.text.value;
+      this.show(this.status, '');
+      this.renderControls();
+      this.text.focus();
+    } catch (error) {
+      if (this.game !== game || !this.dialog.open) return;
+      this.show(this.status, '');
+      this.show(this.error, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  close(): void {
+    if (!this.saving && this.dialog.open) this.dialog.close();
+  }
+
+  private renderControls(): void {
+    const data = this.game?.data;
+    this.text.readOnly = this.saving || !data;
+    this.download.disabled = !data || this.saving || this.text.value !== this.baseline;
+    this.original.hidden = !data?.original_pgn;
+    this.cancel.disabled = this.saving;
+    this.save.disabled = this.saving || !data || !this.text.value.trim() || this.text.value === this.baseline;
+  }
+
+  private show(element: HTMLElement, message: string): void {
+    element.textContent = message;
+    element.hidden = !message;
+  }
+
+  private async savePgn(): Promise<void> {
+    const game = this.game;
+    if (!game?.data || this.save.disabled) return;
+    const expected = game.data.pgn;
+    const pgn = this.text.value;
+    this.saving = true;
+    this.renderControls();
+    this.show(this.error, '');
+    this.show(this.status, 'Saving PGN…');
+    try {
+      const outcome = await this.source.saveGamePgn(game.id, expected, pgn);
+      game.data = { pgn, original_pgn: outcome.original_pgn };
+      this.text.value = game.data.pgn;
+      this.baseline = this.text.value;
+      this.show(this.status, outcome.analysis_invalidated ? 'PGN saved. Analyse the game again to refresh its review.' : 'PGN saved.');
+      this.onSaved(game.id, outcome.analysis_invalidated);
+    } catch (error) {
+      this.show(this.status, '');
+      this.show(this.error, error instanceof Error ? error.message : String(error));
+    } finally {
+      this.saving = false;
+      this.renderControls();
+    }
+  }
+
+  private downloadPgn(original: boolean): void {
+    const game = this.game;
+    if (!game?.data) return;
+    const pgn = original ? game.data.original_pgn : game.data.pgn;
+    if (!pgn) return;
+    const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const basename = game.id.replace(/[^a-z0-9_-]+/gi, '_');
+    link.download = `${basename}${original ? '-original' : ''}.pgn`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+}

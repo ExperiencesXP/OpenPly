@@ -417,6 +417,7 @@ fn read_game(value: &Value, user: &str, now_ms: i64) -> Option<Game> {
         }
     }
     game.user_color = user_color;
+    game.pgn = pgn.to_string();
     game.updated_at = now_ms;
     Some(game)
 }

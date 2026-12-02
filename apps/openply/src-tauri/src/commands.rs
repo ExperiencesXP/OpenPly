@@ -146,6 +146,18 @@ pub struct SyncProgress {
     pub inserted: usize,
 }
 
+#[derive(Debug, Serialize)]
+pub struct EditablePgn {
+    pgn: String,
+    original_pgn: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PgnEditOutcome {
+    analysis_invalidated: bool,
+    original_pgn: Option<String>,
+}
+
 /// What `import_pgn` did, per game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ImportOutcome {
@@ -438,6 +450,71 @@ impl Backend {
 
     pub fn get_game(&self, id: &str) -> Result<Game, AppError> {
         self.game(id)
+    }
+
+    pub fn get_editable_pgn(&self, id: &str) -> Result<EditablePgn, AppError> {
+        let archive = lock(&self.archive);
+        let game = archive
+            .get_game(&GameId(id.into()))?
+            .ok_or_else(|| AppError::GameNotFound(id.into()))?;
+        Ok(EditablePgn {
+            pgn: openply_import::pgn::editable_pgn(&game),
+            original_pgn: archive
+                .original_pgn(&game.id)?
+                .filter(|pgn| !pgn.trim().is_empty()),
+        })
+    }
+
+    pub fn save_game_pgn(
+        &self,
+        id: &str,
+        expected_pgn: &str,
+        pgn: &str,
+    ) -> Result<PgnEditOutcome, AppError> {
+        let archive = lock(&self.archive);
+        let game = archive
+            .get_game(&GameId(id.into()))?
+            .ok_or_else(|| AppError::GameNotFound(id.into()))?;
+        if openply_import::pgn::editable_pgn(&game) != expected_pgn {
+            return Err(AppError::Invalid(
+                "This game changed in the library. Reopen the PGN editor to load the latest version.".into(),
+            ));
+        }
+        let original = archive.original_pgn(&game.id)?;
+        if pgn == expected_pgn {
+            return Ok(PgnEditOutcome {
+                analysis_invalidated: false,
+                original_pgn: original.filter(|pgn| !pgn.trim().is_empty()),
+            });
+        }
+        let edited = openply_import::pgn::edit_game_pgn(&game, pgn, crate::now_ms())?;
+        let analysis_invalidated = if game.analysis_inputs_match(&edited) {
+            archive.save_game_pgn(&game, &edited)?
+        } else {
+            let state = self.queue.state();
+            let mut state = lock(&state);
+            let ids = std::iter::once(game.id.as_str())
+                .chain(game.alternate_ids.iter().map(String::as_str));
+            if ids
+                .clone()
+                .any(|id| state.target_of(id).is_some() || state.is_active(id))
+            {
+                return Err(AppError::Invalid(
+                    "Wait for this game's analysis to finish or cancel it before saving these changes.".into(),
+                ));
+            }
+            let invalidated = archive.save_game_pgn(&game, &edited)?;
+            for id in ids {
+                state.forget_status(id);
+            }
+            invalidated
+        };
+        Ok(PgnEditOutcome {
+            analysis_invalidated,
+            original_pgn: original
+                .or(Some(game.pgn))
+                .filter(|pgn| !pgn.trim().is_empty()),
+        })
     }
 
     /// Flip the library star. Any id the game is known under is accepted; a game that is not in the
@@ -1525,6 +1602,34 @@ mod tests {
             archive.put_analysis(&analysis).unwrap();
         }
         (dir, backend, game)
+    }
+
+    #[test]
+    fn editing_an_archived_pgn_conflicts_with_stale_edits_and_queued_analysis() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let initial = backend.get_editable_pgn(id).unwrap();
+        assert_eq!(initial.pgn, game.pgn);
+        assert!(initial.original_pgn.is_none());
+
+        let annotated = initial.pgn.replace("Qh4#", "Qh4# {Checkmate}");
+        let saved = backend.save_game_pgn(id, &initial.pgn, &annotated).unwrap();
+        assert!(!saved.analysis_invalidated);
+        assert_eq!(saved.original_pgn.as_deref(), Some(initial.pgn.as_str()));
+        assert!(backend.get_analysis(id).is_ok());
+        assert!(backend.save_game_pgn(id, &initial.pgn, "1. e4 *").is_err());
+
+        backend.request_analysis(id, None).unwrap();
+        assert!(backend.save_game_pgn(id, &annotated, "1. e4 *").is_err());
+        assert!(backend.cancel_analysis(id));
+        let changed = backend.save_game_pgn(id, &annotated, "1. e4 *").unwrap();
+        assert!(changed.analysis_invalidated);
+        assert_eq!(
+            backend.get_editable_pgn(id).unwrap().original_pgn,
+            Some(initial.pgn)
+        );
+        assert_eq!(backend.get_game(id).unwrap().moves.len(), 1);
+        assert!(backend.analysis_status(id).is_none());
     }
 
     #[test]

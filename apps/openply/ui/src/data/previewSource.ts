@@ -6,7 +6,9 @@ import type {
   AppSource,
   BatchReport,
   DeepLinkEvent,
+  EditablePgn,
   EngineStatus,
+  PgnEditOutcome,
   GameQuery,
   ImportOutcome,
   LibraryRow,
@@ -144,6 +146,8 @@ interface PreviewGame {
   favourite: boolean;
   /** Imported games: the real PGN-derived record. */
   imported?: Game;
+  pgn?: string;
+  originalPgn?: string;
 }
 
 function matchesOwnerResult(row: LibraryRow, wanted: OwnerResult): boolean {
@@ -505,6 +509,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private gameFor(g: PreviewGame, tpl: ReviewBundle): Game {
+    if (g.imported) return { ...g.imported, favourite: g.favourite, user_color: this.colourOf(g) };
     return {
       ...tpl.game,
       id: g.id,
@@ -516,6 +521,80 @@ export class PreviewSource extends FixtureSource implements AppSource {
       opening: g.opening ? { eco: g.opening.eco, name: g.opening.name, book_plies: tpl.game.opening?.book_plies ?? 6 } : tpl.game.opening,
       favourite: g.favourite,
     };
+  }
+
+  async getEditablePgn(id: string): Promise<EditablePgn> {
+    const game = await this.getGame(id);
+    const row = this.find(id);
+    return { pgn: row.pgn ?? this.generatePgn(game), original_pgn: row.originalPgn ?? null };
+  }
+
+  async saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome> {
+    const current = await this.getGame(id);
+    const row = this.find(id);
+    const previous = row.pgn ?? this.generatePgn(current);
+    if (previous !== expectedPgn) throw new Error('This game changed in the library. Reopen the PGN editor to load the latest version.');
+    if (previous === pgn) return { analysis_invalidated: false, original_pgn: row.originalPgn ?? null };
+    if (splitPgn(pgn).length !== 1) throw new Error('Enter PGN for exactly one game.');
+    const chess = new Chess();
+    chess.loadPgn(pgn);
+    const h = chess.getHeaders();
+    const result = previewPgnResult(h['Result']);
+    if (!chess.history().length && !h['Result']) throw new Error('Enter the movetext for exactly one game.');
+    const when = parsePgnDate(h['UTCDate'] ?? h['Date'], h['UTCTime'], row.startedAt);
+    const updated = this.importedGame(id, h, h['White'] ?? '?', h['Black'] ?? '?', result, when, chess, row.platform);
+    const positionsChanged = current.initial_fen !== updated.initial_fen ||
+      current.moves.length !== updated.moves.length ||
+      current.moves.some((move, i) => move.uci !== updated.moves[i]?.uci);
+    const invalidated = positionsChanged || current.white.rating !== updated.white.rating ||
+      current.black.rating !== updated.black.rating || current.time_control.raw !== updated.time_control.raw;
+    if (invalidated && (this.running?.id === id || this.waiting.some((job) => job.id === id))) {
+      throw new Error("Wait for this game's analysis to finish or cancel it before saving these changes.");
+    }
+    const opening = positionsChanged
+      ? previewOpeningHistory(updated).reverse().find((item) => item != null) ?? null
+      : current.opening;
+    row.originalPgn ??= previous;
+    row.pgn = pgn;
+    row.imported = {
+      ...updated,
+      opening,
+      moves: positionsChanged ? updated.moves : current.moves,
+      time_control: current.time_control.raw === updated.time_control.raw ? current.time_control : updated.time_control,
+      url: current.url,
+      external_id: current.external_id,
+      origin: current.origin,
+    };
+    row.white = updated.white;
+    row.black = updated.black;
+    row.result = updated.result;
+    row.startedAt = when;
+    row.opening = opening ? { eco: opening.eco ?? '', name: opening.name } : null;
+    if (invalidated) {
+      row.analysed = false;
+      this.passesDone.delete(id);
+    }
+    if (positionsChanged) row.template = null;
+    return { analysis_invalidated: invalidated, original_pgn: row.originalPgn };
+  }
+
+  private generatePgn(game: Game): string {
+    const chess = new Chess(game.initial_fen);
+    const headers: Record<string, string> = {
+      White: game.white.name, Black: game.black.name, Result: game.result, TimeControl: game.time_control.raw,
+    };
+    if (game.white.rating != null) headers['WhiteElo'] = String(game.white.rating);
+    if (game.black.rating != null) headers['BlackElo'] = String(game.black.rating);
+    if (game.white.title) headers['WhiteTitle'] = game.white.title;
+    if (game.black.title) headers['BlackTitle'] = game.black.title;
+    if (game.started_at != null) {
+      const date = new Date(game.started_at).toISOString();
+      headers['UTCDate'] = date.slice(0, 10).replaceAll('-', '.');
+      headers['UTCTime'] = date.slice(11, 19);
+    }
+    for (const [name, value] of Object.entries(headers)) chess.setHeader(name, value);
+    for (const move of game.moves) chess.move(move.san);
+    return chess.pgn({ maxWidth: 80 });
   }
 
   override async getAnalysis(id: string): Promise<GameAnalysis> {
@@ -588,10 +667,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
           outcome.duplicates += 1;
           continue;
         }
-        const result = (['1-0', '0-1', '1/2-1/2'].includes(h['Result'] ?? '') ? h['Result'] : '*') as GameResult;
+        const result = previewPgnResult(h['Result']);
         const platform = platformFromHeaders(h, platformHint);
         const id = `${platform}:import-${this.extraSeed++}`;
-        const game = this.importedGame(id, h, white, black, result, when, moves.map((m) => m.san), platform);
+        const game = this.importedGame(id, h, white, black, result, when, chess, platform);
         this.games.push({
           id,
           template: null,
@@ -604,6 +683,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
           analysed: false,
           favourite: false,
           imported: game,
+          pgn: chunk,
         });
         outcome.inserted += 1;
       } catch (e) {
@@ -613,12 +693,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
-  private importedGame(id: string, h: Record<string, string>, white: string, black: string, result: GameResult, when: number, sans: string[], platform: Platform): Game {
-    const chess = new Chess();
-    const moves = sans.map((san, i) => {
-      const m = chess.move(san);
-      return { ply: i + 1, san, uci: `${m.from}${m.to}${m.promotion ?? ''}`, fen_after: chess.fen(), clock_ms: null, think_ms: null };
-    });
+  private importedGame(id: string, h: Record<string, string>, white: string, black: string, result: GameResult, when: number, chess: Chess, platform: Platform): Game {
+    const history = chess.history({ verbose: true });
+    const moves = history.map((move, i) => ({
+      ply: i + 1, san: move.san, uci: `${move.from}${move.to}${move.promotion ?? ''}`,
+      fen_after: move.after, clock_ms: null, think_ms: null,
+    }));
     const raw = h['TimeControl'] ?? '-';
     const [base, inc] = raw.split('+').map((x) => Number(x));
     return {
@@ -626,8 +706,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       platform,
       external_id: null,
       url: null,
-      white: { name: white, rating: num(h['WhiteElo']), title: null },
-      black: { name: black, rating: num(h['BlackElo']), title: null },
+      white: { name: white, rating: num(h['WhiteElo']), title: h['WhiteTitle'] ?? null },
+      black: { name: black, rating: num(h['BlackElo']), title: h['BlackTitle'] ?? null },
       user_color: null,
       result,
       termination: h['Termination'] ?? null,
@@ -644,7 +724,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       },
       rated: null,
       started_at: when,
-      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      initial_fen: history[0]?.before ?? chess.fen(),
       moves,
       opening: h['Opening'] ? { eco: h['ECO'] ?? null, name: h['Opening'], book_plies: null } : null,
       favourite: false,
@@ -1478,9 +1558,13 @@ function num(v: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function parsePgnDate(date: string | undefined, time: string | undefined): number {
+function previewPgnResult(result: string | undefined): GameResult {
+  return result === '1-0' || result === '0-1' || result === '1/2-1/2' ? result : '*';
+}
+
+function parsePgnDate(date: string | undefined, time: string | undefined, fallback = Date.now()): number {
   const m = /^(\d{4})\.(\d{2}|\?\?)\.(\d{2}|\?\?)$/.exec(date ?? '');
-  if (!m) return Date.now();
+  if (!m) return fallback;
   const [hh, mm, ss] = (time ?? '00:00:00').split(':').map((x) => Number(x) || 0);
   return Date.UTC(Number(m[1]), (Number(m[2]) || 1) - 1, Number(m[3]) || 1, hh, mm, ss);
 }

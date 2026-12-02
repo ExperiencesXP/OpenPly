@@ -29,8 +29,108 @@ pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Ve
     split_games(text)
         .iter()
         .enumerate()
-        .map(|(index, block)| parse_block(index, block, platform_hint, now_ms))
+        .map(|(index, block)| parse_block(index, block, platform_hint, now_ms, false))
         .collect()
+}
+
+/// Text to edit for an archive record, including older records with no saved PGN.
+pub fn editable_pgn(game: &Game) -> String {
+    if game.pgn.trim().is_empty() {
+        to_pgn(game, None)
+    } else {
+        game.pgn.clone()
+    }
+}
+
+/// Apply one game's PGN changes to its existing record. Comparing the parsed versions keeps
+/// supplemental provider metadata when the user has left the corresponding PGN fields alone.
+pub fn edit_game_pgn(game: &Game, text: &str, now_ms: i64) -> Result<Game> {
+    let blocks = split_games(text);
+    let [block] = blocks.as_slice() else {
+        return Err(ImportError::Pgn {
+            index: 1,
+            message: "Enter PGN for exactly one game.".into(),
+        });
+    };
+    let mut parsed = parse_block(1, block, Some(game.platform), now_ms, true)?;
+    parsed.time_control.speed = speed_for_platform(&parsed.time_control, game.platform);
+    let previous = parse_pgn(&editable_pgn(game), Some(game.platform), now_ms)
+        .into_iter()
+        .next()
+        .and_then(|result| result.ok());
+
+    let mut edited = game.clone();
+    if let Some(previous) = previous {
+        retain_unchanged(
+            &game.white.name,
+            &previous.white.name,
+            &mut parsed.white.name,
+        );
+        retain_unchanged(
+            &game.white.rating,
+            &previous.white.rating,
+            &mut parsed.white.rating,
+        );
+        retain_unchanged(
+            &game.white.title,
+            &previous.white.title,
+            &mut parsed.white.title,
+        );
+        retain_unchanged(
+            &game.black.name,
+            &previous.black.name,
+            &mut parsed.black.name,
+        );
+        retain_unchanged(
+            &game.black.rating,
+            &previous.black.rating,
+            &mut parsed.black.rating,
+        );
+        retain_unchanged(
+            &game.black.title,
+            &previous.black.title,
+            &mut parsed.black.title,
+        );
+        retain_unchanged(&game.result, &previous.result, &mut parsed.result);
+        retain_unchanged(
+            &game.termination,
+            &previous.termination,
+            &mut parsed.termination,
+        );
+        retain_unchanged(&game.rated, &previous.rated, &mut parsed.rated);
+        retain_unchanged(
+            &game.started_at,
+            &previous.started_at,
+            &mut parsed.started_at,
+        );
+        if parsed.time_control.raw == previous.time_control.raw {
+            parsed.time_control = game.time_control.clone();
+        }
+        if parsed.initial_fen == previous.initial_fen && parsed.moves == previous.moves {
+            parsed.initial_fen = game.initial_fen.clone();
+            parsed.moves = game.moves.clone();
+            parsed.opening = game.opening.clone();
+        }
+    }
+    edited.white = parsed.white;
+    edited.black = parsed.black;
+    edited.result = parsed.result;
+    edited.termination = parsed.termination;
+    edited.time_control = parsed.time_control;
+    edited.rated = parsed.rated;
+    edited.started_at = parsed.started_at;
+    edited.initial_fen = parsed.initial_fen;
+    edited.moves = parsed.moves;
+    edited.opening = parsed.opening;
+    edited.pgn = text.to_string();
+    edited.updated_at = now_ms;
+    Ok(edited)
+}
+
+fn retain_unchanged<T: PartialEq + Clone>(stored: &T, previous: &T, edited: &mut T) {
+    if edited == previous {
+        *edited = stored.clone();
+    }
 }
 
 /// Render a game back to PGN: original headers, SAN moves, `%clk` comments, and (when given)
@@ -92,6 +192,7 @@ fn parse_block(
     block: &str,
     platform_hint: Option<Platform>,
     now_ms: i64,
+    editing: bool,
 ) -> Result<Game> {
     if block.trim().is_empty() {
         return Err(ImportError::Pgn {
@@ -116,6 +217,7 @@ fn parse_block(
     let initial_fen = fen_string(&start_position);
 
     let mut visitor = GameVisitor::new(index, start_position);
+    visitor.editing = editing;
     let mut reader = Reader::new(Cursor::new(movetext.as_bytes()));
     if let Err(error) = reader.read_game(&mut visitor) {
         return Err(ImportError::Pgn {
@@ -125,6 +227,27 @@ fn parse_block(
     }
     if let Some(error) = visitor.error {
         return Err(error);
+    }
+
+    if editing {
+        let more = reader.has_more().map_err(|error| ImportError::Pgn {
+            index,
+            message: error.to_string(),
+        })?;
+        if more || (visitor.moves.is_empty() && visitor.outcome.is_none()) {
+            return Err(ImportError::Pgn {
+                index,
+                message: "Enter the movetext for exactly one game.".into(),
+            });
+        }
+        if let (Some(result), Some(outcome)) = (headers.get("Result"), visitor.outcome)
+            && result != outcome.as_pgn()
+        {
+            return Err(ImportError::Pgn {
+                index,
+                message: "The Result tag and the movetext result must match.".into(),
+            });
+        }
     }
 
     let (date, started_at) = parse_date(&headers);
@@ -610,6 +733,7 @@ struct GameVisitor {
     pending_comments: Vec<String>,
     outcome: Option<GameResult>,
     error: Option<ImportError>,
+    editing: bool,
 }
 
 impl GameVisitor {
@@ -621,6 +745,7 @@ impl GameVisitor {
             pending_comments: Vec::new(),
             outcome: None,
             error: None,
+            editing: false,
         }
     }
 
@@ -662,6 +787,13 @@ impl Visitor for GameVisitor {
         san_plus: SanPlus,
     ) -> ControlFlow<Self::Output> {
         self.flush_comments();
+        if self.editing && self.outcome.is_some() {
+            self.error = Some(ImportError::Pgn {
+                index: self.index,
+                message: "Moves must come before the game result.".into(),
+            });
+            return ControlFlow::Break(());
+        }
         let ply = self.moves.len() + 1;
         let Ok(mv) = san_plus.san.to_move(&self.position) else {
             self.error = Some(ImportError::IllegalMove {
@@ -707,6 +839,13 @@ impl Visitor for GameVisitor {
         _movetext: &mut Self::Movetext,
         outcome: Outcome,
     ) -> ControlFlow<Self::Output> {
+        if self.editing && self.outcome.is_some() {
+            self.error = Some(ImportError::Pgn {
+                index: self.index,
+                message: "Enter the movetext for exactly one game.".into(),
+            });
+            return ControlFlow::Break(());
+        }
         self.outcome = Some(match outcome {
             Outcome::Known(shakmaty::KnownOutcome::Decisive {
                 winner: shakmaty::Color::White,
