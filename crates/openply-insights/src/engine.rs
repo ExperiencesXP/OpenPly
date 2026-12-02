@@ -64,9 +64,11 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         .filter(|g| g.analysis.as_ref().is_some_and(|a| a.partial))
         .count() as u32;
     let mut depth_counts = std::collections::BTreeMap::new();
-    for game in &analysed {
-        if let Some(analysis) = &game.analysis {
-            *depth_counts.entry(analysis.depth).or_insert(0) += 1;
+    let mut move_class_counts = std::collections::BTreeMap::new();
+    for analysis in analysed.iter().filter_map(|g| g.analysis.as_ref()) {
+        *depth_counts.entry(analysis.depth).or_insert(0) += 1;
+        for ply in &analysis.plies {
+            *move_class_counts.entry(ply.class).or_insert(0) += 1;
         }
     }
     let analysis_depths = depth_counts
@@ -104,6 +106,7 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         games_analysed: analysed.len() as u32,
         games_partial,
         analysis_depths,
+        move_class_counts,
         recurring_positions,
         games_unattributed: meta.unattributed,
         archive_total: meta.archive_total,

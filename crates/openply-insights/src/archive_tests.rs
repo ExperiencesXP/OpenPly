@@ -277,6 +277,39 @@ fn the_planted_weakness_is_found_in_the_fixture_archive() {
 }
 
 #[test]
+fn move_class_counts_cover_only_the_owners_analysed_moves_in_the_filter() {
+    use openply_core::{AnalysisStatus, MoveClass};
+
+    let archive = archive_of(0, 19);
+    let (game, mut analysis) = queen_sortie_game(78, 4);
+    analysis.status = AnalysisStatus::Partial;
+    analysis.plies[0].class = MoveClass::Book;
+    analysis.plies[1].class = MoveClass::Blunder; // Opponent's move.
+    analysis.plies[2].class = MoveClass::Forced;
+    archive.upsert_game(&game).unwrap();
+    archive.put_analysis(&analysis).unwrap();
+    let (unanalysed, _) = queen_sortie_game(79, 5);
+    archive.upsert_game(&unanalysed).unwrap();
+
+    let report = report_for(&archive, &InsightsFilter::default());
+    assert_eq!(report.games_considered, 2);
+    assert_eq!(report.games_partial, 1);
+    assert_eq!(
+        report.move_class_counts,
+        [(MoveClass::Book, 1), (MoveClass::Forced, 1)].into()
+    );
+    let later = report_for(
+        &archive,
+        &InsightsFilter {
+            since_ms: Some(T0 + 5 * DAY),
+            ..InsightsFilter::default()
+        },
+    );
+    assert_eq!(later.games_considered, 1);
+    assert!(later.move_class_counts.is_empty());
+}
+
+#[test]
 fn brilliant_moves_are_owner_only_and_carry_the_position() {
     let archive = archive_of(0, 19);
     let (mut game, mut analysis) = queen_sortie_game(77, 4);
