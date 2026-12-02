@@ -9,6 +9,7 @@ import {
   activeFilterCount,
   filterChips,
   formatCount,
+  formatLibraryCount,
   formatPlayed,
   formatTimeControl,
   isPassDone,
@@ -71,7 +72,10 @@ function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
 /** The archive's games: filtered, sorted, paged from the backend and windowed in the DOM. */
 export class LibraryView {
   private filters: LibraryFilters = { ...DEFAULT_FILTERS };
+  private query = queryFromFilters(this.filters, 0);
   private items: LibraryRow[] = [];
+  private total: number | null = null;
+  private countFailed = false;
   private done = false;
   private loading = false;
   private error: string | null = null;
@@ -320,6 +324,9 @@ export class LibraryView {
   private async load(reset: boolean): Promise<void> {
     if (reset) {
       this.version++;
+      this.query = queryFromFilters(this.filters, 0);
+      this.total = null;
+      this.countFailed = false;
       this.items = [];
       this.done = false;
       this.error = null;
@@ -333,7 +340,6 @@ export class LibraryView {
       this.selected = new Set();
       this.anchor = null;
       this.viewRows = [];
-      void this.loadView(this.version);
       this.syncControls();
     }
     if (this.loading || this.done) return;
@@ -341,7 +347,12 @@ export class LibraryView {
     const v = this.version;
     this.paint();
     try {
-      const page = await this.deps.source.listLibrary(queryFromFilters(this.filters, this.items.length));
+      const pendingPage = this.deps.source.listLibrary({ ...this.query, offset: this.items.length });
+      if (reset) {
+        void this.loadCount(v);
+        void this.loadView(v);
+      }
+      const page = await pendingPage;
       if (v !== this.version) return;
       this.items = this.items.concat(page);
       this.done = page.length < PAGE_SIZE;
@@ -355,10 +366,23 @@ export class LibraryView {
     if (v === this.version) this.paint();
   }
 
+  private async loadCount(version: number): Promise<void> {
+    try {
+      const total = await this.deps.source.countLibrary(this.query);
+      if (version !== this.version) return;
+      this.total = total;
+      this.countFailed = false;
+    } catch {
+      if (version !== this.version) return;
+      this.countFailed = true;
+    }
+    this.renderCount();
+  }
+
   /** Every game in the view (not just the loaded page): what "select all" and "analyse all" act on. */
   private async loadView(version: number): Promise<void> {
     try {
-      const rows = await this.deps.source.listLibrary(queryFromFilters(this.filters, 0, 1_000_000));
+      const rows = await this.deps.source.listLibrary({ ...this.query, limit: 1_000_000 });
       if (version !== this.version) return;
       this.viewRows = rows.map((r) => ({ id: r.id, title: r.title, analysed: r.analysed, analysis_depth: r.analysis_depth ?? null }));
     } catch {
@@ -464,8 +488,8 @@ export class LibraryView {
   }
 
   private renderCount(): void {
-    const n = this.items.length;
-    const txt = this.error ? '' : this.loading && n === 0 ? 'Loading' : `${formatCount(n)}${this.done ? '' : '+'} ${n === 1 && this.done ? 'game' : 'games'}`;
+    const total = this.total ?? (this.done ? this.items.length : null);
+    const txt = this.error ? '' : total != null ? formatLibraryCount(total) : this.countFailed ? 'Count unavailable' : 'Loading';
     if (this.els.count.textContent !== txt) this.els.count.textContent = txt;
   }
 
@@ -981,6 +1005,7 @@ export class LibraryView {
     this.paint();
     try {
       await this.deps.source.setFavourite(id, next);
+      if (this.filters.favourite) this.reload();
     } catch (e) {
       this.items[i] = { ...(this.items[i] as LibraryRow), favourite: !next };
       this.sigs.delete(id);

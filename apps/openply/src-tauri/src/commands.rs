@@ -418,6 +418,10 @@ impl Backend {
         Ok(summaries.iter().map(GameListItem::from_summary).collect())
     }
 
+    pub fn count_games(&self, query: GameQuery) -> Result<u64, AppError> {
+        Ok(lock(&self.archive).count_games(&query)?)
+    }
+
     pub async fn review_cloud_eval(
         &self,
         id: &str,
