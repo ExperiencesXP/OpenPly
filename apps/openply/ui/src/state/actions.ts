@@ -14,6 +14,7 @@ import { buildPlayoutComparison } from '../logic/playout';
 import { PracticeSession } from '../logic/practice';
 import { targetDepth } from '../logic/queue';
 import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
+import { evalSnapshotAt } from '../logic/gradeExplain';
 import { recordSpoilerChoice } from '../logic/spoilerFree';
 import { applyThreatTab, defaultThreatTab, fallbackThreatReport, jumpThreatState, stepThreatState, type ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
@@ -743,7 +744,7 @@ export class Controller {
   onProgress(p: AnalysisProgress): void {
     const s = this.s;
     if (p.gameId !== s.gameId) return;
-    const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth };
+    const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth, target: p.target };
     if (!s.bundle || !hasEngineAnalysis(s.bundle)) {
       const cur = this.pendingOf(p.gameId);
       if (!cur) return;
@@ -806,6 +807,11 @@ export class Controller {
               toDepth: next.analysis.depth,
               fromEpLoss: existing ? existing.fromEpLoss : prevPly.ep_loss,
               toEpLoss: nextPly.ep_loss,
+              // The two evaluations the grade reads, so the card can say which one moved.
+              beforeFrom: existing ? existing.beforeFrom : evalSnapshotAt(prev, ply - 1),
+              beforeTo: evalSnapshotAt(next, ply - 1),
+              afterFrom: existing ? existing.afterFrom : evalSnapshotAt(prev, ply),
+              afterTo: evalSnapshotAt(next, ply),
             };
           }
         }

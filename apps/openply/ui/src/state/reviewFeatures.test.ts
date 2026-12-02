@@ -263,6 +263,8 @@ describe('Review 10 features end-to-end through Controller', () => {
         ply: 1,
         fromClass: first.class,
         toClass: flippedClass,
+        beforeFrom: { depth: cur.positions[0]!.depth, source: cur.positions[0]!.source ?? null },
+        beforeTo: { depth: cur.positions[0]!.depth + 6, source: cur.positions[0]!.source ?? null },
       }),
     );
   });

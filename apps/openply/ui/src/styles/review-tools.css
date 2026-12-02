@@ -496,6 +496,11 @@
   font-size: var(--fs-xs);
 }
 
+.ge-change .ge-why {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+
 .ge-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
