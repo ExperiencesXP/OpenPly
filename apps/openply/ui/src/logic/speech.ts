@@ -11,6 +11,13 @@ import type { MoveClass, ReviewSettings, Span } from '../data/types';
 import { resolveClassTokens } from '../ui/format';
 
 const PIECES: Record<string, string> = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
+const SAN_MOVE = /([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=?([QRBN]))?/;
+const SAN_MOVE_EXACT = new RegExp(`^${SAN_MOVE.source}$`);
+// Coach templates can embed an engine line as plain text. Match whole moves and keep the prose punctuation.
+const SAN_IN_TEXT = new RegExp(
+  String.raw`(^|[^\w-])((?:O-O(?:-O)?|0-0(?:-0)?|${SAN_MOVE.source})[+#]?)(?![\w+#-])`,
+  'g',
+);
 
 /** "Nxe5+" -> "knight takes e5, check"; "O-O" -> "castles kingside"; "e8=Q#" -> "e8 promotes to queen, checkmate". */
 export function sanToSpeech(san: string): string {
@@ -26,7 +33,7 @@ export function sanToSpeech(san: string): string {
   if (/^(O-O-O|0-0-0)$/.test(s)) return `castles queenside${suffix}`;
   if (/^(O-O|0-0)$/.test(s)) return `castles kingside${suffix}`;
 
-  const m = /^([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=?([QRBN]))?$/.exec(s);
+  const m = SAN_MOVE_EXACT.exec(s);
   if (!m) return `${san}`;
   const [, piece, fromFile, fromRank, capture, to, promo] = m;
   const words: string[] = [];
@@ -63,8 +70,10 @@ export function spansToSpeech(spans: Span[], cls: MoveClass, settings: Pick<Revi
   return spans
     .map((s) => {
       switch (s.kind) {
-        case 'text':
-          return resolveClassTokens(s.text, cls, settings).replace(/−/g, 'minus ');
+        case 'text': {
+          const text = s.text.replace(SAN_IN_TEXT, (_, prefix: string, san: string) => prefix + sanToSpeech(san));
+          return resolveClassTokens(text, cls, settings).replace(/−/g, 'minus ');
+        }
         case 'move':
           return sanToSpeech(s.san);
         case 'eval':
