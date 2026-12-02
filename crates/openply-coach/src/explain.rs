@@ -2131,6 +2131,43 @@ mod tests {
     }
 
     #[test]
+    fn a_mating_move_says_why_it_is_mate() {
+        // ...Qh2#: the king cannot take the queen because of the bishop on c7, the bishop on a6
+        // covers f1, and White's own pawns take f2 and g2.
+        let game = testkit::game_from_fen_san(
+            "test:qh2",
+            "6k1/2b2ppp/b7/8/7q/8/5PP1/6K1 b - - 0 1",
+            &["Qh2#"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Best, 0.99, 1.0).best("h4h2", &[])],
+        );
+        let note = coach_notes(&game, &analysis).remove(0);
+        let why = testkit::plain(&note.why);
+        assert!(
+            why.contains(
+                "The king on g1 cannot take the queen on h2, because the bishop on c7 protects it"
+            ),
+            "{why}"
+        );
+        assert!(why.contains("f1 is covered by the bishop on a6"), "{why}");
+        assert!(
+            why.contains("its own pawns on f2 and g2 are in the way."),
+            "{why}"
+        );
+        assert!(!why.contains("nowhere to go"), "{why}");
+        let orange: Vec<(String, String)> = note
+            .arrows
+            .iter()
+            .filter(|a| a.color == crate::ArrowColor::Orange)
+            .map(|a| (a.from.clone(), a.to.clone()))
+            .collect();
+        assert!(orange.contains(&("c7".into(), "h2".into())), "{orange:?}");
+        assert!(orange.contains(&("a6".into(), "f1".into())), "{orange:?}");
+    }
+
+    #[test]
     fn a_blundered_mate_in_one_names_the_mate_and_drops_the_percentages() {
         let game = back_rank_game();
         let why = why_at(

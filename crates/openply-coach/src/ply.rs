@@ -38,6 +38,8 @@ pub(crate) struct PlyCtx {
     pub best_class: Option<MoveClass>,
     /// The move delivered checkmate.
     pub is_mate: bool,
+    /// Why the final position is mate (guard, pins, covered squares), when it explains itself.
+    pub mate_anatomy: Option<crate::mate::Anatomy>,
     /// A piece the played line gives up, found by walking the PV.
     pub sacrifice: Option<(Role, Square)>,
     pub played_motifs: Vec<Motif>,
@@ -169,6 +171,11 @@ pub(crate) fn context(
     } else {
         helpers::mating_reply(&after)
     };
+    let mate_anatomy = if is_mate {
+        crate::mate::anatomy(&after)
+    } else {
+        None
+    };
     let pv_after = if pv_san.first() == Some(&ply.san) {
         pv_san.get(1..).unwrap_or(&[]).join(" ")
     } else {
@@ -193,6 +200,7 @@ pub(crate) fn context(
         castled: moved.role == Role::King && from.file().distance(to.file()) == 2,
         best_class: ply.best_class,
         is_mate,
+        mate_anatomy,
         sacrifice,
         played_motifs,
         best_motifs,
@@ -455,6 +463,19 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, O
         };
         copy::render(template, &slots).unwrap_or_default()
     };
+    // A mate says why it is mate: what guards the checker, what pins a defender, what covers each
+    // square the king could have run to.
+    if let Some(anatomy) = &ctx.mate_anatomy {
+        copy::push(
+            &mut spans,
+            Span::Text {
+                text: " ".to_string(),
+            },
+        );
+        for span in crate::mate::render(anatomy) {
+            copy::push(&mut spans, span);
+        }
+    }
     // An error that looked like a sacrifice gets one concrete sentence about why it is not one:
     // which piece recaptures, and which defender is still there.
     if matches!(situation, Situation::Error(_)) {
@@ -530,10 +551,16 @@ pub(crate) const WHY_MATE_IN_ONE_KEY: &str = "why_mate_in_one";
 fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'static str], Slots) {
     let mut slots = base_slots(ctx);
     match situation {
-        Situation::Best if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
-        Situation::Excellent if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
-        Situation::Good if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
-        Situation::Great if ctx.is_mate => ("why_mate", copy::WHY_MATE, slots),
+        Situation::Best | Situation::Excellent | Situation::Good | Situation::Great
+            if ctx.is_mate =>
+        {
+            if ctx.mate_anatomy.is_some() {
+                // The explanation that follows says why the king is lost; the lead stays short.
+                ("why_mate", copy::WHY_MATE_EXPLAINED, slots)
+            } else {
+                ("why_mate", copy::WHY_MATE, slots)
+            }
+        }
         Situation::Best if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
         Situation::Excellent if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
         Situation::Good if ctx.castled => ("why_castled", copy::WHY_CASTLED, slots),
@@ -1160,6 +1187,16 @@ fn arrows(ctx: &PlyCtx) -> Vec<Arrow> {
         && let (Some(from), Some(to)) = (square_of(uci, 0), square_of(uci, 2))
     {
         arrows.push(arrow(&from.to_string(), &to.to_string(), ArrowColor::Blue));
+    }
+    // Orange: what makes a mate a mate (the checker's guard, the pieces covering the king's squares).
+    if let Some(anatomy) = &ctx.mate_anatomy {
+        for (from, to) in crate::mate::arrows(anatomy) {
+            arrows.push(arrow(
+                &from.to_string(),
+                &to.to_string(),
+                ArrowColor::Orange,
+            ));
+        }
     }
     // Orange: the main idea of the move that was played, when it created a fork.
     if let Some(fork) = ctx.fork_in_played_move() {

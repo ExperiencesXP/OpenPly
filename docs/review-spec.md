@@ -486,6 +486,12 @@ decisions log). Structure per move (R1 §6, R2 rec 11):
 2. **Why**: one clause naming pieces and squares (threat allowed, piece lost, mate allowed, tactic
    missed, pawn structure damaged), taken from the engine PV and motif detection. A blunder also
    gets a **cause tag**: hung piece / one-move tactic / mate / endgame technique / other (R2 rec 3).
+   A move that **delivers checkmate** says why it is mate, read off the final position
+   (`crates/openply-coach/src/mate.rs`): what stops the king taking the checker ("The king on g1
+   cannot take the queen on h2, because the bishop on c7 protects it"), which defender could have
+   taken or blocked but is pinned (and by what), and what covers each square the king could have
+   run to, or which of its own pieces stand there. The guard and the covering pieces get orange
+   arrows. A position the module cannot account for keeps the plain mate sentence.
 3. **Better**: what the better move was and what it achieved ("`Nh5` keeps the tension; your score
    would have been +0.4").
 4. **Time** (when relevant): one clause, e.g. "played in 2 s with 4 minutes left" (R4 B.7).
