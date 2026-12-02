@@ -290,10 +290,14 @@ export interface CoachNote {
 /* ---------------------------------------------------------------- settings */
 
 export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
+export type CoachAddressing = 'you' | 'colors' | 'names';
+export type GameOwnerScope = 'archive' | 'session';
+export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
 export type EvalBarLocation = 'auto' | 'left' | 'right';
 export type KeyMoveFor = 'both' | 'me' | 'opponent';
 export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
 export type ThemeName = 'dark' | 'light';
+export type UpdateMode = 'releases' | 'branch';
 
 export interface ReviewSettings {
   analysis_depth: AnalysisDepth;
@@ -303,6 +307,10 @@ export interface ReviewSettings {
   show_time_per_move: boolean;
   eval_bar_location: EvalBarLocation;
   coach_avatar: boolean;
+  /** How the coach refers to the two players ("you", "colors", "names"). */
+  coach_addressing?: CoachAddressing;
+  /** Whether marking White/Black as yourself saves to the archive or lasts only for this review. */
+  game_owner_scope?: GameOwnerScope;
   voice: boolean;
   /** Skip the coach’s better-move section when reading aloud. */
   voice_skip_better?: boolean;
@@ -340,6 +348,16 @@ export interface ReviewSettings {
    * re-checked deeper with a cleared hash. Absent/`null` = the default (1.5); 0 turns it off.
    */
   boundary_margin_pct?: number | null;
+  /** Desktop shell only: update source (`releases` or `branch`). Default `branch`. */
+  update_mode?: UpdateMode | null;
+  /** Desktop shell only: branch tracked in `branch` mode. Default `"main"`. */
+  update_branch?: string | null;
+  /** Desktop shell only: check for updates automatically on startup (off by default). */
+  update_check_on_startup?: boolean | null;
+  /** Desktop shell only: optional custom directory for the updater's managed checkout and build cache. */
+  update_build_dir?: string | null;
+  /** Desktop shell only: optional GitHub token (only needed for private Releases or API metadata). */
+  update_github_token?: string | null;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */
@@ -377,6 +395,8 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   show_time_per_move: true,
   eval_bar_location: 'auto',
   coach_avatar: true,
+  coach_addressing: 'you',
+  game_owner_scope: 'archive',
   voice: false,
   voice_skip_better: false,
   theme: 'dark',
@@ -387,6 +407,9 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,
+  update_mode: 'branch',
+  update_branch: 'main',
+  update_check_on_startup: false,
 };
 
 /* --------------------------------------------------------- principles::lib */

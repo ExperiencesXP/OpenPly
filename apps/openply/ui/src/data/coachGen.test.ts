@@ -323,3 +323,29 @@ describe('position-aware move ideas', () => {
     expect(spansToText(exchange.why)).not.toMatch(/pin/i);
   });
 });
+
+describe('coach addressing modes', () => {
+  it('distinguishes you from your opponent and supports colors and usernames', async () => {
+    const b = await source.getBundle('game-3');
+    const game = {
+      ...b.game,
+      white: { ...b.game.white, name: 'Alice' },
+      black: { ...b.game.black, name: 'Bob' },
+      user_color: 'w' as const,
+    };
+    const youNotes = buildCoachNotes(game, b.analysis, b.positions, 'you');
+    const colorNotes = buildCoachNotes(game, b.analysis, b.positions, 'colors');
+    const nameNotes = buildCoachNotes(game, b.analysis, b.positions, 'names');
+
+    // Ply 6 is Black's c-pawn capture cxd4 (book move): mentions who gets the half-open c-file.
+    expect(spansToText(youNotes[5]!.why)).toContain('for your opponent.');
+    expect(spansToText(youNotes[5]!.why)).not.toContain('for you.');
+    expect(spansToText(colorNotes[5]!.why)).toContain('for Black.');
+    expect(spansToText(nameNotes[5]!.why)).toContain('for Bob.');
+
+    // When neither side is marked as you, 'you' mode falls back to White & Black.
+    const neutralNotes = buildCoachNotes({ ...game, user_color: null }, b.analysis, b.positions, 'you');
+    expect(spansToText(neutralNotes[5]!.why)).toContain('for Black.');
+  });
+});
+

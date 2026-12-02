@@ -97,6 +97,23 @@
   border-radius: 0 3px 3px 0;
   background: var(--primary);
 }
+.nav-dot {
+  position: absolute;
+  top: 7px;
+  left: calc(50% + 7px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+.nav-dot[hidden] {
+  display: none;
+}
+.nav-dot[data-state='available'] {
+  background: var(--warn);
+}
 .nav-foot {
   display: grid;
   place-items: center;
