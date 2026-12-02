@@ -136,18 +136,18 @@ pub struct GradeTuning {
     pub great_check_max_capture_gain: f64,
     /// `Great`: a check evasion with at least this many legal replies is routine at low EP.
     pub great_check_min_legal_moves: f64,
-    /// `Miss`: the move must lose at least this much EP...
+    /// `Miss`: the move must lose at least this much EP (a Mistake-sized loss or worse)...
     pub miss_min_loss_ep: f64,
-    /// ...and leave the mover at or below this EP ("equal or worse").
-    pub miss_max_after_ep: f64,
-    /// ...from a position at or above this EP (0 = any).
-    pub miss_min_before_ep: f64,
-    /// Count a missed forced win / decisive advantage as a Miss (chess.com labels those Blunders).
+    /// ...must give back at least this share of the opponent's gift (when the chance was a gift)...
+    pub miss_give_back_min: f64,
+    /// ...and may end at most this much EP below where the mover stood before the gift. Any more
+    /// and the move did damage of its own: that is a Blunder (or Mistake), not a Miss.
+    pub miss_overshoot_max_ep: f64,
+    /// Count "a decisive advantage was there and the move let it go" as a chance a Miss can waste
+    /// (`> 0` enables). Off: a winning position thrown away is graded by its loss, usually Blunder.
     pub miss_on_missed_win: f64,
-    /// Use WintrChess's give-back test too (`> 0` enables).
-    pub miss_give_back_enabled: f64,
-    /// Walking into a forced mate from at least this many cp (mover's view) is a Miss.
-    pub mate_miss_above_cp: f64,
+    /// Walking into a forced mate from at least this many cp (mover's view) is a Blunder.
+    pub mate_blunder_above_cp: f64,
     /// From a lost position, a mate in this many moves or fewer is a Mistake; longer is Inaccuracy.
     pub mate_short_moves: f64,
     /// ...and a longer mate from below this many cp is only a Good.
@@ -157,12 +157,9 @@ pub struct GradeTuning {
     /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
     /// "at least as good".
     pub best_raw_tolerance_cp: f64,
-    /// `Miss`: the opponent's previous move must have lost at least this much EP.
+    /// `Miss`: the opponent's previous move must have lost at least this much EP for there to be a
+    /// chance to miss (a forced mate the mover had counts as one too).
     pub miss_min_opponent_loss_ep: f64,
-    /// `Miss`: lower end of the give-back share of the opponent's gift.
-    pub miss_give_back_min: f64,
-    /// `Miss`: upper end of the give-back share.
-    pub miss_give_back_max: f64,
     /// A decisive win was available above this EP before the move.
     pub decisive_ep: f64,
     /// ...and was thrown away when the EP after is below this.
@@ -200,18 +197,15 @@ impl Default for GradeTuning {
             great_obvious_capture_min: f64::from(grade::GREAT_OBVIOUS_CAPTURE_MIN),
             great_check_max_capture_gain: f64::from(grade::GREAT_CHECK_MAX_CAPTURE_GAIN),
             great_check_min_legal_moves: f64::from(grade::GREAT_CHECK_MIN_LEGAL_MOVES),
-            miss_min_loss_ep: 0.20,
-            miss_max_after_ep: 0.30,
-            miss_min_before_ep: 0.0,
+            miss_min_loss_ep: grade::MISS_MIN_LOSS_EP,
+            miss_give_back_min: grade::MISS_GIVE_BACK_MIN,
+            miss_overshoot_max_ep: grade::MISS_OVERSHOOT_MAX_EP,
             miss_on_missed_win: 0.0,
-            miss_give_back_enabled: 0.0,
-            mate_miss_above_cp: -300.0,
+            mate_blunder_above_cp: -300.0,
             mate_short_moves: 3.0,
             mate_good_below_cp: -1000.0,
             best_raw_tolerance_cp: -1.0,
             miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
-            miss_give_back_min: grade::MISS_GIVE_BACK_MIN,
-            miss_give_back_max: grade::MISS_GIVE_BACK_MAX,
             decisive_ep: crate::DECISIVE_EP,
             missed_win_ep_after: crate::MISSED_WIN_EP_AFTER,
             losing_below_ep: grade::LOSING_BELOW_EP,
@@ -255,17 +249,14 @@ impl GradeTuning {
         "great_check_max_capture_gain",
         "great_check_min_legal_moves",
         "miss_min_loss_ep",
-        "miss_max_after_ep",
-        "miss_min_before_ep",
+        "miss_give_back_min",
+        "miss_overshoot_max_ep",
         "miss_on_missed_win",
-        "miss_give_back_enabled",
-        "mate_miss_above_cp",
+        "mate_blunder_above_cp",
         "mate_short_moves",
         "mate_good_below_cp",
         "best_raw_tolerance_cp",
         "miss_min_opponent_loss_ep",
-        "miss_give_back_min",
-        "miss_give_back_max",
         "decisive_ep",
         "missed_win_ep_after",
         "losing_below_ep",
@@ -301,17 +292,14 @@ impl GradeTuning {
             "great_check_max_capture_gain" => &mut self.great_check_max_capture_gain,
             "great_check_min_legal_moves" => &mut self.great_check_min_legal_moves,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
-            "miss_max_after_ep" => &mut self.miss_max_after_ep,
-            "miss_min_before_ep" => &mut self.miss_min_before_ep,
+            "miss_give_back_min" => &mut self.miss_give_back_min,
+            "miss_overshoot_max_ep" => &mut self.miss_overshoot_max_ep,
             "miss_on_missed_win" => &mut self.miss_on_missed_win,
-            "miss_give_back_enabled" => &mut self.miss_give_back_enabled,
-            "mate_miss_above_cp" => &mut self.mate_miss_above_cp,
+            "mate_blunder_above_cp" => &mut self.mate_blunder_above_cp,
             "mate_short_moves" => &mut self.mate_short_moves,
             "mate_good_below_cp" => &mut self.mate_good_below_cp,
             "best_raw_tolerance_cp" => &mut self.best_raw_tolerance_cp,
             "miss_min_opponent_loss_ep" => &mut self.miss_min_opponent_loss_ep,
-            "miss_give_back_min" => &mut self.miss_give_back_min,
-            "miss_give_back_max" => &mut self.miss_give_back_max,
             "decisive_ep" => &mut self.decisive_ep,
             "missed_win_ep_after" => &mut self.missed_win_ep_after,
             "losing_below_ep" => &mut self.losing_below_ep,

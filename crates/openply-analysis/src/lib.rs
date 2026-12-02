@@ -64,7 +64,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// a playable alternative; critical defences and Bxh8-style rook captures remain eligible.
 /// `-8`: the stored per-move loss is the same tuned, rating-conditioned classification loss that
 /// decides the label; Lichess before/after display values and Lichess accuracy stay separate.
-pub const RULES_VERSION: &str = "openply-grading-8";
+/// `-9`: Miss means a missed chance only (an opponent's gift handed back, or a forced mate let go,
+/// with no new damage); a collapse with nothing to miss, and any mate walked into from a position
+/// that was not lost, is graded by its loss, usually Blunder.
+pub const RULES_VERSION: &str = "openply-grading-9";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -1103,7 +1106,7 @@ mod tests {
         assert!(ply.ep_loss <= grade::INACCURACY_MAX_EP);
 
         // This is the rating term's effect, not a different band interpretation: without it the
-        // same engine scores lose 0.24489 EP and land in the Miss zone.
+        // same engine scores lose 0.24489 EP, a Blunder (a Miss before grading-9).
         let without_rating = GradeTuning {
             curve: crate::EpCurve {
                 rating_scale_per_100: 0.0,
@@ -1113,7 +1116,7 @@ mod tests {
         };
         let alternate = grade_game_with(&game, &evals, &context, &options(), &without_rating, 0)
             .expect("b5 grades without rating conditioning");
-        assert_eq!(alternate.plies[0].class, MoveClass::Miss);
+        assert_eq!(alternate.plies[0].class, MoveClass::Blunder);
     }
 
     #[test]

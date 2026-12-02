@@ -64,9 +64,14 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-8` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-9` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-9` makes Miss a missed chance only (an opponent's gift handed back, or a forced mate let go,
+with no new damage; docs/review-spec.md §3.8). A collapse with nothing to miss, and any mate walked
+into from a position that was not lost, is graded by its loss (usually Blunder). Cases that changed
+with it: the `miss_*` family (rewritten), `collapse_with_nothing_to_miss_is_a_blunder`, and
+`short-game.json` ply 6 (Nf6, allowing Qxf7#: Miss → Blunder with cause `mate`).
 `-8` stores the tuned classification EP loss on each ply, so the per-move loss shown by the UI is
 exactly the loss that decided its class. Lichess before/after display EP and Lichess accuracy are
 unchanged; this is a storage/display correction, not a new label band.
@@ -86,7 +91,8 @@ and the `best_class` counterfactual (docs/review-spec.md §3.6).
 
 - Bands and special-class criteria: chess.com's published help pages (research/R3 §1.1, §1.2), which
   are quoted with their URLs in the rationale of every case.
-- Miss give-back range (70–140 %): WintrChess, `wintrchess-lib` (R3 §4.1).
+- Miss give-back floor: WintrChess uses 70–140 % (`wintrchess-lib`, R3 §4.1); OpenPly uses at least
+  50 % and an absolute 0.05 EP overshoot ceiling (grading-9).
 - Sacrifice guards (moving to safety, desperadoes, already-winning): WintrChess
   `classify/lib/classifications/brilliant-move.ts`, `lib/important-move.ts` and
   `utils/analysis/exchanges.ts`, reimplemented on shakmaty; static exchange evaluation per
