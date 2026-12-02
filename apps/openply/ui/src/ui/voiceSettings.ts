@@ -171,7 +171,8 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
   const installed = n?.status?.installed ?? [];
   const active = activeEngine(opts, installed);
   const head = `<h3>Voice</h3>
-    ${toggleRow(st.voice, 'voice', 'Read aloud', 'Reads the coach card; with autoplay it waits for the voice before moving on.')}`;
+    ${toggleRow(st.voice, 'voice', 'Read aloud', 'Reads the coach card; with autoplay it waits for the voice before moving on.')}
+    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', 'Skip “was better”', 'Leave the better-move section out of coach narration.')}`;
   const error = n?.error ? `<p class="set-msg is-warn vm-err" role="alert">${icons.warn(15)}<span>${esc(n.error.replace(/\.+$/, ''))}. The system voice read the card instead.</span></p>` : '';
 
   if (compact) {
