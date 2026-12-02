@@ -16,6 +16,7 @@ import type {
   Score,
   Speed,
   AnalysisDepth,
+  UpdateMode,
 } from './types';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -406,6 +407,121 @@ export interface AppSource extends ReviewSource {
   reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
+
+  /** In-app updater (Releases and Branch modes). */
+  updaterStatus?(): Promise<UpdaterStatus>;
+  updaterCheckPrerequisites?(): Promise<BranchPrerequisites>;
+  updaterListBranches?(): Promise<RemoteBranch[]>;
+  updaterCheck?(mode?: UpdateMode, branch?: string): Promise<UpdateCheckResult>;
+  updaterStart?(mode?: UpdateMode, branch?: string): Promise<UpdaterStatus>;
+  updaterCancel?(): Promise<boolean>;
+  updaterInstallAndRestart?(): Promise<void>;
+  onUpdaterStatus?(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe>;
+}
+
+export type UpdateInstallKind = 'nsis' | 'msi' | 'appimage' | 'deb' | 'dmg' | 'portable';
+
+export interface UpdateBuildInfo {
+  version: string;
+  git_sha: string | null;
+  git_short_sha: string | null;
+  git_branch: string | null;
+  git_commit_date: string | null;
+  git_dirty: boolean;
+  target_os: string;
+  target_arch: string;
+  install_kind: UpdateInstallKind;
+}
+
+export interface RemoteBranch {
+  name: string;
+  sha: string;
+  short_sha: string;
+}
+
+export interface ToolStatus {
+  name: string;
+  available: boolean;
+  version: string | null;
+  path: string | null;
+}
+
+export interface BranchPrerequisites {
+  ready: boolean;
+  tools: ToolStatus[];
+  missing: string[];
+}
+
+export type UpdateCheckStatus = 'up_to_date' | 'update_available' | 'no_releases' | 'asset_unavailable';
+
+export interface ReleaseInfo {
+  tag: string;
+  version: string;
+  name: string;
+  published_at: string | null;
+  html_url: string;
+  body: string | null;
+  prerelease: boolean;
+  asset_name: string | null;
+  asset_url: string | null;
+  asset_size: number | null;
+  checksum_url: string | null;
+}
+
+export interface BranchUpdateInfo {
+  branch: string;
+  remote_sha: string;
+  remote_short_sha: string;
+  commit_message: string | null;
+  commit_date: string | null;
+  commit_author: string | null;
+  commit_url: string | null;
+}
+
+export interface UpdateCheckResult {
+  mode: UpdateMode;
+  checked_at_ms: number;
+  status: UpdateCheckStatus;
+  summary: string;
+  release: ReleaseInfo | null;
+  branch_info: BranchUpdateInfo | null;
+}
+
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'verifying'
+  | 'fetching'
+  | 'installing_deps'
+  | 'building_ui'
+  | 'building_app'
+  | 'ready_to_install'
+  | 'launching'
+  | 'cancelled'
+  | 'failed';
+
+export interface UpdateJobState {
+  phase: UpdatePhase;
+  mode: UpdateMode | null;
+  target_label: string | null;
+  step: string | null;
+  downloaded_bytes: number;
+  total_bytes: number;
+  installer_path: string | null;
+  installer_kind: UpdateInstallKind | null;
+  logs: string[];
+  error: string | null;
+}
+
+export interface UpdaterStatus {
+  build: UpdateBuildInfo;
+  repo: string;
+  default_build_dir: string;
+  effective_build_dir: string;
+  last_check: UpdateCheckResult | null;
+  job: UpdateJobState;
+  prerequisites: BranchPrerequisites | null;
 }
 
 export interface ThreatLine {

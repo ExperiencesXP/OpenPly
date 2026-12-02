@@ -789,6 +789,28 @@ impl Backend {
             }
             None => current.lichess_explorer_token.clone(),
         };
+        next.update_mode = next.update_mode.or(current.update_mode);
+        next.update_branch = match next.update_branch {
+            Some(raw) => Some(
+                crate::updater::validate_branch_name(&raw)
+                    .map_err(|error| AppError::Settings(error.to_string()))?,
+            ),
+            None => current.update_branch.clone(),
+        };
+        next.update_check_on_startup = next
+            .update_check_on_startup
+            .or(current.update_check_on_startup);
+        next.update_build_dir = next
+            .update_build_dir
+            .map(|dir| dir.trim().to_string())
+            .filter(|dir| !dir.is_empty());
+        next.update_github_token = match next.update_github_token {
+            Some(token) => {
+                let token = token.trim().to_string();
+                (!token.is_empty()).then_some(token)
+            }
+            None => current.update_github_token.clone(),
+        };
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next
             .engine_threads
@@ -3007,6 +3029,75 @@ mod tests {
             report.manifest_path,
             openply_link::manifest::manifest_path(NativeHost::OpenPly).to_string_lossy()
         );
+    }
+
+    #[test]
+    fn updater_settings_are_validated_and_preserved_across_partial_saves() {
+        let (_dir, backend) = backend();
+        let initial = backend.get_settings();
+        let saved = backend
+            .set_settings(
+                Settings {
+                    update_mode: Some(crate::settings::UpdateMode::Releases),
+                    update_branch: Some("feature/test".into()),
+                    update_check_on_startup: Some(true),
+                    update_github_token: Some("ghp_token".into()),
+                    ..initial
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            saved.effective_update_mode(),
+            crate::settings::UpdateMode::Releases
+        );
+        assert_eq!(saved.effective_update_branch(), "feature/test");
+        assert!(saved.update_check_on_startup_enabled());
+        assert_eq!(saved.update_github_token.as_deref(), Some("ghp_token"));
+
+        // Saving a payload that omits optional updater fields preserves them.
+        let preserved = backend
+            .set_settings(
+                Settings {
+                    update_mode: None,
+                    update_branch: None,
+                    update_check_on_startup: None,
+                    update_github_token: None,
+                    ..Settings::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            preserved.effective_update_mode(),
+            crate::settings::UpdateMode::Releases
+        );
+        assert_eq!(preserved.effective_update_branch(), "feature/test");
+        assert!(preserved.update_check_on_startup_enabled());
+        assert_eq!(preserved.update_github_token.as_deref(), Some("ghp_token"));
+
+        // An empty token explicitly clears it; an invalid branch is refused.
+        let cleared = backend
+            .set_settings(
+                Settings {
+                    update_github_token: Some(String::new()),
+                    ..preserved.clone()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(cleared.update_github_token, None);
+
+        let err = backend
+            .set_settings(
+                Settings {
+                    update_branch: Some("--upload-pack=bad".into()),
+                    ..cleared
+                },
+                None,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("invalid git branch"), "{err}");
     }
 }
 
