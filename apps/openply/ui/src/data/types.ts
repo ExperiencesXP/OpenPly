@@ -294,6 +294,8 @@ export interface ReviewSettings {
   eval_bar_location: EvalBarLocation;
   coach_avatar: boolean;
   voice: boolean;
+  /** Skip the coach’s better-move section when reading aloud. */
+  voice_skip_better?: boolean;
   /** Read-aloud voice, speed and pitch; absent/`null` = the most natural voice at normal pace. */
   voice_options?: VoiceOptions | null;
   theme: ThemeName;
@@ -361,6 +363,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   eval_bar_location: 'auto',
   coach_avatar: true,
   voice: false,
+  voice_skip_better: false,
   theme: 'dark',
   accuracy_method: 'lichess',
   turning_point_layer: false,

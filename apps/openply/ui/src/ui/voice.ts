@@ -213,8 +213,8 @@ export class Voice {
   }
 
   speakNote(note: CoachNote, settings: ReviewSettings): void {
-    const cls = note.class;
-    const parts = [note.headline, note.why, note.better, note.time].map((s) => spansToSpeech(s, cls, settings));
+    const better = settings.voice_skip_better ? [] : note.better;
+    const parts = [note.headline, note.why, better, note.time].map((s) => spansToSpeech(s, note.class, settings));
     this.speak(joinSentences(parts), settings.voice_options);
   }
 

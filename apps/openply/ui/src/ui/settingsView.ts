@@ -93,7 +93,7 @@ export class SettingsView {
       { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
-      { id: 'voice', title: 'Voice', el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
+      { id: 'voice', title: 'Voice', el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
       { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },
       { id: 'names', title: 'Class names', el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
       { id: 'accounts', title: 'Accounts', el: inner('accounts'), key: () => 'static', html: () => '<section><h3>Accounts</h3><p class="set-hint pad">Linked accounts keep the library in step with chess.com and Lichess.</p><div id="setAcct"></div></section>', after: () => this.mountAccounts() },

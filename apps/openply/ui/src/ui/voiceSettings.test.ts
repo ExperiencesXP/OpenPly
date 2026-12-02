@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type ReviewSettings } from '../data/types';
+import { DEFAULT_SETTINGS, type CoachNote, type ReviewSettings } from '../data/types';
+import type { Controller } from '../state/actions';
 import type { NeuralSpeaker } from '../tts/speaker';
 import type { VoiceModelStore, VoiceModelsStatus } from '../tts/store';
 import { IDLE_DOWNLOAD } from '../tts/store';
+import { handleSettingsAction } from './settings';
 import { Voice, type NeuralMenu } from './voice';
 import { voiceSection, type FullVoiceMenu } from './voiceSettings';
 
@@ -80,6 +82,23 @@ describe('voice settings', () => {
     expect(html).toContain('1.2×');
   });
 
+  it('toggles better-move narration from the review drawer', () => {
+    const st = settings(null);
+    const selector = /aria-checked="(true|false)" aria-label="Skip “was better”" data-action="toggleSetting" data-key="voice_skip_better"/;
+    const updateSettings = vi.fn();
+    const ctl = { store: { state: { settings: st } }, updateSettings } as unknown as Controller;
+    const button = { dataset: { action: 'toggleSetting', key: 'voice_skip_better' } } as unknown as HTMLElement;
+    expect(voiceSection(st, menu(), true).match(selector)?.[1]).toBe('false');
+    expect(handleSettingsAction(ctl, button, {} as ParentNode)).toBe(true);
+    expect(updateSettings).toHaveBeenLastCalledWith({ voice_skip_better: true });
+
+    st.voice_skip_better = true;
+    expect(voiceSection(st, menu(), true).match(selector)?.[1]).toBe('true');
+    expect(voiceSection(st, menu()).match(selector)?.[1]).toBe('true');
+    expect(handleSettingsAction(ctl, button, {} as ParentNode)).toBe(true);
+    expect(updateSettings).toHaveBeenLastCalledWith({ voice_skip_better: false });
+  });
+
   it('says when the system has no voice of its own', () => {
     const html = voiceSection(settings(null), { supported: false, voices: [], auto: null, neural: neural() });
     expect(html).toMatch(/data-panel="system"[^>]*><b>System<\/b><small>Unavailable/);
@@ -117,6 +136,32 @@ describe('Voice routing', () => {
     voice.onIdle(idle);
     await vi.waitFor(() => expect(idle).toHaveBeenCalled());
     expect(speaker.speak).toHaveBeenCalledWith('Hello.', expect.objectContaining({ model: 'kitten-mini', voice: 'Leo', speed: 1.1 }));
+  });
+
+  it.each([
+    [undefined, 'That was a mistake. You left the queen hanging. Knight h6 was better. You had plenty of time.'],
+    [true, 'That was a mistake. You left the queen hanging. You had plenty of time.'],
+  ])('reads the coach card with voice_skip_better=%s', async (skipBetter, expected) => {
+    const speaker = fakeSpeaker(async () => undefined);
+    const voice = new Voice({ neural: speaker, store: Promise.resolve(fakeStore(['kokoro-q8'])) });
+    await voice.refreshModels();
+    const note: CoachNote = {
+      ply: 1,
+      class: 'mistake',
+      headline: [{ kind: 'text', text: 'That was a mistake.' }],
+      why: [{ kind: 'text', text: 'You left the queen hanging.' }],
+      better: [{ kind: 'move', san: 'Nh6', uci: 'g8h6' }, { kind: 'text', text: ' was better.' }],
+      time: [{ kind: 'text', text: 'You had plenty of time.' }],
+      deeper: [],
+      arrows: [],
+      buttons: [],
+      retry_available: false,
+    };
+    const st = settings({ name: null, rate: 1, pitch: 1, model: 'kokoro-q8' });
+    if (skipBetter !== undefined) st.voice_skip_better = skipBetter;
+    else delete st.voice_skip_better;
+    voice.speakNote(note, st);
+    expect(speaker.speak).toHaveBeenCalledWith(expected, expect.objectContaining({ model: 'kokoro-q8' }));
   });
 
   it('falls back to the default voice of the model for an unknown voice id', async () => {
