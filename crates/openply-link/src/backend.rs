@@ -385,12 +385,13 @@ impl LiveBackend {
             let passes = default_passes();
             let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
             let store = Arc::clone(&archive);
+            let analysed_game = game.clone();
             let drain = tokio::spawn(async move {
                 while let Some(progress) = progress_rx.recv().await {
                     if let Progress::PassDone { evals, .. } = progress
                         && let Ok(guard) = store.lock()
                         && let Some(archive) = guard.as_ref()
-                        && let Err(error) = archive.put_evals(&evals)
+                        && let Err(error) = archive.put_game_analysis(&analysed_game, &evals, None)
                     {
                         tracing::warn!(%error, "could not store a review pass");
                     }
@@ -431,13 +432,9 @@ impl LiveBackend {
                 };
             if let Ok(guard) = archive.lock()
                 && let Some(archive) = guard.as_ref()
+                && let Err(error) = archive.put_game_analysis(&game, &evals, Some(&analysis))
             {
-                if let Err(error) = archive.put_evals(&evals) {
-                    tracing::warn!(%error, "could not store evals");
-                }
-                if let Err(error) = archive.put_analysis(&analysis) {
-                    tracing::warn!(%error, "could not store the graded analysis");
-                }
+                tracing::warn!(%error, "could not store the graded analysis");
             }
             tracing::info!(game = %game.id, profile = %profile.id, "queued review finished");
         });

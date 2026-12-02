@@ -321,6 +321,12 @@ impl QueueState {
         self.statuses.get(id).copied()
     }
 
+    /// Drop the result of a finished job after its analysis was invalidated.
+    pub(crate) fn forget_status(&mut self, id: &str) {
+        debug_assert!(self.target_of(id).is_none() && !self.is_active(id));
+        self.statuses.remove(id);
+    }
+
     pub fn pending(&self) -> usize {
         self.pending.len()
     }

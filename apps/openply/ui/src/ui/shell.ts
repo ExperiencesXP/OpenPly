@@ -97,6 +97,10 @@ export class Shell {
       accounts: this.accounts,
       go: (r) => this.navigate(r),
       toast,
+      onGameEdited: (id) => {
+        if (this.review.openGameId === id || this.review.store.state.bundle?.game.id === id) this.review.close();
+        this.insights.invalidate();
+      },
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
       getSettings: () => this.review.store.state.settings,
     });

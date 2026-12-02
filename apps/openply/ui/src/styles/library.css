@@ -88,7 +88,7 @@
   overflow: hidden;
 }
 .lib-list {
-  --lib-cols: 76px minmax(170px, 1.35fr) minmax(140px, 1.5fr) 92px 92px 62px 176px 48px;
+  --lib-cols: 76px minmax(170px, 1.35fr) minmax(140px, 1.5fr) 92px 92px 62px 176px 76px;
   --lib-head: 34px;
 }
 .lib-head {
@@ -181,7 +181,7 @@
   min-width: 0;
 }
 .lr-status,
-.lr-fav {
+.lr-actions {
   z-index: 2;
 }
 .lr-res {
@@ -445,16 +445,21 @@
   background: var(--surface-hover);
   color: var(--text);
 }
-.lr-fav {
+.lr-actions {
+  display: flex;
+  justify-self: center;
+}
+.lr-fav,
+.lr-edit {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
   border-radius: 50%;
   color: var(--text-faint);
-  justify-self: center;
 }
-.lr-fav:hover {
+.lr-fav:hover,
+.lr-edit:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -470,9 +475,9 @@
   grid-template-columns: 62px minmax(0, 1fr) auto 40px;
   grid-template-rows: auto auto auto;
   grid-template-areas:
-    'res who acc fav'
-    'res meta meta fav'
-    'res st st st';
+    'res who acc actions'
+    'res meta meta actions'
+    'res st st actions';
   align-content: center;
   row-gap: 3px;
   column-gap: var(--sp-3);
@@ -495,10 +500,9 @@
   align-items: baseline;
   gap: 4px;
 }
-.is-compact .lr-fav {
-  grid-area: fav;
-  align-self: start;
-  margin-top: 6px;
+.is-compact .lr-actions {
+  grid-area: actions;
+  flex-direction: column;
 }
 .is-compact .lr-status {
   grid-area: st;
@@ -526,6 +530,13 @@
 }
 
 @container (max-width: 1060px) {
+  .lr-actions {
+    flex-direction: column;
+  }
+  .lr-actions button {
+    width: 32px;
+    height: 30px;
+  }
   .lib-list {
     --lib-cols: 70px minmax(150px, 1.3fr) minmax(120px, 1.3fr) 80px 80px 56px 168px 44px;
   }
@@ -605,4 +616,48 @@
 }
 @keyframes shimmer {
   to { background-position: -200% 0; }
+}
+
+/* PGN editor */
+.lib-pgn-dialog {
+  width: min(720px, 92vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+.lib-pgn-dialog::backdrop {
+  background: rgba(0, 0, 0, .55);
+}
+.lib-pgn-dialog form {
+  display: grid;
+  gap: var(--sp-3);
+}
+.lib-pgn-dialog h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lib-pgn-dialog textarea {
+  width: 100%;
+  min-height: 9rem;
+  height: min(44vh, 25rem);
+  resize: vertical;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: monospace;
+}
+.lib-pgn-dialog [hidden] {
+  display: none;
+}
+.lib-pgn-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
 }

@@ -250,6 +250,8 @@ pub fn run() {
             ipc::get_settings,
             ipc::set_settings,
             ipc::get_sealed_live_warning,
+            ipc::get_editable_pgn,
+            ipc::save_game_pgn,
             ipc::import_pgn,
             ipc::sync_account,
             ipc::list_accounts,

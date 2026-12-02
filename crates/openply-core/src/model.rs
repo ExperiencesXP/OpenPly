@@ -268,7 +268,7 @@ pub struct Game {
     /// Absent on imported and ordinary games, including archives written before this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<GameOrigin>,
-    /// The original PGN as received (headers and comments preserved).
+    /// The active PGN text, including headers and comments.
     pub pgn: String,
     pub tags: Vec<String>,
     pub favourite: bool,
@@ -277,6 +277,15 @@ pub struct Game {
 }
 
 impl Game {
+    /// Whether existing analysis can still describe this version of the game.
+    pub fn analysis_inputs_match(&self, other: &Self) -> bool {
+        self.initial_fen == other.initial_fen
+            && self.moves == other.moves
+            && self.time_control == other.time_control
+            && self.white.rating == other.white.rating
+            && self.black.rating == other.black.rating
+    }
+
     pub fn side_to_move_at_start(&self) -> Color {
         if self.initial_fen.split_whitespace().nth(1) == Some("b") {
             Color::Black
