@@ -95,7 +95,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Book | book shape | `#D5A47D` | Position in the curated opening book (ECO-tagged) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
 | Mistake | `?` | `#DD7C2C` | 0.10 < loss ≤ 0.20 | yes | Key move |
-| Miss | X | `#FF7769` | Loss ≥ 0.20 EP **and** the mover is left at or below 0.30 EP (a collapse into a losing position), or walks into a forced mate from a position that was not lost (§3.5). The opponent's previous move does not matter. Checked before the loss bands (rules `openply-grading-6`, §3.7) | yes | Counted separately from Blunder; coach names the punishment that existed |
+| Miss | X | `#FF7769` | A chance let go, never a fresh error (rules `openply-grading-9`, §3.8): the opponent's previous move gave away ≥ 0.10 EP **or** the mover had a forced mate; the move loses more than 0.10 (a Mistake-sized loss), gives back at least half the gift, **and** leaves the mover no more than 0.05 below where they stood before it (for a mate: not losing). A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss (usually Blunder). Walking into mate from a position that was not lost is a Blunder (§3.5). Checked before the loss bands | yes | Counted separately from Blunder; coach names the chance that was there (the mate, or the opponent's error) |
 | Blunder | `??` | `#FA412D` | Loss > 0.20 | yes | Key move |
 | Forced | arrow | greyed | Exactly one legal move | no | Excluded from accuracy, shown grey in the table |
 
@@ -158,19 +158,21 @@ not the player's error.
 
 | Transition (non-engine move) | Class | chess.com's labels |
 | --- | --- | --- |
-| Centipawn score ≥ −300 before, mated after (any distance) | Miss | Miss 68 of 86 (Blunder 7, Mistake 7, Inaccuracy 4) |
+| Centipawn score ≥ −300 before, mated after (any distance) | Blunder (`grading-9`; was Miss) | Miss 68 of 86 (Blunder 7, Mistake 7, Inaccuracy 4) |
 | Lost (< −300 cp) before, mated in 1-3 after | Mistake, however lost | 212 of 212 |
 | Lost, between −300 and −1000 cp, mated in 4+ after | Inaccuracy | 106 of 156 (50 Good) |
 | Below −1000 cp, mated in 4+ after | Good | 360 of 360 |
 | Had a forced mate, mated after | Blunder | 3 of 3 |
-| Had a forced mate, no mate after | the EP bands (Good from about +9, Inaccuracy +7, Mistake +3, Blunder below); never Miss, never Best | Good 240 / Blunder 113 of 353; none Miss |
+| Had a forced mate, no mate after | the EP bands while still clearly winning (Good from about +9, Inaccuracy +7); a Mistake-sized loss or more that leaves the mover at least equal is a Miss (`grading-9`), into a losing position a Blunder; never Best | Good 240 / Blunder 113 of 353; none Miss |
 | Still mating, slower than the best line | Excellent | Excellent 367 of 478 |
 | Still mated, sooner than the toughest defence | Inaccuracy for a mate in one reached from 3 or more away (Ke6: M4 → M1), otherwise Excellent | 17 of 17 Inaccuracy; Excellent 323 of 409 |
 | No mate involved, EP saturated, not the engine's move | Excellent at best (no EP tie, §3.1) | n/a |
 
 These supersede the Lichess rows and the "Blunder, whatever the evaluation before" row of
 `openply-grading-2`; the owner's standing requirement is kept: allowing mate in one is never Good,
-Excellent or Best. The earlier "Blunder" was Alexander's reading of 1.Nxc6 allowing mate from
+Excellent or Best. `openply-grading-9` departs from chess.com on the first row: a move that walks
+into mate from a position that was not lost created the mate, so it is a Blunder, not a Miss
+(owner, 2026-12-02, on 20.Qe3 allowing Qh2# from a winning position). The earlier "Blunder" was Alexander's reading of 1.Nxc6 allowing mate from
 −13.99 (spec/grading/real-mate-cases.json); chess.com labels that exact situation Mistake in all 212
 labelled cases, so parity wins and the open question is recorded in the lane report. Accuracy is
 unchanged. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).
@@ -324,7 +326,8 @@ For chesscom:187357701396 at rating 674, the factor is `exp(0.07 · (2300 − 67
 For 5...b5 the engine scores are −34 → −220 cp. Lichess display EP is 0.468743 → 0.307878, a
 **0.1608649** loss; classification EP is 0.481369 → 0.382449, a **0.0989204** loss, just inside
 Inaccuracy. With the rating slope set to zero, classification loss is **0.2448947**, EP after is
-0.197273, and the existing Miss rule (loss ≥0.20 and EP after ≤0.30) applies. Thus the label was
+0.197273, and the grading-6..8 Miss rule (loss ≥0.20 and EP after ≤0.30) applied; under grading-9
+it is a Blunder, as nothing was there to miss. Thus the label was
 not produced by the displayed 16.1 %: it was produced by the rating-conditioned 9.892 %. Grading-8
 stores and displays that classification loss, so the UI now shows **9.9 % / Inaccuracy** for this
 move instead of the contradictory **16.1 % / Inaccuracy**. The exact position and both outcomes
@@ -388,7 +391,7 @@ Brilliants are played above +9.5, so the "not completely winning" gate stays a d
 than a cap; the over-call ceilings in `chesscom_reference.rs` still hold (4.5 Brilliant, 45.2 Great
 per 1000 on the reference corpus).
 
-**Miss.** 1,638 labels, never the engine's move, mostly (72 %) after a move that was *not* a Mistake, Blunder or Miss,
+**Miss (superseded by §3.8).** 1,638 labels, never the engine's move, mostly (72 %) after a move that was *not* a Mistake, Blunder or Miss,
 82 % landing in a losing position. Grid search over (loss, EP after, EP before) on the table puts the
 rule at loss ≥ 0.20 and EP after ≤ 0.30 with no condition on EP before: Miss is a collapse into a
 lost position. The WintrChess give-back test (opponent lost ≥ 0.10, move gives back 70-140 %) is
@@ -436,6 +439,42 @@ Mistake/Blunder recall from 49.4 %/29.4 % to 50.4 %/32.6 %: the curve does not f
 class-confusion problem. This small-table result also does not reproduce the reported 91-92 %
 free-form fit; no ML model was fitted in this lane, and no richer-model generalisation claim is made.
 
+### 3.8 Miss means a missed chance (rules `openply-grading-9`)
+
+`grading-6` through `-8` copied chess.com's labels: any loss ≥ 0.20 that landed at or below 0.30 EP
+was a Miss, and so was walking into mate from a position that was not lost. That matched chess.com
+(Miss recall 72.5 %), but it named blunders as misses: in the owner's game, 20.Qe3 from a winning
+position allowed Qh2# and was labelled Miss, with the coach saying only that it "falls short of
+what the engine found". chess.com's own definition is narrower: "fail to capitalize on your
+opponent's mistake" (R3 §1.2). Its labels do not follow it (72 % of its Misses follow no opponent
+error), so `grading-9` follows the definition, not the labels.
+
+A Miss is an omission, never a fresh error. All of these hold (`grade::is_miss`):
+
+| Condition | Knob | Default |
+| --- | --- | --- |
+| A chance existed: the opponent's previous move lost at least this much, **or** the mover had a forced mate | `miss_min_opponent_loss_ep` | 0.10 |
+| The move lost more than this (exclusive, so Mistake-sized or worse: exactly 0.10 is an Inaccuracy) | `miss_min_loss_ep` | 0.10 |
+| For a gift: it gives back at least this share of it (keeping most of it is still capitalising) | `miss_give_back_min` | 0.50 |
+| For a gift: the mover ends no more than this below where they stood before it | `miss_overshoot_max_ep` | 0.05 |
+| For a forced mate: the mover is not left in a losing position | `losing_below_ep` | 0.35 |
+| Not the engine's own move, and not a move that walks into mate | | |
+
+Everything else is graded by its loss band. A collapse with nothing to miss, a move that gives back
+more than the gift (equal → opponent's error → you hang a piece and stand worse than before), and
+any mate walked into from a position that was not lost are Blunders (or Mistakes, by size).
+`miss_on_missed_win` (off) also counts a thrown-away decisive advantage without a forced mate as a
+chance; chess.com labels those Blunders and so does OpenPly by default.
+
+Effect on parity: the committed chess.com game is unchanged (45/61; its one chess.com Miss was
+already graded Mistake). The chess.com label table (§3.7) has not been re-run; since most of its
+Misses follow no opponent error, expect most of them to grade Blunder now, by design.
+
+The coach follows the class: a Miss names the chance (the mate, or that the opponent's last move left
+something to punish); a move that allows mate in one names the mate (`this allows Qh2#, which is
+mate.`) and, from a winning position, says the win was thrown away, whatever an older stored label
+says.
+
 ---
 
 ## 4. The coach
@@ -447,6 +486,24 @@ decisions log). Structure per move (R1 §6, R2 rec 11):
 2. **Why**: one clause naming pieces and squares (threat allowed, piece lost, mate allowed, tactic
    missed, pawn structure damaged), taken from the engine PV and motif detection. A blunder also
    gets a **cause tag**: hung piece / one-move tactic / mate / endgame technique / other (R2 rec 3).
+   A move that **delivers checkmate** says why it is mate, read off the final position
+   (`crates/openply-coach/src/mate.rs`): what stops the king taking the checker ("The king on g1
+   cannot take the queen on h2, because the bishop on c7 protects it"), which defender could have
+   taken or blocked but is pinned (and by what), and what covers each square the king could have
+   run to, or which of its own pieces stand there. The guard and the covering pieces get orange
+   arrows. A position the module cannot account for keeps the plain mate sentence.
+   The explanation opens with the **named pattern** when the mate fits one
+   (`crates/openply-coach/src/mate_patterns.rs`, tested in both colours and on both wings): the
+   opening traps (Fool's, Scholar's, Légal's), the basic endgame mates (king and queen, box mate,
+   two bishops, bishop and knight, two knights, Stamma's), and the middlegame patterns: back rank,
+   ladder, Opera, epaulette, swallow's tail, dovetail, Cozio's, Damiano's, Damiano's bishop, Lolli's,
+   Max Lange's, support (kiss of death), kill box, triangle, railroad, blind swine, Anderssen's,
+   Mayet's, smothered, Philidor's Legacy, Arabian, corner, Anastasia's, hook, suffocation, Vuković's,
+   double knight, rainbow, Boden's (crossing diagonals), double bishop (parallel diagonals),
+   Greco's, Morphy's, Pillsbury's, Blackburne's, Balestra, Réti's, David and Goliath. Tests run most
+   specific first. Philidor's Legacy and the railroad mate also read the two moves before the mate.
+   How the move delivered the mate gets its own sentence: castling, en passant, underpromotion,
+   double check or a discovered check.
 3. **Better**: what the better move was and what it achieved ("`Nh5` keeps the tension; your score
    would have been +0.4").
 4. **Time** (when relevant): one clause, e.g. "played in 2 s with 4 minutes left" (R4 B.7).

@@ -290,6 +290,27 @@ pub(crate) const WHY_MATE: &[&str] = &[
     "this finishes the game with mate.",
 ];
 
+/// The lead before a mate's explanation (`crate::mate`), so it does not claim the reason itself.
+pub(crate) const WHY_MATE_EXPLAINED: &[&str] = &[
+    "the {piece} on {sq} delivers mate.",
+    "checkmate.",
+    "this is mate, and the game is over.",
+    "mate, and a clean finish.",
+    "this finishes the game with mate.",
+    "the {piece} on {sq} gives check, and it is mate.",
+];
+
+/// The lead before a mate's explanation when no single moved piece gives the check (castling,
+/// promotion, discovered or double check): it names no piece.
+pub(crate) const WHY_MATE_EXPLAINED_PLAIN: &[&str] = &[
+    "checkmate.",
+    "this is mate, and the game is over.",
+    "mate, and a clean finish.",
+    "this finishes the game with mate.",
+    "this is checkmate.",
+    "mate, and the game ends here.",
+];
+
 pub(crate) const WHY_BOOK: &[&str] = &[
     "this is {opening}, straight from the book.",
     "still theory: {opening}.",
@@ -336,13 +357,15 @@ pub(crate) const WHY_BRILLIANT_PLAIN: &[&str] = &[
     "you offer a piece for the initiative, and the offer holds.",
 ];
 
+/// A Miss with no mate involved: the opponent's previous move gave something away, and this move
+/// hands it back (rules `openply-grading-9`). Never used for a move that does harm of its own.
 pub(crate) const WHY_MISS: &[&str] = &[
-    "a stronger continuation was available here.",
-    "the engine saw a better opportunity in this position.",
-    "this misses the engine's stronger idea.",
-    "another move would have left you with better prospects.",
-    "the engine's preferred move scores better from this position.",
-    "this falls short of what the engine found before the move.",
+    "the opponent's last move left a chance here, and this lets it pass.",
+    "the opponent had just gone wrong, and this hands the advantage back.",
+    "there was something to punish in the opponent's last move, and this misses it.",
+    "the opening the opponent left is gone after this move.",
+    "this lets the opponent's mistake go unpunished.",
+    "the opponent's slip deserved an answer, and this move does not give one.",
 ];
 
 /// A missed mate in one: {san} mated at once.
@@ -353,6 +376,16 @@ pub(crate) const WHY_MISS_MATE_IN_ONE: &[&str] = &[
     "{san} won on the spot, and now the king gets away.",
     "mate was one move away with {san}, and this misses it.",
     "the game could have ended right here with {san}.",
+];
+
+/// A forced mate was available and let go, with no recorded engine move to name.
+pub(crate) const WHY_MISS_MATE_PLAIN: &[&str] = &[
+    "a forced mate was on the board, and this lets it go.",
+    "there was a forced mate here, and this misses it.",
+    "the position held a forced mate, and this move lets the king escape.",
+    "you had a forced mate, and this takes the pressure off.",
+    "a mating line was available, and this misses it.",
+    "the king could have been mated by force, and this lets it slip.",
 ];
 
 /// A missed longer mate: {san} started a forced mate in {n} (always more than one move).
@@ -474,6 +507,16 @@ pub(crate) const STAKES_MATE_NEXT: &[&str] = &[
     "The opponent can now mate in one move.",
     "Mate in one is now on the board for the opponent.",
     "One move from the opponent ends the game: {san2}.",
+];
+
+/// The why sentence already named the mate in one, and the mover was winning before the move.
+pub(crate) const STAKES_MATE_NEXT_FROM_WINNING: &[&str] = &[
+    "You were winning before this move, and it throws the whole game away.",
+    "A won position turns into a lost one in a single move.",
+    "Until this move the game was yours to win.",
+    "This loses a game that was already won.",
+    "You were winning a move ago; now the game is over.",
+    "A winning position is thrown away on the spot.",
 ];
 
 /// The why sentence already named the mate in one, and the mover was better before the move.
@@ -740,6 +783,7 @@ pub(crate) const STAKES_GOOD_HANGS_ON: &[&str] = &[
 #[cfg(test)]
 pub(crate) const STAKES_POOLS: &[(&str, &[&str])] = &[
     ("mate next", STAKES_MATE_NEXT),
+    ("mate next from winning", STAKES_MATE_NEXT_FROM_WINNING),
     ("mate next from ahead", STAKES_MATE_NEXT_FROM_AHEAD),
     ("mate next from open", STAKES_MATE_NEXT_FROM_OPEN),
     ("mate against", STAKES_MATE_AGAINST),
@@ -832,6 +876,9 @@ mod tests {
             ("great", WHY_GREAT),
             ("brilliant", WHY_BRILLIANT),
             ("brilliant plain", WHY_BRILLIANT_PLAIN),
+            ("mate explained", WHY_MATE_EXPLAINED),
+            ("mate explained plain", WHY_MATE_EXPLAINED_PLAIN),
+            ("miss mate plain", WHY_MISS_MATE_PLAIN),
             ("miss", WHY_MISS),
             ("miss mate", WHY_MISS_MATE),
             ("miss mate in one", WHY_MISS_MATE_IN_ONE),
@@ -905,6 +952,9 @@ mod tests {
             WHY_GREAT,
             WHY_BRILLIANT,
             WHY_BRILLIANT_PLAIN,
+            WHY_MATE_EXPLAINED,
+            WHY_MATE_EXPLAINED_PLAIN,
+            WHY_MISS_MATE_PLAIN,
             WHY_MISS,
             WHY_MISS_MATE,
             WHY_MISS_MATE_IN_ONE,

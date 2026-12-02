@@ -190,7 +190,7 @@ fn every_ply_matches_the_golden_expectation() {
 }
 
 #[test]
-fn the_move_that_allows_mate_in_one_is_a_miss_and_a_turning_point() {
+fn the_move_that_allows_mate_in_one_is_a_blunder_and_a_turning_point() {
     let fixture = fixture();
     let analysis = graded(&fixture);
     let blunder = analysis
@@ -198,9 +198,9 @@ fn the_move_that_allows_mate_in_one_is_a_miss_and_a_turning_point() {
         .iter()
         .find(|ply| ply.ply == fixture.expected.blunder.ply)
         .expect("the blunder ply exists");
-    // chess.com labels walking into mate from an equal position a Miss (rules grading-6); the
-    // blunder cause is only recorded for Blunders.
-    assert_eq!(blunder.class, MoveClass::Miss);
+    // Walking into mate from an equal position is a Blunder, with the mate as its cause (rules
+    // grading-9; grading-6..8 followed chess.com's labels and called it a Miss).
+    assert_eq!(blunder.class, MoveClass::Blunder);
     assert_eq!(
         blunder.blunder_cause,
         fixture.expected.blunder.blunder_cause
