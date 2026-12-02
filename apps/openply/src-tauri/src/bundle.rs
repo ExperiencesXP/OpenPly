@@ -6,7 +6,10 @@
 //! crate) and `positions`, the per-ply positions and engine alternatives the retry drill draws.
 
 use openply_analysis::book::OpeningBook;
-use openply_coach::{CoachNote, Span, coach_notes, game_summary_line};
+use openply_coach::{
+    CoachAddressing, CoachNote, Span, coach_notes_with_addressing,
+    game_summary_line_with_addressing,
+};
 use openply_core::{Game, GameAnalysis, GameEvals, Opening, PositionEval, Score};
 use openply_principles::GamePrinciples;
 use serde::Serialize;
@@ -71,11 +74,21 @@ pub fn build_bundle(
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
 ) -> ReviewBundle {
+    build_bundle_with_addressing(game, analysis, evals, CoachAddressing::You)
+}
+
+/// Build the bundle using the requested player-addressing style for coach notes and the summary.
+pub fn build_bundle_with_addressing(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    addressing: CoachAddressing,
+) -> ReviewBundle {
     ReviewBundle {
         game: game.clone(),
         analysis: analysis.clone(),
-        coach: coach_notes(game, analysis),
-        summary_line: game_summary_line(game, analysis),
+        coach: coach_notes_with_addressing(game, analysis, addressing),
+        summary_line: game_summary_line_with_addressing(game, analysis, addressing),
         positions: build_positions(game, analysis, evals),
         openings: opening_history(game),
         principles: openply_principles::evaluate(game, analysis),

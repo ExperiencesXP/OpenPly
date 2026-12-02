@@ -8,6 +8,7 @@ import { formatClock, formatThink } from '../logic/clock';
 import { PIECE_NAMES, forkTargets, newPin, materialBalance, playUci } from './chessutil';
 import type {
   Arrow,
+  CoachAddressing,
   CoachNote,
   Game,
   GameAnalysis,
@@ -157,17 +158,54 @@ function rayControls(chess: Chess, square: string, piece: 'b' | 'r' | 'q'): stri
   return [...central, ...out.filter((sq) => !central.includes(sq))].slice(0, 3);
 }
 
+interface Actor {
+  subj: string;
+  Subj: string;
+  obj: string;
+  poss: string;
+  Poss: string;
+  secondPerson: boolean;
+}
+
+function actorFor(game: Game, color: 'w' | 'b', addressing: CoachAddressing): Actor {
+  if (addressing === 'you' && game.user_color) {
+    if (game.user_color === color) {
+      return { subj: 'you', Subj: 'You', obj: 'you', poss: 'your', Poss: 'Your', secondPerson: true };
+    }
+    return {
+      subj: 'your opponent',
+      Subj: 'Your opponent',
+      obj: 'your opponent',
+      poss: 'your opponent\u2019s',
+      Poss: 'Your opponent\u2019s',
+      secondPerson: false,
+    };
+  }
+  if (addressing === 'names') {
+    const raw = (color === 'w' ? game.white.name : game.black.name).trim();
+    const other = (color === 'w' ? game.black.name : game.white.name).trim();
+    const usable = (n: string) => n.length > 0 && n !== '?' && !/^unknown$/i.test(n);
+    if (usable(raw) && raw.toLowerCase() !== other.toLowerCase()) {
+      const poss = raw.endsWith('s') || raw.endsWith('S') ? `${raw}\u2019` : `${raw}\u2019s`;
+      return { subj: raw, Subj: raw, obj: raw, poss, Poss: poss, secondPerson: false };
+    }
+  }
+  const label = color === 'w' ? 'White' : 'Black';
+  return { subj: label, Subj: label, obj: label, poss: `${label}\u2019s`, Poss: `${label}\u2019s`, secondPerson: false };
+}
+
 function bookWhy(
   game: Game,
   p: PlyAnalysis,
   played: NonNullable<ReturnType<typeof describeMove>>,
   idea = moveIdea(played),
+  addressing: CoachAddressing = 'you',
 ): Span[] {
   const from = p.uci.slice(0, 2);
   const to = p.uci.slice(2, 4);
   const why: Span[] = [];
   const central = ['d4', 'e4', 'd5', 'e5'].includes(to);
-  const side = p.color === 'w' ? 'White' : 'Black';
+  const side = actorFor(game, p.color, addressing).obj;
   const done = (): Span[] => {
     if (game.opening?.book_plies === p.ply) {
       const eco = game.opening.eco ? ` (${game.opening.eco})` : '';
@@ -249,8 +287,9 @@ export function buildCoachNotes(
   game: Game,
   analysis: GameAnalysis,
   positions: PlyPosition[],
+  addressing: CoachAddressing = 'you',
 ): CoachNote[] {
-  return analysis.plies.map((p, i) => noteFor(game, analysis, positions, p, i));
+  return analysis.plies.map((p, i) => noteFor(game, analysis, positions, p, i, addressing));
 }
 
 /** The class token a headline ends with: "is a mistake" for the error classes, "is best" otherwise. */
@@ -278,7 +317,7 @@ export function headlineWithClass(headline: Span[], cls: MoveClass): Span[] {
  * Bring notes supplied by the desktop backend up to what the UI expects: every headline names
  * its class, and book moves get the concrete, position-aware explanation.
  */
-export function withBookExplanations(bundle: ReviewBundle): ReviewBundle {
+export function withBookExplanations(bundle: ReviewBundle, addressing: CoachAddressing = 'you'): ReviewBundle {
   const coach = bundle.coach.map((original, i) => {
     const p = bundle.analysis.plies[i];
     const headline = headlineWithClass(original.headline, original.class);
@@ -289,7 +328,7 @@ export function withBookExplanations(bundle: ReviewBundle): ReviewBundle {
     return played ? {
       ...note,
       headline: [mv(p.san, p.uci), t(' is {class}')],
-      why: bookWhy(bundle.game, p, played),
+      why: bookWhy(bundle.game, p, played, undefined, addressing),
     } : note;
   });
   return { ...bundle, coach };
@@ -301,6 +340,7 @@ function noteFor(
   positions: PlyPosition[],
   p: PlyAnalysis,
   i: number,
+  addressing: CoachAddressing = 'you',
 ): CoachNote {
   const pos = positions[i] as PlyPosition;
   const nextPos = positions[i + 1];
@@ -308,6 +348,9 @@ function noteFor(
   const prevAn = analysis.plies[i - 1];
   const cls = p.class;
   const mover = p.color;
+  const other: 'w' | 'b' = mover === 'w' ? 'b' : 'w';
+  const m = actorFor(game, mover, addressing);
+  const o = actorFor(game, other, addressing);
 
   const played = describeMove(p.uci, pos.fen_before, p.san);
   const idea = played && !retryEligible(cls) && cls !== 'forced' ? moveIdea(played) : null;
@@ -352,7 +395,7 @@ function noteFor(
       why.push(
         ...pick(
           [
-            [t('Your opponent’s '), mv(prev, prevAn?.uci ?? ''), t(' gave you a chance, but this lets it pass.')],
+            [t(`${o.Poss} `), mv(prev, prevAn?.uci ?? ''), t(` gave ${m.obj} a chance, but this lets it pass.`)],
             [t('After '), mv(prev, prevAn?.uci ?? ''), t(' there was something stronger available; this move does not use it.')],
           ] as Span[][],
           p.ply,
@@ -395,10 +438,10 @@ function noteFor(
       why.push(
         ...pick(
           [
-            [t('This hands over a large part of your position: '), ev(p.score_before, mover), t(' becomes '), ev(afterScore, mover), t('.')],
-            [t(`The evaluation swings ${swingPawns} pawns against you, from `), ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t('.')],
+            [t(`This hands over a large part of ${m.poss} position: `), ev(p.score_before, mover), t(' becomes '), ev(afterScore, mover), t('.')],
+            [t(`The evaluation swings ${swingPawns} pawns against ${m.obj}, from `), ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t('.')],
             ...(replySpan
-              ? [[t('It gives the opponent '), replySpan, t(', and the position turns sharply: '), ev(afterScore, mover), t('.')]]
+              ? [[t(`It gives ${o.obj} `), replySpan, t(', and the position turns sharply: '), ev(afterScore, mover), t('.')]]
               : []),
           ] as Span[][],
           p.ply,
@@ -416,7 +459,7 @@ function noteFor(
               ? ' gets the king to safety'
               : ' keeps things under control';
       better.push(bestMoveSpan, t(`${reason}`));
-      if (ifBest) better.push(t('; your score would have been '), ev(ifBest, mover));
+      if (ifBest) better.push(t(`; ${m.poss} score would have been `), ev(ifBest, mover));
       better.push(t('.'));
     }
   } else if (idea && cls !== 'book' && cls !== 'brilliant') {
@@ -424,11 +467,12 @@ function noteFor(
   } else if (cls === 'brilliant') {
     const given = played?.move.piece ? PIECE_NAMES[played.move.piece] : 'piece';
     const got = played?.capturedName ?? 'nothing yet';
+    const stand = m.secondPerson ? 'stand' : 'stands';
     why.push(
       ...pick(
         [
-          [mv(p.san, p.uci), t(` offers the ${given}, but the line works: after it you still stand at `), ev(afterScore, mover), t('.')],
-          [t(`A sound sacrifice: the ${given} is given up for the ${got}, and the engine keeps `), ev(afterScore, mover), t(' for you.')],
+          [mv(p.san, p.uci), t(` offers the ${given}, but the line works: after it ${m.subj} still ${stand} at `), ev(afterScore, mover), t('.')],
+          [t(`A sound sacrifice: the ${given} is given up for the ${got}, and the engine keeps `), ev(afterScore, mover), t(` for ${m.obj}.`)],
         ] as Span[][],
         p.ply,
       ),
@@ -439,7 +483,7 @@ function noteFor(
       ...pick(
         [
           [t('The move the position demands.'), ...(second ? [t(' The next-best option falls to '), ev(second.score, mover), t('.')] : [])],
-          [t('Hard to find: this one move keeps your edge'), ...(second ? [t(', while the alternatives drop to '), ev(second.score, mover)] : []), t('.')],
+          [t(`Hard to find: this one move keeps ${m.poss} edge`), ...(second ? [t(', while the alternatives drop to '), ev(second.score, mover)] : []), t('.')],
         ] as Span[][],
         p.ply,
       ),
@@ -482,7 +526,7 @@ function noteFor(
       ),
     );
   } else if (cls === 'book') {
-    if (played) why.push(...bookWhy(game, p, played, idea));
+    if (played) why.push(...bookWhy(game, p, played, idea, addressing));
     else why.push(t(`This follows ${game.opening?.name ?? 'the opening book'}.`));
   } else if (cls === 'forced') {
     why.push(t('The only legal move.'));
@@ -491,7 +535,7 @@ function noteFor(
   if (cls === 'brilliant' && idea) why.push(t(' '), ...idea.why);
   if (alternative && bestMoveSpan) {
     better.push(bestMoveSpan, t(' was better. '), ...alternative.why);
-    if (ifBest) better.push(t(' Your score would have been '), ev(ifBest, mover), t('.'));
+    if (ifBest) better.push(t(` ${m.Poss} score would have been `), ev(ifBest, mover), t('.'));
   } else if (cls === 'good' && bestMoveSpan && bestUci !== p.uci) {
     better.push(t('The engine preferred '), bestMoveSpan, t('.'));
   }
@@ -519,7 +563,7 @@ function noteFor(
   }
   deeper.push([t('Evaluation: '), ev(p.score_before, mover), t(' → '), ev(afterScore, mover)]);
   if (reply && replySpan && (reply.capturedName || reply.isCheck)) {
-    deeper.push([t('Opponent’s best reply: '), replySpan, t(reply.capturedName ? ` (takes the ${reply.capturedName})` : ' (gives check)')]);
+    deeper.push([t(`${o.Poss} best reply: `), replySpan, t(reply.capturedName ? ` (takes the ${reply.capturedName})` : ' (gives check)')]);
   }
   const bal = materialBalance(pos.fen_after);
   deeper.push([t(bal === 0 ? 'Material is level.' : `Material: ${bal > 0 ? 'White' : 'Black'} is up ${Math.abs(bal)}.`)]);
@@ -597,7 +641,11 @@ function noteFor(
 }
 
 /** One sentence on how the game unfolded (summary row 1). */
-export function buildSummaryLine(game: Game, analysis: GameAnalysis): Span[] {
+export function buildSummaryLine(
+  game: Game,
+  analysis: GameAnalysis,
+  addressing: CoachAddressing = 'you',
+): Span[] {
   const plies = analysis.plies;
   const last = plies[plies.length - 1];
   if (!last) return [t('No moves to review.')];
@@ -606,15 +654,15 @@ export function buildSummaryLine(game: Game, analysis: GameAnalysis): Span[] {
   const finalWhite = toWhitePov(last.score_after, last.color);
   const whiteCp = finalWhite.kind === 'mate' ? finalWhite.value * 10000 : finalWhite.value;
   const leader = Math.abs(whiteCp) < 80 ? null : whiteCp > 0 ? 'w' : 'b';
-  const name = (c: 'w' | 'b') => (c === 'w' ? game.white.name : game.black.name);
+  const actor = (c: 'w' | 'b') => actorFor(game, c, addressing);
   const spans: Span[] = [];
   const moveNo = (p: PlyAnalysis) => Math.ceil(p.ply / 2);
   if (!leader) {
     spans.push(t('An evenly balanced game. '));
     const w = worst('w');
     const b = worst('b');
-    if (w && w.ep_loss > 0.1) spans.push(t(`${name('w')}’s biggest slip was `), mv(w.san, w.uci), t(` on move ${moveNo(w)}. `));
-    if (b && b.ep_loss > 0.1) spans.push(t(`${name('b')}’s was `), mv(b.san, b.uci), t(` on move ${moveNo(b)}.`));
+    if (w && w.ep_loss > 0.1) spans.push(t(`${actor('w').Poss} biggest slip was `), mv(w.san, w.uci), t(` on move ${moveNo(w)}. `));
+    if (b && b.ep_loss > 0.1) spans.push(t(`${actor('b').Poss} was `), mv(b.san, b.uci), t(` on move ${moveNo(b)}.`));
     return spans;
   }
   const loser: 'w' | 'b' = leader === 'w' ? 'b' : 'w';
@@ -623,9 +671,9 @@ export function buildSummaryLine(game: Game, analysis: GameAnalysis): Span[] {
     .sort((a, b) => b.ep_loss - a.ep_loss)
     .slice(0, 2)
     .sort((a, b) => a.ply - b.ply);
-  spans.push(t(`${name(leader)} ended clearly better (`), { kind: 'eval', text: formatScore(finalWhite) }, t(')'));
+  spans.push(t(`${actor(leader).Subj} ended clearly better (`), { kind: 'eval', text: formatScore(finalWhite) }, t(')'));
   if (swing.length > 0) {
-    spans.push(t(` after ${name(loser)}’s `));
+    spans.push(t(` after ${actor(loser).poss} `));
     swing.slice(0, 2).forEach((p, k) => {
       if (k > 0) spans.push(t(' and '));
       spans.push(mv(p.san, p.uci), t(` (move ${moveNo(p)})`));
@@ -636,7 +684,7 @@ export function buildSummaryLine(game: Game, analysis: GameAnalysis): Span[] {
   }
   const brill = plies.find((p) => p.class === 'brilliant');
   if (brill) {
-    spans.push(t(' '), mv(brill.san, brill.uci), t(` on move ${moveNo(brill)} was ${name(brill.color)}’s highlight.`));
+    spans.push(t(' '), mv(brill.san, brill.uci), t(` on move ${moveNo(brill)} was ${actor(brill.color).poss} highlight.`));
   }
   return spans;
 }

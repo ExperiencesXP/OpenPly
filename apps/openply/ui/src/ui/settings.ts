@@ -36,27 +36,41 @@ export function row(label: string, control: string, hint = ''): string {
 }
 
 export function boardCoachSection(st: ReviewSettings): string {
+  const norm: ReviewSettings = {
+    ...st,
+    coach_addressing: st.coach_addressing ?? 'you',
+    game_owner_scope: st.game_owner_scope ?? 'archive',
+  };
   return `<section>
     <h3>Board and coach</h3>
-    ${row('Arrows', seg(st, 'arrows', [
+    ${row('Arrows', seg(norm, 'arrows', [
       { value: 'both', label: 'Both' },
       { value: 'coach', label: 'Coach' },
       { value: 'best', label: 'Best move' },
       { value: 'off', label: 'Off' },
     ], 'Arrows'), 'Green is the better move, red a threat, orange the main idea, blue the opponent\u2019s plan.')}
-    ${toggle(st, 'show_class_on_board', 'Show class on board', 'A badge on the square the piece moved to.')}
-    ${row('Highlight key moves for', seg(st, 'highlight_key_moves_for', [
+    ${toggle(norm, 'show_class_on_board', 'Show class on board', 'A badge on the square the piece moved to.')}
+    ${row('Highlight key moves for', seg(norm, 'highlight_key_moves_for', [
       { value: 'both', label: 'Both' },
       { value: 'me', label: 'Me' },
       { value: 'opponent', label: 'Opponent' },
     ], 'Highlight key moves for'), 'Also decides which moves Next key move visits.')}
-    ${toggle(st, 'show_time_per_move', 'Show time spent per move', 'Think time and the gap to an even pace.')}
-    ${row('Eval bar location', seg(st, 'eval_bar_location', [
+    ${toggle(norm, 'show_time_per_move', 'Show time spent per move', 'Think time and the gap to an even pace.')}
+    ${row('Eval bar location', seg(norm, 'eval_bar_location', [
       { value: 'auto', label: 'Auto' },
       { value: 'left', label: 'Left' },
       { value: 'right', label: 'Right' },
     ], 'Eval bar location'), 'Auto: right of the board on wide windows, left on narrow ones.')}
-    ${toggle(st, 'coach_avatar', 'Coach avatar')}
+    ${toggle(norm, 'coach_avatar', 'Coach avatar')}
+    ${row('Coach refers to players as', seg(norm, 'coach_addressing', [
+      { value: 'you', label: 'You' },
+      { value: 'colors', label: 'White & Black' },
+      { value: 'names', label: 'Usernames' },
+    ], 'Coach refers to players as'), 'How the coach names each side in move notes and the summary. \u201cYou\u201d falls back to White and Black when neither side is marked as you.')}
+    ${row('Marking yourself in a game', seg(norm, 'game_owner_scope', [
+      { value: 'archive', label: 'Save to library' },
+      { value: 'session', label: 'This review only' },
+    ], 'Marking yourself in a game'), 'Whether marking White or Black as you updates Library and Insights, or stays in the current review.')}
   </section>`;
 }
 

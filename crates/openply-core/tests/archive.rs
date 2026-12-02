@@ -1680,3 +1680,114 @@ fn the_new_sorts_still_page_and_filter() {
         1
     );
 }
+
+#[test]
+fn per_game_owner_override_takes_precedence_and_survives_reimport_and_pgn_edit() {
+    let (_dir, archive) = open_temp();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .unwrap();
+
+    // OTB / pasted game has no linked account match by default -> Neither.
+    let mut otb = game("otb:club-round-1");
+    otb.platform = Platform::Otb;
+    otb.white.name = "Me OTB".into();
+    otb.black.name = "Club Rival".into();
+    otb.result = GameResult::BlackWins;
+    archive.upsert_game(&otb).unwrap();
+
+    assert_eq!(archive.get_game_owner_override(&otb.id).unwrap(), None);
+    assert_eq!(
+        archive.get_game_owner_side(&otb.id).unwrap(),
+        Some(OwnerSide::Neither)
+    );
+    assert_eq!(archive.get_game(&otb.id).unwrap().unwrap().user_color, None);
+
+    // Mark Black as ourselves -> user_color = Black, owner_result = Win (Black won).
+    let eff = archive
+        .set_game_owner_override(&otb.id, Some(OwnerSide::Black))
+        .unwrap();
+    assert_eq!(eff, OwnerSide::Black);
+    assert_eq!(
+        archive.get_game_owner_override(&otb.id).unwrap(),
+        Some(OwnerSide::Black)
+    );
+    assert_eq!(
+        archive.get_game(&otb.id).unwrap().unwrap().user_color,
+        Some(Color::Black)
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                owner_result: Some(OwnerResult::Win),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        archive
+            .count_games(&GameQuery {
+                user_color: Some(Color::Black),
+                ..GameQuery::default()
+            })
+            .unwrap(),
+        1
+    );
+
+    // Re-importing or editing PGN preserves the explicit per-game override.
+    let mut reimported = otb.clone();
+    reimported.white.rating = Some(1900);
+    archive.upsert_game(&reimported).unwrap();
+    assert_eq!(
+        archive.get_game_owner_override(&otb.id).unwrap(),
+        Some(OwnerSide::Black)
+    );
+    assert_eq!(
+        archive.get_game(&otb.id).unwrap().unwrap().user_color,
+        Some(Color::Black)
+    );
+
+    let stored = archive.get_game(&otb.id).unwrap().unwrap();
+    let mut edited = stored.clone();
+    edited.pgn = format!("{}\n", stored.pgn);
+    archive.save_game_pgn(&stored, &edited).unwrap();
+    assert_eq!(
+        archive.get_game_owner_override(&otb.id).unwrap(),
+        Some(OwnerSide::Black)
+    );
+
+    // Account-matched game can also be overridden to Neither and restored to Auto (None).
+    let synced = game("chesscom:override-test");
+    archive.upsert_game(&synced).unwrap();
+    assert_eq!(
+        archive.get_game(&synced.id).unwrap().unwrap().user_color,
+        Some(Color::White)
+    );
+    assert_eq!(
+        archive
+            .set_game_owner_override(&synced.id, Some(OwnerSide::Neither))
+            .unwrap(),
+        OwnerSide::Neither
+    );
+    assert_eq!(
+        archive.get_game(&synced.id).unwrap().unwrap().user_color,
+        None
+    );
+    assert_eq!(
+        archive.set_game_owner_override(&synced.id, None).unwrap(),
+        OwnerSide::White
+    );
+    assert_eq!(
+        archive.get_game(&synced.id).unwrap().unwrap().user_color,
+        Some(Color::White)
+    );
+}
+

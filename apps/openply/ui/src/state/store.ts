@@ -34,6 +34,7 @@ import {
   type Game,
   type GameResult,
   type MoveRecord,
+  type OwnerSide,
   type PlyAnalysis,
   type PositionEvaluation,
   type ReviewBundle,
@@ -233,6 +234,8 @@ export interface AppState {
   gradeChanges: Record<number, GradeChange>;
   pinnedBoard: PinnedBoardState | null;
   exportOpen: boolean;
+  /** Session-only owner side override when game_owner_scope === 'session'. */
+  sessionOwnerOverride: OwnerSide | null;
 }
 
 export function initialState(width: number, height: number): AppState {
@@ -286,6 +289,7 @@ export function initialState(width: number, height: number): AppState {
     gradeChanges: {},
     pinnedBoard: null,
     exportOpen: false,
+    sessionOwnerOverride: null,
   };
 }
 

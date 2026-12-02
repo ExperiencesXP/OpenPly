@@ -16,7 +16,7 @@ import {
   phaseOfSide,
   tactics,
 } from '../logic/insights';
-import { accuracyFor, userColor } from '../state/selectors';
+import { accuracyFor } from '../state/selectors';
 import type { AppState } from '../state/store';
 import type { Controller } from '../state/actions';
 import { ClockStrip, EvalGraph } from './charts';
@@ -76,7 +76,9 @@ function playersAccuracy(s: AppState): string {
     const a: SideAccuracy = c === 'w' ? acc.report.white : acc.report.black;
     const adj: SideAccuracy | null = acc.adjusted ? (c === 'w' ? acc.adjusted.white : acc.adjusted.black) : null;
     const showAdj = adj && adj.overall != null && a.overall != null && Math.abs(adj.overall - a.overall) >= 0.05;
-    const you = userColor(s) === c ? '<span class="you">You</span>' : '';
+    const isMe = owner === c;
+    const sideLabel = c === 'w' ? 'White' : 'Black';
+    const you = `<button class="you-btn${isMe ? ' is-me' : ''}" data-action="markSelf" data-color="${c}" aria-pressed="${isMe}" title="${isMe ? `You played ${sideLabel}. Click to clear.` : `Mark ${sideLabel} as you`}">${isMe ? 'You' : 'This is me'}</button>`;
     return `<div class="acc-card">
       <div class="acc-id"><span class="pl-colour ${c === 'w' ? 'is-white' : 'is-black'}"></span><span class="acc-name">${escapeHtml(p.name)}</span>${you}</div>
       <div class="acc-rating">${p.rating ? `Rating ${p.rating}` : 'Unrated'}</div>

@@ -90,6 +90,8 @@ export interface ReviewNav {
   go(route: Route): void;
   /** The open game was closed (the Review tab goes away). */
   closed?(): void;
+  /** A game's saved owner side changed (reload Library and Insights). */
+  ownershipChanged?(): void;
 }
 
 /** The game review: summary and step-through, live while the engine refines the analysis. */
@@ -129,7 +131,7 @@ export class ReviewApp {
     private readonly nav: ReviewNav,
   ) {
     this.store = new Store(initialState(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight));
-    this.ctl = new Controller(this.store, source, live);
+    this.ctl = new Controller(this.store, source, live, () => this.nav.ownershipChanged?.());
     if (source.listReviewBookmarks && source.saveReviewBookmarks) {
       const store = {
         list: () => source.listReviewBookmarks!(),
@@ -602,6 +604,9 @@ export class ReviewApp {
       case 'finish': ctl.backToSummary(); break;
       case 'autoplay': ctl.toggleAutoplay(); break;
       case 'flip': ctl.flip(); break;
+      case 'markSelf':
+        if (d['color'] === 'w' || d['color'] === 'b') void ctl.toggleSelfColor(d['color']);
+        break;
       case 'startReview': ctl.startReview(); break;
       case 'tour': ctl.startReview(null); break;
       case 'backSummary': ctl.backToSummary(); break;

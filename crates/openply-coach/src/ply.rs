@@ -4,6 +4,7 @@
 use openply_core::{BlunderCause, Game, MoveClass, Phase, PlyAnalysis, Pressure, Score};
 use shakmaty::{Chess, Piece, Position, Role, Square};
 
+use crate::actor::{Actor, Perspective};
 use crate::copy::{self, Slots, Varier};
 use crate::helpers::{self, piece_name};
 use crate::motifs::{self, Motif};
@@ -32,6 +33,8 @@ pub(crate) struct PlyCtx {
     pub from: Square,
     pub to: Square,
     pub moved: Piece,
+    /// Resolved wording for White and Black in this review.
+    pub perspective: Perspective,
     /// The move was castling.
     pub castled: bool,
     /// What the engine's own move would have been graded as (grading-4), if it was not played.
@@ -79,6 +82,7 @@ pub(crate) fn context(
     ply: &PlyAnalysis,
     index: usize,
     next: Option<&PlyAnalysis>,
+    perspective: &Perspective,
 ) -> Option<PlyCtx> {
     let fen_before = if index == 0 {
         game.initial_fen.clone()
@@ -190,6 +194,7 @@ pub(crate) fn context(
         from,
         to,
         moved,
+        perspective: perspective.clone(),
         castled: moved.role == Role::King && from.file().distance(to.file()) == 2,
         best_class: ply.best_class,
         is_mate,
@@ -344,6 +349,22 @@ fn moved_piece_is_taken(ctx: &PlyCtx) -> bool {
 }
 
 impl PlyCtx {
+    pub(crate) fn mover(&self) -> &Actor {
+        self.perspective.of(self.moved.color)
+    }
+
+    pub(crate) fn other(&self) -> &Actor {
+        self.perspective.of(!self.moved.color)
+    }
+
+    pub(crate) fn actor_slots(&self) -> Slots {
+        Slots {
+            mover: self.mover().clone(),
+            other: self.other().clone(),
+            ..Slots::default()
+        }
+    }
+
     fn mate_threatened_by_opponent(&self) -> bool {
         motifs::contains(&self.threat_motifs, "mate_threat").is_some()
     }
@@ -637,6 +658,8 @@ fn base_slots(ctx: &PlyCtx) -> Slots {
         n2: ctx.clock_seconds().unwrap_or(0),
         pv: ctx.pv_text.clone(),
         opening: ctx.opening.clone(),
+        mover: ctx.mover().clone(),
+        other: ctx.other().clone(),
         ..Slots::default()
     }
 }
@@ -685,6 +708,7 @@ fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
         san,
         uci,
         better_eval_text(ctx),
+        ctx.mover(),
     )
 }
 
@@ -731,7 +755,7 @@ fn better(ctx: &PlyCtx) -> Vec<Span> {
     copy::push(
         &mut spans,
         Span::Text {
-            text: " Your score would have been ".to_string(),
+            text: format!(" {} score would have been ", ctx.mover().poss_cap),
         },
     );
     copy::push(
@@ -782,7 +806,7 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     {
         if slots.n == 1 {
             return vec![Span::Text {
-                text: "you played this in one second.".into(),
+                text: format!("{} played this in one second.", ctx.mover().lower),
             }];
         }
         return pick("time_fast", copy::TIME_FAST, varier);
@@ -806,7 +830,8 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
         rows.push(vec![Span::Text {
             text: if ctx.best_pv.first() == Some(&ctx.uci) {
                 format!(
-                    "the engine line starting with your move is {}.",
+                    "the engine line starting with {} move is {}.",
+                    ctx.mover().poss_lower,
                     ctx.pv_text
                 )
             } else {
@@ -843,9 +868,14 @@ fn is_tactical(id: &str) -> bool {
 }
 
 fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+    let other = ctx.other();
     if let Some(motif) = motifs::contains(&ctx.threat_motifs, "mate_threat") {
         let mut spans = vec![Span::Text {
-            text: "the opponent threatens mate on ".to_string(),
+            text: format!(
+                "{} {} mate on ",
+                other.lower,
+                other.verb("threaten", "threatens")
+            ),
         }];
         if let Some(square) = motif.squares.last() {
             copy::push(
@@ -868,7 +898,11 @@ fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         let square = motif.squares.last()?.clone();
         return Some(vec![
             Span::Text {
-                text: "the opponent is one step from promoting on ".to_string(),
+                text: format!(
+                    "{} {} one step from promoting on ",
+                    other.lower,
+                    other.is()
+                ),
             },
             Span::Square {
                 text: square.clone(),
@@ -882,7 +916,7 @@ fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     let (san, uci) = ctx.punish.as_ref()?;
     Some(vec![
         Span::Text {
-            text: "the opponent can play ".into(),
+            text: format!("{} can play ", other.lower),
         },
         Span::Move {
             san: san.clone(),
