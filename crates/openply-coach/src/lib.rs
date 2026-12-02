@@ -666,27 +666,118 @@ mod tests {
 
     #[test]
     fn a_fork_gets_a_show_fork_button_with_its_line() {
-        let game = testkit::opera_game();
-        let analysis = testkit::opera_analysis(&game);
-        let note = coach_notes(&game, &analysis)
-            .into_iter()
-            .find(|n| n.ply == 29)
-            .expect("ply 29");
+        let game =
+            testkit::game_from_fen_san("test:fork", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", &["Nc7+"]);
+        let analysis = testkit::analysis_for(&game, &[]);
+        let note = &coach_notes(&game, &analysis)[0];
         let button = note
             .buttons
             .iter()
             .find(|b| b.action == VisualAction::ShowFork)
             .expect("show fork");
-        assert_eq!(button.line, vec!["b5d7".to_string()]);
+        assert_eq!(button.line, vec!["d5c7".to_string()]);
         assert!(button.from_before);
         assert!(
             button
                 .arrows
                 .iter()
-                .all(|a| a.color == ArrowColor::Orange && a.from == "d7")
+                .all(|a| a.color == ArrowColor::Orange && a.from == "c7")
         );
         let why = testkit::plain(&note.why);
-        assert!(!why.is_empty());
+        assert!(
+            why.contains("forks the king on e8 and the rook on a8"),
+            "{why}"
+        );
+        assert!(
+            !note
+                .deeper
+                .iter()
+                .any(|row| testkit::plain(row).contains("forks"))
+        );
+    }
+
+    #[test]
+    fn refuted_and_poorly_graded_forks_get_no_copy_or_visuals() {
+        for (fen, san, class, uci) in [
+            // The bishop on e6 can take the would-be forking pawn.
+            (
+                "4k3/8/2n1b3/8/3P4/8/8/4K3 w - - 0 1",
+                "d5",
+                MoveClass::Best,
+                "d4d5",
+            ),
+            (
+                "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+                "Nc7+",
+                MoveClass::Mistake,
+                "d5c7",
+            ),
+            // Black's ...Nc2+ in the PV is not a fork by White's recommended move.
+            (
+                "4k3/8/8/8/8/1n6/7P/R3K3 w - - 0 1",
+                "h3",
+                MoveClass::Good,
+                "h2h4",
+            ),
+        ] {
+            let game = testkit::game_from_fen_san("test:no-fork", fen, &[san]);
+            let pv: &[_] = if san == "h3" { &["h2h4", "b3c2"] } else { &[] };
+            let analysis = testkit::analysis_for(
+                &game,
+                &[testkit::Script::new(1, class, 0.5, 0.5).best(uci, pv)],
+            );
+            let note = &coach_notes(&game, &analysis)[0];
+            assert!(!testkit::note_text(note).contains("fork"));
+            assert!(
+                !note
+                    .buttons
+                    .iter()
+                    .any(|b| b.action == VisualAction::ShowFork)
+            );
+            assert!(!note.arrows.iter().any(|a| a.color == ArrowColor::Orange));
+        }
+    }
+
+    #[test]
+    fn an_engine_alternative_can_have_its_own_fork() {
+        let game = testkit::game_from_fen_san(
+            "test:missed-fork",
+            "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+            &["Kf1"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Mistake, 0.8, 0.5)
+                .best("d5c7", &["d5c7", "e8f8"])],
+        );
+        let note = &coach_notes(&game, &analysis)[0];
+        assert!(testkit::plain(&note.better).contains("forks the king on e8 and the rook on a8"));
+        let button = note
+            .buttons
+            .iter()
+            .find(|b| b.action == VisualAction::ShowFork)
+            .unwrap();
+        assert_eq!(button.line, ["d5c7"]);
+    }
+
+    #[test]
+    fn pin_explanations_name_the_piece_behind() {
+        for (fen, san, expected) in [
+            (
+                "4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1",
+                "Bb5",
+                "absolute pin to the king on e8",
+            ),
+            (
+                "3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
+                "Bg5",
+                "relative pin to the queen on d8",
+            ),
+        ] {
+            let game = testkit::game_from_fen_san("test:pin", fen, &[san]);
+            let analysis = testkit::analysis_for(&game, &[]);
+            assert!(testkit::plain(&coach_notes(&game, &analysis)[0].why).contains(expected));
+        }
     }
 
     #[test]

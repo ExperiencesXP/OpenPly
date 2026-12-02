@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { playUci } from './chessutil';
 import { FixtureSource } from './fixtureSource';
 import { spansToText, withBookExplanations, buildCoachNotes, headlineWithClass } from './coachGen';
-import { DEFAULT_SETTINGS, retryEligible, type ReviewBundle } from './types';
+import { DEFAULT_SETTINGS, retryEligible, type ReviewBundle, type MoveClass } from './types';
 import { spansToPlain } from '../ui/format';
 
 const source = new FixtureSource();
@@ -244,5 +245,48 @@ describe('only-move coaching', () => {
     };
     expect(spansToText(make('good').better)).toContain('e4');
     expect(make('excellent').better).toHaveLength(0);
+  });
+});
+
+describe('tactical coaching', () => {
+  async function noteFor(fen: string, uci: string, cls: MoveClass = 'best', best = uci) {
+    const b = await source.getBundle('game-1');
+    const { chess, move } = playUci(fen, uci)!;
+    const ply = { ...b.analysis.plies[0]!, color: move.color, san: move.san, uci, class: cls, best_uci: best };
+    const position = { ...b.positions[0]!, fen_before: fen, fen_after: chess.fen(), lines: [] };
+    return buildCoachNotes(b.game, { ...b.analysis, plies: [ply] }, [position])[0]!;
+  }
+
+  it('names the attacker and targets of a checking fork and offers matching arrows', async () => {
+    const note = await noteFor('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7');
+    expect(spansToText(note.why)).toContain('knight on c7 forks the king on e8 and the rook on a8');
+    expect(note.buttons.find(b => b.action === 'show_fork')?.arrows.map(a => a.to)).toEqual(['e8', 'a8']);
+  });
+
+  it('requires both a sound move grade and a fork that survives the reply', async () => {
+    for (const note of [
+      await noteFor('4k3/8/2n1b3/8/3P4/8/8/4K3 w - - 0 1', 'd4d5'),
+      await noteFor('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7', 'mistake'),
+    ]) {
+      expect(spansToText(note.why)).not.toMatch(/fork/i);
+      expect(note.buttons.some(b => b.action === 'show_fork')).toBe(false);
+    }
+  });
+
+  it('describes a missed fork in the recommended move', async () => {
+    const note = await noteFor('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'e1f1', 'mistake', 'd5c7');
+    expect(spansToText(note.better)).toMatch(/Nc7\+ was better.*forks the king on e8 and the rook on a8/);
+    expect(spansToText(note.why)).not.toMatch(/fork/i);
+  });
+
+  it('distinguishes new king and queen pins and skips an existing pin', async () => {
+    const absolute = await noteFor('4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1', 'e2b5', 'book');
+    expect(spansToText(absolute.why)).toContain('knight on c6 in an absolute pin to the king on e8');
+    const relative = await noteFor('3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1', 'c1g5');
+    expect(spansToText(relative.why)).toContain('knight on f6 in a relative pin to the queen on d8');
+    const existing = await noteFor('4k3/8/2n5/8/B7/8/8/4K3 w - - 0 1', 'a4b5');
+    expect(spansToText(existing.why)).not.toMatch(/pin/i);
+    const pinnedBishop = await noteFor('4r2k/8/6q1/3B1n2/8/8/8/4K3 w - - 0 1', 'd5e4');
+    expect(spansToText(pinnedBishop.why)).not.toMatch(/relative pin/i);
   });
 });

@@ -5,7 +5,7 @@
  */
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { formatClock, formatThink } from '../logic/clock';
-import { PIECE_NAMES, forkTargets, materialBalance, playUci } from './chessutil';
+import { PIECE_NAMES, forkTargets, newPin, materialBalance, playUci } from './chessutil';
 import type {
   Arrow,
   CoachNote,
@@ -46,6 +46,23 @@ function describeMove(uci: string, fen: string, san: string) {
     isCheck: move.san.includes('+') || move.san.includes('#'),
     isMate: move.san.includes('#'),
   };
+}
+
+function moveTactic(played: NonNullable<ReturnType<typeof describeMove>>) {
+  const { move, chess } = played;
+  if (chess.isGameOver()) return null;
+  const nameOn = (square: Square) => sq(`${PIECE_NAMES[chess.get(square)!.type]} on ${square}`, square);
+  const forks = forkTargets(chess, move);
+  if (forks.length >= 2) {
+    return { forks, why: [t('The '), nameOn(move.to), t(' forks the '), nameOn(forks[0]!),
+      t(' and the '), nameOn(forks[1]!), t('.')] };
+  }
+  const pin = newPin(chess, move);
+  if (!pin) return null;
+  const { attacker, front, back } = pin;
+  const pinType = chess.get(back)!.type === 'k' ? 'an absolute pin' : 'a relative pin';
+  return { forks, why: [t('The '), nameOn(attacker), t(' holds the '), nameOn(front),
+    t(` in ${pinType} to the `), nameOn(back), t('.')] };
 }
 
 function pawnControls(square: string, color: 'w' | 'b'): string[] {
@@ -108,6 +125,7 @@ function bookWhy(
   game: Game,
   p: PlyAnalysis,
   played: NonNullable<ReturnType<typeof describeMove>>,
+  tactic = moveTactic(played),
 ): Span[] {
   const from = p.uci.slice(0, 2);
   const to = p.uci.slice(2, 4);
@@ -121,6 +139,11 @@ function bookWhy(
     }
     return why;
   };
+
+  if (tactic) {
+    why.push(...tactic.why);
+    return done();
+  }
 
   if (played.move.piece === 'p') {
     if (played.move.captured) {
@@ -254,9 +277,12 @@ function noteFor(
   const mover = p.color;
 
   const played = describeMove(p.uci, pos.fen_before, p.san);
+  const tactic = played && !retryEligible(cls) && cls !== 'forced' ? moveTactic(played) : null;
   const wasInCheck = played ? new Chess(pos.fen_before).inCheck() : false;
   const bestUci = p.best_uci;
   const best = bestUci ? describeMove(bestUci, pos.fen_before, bestUci) : null;
+  const alternative = best && bestUci !== p.uci && (retryEligible(cls) || cls === 'good')
+    ? moveTactic(best) : null;
   // The engine's best reply after the played move = the best move of the next position.
   const reply =
     nextAn && nextPos && nextAn.best_uci ? describeMove(nextAn.best_uci, nextPos.fen_before, nextAn.best_uci) : null;
@@ -346,7 +372,7 @@ function noteFor(
         ),
       );
     }
-    if (bestMoveSpan && best) {
+    if (!alternative && bestMoveSpan && best) {
       const reason = best.capturedName
         ? ` wins the ${best.capturedName}`
         : best.isMate
@@ -360,6 +386,8 @@ function noteFor(
       if (ifBest) better.push(t('; your score would have been '), ev(ifBest, mover));
       better.push(t('.'));
     }
+  } else if (tactic && cls !== 'book' && cls !== 'brilliant') {
+    why.push(...tactic.why);
   } else if (cls === 'brilliant') {
     const given = played?.move.piece ? PIECE_NAMES[played.move.piece] : 'piece';
     const got = played?.capturedName ?? 'nothing yet';
@@ -420,12 +448,19 @@ function noteFor(
         p.ply,
       ),
     );
-    if (cls === 'good' && bestMoveSpan && bestUci !== p.uci) better.push(t('The engine preferred '), bestMoveSpan, t('.'));
   } else if (cls === 'book') {
-    if (played) why.push(...bookWhy(game, p, played));
+    if (played) why.push(...bookWhy(game, p, played, tactic));
     else why.push(t(`This follows ${game.opening?.name ?? 'the opening book'}.`));
   } else if (cls === 'forced') {
     why.push(t('The only legal move.'));
+  }
+
+  if (cls === 'brilliant' && tactic) why.push(t(' '), ...tactic.why);
+  if (alternative && bestMoveSpan) {
+    better.push(bestMoveSpan, t(' was better. '), ...alternative.why);
+    if (ifBest) better.push(t(' Your score would have been '), ev(ifBest, mover), t('.'));
+  } else if (cls === 'good' && bestMoveSpan && bestUci !== p.uci) {
+    better.push(t('The engine preferred '), bestMoveSpan, t('.'));
   }
 
   // time clause ----------------------------------------------------------
@@ -494,17 +529,14 @@ function noteFor(
       arrows: [{ from: nextAn.best_uci.slice(0, 2), to: nextAn.best_uci.slice(2, 4), color: 'red' }],
     });
   }
-  if (played && cls !== 'forced') {
-    const targets = forkTargets(played.chess, toSq as Square);
-    if (targets.length >= 2 && !retryEligible(cls)) {
-      buttons.push({
-        action: 'show_fork',
-        label: 'Show fork',
-        line: [],
-        from_before: false,
-        arrows: targets.map((tg) => ({ from: toSq, to: tg, color: 'orange' as const })),
-      });
-    }
+  if (tactic?.forks.length) {
+    buttons.push({
+      action: 'show_fork',
+      label: 'Show fork',
+      line: [],
+      from_before: false,
+      arrows: tactic.forks.map(target => ({ from: toSq, to: target, color: 'orange' })),
+    });
   }
   if ((cls === 'brilliant' || cls === 'great') && pos.lines[0] && pos.lines[0].pv.length >= 3) {
     buttons.push({

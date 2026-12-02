@@ -69,20 +69,95 @@ export function pieceMaterial(fen: string): number {
   return total;
 }
 
-/** Targets a piece on `square` attacks that are worth at least as much as it (or the king). */
-export function forkTargets(chess: Chess, square: Square): Square[] {
-  const piece = chess.get(square);
-  if (!piece) return [];
-  const enemy = piece.color === 'w' ? 'b' : 'w';
-  const targets: Square[] = [];
-  for (const row of chess.board()) {
-    for (const cell of row) {
-      if (!cell || cell.color !== enemy) continue;
-      const attackers = chess.attackers(cell.square, piece.color);
-      if (!attackers.includes(square)) continue;
-      const worth = cell.type === 'k' ? 100 : PIECE_VALUES[cell.type];
-      if (worth >= PIECE_VALUES[piece.type] && cell.type !== 'p') targets.push(cell.square);
+/** Confirm a new fork against each legal reply before offering it in the coach. */
+export function forkTargets(chess: Chess, move: Move): Square[] {
+  const { to, from, color, piece } = move;
+  if (piece === 'k') return [];
+  const enemy = chess.turn();
+  const attacker = chess.get(to)!;
+  const targets = chess.board().flat().filter(cell => cell !== null).filter(cell =>
+    cell.color === enemy && cell.type !== 'p' && chess.attackers(cell.square, color).includes(to)
+    && (cell.type === 'k' || PIECE_VALUES[cell.type] > PIECE_VALUES[attacker.type]
+      || !chess.isAttacked(cell.square, enemy)),
+  );
+  if (targets.length < 2) return [];
+  // The null move is only legal outside check. In check, verify the follow-up
+  // on the actual evasion positions below.
+  let legalTargets = targets;
+  if (!chess.inCheck()) {
+    const threat = new Chess(chess.fen());
+    threat.setTurn(color);
+    const captures = threat.moves({ square: to, verbose: true });
+    legalTargets = targets.filter(target => captures.some(capture => capture.to === target.square));
+  }
+  const worth = (type: PieceSymbol) => type === 'k' ? 100 : PIECE_VALUES[type];
+  legalTargets.sort((a, b) => worth(b.type) - worth(a.type));
+  const named = legalTargets.slice(0, 2);
+  if (named.length < 2) return [];
+  const before = new Chess(move.before);
+  if (!move.promotion && named.every(target => before.attackers(target.square, color).includes(from))) return [];
+  const replies = chess.moves({ verbose: true });
+  const survives = replies.length > 0 && replies.every(reply => {
+    const next = new Chess(reply.after);
+    if (next.get(to)?.color !== color) return false;
+    return next.moves({ square: to, verbose: true }).some(capture => {
+      if (!capture.captured || !named.some(t => t.square === capture.to && t.type === capture.captured)) return false;
+      const afterCapture = new Chess(capture.after);
+      const cost = afterCapture.isAttacked(capture.to, enemy) ? PIECE_VALUES[attacker.type] : 0;
+      return PIECE_VALUES[capture.captured] - cost > (reply.captured ? PIECE_VALUES[reply.captured] : 0);
+    });
+  });
+  return survives ? named.map(t => t.square) : [];
+}
+
+type Pin = { attacker: Square; front: Square; back: Square };
+
+function relativePin(chess: Chess, attacker: Square, front: Square, back: Square): boolean {
+  const open = new Chess(chess.fen());
+  open.remove(front);
+  const piece = open.get(attacker)!;
+  if (open.turn() !== piece.color) {
+    if (open.inCheck()) return false;
+    open.setTurn(piece.color);
+  }
+  const capture = open.moves({ square: attacker, verbose: true }).find(m => m.to === back);
+  if (!capture?.captured) return false;
+  return PIECE_VALUES[capture.captured] > PIECE_VALUES[piece.type]
+    || !new Chess(capture.after).isAttacked(back, chess.get(back)!.color);
+}
+
+function pins(chess: Chess, color: Move['color']): Pin[] {
+  const found: Pin[] = [];
+  for (const front of chess.board().flat()) {
+    if (!front || front.color === color || front.type === 'k') continue;
+    for (const attacker of chess.attackers(front.square, color)) {
+      if (!['b', 'r', 'q'].includes(chess.get(attacker)!.type)) continue;
+      const df = Math.sign(front.square.charCodeAt(0) - attacker.charCodeAt(0));
+      const dr = Math.sign(Number(front.square[1]) - Number(attacker[1]));
+      let file = front.square.charCodeAt(0) + df;
+      let rank = Number(front.square[1]) + dr;
+      while (file >= 97 && file <= 104 && rank >= 1 && rank <= 8) {
+        const square = `${String.fromCharCode(file)}${rank}` as Square;
+        const back = chess.get(square);
+        if (back) {
+          if (back.color === front.color && (back.type === 'k'
+            || (front.type !== 'p' && PIECE_VALUES[back.type] > PIECE_VALUES[front.type]
+              && relativePin(chess, attacker, front.square, square)))) {
+            found.push({ attacker, front: front.square, back: square });
+          }
+          break;
+        }
+        file += df;
+        rank += dr;
+      }
     }
   }
-  return targets;
+  return found;
+}
+
+export function newPin(chess: Chess, move: Move): Pin | undefined {
+  const after = pins(chess, move.color);
+  if (!after.length) return undefined;
+  const before = pins(new Chess(move.before), move.color);
+  return after.find(pin => !before.some(old => old.front === pin.front && old.back === pin.back));
 }
