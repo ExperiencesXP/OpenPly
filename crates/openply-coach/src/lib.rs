@@ -24,6 +24,7 @@ mod brilliant;
 mod copy;
 mod explain;
 mod helpers;
+mod mate;
 mod ply;
 mod summary;
 

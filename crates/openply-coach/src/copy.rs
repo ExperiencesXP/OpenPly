@@ -290,6 +290,16 @@ pub(crate) const WHY_MATE: &[&str] = &[
     "this finishes the game with mate.",
 ];
 
+/// The lead before a mate's explanation (`crate::mate`), so it does not claim the reason itself.
+pub(crate) const WHY_MATE_EXPLAINED: &[&str] = &[
+    "the {piece} on {sq} delivers mate.",
+    "checkmate.",
+    "this is mate, and the game is over.",
+    "mate, and a clean finish.",
+    "this finishes the game with mate.",
+    "the {piece} on {sq} gives check, and it is mate.",
+];
+
 pub(crate) const WHY_BOOK: &[&str] = &[
     "this is {opening}, straight from the book.",
     "still theory: {opening}.",
@@ -845,6 +855,7 @@ mod tests {
             ("great", WHY_GREAT),
             ("brilliant", WHY_BRILLIANT),
             ("brilliant plain", WHY_BRILLIANT_PLAIN),
+            ("mate explained", WHY_MATE_EXPLAINED),
             ("miss", WHY_MISS),
             ("miss mate", WHY_MISS_MATE),
             ("miss mate in one", WHY_MISS_MATE_IN_ONE),
@@ -918,6 +929,7 @@ mod tests {
             WHY_GREAT,
             WHY_BRILLIANT,
             WHY_BRILLIANT_PLAIN,
+            WHY_MATE_EXPLAINED,
             WHY_MISS,
             WHY_MISS_MATE,
             WHY_MISS_MATE_IN_ONE,
