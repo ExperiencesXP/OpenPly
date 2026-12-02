@@ -22,7 +22,7 @@ use std::time::Instant;
 
 use openply_analysis::{GradeOptions, grade_game};
 use openply_core::archive::Archive;
-use openply_core::{Game, GameEvals, GameId, PositionEval};
+use openply_core::{Game, GameAnalysis, GameEvals, GameId, PositionEval};
 use openply_engine::EngineError;
 use openply_engine::analyze::{Pass, Progress, first_missing_pass, game_positions};
 use openply_engine::process::SearchLimit;
@@ -164,6 +164,19 @@ pub struct AnalyseRequest<'a> {
     pub max_engines: usize,
 }
 
+/// Positions to re-search for the boundary re-check (see [`Runner::recheck`]).
+pub struct RecheckRequest<'a> {
+    pub fens: &'a [String],
+    pub depth: u16,
+    pub multipv: u16,
+    pub engine_path: Option<&'a Path>,
+}
+
+/// How much deeper than the run's last pass a boundary re-check searches. Ours: six plies is a
+/// clearly deeper look (12 -> 18 is the ladder's own step) at a cost only the few boundary
+/// positions pay.
+pub const BOUNDARY_RECHECK_EXTRA_DEPTH: u16 = 6;
+
 /// Runs one game's passes. Real implementation: [`crate::engine::EngineRunner`].
 pub trait Runner: Send + Sync {
     fn analyse<'a>(
@@ -177,6 +190,18 @@ pub trait Runner: Send + Sync {
     /// doubles keep strictly serial behaviour.
     fn concurrency(&self) -> usize {
         1
+    }
+
+    /// The boundary re-check: search each of `fens` at a fixed `depth` with the engine's hash
+    /// cleared before every one, sending each finished index on `progress`. A runner that does not
+    /// override it re-checks nothing (test doubles), and the queue keeps the stored grades.
+    fn recheck<'a>(
+        &'a self,
+        _request: RecheckRequest<'a>,
+        _progress: mpsc::UnboundedSender<usize>,
+        _cancel: watch::Receiver<bool>,
+    ) -> BoxFuture<'a, Result<Vec<PositionEval>, EngineError>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Stable `(id:version:weights_hash)` fingerprint for the configured engine binary, when known
@@ -1083,6 +1108,7 @@ async fn handle_job(
         engine_path: engine_path.as_deref(),
         max_engines,
     };
+    let recheck_cancel = job.cancel.clone();
     let analyse = runner.analyse(request, progress_tx, job.cancel);
     tokio::pin!(analyse);
 
@@ -1127,6 +1153,17 @@ async fn handle_job(
                     .targeted(target),
                 );
             } else {
+                // Grades the last pass left on a loss-band boundary get one cold, deeper look
+                // before the job lets go of its slot. Best effort: the passes are stored.
+                recheck_boundaries(
+                    context,
+                    runner,
+                    &run,
+                    evals,
+                    engine_path.as_deref(),
+                    recheck_cancel,
+                )
+                .await;
                 // Each pass already announced its status (`mark`); now free the slot with the
                 // last one so the queue moves on.
                 let last = lock(&context.state)
@@ -1192,6 +1229,126 @@ async fn on_progress(context: &Context, run: &Run<'_>, pace: &mut Pace, progress
     }
 }
 
+/// Positions (indices into the game's evals) behind grades that sit on a loss-band boundary and are
+/// not yet evaluated at `depth`: the position before and the position after each such move. An
+/// eval already that deep (a cloud eval, an earlier re-check) is left alone, and so is a closing
+/// position, which has no lines to search.
+fn boundary_positions(analysis: &GameAnalysis, evals: &GameEvals, depth: u16) -> Vec<usize> {
+    let mut out = std::collections::BTreeSet::new();
+    for ply in analysis.plies.iter().filter(|ply| ply.boundary.is_some()) {
+        let ply = usize::from(ply.ply);
+        for index in [ply.saturating_sub(1), ply] {
+            if let Some(eval) = evals.positions.get(index)
+                && !eval.lines.is_empty()
+                && eval.depth < depth
+            {
+                out.insert(index);
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The boundary re-check after a run's last pass: re-search the positions behind any grade within
+/// the boundary margin of a cutoff, deeper and with a cleared hash, then grade and store again.
+/// Never fails the job: on an error or a cancel the last pass's stored grades stand.
+async fn recheck_boundaries(
+    context: &Context,
+    runner: &dyn Runner,
+    run: &Run<'_>,
+    mut evals: GameEvals,
+    engine_path: Option<&Path>,
+    cancel: watch::Receiver<bool>,
+) {
+    let Some(last_pass) = run.plan_len.checked_sub(1) else {
+        return;
+    };
+    let base = run.depth_of(last_pass);
+    if base == 0 {
+        return;
+    }
+    let depth = base + BOUNDARY_RECHECK_EXTRA_DEPTH;
+    let multipv = run.multipv_of(last_pass);
+    let analysis = lock(&context.archive)
+        .get_analysis(&run.game.id, None)
+        .ok()
+        .flatten();
+    let Some(analysis) = analysis else {
+        return;
+    };
+    let indices = boundary_positions(&analysis, &evals, depth);
+    if indices.is_empty() {
+        return;
+    }
+    let id = run.game.id.as_str().to_string();
+    let fens: Vec<String> = indices
+        .iter()
+        .map(|&index| evals.positions[index].fen.clone())
+        .collect();
+    tracing::info!(game = %id, positions = fens.len(), depth, "re-checking boundary grades");
+    let mut event = run.event(last_pass, AnalysisPhase::Running, depth);
+    event.index = Some(0);
+    context.emit(event);
+
+    let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<usize>();
+    let request = RecheckRequest {
+        fens: &fens,
+        depth,
+        multipv,
+        engine_path,
+    };
+    let recheck = runner.recheck(request, progress_tx, cancel);
+    tokio::pin!(recheck);
+    let count = fens.len();
+    let report = |done: usize| {
+        // Spread the re-check over the game's position count so the UI's percentage reads right.
+        let mut event = run.event(last_pass, AnalysisPhase::Running, depth);
+        event.index = Some(((done + 1) * run.total / count).saturating_sub(1));
+        context.emit(event);
+    };
+    let mut drained = false;
+    let outcome = loop {
+        tokio::select! {
+            message = progress_rx.recv(), if !drained => match message {
+                Some(done) => report(done),
+                None => drained = true,
+            },
+            result = &mut recheck => break result,
+        }
+    };
+    while let Ok(done) = progress_rx.try_recv() {
+        report(done);
+    }
+
+    let rechecked = match outcome {
+        Ok(rechecked) if rechecked.len() == indices.len() => rechecked,
+        Ok(_) => return,
+        Err(EngineError::Cancelled) => {
+            tracing::info!(game = %id, "boundary re-check cancelled; the last pass stands");
+            return;
+        }
+        Err(error) => {
+            tracing::warn!(game = %id, %error, "boundary re-check failed; the last pass stands");
+            return;
+        }
+    };
+    let mut fresh = Vec::with_capacity(rechecked.len());
+    for (&index, mut eval) in indices.iter().zip(rechecked) {
+        eval.fen = evals.positions[index].fen.clone();
+        fresh.push(eval.clone());
+        evals.positions[index] = eval;
+    }
+    let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
+    context
+        .local_cache
+        .record(&context.archive, &profile_key, &fresh, multipv);
+    let stored = stored_depth(&evals);
+    match store_pass(context, run.game, run.settings, &evals, stored).await {
+        Ok(()) => context.emit(run.event(last_pass, AnalysisPhase::Complete, stored)),
+        Err(error) => tracing::warn!(game = %id, %error, "could not store the boundary re-check"),
+    }
+}
+
 /// Grade one pass on the blocking pool and store evals + analysis in a single SQLite transaction.
 async fn store_pass(
     context: &Context,
@@ -1203,6 +1360,7 @@ async fn store_pass(
     let options = GradeOptions {
         accuracy_method: settings.accuracy_method,
         turning_points: settings.turning_point_layer,
+        boundary_margin_ep: settings.boundary_margin_ep(),
     };
     let game_cloned = game.clone();
     let evals_cloned = evals.clone();
@@ -1488,6 +1646,30 @@ mod tests {
     }
 
     /// The fixture game with no analysis stored: every rung of the ladder is missing.
+    #[test]
+    fn a_boundary_grade_rechecks_both_sides_of_the_move_unless_already_deep() {
+        let game = testing::game();
+        let mut evals = deep_evals(&game, 18);
+        let mut analysis = testing::grade(&game, &evals);
+        let on_edge = openply_core::GradeBoundary {
+            loss: 0.046,
+            cutoff: 0.05,
+            below: openply_core::MoveClass::Good,
+            above: openply_core::MoveClass::Inaccuracy,
+        };
+        for ply in &mut analysis.plies {
+            ply.boundary = None;
+        }
+        analysis.plies[1].boundary = Some(on_edge);
+        // Ply 2 reads position 1 (before) and position 2 (after).
+        assert_eq!(boundary_positions(&analysis, &evals, 24), vec![1, 2]);
+        // A cloud eval already past the re-check depth is not searched again.
+        evals.positions[1].depth = 27;
+        assert_eq!(boundary_positions(&analysis, &evals, 24), vec![2]);
+        analysis.plies[1].boundary = None;
+        assert!(boundary_positions(&analysis, &evals, 24).is_empty());
+    }
+
     fn harness(settings: Settings, delay: Option<Duration>) -> Harness {
         build(settings, delay, false)
     }

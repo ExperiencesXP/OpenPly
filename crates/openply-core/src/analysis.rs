@@ -136,6 +136,24 @@ pub struct PlyAnalysis {
     pub best_class: Option<MoveClass>,
     /// Lichess per-move accuracy (0..100) for this move.
     pub move_accuracy: f64,
+    /// Set when the move's loss sits within the boundary margin of a loss-band cutoff, so a small
+    /// change in depth could flip its grade. The analysis queue re-checks such moves deeper with a
+    /// cleared hash; the review marks them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary: Option<GradeBoundary>,
+}
+
+/// A loss-band cutoff a move's expected-points loss lies close to.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct GradeBoundary {
+    /// The loss the band was read from (expected points, 0..1).
+    pub loss: f64,
+    /// The cutoff (expected points, 0..1) between `below` and `above`.
+    pub cutoff: f64,
+    /// The class a loss at or under the cutoff gets.
+    pub below: MoveClass,
+    /// The class a loss over the cutoff gets.
+    pub above: MoveClass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

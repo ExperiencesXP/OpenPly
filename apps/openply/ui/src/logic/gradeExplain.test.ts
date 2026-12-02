@@ -33,4 +33,47 @@ describe('explainGrade', () => {
     expect(explained.gradeChange?.fromClass).toBe('inaccuracy');
     expect(explained.gradeChange?.toClass).toBe(target.class);
   });
+
+  it('notes a cloud evaluation deeper than the analysis, and a move on a grade boundary', async () => {
+    const bundle = await new FixtureSource().getBundle('game-1');
+    bundle.analysis.depth = 18;
+    const settings = { engine_depths: { fast: 12, deep: 18, maximum: 24 }, analysis_depth: 'deep' as const };
+    const ply = 3;
+    for (const pos of bundle.positions) pos.depth = 18;
+    bundle.positions[ply - 1]!.source = 'lichess';
+    bundle.positions[ply - 1]!.depth = 27;
+    bundle.analysis.plies[ply - 1]!.boundary = { loss: 0.046, cutoff: 0.05, below: 'good', above: 'inaccuracy' };
+
+    const plain = explainGrade(bundle, ply, null, null, settings)!;
+    expect(plain.cloudNote).toBe('Lichess cloud evaluation, deeper than the rest of the analysis');
+    expect(plain.boundary).toEqual({ lossPct: 4.6, cutoffPct: 5, below: 'good', above: 'inaccuracy', checkedDepth: null });
+
+    // After the re-check both evaluations behind the grade are past the analysis depth.
+    bundle.positions[ply]!.depth = 24;
+    expect(explainGrade(bundle, ply, null, null, settings)!.boundary?.checkedDepth).toBe(24);
+
+    bundle.positions[ply - 1]!.depth = 12;
+    expect(explainGrade(bundle, ply, null, null, settings)!.cloudNote).toBeNull();
+  });
+
+  it('is not "refining" once the analysis has stopped, even below the configured maximum', async () => {
+    const bundle = await new FixtureSource().getBundle('game-1');
+    bundle.analysis.depth = 18;
+    const settings = { engine_depths: { fast: 12, deep: 18, maximum: 24 }, analysis_depth: 'deep' as const };
+    const ply = 3;
+    for (const pos of bundle.positions) pos.depth = 18;
+
+    expect(explainGrade(bundle, ply, null, null, settings)!.provisional).toBe(false);
+    const done = { status: 'complete' as const, pass: 1, index: null, total: 10, depth: 18 };
+    expect(explainGrade(bundle, ply, null, done, settings)!.provisional).toBe(false);
+
+    // Deepening to 24: both evaluations behind the grade are shallower, so it can still change.
+    const running = { status: 'running' as const, pass: 2, index: 3, total: 10, depth: 24, target: 'maximum' as const };
+    expect(explainGrade(bundle, ply, null, running, settings)!.provisional).toBe(true);
+
+    // Both sides already deeper than the running pass (cloud evals): nothing left to refine here.
+    bundle.positions[ply - 1]!.depth = 30;
+    bundle.positions[ply]!.depth = 27;
+    expect(explainGrade(bundle, ply, null, running, settings)!.provisional).toBe(false);
+  });
 });

@@ -13,7 +13,7 @@
 //! Comparisons carry [`EDGE_EPS`] of slack so that an intended exact edge (0.60 - 0.58 = 0.02000…)
 //! lands in the band it reads as, instead of the next one down because of binary rounding.
 
-use openply_core::{MoveClass, Score};
+use openply_core::{GradeBoundary, MoveClass, Score};
 
 pub use crate::tuning::{EpCurve, GradeTuning};
 
@@ -407,6 +407,46 @@ pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification 
     }
 }
 
+/// Default for how close (expected points, either side) a loss must sit to a band cutoff to count as
+/// on the boundary; the user can change it (`GradeOptions::boundary_margin_ep`). Ours: depth-to-depth
+/// jitter in a quiet middlegame is typically under 1% EP, and 1.5% catches the moves where it can
+/// flip the grade without re-searching most of the game.
+pub const BOUNDARY_MARGIN_EP: f64 = 0.015;
+
+/// The loss-band cutoff a move sits within `margin` EP of, when its grade came from the
+/// loss bands alone. Special rules (Forced, Book, Brilliant, Great, Miss, the mate rules) and the
+/// engine's own move are not loss-band grades, so they have no boundary to sit on.
+pub fn boundary_with(
+    facts: &MoveFacts,
+    classification: &Classification,
+    t: &GradeTuning,
+    margin: f64,
+) -> Option<GradeBoundary> {
+    if margin <= 0.0 || classification.overridden_band.is_some() || facts.is_engine_best {
+        return None;
+    }
+    if !facts.engine_choice && facts.mate_change != MateChange::None {
+        return None;
+    }
+    if !matches!(
+        classification.class,
+        MoveClass::Excellent | MoveClass::Good | MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder
+    ) {
+        return None;
+    }
+    let loss = ep_loss(facts.ep_before, facts.ep_after);
+    [
+        (t.excellent_max_ep, MoveClass::Excellent, MoveClass::Good),
+        (t.good_max_ep, MoveClass::Good, MoveClass::Inaccuracy),
+        (t.inaccuracy_max_ep, MoveClass::Inaccuracy, MoveClass::Mistake),
+        (t.mistake_max_ep, MoveClass::Mistake, MoveClass::Blunder),
+    ]
+    .into_iter()
+    .filter(|(cutoff, ..)| (loss - cutoff).abs() <= margin + EDGE_EPS)
+    .min_by(|a, b| (loss - a.0).abs().total_cmp(&(loss - b.0).abs()))
+    .map(|(cutoff, below, above)| GradeBoundary { loss, cutoff, below, above })
+}
+
 /// Material a sacrifice must give up before it counts, by rating. Unknown rating gets the most
 /// generous test, as chess.com is "more generous … for new players".
 pub fn brilliant_sacrifice_threshold(rating: Option<u16>) -> u32 {
@@ -550,6 +590,29 @@ mod tests {
             missed_forced_win: false,
             rating: Some(1500),
         }
+    }
+
+    #[test]
+    fn a_loss_near_a_cutoff_is_on_the_boundary_within_the_margin() {
+        let t = GradeTuning::default();
+        let on = |before: f64, after: f64, margin: f64| {
+            let f = facts(before, after);
+            boundary_with(&f, &classify_with(&f, &t), &t, margin)
+        };
+        // 4.6% loss: Good, 0.4% under the Good/Inaccuracy cutoff.
+        let b = on(0.60, 0.554, BOUNDARY_MARGIN_EP).expect("near 5%");
+        assert_eq!((b.below, b.above), (MoveClass::Good, MoveClass::Inaccuracy));
+        assert!((b.cutoff - 0.05).abs() < 1e-12 && (b.loss - 0.046).abs() < 1e-9);
+        // 7.5% loss is 2.5% from both 5% and 10%: outside the default margin, inside a 3% one.
+        assert_eq!(on(0.60, 0.525, BOUNDARY_MARGIN_EP), None);
+        assert!(on(0.60, 0.525, 0.03).is_some());
+        // A margin of zero turns it off.
+        assert_eq!(on(0.60, 0.554, 0.0), None);
+        // The engine's own move has no loss band to sit on.
+        let mut best = facts(0.60, 0.585);
+        best.is_engine_best = true;
+        best.engine_choice = true;
+        assert_eq!(boundary_with(&best, &classify_with(&best, &t), &t, BOUNDARY_MARGIN_EP), None);
     }
 
     #[test]
