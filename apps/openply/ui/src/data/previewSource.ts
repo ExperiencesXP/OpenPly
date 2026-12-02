@@ -46,7 +46,7 @@ import { positionEvaluationAt } from '../logic/branch';
 import { accuracyReports } from './derive';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
-import type { BrilliantMove, InsightsFilterWire, InsightsReport, Outcome } from './insightsTypes';
+import type { BrilliantMove, InsightsFilterWire, InsightsReport, MoveClassCounts, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewPositionSample } from './previewInsights';
 import { PreviewPuzzleStore } from './previewPuzzles';
 import type {
@@ -861,6 +861,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const owners = new Map<string, PrincipleResult[]>();
     const brilliantMoves = new Map<string, BrilliantMove[]>();
     const positionsByGame = new Map<string, PreviewPositionSample[]>();
+    const moveClassesByGame = new Map<string, MoveClassCounts>();
     for (const g of attributed) {
       if (!g.template || !g.analysed) continue;
       const tpl = await this.templateBundle(g.template);
@@ -868,13 +869,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const level = 3 - this.rungsStored(g);
       const analysis = shallower(tpl.analysis, level as Level, g.startedAt % 997);
       const positions: PreviewPositionSample[] = [];
+      const moveClassCounts: MoveClassCounts = {};
       for (const ply of analysis.plies) {
+        if (ply.color !== color) continue;
+        moveClassCounts[ply.class] = (moveClassCounts[ply.class] ?? 0) + 1;
         const fen = tpl.positions[ply.ply - 1]?.fen_before;
-        if (ply.color === color && fen) {
+        if (fen) {
           positions.push({ fen, uci: ply.uci, san: ply.san, ply: ply.ply, ep_loss: ply.ep_loss });
         }
       }
       positionsByGame.set(g.id, positions);
+      moveClassesByGame.set(g.id, moveClassCounts);
       owners.set(g.id, color === 'b' ? tpl.principles.black : tpl.principles.white);
       brilliantMoves.set(
         g.id,
@@ -919,6 +924,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         ...(owners.has(g.id) ? { principles: owners.get(g.id) as PrincipleResult[] } : {}),
         brilliants: brilliantMoves.get(g.id) ?? [],
         analysisDepth: PASS_DEPTHS[this.rungsStored(g) - 1],
+        moveClassCounts: moveClassesByGame.get(g.id),
         positions: positionsByGame.get(g.id),
       };
     });

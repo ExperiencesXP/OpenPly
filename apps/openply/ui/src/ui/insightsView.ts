@@ -1,6 +1,6 @@
 import type { AnalysisProgress, AppSource } from '../data/appTypes';
 import type { InsightsReport } from '../data/insightsTypes';
-import type { AccuracyMethod } from '../data/types';
+import type { AccuracyMethod, ReviewSettings } from '../data/types';
 import { engineHealth } from '../logic/engine';
 import {
   AnalyseQueue,
@@ -31,6 +31,7 @@ interface Deps {
   go(route: Route): void;
   toast(message: string): void;
   getAccuracyMethod(): AccuracyMethod;
+  getClassLabels(): ReviewSettings['class_labels'];
   updateAccuracyMethod(method: AccuracyMethod): Promise<boolean>;
 }
 
@@ -138,7 +139,7 @@ export class InsightsView {
     if (!active) return;
     if (!this.report && !this.loading) void this.load();
     else if (this.dirty || Date.now() - this.loadedAt > STALE_MS) void this.load();
-    else this.drawCharts();
+    else this.render();
     void this.checkEngine();
   }
 
@@ -214,6 +215,7 @@ export class InsightsView {
       speedTab: this.speedTab,
       ratingTab: this.ratingTab,
       accuracyMethod: this.accuracyMethod,
+      classLabels: this.deps.getClassLabels(),
       analyse: q
         ? { running: q.running, finished: q.finished, failed: q.failed, total: q.total, pending: q.pending }
         : null,
