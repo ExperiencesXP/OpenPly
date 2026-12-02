@@ -105,21 +105,17 @@ pub(crate) fn context(
     let captured = before.board().role_at(to);
     let record = game.moves.get(index);
 
-    let played_motifs = motifs::detect(&fen_before, std::slice::from_ref(&ply.uci), 1);
+    let mut played_motifs = motifs::detect(&fen_before, std::slice::from_ref(&ply.uci), 1);
     let is_mate = after.is_checkmate();
-    let best_motifs = if ply.best_pv.is_empty() {
-        ply.best_uci
-            .as_ref()
-            .map(|uci| motifs::detect(&fen_before, std::slice::from_ref(uci), 1))
-            .unwrap_or_default()
-    } else {
-        motifs::detect(&fen_before, &ply.best_pv, 2)
-    };
-    let mut played_motifs = played_motifs;
-    // A move that mates forks nothing worth talking about.
-    if is_mate {
-        played_motifs.retain(|m| m.id != "fork");
+    if !ply.class.is_positive() || after.is_game_over() {
+        played_motifs.retain(|m| !is_pin_or_fork(m.id));
     }
+    // A reply in the PV belongs to the opponent, not to the recommended move.
+    let best_uci = ply.best_uci.as_ref().or_else(|| ply.best_pv.first());
+    let best_motifs = best_uci
+        .filter(|uci| *uci != &ply.uci)
+        .map(|uci| motifs::detect(&fen_before, std::slice::from_ref(uci), 1))
+        .unwrap_or_default();
     let threats = motifs::detect_threats(&fen_after);
     let mut own_loose = helpers::loose_piece(&after, ply.color);
     // A piece that was just traded for something at least as valuable is not "lost", and a move
@@ -161,10 +157,7 @@ pub(crate) fn context(
             helpers::san_of(&after, uci)
         })
         .next();
-    let best = ply
-        .best_uci
-        .as_ref()
-        .and_then(|uci| helpers::san_of(&before, uci));
+    let best = best_uci.and_then(|uci| helpers::san_of(&before, uci));
     let pv_san = san_line(&before, &ply.best_pv, 3);
     let played_line = ply.best_pv.first() == Some(&ply.uci);
     let sacrifice = played_line
@@ -436,7 +429,7 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, O
             | "why_book"
             | "why_castled"
     )
-    .then(|| crate::explain::move_idea(ctx))
+    .then(|| tactic_idea(&ctx.after, &ctx.played_motifs).or_else(|| crate::explain::move_idea(ctx)))
     .flatten()
     .or_else(|| {
         if matches!(situation, Situation::Error(Cause::Light | Cause::Other)) {
@@ -823,11 +816,9 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     // The concept row only describes what this move itself created, so the same standing pin is
     // not repeated on every ply.
     let destination = ctx.to.to_string();
-    if let Some(motif) = ctx
-        .played_motifs
-        .iter()
-        .find(|m| is_tactical(m.id) && m.squares.first() == Some(&destination))
-        && let Some(row) = describe_motif(ctx, motif)
+    if let Some(motif) = ctx.played_motifs.iter().find(|m| {
+        is_pin_or_fork(m.id) || (is_tactical(m.id) && m.squares.first() == Some(&destination))
+    }) && let Some(row) = describe_motif(&ctx.after, motif)
     {
         rows.push(row);
     }
@@ -835,16 +826,18 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     rows
 }
 
+fn is_pin_or_fork(id: &str) -> bool {
+    matches!(id, "fork" | "pin_absolute" | "pin_relative")
+}
+
+pub(crate) fn tactic_idea(after: &Chess, motifs: &[Motif]) -> Option<Vec<Span>> {
+    describe_motif(after, motifs.iter().find(|m| is_pin_or_fork(m.id))?)
+}
+
 fn is_tactical(id: &str) -> bool {
     matches!(
         id,
-        "fork"
-            | "pin_absolute"
-            | "pin_relative"
-            | "skewer"
-            | "discovered_attack"
-            | "trapped_piece"
-            | "overloaded_defender"
+        "skewer" | "discovered_attack" | "trapped_piece" | "overloaded_defender"
     )
 }
 
@@ -898,11 +891,11 @@ fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     ])
 }
 
-fn describe_motif(ctx: &PlyCtx, motif: &Motif) -> Option<Vec<Span>> {
+fn describe_motif(after: &Chess, motif: &Motif) -> Option<Vec<Span>> {
     let square = |index: usize| motif.squares.get(index).cloned();
     let role_at = |text: &str| {
         square_of(text, 0)
-            .and_then(|sq| ctx.after.board().role_at(sq))
+            .and_then(|sq| after.board().role_at(sq))
             .map(piece_name)
     };
     let square_span = |text: String| Span::Square {
@@ -948,31 +941,29 @@ fn describe_motif(ctx: &PlyCtx, motif: &Motif) -> Option<Vec<Span>> {
             Some(spans)
         }
         "pin_absolute" | "pin_relative" => {
+            let attacker = square(0)?;
             let pinned = square(1)?;
             let behind = square(2)?;
-            let role = role_at(&pinned).unwrap_or("piece");
-            let behind_role = role_at(&behind).unwrap_or("piece");
-            copy::push(
-                &mut spans,
+            let pin = if motif.id == "pin_absolute" {
+                " in an absolute pin to the "
+            } else {
+                " in a relative pin to the "
+            };
+            Some(vec![
                 Span::Text {
-                    text: format!("the {role} on "),
+                    text: format!("the {} on ", role_at(&attacker)?),
                 },
-            );
-            copy::push(&mut spans, square_span(pinned));
-            copy::push(
-                &mut spans,
+                square_span(attacker),
                 Span::Text {
-                    text: format!(" cannot leave the line, because the {behind_role} on "),
+                    text: format!(" holds the {} on ", role_at(&pinned)?),
                 },
-            );
-            copy::push(&mut spans, square_span(behind));
-            copy::push(
-                &mut spans,
+                square_span(pinned),
                 Span::Text {
-                    text: " is behind it.".to_string(),
+                    text: format!("{pin}{} on ", role_at(&behind)?),
                 },
-            );
-            Some(spans)
+                square_span(behind),
+                Span::Text { text: ".".into() },
+            ])
         }
         "skewer" => {
             let attacker = square(0)?;
@@ -1204,7 +1195,7 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
         let line = if from_move {
             vec![ctx.uci.clone()]
         } else {
-            best_line(ctx)
+            ctx.best.iter().map(|(_, uci)| uci.clone()).collect()
         };
         let arrows = fork
             .squares
