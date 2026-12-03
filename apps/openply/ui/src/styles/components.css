@@ -93,25 +93,20 @@
   padding: 0 6px;
   line-height: 1.5;
   cursor: pointer;
-  color: var(--text-muted);
+  /* Quiet, not translucent: an opacity fade drops the label below 4.5:1. */
+  color: var(--text-faint);
   background: transparent;
   border: 1px solid var(--border);
-  opacity: 0.55;
   transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
-}
-.pbar:hover .pl-self,
-.pl-self:focus-visible {
-  opacity: 1;
 }
 .pl-self:hover,
 .pl-self:focus-visible {
-  color: var(--primary);
+  color: var(--primary-text);
   border-color: var(--primary);
   background: var(--accent-soft);
 }
 .pl-self.is-me {
-  opacity: 1;
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--accent-soft);
   border-color: transparent;
 }
@@ -433,7 +428,7 @@
 }
 .mode-ico {
   display: grid;
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .eval-chip {
   flex: none;
@@ -482,7 +477,7 @@
   font-weight: var(--fw-semibold);
 }
 .coach-body .is-solved {
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-semibold);
 }
 .coach-body .hint {
@@ -657,7 +652,7 @@
   color: var(--text-muted);
 }
 .chip-btn[data-primary] svg {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 /* Inside the coach card there is exactly one primary action (Next key move, in the controls). */
 .coach-actions .chip-btn[data-primary] {
@@ -886,7 +881,7 @@
   opacity: 0.3;
 }
 .ctl-btn[aria-pressed='true'] {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--accent-soft);
 }
 .btn-primary {
@@ -993,7 +988,7 @@
 }
 .seg button[aria-pressed='true'] {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 .seg-sm button {
   padding: 3px 9px;
@@ -1165,7 +1160,7 @@
   box-shadow: 0 0 0 1px var(--primary) inset;
 }
 .vm-tab.is-active small {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .vm-tab:focus-visible {
   outline: 2px solid var(--focus);
@@ -1241,7 +1236,7 @@
   gap: 4px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .vm-progress {
   width: 96px;

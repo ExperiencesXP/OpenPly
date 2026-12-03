@@ -2898,6 +2898,7 @@ dependencies = [
  "openply-analysis",
  "openply-core",
  "openply-engine",
+ "openply-insights",
  "serde",
  "serde_json",
  "shakmaty",

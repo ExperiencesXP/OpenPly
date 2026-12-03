@@ -2,7 +2,7 @@
   "name": "v2-live",
   "protocol": "v2",
   "backend": "standard",
-  "notes": "live.sealed: begin, two plies, end, then a ply after the game ended. Every answer is an acknowledgement; none carries a score, move, depth or timing. The acks for the two plies are byte-identical (apart from the echoed request id), which is the fair-play assertion OpenPly's own tests repeat.",
+  "notes": "live.sealed: begin, two plies, end, the ended game reading as queued in game.status, then a ply after the game ended. Every answer is an acknowledgement; none carries a score, move, depth or timing. The acks for the two plies are byte-identical (apart from the echoed request id), which is the fair-play assertion OpenPly's own tests repeat.",
   "steps": [
     {
       "request": { "type": "hello", "protocolVersion": 2 },
@@ -37,7 +37,8 @@
             "analysis.fetch",
             "insights.summary",
             "app.open",
-            "live.sealed"
+            "live.sealed",
+            "game.status"
           ],
           "features": { "archive": true, "sealedLive": true },
           "description": {
@@ -129,6 +130,19 @@
             "liveId": "live-1",
             "gameId": "chesscom:555",
             "queued": true
+          }
+        }
+      ]
+    },
+    {
+      "request": { "type": "game.status", "requestId": "status-1", "gameIds": ["chesscom:555"] },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "status-1",
+          "payload": {
+            "type": "game.status.result",
+            "games": [{ "gameId": "chesscom:555", "state": "queued", "active": false }]
           }
         }
       ]

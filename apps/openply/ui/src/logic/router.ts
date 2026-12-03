@@ -1,16 +1,18 @@
 import type { DeepLinkEvent } from '../data/appTypes';
+import { isPlayerPlatform, type PlayerIdentity } from './player';
 
 /** Where the app is. The hash carries it, so reloads, links and the browser build all agree. */
 export type Route =
   | { name: 'library'; player?: string }
+  | ({ name: 'player' } & PlayerIdentity)
   | { name: 'review'; gameId: string; ply?: number }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
   | { name: 'analysis'; fen?: string; sourceGameId?: string; sourcePly?: number }
-  | { name: 'train'; section?: string }
+  | { name: 'train'; section?: string; repertoireId?: string }
   | { name: 'settings'; section?: string };
 
-export const ROUTE_NAMES = ['library', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
+export const ROUTE_NAMES = ['library', 'player', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
 export type RouteName = (typeof ROUTE_NAMES)[number];
 
 export const DEFAULT_ROUTE: Route = { name: 'library' };
@@ -22,6 +24,12 @@ export function parseRoute(hash: string): Route {
   const params = new URLSearchParams(query);
   const parts = path.split('/').filter(Boolean);
   switch (parts[0]) {
+    case 'player': {
+      const [, platform, rawUsername] = parts;
+      if (parts.length !== 3 || !platform || !isPlayerPlatform(platform) || !rawUsername) return DEFAULT_ROUTE;
+      const username = safeDecode(rawUsername).trim();
+      return username ? { name: 'player', platform, username } : DEFAULT_ROUTE;
+    }
     case 'review': {
       const id = parts.slice(1).join('/');
       if (!id) return DEFAULT_ROUTE;
@@ -50,8 +58,13 @@ export function parseRoute(hash: string): Route {
         ...(sourceGameId && sourcePly !== null ? { sourcePly } : {}),
       };
     }
-    case 'train':
-      return parts.length <= 2 && parts[1] ? { name: 'train', section: safeDecode(parts[1]) } : parts.length === 1 ? { name: 'train' } : DEFAULT_ROUTE;
+    case 'train': {
+      if (parts.length === 1) return { name: 'train' };
+      if (parts.length !== 2 || !parts[1]) return DEFAULT_ROUTE;
+      const section = safeDecode(parts[1]);
+      const repertoireId = section === 'practice' ? params.get('repertoire') : null;
+      return repertoireId ? { name: 'train', section, repertoireId } : { name: 'train', section };
+    }
     case 'puzzles':
       return parts.length === 1 ? { name: 'train', section: 'puzzles' } : DEFAULT_ROUTE;
     case 'settings': {
@@ -69,6 +82,8 @@ export function parseRoute(hash: string): Route {
 
 export function formatRoute(route: Route): string {
   switch (route.name) {
+    case 'player':
+      return `#/player/${route.platform}/${encodeURIComponent(route.username)}`;
     case 'review':
       return `#/review/${encodeURIComponent(route.gameId)}${route.ply != null ? `?ply=${route.ply}` : ''}`;
     case 'import': {
@@ -89,8 +104,10 @@ export function formatRoute(route: Route): string {
       }
       return params.length ? `#/analysis?${params.join('&')}` : '#/analysis';
     }
-    case 'train':
-      return route.section ? `#/train/${encodeURIComponent(route.section)}` : '#/train';
+    case 'train': {
+      const repertoire = route.section === 'practice' && route.repertoireId ? `?repertoire=${encodeURIComponent(route.repertoireId)}` : '';
+      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}` : '#/train';
+    }
     case 'settings':
       return route.section ? `#/settings?section=${encodeURIComponent(route.section)}` : '#/settings';
     case 'library':
@@ -129,7 +146,9 @@ export function routeFromDeepLink(link: DeepLinkEvent): Route {
       return route;
     }
     case 'player':
-      return { name: 'library', player: link.username };
+      return isPlayerPlatform(link.platform)
+        ? { name: 'player', platform: link.platform, username: link.username }
+        : DEFAULT_ROUTE;
     case 'insights':
       return { name: 'insights' };
     case 'train':

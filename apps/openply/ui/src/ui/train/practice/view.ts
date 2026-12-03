@@ -7,10 +7,12 @@ import type {
 import type { Color, GameOrigin } from '../../../data/types';
 import { PracticeSession } from '../../../logic/practice';
 import { RepertoireDrill, repertoireScore } from '../../../logic/practiceRepertoire';
+import { parseRoute } from '../../../logic/router';
 import type { TrainSectionDeps } from '../registry';
 import { PracticeBoard } from './board';
 
 export type PracticeLaunchDetail = {
+  repertoireId?: string;
   lessonId?: string;
   fen?: string;
   userColor?: Color;
@@ -51,6 +53,8 @@ export class PracticeView {
   private overview: PracticeOverview | null = null;
   private repertoires: OpeningRepertoire[] = [];
   private board: PracticeBoard | null = null;
+  private ready: Promise<void> | null = null;
+  private disposed = false;
   private busy = false;
   private tablebaseEnabled = false;
   private statsRepertoire: OpeningRepertoire | null = null;
@@ -70,7 +74,12 @@ export class PracticeView {
     (window as unknown as { openplyPractice: PracticeView }).openplyPractice = this;
   }
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    this.ready = this.load();
+    return this.ready;
+  }
+
+  private async load(): Promise<void> {
     this.host.innerHTML = '<section class="practice-home"><p class="practice-loading">Loading Practice…</p></section>';
     try {
       const [lessons, overview, repertoires, enabled] = await Promise.all([
@@ -79,6 +88,7 @@ export class PracticeView {
         this.deps.source.practiceRepertoires(),
         this.deps.source.practiceTablebaseEnabled(),
       ]);
+      if (this.disposed) return;
       this.lessons = lessons;
       this.overview = overview;
       this.repertoires = repertoires;
@@ -90,6 +100,7 @@ export class PracticeView {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.board?.dispose();
     this.board = null;
     window.removeEventListener('openply:practice', this.onCustomLaunch);
@@ -99,6 +110,7 @@ export class PracticeView {
   }
 
   private fail(error: unknown): void {
+    if (this.disposed) return;
     const message = error instanceof Error ? error.message : String(error);
     this.deps.toast(message);
     if (!this.session && !this.drill) {
@@ -176,6 +188,9 @@ export class PracticeView {
   }
 
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
+    await this.ready;
+    if (this.disposed) return;
+    if (detail.repertoireId) return this.startDrill(detail.repertoireId);
     if (detail.lessonId) return this.startLesson(detail.lessonId);
     if (detail.gameId) return this.startFromGame(detail.gameId, detail.ply ?? 0);
     return this.startPosition(detail.fen ?? START_FEN, detail.userColor ?? 'w', detail.rating ?? 1200);
@@ -267,12 +282,14 @@ export class PracticeView {
   private async startDrill(id: string): Promise<void> {
     const repertoire = this.repertoires.find((candidate) => candidate.id === id);
     if (!repertoire) throw new Error('Repertoire not found');
-    this.drill = new RepertoireDrill(this.deps.source, repertoire);
-    if (this.drill.fen.split(' ')[1] !== repertoire.color) await this.drill.respond();
+    const drill = new RepertoireDrill(this.deps.source, repertoire, Date.now());
+    if (drill.awaitingOpponent) await drill.respond();
+    if (this.disposed) return;
+    this.drill = drill;
     this.session = null;
     this.board?.dispose();
     this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">REPERTOIRE DRILL</p><h2>${text(repertoire.name)}</h2><strong>Goal: play your prepared moves</strong></div><p>Mistakes are re-queued automatically.</p><button class="btn ghost" data-action="home">Back to Practice</button></div>
-      <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="Repertoire chessboard"></div><div class="practice-controls"><button class="btn secondary" data-action="restart-drill">Restart drill</button><button class="btn primary" data-action="home">Openings</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">The opponent uses move frequencies from your own games.</p><div class="practice-coach-content"></div></aside></div></section>`;
+      <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="Repertoire chessboard"></div><div class="practice-controls"><button class="btn secondary" data-action="restart-drill">Restart drill</button><button class="btn primary" data-action="home">Openings</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">The opponent uses move frequencies from the games in this repertoire.</p><div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playDrill(uci));
     this.paintDrill();
   }
@@ -313,6 +330,8 @@ export class PracticeView {
         await this.refreshProgress();
         this.tab = this.drill ? 'openings' : 'endgames';
         this.renderHome();
+        const route = parseRoute(location.hash);
+        if (route.name === 'train' && route.repertoireId) this.deps.go({ name: 'train', section: 'practice' });
       } else if (action === 'lesson') await this.startLesson(button.dataset['lesson'] as string);
       else if (action === 'takeback') { this.session?.takeback(); this.paintSession(); }
       else if (action === 'flip') { this.session?.flip(); this.paintSession(); }

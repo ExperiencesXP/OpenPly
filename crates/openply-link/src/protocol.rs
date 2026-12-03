@@ -6,7 +6,7 @@
 //!   `cancelAnalysis`), whose frames are produced byte-for-byte the way the previous Node host
 //!   produced them, so an unpatched extension keeps working.
 //! * **v2** — the same handshake plus capability-gated methods (`archive.push`, `archive.has`,
-//!   `analysis.get`, `insights.summary`, `app.open`, `live.*`). v2 answers use the v1 `result`
+//!   `analysis.get`, `insights.summary`, `game.status`, `app.open`, `live.*`). v2 answers use the v1 `result`
 //!   envelope: `{type:"result", requestId, payload:{type:"…"}}`.
 //!
 //! Everything here is pure: parsing, validation and frame construction. The dispatcher lives in
@@ -37,15 +37,19 @@ pub const MAX_CONCURRENT_ANALYSES: usize = 64;
 pub const COMPLETED_MEMORY: usize = 256;
 /// Largest `archive.push` batch in games.
 pub const MAX_PUSH_GAMES: usize = 200;
-/// Largest `archive.has` batch in ids.
+/// Largest `archive.has` / `game.status` batch in ids.
 pub const MAX_HAS_IDS: usize = 500;
 /// Most insights returned by `insights.summary`.
 pub const MAX_INSIGHTS: usize = 10;
 /// Most capability names a `hello` may carry (room for growth beyond what this host implements).
 pub const MAX_CAPABILITIES: usize = 32;
 
-/// Capabilities advertised in the v2 `hello`, in the order they appear in `PLAN.md` §3.2.
-pub const CAPABILITIES: [&str; 7] = [
+/// Most evidence game ids one insight carries on the wire (the full count is in `gameCount`).
+pub const MAX_INSIGHT_GAME_IDS: usize = 50;
+
+/// Capabilities advertised in the v2 `hello`, in the order they appear in `PLAN.md` §3.2, then
+/// additive capabilities in the order they were added (`spec/link/README.md` §2).
+pub const CAPABILITIES: [&str; 8] = [
     "engine",
     "archive.push",
     "archive.query",
@@ -53,6 +57,7 @@ pub const CAPABILITIES: [&str; 7] = [
     "insights.summary",
     "app.open",
     "live.sealed",
+    "game.status",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -819,29 +824,215 @@ pub struct AnalysisPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InsightCounts {
+    /// Every game in the archive.
     pub games: u64,
+    /// Games with a stored engine analysis.
     pub analysed: u64,
+    /// Claims eligible for the summary before `limit` was applied.
     pub insights: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One claim from OpenPly's insights engine.
+///
+/// `id`, `kind`, `dimension`, `text` and `gameIds` are the frozen v2 shape. Everything else is an
+/// additive, optional field (contract 2) a v2 client may ignore.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InsightClaim {
+    /// Stable between runs: `<family>:<detector>:<segment>`.
     pub id: String,
+    /// `strength`, `weakness` or `trend`.
     pub kind: String,
+    /// One of the eight wire dimensions (see [`insight_dimension`]).
     pub dimension: String,
+    /// Plain-English sentence(s) with the numbers and the sample size.
     pub text: String,
+    /// Evidence games, the most telling first, capped at [`MAX_INSIGHT_GAME_IDS`].
     pub game_ids: Vec<String>,
+    /// Short headline.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub title: Option<String>,
+    /// What to do about it; absent for strengths and trends without advice.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub action: Option<String>,
+    /// `established` (n >= 20 and screened) or `emerging`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub status: Option<String>,
+    /// 1-based rank in OpenPly's "work on next" list when the claim is a focus item.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub focus_rank: Option<u32>,
+    /// Estimated rating points at stake (rough, linearised Elo).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub rating_points: Option<f64>,
+    /// How many games the claim stands on in total (`gameIds` may be shorter).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub game_count: Option<u32>,
 }
 
-/// `insights.summary` answer. Shape is final, content starts empty: the insights engine is a
-/// later lane, so the counts and the (currently empty) claim list are honest placeholders.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl InsightClaim {
+    /// A claim carrying only the frozen v2 fields.
+    pub fn basic(
+        id: impl Into<String>,
+        kind: impl Into<String>,
+        dimension: impl Into<String>,
+        text: impl Into<String>,
+        game_ids: Vec<String>,
+    ) -> InsightClaim {
+        InsightClaim {
+            id: id.into(),
+            kind: kind.into(),
+            dimension: dimension.into(),
+            text: text.into(),
+            game_ids,
+            title: None,
+            action: None,
+            status: None,
+            focus_rank: None,
+            rating_points: None,
+            game_count: None,
+        }
+    }
+}
+
+/// The archive owner's record over every attributed game: the "archive summary".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InsightRecord {
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    /// Mean accuracy (0..100) over the analysed games.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub accuracy: Option<f64>,
+    /// Mean accuracy of the most recent 20 analysed games.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub recent_accuracy: Option<f64>,
+    /// Mean accuracy of the 20 analysed games before those.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub previous_accuracy: Option<f64>,
+}
+
+/// `insights.summary` answer: real counts, the owner's record, and the top claims from the
+/// insights engine — "work on next" focus items first (by `focusRank`), then established claims
+/// by rating impact.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InsightSummary {
     pub generated_at: i64,
     pub counts: InsightCounts,
     pub insights: Vec<InsightClaim>,
+    /// Additive (contract 2): absent when no game can be attributed to the archive owner.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub record: Option<InsightRecord>,
+}
+
+/// The eight dimensions the wire knows (`insights-summary-result.schema.json`).
+pub const INSIGHT_DIMENSIONS: [&str; 8] = [
+    "time_pressure",
+    "tactics",
+    "opening",
+    "endgame",
+    "conversion",
+    "calculation",
+    "recovery",
+    "premove",
+];
+
+/// Maps an OpenPly claim id onto a wire dimension. `None` for claims that have no counterpart
+/// there (colour/speed/hour splits, rating trends): they stay in the app's own Insights screen
+/// rather than being squeezed into a dimension that would misdescribe them.
+pub fn insight_dimension(claim_id: &str) -> Option<&'static str> {
+    let mut parts = claim_id.splitn(3, ':');
+    let family = parts.next()?;
+    let detector = parts.next().unwrap_or("");
+    let segment = parts.next().unwrap_or("");
+    match (family, detector) {
+        ("openings", _) => Some("opening"),
+        ("phases", _) => match segment {
+            "opening" => Some("opening"),
+            "middlegame" => Some("calculation"),
+            "endgame" => Some("endgame"),
+            _ => None,
+        },
+        ("errors", "cause") if segment == "endgame_technique" => Some("endgame"),
+        ("errors", "cause") => Some("tactics"),
+        ("errors", "pressure") => Some("time_pressure"),
+        ("errors", "rushed") => Some("calculation"),
+        ("time", _) => Some("time_pressure"),
+        ("conversion", "winning") => Some("conversion"),
+        ("conversion", "losing") => Some("recovery"),
+        ("trends", "accuracy") => Some("calculation"),
+        ("trends", "blunders") => Some("tactics"),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// game.status
+// ---------------------------------------------------------------------------------------------
+
+/// Where one game stands in OpenPly, as the extension shows it next to the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameState {
+    /// The archive does not hold the game.
+    NotArchived,
+    /// Stored, no analysis yet and none pending.
+    Archived,
+    /// An analysis is waiting or running (in the app's queue, or a review the host queued).
+    Queued,
+    /// A stored analysis can be opened as a review (`complete` says whether every pass landed).
+    ReviewReady,
+}
+
+/// One entry of `game.status.result`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameStatus {
+    pub game_id: String,
+    pub state: GameState,
+    /// Depth of the stored analysis, when there is one (also while a deeper pass is queued).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub analysed_depth: Option<u16>,
+    /// Whether the stored analysis reached its target depth.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub complete: Option<bool>,
+    /// For `queued`: the game is being analysed right now rather than waiting.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub active: Option<bool>,
+}
+
+impl GameStatus {
+    pub fn not_archived(game_id: &str) -> GameStatus {
+        GameStatus {
+            game_id: game_id.to_string(),
+            state: GameState::NotArchived,
+            analysed_depth: None,
+            complete: None,
+            active: None,
+        }
+    }
+
+    /// The state `archive.has` alone can tell: archived or review ready, never queued.
+    pub fn from_presence(presence: &GamePresence) -> GameStatus {
+        match (presence.present, presence.analysed_depth) {
+            (false, _) => GameStatus::not_archived(&presence.game_id),
+            (true, None) => GameStatus {
+                game_id: presence.game_id.clone(),
+                state: GameState::Archived,
+                analysed_depth: None,
+                complete: None,
+                active: None,
+            },
+            (true, Some(depth)) => GameStatus {
+                game_id: presence.game_id.clone(),
+                state: GameState::ReviewReady,
+                analysed_depth: Some(depth),
+                complete: None,
+                active: None,
+            },
+        }
+    }
 }
 
 /// Conversion of stored analysis into the extension's `PlyEval[]`.
@@ -1009,6 +1200,11 @@ pub fn parse_has_ids(map: &Map<String, Value>) -> Result<Vec<String>, RequestErr
     Ok(ids)
 }
 
+/// `game.status {gameIds}`: same id rules and batch cap as `archive.has`.
+pub fn parse_status_ids(map: &Map<String, Value>) -> Result<Vec<String>, RequestError> {
+    parse_has_ids(map)
+}
+
 /// `analysis.get {gameId}`.
 pub fn parse_game_id(map: &Map<String, Value>) -> Result<String, RequestError> {
     check_fields(map, &["type", "requestId", "id", "gameId"])?;
@@ -1144,6 +1340,13 @@ pub fn archive_has_frame(request_id: &str, games: &[GamePresence]) -> Value {
     result_frame(
         request_id,
         json!({ "type": "archive.has.result", "games": games }),
+    )
+}
+
+pub fn game_status_frame(request_id: &str, games: &[GameStatus]) -> Value {
+    result_frame(
+        request_id,
+        json!({ "type": "game.status.result", "games": games }),
     )
 }
 
