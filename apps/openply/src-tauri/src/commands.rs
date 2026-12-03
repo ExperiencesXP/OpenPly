@@ -353,6 +353,12 @@ impl Backend {
             settings.get().engine_threads.or(Some(threads)),
             max_threads(),
         ));
+        // The Link host (a separate process) reads the queue from the archive to tell the
+        // browser extension which games are queued.
+        let events: Arc<dyn EventSink> = Arc::new(crate::link_queue::QueuePublisher::start(
+            events,
+            archive.clone(),
+        ));
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         Ok(Backend {
             archive,
