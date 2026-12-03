@@ -1,4 +1,5 @@
 import type { ReviewBookmark } from './reviewBookmarks';
+import type { DecisionEntry } from '../logic/decisionJournal';
 import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
@@ -41,6 +42,12 @@ export interface ReviewSource {
   listReviewBookmarks?(): Promise<ReviewBookmark[]>;
   /** Replace the saved review positions. Desktop: `save_review_bookmarks`. */
   saveReviewBookmarks?(items: ReviewBookmark[]): Promise<void>;
+  /** Persisted decision-journal entries. Desktop: `list_decision_journal`. */
+  listDecisionJournal?(gameId?: string): Promise<DecisionEntry[]>;
+  /** Persist or update one decision-journal entry. Desktop: `save_decision_entry`. */
+  saveDecisionEntry?(entry: DecisionEntry): Promise<void>;
+  /** Delete one decision-journal entry. Desktop: `delete_decision_entry`. */
+  deleteDecisionEntry?(id: string): Promise<void>;
   getSettings(): Promise<ReviewSettings>;
   /**
    * Saves the settings and resolves with the effective values the backend stored. Turning the

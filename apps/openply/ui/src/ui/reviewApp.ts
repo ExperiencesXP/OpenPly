@@ -12,7 +12,7 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, activeFen, fenAtPly, isSpoilerHidden, totalPlies, visiblePreview } from '../state/selectors';
+import { accuracyFor, activeFen, fenAtPly, isJournalBlind, isSpoilerHidden, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -30,6 +30,7 @@ import { PinnedBoardView } from './pinnedBoard';
 import { renderAnalysisPending } from './analysisPending';
 import {
   renderComparePanel,
+  renderDecisionJournalPanel,
   renderFindInGamesPanel,
   renderPlayoutPanel,
   renderSpoilerRevealPanel,
@@ -46,6 +47,8 @@ import { shareCardModel } from '../logic/shareCard';
 import type { SessionKind, SessionScope } from '../logic/session';
 import { ReviewBookmarks } from './reviewBookmarks';
 import { connectReviewBookmarks, type ReviewBookmark } from '../data/reviewBookmarks';
+import { connectDecisionJournal } from '../data/decisionJournal';
+import type { ConfidenceLevel, DecisionEntry, EvalAssessment } from '../logic/decisionJournal';
 
 const SHELL = `
 <div class="app" id="appRoot" data-state="pending">
@@ -140,6 +143,16 @@ export class ReviewApp {
       void connectReviewBookmarks(store, (error) => {
         console.warn('Saved positions: archive unavailable', error);
         this.ctl.toast('Could not save positions to the archive');
+      });
+    }
+    if (source.listDecisionJournal && source.saveDecisionEntry && source.deleteDecisionEntry) {
+      const journalStore = {
+        list: (gameId?: string) => source.listDecisionJournal!(gameId),
+        save: (entry: DecisionEntry) => source.saveDecisionEntry!(entry),
+        remove: (id: string) => source.deleteDecisionEntry!(id),
+      };
+      void connectDecisionJournal(journalStore, (error) => {
+        console.warn('Decision journal: archive unavailable', error);
       });
     }
   }
@@ -377,17 +390,20 @@ export class ReviewApp {
       }
       return;
     }
-    const html = isSpoilerHidden(s)
-      ? ''
-      : [
-          renderComparePanel(s),
-          renderThreatPanel(s),
-          renderPlayoutPanel(s),
-          renderSpoilerRevealPanel(s),
-          renderTablebasePanel(s),
-          renderFindInGamesPanel(s),
-          renderSessionSetupPanel(s),
-        ].join('');
+    const html = isJournalBlind(s)
+      ? renderDecisionJournalPanel(s)
+      : isSpoilerHidden(s)
+        ? ''
+        : [
+            renderDecisionJournalPanel(s),
+            renderComparePanel(s),
+            renderThreatPanel(s),
+            renderPlayoutPanel(s),
+            renderSpoilerRevealPanel(s),
+            renderTablebasePanel(s),
+            renderFindInGamesPanel(s),
+            renderSessionSetupPanel(s),
+          ].join('');
     if (html !== this.lastDrawer) {
       this.lastDrawer = html;
       host.innerHTML = html;
@@ -539,6 +555,10 @@ export class ReviewApp {
       if (target.id === 'playoutRating') {
         const val = (target as HTMLSelectElement).value;
         void ctl.startPlayout({ rating: val === 'full' ? null : Number(val) });
+        return;
+      }
+      if (target.id === 'journalMoveInput') {
+        ctl.journalPickMoveInput((target as HTMLInputElement).value);
         return;
       }
       if (handleVoiceChange(ctl, target, root)) return;
@@ -735,6 +755,38 @@ export class ReviewApp {
         }
         break;
       case 'toggleFindInGames': ctl.toggleFindInGames(); break;
+      case 'toggleDecisionJournal': ctl.toggleDecisionJournal(); break;
+      case 'closeDecisionJournal': ctl.closeDecisionJournal(); break;
+      case 'journalTab':
+        if (d['tab'] === 'entry' || d['tab'] === 'calibration' || d['tab'] === 'history') {
+          ctl.setDecisionJournalTab(d['tab']);
+        }
+        break;
+      case 'journalEval': {
+        this.syncJournalInputs();
+        if (d['eval']) ctl.setDecisionEval(d['eval'] as EvalAssessment);
+        break;
+      }
+      case 'journalConf': {
+        this.syncJournalInputs();
+        const level = Number(d['conf']);
+        if (level >= 1 && level <= 5) ctl.setDecisionConfidence(level as ConfidenceLevel);
+        break;
+      }
+      case 'journalTag': {
+        this.syncJournalInputs();
+        if (d['tag']) ctl.toggleDecisionTag(d['tag']);
+        break;
+      }
+      case 'journalSubmit': {
+        if (!this.syncJournalInputs()) break;
+        ctl.submitDecisionJournal();
+        break;
+      }
+      case 'journalNewAssessment': ctl.startNewDecisionAssessment(); break;
+      case 'journalDeleteEntry':
+        if (d['id']) ctl.deleteDecisionJournalEntry(d['id']);
+        break;
       case 'addToTraining': void ctl.addToTraining(); break;
       case 'shareImage': this.openShare(); break;
       case 'toggleSessionSetup': ctl.toggleSessionSetup(); break;
@@ -768,6 +820,17 @@ export class ReviewApp {
       case 'openAnalysis': if (this.store.state.bundle) this.nav.go({ name: 'analysis', fen: activeFen(this.store.state) }); break;
       case 'goSettings': this.nav.go({ name: 'settings', section: d['section'] }); break;
     }
+  }
+
+  /** Sync free-text inputs in the Decision Journal form into the draft without disrupting typing. */
+  private syncJournalInputs(): boolean {
+    const moveInput = this.host.querySelector<HTMLInputElement>('#journalMoveInput');
+    const reasonInput = this.host.querySelector<HTMLTextAreaElement>('#journalReasoning');
+    if (reasonInput) this.ctl.updateDecisionDraft({ reasoning: reasonInput.value });
+    if (moveInput && moveInput.value.trim()) {
+      return this.ctl.journalPickMoveInput(moveInput.value);
+    }
+    return true;
   }
 }
 

@@ -3,6 +3,15 @@ import { Chess } from 'chess.js';
 import type { AnalysisProgress, AppSource, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
+import { readDecisionEntries, removeDecisionEntry, writeDecisionEntry } from '../data/decisionJournal';
+import {
+  compareDecisionWithCoach,
+  createDraftForPly,
+  parseCandidateMove,
+  type ConfidenceLevel,
+  type DecisionDraft,
+  type EvalAssessment,
+} from '../logic/decisionJournal';
 import { retryEligible, type Arrow, type Color, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
@@ -347,6 +356,7 @@ export class Controller {
       pinnedBoard: null,
       exportOpen: false,
       sessionOwnerOverride: null,
+      decisionJournal: null,
     });
     try {
       const bundle = await this.source.getBundle(id);
@@ -396,6 +406,7 @@ export class Controller {
       pinnedBoard: null,
       exportOpen: false,
       sessionOwnerOverride: null,
+      decisionJournal: null,
       ply: 0,
     });
   }
@@ -1496,7 +1507,7 @@ export class Controller {
 
   /* ---------------------------------------------------------------- promotion */
 
-  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler'): void {
+  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal'): void {
     this.store.set({ promotion: { from, to, color, context } });
   }
 
@@ -1508,6 +1519,7 @@ export class Controller {
     else if (pr.context === 'guess') this.guessMove(uci);
     else if (pr.context === 'playout') void this.playoutMove(uci);
     else if (pr.context === 'spoiler') this.spoilerMove(uci);
+    else if (pr.context === 'journal') this.journalPickMove(uci);
     else this.exploreMove(uci);
   }
 
@@ -1984,6 +1996,203 @@ export class Controller {
     if (this.s.positionMatches.open && !this.s.positionMatches.loading && this.s.positionMatches.fen !== fen) {
       void this.loadPositionMatchesForActiveFen();
     }
+    const j = this.s.decisionJournal;
+    if (j?.open) {
+      const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
+      const currentPly = j.activeEntry?.ply ?? j.draft?.ply ?? null;
+      if (currentPly !== targetPly) {
+        const existing = j.entries.find((e) => e.gameId === this.s.gameId && e.ply === targetPly) ?? null;
+        this.store.set({
+          decisionJournal: {
+            ...j,
+            blind: existing ? false : true,
+            activeEntry: existing,
+            draft: existing ? null : createDraftForPly(this.s.bundle, targetPly),
+            error: null,
+          },
+        });
+      }
+    }
+  }
+
+  /* ---------------------------------------------- decision journal & calibration */
+
+  toggleDecisionJournal(tab?: 'entry' | 'calibration' | 'history'): void {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    const cur = this.s.decisionJournal;
+    if (cur?.open && (!tab || cur.tab === tab)) {
+      this.closeDecisionJournal();
+      return;
+    }
+    this.stopAll();
+    const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
+    const entries = readDecisionEntries();
+    const existing = entries.find((e) => e.gameId === bundle.game.id && e.ply === targetPly) ?? null;
+    this.store.set({
+      ...this.clearTransient(),
+      screen: 'review',
+      ply: targetPly,
+      decisionJournal: {
+        open: true,
+        tab: tab ?? 'entry',
+        blind: existing ? false : true,
+        draft: existing ? null : createDraftForPly(bundle, targetPly),
+        activeEntry: existing,
+        entries,
+        error: null,
+      },
+    });
+  }
+
+  closeDecisionJournal(): void {
+    if (this.s.decisionJournal) this.store.set({ decisionJournal: null, promotion: null });
+  }
+
+  setDecisionJournalTab(tab: 'entry' | 'calibration' | 'history'): void {
+    const j = this.s.decisionJournal;
+    if (!j) return;
+    this.store.set({
+      decisionJournal: { ...j, tab, entries: readDecisionEntries(), error: null },
+    });
+  }
+
+  startNewDecisionAssessment(): void {
+    const bundle = this.s.bundle;
+    const j = this.s.decisionJournal;
+    if (!bundle || !j) return;
+    const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
+    this.store.set({
+      decisionJournal: {
+        ...j,
+        tab: 'entry',
+        blind: true,
+        activeEntry: null,
+        draft: createDraftForPly(bundle, targetPly),
+        error: null,
+      },
+    });
+  }
+
+  updateDecisionDraft(patch: Partial<Pick<DecisionDraft, 'userEval' | 'confidence' | 'reasoning' | 'tags'>>): void {
+    const j = this.s.decisionJournal;
+    if (!j?.draft) return;
+    this.store.set({
+      decisionJournal: {
+        ...j,
+        draft: { ...j.draft, ...patch },
+        error: null,
+      },
+    });
+  }
+
+  setDecisionEval(userEval: EvalAssessment): void {
+    this.updateDecisionDraft({ userEval });
+  }
+
+  setDecisionConfidence(confidence: ConfidenceLevel): void {
+    this.updateDecisionDraft({ confidence });
+  }
+
+  toggleDecisionTag(tag: string): void {
+    const j = this.s.decisionJournal;
+    if (!j?.draft) return;
+    const has = j.draft.tags.includes(tag);
+    const tags = has ? j.draft.tags.filter((t) => t !== tag) : [...j.draft.tags, tag];
+    this.updateDecisionDraft({ tags });
+  }
+
+  journalPickMove(uci: string): void {
+    const j = this.s.decisionJournal;
+    if (!j?.draft) return;
+    const parsed = parseCandidateMove(j.draft.fen, uci);
+    if (!parsed) return;
+    this.store.set({
+      promotion: null,
+      decisionJournal: {
+        ...j,
+        draft: { ...j.draft, candidateUci: parsed.uci, candidateSan: parsed.san },
+        error: null,
+      },
+    });
+  }
+
+  journalPickMoveInput(input: string): boolean {
+    const j = this.s.decisionJournal;
+    if (!j?.draft) return false;
+    const trimmed = input.trim();
+    if (!trimmed) {
+      this.store.set({
+        decisionJournal: { ...j, draft: { ...j.draft, candidateUci: '', candidateSan: '' }, error: null },
+      });
+      return true;
+    }
+    const parsed = parseCandidateMove(j.draft.fen, trimmed);
+    if (!parsed) {
+      this.store.set({
+        decisionJournal: { ...j, error: `"${trimmed}" is not a legal move in this position.` },
+      });
+      return false;
+    }
+    this.store.set({
+      decisionJournal: {
+        ...j,
+        draft: { ...j.draft, candidateUci: parsed.uci, candidateSan: parsed.san },
+        error: null,
+      },
+    });
+    return true;
+  }
+
+  submitDecisionJournal(): void {
+    const bundle = this.s.bundle;
+    const j = this.s.decisionJournal;
+    if (!bundle || !j?.draft) return;
+    if (!j.draft.candidateUci) {
+      this.store.set({
+        decisionJournal: {
+          ...j,
+          error: 'Pick your candidate move on the board or type one (e.g. Nf3) before revealing the engine.',
+        },
+      });
+      return;
+    }
+    const revealed = compareDecisionWithCoach(j.draft, bundle);
+    const entries = writeDecisionEntry(revealed);
+    this.store.set({
+      decisionJournal: {
+        ...j,
+        tab: 'entry',
+        blind: false,
+        draft: null,
+        activeEntry: revealed,
+        entries,
+        error: null,
+      },
+    });
+    this.toast(
+      revealed.matchedBest
+        ? `Matched engine best (${revealed.candidateSan})`
+        : revealed.missedDefense
+          ? `Missed defensive resource (${revealed.engineBestSan ?? 'check engine'})`
+          : `Saved to decision journal`,
+    );
+  }
+
+  deleteDecisionJournalEntry(id: string): void {
+    const j = this.s.decisionJournal;
+    const entries = removeDecisionEntry(id);
+    if (!j) return;
+    const clearedActive = j.activeEntry?.id === id;
+    this.store.set({
+      decisionJournal: {
+        ...j,
+        entries,
+        activeEntry: clearedActive ? null : j.activeEntry,
+        draft: clearedActive && this.s.bundle ? createDraftForPly(this.s.bundle, this.s.ply >= 1 ? this.s.ply : 1) : j.draft,
+        blind: clearedActive ? true : j.blind,
+      },
+    });
   }
 
   toggleTablebase(): void {
@@ -2203,9 +2412,9 @@ export class Controller {
   }
 
   toast(msg: string): void {
-    if (this.toastTimer != null) window.clearTimeout(this.toastTimer);
+    if (this.toastTimer != null) globalThis.clearTimeout(this.toastTimer);
     this.store.set({ toast: msg });
-    this.toastTimer = window.setTimeout(() => this.store.set({ toast: null }), 2600);
+    this.toastTimer = globalThis.setTimeout(() => this.store.set({ toast: null }), 2600) as unknown as number;
   }
 
   /* ----------------------------------------------------------------- keyboard */
@@ -2216,6 +2425,7 @@ export class Controller {
       if (s.promotion) this.cancelPromotion();
       else if (s.settingsOpen) this.openSettings(false);
       else if (s.exportOpen) this.openExportPgn(false);
+      else if (s.decisionJournal?.open) this.closeDecisionJournal();
       else if (s.playout) this.closePlayout();
       else if (s.compare) this.closeCompare();
       else if (s.threat) this.closeThreat();
