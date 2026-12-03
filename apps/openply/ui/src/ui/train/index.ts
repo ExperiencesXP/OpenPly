@@ -1,6 +1,7 @@
 import type { Route } from '../../logic/router';
 import './puzzles';
 import './practice';
+import './clock';
 import { trainSections, type TrainSectionDeps } from './registry';
 
 /** Train hub. Sections register themselves; the hub owns only navigation and mount lifetimes. */
