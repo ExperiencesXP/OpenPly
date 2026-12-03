@@ -6,6 +6,7 @@ import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
 import { classLabel } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
+import { scrollBehavior } from './motion';
 
 function isHighlighted(s: AppState, p: PlyAnalysis): boolean {
   if (!isKeyClass(p.class)) return false;
@@ -108,8 +109,8 @@ export class MoveList {
     const margin = 28;
     const area = b.getBoundingClientRect();
     const r = btn.getBoundingClientRect();
-    if (r.top < area.top + margin) b.scrollBy({ top: r.top - (area.top + margin), behavior: 'smooth' });
-    else if (r.bottom > area.bottom - margin) b.scrollBy({ top: r.bottom - (area.bottom - margin), behavior: 'smooth' });
+    if (r.top < area.top + margin) b.scrollBy({ top: r.top - (area.top + margin), behavior: scrollBehavior() });
+    else if (r.bottom > area.bottom - margin) b.scrollBy({ top: r.bottom - (area.bottom - margin), behavior: scrollBehavior() });
   }
 }
 
@@ -164,7 +165,7 @@ export class MoveStrip {
     if (chip) {
       chip.classList.add('is-current');
       const left = chip.offsetLeft - this.track.offsetLeft - this.track.clientWidth / 2 + chip.offsetWidth / 2;
-      this.track.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
-    } else this.track.scrollTo({ left: 0, behavior: 'smooth' });
+      this.track.scrollTo({ left: Math.max(0, left), behavior: scrollBehavior() });
+    } else this.track.scrollTo({ left: 0, behavior: scrollBehavior() });
   }
 }

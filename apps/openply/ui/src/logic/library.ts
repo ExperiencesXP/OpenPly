@@ -2,6 +2,7 @@ import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, 
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
+import { formatNumber, formatShortDate, t, tn } from '../i18n';
 
 /** Pure library logic: filters to queries, row facts, formatting, the virtual window. */
 
@@ -216,29 +217,27 @@ export function speedLabel(speed: string | null | undefined): string {
   return speed ? (SPEED_LABEL[speed] ?? speed) : '';
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `21 Nov 2026`, or `21 Nov` within the current year; empty when the game has no date. */
 export function formatPlayed(ms: number | null | undefined, now = Date.now()): string {
   if (ms == null) return '';
   const d = new Date(ms);
-  const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? '' : ` ${d.getFullYear()}`}`;
+  return formatShortDate(d.getTime(), now);
 }
 
 /** `"just now"`, `"5 min ago"`, `"3 h ago"`, `"2 d ago"`, else the date. */
 export function formatAgo(ms: number | null | undefined, now = Date.now()): string {
-  if (ms == null) return 'never';
+  if (ms == null) return t('time.never');
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 45) return 'just now';
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 86400 * 14) return `${Math.round(s / 86400)} d ago`;
+  if (s < 45) return t('time.justNow');
+  if (s < 3600) return tn('time.minutesAgo', Math.max(1, Math.round(s / 60)));
+  if (s < 86400) return tn('time.hoursAgo', Math.round(s / 3600));
+  if (s < 86400 * 14) return tn('time.daysAgo', Math.round(s / 86400));
   return formatPlayed(ms, now);
 }
 
 export function formatCount(n: number): string {
-  return n.toLocaleString('en-US');
+  return formatNumber(n);
 }
 
 export function formatLibraryCount(n: number): string {

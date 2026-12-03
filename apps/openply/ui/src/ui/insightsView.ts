@@ -24,6 +24,8 @@ import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
+import { scrollBehavior } from './motion';
+import { formatNumber } from '../i18n';
 
 interface Deps {
   source: AppSource;
@@ -239,7 +241,7 @@ export class InsightsView {
     const count = this.host.querySelector<HTMLElement>('#insCount');
     if (count) {
       const r = this.report;
-      count.textContent = r && r.games_considered > 0 ? `${r.games_considered.toLocaleString('en-US')} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
+      count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
     }
     this.host.querySelector<HTMLElement>('#insTools')?.toggleAttribute('hidden', s.kind === 'empty-archive');
     this.paintAccuracyMethod();
@@ -259,7 +261,7 @@ export class InsightsView {
             stickyOffset: this.stickyNavHeight(),
             gap: 12,
           }),
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          behavior: scrollBehavior(),
         });
       }
       el?.classList.add('is-flash');
@@ -556,7 +558,7 @@ export class InsightsView {
         stickyOffset: this.stickyNavHeight(),
         gap: 12,
       }),
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      behavior: scrollBehavior(),
     });
     this.markSection(id);
     el.querySelector<HTMLElement>('h2')?.focus?.({ preventScroll: true });
@@ -614,7 +616,7 @@ export class InsightsView {
       },
     );
     this.queue.start();
-    this.deps.toast(`Analysing ${ids.length.toLocaleString('en-US')} ${ids.length === 1 ? 'game' : 'games'} in the background`);
+    this.deps.toast(`Analysing ${formatNumber(ids.length)} ${ids.length === 1 ? 'game' : 'games'} in the background`);
   }
 
   private onProgress(p: AnalysisProgress): void {

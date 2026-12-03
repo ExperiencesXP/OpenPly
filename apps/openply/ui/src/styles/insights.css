@@ -345,7 +345,7 @@
   background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 .ins-glance[data-tone='strong'] .ins-glance-icon {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--accent-soft);
 }
 .ins-glance-text {
@@ -527,7 +527,7 @@
   height: 56px;
   border-radius: 16px;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--primary-text);
   flex: none;
   margin-bottom: var(--sp-2);
 }
@@ -649,7 +649,7 @@
   height: 28px;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-bold);
   font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
@@ -683,7 +683,7 @@
   font-weight: var(--fw-bold);
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--primary);
+  color: var(--primary-text);
   margin-bottom: 2px;
 }
 .ins-do p {
@@ -725,7 +725,7 @@
 }
 .ins-impact {
   background: var(--accent-soft);
-  color: var(--primary-hover);
+  color: var(--primary-text);
   border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
   text-transform: none;
   letter-spacing: 0.01em;
@@ -997,7 +997,7 @@
   font-size: var(--fs-xs);
 }
 .ins-tip .ins-tip-go {
-  color: var(--primary-hover);
+  color: var(--primary-text);
 }
 .ins-tip:hover {
   background: var(--surface-hover);
@@ -1015,7 +1015,7 @@
   border-color: color-mix(in srgb, var(--primary) 70%, var(--border));
 }
 .ins-chart[data-locked='true'] .ins-tip-pin {
-  color: var(--primary-hover);
+  color: var(--primary-text);
 }
 .ch-cursor.is-locked .ch-cursor-line {
   stroke: var(--primary);
@@ -1133,7 +1133,7 @@
 .ins-sort-ind {
   display: inline-grid;
   width: 12px;
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .ins-table th[aria-sort='ascending'] .ins-sort,
 .ins-table th[aria-sort='descending'] .ins-sort {

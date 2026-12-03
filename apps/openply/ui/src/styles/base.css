@@ -134,7 +134,7 @@ code {
   opacity: 0.35;
 }
 .icon-btn.is-on {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 ::-webkit-scrollbar {

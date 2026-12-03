@@ -5,6 +5,7 @@ import type { Route } from '../logic/router';
 import type { AccountsModel } from '../state/accounts';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
+import { scrollBehavior } from './motion';
 
 interface Deps {
   source: AppSource;
@@ -52,7 +53,7 @@ export class ImportView {
               <textarea id="impText" spellcheck="false" autocomplete="off" aria-label="PGN text" placeholder="[Event &quot;Rated blitz game&quot;]&#10;[White &quot;you&quot;]&#10;[Black &quot;opponent&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 ..."></textarea>
               <div class="dz-hint" aria-hidden="true">${icons.file(26)}<b>Drop a .pgn file here</b><span>or paste text above</span></div>
             </div>
-            <div class="imp-chips" id="impChips" aria-label="Files to import"></div>
+            <div class="imp-chips" id="impChips" role="group" aria-label="Files to import"></div>
             <div class="imp-row">
               <label class="sel sel-inline"><span class="sr-only">Where the games were played</span><select id="impHint" aria-label="Where the games were played"><option value="">Detect the platform</option><option value="chesscom">chess.com</option><option value="lichess">Lichess</option><option value="otb">Over the board</option><option value="unknown">Other</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
               <button class="chip-btn" id="impPick" type="button">${icons.file(14)}<span>Choose files</span></button>
@@ -263,7 +264,7 @@ export class ImportView {
       this.busy = false;
       this.render();
       this.renderMeta();
-      this.els.result.querySelector<HTMLElement>('.imp-result')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      this.els.result.querySelector<HTMLElement>('.imp-result')?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
     }
   }
 }
