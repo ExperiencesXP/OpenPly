@@ -1,13 +1,14 @@
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, ReviewSettings, Score } from '../data/types';
-import { AnalysisTree, treeFromText, type AnalysisNode } from '../logic/analysisTree';
+import { AnalysisTree, normaliseFen, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { makeBranchFeedback } from '../logic/branch';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import type { Route } from '../logic/router';
 import { checkTablebaseEligibility } from '../logic/tablebase';
 import { AnalysisBoard } from './analysisBoard';
 import { DepthStabilityPanel } from './depthStability';
+import { BoardEditor } from './boardEditor';
 import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
@@ -116,6 +117,7 @@ export class AnalysisView {
   private lastRouteFen = '';
   private stabilityPanel: DepthStabilityPanel | null = null;
   private stabilityMarks = new Map<string, StabilityStatus>();
+  private editor: BoardEditor | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -136,7 +138,8 @@ export class AnalysisView {
               <input type="checkbox" id="anEngine" checked><span class="an-switch-track" aria-hidden="true"></span><span>Engine</span>
             </label>
             <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
-            <button class="icon-btn" data-an="load" aria-label="Load a FEN or PGN" title="Load a FEN or PGN">${icons.file(20)}</button>
+            <button class="icon-btn" data-an="editBoard" aria-label="Edit board" title="Edit board">${icons.edit(20)}</button>
+            <button class="icon-btn" data-an="load" aria-label="Paste a FEN or PGN" title="Paste a FEN or PGN">${icons.file(20)}</button>
             <button class="icon-btn" data-an="copyPgn" aria-label="Copy the PGN" title="Copy the PGN">${icons.download(20)}</button>
             <button class="icon-btn" data-an="stability" aria-label="Depth stability" title="Depth stability">${icons.clock(20)}</button>
             <button class="icon-btn" data-an="reset" aria-label="New board from the starting position" title="New board">${icons.retry(20)}</button>
@@ -145,7 +148,7 @@ export class AnalysisView {
         <div class="an-load" id="anLoad" hidden>
           <label for="anLoadText">Paste a FEN or a PGN</label>
           <textarea id="anLoadText" rows="3" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
-          <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply">Load</button><button class="chip-btn" data-an="load">Cancel</button></div>
+          <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply">Load</button><button class="chip-btn" data-an="openEditor">Open board editor</button><button class="chip-btn" data-an="load">Cancel</button></div>
         </div>
         <div class="an-body">
           <section class="an-board-col" aria-label="Board">
@@ -167,9 +170,10 @@ export class AnalysisView {
             <section class="an-card an-stability" id="anStability" hidden></section>
             <section class="an-card an-tb" id="anTablebase" hidden></section>
             <div class="an-explorer" id="anExplorer"></div>
-            <div class="an-fen"><label for="anFen">FEN</label><input id="anFen" spellcheck="false" autocomplete="off"></div>
+            <div class="an-fen"><label for="anFen">FEN</label><input id="anFen" spellcheck="false" autocomplete="off"><button class="chip-btn" data-an="copyFen" title="Copy the FEN">Copy FEN</button></div>
           </aside>
         </div>
+        <div id="anEditor"></div>
       </div>`;
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
@@ -224,6 +228,33 @@ export class AnalysisView {
   openFen(fen: string): void {
     const tree = treeFromText(fen);
     if (tree) this.reset(tree);
+  }
+
+  /** The visual board editor, lazily built on its own overlay host inside the analysis root. */
+  private openEditor(): void {
+    if (!this.editor) {
+      const source = this.deps.source;
+      this.editor = new BoardEditor(this.$('anEditor'), {
+        onApply: (fen) => {
+          const normalised = normaliseFen(fen);
+          if (!normalised) {
+            this.deps.toast('That position is not legal');
+            return;
+          }
+          this.reset(new AnalysisTree(normalised));
+          this.render();
+        },
+        onClose: () => { /* the editor is a separate overlay; nothing to restore here */ },
+        currentFen: () => this.tree.current.fen,
+        validateRemote: source.validatePosition
+          ? (fen) =>
+              source.validatePosition!(fen).then((r) =>
+                r.valid ? [] : r.errors.length ? r.errors : ['The desktop backend rejected that position.'],
+              )
+          : undefined,
+      });
+    }
+    this.editor.open();
   }
 
   private reset(tree: AnalysisTree): void {
@@ -294,6 +325,19 @@ export class AnalysisView {
       case 'stability': this.stabilityPanel?.toggle(); break;
       case 'promote': this.tree.promote(target.closest<HTMLElement>('[data-id]')?.dataset['id'] ?? this.tree.current.id); break;
       case 'delete': this.tree.remove(this.tree.current.id); break;
+      case 'editBoard':
+        this.openEditor();
+        return;
+      case 'openEditor':
+        this.$('anLoad').hidden = true;
+        this.openEditor();
+        return;
+      case 'copyFen':
+        void navigator.clipboard?.writeText(this.tree.current.fen).then(
+          () => this.deps.toast('FEN copied'),
+          () => this.deps.toast('Could not copy the FEN'),
+        );
+        return;
       case 'load': {
         const panel = this.$('anLoad');
         panel.hidden = !panel.hidden;

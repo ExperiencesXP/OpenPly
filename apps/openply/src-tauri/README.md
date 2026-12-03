@@ -41,6 +41,29 @@ from `apps/openply` (the parent of `src-tauri`), which is where the `ui/` projec
 Logs go to stderr; `OPENPLY_LOG=debug` raises the level. Startup logs `archive opened` and
 `engine discovered` with the candidates, which is what the smoke test checks.
 
+## Platforms and releases
+
+`.github/workflows/checks.yml` runs on every pull request: Windows (UI tests and build, workspace tests, app build),
+Linux on `ubuntu-24.04` (the same, plus the UI accessibility audit and a debug `.deb` whose contents are checked) and,
+when the repository variable `OPENPLY_MACOS` is `true`, macOS (tests and an unsigned debug `.app`).
+
+`.github/workflows/release.yml` builds on a `v*` tag: NSIS and MSI on Windows, `.deb` and AppImage on Linux, and with
+`OPENPLY_MACOS=true` one signed, notarized and stapled `.dmg` per architecture (`aarch64`, `x64`). The macOS job
+needs these secrets, and fails early, naming the missing ones, if any are absent:
+
+| Secret | What it is |
+| --- | --- |
+| `APPLE_CERTIFICATE` | base64 of the *Developer ID Application* certificate and key (`.p12`) |
+| `APPLE_CERTIFICATE_PASSWORD` | the `.p12` password |
+| `APPLE_ID` | the Apple ID notarization runs as |
+| `APPLE_PASSWORD` | an app-specific password for that Apple ID |
+| `APPLE_TEAM_ID` | the 10-character team id |
+
+Tauri signs the `.app` with the hardened runtime and notarizes and staples it; the workflow then signs, notarizes and
+staples the `.dmg` itself and checks both with `spctl`, `codesign --verify --deep --strict` and `stapler validate`
+before uploading. DMG names carry the arch token the updater matches (`select_release_asset`). The publish job waits
+for the macOS job when it runs and goes ahead without it when it is skipped.
+
 ## Where state lives
 
 Everything is in the archive both the app and `openply-link` open:

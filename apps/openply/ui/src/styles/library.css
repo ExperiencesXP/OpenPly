@@ -1,4 +1,31 @@
 /* Library: toolbar, filters, windowed game list. */
+.lr-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rv-st {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.rv-st-in-review {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 34%, transparent);
+}
+.rv-st-reviewed {
+  background: color-mix(in srgb, var(--c-best, #52b788) 16%, transparent);
+  color: var(--c-best, #52b788);
+  border: 1px solid color-mix(in srgb, var(--c-best, #52b788) 34%, transparent);
+}
 #view-library {
   container-type: inline-size;
 }
@@ -305,7 +332,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--primary);
+  color: var(--primary-text);
   font: inherit;
   cursor: pointer;
   white-space: nowrap;

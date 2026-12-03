@@ -74,7 +74,8 @@
   --primary-hover: #95c75f;
   --primary-press: #6a9a3d;
   --primary-edge: #45753c;
-  --on-primary: #ffffff;
+  /* Ink on a filled primary control. Dark, not white: white on #81b64c is 2.4:1 (WCAG AA needs 4.5). */
+  --on-primary: #10200a;
 }
 
 /* ---- Dark theme (default) ---- */
@@ -90,7 +91,11 @@
   --border-strong: #4b4944;
   --text: #f2f1ef;
   --text-muted: #bab9b6;
-  --text-faint: #8b8987;
+  --text-faint: #a6a49f;
+  /* Green used as text (links, active tabs, kickers); --primary stays the fill. */
+  --primary-text: #8cc256;
+  --book-text: #d5a47d;
+  --on-loss: #1f1d1a;
   --focus: #9cd16a;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -105,6 +110,9 @@
   --accent-soft: rgba(129, 182, 76, 0.14);
   --coach-bg: #2b2a27;
   --overlay: rgba(14, 13, 12, 0.62);
+  /* Outcome colours lifted so they read as text on every dark surface (4.5:1). */
+  --loss: #ff8273;
+  --draw: #aaa8a4;
 }
 
 /* ---- Light theme ---- */
@@ -118,8 +126,11 @@
   --border: #dcd9d3;
   --border-strong: #c9c5be;
   --text: #2a2825;
-  --text-muted: #5e5b56;
-  --text-faint: #8a8680;
+  --text-muted: #4d4a45;
+  --text-faint: #64615b;
+  --primary-text: #356a14;
+  --book-text: #7a4a1c;
+  --on-loss: #ffffff;
   --focus: #4f8a1f;
   --shadow: 0 6px 24px rgba(40, 36, 30, 0.14);
   --shadow-sm: 0 1px 2px rgba(40, 36, 30, 0.12);
@@ -132,10 +143,10 @@
   --eval-black: #403d39;
   --eval-white: #fbfaf8;
   --accent-soft: rgba(106, 154, 61, 0.14);
-  --win: #3f7a1a;
-  --loss: #b9372a;
-  --draw: #6b6862;
-  --warn: #9a5b00;
+  --win: #356a14;
+  --loss: #b2341f;
+  --draw: #64615b;
+  --warn: #855000;
   --coach-bg: #ffffff;
   --overlay: rgba(40, 36, 30, 0.4);
 }

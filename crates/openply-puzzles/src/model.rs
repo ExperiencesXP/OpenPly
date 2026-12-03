@@ -83,6 +83,9 @@ pub struct PuzzleQuery {
     pub max_rating: Option<i32>,
     /// For game-derived puzzles, only rows whose review is due by this Unix-ms timestamp.
     pub due_before: Option<i64>,
+    /// Also consider game-derived puzzles that have never been attempted.
+    #[serde(default)]
+    pub include_unseen: bool,
     #[serde(default)]
     pub speed_filter: PuzzleSpeedFilter,
     pub limit: usize,
@@ -96,6 +99,7 @@ impl Default for PuzzleQuery {
             min_rating: None,
             max_rating: None,
             due_before: None,
+            include_unseen: false,
             speed_filter: PuzzleSpeedFilter::Any,
             limit: 50,
         }

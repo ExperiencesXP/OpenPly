@@ -14,6 +14,7 @@ path = "src/main.rs"
 openply-core = { workspace = true }
 openply-analysis = { workspace = true }
 openply-engine = { workspace = true }
+openply-insights = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

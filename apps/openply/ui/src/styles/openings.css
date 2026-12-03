@@ -34,7 +34,7 @@
   padding: 2px 5px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
-  color: var(--c-book);
+  color: var(--book-text);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-bold);
@@ -75,7 +75,7 @@
 .opening-explorer-toggle:hover,
 .opening-explorer-toggle[aria-expanded='true'] {
   background: var(--accent-soft);
-  color: var(--primary-hover);
+  color: var(--primary-text);
 }
 .opening-explorer {
   position: relative;
@@ -120,7 +120,7 @@
   text-decoration: none;
 }
 .ox-source:hover {
-  color: var(--primary-hover);
+  color: var(--primary-text);
 }
 .ox-loading {
   display: block;
@@ -183,7 +183,7 @@
   font-size: var(--fs-sm);
 }
 .ox-move-main strong {
-  color: var(--primary-hover);
+  color: var(--primary-text);
 }
 .ox-move-main small {
   overflow: hidden;
@@ -219,6 +219,8 @@
 }
 .ox-evidence {
   display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   gap: 4px;
   max-width: 100%;
   padding: 2px 5px;
@@ -228,7 +230,7 @@
   font-size: var(--fs-2xs) !important;
 }
 .ox-evidence:hover {
-  color: var(--primary-hover);
+  color: var(--primary-text);
 }
 .ox-evidence span {
   overflow: hidden;
