@@ -103,7 +103,7 @@
 }
 .puzzle-controls button:hover, .rush-lengths button:hover, .puzzle-theme-grid button:hover { background: #45423e; }
 .puzzle-controls button:disabled { opacity: .35; }
-.puzzle-controls .btn-primary, .btn-primary.puzzle-main-action { color: #fff; background: #81b64c; box-shadow: 0 3px 0 #5f8e36; }
+.puzzle-controls .btn-primary, .btn-primary.puzzle-main-action { color: var(--on-primary); background: #81b64c; box-shadow: 0 3px 0 #5f8e36; }
 .puzzle-main-action { width: 100%; min-height: 42px; margin-top: 14px; }
 .puzzle-origin {
   display: inline-flex;
@@ -118,8 +118,8 @@
 .puzzle-line { padding-top: 12px; border-top: 1px solid rgb(255 255 255 / 8%); }
 .puzzle-line ol { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; max-height: 150px; margin-top: 8px; overflow-y: auto; }
 .puzzle-line li { color: #e2dfdb; font-size: 13px; font-variant-numeric: tabular-nums; }
-.puzzle-line li span { display: inline-block; min-width: 24px; color: #85827d; }
-.puzzle-line li.is-empty { grid-column: 1 / -1; color: #77746f; }
+.puzzle-line li span { display: inline-block; min-width: 24px; color: #a09d98; }
+.puzzle-line li.is-empty { grid-column: 1 / -1; color: #a09d98; }
 .puzzle-reveal { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgb(255 255 255 / 8%); }
 .puzzle-reveal > strong { font-size: 23px; }
 .puzzle-reveal > span { color: #92908a; font-size: 11px; }
