@@ -229,21 +229,25 @@ mod tests {
 
     #[test]
     fn the_opener_receives_the_url_as_one_argument() {
-        let url = "openply://game/chesscom:1";
-        let (program, args) = opener_command(url);
+        let (program, args) = opener_command("openply://game/chesscom:1");
+        // The URL is always the last argument, whole, and nothing else carries it.
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("openply://game/chesscom:1")
+        );
+        assert_eq!(args.iter().filter(|a| a.contains("openply://")).count(), 1);
         if cfg!(target_os = "windows") {
             assert_eq!(program, "rundll32.exe");
-            assert_eq!(args, ["url.dll,FileProtocolHandler", url]);
-        } else {
             assert_eq!(
-                program,
-                if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                }
+                args,
+                ["url.dll,FileProtocolHandler", "openply://game/chesscom:1"]
             );
-            assert_eq!(args, [url]);
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(program, "open");
+            assert_eq!(args.len(), 1);
+        } else {
+            assert_eq!(program, "xdg-open");
+            assert_eq!(args.len(), 1);
         }
     }
 }

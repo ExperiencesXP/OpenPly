@@ -14,6 +14,7 @@ import type {
 import type { Color, Speed } from '../data/types';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
+import { formatNumber } from '../i18n';
 
 export { PERIODS, type PeriodKey };
 
@@ -166,7 +167,7 @@ export function singular(unit: string): string {
 /** `40 games`. */
 export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
   const unit = c.n === 1 ? singular(c.n_unit) : c.n_unit;
-  return `${c.n.toLocaleString('en-US')} ${unit}`;
+  return `${formatNumber(c.n)} ${unit}`;
 }
 
 /** One line telling what is missing before a claim can be established, or null. */
