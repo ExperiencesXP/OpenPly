@@ -227,6 +227,7 @@ function focusCard(f: FocusItem, claim: Claim | undefined, r: InsightsReport, no
     ${claim ? `<div class="ins-evidence">${claim.baseline != null || claim.basis === 'tested' ? intervalBar(claim.effect, claim.ci_low, claim.ci_high) : ''}<span>${esc(evidenceLine(claim))}</span></div>` : ''}
     <div class="ins-focus-games"><span class="ins-label">Example games</span>${gameChips(f.example_ids, r, now, 3)}</div>
     <button class="chip-btn ins-focus-more" data-action="goto-claim" data-id="${esc(f.claim_id)}">See all ${claim ? claim.game_ids.length.toLocaleString('en-US') : ''} games behind it</button>
+    ${claim?.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(claim.id)}">Train this</button>` : ''}
   </article>`;
 }
 
@@ -388,10 +389,10 @@ function scoreBar(score: number, low: number, high: number): string {
 }
 
 function openingRow(o: OpeningRow, key: string, open: boolean, r: InsightsReport, now: number, variations: OpeningRow[]): string {
-  const variationDetails = variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">Variations</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? 'game' : 'games'}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}</div></div>`).join('')}</div>` : '';
+  const variationDetails = variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">Variations</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? 'game' : 'games'}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}<button class="chip-btn" data-action="train-opening" data-key="${esc(`${v.color}:${v.name}`)}">Train this</button></div></div>`).join('')}</div>` : '';
   const examples = open ? `<tr class="ins-row-more"><td colspan="5">${variationDetails}<div class="ins-games"><span class="ins-label">Games in this opening, worst results first</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
   const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
-  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small></td></tr>${examples}`;
+  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">Train this</button></td></tr>${examples}`;
 }
 
 export function renderOpenings(r: InsightsReport, s: RenderState): string {
@@ -521,7 +522,7 @@ export function renderRecurringPositions(r: InsightsReport): string {
     }).join('');
     return `<article class="ins-card ins-recurring">
       <div><span class="ins-recurring-board" aria-hidden="true" data-fen-after="${esc(position.fen)}" data-color="${color}"></span>
-        <p>${plural(position.games, 'game', 'games')} · ${color === 'b' ? 'Black' : 'White'} to move</p></div>
+        <p>${plural(position.games, 'game', 'games')} · ${color === 'b' ? 'Black' : 'White'} to move</p><button class="chip-btn" data-action="train-position" data-fen="${esc(position.fen)}">Train this</button></div>
       <div class="ins-recurring-table"><table aria-label="Moves from this position"><thead><tr><th>Move</th><th>Games</th><th>Mean loss</th><th>Review examples</th></tr></thead><tbody>${choices}</tbody></table></div>
     </article>`;
   }).join('');
@@ -601,6 +602,7 @@ function claimCard(c: Claim, r: InsightsReport, s: RenderState): string {
     <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span><span class="ins-status" data-status="${c.status}" title="${esc(STATUS_HINT[c.status])}">${STATUS_LABEL[c.status]}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(c.title)}</h3></header>
     <p class="ins-claim-body">${esc(c.body)}</p>
     ${c.action ? `<div class="ins-do"><b>What to do</b><p>${esc(c.action)}</p></div>` : ''}
+    ${c.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(c.id)}">Train this</button>` : ''}
     <div class="ins-evidence">${c.basis === 'tested' ? intervalBar(c.effect, c.ci_low, c.ci_high) : ''}<span class="ins-ev-main"><b>${esc(formatEffect(c))}</b>${c.basis === 'tested' && c.baseline != null ? ' against the rest' : ''}</span><span class="ins-ev-meta">${esc(formatN(c))}${interval ? ` \u00b7 ${esc(interval)}` : ''}${c.basis === 'descriptive' ? ' \u00b7 counted, not tested' : ''}</span></div>
     ${need ? `<p class="ins-need">${esc(need)}.</p>` : ''}
     <div class="ins-games"><span class="ins-label">${open ? `${Math.min(200, c.game_ids.length)} of ${c.game_ids.length.toLocaleString('en-US')} games` : 'Example games'}</span><div class="ins-chips">${gameChips(ids, r, s.now, 200)}</div>${more ? `<button class="chip-btn" data-action="toggle-games" data-id="${esc(c.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${c.game_ids.length.toLocaleString('en-US')} games`}</button>` : ''}</div>

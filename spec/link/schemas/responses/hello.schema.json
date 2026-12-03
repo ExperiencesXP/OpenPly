@@ -121,7 +121,8 @@
           "analysis.fetch",
           "insights.summary",
           "app.open",
-          "live.sealed"
+          "live.sealed",
+          "game.status"
         ]
       }
     },

@@ -16,7 +16,7 @@ use openply_coach::{
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
-    UpsertOutcome,
+    ReviewProgress, ReviewStatus, UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -28,6 +28,8 @@ use openply_import::lichess::LichessClient;
 use openply_link::manifest::{InstallReport, NativeHost};
 use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
+use shakmaty::fen::Fen;
+use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 
 use crate::bundle::{ReviewBundle, build_bundle_with_addressing};
 use crate::puzzles::DownloadControl;
@@ -81,6 +83,10 @@ pub struct GameListItem {
     pub analysis_depth: Option<u16>,
     /// Plies played (moves, not move pairs).
     pub ply_count: u16,
+    /// User's review progress state, distinct from engine analysis coverage.
+    pub review_status: ReviewStatus,
+    pub review_examined_count: u32,
+    pub review_total_count: u32,
 }
 
 impl GameListItem {
@@ -126,6 +132,9 @@ impl GameListItem {
             favourite: summary.favourite,
             analysis_depth: summary.analysis_depth,
             ply_count: summary.ply_count,
+            review_status: summary.review_status,
+            review_examined_count: summary.review_examined_count,
+            review_total_count: summary.review_total_count,
         }
     }
 }
@@ -158,6 +167,14 @@ pub struct EditablePgn {
 pub struct PgnEditOutcome {
     analysis_invalidated: bool,
     original_pgn: Option<String>,
+}
+
+/// What `validate_position` answers: every reason a setup is not a legal standard-chess position.
+/// `errors` is empty when `valid` is true.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PositionValidation {
+    pub valid: bool,
+    pub errors: Vec<String>,
 }
 
 /// What `import_pgn` did, per game.
@@ -352,6 +369,12 @@ impl Backend {
         engine.set_threads(resolve_threads(
             settings.get().engine_threads.or(Some(threads)),
             max_threads(),
+        ));
+        // The Link host (a separate process) reads the queue from the archive to tell the
+        // browser extension which games are queued.
+        let events: Arc<dyn EventSink> = Arc::new(crate::link_queue::QueuePublisher::start(
+            events,
+            archive.clone(),
         ));
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         Ok(Backend {
@@ -548,6 +571,28 @@ impl Backend {
     /// Replace the saved review positions with the UI's list, in one archive transaction.
     pub fn save_review_bookmarks(&self, items: &[ReviewBookmark]) -> Result<(), AppError> {
         lock(&self.archive).replace_review_bookmarks(items, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Return one game's persisted review session progress.
+    pub fn review_progress(&self, game_id: &str) -> Result<Option<ReviewProgress>, AppError> {
+        Ok(lock(&self.archive).get_review_progress(game_id)?)
+    }
+
+    /// Return all persisted review sessions, newest first.
+    pub fn list_review_progress(&self) -> Result<Vec<ReviewProgress>, AppError> {
+        Ok(lock(&self.archive).list_review_progress()?)
+    }
+
+    /// Persist or update one game's review session progress.
+    pub fn save_review_progress(&self, progress: &ReviewProgress) -> Result<(), AppError> {
+        lock(&self.archive).save_review_progress(progress, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Reset one game's review session progress back to unreviewed.
+    pub fn reset_review_progress(&self, game_id: &str) -> Result<(), AppError> {
+        lock(&self.archive).delete_review_progress(game_id)?;
         Ok(())
     }
 
@@ -937,6 +982,73 @@ impl Backend {
             .as_ref()
             .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
+    /// Authoritative position-legality check for the board editor: parses the FEN with shakmaty and
+    /// explains every reason the setup is not a legal standard-chess position.
+    pub fn validate_position(&self, fen: &str) -> PositionValidation {
+        let parsed = match Fen::from_ascii(fen.trim().as_bytes()) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                return PositionValidation {
+                    valid: false,
+                    errors: vec![error.to_string()],
+                };
+            }
+        };
+        match Chess::from_setup(parsed.into_setup(), CastlingMode::Standard) {
+            Ok(_) => PositionValidation {
+                valid: true,
+                errors: Vec::new(),
+            },
+            Err(error) => {
+                let kinds = error.kinds();
+                let mut errors = Vec::new();
+                let mut push = |kind: PositionErrorKinds, message: &str| {
+                    if kinds.contains(kind) {
+                        errors.push(message.to_string());
+                    }
+                };
+                push(PositionErrorKinds::EMPTY_BOARD, "The board is empty.");
+                push(PositionErrorKinds::MISSING_KING, "Both sides need a king.");
+                push(PositionErrorKinds::TOO_MANY_KINGS, "A side has more than one king.");
+                push(
+                    PositionErrorKinds::PAWNS_ON_BACKRANK,
+                    "Pawns cannot stand on the first or last rank.",
+                );
+                push(
+                    PositionErrorKinds::INVALID_CASTLING_RIGHTS,
+                    "Castling rights require the king and rook on their original squares.",
+                );
+                push(
+                    PositionErrorKinds::INVALID_EP_SQUARE,
+                    "The en-passant square is not valid for this position.",
+                );
+                push(
+                    PositionErrorKinds::OPPOSITE_CHECK,
+                    "The side that just moved cannot leave itself in check.",
+                );
+                push(
+                    PositionErrorKinds::IMPOSSIBLE_CHECK,
+                    "The check on the king could not have arisen legally.",
+                );
+                push(
+                    PositionErrorKinds::TOO_MUCH_MATERIAL,
+                    "The material on the board cannot arise in a legal game.",
+                );
+                push(
+                    PositionErrorKinds::VARIANT,
+                    "This position is not legal in standard chess.",
+                );
+                if errors.is_empty() {
+                    errors.push(format!("{error}"));
+                }
+                PositionValidation {
+                    valid: false,
+                    errors,
+                }
+            }
+        }
     }
 
     /// Queue status, or - for a game that is not queued any more - the stored analysis' status.
@@ -2377,6 +2489,43 @@ mod tests {
         assert_eq!(lock(&backend.queue.state()).pending(), 0);
     }
 
+    #[test]
+    fn validate_position_accepts_the_start_position() {
+        let (_dir, backend) = backend();
+        let result = backend.validate_position(START_FEN);
+        assert!(result.valid, "{:?}", result.errors);
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn validate_position_explains_missing_kings_bad_ep_and_parse_errors() {
+        let (_dir, backend) = backend();
+
+        let missing = backend
+            .validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
+        assert!(!missing.valid);
+        assert!(
+            missing
+                .errors
+                .contains(&"Both sides need a king.".to_string()),
+            "{:?}",
+            missing.errors
+        );
+
+        let bad_ep =
+            backend.validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq e3 0 1");
+        assert!(!bad_ep.valid);
+        assert!(
+            bad_ep.errors.iter().any(|e| e.contains("en-passant")),
+            "{:?}",
+            bad_ep.errors
+        );
+
+        let malformed = backend.validate_position("not a fen");
+        assert!(!malformed.valid);
+        assert_eq!(malformed.errors.len(), 1);
+    }
+
     #[tokio::test]
     async fn analyse_position_returns_the_scripted_engines_side_to_move_lines() {
         let (_dir, backend) = backend();
@@ -2910,6 +3059,27 @@ mod tests {
         assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
         backend.save_review_bookmarks(&[]).unwrap();
         assert!(backend.review_bookmarks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn review_progress_persists_through_the_backend() {
+        let (_dir, backend) = backend();
+        assert!(backend.review_progress("lichess:abc").unwrap().is_none());
+        let item = ReviewProgress {
+            game_id: "lichess:abc".into(),
+            status: ReviewStatus::InReview,
+            key_moments_total: 4,
+            examined_plies: vec![10, 16],
+            examined_variations: vec!["10:best".into()],
+            examined_explanations: vec![10],
+            last_ply: Some(16),
+            updated_at: 1_000,
+        };
+        backend.save_review_progress(&item).unwrap();
+        assert_eq!(backend.review_progress("lichess:abc").unwrap(), Some(item.clone()));
+        assert_eq!(backend.list_review_progress().unwrap(), vec![item]);
+        backend.reset_review_progress("lichess:abc").unwrap();
+        assert!(backend.review_progress("lichess:abc").unwrap().is_none());
     }
 
     #[test]
