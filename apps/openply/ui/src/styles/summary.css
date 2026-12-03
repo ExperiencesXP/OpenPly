@@ -160,7 +160,7 @@
 }
 .you,
 .you-btn.is-me {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--accent-soft);
   border: 1px solid transparent;
 }
@@ -174,7 +174,7 @@
 }
 .you-btn:hover,
 .you-btn:focus-visible {
-  color: var(--primary);
+  color: var(--primary-text);
   border-color: var(--primary);
   background: var(--accent-soft);
 }
@@ -194,7 +194,7 @@
 }
 .acc-adj {
   font-size: var(--fs-xs);
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-bold);
 }
 .acc-label {

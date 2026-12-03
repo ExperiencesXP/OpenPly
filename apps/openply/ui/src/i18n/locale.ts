@@ -1,0 +1,137 @@
+/**
+ * The locale OpenPly formats numbers and dates in, and the cached `Intl` formatters built on it.
+ *
+ * Two separate questions:
+ * - Which *language* the interface text is in: always one of the catalogs in `messages.ts`
+ *   (English for now), the best match for the system's preferred languages.
+ * - Which *locale* numbers and dates follow: the system's own, unchanged, so a German system shows
+ *   `1.234` and `30. Nov.` even while the text is English. That is what a user's OS settings ask for.
+ *
+ * Formatting here never hard-codes `en-US`. Code that needs a stable machine format (PGN dates, file
+ * names) does not use these helpers.
+ */
+
+export const DEFAULT_LOCALE = 'en-GB';
+
+let current = initialLocale();
+const listeners = new Set<(locale: string) => void>();
+const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules | Intl.RelativeTimeFormat>();
+
+function supported(tag: string): string | null {
+  try {
+    return Intl.getCanonicalLocales(tag)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The first valid tag the system prefers, or the default. */
+export function resolveLocale(preferred: readonly (string | null | undefined)[]): string {
+  for (const tag of preferred) {
+    if (!tag) continue;
+    const canonical = supported(tag);
+    if (canonical) return canonical;
+  }
+  return DEFAULT_LOCALE;
+}
+
+function initialLocale(): string {
+  const nav = typeof navigator === 'undefined' ? undefined : navigator;
+  const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('locale');
+  return resolveLocale([query, ...(nav?.languages ?? []), nav?.language]);
+}
+
+export function getLocale(): string {
+  return current;
+}
+
+/** Switches the formatting locale (tests, the browser preview's `?locale=`), and tells listeners. */
+export function setLocale(tag: string): string {
+  const next = resolveLocale([tag]);
+  if (next === current) return current;
+  current = next;
+  cache.clear();
+  for (const listener of listeners) listener(current);
+  return current;
+}
+
+export function onLocaleChange(listener: (locale: string) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function cached<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules | Intl.RelativeTimeFormat>(
+  kind: string,
+  options: object,
+  make: (locale: string) => T,
+): T {
+  const key = `${kind}|${current}|${JSON.stringify(options)}`;
+  let value = cache.get(key) as T | undefined;
+  if (!value) {
+    value = make(current);
+    cache.set(key, value);
+  }
+  return value;
+}
+
+export function numberFormat(options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
+  return cached('n', options, (l) => new Intl.NumberFormat(l, options));
+}
+
+export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return cached('d', options, (l) => new Intl.DateTimeFormat(l, options));
+}
+
+export function pluralRules(): Intl.PluralRules {
+  return cached('p', {}, (l) => new Intl.PluralRules(l));
+}
+
+export function relativeFormat(options: Intl.RelativeTimeFormatOptions = { numeric: 'auto', style: 'short' }): Intl.RelativeTimeFormat {
+  return cached('r', options, (l) => new Intl.RelativeTimeFormat(l, options));
+}
+
+/** `1,234` / `1.234` / `1 234`, by locale. */
+export function formatNumber(n: number, options?: Intl.NumberFormatOptions): string {
+  return numberFormat(options).format(n);
+}
+
+/** A 0..1 share as a percentage: `0.425` → `42.5%` (`42,5 %` in German). */
+export function formatPercent(share: number, maximumFractionDigits = 0): string {
+  return numberFormat({ style: 'percent', maximumFractionDigits }).format(share);
+}
+
+/** A fixed number of decimals in the locale's notation: `81.4` / `81,4`. */
+export function formatDecimal(n: number, digits: number): string {
+  return numberFormat({ minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+}
+
+/** `30 Nov` (or `Nov 30`), with the year when it differs from `now`'s. */
+export function formatShortDate(ms: number, now = Date.now()): string {
+  const sameYear = new Date(ms).getFullYear() === new Date(now).getFullYear();
+  return dateFormat(sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }).format(ms);
+}
+
+/** `30 Nov 2026` (or `Nov 30, 2026`). */
+export function formatMediumDate(ms: number): string {
+  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(ms);
+}
+
+/** `30 Nov` (or `Nov 30`), never with the year: chart ticks. */
+export function formatDayMonth(ms: number): string {
+  return dateFormat({ day: 'numeric', month: 'short' }).format(ms);
+}
+
+/** A short month name, `Nov`, for chart axes. */
+export function formatMonth(ms: number): string {
+  return dateFormat({ month: 'short' }).format(ms);
+}
+
+/** `30 Nov 2026, 14:05` in the locale's order and clock. */
+export function formatDateTime(ms: number): string {
+  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms);
+}
+
+/** The `<html lang>` value: the interface language actually shown. */
+export function documentLanguage(): string {
+  return 'en';
+}

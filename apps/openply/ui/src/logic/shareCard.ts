@@ -4,6 +4,7 @@ import { DEFAULT_CLASS_LABELS } from '../data/types';
 import { resolveClassTokens } from '../ui/format';
 import { describeTimeControl } from './clock';
 import { formatScore, toWhitePov } from './evalmath';
+import { formatMediumDate } from '../i18n';
 
 /**
  * Everything the "Share as image" card shows for one move, as plain data, so the canvas drawing
@@ -33,7 +34,7 @@ export interface ShareCardModel {
 
 function fmtDate(ms: number | null): string {
   if (ms == null) return '';
-  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatMediumDate(ms);
 }
 
 /** Null before the first move or when the move has no coach note (nothing to say on the card). */
