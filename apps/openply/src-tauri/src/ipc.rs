@@ -356,6 +356,16 @@ pub async fn analyse_position(
     state.analyse_position(&fen, depth).await
 }
 
+/// Exact-depth (1..=40) Multi-PV 3 analysis of one position for the depth-stability study.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn analyse_position_exact(
+    state: Shared<'_>,
+    fen: String,
+    depth: u16,
+) -> Result<PositionEval, AppError> {
+    state.analyse_position_exact(&fen, depth).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn engine_status(state: Shared<'_>) -> Result<EngineReport, AppError> {
     Ok(state.engine_status())

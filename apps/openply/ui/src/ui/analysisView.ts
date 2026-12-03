@@ -7,9 +7,11 @@ import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import type { Route } from '../logic/router';
 import { checkTablebaseEligibility } from '../logic/tablebase';
 import { AnalysisBoard } from './analysisBoard';
+import { DepthStabilityPanel } from './depthStability';
 import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
+import type { StabilityStatus } from '../logic/depthStability';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -112,6 +114,8 @@ export class AnalysisView {
   private queue: { fen: string; depth: number }[] = [];
   private inFlight: string | null = null;
   private lastRouteFen = '';
+  private stabilityPanel: DepthStabilityPanel | null = null;
+  private stabilityMarks = new Map<string, StabilityStatus>();
 
   constructor(
     private readonly host: HTMLElement,
@@ -134,6 +138,7 @@ export class AnalysisView {
             <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
             <button class="icon-btn" data-an="load" aria-label="Load a FEN or PGN" title="Load a FEN or PGN">${icons.file(20)}</button>
             <button class="icon-btn" data-an="copyPgn" aria-label="Copy the PGN" title="Copy the PGN">${icons.download(20)}</button>
+            <button class="icon-btn" data-an="stability" aria-label="Depth stability" title="Depth stability">${icons.clock(20)}</button>
             <button class="icon-btn" data-an="reset" aria-label="New board from the starting position" title="New board">${icons.retry(20)}</button>
           </div>
         </header>
@@ -159,6 +164,7 @@ export class AnalysisView {
             <section class="an-card an-engine" id="anEngineCard" aria-label="Evaluation" aria-live="polite"></section>
             <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" aria-label="Moves"></section>
+            <section class="an-card an-stability" id="anStability" hidden></section>
             <section class="an-card an-tb" id="anTablebase" hidden></section>
             <div class="an-explorer" id="anExplorer"></div>
             <div class="an-fen"><label for="anFen">FEN</label><input id="anFen" spellcheck="false" autocomplete="off"></div>
@@ -167,6 +173,21 @@ export class AnalysisView {
       </div>`;
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
+    this.stabilityPanel = new DepthStabilityPanel(this.$('anStability'), {
+      source: this.deps.source,
+      getSettings: () => this.deps.getSettings(),
+      currentLine: () => this.tree.line(),
+      currentNode: () => this.tree.current,
+      rootFen: () => this.tree.root.fen,
+      toast: (message) => this.deps.toast(message),
+      onMarkers: (markers) => {
+        this.stabilityMarks = markers;
+        this.renderMoves();
+      },
+      onNavigate: (id) => {
+        if (this.tree.goTo(id)) this.render();
+      },
+    });
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
     document.addEventListener('keydown', (e) => {
@@ -209,6 +230,8 @@ export class AnalysisView {
     this.tree = tree;
     this.grades.clear();
     this.queue = [];
+    this.stabilityPanel?.clear();
+    this.stabilityMarks = new Map();
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
   }
 
@@ -268,6 +291,7 @@ export class AnalysisView {
       case 'flip': this.orientation = this.orientation === 'w' ? 'b' : 'w'; break;
       case 'reset': this.reset(new AnalysisTree()); break;
       case 'deeper': this.goDeeper(); break;
+      case 'stability': this.stabilityPanel?.toggle(); break;
       case 'promote': this.tree.promote(target.closest<HTMLElement>('[data-id]')?.dataset['id'] ?? this.tree.current.id); break;
       case 'delete': this.tree.remove(this.tree.current.id); break;
       case 'load': {
@@ -505,6 +529,7 @@ export class AnalysisView {
     this.renderCoach();
     this.renderMoves();
     this.renderTablebase();
+    this.stabilityPanel?.refresh();
     this.explorer.update({ fen: node.fen, open: true, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
     if (schedule) this.schedule();
   }
@@ -586,6 +611,18 @@ export class AnalysisView {
     el.innerHTML = `<header class="an-coach-head">${classBadge(p.class, 24, classLabel(s, p.class))}<h2>${head}</h2></header>${parts.join('')}`;
   }
 
+  /** Depth-stability dot for a move button, when the position's verdict is depth-sensitive. */
+  private stabilityMark(n: AnalysisNode): string {
+    const status = this.stabilityMarks.get(n.id);
+    if (status === 'changing') {
+      return '<span class="an-stab is-changing" title="Verdict still changing at the deepest pass" aria-label="Depth-sensitive: still changing"></span>';
+    }
+    if (status === 'stabilized_deepest') {
+      return '<span class="an-stab is-stabilized_deepest" title="Stabilized only at the deepest pass" aria-label="Depth-sensitive: stabilized at the deepest pass"></span>';
+    }
+    return '';
+  }
+
   private renderMoves(): void {
     const el = this.$('anMoves');
     const tree = this.tree;
@@ -597,7 +634,7 @@ export class AnalysisView {
       const grade = this.reviewMode ? this.grade(n) : null;
       const badge = grade ? classBadge(grade.analysis.class, 14, classLabel(s, grade.analysis.class)) : '';
       const label = `${m.number}${m.white ? '.' : '...'} ${n.san}${grade ? `, ${classLabel(s, grade.analysis.class)}` : ''}`;
-      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label)}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}</button>`;
+      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label)}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}${this.stabilityMark(n)}</button>`;
     };
     const line = (parent: AnalysisNode, forceNumber: boolean, depth: number): string => {
       const out: string[] = [];

@@ -939,6 +939,20 @@ impl Backend {
         Ok(analyser.analyse_position(fen, depth).await?)
     }
 
+    /// Exact-depth variant of [`Self::analyse_position`] for depth studies: the requested depth
+    /// (1..=40) is kept instead of clamping to the responsive branch bound.
+    pub async fn analyse_position_exact(
+        &self,
+        fen: &str,
+        depth: u16,
+    ) -> Result<PositionEval, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.analyse_position_exact(fen, depth).await?)
+    }
+
     /// Queue status, or - for a game that is not queued any more - the stored analysis' status.
     pub fn analysis_status(&self, id: &str) -> Option<AnalysisPhase> {
         let state = self.queue.state();
@@ -2392,6 +2406,21 @@ mod tests {
         assert_eq!(
             lock(&scripted.calls).as_slice(),
             &[(START_FEN.to_string(), 10)]
+        );
+    }
+
+    #[tokio::test]
+    async fn analyse_position_exact_keeps_the_requested_depth() {
+        let (_dir, backend) = backend();
+        let scripted = Arc::new(ScriptedPositions::default());
+        let backend = backend.with_position_analyser(scripted.clone());
+
+        let eval = backend.analyse_position_exact(START_FEN, 24).await.unwrap();
+
+        assert_eq!(eval.depth, 24);
+        assert_eq!(
+            lock(&scripted.calls).as_slice(),
+            &[(START_FEN.to_string(), 24)]
         );
     }
 
