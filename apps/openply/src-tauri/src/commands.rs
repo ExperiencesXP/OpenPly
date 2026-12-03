@@ -17,7 +17,7 @@ use openply_coach::{
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
-    UpsertOutcome,
+    ReviewProgress, ReviewStatus, UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -29,6 +29,8 @@ use openply_import::lichess::LichessClient;
 use openply_link::manifest::{InstallReport, NativeHost};
 use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
+use shakmaty::fen::Fen;
+use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 
 use crate::bundle::{ReviewBundle, build_bundle_with_addressing};
 use crate::puzzles::DownloadControl;
@@ -83,6 +85,10 @@ pub struct GameListItem {
     pub analysis_depth: Option<u16>,
     /// Plies played (moves, not move pairs).
     pub ply_count: u16,
+    /// User's review progress state, distinct from engine analysis coverage.
+    pub review_status: ReviewStatus,
+    pub review_examined_count: u32,
+    pub review_total_count: u32,
 }
 
 impl GameListItem {
@@ -128,6 +134,9 @@ impl GameListItem {
             favourite: summary.favourite,
             analysis_depth: summary.analysis_depth,
             ply_count: summary.ply_count,
+            review_status: summary.review_status,
+            review_examined_count: summary.review_examined_count,
+            review_total_count: summary.review_total_count,
         }
     }
 }
@@ -158,8 +167,23 @@ pub struct EditablePgn {
 
 #[derive(Debug, Serialize)]
 pub struct PgnEditOutcome {
+    /// The game has no current analysis until it is analysed again.
     analysis_invalidated: bool,
     original_pgn: Option<String>,
+    /// Only clocks, ratings or the time control changed, so the stored engine evaluations still
+    /// held and the game was regraded on the spot: the review is current, no engine run needed.
+    analysis_regraded: bool,
+    /// Plies at the start of the game whose positions the edit left unchanged. When the analysis
+    /// was invalidated, their evaluations are kept and the next run searches only the rest.
+    preserved_plies: u16,
+}
+
+/// What `validate_position` answers: every reason a setup is not a legal standard-chess position.
+/// `errors` is empty when `valid` is true.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PositionValidation {
+    pub valid: bool,
+    pub errors: Vec<String>,
 }
 
 /// What `import_pgn` did, per game.
@@ -416,6 +440,12 @@ impl Backend {
             settings.get().engine_threads.or(Some(threads)),
             max_threads(),
         ));
+        // The Link host (a separate process) reads the queue from the archive to tell the
+        // browser extension which games are queued.
+        let events: Arc<dyn EventSink> = Arc::new(crate::link_queue::QueuePublisher::start(
+            events,
+            archive.clone(),
+        ));
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         Ok(Backend {
             archive,
@@ -554,11 +584,13 @@ impl Backend {
             return Ok(PgnEditOutcome {
                 analysis_invalidated: false,
                 original_pgn: original.filter(|pgn| !pgn.trim().is_empty()),
+                analysis_regraded: false,
+                preserved_plies: 0,
             });
         }
         let edited = openply_import::pgn::edit_game_pgn(&game, pgn, crate::now_ms())?;
-        let analysis_invalidated = if game.analysis_inputs_match(&edited) {
-            archive.save_game_pgn(&game, &edited)?
+        let edit = if game.analysis_inputs_match(&edited) {
+            archive.save_game_pgn_with_outcome(&game, &edited)?
         } else {
             let state = self.queue.state();
             let mut state = lock(&state);
@@ -572,17 +604,31 @@ impl Backend {
                     "Wait for this game's analysis to finish or cancel it before saving these changes.".into(),
                 ));
             }
-            let invalidated = archive.save_game_pgn(&game, &edited)?;
+            let edit = archive.save_game_pgn_with_outcome(&game, &edited)?;
             for id in ids {
                 state.forget_status(id);
             }
-            invalidated
+            edit
         };
+        // Same positions, new clocks or ratings: the stored evals still hold, so grade again now
+        // (milliseconds, no engine) instead of sending the user back to the analysis queue.
+        let analysis_regraded = edit.invalidated
+            && edit.positions_unchanged
+            && match archive.get_game(&game.id) {
+                Ok(Some(saved)) => self.regrade_from_stored_evals(&archive, &saved).is_some(),
+                Ok(None) => false,
+                Err(error) => {
+                    tracing::warn!(game = %game.id, %error, "could not reload the edited game");
+                    false
+                }
+            };
         Ok(PgnEditOutcome {
-            analysis_invalidated,
+            analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original
                 .or(Some(game.pgn))
                 .filter(|pgn| !pgn.trim().is_empty()),
+            analysis_regraded,
+            preserved_plies: edit.preserved_plies,
         })
     }
 
@@ -611,6 +657,28 @@ impl Backend {
     /// Replace the saved review positions with the UI's list, in one archive transaction.
     pub fn save_review_bookmarks(&self, items: &[ReviewBookmark]) -> Result<(), AppError> {
         lock(&self.archive).replace_review_bookmarks(items, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Return one game's persisted review session progress.
+    pub fn review_progress(&self, game_id: &str) -> Result<Option<ReviewProgress>, AppError> {
+        Ok(lock(&self.archive).get_review_progress(game_id)?)
+    }
+
+    /// Return all persisted review sessions, newest first.
+    pub fn list_review_progress(&self) -> Result<Vec<ReviewProgress>, AppError> {
+        Ok(lock(&self.archive).list_review_progress()?)
+    }
+
+    /// Persist or update one game's review session progress.
+    pub fn save_review_progress(&self, progress: &ReviewProgress) -> Result<(), AppError> {
+        lock(&self.archive).save_review_progress(progress, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Reset one game's review session progress back to unreviewed.
+    pub fn reset_review_progress(&self, game_id: &str) -> Result<(), AppError> {
+        lock(&self.archive).delete_review_progress(game_id)?;
         Ok(())
     }
 
@@ -1000,6 +1068,73 @@ impl Backend {
             .as_ref()
             .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
+    /// Authoritative position-legality check for the board editor: parses the FEN with shakmaty and
+    /// explains every reason the setup is not a legal standard-chess position.
+    pub fn validate_position(&self, fen: &str) -> PositionValidation {
+        let parsed = match Fen::from_ascii(fen.trim().as_bytes()) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                return PositionValidation {
+                    valid: false,
+                    errors: vec![error.to_string()],
+                };
+            }
+        };
+        match Chess::from_setup(parsed.into_setup(), CastlingMode::Standard) {
+            Ok(_) => PositionValidation {
+                valid: true,
+                errors: Vec::new(),
+            },
+            Err(error) => {
+                let kinds = error.kinds();
+                let mut errors = Vec::new();
+                let mut push = |kind: PositionErrorKinds, message: &str| {
+                    if kinds.contains(kind) {
+                        errors.push(message.to_string());
+                    }
+                };
+                push(PositionErrorKinds::EMPTY_BOARD, "The board is empty.");
+                push(PositionErrorKinds::MISSING_KING, "Both sides need a king.");
+                push(PositionErrorKinds::TOO_MANY_KINGS, "A side has more than one king.");
+                push(
+                    PositionErrorKinds::PAWNS_ON_BACKRANK,
+                    "Pawns cannot stand on the first or last rank.",
+                );
+                push(
+                    PositionErrorKinds::INVALID_CASTLING_RIGHTS,
+                    "Castling rights require the king and rook on their original squares.",
+                );
+                push(
+                    PositionErrorKinds::INVALID_EP_SQUARE,
+                    "The en-passant square is not valid for this position.",
+                );
+                push(
+                    PositionErrorKinds::OPPOSITE_CHECK,
+                    "The side that just moved cannot leave itself in check.",
+                );
+                push(
+                    PositionErrorKinds::IMPOSSIBLE_CHECK,
+                    "The check on the king could not have arisen legally.",
+                );
+                push(
+                    PositionErrorKinds::TOO_MUCH_MATERIAL,
+                    "The material on the board cannot arise in a legal game.",
+                );
+                push(
+                    PositionErrorKinds::VARIANT,
+                    "This position is not legal in standard chess.",
+                );
+                if errors.is_empty() {
+                    errors.push(format!("{error}"));
+                }
+                PositionValidation {
+                    valid: false,
+                    errors,
+                }
+            }
+        }
     }
 
     /// Queue status, or - for a game that is not queued any more - the stored analysis' status.
@@ -1414,31 +1549,8 @@ impl Backend {
             return stored;
         };
         let archive = lock(&self.archive);
-        let evals = match archive.get_evals(&game.id, None) {
-            Ok(Some(evals)) => evals,
-            Ok(None) => return stored,
-            Err(error) => {
-                tracing::warn!(game = %id, %error, "could not read evals to regrade");
-                return stored;
-            }
-        };
-        let settings = self.settings.get();
-        let options = GradeOptions {
-            accuracy_method: settings.accuracy_method,
-            turning_points: settings.turning_point_layer,
-            boundary_margin_ep: settings.boundary_margin_ep(),
-        };
-        match grade_game(
-            &game,
-            &evals,
-            &grade_context(&game),
-            &options,
-            crate::now_ms(),
-        ) {
-            Ok(regraded) => {
-                if let Err(error) = archive.put_analysis(&regraded) {
-                    tracing::warn!(game = %id, %error, "could not store the regraded analysis");
-                }
+        match self.regrade_from_stored_evals(&archive, &game) {
+            Some(regraded) => {
                 tracing::info!(
                     game = %id,
                     from = %stored.grading.rules_version,
@@ -1447,11 +1559,45 @@ impl Backend {
                 );
                 regraded
             }
-            Err(error) => {
-                tracing::warn!(game = %id, %error, "regrading failed; serving the stored analysis");
-                stored
-            }
+            None => stored,
         }
+    }
+
+    /// Grade `game` from its stored evals with the current settings and store the result. `None`
+    /// (logged) when there are no evals, grading fails, or the result cannot be stored.
+    fn regrade_from_stored_evals(&self, archive: &Archive, game: &Game) -> Option<GameAnalysis> {
+        let evals = match archive.get_evals(&game.id, None) {
+            Ok(Some(evals)) => evals,
+            Ok(None) => return None,
+            Err(error) => {
+                tracing::warn!(game = %game.id, %error, "could not read evals to regrade");
+                return None;
+            }
+        };
+        let settings = self.settings.get();
+        let options = GradeOptions {
+            accuracy_method: settings.accuracy_method,
+            turning_points: settings.turning_point_layer,
+            boundary_margin_ep: settings.boundary_margin_ep(),
+        };
+        let regraded = match grade_game(
+            game,
+            &evals,
+            &grade_context(game),
+            &options,
+            crate::now_ms(),
+        ) {
+            Ok(regraded) => regraded,
+            Err(error) => {
+                tracing::warn!(game = %game.id, %error, "regrading from the stored evals failed");
+                return None;
+            }
+        };
+        if let Err(error) = archive.put_analysis(&regraded) {
+            tracing::warn!(game = %game.id, %error, "could not store the regraded analysis");
+            return None;
+        }
+        Some(regraded)
     }
 
     fn finish_account_sync(
@@ -1837,6 +1983,43 @@ mod tests {
         let mut side_keys = json["a"].as_object().unwrap().keys().collect::<Vec<_>>();
         side_keys.sort();
         assert_eq!(side_keys, ["eval", "name", "path"]);
+    }
+
+    #[test]
+    fn a_clock_or_rating_correction_is_regraded_without_the_engine() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let initial = backend.get_editable_pgn(id).unwrap();
+        let before = backend.get_analysis(id).unwrap();
+
+        // Same moves, a corrected rating and clock: the evaluations still hold.
+        let corrected = initial
+            .pgn
+            .replace("1. f3", "1. f3 { [%clk 0:02:58] }")
+            .replacen("[Event", "[BlackElo \"2222\"]\n[Event", 1);
+        let saved = backend.save_game_pgn(id, &initial.pgn, &corrected).unwrap();
+        assert!(saved.analysis_regraded, "{saved:?}");
+        assert!(!saved.analysis_invalidated);
+        assert_eq!(saved.preserved_plies, 4);
+        let after = backend.get_analysis(id).unwrap();
+        assert_eq!(after.grading.black_rating, Some(2222));
+        assert_ne!(after.grading.black_rating, before.grading.black_rating);
+        assert_eq!(after.plies.len(), before.plies.len());
+    }
+
+    #[test]
+    fn a_late_move_correction_reports_the_kept_prefix() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let initial = backend.get_editable_pgn(id).unwrap();
+        let corrected = initial.pgn.replace("Qh4# 0-1", "d6 *");
+        let saved = backend.save_game_pgn(id, &initial.pgn, &corrected).unwrap();
+        assert!(saved.analysis_invalidated);
+        assert!(!saved.analysis_regraded);
+        assert_eq!(saved.preserved_plies, 3);
+        assert!(backend.get_analysis(id).is_err());
+        let archive = lock(&backend.archive);
+        assert!(!archive.get_retained_evals(&game.id).unwrap().is_empty());
     }
 
     #[test]
@@ -2536,6 +2719,43 @@ mod tests {
         assert_eq!(lock(&backend.queue.state()).pending(), 0);
     }
 
+    #[test]
+    fn validate_position_accepts_the_start_position() {
+        let (_dir, backend) = backend();
+        let result = backend.validate_position(START_FEN);
+        assert!(result.valid, "{:?}", result.errors);
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn validate_position_explains_missing_kings_bad_ep_and_parse_errors() {
+        let (_dir, backend) = backend();
+
+        let missing = backend
+            .validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
+        assert!(!missing.valid);
+        assert!(
+            missing
+                .errors
+                .contains(&"Both sides need a king.".to_string()),
+            "{:?}",
+            missing.errors
+        );
+
+        let bad_ep =
+            backend.validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq e3 0 1");
+        assert!(!bad_ep.valid);
+        assert!(
+            bad_ep.errors.iter().any(|e| e.contains("en-passant")),
+            "{:?}",
+            bad_ep.errors
+        );
+
+        let malformed = backend.validate_position("not a fen");
+        assert!(!malformed.valid);
+        assert_eq!(malformed.errors.len(), 1);
+    }
+
     #[tokio::test]
     async fn analyse_position_returns_the_scripted_engines_side_to_move_lines() {
         let (_dir, backend) = backend();
@@ -3069,6 +3289,27 @@ mod tests {
         assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
         backend.save_review_bookmarks(&[]).unwrap();
         assert!(backend.review_bookmarks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn review_progress_persists_through_the_backend() {
+        let (_dir, backend) = backend();
+        assert!(backend.review_progress("lichess:abc").unwrap().is_none());
+        let item = ReviewProgress {
+            game_id: "lichess:abc".into(),
+            status: ReviewStatus::InReview,
+            key_moments_total: 4,
+            examined_plies: vec![10, 16],
+            examined_variations: vec!["10:best".into()],
+            examined_explanations: vec![10],
+            last_ply: Some(16),
+            updated_at: 1_000,
+        };
+        backend.save_review_progress(&item).unwrap();
+        assert_eq!(backend.review_progress("lichess:abc").unwrap(), Some(item.clone()));
+        assert_eq!(backend.list_review_progress().unwrap(), vec![item]);
+        backend.reset_review_progress("lichess:abc").unwrap();
+        assert!(backend.review_progress("lichess:abc").unwrap().is_none());
     }
 
     #[test]

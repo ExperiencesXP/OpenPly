@@ -5,6 +5,7 @@ import { Chess } from 'chess.js';
 import { needsPromotion } from '../../../logic/retry';
 import { puzzleDests, type PuzzleSolveState } from '../../../logic/puzzles';
 import { BoardOverlay } from '../../boardOverlay';
+import { boardAnimation } from '../../motion';
 
 /** Puzzle-specific Chessground shell; review's controller remains untouched. */
 export class PuzzleBoard {
@@ -27,7 +28,7 @@ export class PuzzleBoard {
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: false,
-      animation: { enabled: true, duration: 220 },
+      animation: boardAnimation(220),
       highlight: { lastMove: true, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (from, to) => this.userMove(from, to) } },
       premovable: { enabled: false },

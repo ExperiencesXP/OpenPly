@@ -3,7 +3,7 @@
 //! [`crate::backend::LiveBackend`]), but compiled with the crate so integration tests and the
 //! transcript runner can drive the real dispatcher.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 use crate::protocol::{
     self, AnalysisDone, AnalysisPayload, AnalysisUpdate, ConfigError, ErrorCode, GamePresence,
-    HostDescription, InsightCounts, InsightSummary, LivePly, PrincipalVariation, PushResult,
-    RequestError, UpsertStatus,
+    GameState, GameStatus, HostDescription, InsightClaim, InsightCounts, InsightRecord,
+    InsightSummary, LivePly, PrincipalVariation, PushResult, RequestError, UpsertStatus,
 };
 use crate::server::{AnalyzeJob, Backend};
 
@@ -59,6 +59,8 @@ pub struct FakeBackend {
     pushed: Mutex<Vec<Value>>,
     cancelled: Mutex<Vec<String>>,
     opened: Mutex<Vec<String>>,
+    /// Games with a review waiting (queued by `live.end` or [`FakeBackend::queue_review`]).
+    queued: Mutex<HashSet<String>>,
     /// When set, `analyze` answers with one `update` and never finishes (an in-flight stream).
     hold: AtomicBool,
     fail_open: AtomicBool,
@@ -95,6 +97,7 @@ impl FakeBackend {
             pushed: Mutex::new(Vec::new()),
             cancelled: Mutex::new(Vec::new()),
             opened: Mutex::new(Vec::new()),
+            queued: Mutex::new(HashSet::new()),
             hold: AtomicBool::new(false),
             fail_open: AtomicBool::new(false),
         }
@@ -148,6 +151,14 @@ impl FakeBackend {
                 evals,
             },
         );
+    }
+
+    /// Marks a stored game as waiting for analysis, as the app's queue would.
+    pub fn queue_review(&self, game_id: &str) {
+        self.queued
+            .lock()
+            .expect("queued lock")
+            .insert(game_id.to_string());
     }
 
     pub fn pushed(&self) -> Vec<Value> {
@@ -330,16 +341,51 @@ impl Backend for FakeBackend {
 
     fn insights(&self, limit: usize) -> Result<InsightSummary, RequestError> {
         let games = self.games.lock().expect("games lock");
-        let claims: Vec<protocol::InsightClaim> = Vec::new();
+        let analysed = games.values().filter(|stored| stored.depth > 0).count() as u64;
+        // A fixed, deterministic report once anything is analysed: the transcripts pin it.
+        let (claims, record) = if analysed > 0 {
+            (sample_insights(), Some(sample_record()))
+        } else {
+            (Vec::new(), None)
+        };
         Ok(InsightSummary {
             generated_at: 0,
             counts: InsightCounts {
                 games: games.len() as u64,
-                analysed: games.values().filter(|stored| stored.depth > 0).count() as u64,
+                analysed,
                 insights: claims.len() as u64,
             },
             insights: claims.into_iter().take(limit).collect(),
+            record,
         })
+    }
+
+    fn status(&self, game_ids: &[String]) -> Result<Vec<GameStatus>, RequestError> {
+        let games = self.games.lock().expect("games lock");
+        let queued = self.queued.lock().expect("queued lock");
+        Ok(game_ids
+            .iter()
+            .map(|id| match games.get(id) {
+                None => GameStatus::not_archived(id),
+                Some(stored) => {
+                    let analysed = stored.depth > 0;
+                    let state = if queued.contains(id) {
+                        GameState::Queued
+                    } else if analysed {
+                        GameState::ReviewReady
+                    } else {
+                        GameState::Archived
+                    };
+                    GameStatus {
+                        game_id: id.clone(),
+                        state,
+                        analysed_depth: analysed.then_some(stored.depth),
+                        complete: analysed.then_some(stored.complete),
+                        active: (state == GameState::Queued).then_some(false),
+                    }
+                }
+            })
+            .collect())
     }
 
     fn open_app(&self, route: &str) -> Result<String, RequestError> {
@@ -409,6 +455,10 @@ impl Backend for FakeBackend {
                 evals: Vec::new(),
             },
         );
+        self.queued
+            .lock()
+            .expect("queued lock")
+            .insert(game_id.to_string());
         Ok(())
     }
 
@@ -446,6 +496,49 @@ pub fn sample_ply_eval() -> protocol::PlyEval {
         think_ms: Some(2_400),
         pressure: None,
         profile: standard_profile(),
+    }
+}
+
+/// The fake's insight report: one focus item and one strength, every optional field exercised
+/// on the first and none but the frozen ones on the second.
+pub fn sample_insights() -> Vec<InsightClaim> {
+    vec![
+        InsightClaim {
+            title: Some("Low clock costs you points".to_string()),
+            action: Some(
+                "Bank time in the opening: aim to reach move 15 with two thirds of your clock."
+                    .to_string(),
+            ),
+            status: Some("established".to_string()),
+            focus_rank: Some(1),
+            rating_points: Some(18.5),
+            game_count: Some(24),
+            ..InsightClaim::basic(
+                "time:scramble:score",
+                "weakness",
+                "time_pressure",
+                "You score 0.31 in games that reach a scramble, against 0.52 in the rest (24 games).",
+                vec!["chesscom:123".to_string()],
+            )
+        },
+        InsightClaim::basic(
+            "openings:white:italian_game",
+            "strength",
+            "opening",
+            "As White in the Italian Game you score 0.64 over 21 games.",
+            vec!["chesscom:123".to_string()],
+        ),
+    ]
+}
+
+pub fn sample_record() -> InsightRecord {
+    InsightRecord {
+        wins: 12,
+        draws: 3,
+        losses: 9,
+        accuracy: Some(81.4),
+        recent_accuracy: Some(83.0),
+        previous_accuracy: Some(79.2),
     }
 }
 

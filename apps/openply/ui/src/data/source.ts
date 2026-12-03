@@ -1,5 +1,6 @@
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { EngineComparison } from './appTypes';
+import type { ReviewProgress } from '../logic/reviewProgress';
 import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
@@ -37,6 +38,8 @@ export interface ReviewSource {
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
   /** Two configured UCI engines on one position and depth. Desktop command: `compare_engines`. */
   compareEngines?(fen: string, depth: number, secondaryPath?: string | null): Promise<EngineComparison>;
+  /** Authoritative position-legality check for the board editor. Desktop command: `validate_position`. */
+  validatePosition?(fen: string): Promise<{ valid: boolean; errors: string[] }>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
   /** Lichess cloud evaluation of any position (the analysis board). Desktop command: `cloud_eval_fen`. */
   cloudEvalFen?(fen: string): Promise<PositionEvaluation | null>;
@@ -44,6 +47,14 @@ export interface ReviewSource {
   listReviewBookmarks?(): Promise<ReviewBookmark[]>;
   /** Replace the saved review positions. Desktop: `save_review_bookmarks`. */
   saveReviewBookmarks?(items: ReviewBookmark[]): Promise<void>;
+  /** Persisted review session progress for one game. Desktop: `get_review_progress`. */
+  getReviewProgress?(gameId: string): Promise<ReviewProgress | null>;
+  /** All persisted review session progress records. Desktop: `list_review_progress`. */
+  listReviewProgress?(): Promise<ReviewProgress[]>;
+  /** Save or update one game's review session progress. Desktop: `save_review_progress`. */
+  saveReviewProgress?(progress: ReviewProgress): Promise<void>;
+  /** Reset one game's persisted review progress. Desktop: `reset_review_progress`. */
+  resetReviewProgress?(gameId: string): Promise<void>;
   getSettings(): Promise<ReviewSettings>;
   /**
    * Saves the settings and resolves with the effective values the backend stored. Turning the
