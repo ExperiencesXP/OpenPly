@@ -329,6 +329,10 @@ export interface EditablePgn {
 export interface PgnEditOutcome {
   analysis_invalidated: boolean;
   original_pgn: string | null;
+  /** Only clocks, ratings or the time control changed: the review was regraded from the stored evaluations. */
+  analysis_regraded?: boolean;
+  /** Plies at the start of the game the edit left unchanged; their evaluations seed the next analysis. */
+  preserved_plies?: number;
 }
 
 /** Everything the desktop shell does, on top of the review reads. */
