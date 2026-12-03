@@ -34,6 +34,8 @@ export interface ReviewSource {
   getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
+  /** Authoritative position-legality check for the board editor. Desktop command: `validate_position`. */
+  validatePosition?(fen: string): Promise<{ valid: boolean; errors: string[] }>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
   /** Lichess cloud evaluation of any position (the analysis board). Desktop command: `cloud_eval_fen`. */
   cloudEvalFen?(fen: string): Promise<PositionEvaluation | null>;

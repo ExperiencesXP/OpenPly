@@ -158,6 +158,10 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
 
+  validatePosition(fen: string): Promise<{ valid: boolean; errors: string[] }> {
+    return call<{ valid: boolean; errors: string[] }>('validate_position', { fen });
+  }
+
   async getSettings(): Promise<ReviewSettings> {
     const settings = await call<ReviewSettings>('get_settings');
     if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;

@@ -28,6 +28,8 @@ use openply_import::lichess::LichessClient;
 use openply_link::manifest::{InstallReport, NativeHost};
 use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
+use shakmaty::fen::Fen;
+use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 
 use crate::bundle::{ReviewBundle, build_bundle_with_addressing};
 use crate::puzzles::DownloadControl;
@@ -158,6 +160,14 @@ pub struct EditablePgn {
 pub struct PgnEditOutcome {
     analysis_invalidated: bool,
     original_pgn: Option<String>,
+}
+
+/// What `validate_position` answers: every reason a setup is not a legal standard-chess position.
+/// `errors` is empty when `valid` is true.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PositionValidation {
+    pub valid: bool,
+    pub errors: Vec<String>,
 }
 
 /// What `import_pgn` did, per game.
@@ -937,6 +947,73 @@ impl Backend {
             .as_ref()
             .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
+    /// Authoritative position-legality check for the board editor: parses the FEN with shakmaty and
+    /// explains every reason the setup is not a legal standard-chess position.
+    pub fn validate_position(&self, fen: &str) -> PositionValidation {
+        let parsed = match Fen::from_ascii(fen.trim().as_bytes()) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                return PositionValidation {
+                    valid: false,
+                    errors: vec![error.to_string()],
+                };
+            }
+        };
+        match Chess::from_setup(parsed.into_setup(), CastlingMode::Standard) {
+            Ok(_) => PositionValidation {
+                valid: true,
+                errors: Vec::new(),
+            },
+            Err(error) => {
+                let kinds = error.kinds();
+                let mut errors = Vec::new();
+                let mut push = |kind: PositionErrorKinds, message: &str| {
+                    if kinds.contains(kind) {
+                        errors.push(message.to_string());
+                    }
+                };
+                push(PositionErrorKinds::EMPTY_BOARD, "The board is empty.");
+                push(PositionErrorKinds::MISSING_KING, "Both sides need a king.");
+                push(PositionErrorKinds::TOO_MANY_KINGS, "A side has more than one king.");
+                push(
+                    PositionErrorKinds::PAWNS_ON_BACKRANK,
+                    "Pawns cannot stand on the first or last rank.",
+                );
+                push(
+                    PositionErrorKinds::INVALID_CASTLING_RIGHTS,
+                    "Castling rights require the king and rook on their original squares.",
+                );
+                push(
+                    PositionErrorKinds::INVALID_EP_SQUARE,
+                    "The en-passant square is not valid for this position.",
+                );
+                push(
+                    PositionErrorKinds::OPPOSITE_CHECK,
+                    "The side that just moved cannot leave itself in check.",
+                );
+                push(
+                    PositionErrorKinds::IMPOSSIBLE_CHECK,
+                    "The check on the king could not have arisen legally.",
+                );
+                push(
+                    PositionErrorKinds::TOO_MUCH_MATERIAL,
+                    "The material on the board cannot arise in a legal game.",
+                );
+                push(
+                    PositionErrorKinds::VARIANT,
+                    "This position is not legal in standard chess.",
+                );
+                if errors.is_empty() {
+                    errors.push(format!("{error}"));
+                }
+                PositionValidation {
+                    valid: false,
+                    errors,
+                }
+            }
+        }
     }
 
     /// Queue status, or - for a game that is not queued any more - the stored analysis' status.
@@ -2375,6 +2452,43 @@ mod tests {
             Err(AppError::GameNotFound(_))
         ));
         assert_eq!(lock(&backend.queue.state()).pending(), 0);
+    }
+
+    #[test]
+    fn validate_position_accepts_the_start_position() {
+        let (_dir, backend) = backend();
+        let result = backend.validate_position(START_FEN);
+        assert!(result.valid, "{:?}", result.errors);
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn validate_position_explains_missing_kings_bad_ep_and_parse_errors() {
+        let (_dir, backend) = backend();
+
+        let missing = backend
+            .validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
+        assert!(!missing.valid);
+        assert!(
+            missing
+                .errors
+                .contains(&"Both sides need a king.".to_string()),
+            "{:?}",
+            missing.errors
+        );
+
+        let bad_ep =
+            backend.validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq e3 0 1");
+        assert!(!bad_ep.valid);
+        assert!(
+            bad_ep.errors.iter().any(|e| e.contains("en-passant")),
+            "{:?}",
+            bad_ep.errors
+        );
+
+        let malformed = backend.validate_position("not a fen");
+        assert!(!malformed.valid);
+        assert_eq!(malformed.errors.len(), 1);
     }
 
     #[tokio::test]
