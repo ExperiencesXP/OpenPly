@@ -159,9 +159,7 @@ pub async fn analyse_game_with<E: GameEngine>(
                 emit_position(&progress, pass_index, &mut completed, total);
                 continue;
             }
-            if let Some(reused) =
-                reuse_known(&known, &meta[index], pass.limit, pass.multipv)
-            {
+            if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
                 current[index] = Some(reused);
                 emit_position(&progress, pass_index, &mut completed, total);
                 continue;
@@ -254,9 +252,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
     }
     engines = Vec::with_capacity(ready_handles.len());
     for handle in ready_handles {
-        let (engine, res) = handle
-            .await
-            .map_err(|_| EngineError::Crashed)?;
+        let (engine, res) = handle.await.map_err(|_| EngineError::Crashed)?;
         res?;
         engines.push(engine);
     }
@@ -285,9 +281,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
             }
-            if let Some(reused) =
-                reuse_known(&known, &meta[index], pass.limit, pass.multipv)
-            {
+            if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
                 current[index] = Some(reused);
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
@@ -367,12 +361,8 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                             worker_result = Err(EngineError::Cancelled);
                             break;
                         }
-                        let next_chunk = {
-                            queue
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .pop_front()
-                        };
+                        let next_chunk =
+                            { queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() };
                         let Some(chunk) = next_chunk else {
                             break;
                         };
@@ -1123,8 +1113,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(engine.new_game_calls, 2, "one ucinewgame per position");
-        assert_eq!(evals.iter().map(|e| e.depth).collect::<Vec<_>>(), vec![24, 24]);
-        assert_eq!(evals.iter().map(|e| e.fen.as_str()).collect::<Vec<_>>(), fens.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            evals.iter().map(|e| e.depth).collect::<Vec<_>>(),
+            vec![24, 24]
+        );
+        assert_eq!(
+            evals.iter().map(|e| e.fen.as_str()).collect::<Vec<_>>(),
+            fens.iter().map(String::as_str).collect::<Vec<_>>()
+        );
         assert_eq!(done, vec![0, 1]);
     }
 
@@ -1339,23 +1335,19 @@ mod tests {
         }];
         let (tx, mut rx) = mpsc::unbounded_channel();
         let (_cancel_tx, cancel) = watch::channel(false);
-        let evals = analyse_game_parallel(
-            vec![w1, w2],
-            &profile(),
-            &game,
-            &passes,
-            &[],
-            tx,
-            cancel,
-        )
-        .await
-        .unwrap();
+        let evals =
+            analyse_game_parallel(vec![w1, w2], &profile(), &game, &passes, &[], tx, cancel)
+                .await
+                .unwrap();
 
         assert_eq!(evals.positions.len(), 11);
         let n1 = c1.lock().unwrap().len();
         let n2 = c2.lock().unwrap().len();
         assert_eq!(n1 + n2, 11);
-        assert!(n1 > 0 && n2 > 0, "both workers should contribute: {n1} vs {n2}");
+        assert!(
+            n1 > 0 && n2 > 0,
+            "both workers should contribute: {n1} vs {n2}"
+        );
 
         let mut pos_events = 0;
         let mut pass_events = 0;

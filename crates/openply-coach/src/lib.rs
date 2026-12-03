@@ -182,8 +182,8 @@ pub fn coach_notes_with_addressing(
         .plies
         .iter()
         .enumerate()
-        .map(
-            |(index, ply)| match ply::context(
+        .map(|(index, ply)| {
+            match ply::context(
                 game,
                 ply,
                 index,
@@ -192,8 +192,8 @@ pub fn coach_notes_with_addressing(
             ) {
                 Some(context) => ply::build(&context, &mut varier),
                 None => fallback_note(ply),
-            },
-        )
+            }
+        })
         .collect()
 }
 
