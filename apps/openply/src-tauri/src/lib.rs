@@ -21,6 +21,7 @@ pub mod deeplink;
 pub mod engine;
 pub mod error;
 pub mod insights;
+pub mod link_queue;
 pub mod ipc;
 pub mod local_cache;
 pub mod openings;

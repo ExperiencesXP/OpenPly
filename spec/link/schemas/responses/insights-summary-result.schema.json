@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/insights-summary-result.schema.json",
   "title": "insights.summary.result payload",
-  "description": "Counts are real; the claim list is final in shape and currently empty (the insights engine is a later lane).",
+  "description": "Real counts, the archive owner's record, and the top claims from OpenPly's insights engine: focus items (\"work on next\") first by focusRank, then established claims by rating impact. id, kind, dimension, text and gameIds are the frozen v2 shape; every other field is additive (contract 2) and optional.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -38,7 +38,8 @@
         },
         "insights": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Claims eligible for the summary before limit was applied."
         }
       }
     },
@@ -85,8 +86,80 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "maxItems": 50,
+            "description": "Evidence games, the most telling first; capped at 50 (see gameCount)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short headline."
+          },
+          "action": {
+            "type": "string",
+            "description": "What to do about it; absent when there is no advice."
+          },
+          "status": {
+            "enum": [
+              "established",
+              "emerging"
+            ],
+            "description": "established: n >= 20 and survived false-discovery screening. emerging claims only appear as focus items."
+          },
+          "focusRank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based rank in OpenPly's \"work on next\" list."
+          },
+          "ratingPoints": {
+            "type": "number",
+            "description": "Estimated rating points at stake (rough, linearised Elo)."
+          },
+          "gameCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many games the claim stands on in total."
           }
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The archive owner's record over every attributed game; absent when none can be attributed.",
+      "required": [
+        "wins",
+        "draws",
+        "losses"
+      ],
+      "properties": {
+        "wins": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "draws": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "losses": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "recentAccuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Mean accuracy of the most recent 20 analysed games."
+        },
+        "previousAccuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Mean accuracy of the 20 analysed games before those."
         }
       }
     }
