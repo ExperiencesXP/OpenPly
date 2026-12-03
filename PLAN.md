@@ -103,8 +103,9 @@ v2 = v1 unchanged + capability-gated messages:
 | `archive.push` | `archive.push {envelope: openskak.games.v1}` → `archive.ack {results:[{gameId, status: inserted\|duplicate\|updated}]}` | Finished games flow to the archive of record |
 | `archive.query` | `archive.has {gameIds}` → `{present, analysedDepth, profile}` | "Already in OpenPly, deeper analysis available" |
 | `analysis.fetch` | `analysis.get {gameId}` → `PlyEval[]` + profile stamp | Extension shows the app's deeper evals, stamped with the profile so they are never mixed silently |
-| `insights.summary` | `insights.summary {}` → top N claims with game ids | In-page surfaces on chess.com show "from OpenPly" insights |
+| `insights.summary` | `insights.summary {}` → top N claims with game ids, focus ranks and the owner's record | In-page surfaces on chess.com show "from OpenPly" insights and what to work on next |
 | `app.open` | `app.open {route}` | Opens a deep link without the browser's protocol prompt |
+| `game.status` | `game.status {gameIds}` → `{state: not_archived\|archived\|queued\|review_ready}` | Per-game badges: "Already in OpenPly", "Analysis queued", "Review ready" |
 | `live.sealed` | `live.begin {liveId, initialFen}` → `live.ply {liveId, ply, san, clockMs}`* → `live.end {liveId, gameId, result}` | During-game analysis (opt-in). The host replies with acks only, **never evals**; analysis is unsealed when `live.end` arrives, and only then is it attached to the finished game |
 
 Invariants carried over from v1: the extension never names an executable, args or options;

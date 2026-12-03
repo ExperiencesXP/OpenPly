@@ -19,6 +19,7 @@ export const en = {
   'nav.main': 'Main',
   'nav.home': 'OpenPly, Library',
   'nav.library': 'Library',
+  'nav.player': 'Player',
   'nav.insights': 'Insights',
   'nav.train': 'Train',
   'nav.analysis': 'Analysis',

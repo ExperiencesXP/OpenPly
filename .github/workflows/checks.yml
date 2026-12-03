@@ -7,6 +7,17 @@ permissions:
   contents: read
 
 jobs:
+  rustfmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all -- --check
+      - name: Show formatting changes
+        if: failure()
+        run: |
+          cargo fmt --all
+          git diff --binary
+
   desktop:
     runs-on: windows-latest
     steps:
@@ -19,6 +30,7 @@ jobs:
       - run: npm --prefix apps/openply/ui ci
       - run: npm --prefix apps/openply/ui test
       - run: npm --prefix apps/openply/ui run build
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --locked -p openply-app
 
