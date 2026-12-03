@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 /// Provider-specific progress, committed only after an entire successful sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +85,20 @@ pub enum GameSort {
     AccuracyFirst,
     /// Highest rating of the archive owner's side in the game first; games without ratings last.
     RatingFirst,
+}
+
+/// Change counters for one listed game, for caches of facts derived from it.
+///
+/// Every content change to a stored game (moves, headers, tags, favourite, opening, owner
+/// override) or to a stored analysis gives that row a new value from one archive-wide counter,
+/// so equal revisions mean equal content. Rows written before revisions existed read 0 until
+/// they next change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GameRevision {
+    pub game: i64,
+    /// Revision of the analysis [`Archive::get_analysis`] returns for the game with no profile
+    /// given (the same row the summary's accuracy comes from), if there is one.
+    pub analysis: Option<i64>,
 }
 
 /// Filter for the game list. All fields are optional and combine with AND.
@@ -281,6 +295,47 @@ CREATE TABLE IF NOT EXISTS review_bookmarks (
 );
 "#;
 
+/// Content revisions (see [`GameRevision`]). One counter shared by games and analyses; the
+/// triggers stamp a row on insert and whenever an update changes its content, so a re-import that
+/// stores an identical row keeps its revision and the caches keyed by it stay warm.
+const SCHEMA_V9_REVISIONS: &str = r#"
+CREATE TABLE IF NOT EXISTS revision_counter (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    value INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO revision_counter (id, value) VALUES (1, 0);
+
+CREATE TRIGGER IF NOT EXISTS games_revision_on_insert AFTER INSERT ON games
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE games SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS games_revision_on_update AFTER UPDATE ON games
+WHEN NEW.revision IS OLD.revision
+ AND (NEW.game_json IS NOT OLD.game_json OR NEW.owner_override IS NOT OLD.owner_override)
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE games SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER IF NOT EXISTS analyses_revision_on_insert AFTER INSERT ON analyses
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE analyses SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS analyses_revision_on_update AFTER UPDATE ON analyses
+WHEN NEW.revision IS OLD.revision
+ AND (NEW.json IS NOT OLD.json OR NEW.status IS NOT OLD.status OR NEW.depth IS NOT OLD.depth)
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE analyses SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+"#;
+
 /// One saved review position. Field names match the UI's `ReviewBookmark` (camelCase), and
 /// `branches` is the UI's variation tree, stored as opaque JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -321,6 +376,13 @@ const OWNER_SIDE_SQL: &str = "CASE \
     WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
                     AND lower(ab.username) = g.black_l) THEN 'black' \
     ELSE 'neither' END";
+
+/// Which stored analysis is a game's best: complete before partial, then deepest, then by
+/// profile id so the game list and [`Archive::get_analysis`] always agree on the row (the list's
+/// accuracy and revision describe the analysis a review or report reads).
+const BEST_ANALYSIS_ORDER: &str = "(status = 'complete') DESC, depth DESC, profile_id ASC";
+const BEST_ANALYSIS_ORDER_A2: &str =
+    "(a2.status = 'complete') DESC, a2.depth DESC, a2.profile_id ASC";
 
 /// Columns [`read_summary`] expects, in order (indexes 0..=18, then the analysis JSON and the
 /// owner side). `origin` is read from the stored game JSON so the list pays for no extra table.
@@ -532,15 +594,46 @@ impl Archive {
     }
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
+        let mut summaries = Vec::new();
+        self.for_each_listed(query, |row| {
+            summaries.push(read_summary(row)?);
+            Ok(())
+        })?;
+        Ok(summaries)
+    }
+
+    /// [`Archive::list_games`] with each game's [`GameRevision`], read in the same query, so a
+    /// cache of per-game derived facts can tell which games changed without loading them.
+    pub fn list_games_with_revisions(
+        &self,
+        query: &GameQuery,
+    ) -> Result<Vec<(GameSummary, GameRevision)>> {
+        let mut listed = Vec::new();
+        self.for_each_listed(query, |row| {
+            let revision = GameRevision {
+                game: row.get(21)?,
+                analysis: row.get(22)?,
+            };
+            listed.push((read_summary(row)?, revision));
+            Ok(())
+        })?;
+        Ok(listed)
+    }
+
+    fn for_each_listed(
+        &self,
+        query: &GameQuery,
+        mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<()>,
+    ) -> Result<()> {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}
+            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, g.revision, an.revision
              FROM games g
              LEFT JOIN analyses an ON an.rowid = (
                  SELECT a2.rowid FROM analyses a2
                  WHERE a2.game_id = g.id
-                 ORDER BY (a2.status = 'complete') DESC, a2.depth DESC
+                 ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
              )
              WHERE {filter}
@@ -553,11 +646,10 @@ impl Archive {
 
         let mut statement = self.conn.prepare(&sql)?;
         let mut rows = statement.query(params_from_iter(params.iter()))?;
-        let mut summaries = Vec::new();
         while let Some(row) = rows.next()? {
-            summaries.push(read_summary(row)?);
+            each(row)?;
         }
-        Ok(summaries)
+        Ok(())
     }
 
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
@@ -780,8 +872,7 @@ impl Archive {
             Some(profile) => self
                 .conn
                 .query_row(
-                    "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2
-                     ORDER BY (status = 'complete') DESC, depth DESC LIMIT 1",
+                    "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2 LIMIT 1",
                     rusqlite::params![primary.as_str(), profile],
                     |row| row.get(0),
                 )
@@ -789,8 +880,10 @@ impl Archive {
             None => self
                 .conn
                 .query_row(
-                    "SELECT json FROM analyses WHERE game_id = ?1
-                     ORDER BY (status = 'complete') DESC, depth DESC LIMIT 1",
+                    &format!(
+                        "SELECT json FROM analyses WHERE game_id = ?1
+                         ORDER BY {BEST_ANALYSIS_ORDER} LIMIT 1"
+                    ),
                     [primary.as_str()],
                     |row| row.get(0),
                 )
@@ -1404,10 +1497,38 @@ fn migrate(conn: &Connection) -> Result<()> {
                 tx.execute_batch("ALTER TABLE games ADD COLUMN owner_override TEXT;")?;
             }
         }
+        if found < 9 {
+            for table in ["games", "analyses"] {
+                if table_exists(&tx, table)? && !column_exists(&tx, table, "revision")? {
+                    tx.execute_batch(&format!(
+                        "ALTER TABLE {table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;"
+                    ))?;
+                }
+            }
+            if table_exists(&tx, "games")? && table_exists(&tx, "analyses")? {
+                tx.execute_batch(SCHEMA_V9_REVISIONS)?;
+            }
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }
     Ok(())
+}
+
+fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [table],
+        |row| row.get(0),
+    )?)
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        [table, column],
+        |row| row.get(0),
+    )?)
 }
 
 /// New records always carry the content ids OpenSkak would derive, so a later link-less paste
