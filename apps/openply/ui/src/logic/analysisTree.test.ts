@@ -85,4 +85,8 @@ describe('treeFromText', () => {
     expect(treeFromText('1. e4 (1. d4 d5 *')).toBeNull();
     expect(treeFromText('1. e4 *\n[Event "another game"]\n1.d4 *')).toBeNull();
   });
+
+  it('reopens an exported study that has only the starting position', () => {
+    expect(treeFromText(new AnalysisTree().toPgn('Empty study'))?.root.fen).toBe(START_FEN);
+  });
 });
