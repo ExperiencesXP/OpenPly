@@ -1,4 +1,5 @@
 import type { Route } from '../../logic/router';
+import './today';
 import './puzzles';
 import './practice';
 import { trainSections, type TrainSectionDeps } from './registry';

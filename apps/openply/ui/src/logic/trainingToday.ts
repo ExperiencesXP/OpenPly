@@ -1,0 +1,127 @@
+import type { AppSource, OpeningRepertoire, PracticeLesson, ReviewItem } from '../data/appTypes';
+import type { ClaimFamily, InsightsReport } from '../data/insightsTypes';
+import type { Puzzle } from '../data/puzzleTypes';
+import type { Color, Phase } from '../data/types';
+
+export interface TrainingFocus {
+  title: string;
+  family?: ClaimFamily;
+  phase?: Phase;
+  color?: Color;
+  gameIds: readonly string[];
+  position?: { fen: string; color: Color };
+}
+
+export type TrainingExercise =
+  | { kind: 'repertoire'; repertoire: OpeningRepertoire; reviews: ReviewItem[] }
+  | { kind: 'puzzle'; puzzle: Puzzle }
+  | { kind: 'lesson'; lesson: PracticeLesson }
+  | { kind: 'position'; fen: string; color: Color; title: string };
+
+let nextFocus: TrainingFocus | undefined;
+
+export function focusToday(focus: TrainingFocus): void {
+  nextFocus = focus;
+}
+
+export function takeTodayFocus(): TrainingFocus | undefined {
+  const focus = nextFocus;
+  nextFocus = undefined;
+  return focus;
+}
+
+function endgameFocus(report: InsightsReport): boolean {
+  return report.claims.some((claim) =>
+    claim.kind === 'weakness' && (claim.status === 'established' || claim.status === 'emerging')
+    && (claim.family === 'conversion' || claim.id.includes('endgame')),
+  );
+}
+
+function groupReviews(repertoire: OpeningRepertoire, items: ReviewItem[]): TrainingExercise[] {
+  const positions = new Map<string, ReviewItem[]>();
+  for (const item of items) {
+    const group = positions.get(item.fen);
+    if (group) group.push(item);
+    else positions.set(item.fen, [item]);
+  }
+  return [...positions.values()].map((reviews) => ({ kind: 'repertoire', repertoire, reviews }));
+}
+
+async function examplePosition(source: AppSource, focus?: TrainingFocus): Promise<TrainingExercise | null> {
+  if (!focus) return null;
+  if (focus.position) return { kind: 'position', title: focus.title, ...focus.position };
+  for (const id of focus.gameIds.slice(0, 3)) {
+    try {
+      const bundle = await source.getBundle(id).catch(() => null);
+      const game = bundle?.game ?? await source.getGame(id);
+      const color = focus.color ?? game.user_color;
+      if (!color) continue;
+      const candidates = (bundle?.analysis.plies ?? []).filter((ply) =>
+        ply.color === color && (!focus.phase || ply.phase === focus.phase),
+      );
+      const ply = candidates.reduce<(typeof candidates)[number] | undefined>(
+        (best, move) => !best || move.ep_loss > best.ep_loss ? move : best, undefined,
+      )?.ply;
+      if (ply !== undefined) {
+        const fen = bundle?.positions.find((item) => item.ply === ply)?.fen_before
+          ?? (ply === 1 ? game.initial_fen : game.moves.find((item) => item.ply === ply - 1)?.fen_after);
+        if (fen) return { kind: 'position', fen, color, title: focus.title };
+      }
+      if (focus.phase === 'opening') {
+        const fen = game.moves.slice(0, Math.max(2, game.opening?.book_plies ?? 6))
+          .map((move) => move.fen_after).reverse().find((position) => position.split(' ')[1] === color);
+        if (fen) return { kind: 'position', fen, color, title: focus.title };
+      }
+    } catch {
+      // An example can be removed or reanalysed between visiting Insights and training.
+    }
+  }
+  return null;
+}
+
+export async function planToday(source: AppSource, focus?: TrainingFocus) {
+  const [repertoires, puzzles, lessons, overview, insights, position] = await Promise.all([
+    source.practiceRepertoires(),
+    source.listPuzzles({ source: 'game', due_before: Date.now(), include_unseen: true, limit: 1000 }),
+    source.practiceLessons(),
+    source.practiceOverview(),
+    focus ? Promise.resolve(null) : source.getInsights({}).catch(() => null),
+    examplePosition(source, focus),
+  ]);
+  const reviews = await Promise.all(repertoires.map((repertoire) => source.practiceDueReviews(repertoire.id)));
+  const openingItems = repertoires.flatMap((repertoire, index) => groupReviews(repertoire, reviews[index] ?? []));
+  const gameIds = new Set(focus?.gameIds);
+  const relatedPuzzles = puzzles.filter((puzzle) => puzzle.origin && gameIds.has(puzzle.origin.game_id));
+  const relatedIds = new Set(relatedPuzzles.map((puzzle) => puzzle.id));
+  const mistakeItems: TrainingExercise[] = [...relatedPuzzles, ...puzzles.filter((puzzle) => !relatedIds.has(puzzle.id))]
+    .map((puzzle) => ({ kind: 'puzzle', puzzle }));
+  const completed = new Set(overview.progress.filter((item) => item.completions > 0).map((item) => item.lesson_id));
+  const unfinished = lessons.filter((lesson) => !completed.has(lesson.id));
+  const prioritiseConversion = focus?.phase === 'endgame' || focus?.family === 'conversion'
+    || (insights !== null && endgameFocus(insights));
+  const relevantLessons = prioritiseConversion
+    ? [...unfinished.filter((lesson) => lesson.category === 'pawn_endings' || lesson.category === 'rook_endings'),
+      ...unfinished.filter((lesson) => lesson.category !== 'pawn_endings' && lesson.category !== 'rook_endings')]
+    : unfinished;
+  const lesson = relevantLessons[0] ?? (prioritiseConversion ? lessons.find((item) => item.category === 'pawn_endings') : undefined);
+  const orderedOpenings = focus?.color
+    ? [...openingItems.filter((item) => item.kind === 'repertoire' && item.repertoire.color === focus.color),
+      ...openingItems.filter((item) => item.kind === 'repertoire' && item.repertoire.color !== focus.color)]
+    : openingItems;
+  const exercises: TrainingExercise[] = [];
+  if (position) exercises.push(position);
+  for (let index = 0; index < 3; index++) {
+    const opening = orderedOpenings[index];
+    const mistake = mistakeItems[index];
+    if (opening) exercises.push(opening);
+    if (mistake) exercises.push(mistake);
+    if (index === 0 && lesson) exercises.push({ kind: 'lesson', lesson });
+  }
+  return {
+    exercises,
+    reviewCount: reviews.reduce((sum, items) => sum + items.length, 0),
+    puzzleCount: puzzles.length,
+    lessonCount: unfinished.length,
+    focusMatched: position !== null || relatedPuzzles.length > 0 || (prioritiseConversion && lesson !== undefined),
+  };
+}
