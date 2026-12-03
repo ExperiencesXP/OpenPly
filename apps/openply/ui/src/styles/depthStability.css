@@ -1,0 +1,122 @@
+/* Depth-stability panel on the analysis board: pass table, status banners, scan progress,
+   the depth-sensitive list, and the dots on the move list. */
+
+.an-stab-passes {
+  margin: 0 0 var(--sp-2);
+  letter-spacing: 0.2px;
+}
+
+.an-stab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+
+.an-stab-progress {
+  font-family: var(--font-num);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.an-stab-banner {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+
+.an-stab-banner.is-pending {
+  color: var(--text-muted);
+}
+
+.an-stab-banner.is-settled {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.an-stab-banner.is-stabilized_deepest {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+
+.an-stab-banner.is-changing {
+  border-color: color-mix(in srgb, var(--c-blunder) 55%, transparent);
+}
+
+.an-stab-table td {
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.an-stab-list-head {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-md);
+}
+
+.an-stab-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.an-stab-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.an-stab-move {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.an-stab-list .chip-btn {
+  margin-left: auto;
+}
+
+.an-stab-badge {
+  font-size: var(--fs-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.an-stab-badge.is-changing {
+  color: var(--c-blunder);
+  border-color: color-mix(in srgb, var(--c-blunder) 45%, transparent);
+}
+
+.an-stab-badge.is-stabilized_deepest {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+/* Move-list dots: depth-sensitive verdicts on the move buttons. */
+.an-move .an-stab {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.an-move .an-stab.is-changing {
+  background: var(--c-blunder);
+}
+
+.an-move .an-stab.is-stabilized_deepest {
+  background: var(--warn);
+}

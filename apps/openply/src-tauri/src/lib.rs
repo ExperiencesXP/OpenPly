@@ -287,6 +287,7 @@ pub fn run() {
             ipc::resume_analysis,
             ipc::analysis_queue,
             ipc::analyse_position,
+            ipc::analyse_position_exact,
             ipc::review_cloud_eval,
             ipc::cloud_eval_fen,
             ipc::review_threat,
