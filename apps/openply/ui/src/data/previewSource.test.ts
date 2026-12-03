@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisProgress, QueueSnapshot } from './appTypes';
 import { PreviewSource, PREVIEW_SEALED_LIVE_WARNING, splitPgn } from './previewSource';
 import { isNotAnalysed } from '../logic/refine';
+import { DEFAULT_FILTERS } from '../logic/library';
 import { DEFAULT_SETTINGS } from './types';
 
 describe('PreviewSource archive', () => {
@@ -128,6 +129,38 @@ describe('PreviewSource archive', () => {
     expect((await src.getGame(first!.id)).favourite).toBe(true);
     await src.setFavourite(first!.id, false);
     expect(await src.listLibrary({ favourite_only: true, limit: 10 })).toHaveLength(0);
+  });
+
+  it('persists tags and collections and combines tag and analysis filters', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    try {
+      const source = new PreviewSource(40, 0);
+      const [game] = await source.listLibrary({ unanalysed_only: true, limit: 1 });
+      expect(game?.analysed).toBe(false);
+      const ids = [game!.id];
+      await source.editLibraryTag(ids, ' Prepare ', true);
+      await source.editLibraryTag(ids, 'prepare', true);
+      await source.setLibraryFavourites(ids, true);
+      await expect(source.editLibraryTag([...ids, 'missing'], 'Prepare', false)).rejects.toThrow();
+      const filters = { ...DEFAULT_FILTERS, tag: 'Prepare', unanalysed: true };
+      await source.saveLibraryCollection('Preparation', filters);
+
+      const reopened = new PreviewSource(40, 0);
+      expect(await reopened.listLibraryTags()).toEqual(['Prepare']);
+      expect(await reopened.listLibraryCollections()).toEqual({ Preparation: filters });
+      const rows = await reopened.listLibrary({ tag: 'PREPARE', unanalysed_only: true, favourite_only: true });
+      expect(rows.map((row) => row.id)).toEqual(ids);
+      await reopened.editLibraryTag(ids, 'prepare', false);
+      expect(await reopened.countLibrary({ tag: 'prepare' })).toBe(0);
+      await reopened.saveLibraryCollection('Preparation', null);
+      expect(await reopened.listLibraryCollections()).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('answers an unanalysed game with the backend error text', async () => {

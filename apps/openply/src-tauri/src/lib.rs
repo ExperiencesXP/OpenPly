@@ -22,6 +22,7 @@ pub mod engine;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+mod library_organization;
 pub mod local_cache;
 pub mod openings;
 pub mod practice;
@@ -256,6 +257,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ipc::list_games,
             ipc::count_games,
+            library_organization::list_library_tags,
+            library_organization::edit_library_tag,
+            library_organization::set_library_favourites,
+            library_organization::list_library_collections,
+            library_organization::save_library_collection,
             ipc::get_game,
             ipc::get_analysis,
             ipc::set_favourite,

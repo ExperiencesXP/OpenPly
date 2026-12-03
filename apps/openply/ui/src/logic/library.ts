@@ -13,8 +13,10 @@ export interface LibraryFilters {
   ownerResult: OwnerResult | '';
   player: string;
   eco: string;
+  tag: string;
   favourite: boolean;
   analysed: boolean;
+  unanalysed: boolean;
   /** Show only practice/play-out games; ordinary views hide them. */
   practice: boolean;
   /** Played within this interval before now (`all` for any date). */
@@ -30,8 +32,10 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   ownerResult: '',
   player: '',
   eco: '',
+  tag: '',
   favourite: false,
   analysed: false,
+  unanalysed: false,
   practice: false,
   period: 'all',
   sort: 'newest_first',
@@ -59,10 +63,12 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     owner_result: f.ownerResult || null,
     player: f.player.trim() || null,
     opening_eco: f.eco.trim().toUpperCase() || null,
-    tag: practiceView ? 'practice' : null,
+    tag: f.tag || (practiceView ? 'practice' : null),
+    required_tags: practiceView && f.tag ? ['practice'] : [],
     exclude_tag: practiceView ? null : 'practice',
     favourite_only: f.favourite,
     analysed_only: f.analysed,
+    unanalysed_only: f.unanalysed,
     started_after: periodSince(f.period, Math.floor(now / 60_000) * 60_000),
     sort: f.sort,
     limit,
@@ -72,9 +78,9 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
 
 /** Filters other than the sort order that are switched on. */
 export function activeFilterCount(f: LibraryFilters): number {
-  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim()].filter(Boolean).length +
+  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim(), f.tag].filter(Boolean).length +
     (f.favourite ? 1 : 0) +
-    (f.analysed ? 1 : 0) +
+    Number(f.analysed || f.unanalysed) +
     (f.practice ? 1 : 0) +
     (f.period !== 'all' ? 1 : 0);
 }
@@ -92,8 +98,15 @@ export function filterChips(f: LibraryFilters): { label: string; clear: string }
   if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
   if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
   if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
+  if (f.unanalysed) chips.push({ label: 'Unanalysed', clear: 'unanalysed' });
   if (f.practice) chips.push({ label: 'Practice games', clear: 'practice' });
+  if (f.tag) chips.push({ label: `Tag: ${f.tag}`, clear: 'tag' });
   return chips;
+}
+
+/** Match SQLite's case-insensitive comparison for the browser preview. */
+export function libraryTagKey(tag: string): string {
+  return tag.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 /* ------------------------------------------------------------------ row facts */

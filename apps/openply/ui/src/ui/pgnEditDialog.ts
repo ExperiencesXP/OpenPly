@@ -1,5 +1,15 @@
 import type { AppSource, EditablePgn } from '../data/appTypes';
 
+export function downloadPgnFile(pgn: string, filename: string): void {
+  const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 export class PgnEditDialog {
   private readonly dialog = document.createElement('dialog');
   private readonly title: HTMLElement;
@@ -137,13 +147,7 @@ export class PgnEditDialog {
     if (!game?.data) return;
     const pgn = original ? game.data.original_pgn : game.data.pgn;
     if (!pgn) return;
-    const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const basename = game.id.replace(/[^a-z0-9_-]+/gi, '_');
-    link.download = `${basename}${original ? '-original' : ''}.pgn`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    downloadPgnFile(pgn, `${basename}${original ? '-original' : ''}.pgn`);
   }
 }
