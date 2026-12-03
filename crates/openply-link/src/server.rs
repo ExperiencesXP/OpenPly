@@ -20,8 +20,8 @@ use serde_json::{Map, Value, json};
 
 use crate::framing::{self, FrameError};
 use crate::protocol::{
-    self, AnalysisPayload, AnalyzeParams, ErrorCode, GamePresence, HelloRequest, HostDescription,
-    InsightSummary, LivePly, RequestError, StreamStatus,
+    self, AnalysisPayload, AnalyzeParams, ErrorCode, GamePresence, GameStatus, HelloRequest,
+    HostDescription, InsightSummary, LivePly, RequestError, StreamStatus,
 };
 
 /// Where frames go. Clonable and callable from any thread: a streaming analysis may outlive the
@@ -67,6 +67,16 @@ pub trait Backend: Send + Sync + 'static {
     fn has(&self, game_ids: &[String]) -> Result<Vec<GamePresence>, RequestError>;
     fn analysis(&self, game_id: &str) -> Result<AnalysisPayload, RequestError>;
     fn insights(&self, limit: usize) -> Result<InsightSummary, RequestError>;
+    /// Per-game state for the extension's badges. The default answers from [`Backend::has`]
+    /// alone (archived or review ready); backends that can see an analysis queue override it to
+    /// report `queued` as well.
+    fn status(&self, game_ids: &[String]) -> Result<Vec<GameStatus>, RequestError> {
+        Ok(self
+            .has(game_ids)?
+            .iter()
+            .map(GameStatus::from_presence)
+            .collect())
+    }
     /// Opens a validated deep link; returns the canonical route.
     fn open_app(&self, route: &str) -> Result<String, RequestError>;
     fn live_begin(&self, live_id: &str, initial_fen: &str) -> Result<(), RequestError>;
@@ -228,6 +238,10 @@ impl Server {
                     Err(error) => error,
                 }
             }
+            "game.status" => match self.require_v2().and_then(|_| self.answer_status(map)) {
+                Ok(()) => return,
+                Err(error) => error,
+            },
             "insights.summary" => match self.require_v2().and_then(|_| self.answer_insights(map)) {
                 Ok(()) => return,
                 Err(error) => error,
@@ -422,6 +436,14 @@ impl Server {
         let ids = protocol::parse_has_ids(map)?;
         let games = self.backend.has(&ids)?;
         self.send(protocol::archive_has_frame(&request_id, &games));
+        Ok(())
+    }
+
+    fn answer_status(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
+        let request_id = self.required_id(map)?;
+        let ids = protocol::parse_status_ids(map)?;
+        let games = self.backend.status(&ids)?;
+        self.send(protocol::game_status_frame(&request_id, &games));
         Ok(())
     }
 
