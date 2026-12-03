@@ -173,6 +173,12 @@ export class Shell {
     if (this.source.onUpdaterStatus) {
       this.unlistenUpdater = await this.source.onUpdaterStatus((status) => this.onUpdaterStatus(status)).catch(() => null);
     }
+    void this.source.onWatchedPgnUpdate?.((event) => {
+      if (event.games_changed) {
+        void this.library.reload();
+        this.insights.invalidate();
+      }
+    }).catch(() => undefined);
     await this.review.ctl.initSettings();
     document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
     this.apply(parseRoute(location.hash), false);

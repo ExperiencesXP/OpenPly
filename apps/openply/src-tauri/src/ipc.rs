@@ -229,6 +229,11 @@ pub async fn save_game_pgn(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn import_pgn_url(state: Shared<'_>, url: String) -> Result<ImportOutcome, AppError> {
+    crate::pgn_stream::import_url(state.inner().clone(), &url).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn import_pgn(
     state: Shared<'_>,
     text: String,
@@ -244,6 +249,21 @@ pub async fn sync_account(
     username: String,
 ) -> Result<SyncOutcome, AppError> {
     state.sync_account(platform, &username).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn watched_pgn_status(
+    state: State<'_, Arc<crate::watched_pgn::WatchedPgn>>,
+) -> Result<crate::watched_pgn::WatchedPgnStatus, AppError> {
+    Ok(state.status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_watched_pgn_folder(
+    state: State<'_, Arc<crate::watched_pgn::WatchedPgn>>,
+    folder: Option<std::path::PathBuf>,
+) -> Result<crate::watched_pgn::WatchedPgnStatus, AppError> {
+    state.set_folder(folder)
 }
 
 #[tauri::command(rename_all = "snake_case")]

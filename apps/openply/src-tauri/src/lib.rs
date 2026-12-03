@@ -24,6 +24,7 @@ pub mod insights;
 pub mod ipc;
 pub mod local_cache;
 pub mod openings;
+mod pgn_stream;
 pub mod practice;
 pub mod puzzles;
 pub mod queue;
@@ -32,6 +33,7 @@ pub mod sealed_live;
 pub mod settings;
 pub mod updater;
 pub mod voice_models;
+mod watched_pgn;
 #[cfg(test)]
 mod testing;
 
@@ -183,6 +185,14 @@ pub fn run() {
                 tauri::async_runtime::spawn(worker);
             }
             app.manage(backend.clone());
+            let watcher = Arc::new(watched_pgn::WatchedPgn::new(backend.clone()));
+            app.manage(watcher.clone());
+            let watch_handle = handle.clone();
+            tauri::async_runtime::spawn(watcher.run(move |update| {
+                if let Err(error) = watch_handle.emit(watched_pgn::EVENT, update) {
+                    tracing::warn!(%error, "could not emit watched PGN update");
+                }
+            }));
             app.manage(Arc::new(voice_models::VoiceModels::new(
                 voice_models::VoiceModels::default_root(&archive_path),
             )));
@@ -272,7 +282,10 @@ pub fn run() {
             ipc::get_editable_pgn,
             ipc::save_game_pgn,
             ipc::import_pgn,
+            ipc::import_pgn_url,
             ipc::sync_account,
+            ipc::watched_pgn_status,
+            ipc::set_watched_pgn_folder,
             ipc::list_accounts,
             ipc::set_account_auto_sync,
             ipc::add_account,
