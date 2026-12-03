@@ -1,4 +1,71 @@
 /* ---------- Summary (spec 2.1) ---------- */
+.sum-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.sum-prog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.sum-prog-counts {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.sum-prog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.rv-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+}
+.rv-pill.is-in_review {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+.rv-pill.is-reviewed {
+  background: color-mix(in srgb, var(--c-best, #52b788) 18%, transparent);
+  color: var(--c-best, #52b788);
+}
+.rv-pill.is-unreviewed {
+  background: var(--surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.km-state {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+}
+.km-state.is-done {
+  color: var(--c-best, #52b788);
+}
+.km-state.is-next {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+.km-row.is-examined .km-gist {
+  opacity: 0.72;
+}
 .summary {
   background: var(--surface);
   border: 1px solid var(--border);

@@ -1,4 +1,4 @@
-import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform } from '../data/appTypes';
+import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform, ReviewStatus } from '../data/appTypes';
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
@@ -11,6 +11,7 @@ export interface LibraryFilters {
   colour: Color | '';
   result: GameResult | '';
   ownerResult: OwnerResult | '';
+  reviewStatus: ReviewStatus | '';
   player: string;
   eco: string;
   favourite: boolean;
@@ -28,6 +29,7 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   colour: '',
   result: '',
   ownerResult: '',
+  reviewStatus: '',
   player: '',
   eco: '',
   favourite: false,
@@ -43,6 +45,7 @@ export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; option
   { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
   { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
   { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
+  { key: 'reviewStatus', label: 'Review', options: [['', 'Any review state'], ['unreviewed', 'Not reviewed'], ['in_review', 'In review'], ['reviewed', 'Reviewed']] },
   { key: 'period', label: 'Played', options: PERIODS.map((p): [string, string] => [p.key, p.key === 'all' ? 'Any date' : p.label]) },
 ];
 
@@ -57,6 +60,7 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     user_color: f.colour || null,
     result: f.result || null,
     owner_result: f.ownerResult || null,
+    review_status: f.reviewStatus || null,
     player: f.player.trim() || null,
     opening_eco: f.eco.trim().toUpperCase() || null,
     tag: practiceView ? 'practice' : null,
@@ -72,7 +76,7 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
 
 /** Filters other than the sort order that are switched on. */
 export function activeFilterCount(f: LibraryFilters): number {
-  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim()].filter(Boolean).length +
+  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.reviewStatus, f.player.trim(), f.eco.trim()].filter(Boolean).length +
     (f.favourite ? 1 : 0) +
     (f.analysed ? 1 : 0) +
     (f.practice ? 1 : 0) +
@@ -88,6 +92,7 @@ export function filterChips(f: LibraryFilters): { label: string; clear: string }
   if (f.colour) chips.push({ label: sel('colour'), clear: 'colour' });
   if (f.result) chips.push({ label: sel('result'), clear: 'result' });
   if (f.ownerResult) chips.push({ label: sel('ownerResult'), clear: 'ownerResult' });
+  if (f.reviewStatus) chips.push({ label: sel('reviewStatus'), clear: 'reviewStatus' });
   if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
   if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
   if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });

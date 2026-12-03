@@ -1,4 +1,5 @@
 import type { ReviewBookmark } from './reviewBookmarks';
+import type { ReviewProgress } from '../logic/reviewProgress';
 import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
@@ -41,6 +42,14 @@ export interface ReviewSource {
   listReviewBookmarks?(): Promise<ReviewBookmark[]>;
   /** Replace the saved review positions. Desktop: `save_review_bookmarks`. */
   saveReviewBookmarks?(items: ReviewBookmark[]): Promise<void>;
+  /** Persisted review session progress for one game. Desktop: `get_review_progress`. */
+  getReviewProgress?(gameId: string): Promise<ReviewProgress | null>;
+  /** All persisted review session progress records. Desktop: `list_review_progress`. */
+  listReviewProgress?(): Promise<ReviewProgress[]>;
+  /** Save or update one game's review session progress. Desktop: `save_review_progress`. */
+  saveReviewProgress?(progress: ReviewProgress): Promise<void>;
+  /** Reset one game's persisted review progress. Desktop: `reset_review_progress`. */
+  resetReviewProgress?(gameId: string): Promise<void>;
   getSettings(): Promise<ReviewSettings>;
   /**
    * Saves the settings and resolves with the effective values the backend stored. Turning the
