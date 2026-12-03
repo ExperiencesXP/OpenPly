@@ -16,11 +16,17 @@ import { positionEvaluationAt } from '../logic/branch';
 import { clocksAtPly } from '../logic/clock';
 import { toWhitePov } from '../logic/evalmath';
 import { activeCandidate } from '../logic/compare';
-import { isSpoilerHidden } from '../logic/spoilerFree';
+import { isSpoilerHidden as isSpoilerModeHidden } from '../logic/spoilerFree';
+import { isJournalBlind } from '../logic/decisionJournal';
 import { hasEngineAnalysis, ungradedPlies } from '../logic/unanalysed';
 import type { AppState } from './store';
 
-export { isSpoilerHidden };
+export { isJournalBlind };
+
+/** True whenever engine evaluations, grades, and best-move arrows must stay hidden (spoiler-free OR pre-reveal decision journal). */
+export function isSpoilerHidden(state: Pick<AppState, 'spoilerFree' | 'decisionJournal'>): boolean {
+  return isSpoilerModeHidden(state) || isJournalBlind(state);
+}
 
 /** Current FEN displayed on the active board across all review modes. */
 export function activeFen(s: AppState): string {

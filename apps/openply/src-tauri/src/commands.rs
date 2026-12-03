@@ -15,8 +15,8 @@ use openply_coach::{
     CoachNote, Span, coach_notes_with_addressing, game_summary_line_with_addressing,
 };
 use openply_core::archive::{
-    AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
-    UpsertOutcome,
+    AccountSyncCheckpoint, Archive, DecisionEntry, GameQuery, GameSummary, OwnerSide,
+    ReviewBookmark, UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -548,6 +548,26 @@ impl Backend {
     /// Replace the saved review positions with the UI's list, in one archive transaction.
     pub fn save_review_bookmarks(&self, items: &[ReviewBookmark]) -> Result<(), AppError> {
         lock(&self.archive).replace_review_bookmarks(items, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Return persisted decision-journal entries (optionally filtered to one game), newest first.
+    pub fn list_decision_journal(
+        &self,
+        game_id: Option<&str>,
+    ) -> Result<Vec<DecisionEntry>, AppError> {
+        Ok(lock(&self.archive).list_decision_entries(game_id)?)
+    }
+
+    /// Persist or update a decision-journal entry.
+    pub fn save_decision_entry(&self, entry: &DecisionEntry) -> Result<(), AppError> {
+        lock(&self.archive).save_decision_entry(entry, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Delete a decision-journal entry by id.
+    pub fn delete_decision_entry(&self, id: &str) -> Result<(), AppError> {
+        lock(&self.archive).delete_decision_entry(id)?;
         Ok(())
     }
 
@@ -2910,6 +2930,47 @@ mod tests {
         assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
         backend.save_review_bookmarks(&[]).unwrap();
         assert!(backend.review_bookmarks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn decision_journal_persists_through_the_backend() {
+        let (_dir, backend) = backend();
+        assert!(backend.list_decision_journal(None).unwrap().is_empty());
+        let entry = DecisionEntry {
+            id: "lichess:abc:12".into(),
+            game_id: "lichess:abc".into(),
+            ply: 12,
+            fen: openply_core::START_FEN.into(),
+            color: "w".into(),
+            user_eval: "better".into(),
+            candidate_uci: "e2e4".into(),
+            candidate_san: "e4".into(),
+            confidence: 4,
+            reasoning: "Fight for the center.".into(),
+            tags: vec!["defense".into()],
+            revealed_at: Some(2_000),
+            engine_best_uci: Some("d2d4".into()),
+            engine_best_san: Some("d4".into()),
+            engine_eval_cp: Some(-110),
+            engine_eval_label: Some("worse".into()),
+            played_uci: Some("e2e4".into()),
+            played_san: Some("e4".into()),
+            played_class: Some("mistake".into()),
+            coach_summary: Some("Missed defensive resource d4.".into()),
+            matched_best: Some(false),
+            eval_accurate: Some(false),
+            missed_defense: true,
+            created_at: 1_000,
+            updated_at: 2_000,
+        };
+        backend.save_decision_entry(&entry).unwrap();
+        assert_eq!(backend.list_decision_journal(None).unwrap(), vec![entry.clone()]);
+        assert_eq!(
+            backend.list_decision_journal(Some("lichess:abc")).unwrap(),
+            vec![entry]
+        );
+        backend.delete_decision_entry("lichess:abc:12").unwrap();
+        assert!(backend.list_decision_journal(None).unwrap().is_empty());
     }
 
     #[test]

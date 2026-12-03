@@ -18,6 +18,7 @@ import type { AnalysisDepth } from '../data/types';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import type { ReviewSession, SessionSetup } from '../logic/session';
+import type { DecisionJournalState } from '../logic/decisionJournal';
 
 /** The insights report behind the review's personal context, for one game. */
 export interface PersonalContext {
@@ -95,7 +96,7 @@ export interface PendingPromotion {
   to: string;
   color: Color;
   /** Where the attempt came from. */
-  context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler';
+  context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal';
 }
 
 export interface PlayoutState {
@@ -239,6 +240,8 @@ export interface AppState {
   exportOpen: boolean;
   /** Session-only owner side override when game_owner_scope === 'session'. */
   sessionOwnerOverride: OwnerSide | null;
+  /** Decision journal and longitudinal calibration state. */
+  decisionJournal: DecisionJournalState | null;
 }
 
 export function initialState(width: number, height: number): AppState {
@@ -293,6 +296,7 @@ export function initialState(width: number, height: number): AppState {
     pinnedBoard: null,
     exportOpen: false,
     sessionOwnerOverride: null,
+    decisionJournal: null,
   };
 }
 

@@ -121,6 +121,182 @@
   font-size: var(--fs-xs);
 }
 
+/* Decision journal & calibration */
+.dj-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dj-k {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dj-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.dj-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.dj-pill[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: var(--fw-semibold);
+}
+.dj-input,
+.dj-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: var(--fs-xs);
+  font-family: inherit;
+}
+.dj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dj-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+}
+.dj-cmp-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dj-v {
+  font-size: var(--fs-xs);
+}
+.dj-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+}
+.dj-badge.is-good {
+  background: color-mix(in srgb, var(--c-best, #52b788) 18%, transparent);
+  color: var(--c-best, #52b788);
+}
+.dj-badge.is-warn {
+  background: color-mix(in srgb, var(--c-blunder, #e63946) 16%, transparent);
+  color: var(--c-blunder, #e63946);
+}
+.dj-badge.is-info {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+.dj-alert {
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  border: 1px solid color-mix(in srgb, var(--c-blunder, #e63946) 35%, transparent);
+  background: color-mix(in srgb, var(--c-blunder, #e63946) 10%, transparent);
+}
+.dj-note p {
+  margin: 2px 0 0;
+  font-size: var(--fs-xs);
+}
+.dj-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+}
+.dj-stat {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dj-stat b {
+  font-size: var(--fs-sm);
+}
+.dj-stat span {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+.dj-patterns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dj-pattern {
+  border-radius: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
+}
+.dj-pattern.is-warn {
+  border-color: color-mix(in srgb, var(--c-blunder, #e63946) 35%, transparent);
+  background: color-mix(in srgb, var(--c-blunder, #e63946) 8%, transparent);
+}
+.dj-pattern.is-good {
+  border-color: color-mix(in srgb, var(--c-best, #52b788) 35%, transparent);
+  background: color-mix(in srgb, var(--c-best, #52b788) 8%, transparent);
+}
+.dj-pattern p {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+}
+.dj-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dj-log-item {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dj-log-head,
+.dj-log-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-xs);
+}
+.dj-log-meta,
+.dj-log-reason {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Feature 1: Compare candidates */
 .cmp-grid {
   display: grid;

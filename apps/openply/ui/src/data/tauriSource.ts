@@ -187,6 +187,20 @@ export class TauriSource implements AppSource {
     await call<void>('save_review_bookmarks', { items });
   }
 
+  listDecisionJournal(gameId?: string): Promise<import('../logic/decisionJournal').DecisionEntry[]> {
+    return call<import('../logic/decisionJournal').DecisionEntry[]>('list_decision_journal', {
+      game_id: gameId ?? null,
+    });
+  }
+
+  async saveDecisionEntry(entry: import('../logic/decisionJournal').DecisionEntry): Promise<void> {
+    await call<void>('save_decision_entry', { entry });
+  }
+
+  async deleteDecisionEntry(id: string): Promise<void> {
+    await call<void>('delete_decision_entry', { id });
+  }
+
   getEditablePgn(id: string): Promise<EditablePgn> {
     return call<EditablePgn>('get_editable_pgn', { id });
   }

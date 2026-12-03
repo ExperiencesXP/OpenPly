@@ -84,6 +84,16 @@ export function reviewTools(s: AppState, caps: ToolCapabilities = { training: fa
     },
   ];
   tools.push({
+    id: 'decisionJournal',
+    action: 'toggleDecisionJournal',
+    icon: icons.edit(14),
+    label: 'Decision journal',
+    hint: 'Record your eval, candidate move, and confidence before revealing the engine',
+    tier: 'more',
+    pressed: !!s.decisionJournal?.open,
+    disabled: false,
+  });
+  tools.push({
     id: 'session',
     action: 'toggleSessionSetup',
     icon: icons.library(14),

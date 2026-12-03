@@ -234,6 +234,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private games: PreviewGame[] = [];
   private bundles = new Map<string, ReviewBundle>();
+  private decisionEntries = new Map<string, import('../logic/decisionJournal').DecisionEntry>();
   /** Analysis progress per game id: how many passes are stored (0..3). */
   private passesDone = new Map<string, number>();
   private waiting: QueueEntry[] = [];
@@ -456,6 +457,22 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const offset = q.offset ?? 0;
     const limit = q.limit ?? rows.length;
     return rows.slice(offset, offset + limit).map(({ row }) => row);
+  }
+
+  async listDecisionJournal(gameId?: string): Promise<import('../logic/decisionJournal').DecisionEntry[]> {
+    await this.ready;
+    const all = [...this.decisionEntries.values()].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+    return gameId ? all.filter((e) => e.gameId === gameId) : all;
+  }
+
+  async saveDecisionEntry(entry: import('../logic/decisionJournal').DecisionEntry): Promise<void> {
+    await this.ready;
+    this.decisionEntries.set(entry.id, { ...entry, tags: entry.tags.slice() });
+  }
+
+  async deleteDecisionEntry(id: string): Promise<void> {
+    await this.ready;
+    this.decisionEntries.delete(id);
   }
 
   private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {
