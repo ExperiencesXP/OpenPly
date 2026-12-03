@@ -1,10 +1,12 @@
 import type { AppSource, ImportOutcome, Platform } from '../data/appTypes';
 import { formatCount } from '../logic/library';
-import { countGames, formatBytes, mergePgnSources, type PgnFile } from '../logic/pgn';
+import { countGames, formatBytes } from '../logic/pgn';
 import type { Route } from '../logic/router';
+import { pgnBatches } from '../logic/pgnStream';
 import type { AccountsModel } from '../state/accounts';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
+import { mountWatchedFolder } from './watchedFolder';
 
 interface Deps {
   source: AppSource;
@@ -15,14 +17,25 @@ interface Deps {
   toast(message: string): void;
 }
 
-const MAX_FILE_BYTES = 64 * 1024 * 1024;
+function emptyOutcome(): ImportOutcome {
+  return { parsed: 0, inserted: 0, updated: 0, duplicates: 0, errors: [] };
+}
+
+function addOutcome(total: ImportOutcome, batch: ImportOutcome): void {
+  total.parsed += batch.parsed;
+  total.inserted += batch.inserted;
+  total.updated += batch.updated;
+  total.duplicates += batch.duplicates;
+  total.errors.push(...batch.errors.slice(0, Math.max(0, 100 - total.errors.length)));
+}
 
 /** Paste PGN, drop or choose .pgn files, and link accounts. */
 export class ImportView {
-  private files: PgnFile[] = [];
+  private files: File[] = [];
   private busy = false;
   private result: { outcome: ImportOutcome; elapsedMs: number } | { error: string } | null = null;
   private note = '';
+  private progress = '';
   private panel: AccountsPanel;
   private els!: {
     text: HTMLTextAreaElement;
@@ -34,6 +47,8 @@ export class ImportView {
     result: HTMLElement;
     notice: HTMLElement;
     file: HTMLInputElement;
+    remote: HTMLInputElement;
+    remoteGo: HTMLButtonElement;
   };
 
   constructor(
@@ -61,6 +76,15 @@ export class ImportView {
               <button class="btn-primary" id="impGo" type="button">${icons.importIcon(15)}<span>Import games</span></button>
             </div>
             <div id="impResult" aria-live="polite"></div>
+            <div ${deps.source.importPgnUrl ? '' : 'hidden'}>
+              <h3>Import from a link</h3>
+              <form id="impRemoteForm" class="imp-row">
+                <label for="impRemote">Public PGN or Lichess study URL</label>
+                <input id="impRemote" type="url" required placeholder="https://…" />
+                <button class="chip-btn" id="impRemoteGo" type="submit">Import link</button>
+              </form>
+            </div>
+            <div id="impWatch"></div>
           </section>
           <section class="card imp-acct" aria-labelledby="impAcctH">
             <div class="card-head"><h2 id="impAcctH">Link an account</h2><p class="muted">Pulls your public games from chess.com or Lichess. OpenPly only ever reads them; it never signs in.</p></div>
@@ -79,8 +103,11 @@ export class ImportView {
       result: q('impResult'),
       notice: q('impNotice'),
       file: q('impFile'),
+      remote: q('impRemote'),
+      remoteGo: q('impRemoteGo'),
     };
     this.panel = new AccountsPanel(q('impAcct'), deps.accounts, { goLibrary: () => deps.go({ name: 'library' }) });
+    mountWatchedFolder(q('impWatch'), deps.source);
     this.bind();
     this.renderMeta();
   }
@@ -110,13 +137,17 @@ export class ImportView {
     text.addEventListener('input', () => this.renderMeta());
     this.host.querySelector('#impPick')?.addEventListener('click', () => file.click());
     file.addEventListener('change', () => {
-      void this.addFiles([...(file.files ?? [])]);
+      this.addFiles([...(file.files ?? [])]);
       file.value = '';
     });
     go.addEventListener('click', () => void this.run());
+    this.host.querySelector<HTMLFormElement>('#impRemoteForm')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void this.runRemote();
+    });
     this.els.chips.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-remove]');
-      if (!b) return;
+      if (!b || this.busy) return;
       this.files.splice(Number(b.dataset['remove']), 1);
       this.render();
       this.renderMeta();
@@ -151,30 +182,20 @@ export class ImportView {
       const dropped = [...(e.dataTransfer?.files ?? [])];
       if (dropped.length === 0) return;
       e.preventDefault();
-      void this.addFiles(dropped);
+      this.addFiles(dropped);
     });
   }
 
-  private async addFiles(list: File[]): Promise<void> {
+  private addFiles(list: File[]): void {
+    if (this.busy) return;
     const rejected: string[] = [];
-    for (const f of list) {
-      if (f.size > MAX_FILE_BYTES) {
-        rejected.push(`${f.name} is larger than ${formatBytes(MAX_FILE_BYTES)}`);
-        continue;
-      }
-      if (!/\.(pgn|txt)$/i.test(f.name) && f.type && !f.type.startsWith('text/') && f.type !== 'application/x-chess-pgn') {
-        rejected.push(`${f.name} is not a PGN file`);
-        continue;
-      }
-      try {
-        const text = await f.text();
-        if (!/\[\w+\s+"/.test(text) && !/\b1\.\s*\S/.test(text)) {
-          rejected.push(`${f.name} does not look like a PGN`);
-          continue;
-        }
-        this.files.push({ name: f.name, size: f.size, text });
-      } catch {
-        rejected.push(`${f.name} could not be read`);
+    for (const file of list) {
+      if (!/\.(pgn|txt)$/i.test(file.name) && file.type && !file.type.startsWith('text/') && file.type !== 'application/x-chess-pgn') {
+        rejected.push(`${file.name} is not a PGN file`);
+      } else if (file.size === 0) {
+        rejected.push(`${file.name} is empty`);
+      } else {
+        this.files.push(file);
       }
     }
     this.result = null;
@@ -184,10 +205,13 @@ export class ImportView {
   }
 
   private renderMeta(): void {
-    const pasted = this.els.text.value;
-    const games = countGames(mergePgnSources(pasted, this.files));
-    this.els.meta.textContent = games === 0 ? 'Nothing to import yet' : `${formatCount(games)} game${games === 1 ? '' : 's'} ready`;
-    this.els.go.disabled = this.busy || games === 0;
+    const pasted = countGames(this.els.text.value);
+    const files = this.files.length;
+    this.els.meta.textContent = [
+      pasted ? `${formatCount(pasted)} pasted ${pasted === 1 ? 'game' : 'games'}` : '',
+      files ? `${formatCount(files)} ${files === 1 ? 'file' : 'files'}` : '',
+    ].filter(Boolean).join(' · ') || 'Nothing to import yet';
+    this.els.go.disabled = this.busy || (!pasted && !files);
   }
 
   private render(): void {
@@ -195,13 +219,14 @@ export class ImportView {
     chips.innerHTML = this.files
       .map(
         (f, i) =>
-          `<span class="fchip is-file">${icons.file(13)}<span>${escapeHtml(f.name)}</span><small>${formatCount(countGames(f.text))} games \u00b7 ${formatBytes(f.size)}</small><button type="button" data-remove="${i}" aria-label="Remove ${escapeHtml(f.name)}">${icons.close(12)}</button></span>`,
+          `<span class="fchip is-file">${icons.file(13)}<span>${escapeHtml(f.name)}</span><small>${formatBytes(f.size)}</small><button type="button" data-remove="${i}" aria-label="Remove ${escapeHtml(f.name)}">${icons.close(12)}</button></span>`,
       )
       .join('');
     notice.hidden = !this.note;
     notice.textContent = this.note;
     notice.classList.toggle('is-warn', /not|larger|could not|does not/.test(this.note));
     go.disabled = this.busy;
+    this.els.remoteGo.disabled = this.busy;
     go.innerHTML = this.busy ? `<i class="an-spin on-primary"></i><span>Importing\u2026</span>` : `${icons.importIcon(15)}<span>Import games</span>`;
     result.innerHTML = this.resultHtml();
     this.host.classList.toggle('is-busy', this.busy);
@@ -210,7 +235,7 @@ export class ImportView {
   private resultHtml(): string {
     const r = this.result;
     if (this.busy) {
-      return `<div class="imp-progress" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>Parsing and storing the games. Large files take a few seconds.</span></div>`;
+      return `<div class="imp-progress" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>${escapeHtml(this.progress || 'Parsing and storing games…')}</span></div>`;
     }
     if (!r) return '';
     if ('error' in r) {
@@ -218,11 +243,12 @@ export class ImportView {
     }
     const o = r.outcome;
     const tile = (n: number, label: string, tone = '') => `<div class="ir-tile ${tone}"><b>${formatCount(n)}</b><span>${label}</span></div>`;
+    const failed = Math.max(0, o.parsed - o.inserted - o.updated - o.duplicates);
     const errors = o.errors.length
-      ? `<details class="ir-errors"><summary>${formatCount(o.errors.length)} game${o.errors.length === 1 ? '' : 's'} could not be imported</summary><ul>${o.errors
+      ? `<details class="ir-errors"><summary>${formatCount(failed)} game${failed === 1 ? '' : 's'} could not be imported</summary><ul>${o.errors
           .slice(0, 25)
           .map((e) => `<li>${escapeHtml(e)}</li>`)
-          .join('')}${o.errors.length > 25 ? `<li class="muted">and ${o.errors.length - 25} more</li>` : ''}</ul></details>`
+          .join('')}${failed > 25 ? `<li class="muted">and ${failed - 25} more</li>` : ''}</ul></details>`
       : '';
     const stored = o.inserted + o.updated;
     const head =
@@ -233,33 +259,78 @@ export class ImportView {
           : 'No games were imported';
     return `<div class="imp-result ${stored > 0 ? 'is-ok' : o.errors.length ? 'is-warn' : ''}" role="status">
       <div class="ir-head">${stored > 0 ? icons.check(18) : icons.info(18)}<h3>${head}</h3><span class="muted">${(r.elapsedMs / 1000).toFixed(1)} s</span></div>
-      <div class="ir-tiles">${tile(o.parsed, 'found')}${tile(o.inserted, 'new', o.inserted ? 'is-good' : '')}${tile(o.updated, 'updated')}${tile(o.duplicates, 'duplicates')}${tile(o.errors.length, 'failed', o.errors.length ? 'is-bad' : '')}</div>
+      <div class="ir-tiles">${tile(o.parsed, 'found')}${tile(o.inserted, 'new', o.inserted ? 'is-good' : '')}${tile(o.updated, 'updated')}${tile(o.duplicates, 'duplicates')}${tile(failed, 'failed', failed ? 'is-bad' : '')}</div>
       ${errors}
       <div class="ir-actions">${stored > 0 ? `<button class="chip-btn" data-act="library" data-primary>${icons.library(14)}<span>View in the library</span></button>` : ''}<button class="chip-btn" data-act="again">Import more</button></div>
     </div>`;
   }
 
   private async run(): Promise<void> {
-    if (this.busy) return;
-    const text = mergePgnSources(this.els.text.value, this.files);
-    if (countGames(text) === 0) return;
+    const pasted = this.els.text.value.trim();
+    const files = [...this.files];
+    if (this.busy || (!pasted && files.length === 0)) return;
+    const hint = (this.els.hint.value || null) as Platform | null;
+    await this.importWithProgress(async (outcome) => {
+      const sources = [
+        ...(pasted ? [{ label: 'Pasted games', file: new Blob([pasted]) }] : []),
+        ...files.map((file) => ({ label: file.name, file })),
+      ];
+      for (const { label, file } of sources) {
+        this.updateProgress(`Importing ${label} · ${formatCount(outcome.parsed)} games processed`);
+        for await (const batch of pgnBatches(file)) {
+          if ('error' in batch) {
+            outcome.parsed++;
+            if (outcome.errors.length < 100) outcome.errors.push(`${label}: ${batch.error}`);
+          } else {
+            addOutcome(outcome, await this.deps.source.importPgn(batch.text, hint));
+          }
+          this.updateProgress(`Importing ${label} · ${formatCount(outcome.parsed)} games processed`);
+        }
+      }
+      if (outcome.parsed === 0) throw new Error('No PGN games found in the selected files.');
+      this.els.text.value = '';
+      this.files = [];
+    });
+  }
+
+  private async runRemote(): Promise<void> {
+    const source = this.deps.source;
+    const url = this.els.remote.value.trim();
+    if (this.busy || !source.importPgnUrl || !url) return;
+    await this.importWithProgress(async (outcome) => {
+      this.updateProgress('Downloading and importing PGN…');
+      addOutcome(outcome, await source.importPgnUrl!(url));
+      if (outcome.parsed === 0) throw new Error('The link did not contain any PGN games.');
+      this.els.remote.value = '';
+    });
+  }
+
+  private updateProgress(message: string): void {
+    this.progress = message;
+    this.els.result.innerHTML = this.resultHtml();
+  }
+
+  private async importWithProgress(run: (outcome: ImportOutcome) => Promise<void>): Promise<void> {
     this.busy = true;
     this.result = null;
+    this.note = '';
+    this.progress = '';
     this.render();
     const started = performance.now();
+    const outcome = emptyOutcome();
     try {
-      const hint = (this.els.hint.value || null) as Platform | null;
-      const outcome = await this.deps.source.importPgn(text, hint);
+      await run(outcome);
       this.result = { outcome, elapsedMs: performance.now() - started };
-      if (outcome.inserted + outcome.updated > 0) {
-        this.deps.gamesChanged();
-        this.els.text.value = '';
-        this.files = [];
-        this.note = '';
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (outcome.parsed > 0) {
+        this.result = { outcome, elapsedMs: performance.now() - started };
+        this.note = `Import stopped: ${message}`;
+      } else {
+        this.result = { error: message };
       }
-    } catch (e) {
-      this.result = { error: e instanceof Error ? e.message : String(e) };
     } finally {
+      if (outcome.inserted + outcome.updated > 0) this.deps.gamesChanged();
       this.busy = false;
       this.render();
       this.renderMeta();
