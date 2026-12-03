@@ -3,12 +3,16 @@
 //! The engine reads through [`ArchiveReader`]; here every read takes the archive lock for the
 //! duration of that one read, so a long report over thousands of games never blocks the queue
 //! worker or the review screen for more than a single game at a time.
+//!
+//! Reports are incremental: the backend keeps one [`InsightsCache`] for its archive, so a filter
+//! change re-reads only games whose stored revision changed since their facts were derived, and a
+//! filter over unchanged games reuses its last report.
 
 use std::sync::{Mutex, MutexGuard};
 
-use openply_core::archive::{Archive, GameQuery, GameSummary};
+use openply_core::archive::{Archive, GameQuery, GameRevision, GameSummary};
 use openply_core::{AccuracyMethod, Game, GameAnalysis, GameId, Result as CoreResult};
-use openply_insights::{ArchiveReader, InsightsFilter, InsightsReport};
+use openply_insights::{ArchiveReader, InsightsCache, InsightsFilter, InsightsReport};
 
 use crate::error::AppError;
 
@@ -32,20 +36,29 @@ impl ArchiveReader for SharedArchive<'_> {
     fn count(&self) -> CoreResult<u64> {
         lock(self.0).count_games(&GameQuery::default())
     }
+    fn list_with_revisions(
+        &self,
+        query: &GameQuery,
+    ) -> CoreResult<Vec<(GameSummary, Option<GameRevision>)>> {
+        lock(self.0).list_with_revisions(query)
+    }
 }
 
-/// The report for `filter`, read with the accuracy method the user picked in settings.
+/// The report for `filter`, read with the accuracy method the user picked in settings, reusing
+/// what `cache` already derived from unchanged games.
 pub fn get_insights(
     archive: &Mutex<Archive>,
+    cache: &InsightsCache,
     filter: &InsightsFilter,
     method: AccuracyMethod,
     now_ms: i64,
 ) -> Result<InsightsReport, AppError> {
-    Ok(openply_insights::insights(
+    Ok(openply_insights::insights_cached(
         &SharedArchive(archive),
         filter,
         method,
         now_ms,
+        cache,
     )?)
 }
 
@@ -60,6 +73,7 @@ mod tests {
         let archive = Mutex::new(Archive::open_in_memory().unwrap());
         let report = get_insights(
             &archive,
+            &InsightsCache::new(),
             &InsightsFilter::default(),
             AccuracyMethod::Lichess,
             1,
@@ -75,8 +89,10 @@ mod tests {
     fn the_fixture_game_is_counted_as_analysed_and_filters_apply() {
         let (_dir, archive, game, _analysis) = testing::archive_with_analysis();
         let archive = Mutex::new(archive);
+        let cache = InsightsCache::new();
         let all = get_insights(
             &archive,
+            &cache,
             &InsightsFilter::default(),
             AccuracyMethod::Lichess,
             1,
@@ -91,6 +107,7 @@ mod tests {
 
         let black = get_insights(
             &archive,
+            &cache,
             &InsightsFilter {
                 color: Some(Color::Black),
                 ..InsightsFilter::default()
@@ -104,6 +121,7 @@ mod tests {
 
         let lichess = get_insights(
             &archive,
+            &cache,
             &InsightsFilter {
                 platform: Some(Platform::Lichess),
                 ..InsightsFilter::default()

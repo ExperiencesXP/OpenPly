@@ -1791,3 +1791,114 @@ fn per_game_owner_override_takes_precedence_and_survives_reimport_and_pgn_edit()
     );
 }
 
+
+fn revision_of(archive: &Archive, id: &GameId) -> openply_core::archive::GameRevision {
+    archive
+        .list_games_with_revisions(&GameQuery::default())
+        .unwrap()
+        .into_iter()
+        .find(|(summary, _)| summary.id == *id)
+        .map(|(_, revision)| revision)
+        .expect("listed")
+}
+
+#[test]
+fn game_revisions_change_with_content_and_only_with_content() {
+    let (dir, archive) = open_temp();
+    let stored = game("chesscom:rev");
+    let id = archive.upsert_game(&stored).unwrap().game_id;
+    let first = revision_of(&archive, &id);
+    assert!(first.game > 0);
+    assert_eq!(first.analysis, None);
+
+    // A sync that finds the same game rewrites an identical row: the revision holds.
+    assert_eq!(
+        archive.upsert_game(&stored).unwrap().outcome,
+        UpsertOutcome::Duplicate
+    );
+    assert_eq!(revision_of(&archive, &id), first);
+
+    archive.set_favourite(&id, true).unwrap();
+    let favourite = revision_of(&archive, &id);
+    assert!(favourite.game > first.game);
+
+    archive
+        .set_game_owner_override(&id, Some(OwnerSide::Black))
+        .unwrap();
+    let overridden = revision_of(&archive, &id);
+    assert!(overridden.game > favourite.game);
+
+    // Another game's change does not touch this one.
+    archive.upsert_game(&game("chesscom:rev-other")).unwrap();
+    assert_eq!(revision_of(&archive, &id), overridden);
+
+    drop(archive);
+    let reopened = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
+    assert_eq!(revision_of(&reopened, &id), overridden);
+}
+
+#[test]
+fn analysis_revisions_follow_the_row_the_review_reads() {
+    let (_dir, archive) = open_temp();
+    let id = archive.upsert_game(&game("chesscom:rev-analysis")).unwrap().game_id;
+    let partial = analysis(id.as_str(), AnalysisStatus::Partial, 12, Some(60.0), None);
+    archive.put_analysis(&partial).unwrap();
+    let first = revision_of(&archive, &id).analysis.expect("analysed");
+
+    archive.put_analysis(&partial).unwrap();
+    assert_eq!(revision_of(&archive, &id).analysis, Some(first));
+
+    let complete = analysis(id.as_str(), AnalysisStatus::Complete, 18, Some(70.0), None);
+    archive.put_analysis(&complete).unwrap();
+    let second = revision_of(&archive, &id).analysis.unwrap();
+    assert!(second > first);
+
+    // Two equally good analyses from different engines: the list and the review agree on one.
+    let mut tied = complete.clone();
+    tied.profile = common::profile("aaa-engine");
+    tied.accuracy.white.overall = Some(80.0);
+    archive.put_analysis(&tied).unwrap();
+    let (summary, revision) = archive
+        .list_games_with_revisions(&GameQuery::default())
+        .unwrap()
+        .into_iter()
+        .find(|(summary, _)| summary.id == id)
+        .unwrap();
+    let best = archive.get_analysis(&id, None).unwrap().unwrap();
+    assert_eq!(best.profile.id, "aaa-engine");
+    assert_eq!(summary.accuracy, Some(80.0));
+    assert!(revision.analysis.unwrap() > second);
+}
+
+#[test]
+fn a_v8_archive_gains_revisions_and_its_rows_start_at_zero() {
+    let (dir, archive) = open_temp();
+    let id = archive.upsert_game(&game("chesscom:v8")).unwrap().game_id;
+    archive
+        .put_analysis(&analysis(id.as_str(), AnalysisStatus::Complete, 18, Some(70.0), None))
+        .unwrap();
+    drop(archive);
+    let path = dir.path().join("archive.sqlite");
+    {
+        // Back to the v8 layout: no counter, no triggers, no revision columns.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "DROP TRIGGER games_revision_on_insert;
+             DROP TRIGGER games_revision_on_update;
+             DROP TRIGGER analyses_revision_on_insert;
+             DROP TRIGGER analyses_revision_on_update;
+             DROP TABLE revision_counter;
+             ALTER TABLE games DROP COLUMN revision;
+             ALTER TABLE analyses DROP COLUMN revision;
+             PRAGMA user_version = 8;",
+        )
+        .unwrap();
+    }
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(archive.schema_version().unwrap(), SCHEMA_VERSION);
+    let migrated = revision_of(&archive, &id);
+    assert_eq!(migrated.game, 0);
+    assert_eq!(migrated.analysis, Some(0));
+    archive.set_favourite(&id, true).unwrap();
+    assert!(revision_of(&archive, &id).game > 0);
+}

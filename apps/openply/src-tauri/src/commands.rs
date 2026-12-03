@@ -321,6 +321,9 @@ pub struct Backend {
     jobs: Mutex<Option<Jobs>>,
     threads: u16,
     hash_mb: u32,
+    /// Facts and reports derived from this archive, reused across insights requests while the
+    /// games they came from are unchanged.
+    insights_cache: openply_insights::InsightsCache,
 }
 
 impl Backend {
@@ -369,6 +372,7 @@ impl Backend {
             jobs: Mutex::new(Some(jobs)),
             threads,
             hash_mb,
+            insights_cache: openply_insights::InsightsCache::new(),
         })
     }
 
@@ -560,6 +564,7 @@ impl Backend {
         let method = self.settings.get().accuracy_method;
         crate::insights::get_insights(
             &self.archive,
+            &self.insights_cache,
             &filter.unwrap_or_default(),
             method,
             crate::now_ms(),
