@@ -60,4 +60,29 @@ describe('treeFromText', () => {
     expect(t.current.san).toBe('Nc6');
     expect(treeFromText('not chess')).toBeNull();
   });
+
+  it('round-trips nested variations, move comments and a custom starting position', () => {
+    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const t = treeFromText(
+      `[SetUp "1"]\n[FEN "${fen}"]\n\n`
+      + '{Black chooses a defence} 1...e5 {Main} (1... c5 $1 {Sicilian} 2.Nf3 (2. c3 {Alapin})) 2.Nf3 ; Development\n Nc6 *',
+    )!;
+    expect(t.root.fen).toBe(fen);
+    expect(t.root.comment).toBe('Black chooses a defence');
+    expect(t.root.children.map((n) => [n.san, n.comment])).toEqual([['e5', 'Main'], ['c5', 'Sicilian']]);
+    expect(t.root.children[1]?.children.map((n) => [n.san, n.comment])).toEqual([['Nf3', ''], ['c3', 'Alapin']]);
+    expect(t.root.children[0]?.children[0]?.comment).toBe('Development');
+    expect(t.current.san).toBe('Nc6');
+    expect(treeFromText(t.toPgn('A "named" study'))?.toPgn()).toBe(t.toPgn());
+
+    t.goTo(t.root.children[1]!.children[1]!.id);
+    expect(t.linePgn()).toContain('1... c5 2. c3 *');
+    expect(t.linePgn()).not.toContain('Nf3');
+  });
+
+  it('rejects broken variations without discarding them from an otherwise valid PGN', () => {
+    expect(treeFromText('1. e4 (1. e5) e5 *')).toBeNull();
+    expect(treeFromText('1. e4 (1. d4 d5 *')).toBeNull();
+    expect(treeFromText('1. e4 *\n[Event "another game"]\n1.d4 *')).toBeNull();
+  });
 });

@@ -83,7 +83,7 @@ export class PracticeView {
       this.overview = overview;
       this.repertoires = repertoires;
       this.tablebaseEnabled = enabled;
-      this.renderHome();
+      if (!this.session && !this.drill) this.renderHome();
     } catch (error) {
       this.fail(error);
     }
@@ -268,6 +268,7 @@ export class PracticeView {
     const repertoire = this.repertoires.find((candidate) => candidate.id === id);
     if (!repertoire) throw new Error('Repertoire not found');
     this.drill = new RepertoireDrill(this.deps.source, repertoire);
+    if (this.drill.fen.split(' ')[1] !== repertoire.color) await this.drill.respond();
     this.session = null;
     this.board?.dispose();
     this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">REPERTOIRE DRILL</p><h2>${text(repertoire.name)}</h2><strong>Goal: play your prepared moves</strong></div><p>Mistakes are re-queued automatically.</p><button class="btn ghost" data-action="home">Back to Practice</button></div>
@@ -323,7 +324,10 @@ export class PracticeView {
       } else if (action === 'from-game') await this.startFromGame(this.value('#practiceGameId'), Number(this.value('#practiceGamePly')) || 0);
       else if (action === 'drill') await this.startDrill(button.dataset['repertoire'] as string);
       else if (action === 'restart-drill' && this.drill) await this.startDrill(this.drill.repertoire.id);
-      else if (action === 'play-opening') await this.startPosition(START_FEN, this.repertoires.find((rep) => rep.id === button.dataset['repertoire'])?.color ?? 'w', 1200);
+      else if (action === 'play-opening') {
+        const repertoire = this.repertoires.find((rep) => rep.id === button.dataset['repertoire']);
+        await this.startPosition(repertoire?.initial_fen ?? START_FEN, repertoire?.color ?? 'w', 1200);
+      }
       else if (action === 'mine') {
         const color = this.value('#practiceRepColor') as Color;
         await this.deps.source.practiceMineRepertoire('My most-played lines', color, 24);

@@ -12,6 +12,7 @@ export interface AnalysisNode {
   san: string;
   /** Position after the move (the root: the starting position). */
   fen: string;
+  comment: string;
   parent: AnalysisNode | null;
   /** children[0] is the main continuation; the rest are side lines. */
   children: AnalysisNode[];
@@ -21,7 +22,7 @@ let seq = 0;
 const nextId = () => `n${(++seq).toString(36)}`;
 
 function makeRoot(fen: string): AnalysisNode {
-  return { id: nextId(), ply: 0, uci: '', san: '', fen, parent: null, children: [] };
+  return { id: nextId(), ply: 0, uci: '', san: '', fen, comment: '', parent: null, children: [] };
 }
 
 /** Normalise and validate a FEN; null when chess.js rejects it. */
@@ -71,6 +72,7 @@ export class AnalysisTree {
       uci: `${played.move.from}${played.move.to}${played.move.promotion ?? ''}`,
       san: played.move.san,
       fen: played.chess.fen(),
+      comment: '',
       parent: this.current,
       children: [],
     };
@@ -171,48 +173,106 @@ export class AnalysisTree {
     return { number: this.rootMove + Math.floor(offset / 2), white: offset % 2 === 0 };
   }
 
-  /** The whole tree as PGN movetext with side lines in parentheses. */
-  toPgn(): string {
-    const head = this.root.fen === START_FEN ? '' : `[SetUp "1"]\n[FEN "${this.root.fen}"]\n\n`;
+  private setupTags(): string {
+    return this.root.fen === START_FEN ? '' : `[SetUp "1"]\n[FEN "${this.root.fen}"]\n`;
+  }
+
+  /** The whole tree as PGN with side lines in parentheses. */
+  toPgn(title?: string): string {
     const out: string[] = [];
+    const comment = (node: AnalysisNode) => {
+      const text = node.comment.trim().replaceAll('}', '〕');
+      if (text) out.push(`{${text}}`);
+    };
     const emit = (parent: AnalysisNode, forceNumber: boolean) => {
       const [main, ...sides] = parent.children;
       if (!main) return;
       const m = this.moveNumber(main);
       out.push(m.white ? `${m.number}. ${main.san}` : forceNumber ? `${m.number}... ${main.san}` : main.san);
+      comment(main);
       for (const side of sides) {
         const s = this.moveNumber(side);
         out.push(`(${s.white ? `${s.number}.` : `${s.number}...`} ${side.san}`);
+        comment(side);
         emit(side, false);
         out[out.length - 1] += ')';
       }
       emit(main, sides.length > 0);
     };
+    comment(this.root);
     emit(this.root, true);
-    return `${head}${out.join(' ')}`.trim();
+    const setup = this.setupTags();
+    if (title === undefined) return `${setup ? `${setup}\n` : ''}${out.join(' ')}`.trim();
+    const event = title.replace(/[\r\n]/g, ' ').replace(/[\\"]/g, '\\$&');
+    return `[Event "${event}"]\n${setup}[Result "*"]\n\n${[...out, '*'].join(' ')}\n`;
+  }
+
+  /** The selected line, with no side lines or comments, as an unfinished repertoire game. */
+  linePgn(): string {
+    const moves = this.line().slice(1).map((node, i) => {
+      const { white, number } = this.moveNumber(node);
+      return white ? `${number}. ${node.san}` : i === 0 ? `${number}... ${node.san}` : node.san;
+    });
+    return `[Event "OpenPly Study"]\n${this.setupTags()}[Result "*"]\n\n${[...moves, '*'].join(' ')}`;
   }
 }
 
-/**
- * A tree from user input: a FEN, or a PGN (its main line, with its own starting FEN when it has
- * one). Null when the text is neither.
- */
+const PGN_HEADER = /^\[(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*/;
+const PGN_TOKEN = /\s+|\{[^}]*\}|;[^\r\n]*|^%[^\r\n]*|\d+\.(?:\.\.)?|\.{3}|\$\d+|[!?]+|[()]|[^\s{}();$]+/gym;
+const PGN_RESULT = /^(?:1-0|0-1|1\/2-1\/2|\*)$/;
+
+/** A FEN or a single PGN game, including recursive variations and comments. */
 export function treeFromText(text: string): AnalysisTree | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const fen = normaliseFen(trimmed);
+  let rest = text.trim();
+  if (!rest) return null;
+  const fen = normaliseFen(rest);
   if (fen) return new AnalysisTree(fen);
-  try {
-    const chess = new Chess();
-    chess.loadPgn(trimmed);
-    const history = chess.history({ verbose: true });
-    const startFen = chess.getHeaders()['FEN'] ?? START_FEN;
-    const tree = new AnalysisTree(startFen);
-    for (const move of history) {
-      if (!tree.play(`${move.from}${move.to}${move.promotion ?? ''}`)) break;
+  let root = START_FEN;
+  for (let match = rest.match(PGN_HEADER); match; match = rest.match(PGN_HEADER)) {
+    if (match[1]?.toUpperCase() === 'FEN') {
+      const start = normaliseFen(match[2] ?? '');
+      if (!start) return null;
+      root = start;
     }
-    return history.length > 0 || startFen !== START_FEN ? tree : null;
-  } catch {
-    return null;
+    rest = rest.slice(match[0].length);
   }
+
+  const tree = new AnalysisTree(root);
+  const contexts: { resume: AnalysisNode; position: AnalysisNode; comment: string }[] = [];
+  let end = 0;
+  let finished = false;
+  for (const match of rest.matchAll(PGN_TOKEN)) {
+    const token = match[0];
+    end = match.index + token.length;
+    if (/^\s|^%/.test(token)) continue;
+    const context = contexts.at(-1);
+    if (token.startsWith('{') || token.startsWith(';')) {
+      const comment = token.slice(1, token.startsWith('{') ? -1 : undefined).trim();
+      const target = context?.position === tree.current ? context : tree.current;
+      if (comment) target.comment = [target.comment, comment].filter(Boolean).join('\n');
+    } else if (finished) {
+      return null;
+    } else if (token === '(') {
+      if (!tree.current.parent || context?.position === tree.current) return null;
+      contexts.push({ resume: tree.current, position: tree.current.parent, comment: '' });
+      tree.current = tree.current.parent;
+    } else if (token === ')') {
+      if (!context || context.position === tree.current) return null;
+      contexts.pop();
+      tree.current = context.resume;
+    } else if (PGN_RESULT.test(token)) {
+      if (context) return null;
+      finished = true;
+    } else if (!/^(?:\d+\.|\.{3}|\$|[!?]|e\.p\.)/.test(token)) {
+      if (context?.position === tree.current) {
+        const node = tree.playSan(token);
+        if (!node) return null;
+        if (context.comment) node.comment = [context.comment, node.comment].filter(Boolean).join('\n');
+      } else if (!tree.playSan(token)) {
+        return null;
+      }
+    }
+  }
+  if (end !== rest.length || contexts.length) return null;
+  return tree.root.children.length || tree.root.comment || root !== START_FEN ? tree : null;
 }
