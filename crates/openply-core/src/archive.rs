@@ -19,11 +19,32 @@ use serde::{Deserialize, Serialize};
 use crate::ids::content_ids_for_game;
 use crate::{
     Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin, GameResult, LinkedAccount,
-    Opening, Platform, Player, Result, Speed,
+    Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
+
+/// What saving a PGN edit did to the game's stored analysis.
+///
+/// An edit that changes what the analysis was computed from (moves, start position, clocks, the
+/// time control or a rating) removes the graded analysis, but engine evaluations describe
+/// positions, not games: every evaluation of a position the edited game still reaches stays
+/// valid. Those are kept so the next analysis run searches only what the edit changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PgnEditAnalysis {
+    /// The stored graded analysis no longer describes the game and was removed.
+    pub invalidated: bool,
+    /// Every position is the same as before (only clocks, ratings or the time control changed).
+    /// The stored evaluations were kept in place, so the game can be regraded without the engine.
+    pub positions_unchanged: bool,
+    /// Plies at the start of the game whose positions are unchanged (the common prefix of the
+    /// old and new move lists from the same start position).
+    pub preserved_plies: u16,
+    /// Position evaluations kept to seed the next analysis run when the moves changed: the
+    /// unchanged prefix plus any later position the edited game still reaches by transposition.
+    pub retained_positions: usize,
+}
 
 /// Provider-specific progress, committed only after an entire successful sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +302,18 @@ CREATE TABLE IF NOT EXISTS review_bookmarks (
 );
 "#;
 
+/// Engine evaluations kept across a PGN edit that changed the moves: the positions the edited
+/// game still reaches, keyed by FEN and seeding the next analysis run. Cleared as soon as full
+/// evals for the edited game are stored. One row per (game, engine profile), shaped like `evals`.
+const SCHEMA_V9: &str = r#"
+CREATE TABLE IF NOT EXISTS retained_evals (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (game_id, profile_id)
+);
+"#;
+
 /// One saved review position. Field names match the UI's `ReviewBookmark` (camelCase), and
 /// `branches` is the UI's variation tree, stored as opaque JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -476,8 +509,26 @@ impl Archive {
             .optional()?)
     }
 
-    /// Save a parsed edit and preserve the original in the same transaction.
+    /// Save a parsed edit and preserve the original in the same transaction. Returns whether the
+    /// stored analysis was invalidated; [`Archive::save_game_pgn_with_outcome`] says what was kept.
     pub fn save_game_pgn(&self, previous: &Game, edited: &Game) -> Result<bool> {
+        Ok(self
+            .save_game_pgn_with_outcome(previous, edited)?
+            .invalidated)
+    }
+
+    /// Save a parsed edit and preserve the original in the same transaction.
+    ///
+    /// When the edit invalidates the graded analysis, only the analysis is dropped outright. If
+    /// every position is unchanged the evaluations stay where they are. Otherwise each stored
+    /// evaluation of a position the edited game still reaches (the unchanged prefix, and later
+    /// positions reached again by transposition) moves to the retained store, which seeds the
+    /// next run (see [`Archive::get_retained_evals`]); the rest are discarded.
+    pub fn save_game_pgn_with_outcome(
+        &self,
+        previous: &Game,
+        edited: &Game,
+    ) -> Result<PgnEditAnalysis> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let stored = self.stored_game(&previous.id)?;
         if stored.pgn != previous.pgn || stored.updated_at != previous.updated_at {
@@ -498,15 +549,99 @@ impl Archive {
             rusqlite::params![game.id.as_str(), stored.pgn],
         )?;
         self.replace_row(&tx, &game)?;
+        let mut outcome = PgnEditAnalysis {
+            invalidated: analysis_invalidated,
+            ..PgnEditAnalysis::default()
+        };
         if analysis_invalidated {
+            // `previous` is the stored version (checked above): the one the stored evals describe.
+            let edit = PositionEdit::between(previous, &game);
+            outcome.positions_unchanged = edit.unchanged;
+            outcome.preserved_plies = edit.preserved_plies();
             tx.execute(
                 "DELETE FROM analyses WHERE game_id = ?1",
                 [game.id.as_str()],
             )?;
-            tx.execute("DELETE FROM evals WHERE game_id = ?1", [game.id.as_str()])?;
+            if !edit.unchanged {
+                outcome.retained_positions = self.retain_evals(&tx, &game.id, &edit)?;
+            }
         }
         tx.commit()?;
-        Ok(analysis_invalidated)
+        Ok(outcome)
+    }
+
+    /// Move the still-valid evaluations of an edited game from `evals` (and an earlier edit's
+    /// retained store) into the retained store, dropping the rest. Returns how many were kept.
+    fn retain_evals(&self, conn: &Connection, id: &GameId, edit: &PositionEdit) -> Result<usize> {
+        let mut by_profile: Vec<(String, GameEvals)> = Vec::new();
+        for (table, aligned) in [("evals", true), ("retained_evals", false)] {
+            let mut statement = conn.prepare(&format!(
+                "SELECT profile_id, json FROM {table} WHERE game_id = ?1 ORDER BY profile_id"
+            ))?;
+            let rows = statement.query_map([id.as_str()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (profile_id, json) = row?;
+                let Ok(evals) = serde_json::from_str::<GameEvals>(&json) else {
+                    continue;
+                };
+                let kept = edit.retain(&evals.positions, aligned);
+                match by_profile
+                    .iter_mut()
+                    .find(|(stored, _)| *stored == profile_id)
+                {
+                    Some((_, existing)) => existing.positions.extend(kept),
+                    None => by_profile.push((
+                        profile_id,
+                        GameEvals {
+                            game_id: id.clone(),
+                            profile: evals.profile,
+                            positions: kept,
+                        },
+                    )),
+                }
+            }
+        }
+        conn.execute("DELETE FROM evals WHERE game_id = ?1", [id.as_str()])?;
+        conn.execute(
+            "DELETE FROM retained_evals WHERE game_id = ?1",
+            [id.as_str()],
+        )?;
+        let mut retained = 0;
+        for (profile_id, mut evals) in by_profile {
+            evals.positions = deepest_per_position(evals.positions);
+            if evals.positions.is_empty() {
+                continue;
+            }
+            retained += evals.positions.len();
+            conn.execute(
+                "INSERT INTO retained_evals (game_id, profile_id, json) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id.as_str(), profile_id, serde_json::to_string(&evals)?],
+            )?;
+        }
+        Ok(retained)
+    }
+
+    /// Evaluations kept from before a PGN edit that changed the moves, for every engine profile,
+    /// shallowest first (so a consumer that lets the last match win takes the deepest). They are
+    /// keyed by FEN, not by ply: positions the edited game reaches, in no particular game order.
+    /// Empty once the game has been analysed again (storing evals clears them).
+    pub fn get_retained_evals(&self, id: &GameId) -> Result<Vec<PositionEval>> {
+        let Some(primary) = self.resolve_id(id.as_str())? else {
+            return Ok(Vec::new());
+        };
+        let mut statement = self
+            .conn
+            .prepare("SELECT json FROM retained_evals WHERE game_id = ?1 ORDER BY profile_id")?;
+        let rows = statement.query_map([primary.as_str()], |row| row.get::<_, String>(0))?;
+        let mut positions = Vec::new();
+        for json in rows {
+            let evals: GameEvals = serde_json::from_str(&json?)?;
+            positions.extend(evals.positions);
+        }
+        positions.sort_by_key(|position| position.depth);
+        Ok(positions)
     }
 
     /// Resolve any known id (primary or alternate) to the stored primary id.
@@ -623,6 +758,11 @@ impl Archive {
              WHERE excluded.depth >= evals.depth",
             rusqlite::params![primary.as_str(), stored.profile.id, depth, json],
         )?;
+        // Full evals for the current moves supersede anything kept from before an edit.
+        self.conn.execute(
+            "DELETE FROM retained_evals WHERE game_id = ?1",
+            [primary.as_str()],
+        )?;
         Ok(())
     }
 
@@ -719,6 +859,10 @@ impl Archive {
                 evals_depth,
                 evals_json
             ],
+        )?;
+        tx.execute(
+            "DELETE FROM retained_evals WHERE game_id = ?1",
+            [evals_primary.as_str()],
         )?;
 
         let mut stored_analysis = analysis.clone();
@@ -1341,6 +1485,102 @@ impl Archive {
     }
 }
 
+/// How a PGN edit changed a game's positions, for deciding which evaluations stay valid.
+struct PositionEdit {
+    /// Same start position and the same moves: every position is unchanged.
+    unchanged: bool,
+    /// Leading positions (index 0 = start, i = after ply i) identical in both games, or `None`
+    /// when the start position changed.
+    prefix: Option<usize>,
+    /// Position keys of every position the edited game reaches.
+    reached: std::collections::HashSet<String>,
+}
+
+impl PositionEdit {
+    fn between(before: &Game, after: &Game) -> PositionEdit {
+        let same_start = start_fen(before) == start_fen(after);
+        let common = before
+            .moves
+            .iter()
+            .zip(&after.moves)
+            .take_while(|(old, new)| old.uci == new.uci)
+            .count();
+        let unchanged = same_start && common == before.moves.len() && common == after.moves.len();
+        let reached = std::iter::once(start_fen(after))
+            .chain(after.moves.iter().map(|record| record.fen_after.as_str()))
+            .map(position_key)
+            .collect();
+        PositionEdit {
+            unchanged,
+            prefix: same_start.then_some(common),
+            reached,
+        }
+    }
+
+    fn preserved_plies(&self) -> u16 {
+        self.prefix
+            .map_or(0, |plies| u16::try_from(plies).unwrap_or(u16::MAX))
+    }
+
+    /// The evaluations in `positions` that still describe a position of the edited game.
+    /// `aligned` evals are indexed like the pre-edit game, so the unchanged prefix is kept by
+    /// index; every other position is kept when the edited game reaches the same position.
+    /// Positions never analysed (no lines) carry nothing worth keeping.
+    fn retain(&self, positions: &[PositionEval], aligned: bool) -> Vec<PositionEval> {
+        positions
+            .iter()
+            .enumerate()
+            .filter(|(index, eval)| {
+                !eval.lines.is_empty()
+                    && ((aligned && self.prefix.is_some_and(|prefix| *index <= prefix))
+                        || self.reached.contains(&position_key(&eval.fen)))
+            })
+            .map(|(_, eval)| eval.clone())
+            .collect()
+    }
+}
+
+fn start_fen(game: &Game) -> &str {
+    match game.initial_fen.trim() {
+        "" => START_FEN,
+        fen => fen,
+    }
+}
+
+/// Placement, side to move, castling rights and en-passant square: what an engine evaluation of
+/// a FEN depends on, short of the move counters. The analysis runner matches seeds with its own
+/// (stricter) key, so a coarse match here can only keep an evaluation it then declines to use.
+fn position_key(fen: &str) -> String {
+    fen.split_ascii_whitespace()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// One evaluation per position (the deepest; on a tie the one with more lines), in a stable order.
+fn deepest_per_position(positions: Vec<PositionEval>) -> Vec<PositionEval> {
+    let mut best: Vec<PositionEval> = Vec::with_capacity(positions.len());
+    let mut index: HashMap<String, usize> = HashMap::with_capacity(positions.len());
+    for eval in positions {
+        let key = eval.fen.trim().to_string();
+        match index.get(&key) {
+            Some(&slot) => {
+                let existing = &best[slot];
+                if eval.depth > existing.depth
+                    || (eval.depth == existing.depth && eval.lines.len() > existing.lines.len())
+                {
+                    best[slot] = eval;
+                }
+            }
+            None => {
+                index.insert(key, best.len());
+                best.push(eval);
+            }
+        }
+    }
+    best
+}
+
 fn migrate(conn: &Connection) -> Result<()> {
     let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if found > SCHEMA_VERSION {
@@ -1403,6 +1643,9 @@ fn migrate(conn: &Connection) -> Result<()> {
             if !has_col {
                 tx.execute_batch("ALTER TABLE games ADD COLUMN owner_override TEXT;")?;
             }
+        }
+        if found < 9 {
+            tx.execute_batch(SCHEMA_V9)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;

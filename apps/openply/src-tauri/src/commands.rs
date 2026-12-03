@@ -156,8 +156,15 @@ pub struct EditablePgn {
 
 #[derive(Debug, Serialize)]
 pub struct PgnEditOutcome {
+    /// The game has no current analysis until it is analysed again.
     analysis_invalidated: bool,
     original_pgn: Option<String>,
+    /// Only clocks, ratings or the time control changed, so the stored engine evaluations still
+    /// held and the game was regraded on the spot: the review is current, no engine run needed.
+    analysis_regraded: bool,
+    /// Plies at the start of the game whose positions the edit left unchanged. When the analysis
+    /// was invalidated, their evaluations are kept and the next run searches only the rest.
+    preserved_plies: u16,
 }
 
 /// What `import_pgn` did, per game.
@@ -491,11 +498,13 @@ impl Backend {
             return Ok(PgnEditOutcome {
                 analysis_invalidated: false,
                 original_pgn: original.filter(|pgn| !pgn.trim().is_empty()),
+                analysis_regraded: false,
+                preserved_plies: 0,
             });
         }
         let edited = openply_import::pgn::edit_game_pgn(&game, pgn, crate::now_ms())?;
-        let analysis_invalidated = if game.analysis_inputs_match(&edited) {
-            archive.save_game_pgn(&game, &edited)?
+        let edit = if game.analysis_inputs_match(&edited) {
+            archive.save_game_pgn_with_outcome(&game, &edited)?
         } else {
             let state = self.queue.state();
             let mut state = lock(&state);
@@ -509,17 +518,31 @@ impl Backend {
                     "Wait for this game's analysis to finish or cancel it before saving these changes.".into(),
                 ));
             }
-            let invalidated = archive.save_game_pgn(&game, &edited)?;
+            let edit = archive.save_game_pgn_with_outcome(&game, &edited)?;
             for id in ids {
                 state.forget_status(id);
             }
-            invalidated
+            edit
         };
+        // Same positions, new clocks or ratings: the stored evals still hold, so grade again now
+        // (milliseconds, no engine) instead of sending the user back to the analysis queue.
+        let analysis_regraded = edit.invalidated
+            && edit.positions_unchanged
+            && match archive.get_game(&game.id) {
+                Ok(Some(saved)) => self.regrade_from_stored_evals(&archive, &saved).is_some(),
+                Ok(None) => false,
+                Err(error) => {
+                    tracing::warn!(game = %game.id, %error, "could not reload the edited game");
+                    false
+                }
+            };
         Ok(PgnEditOutcome {
-            analysis_invalidated,
+            analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original
                 .or(Some(game.pgn))
                 .filter(|pgn| !pgn.trim().is_empty()),
+            analysis_regraded,
+            preserved_plies: edit.preserved_plies,
         })
     }
 
@@ -1306,31 +1329,8 @@ impl Backend {
             return stored;
         };
         let archive = lock(&self.archive);
-        let evals = match archive.get_evals(&game.id, None) {
-            Ok(Some(evals)) => evals,
-            Ok(None) => return stored,
-            Err(error) => {
-                tracing::warn!(game = %id, %error, "could not read evals to regrade");
-                return stored;
-            }
-        };
-        let settings = self.settings.get();
-        let options = GradeOptions {
-            accuracy_method: settings.accuracy_method,
-            turning_points: settings.turning_point_layer,
-            boundary_margin_ep: settings.boundary_margin_ep(),
-        };
-        match grade_game(
-            &game,
-            &evals,
-            &grade_context(&game),
-            &options,
-            crate::now_ms(),
-        ) {
-            Ok(regraded) => {
-                if let Err(error) = archive.put_analysis(&regraded) {
-                    tracing::warn!(game = %id, %error, "could not store the regraded analysis");
-                }
+        match self.regrade_from_stored_evals(&archive, &game) {
+            Some(regraded) => {
                 tracing::info!(
                     game = %id,
                     from = %stored.grading.rules_version,
@@ -1339,11 +1339,45 @@ impl Backend {
                 );
                 regraded
             }
-            Err(error) => {
-                tracing::warn!(game = %id, %error, "regrading failed; serving the stored analysis");
-                stored
-            }
+            None => stored,
         }
+    }
+
+    /// Grade `game` from its stored evals with the current settings and store the result. `None`
+    /// (logged) when there are no evals, grading fails, or the result cannot be stored.
+    fn regrade_from_stored_evals(&self, archive: &Archive, game: &Game) -> Option<GameAnalysis> {
+        let evals = match archive.get_evals(&game.id, None) {
+            Ok(Some(evals)) => evals,
+            Ok(None) => return None,
+            Err(error) => {
+                tracing::warn!(game = %game.id, %error, "could not read evals to regrade");
+                return None;
+            }
+        };
+        let settings = self.settings.get();
+        let options = GradeOptions {
+            accuracy_method: settings.accuracy_method,
+            turning_points: settings.turning_point_layer,
+            boundary_margin_ep: settings.boundary_margin_ep(),
+        };
+        let regraded = match grade_game(
+            game,
+            &evals,
+            &grade_context(game),
+            &options,
+            crate::now_ms(),
+        ) {
+            Ok(regraded) => regraded,
+            Err(error) => {
+                tracing::warn!(game = %game.id, %error, "regrading from the stored evals failed");
+                return None;
+            }
+        };
+        if let Err(error) = archive.put_analysis(&regraded) {
+            tracing::warn!(game = %game.id, %error, "could not store the regraded analysis");
+            return None;
+        }
+        Some(regraded)
     }
 
     fn finish_account_sync(
@@ -1678,6 +1712,43 @@ mod tests {
             archive.put_analysis(&analysis).unwrap();
         }
         (dir, backend, game)
+    }
+
+    #[test]
+    fn a_clock_or_rating_correction_is_regraded_without_the_engine() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let initial = backend.get_editable_pgn(id).unwrap();
+        let before = backend.get_analysis(id).unwrap();
+
+        // Same moves, a corrected rating and clock: the evaluations still hold.
+        let corrected = initial
+            .pgn
+            .replace("1. f3", "1. f3 { [%clk 0:02:58] }")
+            .replacen("[Event", "[BlackElo \"2222\"]\n[Event", 1);
+        let saved = backend.save_game_pgn(id, &initial.pgn, &corrected).unwrap();
+        assert!(saved.analysis_regraded, "{saved:?}");
+        assert!(!saved.analysis_invalidated);
+        assert_eq!(saved.preserved_plies, 4);
+        let after = backend.get_analysis(id).unwrap();
+        assert_eq!(after.grading.black_rating, Some(2222));
+        assert_ne!(after.grading.black_rating, before.grading.black_rating);
+        assert_eq!(after.plies.len(), before.plies.len());
+    }
+
+    #[test]
+    fn a_late_move_correction_reports_the_kept_prefix() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let initial = backend.get_editable_pgn(id).unwrap();
+        let corrected = initial.pgn.replace("Qh4# 0-1", "d6 *");
+        let saved = backend.save_game_pgn(id, &initial.pgn, &corrected).unwrap();
+        assert!(saved.analysis_invalidated);
+        assert!(!saved.analysis_regraded);
+        assert_eq!(saved.preserved_plies, 3);
+        assert!(backend.get_analysis(id).is_err());
+        let archive = lock(&backend.archive);
+        assert!(!archive.get_retained_evals(&game.id).unwrap().is_empty());
     }
 
     #[test]
