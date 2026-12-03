@@ -19,7 +19,7 @@ use tauri::State;
 use crate::bundle::ReviewBundle;
 use crate::commands::{
     AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineReport, GameListItem,
-    ImportOutcome, LinkHostReport, PgnEditOutcome, SyncOutcome,
+    ImportOutcome, LinkHostReport, PgnEditOutcome, PositionValidation, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -404,6 +404,15 @@ pub async fn analyse_position(
     depth: u16,
 ) -> Result<PositionEval, AppError> {
     state.analyse_position(&fen, depth).await
+}
+
+/// Authoritative position-legality check for the board editor.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn validate_position(
+    state: Shared<'_>,
+    fen: String,
+) -> Result<PositionValidation, AppError> {
+    Ok(state.validate_position(&fen))
 }
 
 #[tauri::command(rename_all = "snake_case")]
