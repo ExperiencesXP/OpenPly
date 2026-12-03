@@ -47,6 +47,19 @@ describe('RepertoireDrill', () => {
     expect(drill.moves.map((move) => move.uci)).toEqual(['e2e4', 'e7e5', 'g1f3']);
   });
 
+  it('waits for the opponent to open as White when practising Black', async () => {
+    const backend = source();
+    const drill = new RepertoireDrill(backend, { ...repertoire, color: 'b' });
+    expect(drill.awaitingOpponent).toBe(true);
+    expect(drill.expected).toBeNull();
+    expect((await drill.respond())?.san).toBe('e4');
+    expect(drill.expected?.uci).toBe('e7e5');
+    expect(backend.practiceReviewMove).not.toHaveBeenCalled();
+    expect(await drill.play('e7e5')).toBe(true);
+    expect((await drill.respond())?.san).toBe('Nf3');
+    expect(drill.complete).toBe(true);
+  });
+
   it('requeues a mistake without changing the board', async () => {
     const backend = source();
     const drill = new RepertoireDrill(backend, repertoire);

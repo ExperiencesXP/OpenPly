@@ -302,7 +302,7 @@
 
 .ml-choice.is-match {
   background: rgba(129, 182, 76, 0.2);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .ml-choice.is-diff {
@@ -320,7 +320,7 @@
 
 .sf-tag.is-best {
   background: rgba(129, 182, 76, 0.2);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* Feature 5: Variation tree inside Saved positions dialog */
@@ -688,7 +688,7 @@
 }
 .review-tools-bar .tm-item[aria-pressed='true'] .tm-label::after {
   content: ' \00b7  open';
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-regular, 400);
 }
 .tm-ico {
@@ -739,7 +739,7 @@
   bottom: auto;
 }
 .tm-item[aria-pressed='true'] .tm-ico {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .app[data-layout='stack'] .tb-mid {
   min-width: 0;

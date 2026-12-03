@@ -430,7 +430,11 @@ pub fn boundary_with(
     }
     if !matches!(
         classification.class,
-        MoveClass::Excellent | MoveClass::Good | MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder
+        MoveClass::Excellent
+            | MoveClass::Good
+            | MoveClass::Inaccuracy
+            | MoveClass::Mistake
+            | MoveClass::Blunder
     ) {
         return None;
     }
@@ -438,13 +442,22 @@ pub fn boundary_with(
     [
         (t.excellent_max_ep, MoveClass::Excellent, MoveClass::Good),
         (t.good_max_ep, MoveClass::Good, MoveClass::Inaccuracy),
-        (t.inaccuracy_max_ep, MoveClass::Inaccuracy, MoveClass::Mistake),
+        (
+            t.inaccuracy_max_ep,
+            MoveClass::Inaccuracy,
+            MoveClass::Mistake,
+        ),
         (t.mistake_max_ep, MoveClass::Mistake, MoveClass::Blunder),
     ]
     .into_iter()
     .filter(|(cutoff, ..)| (loss - cutoff).abs() <= margin + EDGE_EPS)
     .min_by(|a, b| (loss - a.0).abs().total_cmp(&(loss - b.0).abs()))
-    .map(|(cutoff, below, above)| GradeBoundary { loss, cutoff, below, above })
+    .map(|(cutoff, below, above)| GradeBoundary {
+        loss,
+        cutoff,
+        below,
+        above,
+    })
 }
 
 /// Material a sacrifice must give up before it counts, by rating. Unknown rating gets the most
@@ -612,7 +625,10 @@ mod tests {
         let mut best = facts(0.60, 0.585);
         best.is_engine_best = true;
         best.engine_choice = true;
-        assert_eq!(boundary_with(&best, &classify_with(&best, &t), &t, BOUNDARY_MARGIN_EP), None);
+        assert_eq!(
+            boundary_with(&best, &classify_with(&best, &t), &t, BOUNDARY_MARGIN_EP),
+            None
+        );
     }
 
     #[test]
