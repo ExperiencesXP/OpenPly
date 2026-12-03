@@ -32,6 +32,8 @@ import type { LiveModel } from '../state/live';
 import type { QueueModel } from '../state/queue';
 import { escapeHtml, icons } from './icons';
 import { PgnEditDialog } from './pgnEditDialog';
+import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
+import type { ReviewStatus } from '../logic/reviewProgress';
 
 export const ROW_HEIGHT = 68;
 export const ROW_HEIGHT_COMPACT = 92;
@@ -137,6 +139,23 @@ export class LibraryView {
     });
     deps.accounts.onGamesChanged = () => this.reload();
     deps.accounts.onOwnershipChanged = () => this.reload();
+    subscribeReviewProgress((gameId, progress) => {
+      const idx = this.items.findIndex((r) => r.id === gameId);
+      if (idx >= 0) {
+        const cur = this.items[idx]!;
+        this.items[idx] = {
+          ...cur,
+          review_status: progress?.status ?? 'unreviewed',
+          review_examined_count: progress?.examinedPlies.length ?? 0,
+          review_total_count: progress?.keyMomentsTotal ?? 0,
+        };
+        this.sigs.delete(gameId);
+        if (this.filters.reviewStatus) this.reload();
+        else if (this.active) this.paint();
+      } else if (this.filters.reviewStatus) {
+        this.reload();
+      }
+    });
   }
 
   /* ------------------------------------------------------------------ build */
@@ -467,7 +486,18 @@ export class LibraryView {
 
   private merge(row: LibraryRow): LibraryRow {
     const d = this.details.get(row.id);
-    if (!d) return row;
+    const localProgress = readReviewProgress(row.id);
+    const reviewStatus: ReviewStatus = localProgress?.status ?? row.review_status ?? 'unreviewed';
+    const reviewExamined = localProgress ? localProgress.examinedPlies.length : (row.review_examined_count ?? 0);
+    const reviewTotal = localProgress ? localProgress.keyMomentsTotal : (row.review_total_count ?? 0);
+    if (!d) {
+      return {
+        ...row,
+        review_status: reviewStatus,
+        review_examined_count: reviewExamined,
+        review_total_count: reviewTotal,
+      };
+    }
     return {
       ...row,
       white: row.white ?? d.white,
@@ -479,6 +509,9 @@ export class LibraryView {
       analysis_depth: row.analysis_depth ?? d.analysis_depth,
       ply_count: row.ply_count ?? d.ply_count,
       accuracy: row.accuracy ?? d.accuracy ?? null,
+      review_status: reviewStatus,
+      review_examined_count: reviewExamined,
+      review_total_count: reviewTotal,
     };
   }
 
@@ -540,6 +573,20 @@ export class LibraryView {
     }
   }
 
+  private reviewChip(row: LibraryRow): string {
+    const status = row.review_status ?? 'unreviewed';
+    if (status === 'in_review') {
+      const counts = row.review_total_count && row.review_total_count > 0
+        ? ` ${row.review_examined_count ?? 0}/${row.review_total_count}`
+        : '';
+      return `<span class="rv-st rv-st-in-review" title="Review in progress (${counts.trim() || 'started'}). Open to resume at the first unexamined critical moment.">In review${escapeHtml(counts)}</span>`;
+    }
+    if (status === 'reviewed') {
+      return `<span class="rv-st rv-st-reviewed" title="All critical moments reviewed">${icons.check(11)}Reviewed</span>`;
+    }
+    return '';
+  }
+
   private fill(node: HTMLElement, row: LibraryRow, i: number, names: ReadonlySet<string>): void {
     const f = rowFacts(row, names);
     const live = this.deps.live.map.get(row.id);
@@ -568,6 +615,11 @@ export class LibraryView {
       ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${escapeHtml(opp.name || 'Unknown opponent')}${rating(opp.rating)}`
       : `${escapeHtml(row.title)}`;
     const picked = this.selected.has(row.id);
+    const reviewLabel = row.review_status === 'reviewed'
+      ? 'reviewed'
+      : row.review_status === 'in_review'
+        ? 'in review'
+        : '';
     const label = [
       picked ? 'selected' : '',
       OUTCOME_LABEL[out] || row.result,
@@ -578,6 +630,7 @@ export class LibraryView {
       date,
       acc ? `accuracy ${acc}` : '',
       a.state === 'complete' ? (a.depth ? `analysed to depth ${a.depth}` : 'analysed') : a.state === 'none' ? 'not analysed' : `analysis ${a.state}`,
+      reviewLabel,
     ]
       .filter(Boolean)
       .join(', ');
@@ -593,7 +646,7 @@ export class LibraryView {
     const link = `<a class="lr-main" href="${formatRoute({ name: 'review', gameId: row.id })}" aria-label="${escapeHtml(label)}"></a>`;
     const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
     const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}</span>`;
-    const statusHtml = `<span class="lr-status">${this.statusChip(a, row)}</span>`;
+    const statusHtml = `<span class="lr-status">${this.reviewChip(row)}${this.statusChip(a, row)}</span>`;
     const openInner = origin
       ? `${origin.ply > 0 ? `Ply ${origin.ply} from ` : 'Start position of '}<button class="lr-origin-link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="Open the game this practice started from"><span class="lr-origin-full">${escapeHtml(originFull)}</span><span class="lr-origin-short">${escapeHtml(originShort)}</span></button>`
       : escapeHtml(opening ?? 'Opening unknown');

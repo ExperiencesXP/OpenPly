@@ -56,6 +56,8 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
 export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
 export type { OwnerSide } from './types';
 import type { OwnerSide } from './types';
+import type { ReviewStatus } from '../logic/reviewProgress';
+export type { ReviewStatus } from '../logic/reviewProgress';
 export type OwnerResult = 'win' | 'loss' | 'draw' | 'both' | 'neither';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
@@ -71,6 +73,7 @@ export interface GameQuery {
   exclude_tag?: string | null;
   favourite_only?: boolean;
   analysed_only?: boolean;
+  review_status?: ReviewStatus | null;
   started_after?: number | null;
   started_before?: number | null;
   sort?: GameSort | null;
@@ -104,6 +107,10 @@ export interface LibraryRow {
   favourite?: boolean;
   analysis_depth?: number | null;
   ply_count?: number;
+  /** User's review progress state, distinct from engine-analysis coverage. */
+  review_status?: ReviewStatus;
+  review_examined_count?: number;
+  review_total_count?: number;
 }
 
 export type AnalysisPhase = 'queued' | 'running' | 'partial' | 'complete' | 'cancelled' | 'failed';
