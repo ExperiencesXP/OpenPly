@@ -1,6 +1,7 @@
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
+import { formatNumber, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
@@ -10,6 +11,7 @@ import { ImportView } from './importView';
 import { InsightsView } from './insightsView';
 import { insightsIcon } from './insightsIcon';
 import { LibraryView } from './library';
+import { PlayerView } from './playerView';
 import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
 import { TrainView } from './train';
@@ -17,18 +19,19 @@ import { trainIcon } from './train/icon';
 
 const NAV_BAR_BELOW = 720;
 
-const TITLES: Record<RouteName, string> = {
-  library: 'Library',
-  insights: 'Insights',
-  train: 'Train',
-  analysis: 'Analysis',
-  review: 'Review',
-  import: 'Import',
-  settings: 'Settings',
+const TITLES: Record<RouteName, MessageKey> = {
+  library: 'nav.library',
+  player: 'nav.player',
+  insights: 'nav.insights',
+  train: 'nav.train',
+  analysis: 'nav.analysis',
+  review: 'nav.review',
+  import: 'nav.import',
+  settings: 'nav.settings',
 };
 
 /**
- * The app frame: a navigation rail (a bottom bar on narrow windows) and the four screens. It owns
+ * The app frame: a navigation rail (a bottom bar on narrow windows) and the screens. It owns
  * routing, the deep-link handler and the models the screens share.
  */
 export class Shell {
@@ -37,6 +40,7 @@ export class Shell {
   readonly accounts: AccountsModel;
   readonly review: ReviewApp;
   private library!: LibraryView;
+  private player!: PlayerView;
   private importView!: ImportView;
   private insights!: InsightsView;
   private train!: TrainView;
@@ -61,31 +65,32 @@ export class Shell {
     this.accounts = new AccountsModel(source);
     host.innerHTML = `
       <div class="shell" id="shell" data-nav="rail" data-route="library">
-        <nav class="nav" id="nav" aria-label="Main">
-          <a class="nav-logo" href="#/library" aria-label="OpenPly, Library">${icons.logo(30)}</a>
+        <nav class="nav" id="nav" aria-label="${t('nav.main')}">
+          <a class="nav-logo" href="#/library" aria-label="${t('nav.home')}">${icons.logo(30)}</a>
           <ul class="nav-list">
-            <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>Library</span><b class="nav-badge" id="navQueue" hidden aria-hidden="true"></b></a></li>
-            <li><a class="nav-item" data-nav-route="insights" href="#/insights">${insightsIcon(22)}<span>Insights</span></a></li>
-            <li><a class="nav-item" data-nav-route="train" href="#/train">${trainIcon(22)}<span>Train</span></a></li>
-            <li><a class="nav-item" data-nav-route="analysis" href="#/analysis">${icons.analysis(22)}<span>Analysis</span></a></li>
-            <li id="navReviewItem" class="nav-review" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>Review</span></a><button class="nav-close" id="navReviewClose" aria-label="Close the review" title="Close the review">${icons.close(12)}</button></li>
-            <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>Import</span></a></li>
-            <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>Settings</span><i class="nav-dot" id="navUpdateDot" hidden aria-hidden="true"></i></a></li>
+            <li><a class="nav-item" data-nav-route="library" href="#/library">${icons.library(22)}<span>${t('nav.library')}</span><b class="nav-badge" id="navQueue" hidden aria-hidden="true"></b></a></li>
+            <li><a class="nav-item" data-nav-route="insights" href="#/insights">${insightsIcon(22)}<span>${t('nav.insights')}</span></a></li>
+            <li><a class="nav-item" data-nav-route="train" href="#/train">${trainIcon(22)}<span>${t('nav.train')}</span></a></li>
+            <li><a class="nav-item" data-nav-route="analysis" href="#/analysis">${icons.analysis(22)}<span>${t('nav.analysis')}</span></a></li>
+            <li id="navReviewItem" class="nav-review" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>${t('nav.review')}</span></a><button class="nav-close" id="navReviewClose" aria-label="${t('nav.closeReview')}" title="${t('nav.closeReview')}">${icons.close(12)}</button></li>
+            <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>${t('nav.import')}</span></a></li>
+            <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>${t('nav.settings')}</span><i class="nav-dot" id="navUpdateDot" hidden aria-hidden="true"></i></a></li>
           </ul>
-          <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="Engine status" title="Engine status" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
-            <div class="eng-pop" id="engPop" role="dialog" aria-label="Engine" hidden></div></div>
+          <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="${t('engine.label')}" title="${t('engine.label')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
+            <div class="eng-pop" id="engPop" role="dialog" aria-label="${t('engine.dialog')}" hidden></div></div>
         </nav>
         <div class="views" id="views">
           <section class="view" id="view-library" data-view="library" hidden></section>
+          <section class="view" id="view-player" data-view="player" hidden></section>
           <section class="view" id="view-insights" data-view="insights" hidden></section>
           <section class="view" id="view-train" data-view="train" hidden></section>
-          <section class="view" id="view-analysis" data-view="analysis" hidden aria-label="Analysis board"></section>
-          <section class="view" id="view-review" data-view="review" hidden aria-label="Review"></section>
+          <section class="view" id="view-analysis" data-view="analysis" hidden aria-label="${t('nav.analysisBoard')}"></section>
+          <section class="view" id="view-review" data-view="review" hidden aria-label="${t('nav.review')}"></section>
           <section class="view" id="view-import" data-view="import" hidden></section>
           <section class="view" id="view-settings" data-view="settings" hidden></section>
         </div>
       </div>`;
-    for (const name of ['library', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
+    for (const name of ['library', 'player', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
     }
     const nav = {
@@ -94,6 +99,7 @@ export class Shell {
       ownershipChanged: () => {
         this.library.reload();
         this.insights.invalidate();
+        this.player.refresh();
       },
     };
     this.review = new ReviewApp(this.view('review'), source, this.live, nav);
@@ -113,6 +119,7 @@ export class Shell {
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
       getSettings: () => this.review.store.state.settings,
     });
+    this.player = new PlayerView(this.view('player'), source, this.accounts, (route) => this.navigate(route), () => this.insights.invalidate());
     this.importView = new ImportView(this.view('import'), {
       source,
       accounts: this.accounts,
@@ -120,6 +127,7 @@ export class Shell {
       gamesChanged: () => {
         this.library.reload();
         this.insights.invalidate();
+        this.player.refresh();
       },
       toast,
     });
@@ -173,6 +181,12 @@ export class Shell {
     if (this.source.onUpdaterStatus) {
       this.unlistenUpdater = await this.source.onUpdaterStatus((status) => this.onUpdaterStatus(status)).catch(() => null);
     }
+    void this.source.onWatchedPgnUpdate?.((event) => {
+      if (event.games_changed) {
+        void this.library.reload();
+        this.insights.invalidate();
+      }
+    }).catch(() => undefined);
     await this.review.ctl.initSettings();
     document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
     this.apply(parseRoute(location.hash), false);
@@ -243,16 +257,21 @@ export class Shell {
     this.review.setActive(route.name === 'review');
     if (route.name === 'review') this.review.open(route.gameId, route.ply);
     this.library.setActive(route.name === 'library', route);
+    this.player.setActive(route.name === 'player' ? route : null);
     this.insights.setActive(route.name === 'insights');
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
+    if (route.name === 'train' && route.section === 'practice' && route.repertoireId) {
+      window.dispatchEvent(new CustomEvent('openply:practice', { detail: { repertoireId: route.repertoireId } }));
+    }
     this.analysis.setActive(route.name === 'analysis', route.name === 'analysis' ? route : undefined);
     this.settings.setActive(route.name === 'settings', route.name === 'settings' ? route : undefined);
     if (route.name === 'import') this.importView.apply(route);
     this.updateNav();
-    document.title = `${TITLES[route.name]} \u00b7 OpenPly`;
+    document.title = t('title.page', { page: t(TITLES[route.name]) });
     if (focus && !this.first) {
       // Keyboard and screen-reader users land on the new screen's heading.
       if (route.name === 'library') this.library.focusTitle();
+      else if (route.name === 'player') this.player.focusTitle();
       else if (route.name === 'import') this.importView.focusTitle();
       else if (route.name === 'insights') this.insights.focusTitle();
       else if (route.name === 'train') this.train.focusTitle();
@@ -307,12 +326,16 @@ export class Shell {
     if (!b) return;
     const health = engineHealth(this.engine);
     b.dataset['health'] = health;
+    const engineName = this.engine?.name ?? t('engine.fallbackName');
+    const queued = this.engine?.queued ?? 0;
     const text =
       health === 'missing'
-        ? 'No chess engine found. Open Settings to choose one.'
+        ? t('engine.missing')
         : health === 'busy'
-          ? `${this.engine?.name ?? 'Engine'} is analysing${this.engine && this.engine.queued > 0 ? `, ${this.engine.queued} more queued` : ''}.`
-          : `${this.engine?.name ?? 'Engine'} is ready.`;
+          ? queued > 0
+            ? tn('engine.busyQueued', queued, { name: engineName })
+            : t('engine.busy', { name: engineName })
+          : t('engine.ready', { name: engineName });
     b.title = text;
     b.setAttribute('aria-label', text);
     this.renderEnginePop();
@@ -338,31 +361,31 @@ export class Shell {
     if (!pop || pop.hidden) return;
     const e = this.engine;
     const health = engineHealth(e);
-    const name = e?.name ?? (e?.path ? baseName(e.path) : null) ?? (e?.candidates[0] ? 'Engine found' : 'No engine');
-    const status = health === 'missing' ? 'Not set up' : health === 'busy' ? 'Analysing' : 'Ready';
+    const name = e?.name ?? (e?.path ? baseName(e.path) : null) ?? (e?.candidates[0] ? t('engine.found') : t('engine.none'));
+    const status = t(health === 'missing' ? 'engine.status.missing' : health === 'busy' ? 'engine.status.busy' : 'engine.status.ready');
     const count = this.queue.count;
     const paused = this.queue.paused;
     const view = this.queue.view();
     const active = e?.active ?? null;
     const queueLine = count === 0
-      ? '<p class="eng-pop-muted">No games waiting for analysis.</p>'
-      : `<p>${paused ? 'Paused' : 'Analysing'} · ${count} ${count === 1 ? 'game' : 'games'} in the queue${view?.detail ? `<br><small>${escapeHtml(view.detail)}</small>` : ''}</p>`;
-    const meter = view && count > 0 ? `<div class="eng-pop-meter" role="progressbar" aria-label="Queue progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(view.fraction * 100)}"><i style="width:${Math.round(view.fraction * 100)}%"></i></div>` : '';
+      ? `<p class="eng-pop-muted">${t('engine.queue.empty')}</p>`
+      : `<p>${tn(paused ? 'engine.queue.paused' : 'engine.queue.running', count)}${view?.detail ? `<br><small>${escapeHtml(view.detail)}</small>` : ''}</p>`;
+    const meter = view && count > 0 ? `<div class="eng-pop-meter" role="progressbar" aria-label="${t('engine.queue.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(view.fraction * 100)}"><i style="width:${Math.round(view.fraction * 100)}%"></i></div>` : '';
     const queueButtons = count === 0
       ? ''
       : `<div class="eng-pop-row">${paused
-          ? `<button class="chip-btn" data-eng="resume">${icons.play(14)}<span>Resume</span></button>`
-          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>Pause</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>Stop all</span></button>${active ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(active)}">${icons.board(14)}<span>Open game</span></button>` : ''}</div>`;
+          ? `<button class="chip-btn" data-eng="resume">${icons.play(14)}<span>${t('engine.resume')}</span></button>`
+          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>${t('engine.pause')}</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>${t('engine.stopAll')}</span></button>${active ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(active)}">${icons.board(14)}<span>${t('engine.openGame')}</span></button>` : ''}</div>`;
     const facts = e && health !== 'missing'
-      ? `<dl class="eng-pop-facts"><div><dt>Threads</dt><dd>${e.threads}</dd></div><div><dt>Hash</dt><dd>${e.hash_mb} MB</dd></div>${e.path ? `<div class="is-wide"><dt>Path</dt><dd title="${escapeHtml(e.path)}">${escapeHtml(baseName(e.path))}</dd></div>` : ''}</dl>`
-      : '<p class="eng-pop-muted">OpenPly needs a UCI engine such as Stockfish on this computer to analyse games.</p>';
+      ? `<dl class="eng-pop-facts"><div><dt>${t('engine.threads')}</dt><dd>${formatNumber(e.threads)}</dd></div><div><dt>${t('engine.hash')}</dt><dd>${t('engine.hashValue', { mb: e.hash_mb })}</dd></div>${e.path ? `<div class="is-wide"><dt>${t('engine.path')}</dt><dd title="${escapeHtml(e.path)}">${escapeHtml(baseName(e.path))}</dd></div>` : ''}</dl>`
+      : `<p class="eng-pop-muted">${t('engine.needed')}</p>`;
     pop.innerHTML = `
       <header class="eng-pop-head"><span class="eng-dot" data-health="${health}"></span><div><b>${escapeHtml(name)}</b><small>${status}</small></div></header>
       ${facts}
-      <section class="eng-pop-queue"><h3>Analysis queue</h3>${queueLine}${meter}${queueButtons}</section>
+      <section class="eng-pop-queue"><h3>${t('engine.queue.title')}</h3>${queueLine}${meter}${queueButtons}</section>
       <footer class="eng-pop-foot">
-        <button class="chip-btn" data-eng="analysis">${icons.analysis(14)}<span>Analysis board</span></button>
-        <button class="chip-btn" data-eng="settings"${health === 'missing' ? ' data-primary' : ''}>${icons.gear(14)}<span>${health === 'missing' ? 'Choose an engine' : 'Engine settings'}</span></button>
+        <button class="chip-btn" data-eng="analysis">${icons.analysis(14)}<span>${t('nav.analysisBoard')}</span></button>
+        <button class="chip-btn" data-eng="settings"${health === 'missing' ? ' data-primary' : ''}>${icons.gear(14)}<span>${t(health === 'missing' ? 'engine.choose' : 'engine.settings')}</span></button>
       </footer>`;
   }
 
@@ -376,7 +399,7 @@ export class Shell {
         case 'resume': await this.queue.resume(); break;
         case 'stop': {
           const n = await this.queue.cancelAll();
-          toast(n > 0 ? `Stopped ${n} ${n === 1 ? 'game' : 'games'}` : 'Nothing to stop');
+          toast(n > 0 ? tn('engine.stopped', n) : t('engine.nothingToStop'));
           break;
         }
         case 'open':
@@ -393,7 +416,7 @@ export class Shell {
           return;
       }
     } catch (e) {
-      toast(`Engine: ${e instanceof Error ? e.message : String(e)}`);
+      toast(t('engine.error', { message: e instanceof Error ? e.message : String(e) }));
     }
     await this.queue.refresh();
     await this.refreshEngine();
@@ -408,9 +431,9 @@ export class Shell {
     badge.hidden = n === 0;
     badge.textContent = n > 99 ? '99+' : String(n);
     badge.dataset['paused'] = String(this.queue.paused);
-    const note = n === 0 ? '' : this.queue.paused ? `, analysis paused with ${n} ${n === 1 ? 'game' : 'games'} waiting` : `, analysing ${n} ${n === 1 ? 'game' : 'games'}`;
-    link.setAttribute('aria-label', `Library${note}`);
-    link.title = n === 0 ? '' : this.queue.paused ? `Analysis paused: ${n} ${n === 1 ? 'game' : 'games'} waiting` : `Analysing ${n} ${n === 1 ? 'game' : 'games'}`;
+    const queueKey = this.queue.paused ? 'nav.queue.paused' : 'nav.queue.running';
+    link.setAttribute('aria-label', n === 0 ? t('nav.library') : `${t('nav.library')}, ${tn(queueKey, n)}`);
+    link.title = n === 0 ? '' : tn(queueKey, n);
   }
 
   private onUpdaterStatus(status: UpdaterStatus): void {
@@ -422,7 +445,7 @@ export class Shell {
       if (this.lastReadyNotified !== key) {
         this.lastReadyNotified = key;
         if (this.route.name !== 'settings') {
-          this.review.ctl.toast('Update ready to install — open Settings → Updates');
+          this.review.ctl.toast(t('update.readyToast'));
         }
       }
     }
@@ -438,7 +461,7 @@ export class Shell {
       if (check.status === 'update_available') {
         this.updateSettingsBadge('available');
         const label = check.release?.tag ?? (check.branch_info ? `${check.branch_info.branch} @ ${check.branch_info.remote_short_sha}` : 'update');
-        this.review.ctl.toast(`Update available (${label}) — open Settings → Updates`);
+        this.review.ctl.toast(t('update.availableToast', { label }));
       }
     } catch {
       // Silent on startup: never disturb opening the app when offline.
@@ -452,13 +475,9 @@ export class Shell {
     dot.hidden = state === null;
     if (state) dot.dataset['state'] = state;
     else delete dot.dataset['state'];
-    const note = state === 'ready'
-      ? ', update ready to install'
-      : state === 'available'
-        ? ', update available'
-        : '';
-    link.setAttribute('aria-label', `Settings${note}`);
-    link.title = state === 'ready' ? 'Update ready to install' : state === 'available' ? 'Update available' : '';
+    const note = state === 'ready' ? t('nav.updateReady') : state === 'available' ? t('nav.updateAvailable') : '';
+    link.setAttribute('aria-label', note ? `${t('nav.settings')}, ${note}` : t('nav.settings'));
+    link.title = note;
   }
 
   /** For the browser build's console and the tests. */

@@ -206,7 +206,7 @@
   height: 34px;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .lq-lead .an-spin {
   width: 16px;
@@ -285,7 +285,7 @@
   background: color-mix(in srgb, var(--primary) 55%, var(--c-inaccuracy)) !important;
 }
 .lr-act[data-action='deepenRow'] {
-  color: var(--primary);
+  color: var(--primary-text);
   border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
 }
 .lr-act[data-action='deepenRow']:hover {
@@ -366,7 +366,7 @@
   background: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .an-deepen svg {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .an-deepen:focus-visible {
   outline: 2px solid var(--focus);

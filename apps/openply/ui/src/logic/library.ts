@@ -1,7 +1,8 @@
-import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform } from '../data/appTypes';
+import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform, ReviewStatus } from '../data/appTypes';
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
+import { formatNumber, formatShortDate, t, tn } from '../i18n';
 
 /** Pure library logic: filters to queries, row facts, formatting, the virtual window. */
 
@@ -11,6 +12,7 @@ export interface LibraryFilters {
   colour: Color | '';
   result: GameResult | '';
   ownerResult: OwnerResult | '';
+  reviewStatus: ReviewStatus | '';
   player: string;
   eco: string;
   tag: string;
@@ -30,6 +32,7 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   colour: '',
   result: '',
   ownerResult: '',
+  reviewStatus: '',
   player: '',
   eco: '',
   tag: '',
@@ -47,6 +50,7 @@ export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; option
   { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
   { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
   { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
+  { key: 'reviewStatus', label: 'Review', options: [['', 'Any review state'], ['unreviewed', 'Not reviewed'], ['in_review', 'In review'], ['reviewed', 'Reviewed']] },
   { key: 'period', label: 'Played', options: PERIODS.map((p): [string, string] => [p.key, p.key === 'all' ? 'Any date' : p.label]) },
 ];
 
@@ -61,6 +65,7 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     user_color: f.colour || null,
     result: f.result || null,
     owner_result: f.ownerResult || null,
+    review_status: f.reviewStatus || null,
     player: f.player.trim() || null,
     opening_eco: f.eco.trim().toUpperCase() || null,
     tag: f.tag || (practiceView ? 'practice' : null),
@@ -78,7 +83,7 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
 
 /** Filters other than the sort order that are switched on. */
 export function activeFilterCount(f: LibraryFilters): number {
-  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.player.trim(), f.eco.trim(), f.tag].filter(Boolean).length +
+  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.reviewStatus, f.player.trim(), f.eco.trim(), f.tag].filter(Boolean).length +
     (f.favourite ? 1 : 0) +
     Number(f.analysed || f.unanalysed) +
     (f.practice ? 1 : 0) +
@@ -94,6 +99,7 @@ export function filterChips(f: LibraryFilters): { label: string; clear: string }
   if (f.colour) chips.push({ label: sel('colour'), clear: 'colour' });
   if (f.result) chips.push({ label: sel('result'), clear: 'result' });
   if (f.ownerResult) chips.push({ label: sel('ownerResult'), clear: 'ownerResult' });
+  if (f.reviewStatus) chips.push({ label: sel('reviewStatus'), clear: 'reviewStatus' });
   if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
   if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
   if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
@@ -229,29 +235,27 @@ export function speedLabel(speed: string | null | undefined): string {
   return speed ? (SPEED_LABEL[speed] ?? speed) : '';
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `21 Nov 2026`, or `21 Nov` within the current year; empty when the game has no date. */
 export function formatPlayed(ms: number | null | undefined, now = Date.now()): string {
   if (ms == null) return '';
   const d = new Date(ms);
-  const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? '' : ` ${d.getFullYear()}`}`;
+  return formatShortDate(d.getTime(), now);
 }
 
 /** `"just now"`, `"5 min ago"`, `"3 h ago"`, `"2 d ago"`, else the date. */
 export function formatAgo(ms: number | null | undefined, now = Date.now()): string {
-  if (ms == null) return 'never';
+  if (ms == null) return t('time.never');
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 45) return 'just now';
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 86400 * 14) return `${Math.round(s / 86400)} d ago`;
+  if (s < 45) return t('time.justNow');
+  if (s < 3600) return tn('time.minutesAgo', Math.max(1, Math.round(s / 60)));
+  if (s < 86400) return tn('time.hoursAgo', Math.round(s / 3600));
+  if (s < 86400 * 14) return tn('time.daysAgo', Math.round(s / 86400));
   return formatPlayed(ms, now);
 }
 
 export function formatCount(n: number): string {
-  return n.toLocaleString('en-US');
+  return formatNumber(n);
 }
 
 export function formatLibraryCount(n: number): string {
