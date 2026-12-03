@@ -220,6 +220,26 @@ export interface ImportOutcome {
   errors: string[];
 }
 
+export interface WatchedPgnStatus {
+  generation: number;
+  watching: boolean;
+  folder: string | null;
+  last_import: {
+    file: string;
+    inserted: number;
+    updated: number;
+    duplicates: number;
+    errors: number;
+    first_error: string | null;
+  } | null;
+  error: string | null;
+}
+
+export interface WatchedPgnUpdate {
+  status: WatchedPgnStatus;
+  games_changed: boolean;
+}
+
 export interface SyncOutcome {
   platform: string;
   username: string;
@@ -324,6 +344,7 @@ export interface AppSource extends ReviewSource {
   getEditablePgn(id: string): Promise<EditablePgn>;
   saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome>;
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome>;
+  importPgnUrl?(url: string): Promise<ImportOutcome>;
   listAccounts(): Promise<Account[]>;
   addAccount(platform: AccountPlatform, username: string): Promise<Account>;
   setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void>;
@@ -331,6 +352,9 @@ export interface AppSource extends ReviewSource {
   setGameOwnerOverride?(id: string, side: OwnerSide | null): Promise<OwnerSide>;
   removeAccount(platform: string, username: string): Promise<void>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
+  watchedPgnStatus?(): Promise<WatchedPgnStatus>;
+  setWatchedPgnFolder?(folder: string | null): Promise<WatchedPgnStatus>;
+  onWatchedPgnUpdate?(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe>;
   /** Sync this account automatically every `minutes` (and when the app starts); null turns it off. */
   setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void>;
 
