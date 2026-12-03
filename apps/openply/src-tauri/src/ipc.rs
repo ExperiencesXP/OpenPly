@@ -18,8 +18,8 @@ use tauri::State;
 
 use crate::bundle::ReviewBundle;
 use crate::commands::{
-    AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineReport, GameListItem,
-    ImportOutcome, LinkHostReport, PgnEditOutcome, SyncOutcome,
+    AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineComparison, EngineReport,
+    GameListItem, ImportOutcome, LinkHostReport, PgnEditOutcome, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -359,6 +359,19 @@ pub async fn analyse_position(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn engine_status(state: Shared<'_>) -> Result<EngineReport, AppError> {
     Ok(state.engine_status())
+}
+
+/// Multi-PV 3 comparison of one position with two engines at one shared depth.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn compare_engines(
+    state: Shared<'_>,
+    fen: String,
+    depth: u16,
+    secondary_path: Option<String>,
+) -> Result<EngineComparison, AppError> {
+    state
+        .compare_engines(&fen, depth, secondary_path.as_deref())
+        .await
 }
 
 /// Registers the Ply Link native-messaging host. Only ever reached from an explicit user action.

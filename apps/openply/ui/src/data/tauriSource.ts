@@ -9,6 +9,7 @@ import type {
   DeepLinkEvent,
   EditablePgn,
   EngineStatus,
+  EngineComparison,
   PgnEditOutcome,
   GameQuery,
   ImportOutcome,
@@ -156,6 +157,10 @@ export class TauriSource implements AppSource {
 
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
+  }
+
+  compareEngines(fen: string, depth: number, secondaryPath?: string | null): Promise<EngineComparison> {
+    return call<EngineComparison>('compare_engines', { fen, depth, secondary_path: secondaryPath ?? null });
   }
 
   async getSettings(): Promise<ReviewSettings> {

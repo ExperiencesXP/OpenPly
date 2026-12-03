@@ -10,6 +10,7 @@ import { AnalysisBoard } from './analysisBoard';
 import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
+import { EngineComparePanel } from './engineCompare';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -100,6 +101,7 @@ export class AnalysisView {
   private tree = new AnalysisTree();
   private board!: AnalysisBoard;
   private explorer!: OpeningExplorer;
+  private comparePanel!: EngineComparePanel;
   private orientation: Color = 'w';
   private reviewMode = false;
   private engineOn = true;
@@ -131,6 +133,7 @@ export class AnalysisView {
             <label class="an-switch" title="Use the local engine when the cloud and tablebases have no answer">
               <input type="checkbox" id="anEngine" checked><span class="an-switch-track" aria-hidden="true"></span><span>Engine</span>
             </label>
+            <button class="icon-btn" data-an="compare" aria-label="Compare engines" title="Compare engines">${icons.columns(20)}</button>
             <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
             <button class="icon-btn" data-an="load" aria-label="Load a FEN or PGN" title="Load a FEN or PGN">${icons.file(20)}</button>
             <button class="icon-btn" data-an="copyPgn" aria-label="Copy the PGN" title="Copy the PGN">${icons.download(20)}</button>
@@ -157,6 +160,7 @@ export class AnalysisView {
           </section>
           <aside class="an-side">
             <section class="an-card an-engine" id="anEngineCard" aria-label="Evaluation" aria-live="polite"></section>
+            <section class="an-card an-compare" id="anCompare" hidden></section>
             <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" aria-label="Moves"></section>
             <section class="an-card an-tb" id="anTablebase" hidden></section>
@@ -167,6 +171,17 @@ export class AnalysisView {
       </div>`;
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
+    this.comparePanel = new EngineComparePanel(this.$('anCompare'), {
+      source: this.deps.source,
+      getSettings: () => this.settings(),
+      toast: (message) => this.deps.toast(message),
+      currentFen: () => this.tree.current.fen,
+      openSettings: () => this.deps.go({ name: 'settings', section: 'engine' }),
+      onLoadFen: (fen) => {
+        this.openFen(fen);
+        this.render();
+      },
+    });
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
     document.addEventListener('keydown', (e) => {
@@ -268,6 +283,7 @@ export class AnalysisView {
       case 'flip': this.orientation = this.orientation === 'w' ? 'b' : 'w'; break;
       case 'reset': this.reset(new AnalysisTree()); break;
       case 'deeper': this.goDeeper(); break;
+      case 'compare': this.comparePanel.toggle(); return;
       case 'promote': this.tree.promote(target.closest<HTMLElement>('[data-id]')?.dataset['id'] ?? this.tree.current.id); break;
       case 'delete': this.tree.remove(this.tree.current.id); break;
       case 'load': {
@@ -491,6 +507,7 @@ export class AnalysisView {
   private render(schedule = true): void {
     if (!this.built || !this.active) return;
     const node = this.tree.current;
+    this.comparePanel.setFen(node.fen);
     const root = this.$('analysisRoot');
     root.dataset['review'] = this.reviewMode ? 'on' : 'off';
     (this.$('anReview') as HTMLInputElement).checked = this.reviewMode;
