@@ -986,12 +986,16 @@ async fn handle_job(
     let seed = {
         let stored = {
             let archive = lock(&context.archive);
-            archive
+            let stored = archive
                 .get_evals(&game.id, None)
                 .ok()
                 .flatten()
                 .map(|stored| stored.positions)
-                .unwrap_or_default()
+                .unwrap_or_default();
+            // A PGN edit that changed the moves keeps the evaluations of every position the game
+            // still reaches (the unchanged prefix and transpositions): only the rest is searched.
+            let retained = archive.get_retained_evals(&game.id).unwrap_or_default();
+            crate::cloud::merge_seed(stored, retained)
         };
         // Opt-in: positions Lichess already analysed become seeds, so the local passes skip them.
         // Lichess's own server analysis in an imported PGN seeds first and costs nothing.
@@ -1928,6 +1932,53 @@ mod tests {
                 .unwrap()
                 .depth,
             24
+        );
+    }
+
+    /// After a PGN edit changes a move, the next run is seeded with the evaluations of the
+    /// unchanged prefix that the edit kept, and storing it clears them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_after_a_move_edit_is_seeded_with_the_kept_prefix() {
+        let harness = harness(Settings::default(), None);
+        let id = harness.id();
+        harness.queue.request(&id, Deep);
+        wait_for_n(AnalysisPhase::Complete, 1, &harness.sink).await;
+        harness.idle().await;
+
+        // 1...e5 was really 1...e6 (still mate on h4): one ply (two positions) is unchanged.
+        let edit = {
+            let archive = lock(&harness.archive);
+            let stored = archive.get_game(&harness.game.id).unwrap().unwrap();
+            let edited =
+                openply_import::pgn::edit_game_pgn(&stored, "1. f3 e6 2. g4 Qh4# 0-1", 1).unwrap();
+            archive
+                .save_game_pgn_with_outcome(&stored, &edited)
+                .unwrap()
+        };
+        assert!(edit.invalidated);
+        assert_eq!(edit.preserved_plies, 1);
+        assert_eq!(edit.retained_positions, 2);
+
+        assert_eq!(harness.queue.request(&id, Deep), RequestOutcome::Queued);
+        wait_for_n(AnalysisPhase::Complete, 2, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(
+            lock(&harness.log.seeds)[1],
+            2,
+            "the kept prefix seeds the run after the edit"
+        );
+        let archive = lock(&harness.archive);
+        assert!(
+            archive
+                .get_analysis(&harness.game.id, None)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            archive
+                .get_retained_evals(&harness.game.id)
+                .unwrap()
+                .is_empty()
         );
     }
 

@@ -8,6 +8,7 @@ import type { AppState } from '../state/store';
 import { needsPromotion } from '../logic/retry';
 import { classBadge } from './icons';
 import { BoardOverlay } from './boardOverlay';
+import { boardAnimation } from './motion';
 
 /** The board: Chessground plus redesigned arrows/marks overlay, class badge and promotion chooser. */
 export class BoardView {
@@ -36,7 +37,7 @@ export class BoardView {
       // Not viewOnly: Chessground binds its input handlers only when created interactive. The
       // board is made inert per state through `movable`, `draggable` and `selectable` instead.
       viewOnly: false,
-      animation: { enabled: true, duration: 190 },
+      animation: boardAnimation(190),
       highlight: { lastMove: true, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (o, d) => this.onUserMove(o, d) } },
       premovable: { enabled: false },

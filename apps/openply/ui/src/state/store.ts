@@ -19,6 +19,7 @@ import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import type { ReviewSession, SessionSetup } from '../logic/session';
 import type { DecisionJournalState } from '../logic/decisionJournal';
+import type { ReviewProgress } from '../logic/reviewProgress';
 
 /** The insights report behind the review's personal context, for one game. */
 export interface PersonalContext {
@@ -242,6 +243,8 @@ export interface AppState {
   sessionOwnerOverride: OwnerSide | null;
   /** Decision journal and longitudinal calibration state. */
   decisionJournal: DecisionJournalState | null;
+  /** Persisted resumable review session progress for the open game. */
+  reviewProgress: ReviewProgress | null;
 }
 
 export function initialState(width: number, height: number): AppState {
@@ -297,6 +300,7 @@ export function initialState(width: number, height: number): AppState {
     exportOpen: false,
     sessionOwnerOverride: null,
     decisionJournal: null,
+    reviewProgress: null,
   };
 }
 

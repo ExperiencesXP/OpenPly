@@ -17,6 +17,7 @@
 //! * [`backend`] — the shipped backend (archive, engines, sealed store, deep links).
 //! * [`manifest`] — Firefox host registration (`openply_link`, plus the `openskak_desktop` alias).
 //! * [`deep_link`] — `openply://` validation and launching.
+//! * [`queue_marker`] — the app's analysis-queue snapshot, read for `game.status`.
 //! * [`fake`] — an in-memory backend for tests and the golden transcripts.
 
 pub mod backend;
@@ -25,6 +26,7 @@ pub mod fake;
 pub mod framing;
 pub mod manifest;
 pub mod protocol;
+pub mod queue_marker;
 pub mod server;
 
 pub use protocol::PROTOCOL_VERSION;

@@ -49,6 +49,8 @@ import { ReviewBookmarks } from './reviewBookmarks';
 import { connectReviewBookmarks, type ReviewBookmark } from '../data/reviewBookmarks';
 import { connectDecisionJournal } from '../data/decisionJournal';
 import type { ConfidenceLevel, DecisionEntry, EvalAssessment } from '../logic/decisionJournal';
+import { connectReviewProgress } from '../data/reviewProgress';
+import type { ReviewProgress } from '../logic/reviewProgress';
 
 const SHELL = `
 <div class="app" id="appRoot" data-state="pending">
@@ -153,6 +155,17 @@ export class ReviewApp {
       };
       void connectDecisionJournal(journalStore, (error) => {
         console.warn('Decision journal: archive unavailable', error);
+      });
+    }
+    if (source.getReviewProgress && source.listReviewProgress && source.saveReviewProgress && source.resetReviewProgress) {
+      const progressStore = {
+        get: (gameId: string) => source.getReviewProgress!(gameId),
+        list: () => source.listReviewProgress!(),
+        save: (progress: ReviewProgress) => source.saveReviewProgress!(progress),
+        reset: (gameId: string) => source.resetReviewProgress!(gameId),
+      };
+      void connectReviewProgress(progressStore, (error) => {
+        console.warn('Review progress: archive unavailable', error);
       });
     }
   }
@@ -628,6 +641,9 @@ export class ReviewApp {
         if (d['color'] === 'w' || d['color'] === 'b') void ctl.toggleSelfColor(d['color']);
         break;
       case 'startReview': ctl.startReview(); break;
+      case 'resumeReview': ctl.resumeReview(); break;
+      case 'markReviewed': ctl.markReviewed(); break;
+      case 'resetReviewProgress': ctl.resetReviewProgress(); break;
       case 'tour': ctl.startReview(null); break;
       case 'backSummary': ctl.backToSummary(); break;
       case 'clearFilter': ctl.clearFilter(); break;
@@ -636,7 +652,12 @@ export class ReviewApp {
         ctl.startReview({ cls, color: (d['color'] as 'w' | 'b') || null });
         break;
       }
-      case 'coachCollapse': this.store.set({ coachCollapsed: !s.coachCollapsed }); break;
+      case 'coachCollapse': {
+        const nextCollapsed = !s.coachCollapsed;
+        this.store.set({ coachCollapsed: nextCollapsed });
+        if (!nextCollapsed) ctl.noteExaminedExplanation();
+        break;
+      }
       case 'deeper': ctl.toggleDeeper(); break;
       case 'deeperPin': ctl.toggleDeeperPin(); break;
       case 'toggleShow': ctl.toggleShow(); break;

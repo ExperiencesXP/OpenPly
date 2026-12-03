@@ -9,6 +9,7 @@ import type {
 } from '../data/appTypes';
 import { formatPlayed } from '../logic/library';
 import { escapeHtml } from './icons';
+import { formatNumber } from '../i18n';
 
 export interface OpeningExplorerRenderState {
   local: ArchiveExplorer | null;
@@ -38,7 +39,7 @@ function ownMove(move: ArchiveMove, local: ArchiveExplorer): string {
 
 function remoteMove(move: RemoteMove): string {
   const total = move.white + move.draws + move.black;
-  return `<button class="ox-move-main ox-remote-move" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board"><b>${escapeHtml(move.san)}</b><span>${total.toLocaleString('en-US')} games</span><span class="ox-wdb"><i style="--w:${pct(move.white, total)};--d:${pct(move.draws, total)};--b:${pct(move.black, total)}"></i><small>W ${pct(move.white, total)} · D ${pct(move.draws, total)} · B ${pct(move.black, total)}</small></span>${move.average_rating == null ? '' : `<small>Ø ${move.average_rating}</small>`}</button>`;
+  return `<button class="ox-move-main ox-remote-move" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board"><b>${escapeHtml(move.san)}</b><span>${formatNumber(total)} games</span><span class="ox-wdb"><i style="--w:${pct(move.white, total)};--d:${pct(move.draws, total)};--b:${pct(move.black, total)}"></i><small>W ${pct(move.white, total)} · D ${pct(move.draws, total)} · B ${pct(move.black, total)}</small></span>${move.average_rating == null ? '' : `<small>Ø ${move.average_rating}</small>`}</button>`;
 }
 
 function ownSection(state: OpeningExplorerRenderState): string {
@@ -56,7 +57,7 @@ function remoteSection(state: OpeningExplorerRenderState): string {
   if (!state.remote) return `<p class="ox-message">Loading the ${state.database === 'masters' ? 'masters' : 'Lichess'} database…</p>`;
   if (state.remote.moves.length === 0) return '<p class="ox-message">No games in this database.</p>';
   const total = state.remote.white + state.remote.draws + state.remote.black;
-  return `<div class="ox-remote-summary"><span>${total.toLocaleString('en-US')} games · White ${pct(state.remote.white, total)} · Draws ${pct(state.remote.draws, total)} · Black ${pct(state.remote.black, total)}</span>${state.remote.cached ? '<small>Cached</small>' : ''}</div><div class="ox-move-list">${state.remote.moves.map(remoteMove).join('')}</div>`;
+  return `<div class="ox-remote-summary"><span>${formatNumber(total)} games · White ${pct(state.remote.white, total)} · Draws ${pct(state.remote.draws, total)} · Black ${pct(state.remote.black, total)}</span>${state.remote.cached ? '<small>Cached</small>' : ''}</div><div class="ox-move-list">${state.remote.moves.map(remoteMove).join('')}</div>`;
 }
 
 /** Pure markup for the explorer panel; the class below owns only its request lifecycle. */

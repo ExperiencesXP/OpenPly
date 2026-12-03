@@ -32,7 +32,8 @@
             "analysis.fetch",
             "insights.summary",
             "app.open",
-            "live.sealed"
+            "live.sealed",
+            "game.status"
           ],
           "features": { "archive": false, "sealedLive": false },
           "description": {
