@@ -24,6 +24,7 @@ import {
 } from './settings';
 import { updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
 import { voicePanelKey } from './voiceSettings';
+import { scrollBehavior } from './motion';
 
 interface Deps {
   source: AppSource;
@@ -171,7 +172,7 @@ export class SettingsView {
         maxScroll: Math.max(0, body.scrollHeight - body.clientHeight),
         stickyOffset: this.stickyNavHeight(),
       }),
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      behavior: scrollBehavior(),
     });
     this.markCurrentSection(id);
   }

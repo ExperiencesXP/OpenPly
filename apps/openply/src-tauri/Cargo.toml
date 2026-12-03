@@ -39,11 +39,9 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tokio = { workspace = true }
 shakmaty = { workspace = true }
+tempfile = { workspace = true }
 # Versions come from the workspace; the desktop runtime (`wry`) is the only feature this crate
 # adds on top of the declarations in the root Cargo.toml.
 tauri = { workspace = true, features = ["wry"] }
 tauri-plugin-deep-link = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
-
-[dev-dependencies]
-tempfile = { workspace = true }

@@ -207,7 +207,7 @@ impl PuzzleStore {
         let conn = self.conn()?;
         let mut sql = "SELECT p.json FROM puzzles p".to_string();
         if query.due_before.is_some() {
-            sql.push_str(" JOIN puzzle_review r ON r.puzzle_id = p.id");
+            sql.push_str(" LEFT JOIN puzzle_review r ON r.puzzle_id = p.id");
         }
         sql.push_str(" WHERE 1 = 1");
         let mut values = Vec::new();
@@ -228,7 +228,11 @@ impl PuzzleStore {
             values.push(Value::Integer(i64::from(maximum)));
         }
         if let Some(due) = query.due_before {
-            sql.push_str(" AND r.due_at <= ?");
+            if query.include_unseen {
+                sql.push_str(" AND (r.due_at <= ? OR (r.puzzle_id IS NULL AND p.source = 'game'))");
+            } else {
+                sql.push_str(" AND r.due_at <= ?");
+            }
             values.push(Value::Integer(due));
         }
         let speed_rank = match query.speed_filter {

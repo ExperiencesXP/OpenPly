@@ -439,47 +439,113 @@ impl Settings {
     /// default; callers gate the transition to `true` (see [`crate::sealed_live::gate`]).
     pub fn save(&self, archive: &Archive) -> openply_core::Result<()> {
         archive.set_settings(&[
-            (KEY_ANALYSIS_DEPTH, serde_json::to_value(&self.analysis_depth)?),
-            (KEY_ARROWS, serde_json::to_value(&self.arrows)?),
-            (KEY_SHOW_CLASS_ON_BOARD, serde_json::to_value(&self.show_class_on_board)?),
-            (KEY_HIGHLIGHT_KEY_MOVES_FOR, serde_json::to_value(&self.highlight_key_moves_for)?),
-            (KEY_SHOW_TIME_PER_MOVE, serde_json::to_value(&self.show_time_per_move)?),
-            (KEY_EVAL_BAR_LOCATION, serde_json::to_value(&self.eval_bar_location)?),
-            (KEY_COACH_AVATAR, serde_json::to_value(&self.coach_avatar)?),
-            (KEY_COACH_ADDRESSING, serde_json::to_value(&self.coach_addressing)?),
-            (KEY_GAME_OWNER_SCOPE, serde_json::to_value(&self.game_owner_scope)?),
-            (KEY_VOICE, serde_json::to_value(&self.voice)?),
+            (
+                KEY_ANALYSIS_DEPTH,
+                serde_json::to_value(self.analysis_depth)?,
+            ),
+            (KEY_ARROWS, serde_json::to_value(self.arrows)?),
+            (
+                KEY_SHOW_CLASS_ON_BOARD,
+                serde_json::to_value(self.show_class_on_board)?,
+            ),
+            (
+                KEY_HIGHLIGHT_KEY_MOVES_FOR,
+                serde_json::to_value(self.highlight_key_moves_for)?,
+            ),
+            (
+                KEY_SHOW_TIME_PER_MOVE,
+                serde_json::to_value(self.show_time_per_move)?,
+            ),
+            (
+                KEY_EVAL_BAR_LOCATION,
+                serde_json::to_value(self.eval_bar_location)?,
+            ),
+            (KEY_COACH_AVATAR, serde_json::to_value(self.coach_avatar)?),
+            (
+                KEY_COACH_ADDRESSING,
+                serde_json::to_value(self.coach_addressing)?,
+            ),
+            (
+                KEY_GAME_OWNER_SCOPE,
+                serde_json::to_value(self.game_owner_scope)?,
+            ),
+            (KEY_VOICE, serde_json::to_value(self.voice)?),
             (
                 KEY_VOICE_SKIP_BETTER,
-                serde_json::to_value(&self.voice_skip_better)?,
+                serde_json::to_value(self.voice_skip_better)?,
             ),
-            (KEY_VOICE_OPTIONS, serde_json::to_value(&self.voice_options)?),
-            (KEY_THEME, serde_json::to_value(&self.theme)?),
-            (KEY_ACCURACY_METHOD, serde_json::to_value(&self.accuracy_method)?),
-            (KEY_TURNING_POINT_LAYER, serde_json::to_value(&self.turning_point_layer)?),
-            (KEY_RISKY_LAYER, serde_json::to_value(self.risky_layer.unwrap_or(false))?),
+            (
+                KEY_VOICE_OPTIONS,
+                serde_json::to_value(&self.voice_options)?,
+            ),
+            (KEY_THEME, serde_json::to_value(self.theme)?),
+            (
+                KEY_ACCURACY_METHOD,
+                serde_json::to_value(self.accuracy_method)?,
+            ),
+            (
+                KEY_TURNING_POINT_LAYER,
+                serde_json::to_value(self.turning_point_layer)?,
+            ),
+            (
+                KEY_RISKY_LAYER,
+                serde_json::to_value(self.risky_layer.unwrap_or(false))?,
+            ),
             (KEY_CLASS_LABELS, serde_json::to_value(&self.class_labels)?),
             (KEY_ENGINE_PATH, serde_json::to_value(&self.engine_path)?),
+            (KEY_ENGINE_DEPTHS, serde_json::to_value(self.engine_depths)?),
+            (
+                KEY_ENGINE_THREADS,
+                serde_json::to_value(self.engine_threads)?,
+            ),
+            (
+                KEY_SEALED_LIVE,
+                serde_json::to_value(self.sealed_live.unwrap_or(false))?,
+            ),
+            (
+                KEY_CLOUD_EVALS,
+                serde_json::to_value(self.cloud_evals.unwrap_or(false))?,
+            ),
+            (
+                KEY_CDB_EVALS,
+                serde_json::to_value(self.cloud_cdb_evals.unwrap_or(false))?,
+            ),
+            (
+                KEY_CLOUD_IMPORT_EVALS,
+                serde_json::to_value(self.cloud_import_evals.unwrap_or(false))?,
+            ),
+            (
+                KEY_LICHESS_EXPLORER_TOKEN,
+                serde_json::to_value(&self.lichess_explorer_token)?,
+            ),
+            (
+                KEY_BOUNDARY_MARGIN,
+                serde_json::to_value(self.boundary_margin_pct)?,
+            ),
+            (
+                KEY_UPDATE_MODE,
+                serde_json::to_value(self.effective_update_mode())?,
+            ),
+            (
+                KEY_UPDATE_BRANCH,
+                serde_json::to_value(self.effective_update_branch())?,
+            ),
             (
                 KEY_ENGINE_COMPARE_PATH,
                 serde_json::to_value(&self.engine_compare_path)?,
             ),
-            (KEY_ENGINE_DEPTHS, serde_json::to_value(&self.engine_depths)?),
-            (KEY_ENGINE_THREADS, serde_json::to_value(&self.engine_threads)?),
-            (KEY_SEALED_LIVE, serde_json::to_value(&self.sealed_live.unwrap_or(false))?),
-            (KEY_CLOUD_EVALS, serde_json::to_value(&self.cloud_evals.unwrap_or(false))?),
-            (KEY_CDB_EVALS, serde_json::to_value(&self.cloud_cdb_evals.unwrap_or(false))?),
-            (KEY_CLOUD_IMPORT_EVALS, serde_json::to_value(&self.cloud_import_evals.unwrap_or(false))?),
-            (KEY_LICHESS_EXPLORER_TOKEN, serde_json::to_value(&self.lichess_explorer_token)?),
-            (KEY_BOUNDARY_MARGIN, serde_json::to_value(self.boundary_margin_pct)?),
-            (KEY_UPDATE_MODE, serde_json::to_value(self.effective_update_mode())?),
-            (KEY_UPDATE_BRANCH, serde_json::to_value(self.effective_update_branch())?),
             (
                 KEY_UPDATE_CHECK_ON_STARTUP,
                 serde_json::to_value(self.update_check_on_startup_enabled())?,
             ),
-            (KEY_UPDATE_BUILD_DIR, serde_json::to_value(&self.update_build_dir)?),
-            (KEY_UPDATE_GITHUB_TOKEN, serde_json::to_value(&self.update_github_token)?),
+            (
+                KEY_UPDATE_BUILD_DIR,
+                serde_json::to_value(&self.update_build_dir)?,
+            ),
+            (
+                KEY_UPDATE_GITHUB_TOKEN,
+                serde_json::to_value(&self.update_github_token)?,
+            ),
         ])
     }
 

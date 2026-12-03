@@ -1,0 +1,30 @@
+.training-today {
+  padding: clamp(16px, 3vw, 36px);
+}
+
+.training-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.training-counts > div {
+  padding: 14px 18px;
+  background: var(--surface, transparent);
+  border: 1px solid var(--border, currentColor);
+  border-radius: 10px;
+}
+
+.training-counts dd {
+  margin: 8px 0 0;
+  font-size: 1.65rem;
+  font-weight: 650;
+}
+
+.training-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}

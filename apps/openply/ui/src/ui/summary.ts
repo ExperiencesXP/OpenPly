@@ -26,6 +26,7 @@ import { hasEngineAnalysis } from '../logic/unanalysed';
 import { classBadge, escapeHtml, icons } from './icons';
 import { renderPrinciplesPanel } from './principles';
 import { conversionMoments, levelComparison, type ConversionMoment, type LevelComparison } from '../logic/personal';
+import { reviewProgressSummary } from '../logic/reviewProgress';
 
 const CAUSE_LABEL: Record<string, string> = {
   hung_piece: 'Hung a piece',
@@ -178,18 +179,63 @@ function timeBlock(s: AppState): string {
   );
 }
 
+function reviewProgressBlock(s: AppState): string {
+  const b = s.bundle!;
+  const prog = reviewProgressSummary(b.analysis, s.reviewProgress);
+  const statusLabel = prog.status === 'reviewed'
+    ? 'Reviewed'
+    : prog.status === 'in_review'
+      ? 'In review'
+      : 'Not reviewed';
+  const keyText = prog.totalKeyMoments > 0
+    ? `${prog.examinedKeyMoments}/${prog.totalKeyMoments} key moments`
+    : 'No critical moments';
+  const extras = [
+    prog.variationsCount > 0 ? `${prog.variationsCount} variation${prog.variationsCount === 1 ? '' : 's'}` : '',
+    prog.explanationsCount > 0 ? `${prog.explanationsCount} explanation${prog.explanationsCount === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(' · ');
+
+  const actions = prog.status === 'in_review'
+    ? `<button class="chip-btn" data-action="resumeReview" data-primary>${icons.play(12)}<span>Resume review</span></button>
+       <button class="chip-btn" data-action="markReviewed">${icons.check(12)}<span>Mark reviewed</span></button>
+       <button class="chip-btn" data-action="resetReviewProgress"><span>Reset</span></button>`
+    : prog.status === 'reviewed'
+      ? `<button class="chip-btn" data-action="startReview">${icons.play(12)}<span>Review again</span></button>
+         <button class="chip-btn" data-action="resetReviewProgress"><span>Reset progress</span></button>`
+      : `<button class="chip-btn" data-action="startReview" data-primary>${icons.play(12)}<span>Start review</span></button>`;
+
+  return `<section class="sum-progress is-${prog.status}" aria-label="Review progress">
+    <div class="sum-prog-head">
+      <span class="rv-pill is-${prog.status}">${escapeHtml(statusLabel)}</span>
+      <span class="sum-prog-counts">${escapeHtml(keyText)}${extras ? ` · ${escapeHtml(extras)}` : ''}</span>
+    </div>
+    <div class="sum-prog-actions">${actions}</div>
+  </section>`;
+}
+
 function keyMomentsBlock(s: AppState): string {
   const km = keyMoments(s.bundle!.analysis);
   if (km.length === 0) return section('Key moments', '<p class="muted">No key moves in this game.</p>');
+  const examined = new Set(s.reviewProgress?.examinedPlies ?? []);
+  const nextPly = km.find((k) => !examined.has(k.ply))?.ply ?? null;
+  const actionBtn = s.reviewProgress?.status === 'in_review' && nextPly != null
+    ? `<button class="chip-btn" data-action="resumeReview" data-primary>${icons.play(12)}<span>Resume review</span></button>`
+    : `<button class="chip-btn" data-action="tour" data-primary>${icons.play(12)}<span>Take the tour</span></button>`;
   return section(
     'Key moments',
     `<ol class="km">${km
-      .map(
-        (k) =>
-          `<li><button class="km-row" data-action="goto" data-ply="${k.ply}" data-review="1">${classBadge(k.cls, 22)}<span class="km-move">${escapeHtml(k.label)}</span><span class="km-gist">${escapeHtml(k.gist)}</span>${icons.chevronRight(16)}</button></li>`,
-      )
+      .map((k) => {
+        const done = examined.has(k.ply);
+        const isNext = !done && k.ply === nextPly && s.reviewProgress?.status === 'in_review';
+        const stateTag = done
+          ? `<span class="km-state is-done" title="Examined">${icons.check(13)}</span>`
+          : isNext
+            ? '<span class="km-state is-next" title="Resume here">Next</span>'
+            : '';
+        return `<li><button class="km-row${done ? ' is-examined' : ''}${isNext ? ' is-next' : ''}" data-action="goto" data-ply="${k.ply}" data-review="1">${classBadge(k.cls, 22)}<span class="km-move">${escapeHtml(k.label)}</span><span class="km-gist">${escapeHtml(k.gist)}</span>${stateTag}${icons.chevronRight(16)}</button></li>`;
+      })
       .join('')}</ol>`,
-    `<button class="chip-btn" data-action="tour" data-primary>${icons.play(12)}<span>Take the tour</span></button>`,
+    actionBtn,
   );
 }
 
@@ -288,6 +334,10 @@ export class SummaryView {
       analysisRev(s.bundle.analysis),
       s.bundle.game.origin,
       s.personal?.gameId === s.gameId ? s.personal?.loadedAt : null,
+      s.reviewProgress?.status ?? 'unreviewed',
+      s.reviewProgress?.examinedPlies.length ?? 0,
+      s.reviewProgress?.examinedVariations.length ?? 0,
+      s.reviewProgress?.examinedExplanations.length ?? 0,
     ]);
     if (key === this.key) {
       this.graph?.update(s);
@@ -311,6 +361,7 @@ export class SummaryView {
     const clockOk = hasClockData(b.game);
     const html = `
       <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<p>${spansToHtml(b.summaryLine, 'best', s.settings)}</p></section>
+      ${reviewProgressBlock(s)}
       ${sumActions}
       ${section(
         'Evaluation',

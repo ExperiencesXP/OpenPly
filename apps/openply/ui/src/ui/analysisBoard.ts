@@ -6,6 +6,7 @@ import { legalDests } from '../data/chessutil';
 import type { Color } from '../data/types';
 import { needsPromotion } from '../logic/retry';
 import { BoardOverlay } from './boardOverlay';
+import { boardAnimation } from './motion';
 
 /** The analysis board's Chessground: free legal play for both sides, arrows and a promotion picker. */
 export class AnalysisBoard {
@@ -25,7 +26,7 @@ export class AnalysisBoard {
     const host = root.querySelector('.ab-cg') as HTMLElement;
     this.cg = Chessground(host, {
       coordinates: true,
-      animation: { enabled: true, duration: 180 },
+      animation: boardAnimation(180),
       highlight: { lastMove: true, check: true },
       movable: { free: false, showDests: true, rookCastle: false, events: { after: (from, to) => this.userMove(from, to) } },
       premovable: { enabled: false },
