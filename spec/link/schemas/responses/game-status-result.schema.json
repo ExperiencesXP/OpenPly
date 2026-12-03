@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/responses/game-status-result.schema.json",
+  "title": "game.status.result payload",
+  "description": "One entry per requested id, in request order. queued wins over review_ready: a game with a stored fast pass and a deeper pass still running reads as queued, with analysedDepth set.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "games"
+  ],
+  "properties": {
+    "type": {
+      "const": "game.status.result"
+    },
+    "games": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gameId",
+          "state"
+        ],
+        "properties": {
+          "gameId": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_archived",
+              "archived",
+              "queued",
+              "review_ready"
+            ]
+          },
+          "analysedDepth": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Depth of the stored analysis, when there is one."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "Whether the stored analysis reached its target depth."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only with state queued: true while the game is being analysed, false while it waits."
+          }
+        }
+      }
+    }
+  }
+}
