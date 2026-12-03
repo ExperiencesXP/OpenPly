@@ -20,6 +20,8 @@ import type {
   SealedLiveWarning,
   SyncOutcome,
   SyncProgress,
+  WatchedPgnStatus,
+  WatchedPgnUpdate,
   Unsubscribe,
   BranchGradeInput,
   ArchiveExplorer,
@@ -193,6 +195,10 @@ export class TauriSource implements AppSource {
 
   saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome> {
     return call<PgnEditOutcome>('save_game_pgn', { id, expected_pgn: expectedPgn, pgn });
+  }
+
+  importPgnUrl(url: string): Promise<ImportOutcome> {
+    return call<ImportOutcome>('import_pgn_url', { url });
   }
 
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome> {
@@ -501,6 +507,18 @@ export class TauriSource implements AppSource {
 
   async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {
     return listen<QueueSnapshot>('analysis-queue', (event) => handler(event.payload));
+  }
+
+  watchedPgnStatus(): Promise<WatchedPgnStatus> {
+    return invoke<WatchedPgnStatus>('watched_pgn_status');
+  }
+
+  setWatchedPgnFolder(folder: string | null): Promise<WatchedPgnStatus> {
+    return invoke<WatchedPgnStatus>('set_watched_pgn_folder', { folder });
+  }
+
+  async onWatchedPgnUpdate(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe> {
+    return listen<WatchedPgnUpdate>('watched-pgn-update', ({ payload }) => handler(payload));
   }
 
   async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {
