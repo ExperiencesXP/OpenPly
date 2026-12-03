@@ -186,6 +186,19 @@ export interface EngineStatus {
   active: string | null;
 }
 
+export interface EngineCompareSide {
+  path: string;
+  name: string;
+  eval: PositionEvaluation;
+}
+
+export interface EngineComparison {
+  fen: string;
+  depth: number;
+  a: EngineCompareSide;
+  b: EngineCompareSide;
+}
+
 export interface SealedLiveWarning {
   warning: string;
   enabled: boolean;

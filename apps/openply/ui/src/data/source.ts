@@ -1,4 +1,5 @@
 import type { ReviewBookmark } from './reviewBookmarks';
+import type { EngineComparison } from './appTypes';
 import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
@@ -34,6 +35,8 @@ export interface ReviewSource {
   getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
+  /** Two configured UCI engines on one position and depth. Desktop command: `compare_engines`. */
+  compareEngines?(fen: string, depth: number, secondaryPath?: string | null): Promise<EngineComparison>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
   /** Lichess cloud evaluation of any position (the analysis board). Desktop command: `cloud_eval_fen`. */
   cloudEvalFen?(fen: string): Promise<PositionEvaluation | null>;

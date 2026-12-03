@@ -326,6 +326,8 @@ export interface ReviewSettings {
   class_labels: Partial<Record<MoveClass, string>>;
   /** Desktop shell only: explicit engine binary, `null`/absent = discovery. */
   engine_path?: string | null;
+  /** Desktop shell only: second UCI engine for Analysis board comparison. */
+  engine_compare_path?: string | null;
   /** Desktop shell only: depth of the fast / deep / maximum passes. */
   engine_depths?: EngineDepths | null;
   /** Desktop shell only: search threads for the engine; `null`/absent = the default (2). */
