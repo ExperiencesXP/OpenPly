@@ -26,6 +26,7 @@ import {
   type RowAnalysis,
 } from '../logic/library';
 import { batchFacts, formatEta, rangeIds, targetDepth, toggled, type BatchFacts } from '../logic/queue';
+import { isPlayerPlatform } from '../logic/player';
 import { formatRoute, type Route } from '../logic/router';
 import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
@@ -455,13 +456,13 @@ export class LibraryView {
     for (const node of this.nodes.values()) {
       const isStop = Number(node.dataset['index']) === this.focusIndex;
       hasStop ||= isStop;
-      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => {
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link').forEach((el) => {
         el.tabIndex = isStop ? 0 : -1;
       });
     }
     if (!hasStop) {
       const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link').forEach((el) => (el.tabIndex = 0));
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -564,9 +565,16 @@ export class LibraryView {
     const names2 = f.me
       ? `<span class="lr-me">${colourDot}${escapeHtml(meName)}${f.me.rating != null ? ` ${f.me.rating}` : ''}</span>`
       : `<span class="lr-me">${escapeHtml(row.title)}</span>`;
+    const playerLink = (name: string) => {
+      if (!name.trim() || !isPlayerPlatform(row.platform)) return escapeHtml(name);
+      const url = formatRoute({ name: 'player', platform: row.platform, username: name });
+      return `<a class="lr-player-link" href="${url}" aria-label="Player page for ${escapeHtml(name)}">${escapeHtml(name)}</a>`;
+    };
     const title = f.me
-      ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${escapeHtml(opp.name || 'Unknown opponent')}${rating(opp.rating)}`
-      : `${escapeHtml(row.title)}`;
+      ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${opp.name ? playerLink(opp.name) : 'Unknown opponent'}${rating(opp.rating)}`
+      : row.white?.name && row.black?.name
+        ? `${playerLink(row.white.name)} <span aria-hidden="true">vs</span> ${playerLink(row.black.name)}`
+        : escapeHtml(row.title);
     const picked = this.selected.has(row.id);
     const label = [
       picked ? 'selected' : '',
