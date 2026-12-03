@@ -85,6 +85,7 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     exclude_tag: query.exclude_tag ?? null,
     favourite_only: query.favourite_only ?? false,
     analysed_only: query.analysed_only ?? false,
+    review_status: query.review_status ?? null,
     started_after: query.started_after ?? null,
     started_before: query.started_before ?? null,
     sort: query.sort ?? null,
@@ -185,6 +186,22 @@ export class TauriSource implements AppSource {
 
   async saveReviewBookmarks(items: ReviewBookmark[]): Promise<void> {
     await call<void>('save_review_bookmarks', { items });
+  }
+
+  getReviewProgress(gameId: string): Promise<import('../logic/reviewProgress').ReviewProgress | null> {
+    return call<import('../logic/reviewProgress').ReviewProgress | null>('get_review_progress', { game_id: gameId });
+  }
+
+  listReviewProgress(): Promise<import('../logic/reviewProgress').ReviewProgress[]> {
+    return call<import('../logic/reviewProgress').ReviewProgress[]>('list_review_progress');
+  }
+
+  async saveReviewProgress(progress: import('../logic/reviewProgress').ReviewProgress): Promise<void> {
+    await call<void>('save_review_progress', { progress });
+  }
+
+  async resetReviewProgress(gameId: string): Promise<void> {
+    await call<void>('reset_review_progress', { game_id: gameId });
   }
 
   getEditablePgn(id: string): Promise<EditablePgn> {

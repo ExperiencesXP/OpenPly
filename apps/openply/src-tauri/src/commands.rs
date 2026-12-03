@@ -16,7 +16,7 @@ use openply_coach::{
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
-    UpsertOutcome,
+    ReviewProgress, ReviewStatus, UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -81,6 +81,10 @@ pub struct GameListItem {
     pub analysis_depth: Option<u16>,
     /// Plies played (moves, not move pairs).
     pub ply_count: u16,
+    /// User's review progress state, distinct from engine analysis coverage.
+    pub review_status: ReviewStatus,
+    pub review_examined_count: u32,
+    pub review_total_count: u32,
 }
 
 impl GameListItem {
@@ -126,6 +130,9 @@ impl GameListItem {
             favourite: summary.favourite,
             analysis_depth: summary.analysis_depth,
             ply_count: summary.ply_count,
+            review_status: summary.review_status,
+            review_examined_count: summary.review_examined_count,
+            review_total_count: summary.review_total_count,
         }
     }
 }
@@ -548,6 +555,28 @@ impl Backend {
     /// Replace the saved review positions with the UI's list, in one archive transaction.
     pub fn save_review_bookmarks(&self, items: &[ReviewBookmark]) -> Result<(), AppError> {
         lock(&self.archive).replace_review_bookmarks(items, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Return one game's persisted review session progress.
+    pub fn review_progress(&self, game_id: &str) -> Result<Option<ReviewProgress>, AppError> {
+        Ok(lock(&self.archive).get_review_progress(game_id)?)
+    }
+
+    /// Return all persisted review sessions, newest first.
+    pub fn list_review_progress(&self) -> Result<Vec<ReviewProgress>, AppError> {
+        Ok(lock(&self.archive).list_review_progress()?)
+    }
+
+    /// Persist or update one game's review session progress.
+    pub fn save_review_progress(&self, progress: &ReviewProgress) -> Result<(), AppError> {
+        lock(&self.archive).save_review_progress(progress, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Reset one game's review session progress back to unreviewed.
+    pub fn reset_review_progress(&self, game_id: &str) -> Result<(), AppError> {
+        lock(&self.archive).delete_review_progress(game_id)?;
         Ok(())
     }
 
@@ -2910,6 +2939,27 @@ mod tests {
         assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
         backend.save_review_bookmarks(&[]).unwrap();
         assert!(backend.review_bookmarks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn review_progress_persists_through_the_backend() {
+        let (_dir, backend) = backend();
+        assert!(backend.review_progress("lichess:abc").unwrap().is_none());
+        let item = ReviewProgress {
+            game_id: "lichess:abc".into(),
+            status: ReviewStatus::InReview,
+            key_moments_total: 4,
+            examined_plies: vec![10, 16],
+            examined_variations: vec!["10:best".into()],
+            examined_explanations: vec![10],
+            last_ply: Some(16),
+            updated_at: 1_000,
+        };
+        backend.save_review_progress(&item).unwrap();
+        assert_eq!(backend.review_progress("lichess:abc").unwrap(), Some(item.clone()));
+        assert_eq!(backend.list_review_progress().unwrap(), vec![item]);
+        backend.reset_review_progress("lichess:abc").unwrap();
+        assert!(backend.review_progress("lichess:abc").unwrap().is_none());
     }
 
     #[test]
