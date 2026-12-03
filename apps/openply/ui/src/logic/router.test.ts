@@ -8,6 +8,19 @@ describe('route <-> hash', () => {
     }
   });
 
+  it('round-trips an archived player identity and rejects unknown platforms', () => {
+    const route = { name: 'player', platform: 'otb', username: 'A. Chess/Player' } as const;
+    expect(parseRoute(formatRoute(route))).toEqual(route);
+    expect(parseRoute('#/player/random/someone')).toEqual({ name: 'library' });
+    expect(parseRoute('#/player/lichess')).toEqual({ name: 'library' });
+  });
+
+  it('round-trips a saved drill address in Practice', () => {
+    const route = { name: 'train', section: 'practice', repertoireId: 'repertoire:pgn:vs-rival' } as const;
+    expect(parseRoute(formatRoute(route))).toEqual(route);
+    expect(parseRoute('#/train/puzzles?repertoire=test')).toEqual({ name: 'train', section: 'puzzles' });
+  });
+
   it('carries an optional FEN on the analysis route', () => {
     const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
     expect(parseRoute('#/analysis')).toEqual({ name: 'analysis' });
@@ -73,9 +86,9 @@ describe('deep links', () => {
     expect(routeFromDeepLink({ kind: 'train', section: 'practice' })).toEqual({ name: 'train', section: 'practice' });
   });
 
-  it('sends the insights link to the Insights screen and player links to the library', () => {
+  it('sends player links to platform-specific player pages', () => {
     expect(routeFromDeepLink({ kind: 'insights' })).toEqual({ name: 'insights' });
-    expect(routeFromDeepLink({ kind: 'player', platform: 'lichess', username: 'thibault' })).toEqual({ name: 'library', player: 'thibault' });
+    expect(routeFromDeepLink({ kind: 'player', platform: 'lichess', username: 'thibault' })).toEqual({ name: 'player', platform: 'lichess', username: 'thibault' });
   });
 
   it('compares routes by their address and pasted PGN', () => {

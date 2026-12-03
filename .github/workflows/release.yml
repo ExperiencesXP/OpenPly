@@ -128,8 +128,143 @@ jobs:
             target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
+  # Signed and notarized macOS disk images, one per architecture (the updater picks the .dmg whose
+  # name carries the machine's arch token). Opt-in: set the repository variable OPENPLY_MACOS to
+  # "true" once these secrets exist:
+  #   APPLE_CERTIFICATE           base64 of the "Developer ID Application" certificate (.p12)
+  #   APPLE_CERTIFICATE_PASSWORD  the .p12 password
+  #   APPLE_ID                    the Apple ID used for notarization
+  #   APPLE_PASSWORD              an app-specific password for that Apple ID
+  #   APPLE_TEAM_ID               the 10-character team id
+  build-macos:
+    needs: verify
+    if: ${{ vars.OPENPLY_MACOS == 'true' }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: aarch64
+          - target: x86_64-apple-darwin
+            arch: x64
+    env:
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the signing secrets are present
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          missing=()
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::OPENPLY_MACOS is on but these secrets are missing: ${missing[*]}"
+            exit 1
+          fi
+      - name: Import the Developer ID certificate into a temporary keychain
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/openply-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -n1)"
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::The certificate has no 'Developer ID Application' identity"
+            exit 1
+          fi
+          echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/openply/ui/package-lock.json
+      - run: rustup target add ${{ matrix.target }}
+      - run: npm --prefix apps/openply/ui ci
+      - run: npm --prefix apps/openply/ui run build
+      - name: Build, sign and notarize the app; build the DMG
+        working-directory: apps/openply/src-tauri
+        env:
+          # Tauri signs with APPLE_SIGNING_IDENTITY (hardened runtime) and notarizes and staples
+          # the .app with APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID.
+          OPENPLY_GIT_SHA: ${{ github.sha }}
+          OPENPLY_GIT_BRANCH: ${{ needs.verify.outputs.tag }}
+          OPENPLY_GIT_COMMIT_DATE: ${{ needs.verify.outputs.commit_date }}
+          OPENPLY_GIT_DIRTY: "false"
+        run: |
+          ../ui/node_modules/.bin/tauri build --ci --target ${{ matrix.target }} --bundles app dmg --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+      - name: Sign, notarize and staple the DMG
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          if (( ${#dmgs[@]} != 1 )); then
+            echo "::error::expected one DMG, found ${#dmgs[@]}"
+            exit 1
+          fi
+          DMG="${dmgs[0]}"
+          case "$(basename "$DMG")" in
+            *_${{ matrix.arch }}.dmg) ;;
+            *) echo "::error::$(basename "$DMG") does not carry the ${{ matrix.arch }} arch token the updater matches"; exit 1 ;;
+          esac
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 45m --output-format json | tee "$RUNNER_TEMP/notary.json"
+          STATUS="$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json")"
+          if [[ "$STATUS" != "Accepted" ]]; then
+            ID="$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")"
+            xcrun notarytool log "$ID" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            echo "::error::notarization returned $STATUS"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+      - name: Verify what a user's Gatekeeper will check
+        run: |
+          set -euo pipefail
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+          MOUNT="$RUNNER_TEMP/openply-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+          trap 'hdiutil detach "$MOUNT" -quiet || true' EXIT
+          APP="$(find "$MOUNT" -maxdepth 1 -name '*.app' -print -quit)"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --display --verbose=2 "$APP" 2>&1 | grep -q 'flags=.*runtime'
+          spctl --assess --type execute --verbose=2 "$APP"
+          xcrun stapler validate "$APP"
+          lipo -archs "$APP/Contents/MacOS/"* | tee /dev/stderr | grep -q "${{ matrix.target == 'aarch64-apple-darwin' && 'arm64' || 'x86_64' }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-macos-${{ matrix.arch }}
+          path: ${{ env.DMG }}
+          if-no-files-found: error
+      - name: Remove the temporary keychain
+        if: always()
+        run: |
+          if [[ -n "${KEYCHAIN:-}" ]]; then security delete-keychain "$KEYCHAIN" || true; fi
+
   publish:
-    needs: [verify, build-windows, build-linux]
+    needs: [verify, build-windows, build-linux, build-macos]
+    # build-macos is skipped unless OPENPLY_MACOS is on; a skipped job must not hold back a release.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

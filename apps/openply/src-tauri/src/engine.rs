@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
-use openply_engine::analyze::{GameEngine, Progress, SearchFuture, analyse_game_with, recheck_positions};
+use openply_engine::analyze::{
+    GameEngine, Progress, SearchFuture, analyse_game_with, recheck_positions,
+};
 use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
 use openply_engine::{EngineError, Result as EngineResult};
@@ -395,8 +397,7 @@ impl SharedPool {
         let wanted_path = path.map(Path::to_path_buf);
         {
             let guard = self.inner.read().await;
-            let path_matches =
-                wanted_path.is_none() || guard.configured_path.as_deref() == path;
+            let path_matches = wanted_path.is_none() || guard.configured_path.as_deref() == path;
             if guard.configured_threads == wanted && path_matches {
                 return;
             }
