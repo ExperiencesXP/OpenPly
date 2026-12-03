@@ -14,12 +14,17 @@ import './styles/openings.css';
 import './styles/principles.css';
 import './styles/train.css';
 import './styles/analysis.css';
+import './styles/boardEditor.css';
 import './styles/puzzles.css';
 import './styles/batch.css';
 import type { AppSource } from './data/appTypes';
 import { PreviewSource } from './data/previewSource';
 import { TauriSource, isTauri } from './data/tauriSource';
+import { documentLanguage } from './i18n';
 import { Shell } from './ui/shell';
+
+// The interface language, for screen readers and hyphenation; dates and numbers follow the system locale.
+document.documentElement.lang = documentLanguage();
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');

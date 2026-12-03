@@ -399,13 +399,7 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
         return None;
     }
     let after_reply = ctx.after.clone().play(reply).ok()?;
-    let change = PositionChange::new(
-        &ctx.after,
-        &after_reply,
-        reply,
-        ctx.phase,
-        &ctx.perspective,
-    )?;
+    let change = PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase, &ctx.perspective)?;
     escape_idea(&change)?;
     let defender = ctx.perspective.of(ctx.after.turn());
     Some(vec![
@@ -475,8 +469,7 @@ pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
                 .any(|sq| !best_enemy.new_passers.contains(sq))
             {
                 let mut spans = vec![text("moving the pawn to "), square(played.to)];
-                let clause =
-                    passed_clause(&enemy.new_passers, Some(!us), true, &ctx.perspective);
+                let clause = passed_clause(&enemy.new_passers, Some(!us), true, &ctx.perspective);
                 copy::push(&mut spans, text(" "));
                 for span in clause {
                     copy::push(&mut spans, span);
@@ -494,13 +487,8 @@ fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec
     let (reply_san, reply_uci) = ctx.engine_reply.as_ref()?;
     let reply = crate::brilliant::move_in(&ctx.after, reply_uci)?;
     let after_reply = ctx.after.clone().play(reply).ok()?;
-    let reply_change = PositionChange::new(
-        &ctx.after,
-        &after_reply,
-        reply,
-        ctx.phase,
-        &ctx.perspective,
-    )?;
+    let reply_change =
+        PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase, &ctx.perspective)?;
     let forced = forced_pawn_recapture(&reply_change)?;
     if !forced.must_recapture || !forced.defender_delta.has_damage() {
         return None;
@@ -835,7 +823,11 @@ fn check_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
         text("it gives check to the king on "),
         square(king),
         text(match replies {
-            1 => format!(". {} {} only one legal reply.", defender.cap, defender.has()),
+            1 => format!(
+                ". {} {} only one legal reply.",
+                defender.cap,
+                defender.has()
+            ),
             n => format!(". {} {} {n} legal replies.", defender.cap, defender.has()),
         }),
     ])
@@ -1480,7 +1472,12 @@ fn delta_clauses(
     }
 
     if !delta.new_passers.is_empty() {
-        clauses.push(passed_clause(&delta.new_passers, owner, finite, perspective));
+        clauses.push(passed_clause(
+            &delta.new_passers,
+            owner,
+            finite,
+            perspective,
+        ));
     }
 
     clauses
@@ -1737,11 +1734,9 @@ fn material_row(ctx: &PlyCtx) -> Vec<Span> {
     if diff == 0 {
         return vec![text(format!("material is level ({white} points each)."))];
     }
-    let leader = ctx.perspective.of(if diff > 0 {
-        Color::White
-    } else {
-        Color::Black
-    });
+    let leader = ctx
+        .perspective
+        .of(if diff > 0 { Color::White } else { Color::Black });
     let n = diff.abs();
     vec![text(format!(
         "material: {} {} up {n} point{} ({white} to {black}).",

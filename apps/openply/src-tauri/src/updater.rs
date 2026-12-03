@@ -114,28 +114,12 @@ pub fn detect_install_kind(
     appimage_env: Option<&str>,
 ) -> InstallKind {
     match target_os {
-        "windows" => {
-            if let Some(exe) = exe_path {
-                if exe
-                    .parent()
-                    .map(|dir| dir.join("uninstall.exe").is_file())
-                    .unwrap_or(false)
-                {
-                    return InstallKind::Nsis;
-                }
-                let lower = exe.to_string_lossy().to_ascii_lowercase();
-                if lower.contains("\\program files\\")
-                    || lower.contains("/program files/")
-                    || lower.contains("\\program files (x86)\\")
-                {
-                    return InstallKind::Msi;
-                }
-                if lower.contains("\\appdata\\local\\") || lower.contains("/appdata/local/") {
-                    return InstallKind::Nsis;
-                }
-            }
-            InstallKind::Portable
-        }
+        "windows" => exe_path.map_or(InstallKind::Portable, |exe| {
+            let has_uninstaller = exe
+                .parent()
+                .is_some_and(|dir| dir.join("uninstall.exe").is_file());
+            detect_windows_install_kind(exe, has_uninstaller)
+        }),
         "linux" => {
             if appimage_env.map(str::trim).filter(|s| !s.is_empty()).is_some() {
                 return InstallKind::AppImage;
@@ -158,6 +142,23 @@ pub fn detect_install_kind(
         }
         _ => InstallKind::Portable,
     }
+}
+
+fn detect_windows_install_kind(exe: &Path, has_uninstaller: bool) -> InstallKind {
+    if has_uninstaller {
+        return InstallKind::Nsis;
+    }
+    let lower = exe.to_string_lossy().to_ascii_lowercase();
+    if lower.contains("\\program files\\")
+        || lower.contains("/program files/")
+        || lower.contains("\\program files (x86)\\")
+    {
+        return InstallKind::Msi;
+    }
+    if lower.contains("\\appdata\\local\\") || lower.contains("/appdata/local/") {
+        return InstallKind::Nsis;
+    }
+    InstallKind::Portable
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2293,13 +2294,12 @@ async fn tool_version(program: &Path) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    let line = String::from_utf8_lossy(&output.stdout)
+    String::from_utf8_lossy(&output.stdout)
         .lines()
         .next()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    line
+        .map(str::to_string)
 }
 
 fn resolve_tool(name: &str) -> Option<PathBuf> {
@@ -2324,11 +2324,11 @@ fn resolve_tool(name: &str) -> Option<PathBuf> {
 
     // Well-known fallback locations when launched from a GUI shortcut with a minimal PATH.
     let mut fallbacks: Vec<PathBuf> = Vec::new();
-    if name == "cargo" {
-        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-            let bin = if cfg!(windows) { "cargo.exe" } else { "cargo" };
-            fallbacks.push(PathBuf::from(home).join(".cargo").join("bin").join(bin));
-        }
+    if name == "cargo"
+        && let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+    {
+        let bin = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+        fallbacks.push(PathBuf::from(home).join(".cargo").join("bin").join(bin));
     }
     #[cfg(windows)]
     {
@@ -2461,6 +2461,14 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    struct TestUpdaterSink(tokio::sync::mpsc::UnboundedSender<UpdaterStatus>);
+
+    impl UpdaterSink for TestUpdaterSink {
+        fn status_changed(&self, status: &UpdaterStatus) {
+            let _ = self.0.send(status.clone());
+        }
+    }
 
     fn test_build(sha: Option<&str>, branch: Option<&str>) -> BuildInfo {
         BuildInfo {
@@ -2664,25 +2672,42 @@ mod tests {
 
     #[test]
     fn install_kind_detects_nsis_vs_msi_on_windows() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("openply-app.exe");
-        std::fs::write(&exe, b"exe").unwrap();
+        let portable = Path::new(r"C:\Tools\OpenPly\openply-app.exe");
+        let program_files = Path::new(r"C:\Program Files\OpenPly\openply-app.exe");
+        let local_app_data = Path::new(r"C:\Users\Alice\AppData\Local\OpenPly\openply-app.exe");
         assert_eq!(
-            detect_install_kind(Some(&exe), "windows", None),
+            detect_windows_install_kind(portable, false),
             InstallKind::Portable
         );
-        std::fs::write(dir.path().join("uninstall.exe"), b"uninst").unwrap();
         assert_eq!(
-            detect_install_kind(Some(&exe), "windows", None),
+            detect_windows_install_kind(program_files, false),
+            InstallKind::Msi
+        );
+        assert_eq!(
+            detect_windows_install_kind(program_files, true),
             InstallKind::Nsis
         );
         assert_eq!(
-            detect_install_kind(
-                Some(Path::new(r"C:\Program Files\OpenPly\openply-app.exe")),
-                "windows",
-                None
-            ),
+            detect_windows_install_kind(local_app_data, false),
+            InstallKind::Nsis
+        );
+    }
+
+    #[test]
+    fn windows_install_kind_checks_for_a_sibling_uninstaller() {
+        let dir = tempfile::tempdir().unwrap();
+        let install_dir = dir.path().join("Program Files").join("OpenPly");
+        std::fs::create_dir_all(&install_dir).unwrap();
+        let exe = install_dir.join("openply-app.exe");
+        std::fs::write(&exe, b"exe").unwrap();
+        assert_eq!(
+            detect_install_kind(Some(&exe), "windows", None),
             InstallKind::Msi
+        );
+        std::fs::write(install_dir.join("uninstall.exe"), b"uninst").unwrap();
+        assert_eq!(
+            detect_install_kind(Some(&exe), "windows", None),
+            InstallKind::Nsis
         );
     }
 
@@ -2734,7 +2759,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn releases_mode_downloads_and_verifies_sha256_checksum() {
+    async fn releases_mode_smoke_check_to_verified_installer() {
         let dir = tempfile::tempdir().unwrap();
         let installer_bytes = b"fake-nsis-installer-payload".to_vec();
         let good_sha = hex(&Sha256::digest(&installer_bytes));
@@ -2812,28 +2837,57 @@ mod tests {
             }
         });
 
+        let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
         let updater = Arc::new(AppUpdater::with_overrides(
             dir.path().to_path_buf(),
             test_build(None, None),
             base,
             DEFAULT_GIT_REMOTE_URL.into(),
-            Arc::new(NullUpdaterSink),
+            Arc::new(TestUpdaterSink(sender)),
         ));
 
+        let settings = Settings::default();
         let check = updater
-            .check(&Settings::default(), Some(UpdateMode::Releases), None)
+            .check(&settings, Some(UpdateMode::Releases), None)
             .await
             .unwrap();
         assert_eq!(check.status, CheckStatus::UpdateAvailable);
         assert_eq!(check.release.as_ref().unwrap().tag, "v0.2.0");
 
-        let (staged, kind, label) = updater
-            .run_release_update(&Settings::default())
-            .await
+        let started = updater
+            .start(settings.clone(), Some(UpdateMode::Releases), None)
             .unwrap();
-        assert_eq!(label, "v0.2.0");
+        assert_eq!(started.job.phase, UpdatePhase::Checking);
+
+        let mut phases = Vec::new();
+        let finished = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let status = events.recv().await.expect("updater status event");
+                let phase = status.job.phase;
+                phases.push(phase);
+                if matches!(phase, UpdatePhase::ReadyToInstall | UpdatePhase::Failed) {
+                    break status;
+                }
+            }
+        })
+        .await
+        .expect("release update completed within the smoke test timeout");
+        assert_eq!(
+            finished.job.phase,
+            UpdatePhase::ReadyToInstall,
+            "{finished:?}"
+        );
+        assert!(phases.contains(&UpdatePhase::Downloading));
+        assert!(phases.contains(&UpdatePhase::Verifying));
+        assert_eq!(finished.job.target_label.as_deref(), Some("v0.2.0"));
+        assert_eq!(finished.job.downloaded_bytes, installer_bytes.len() as u64);
+
+        let (staged, kind) = updater.prepare_install_launch().unwrap();
         assert_eq!(kind, InstallKind::Nsis);
         assert_eq!(std::fs::read(&staged).unwrap(), installer_bytes);
+        assert!(!partial_of(&staged).exists());
+        assert_eq!(updater.status(&settings).job.phase, UpdatePhase::Launching);
+        assert!(updater.prepare_install_launch().is_err());
     }
 
     #[tokio::test]

@@ -12,6 +12,16 @@ import {
   type DecisionDraft,
   type EvalAssessment,
 } from '../logic/decisionJournal';
+import { clearReviewProgress, readReviewProgress, writeReviewProgress } from '../data/reviewProgress';
+import {
+  markReviewComplete,
+  recordExaminedExplanation,
+  recordExaminedPosition,
+  recordExaminedVariation,
+  resumePlyForReview,
+  reviewProgressSummary,
+  type ReviewProgress,
+} from '../logic/reviewProgress';
 import { retryEligible, type Arrow, type Color, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
@@ -33,6 +43,7 @@ import {
   activeFen,
   canRetry,
   displayedScore,
+  isSpoilerHidden,
   previewAt,
   visiblePreview,
   fenAtPly,
@@ -357,11 +368,17 @@ export class Controller {
       exportOpen: false,
       sessionOwnerOverride: null,
       decisionJournal: null,
+      reviewProgress: null,
     });
     try {
-      const bundle = await this.source.getBundle(id);
+      const [bundle, storedProgress] = await Promise.all([
+        this.source.getBundle(id),
+        this.source.getReviewProgress
+          ? this.source.getReviewProgress(id).catch(() => readReviewProgress(id))
+          : Promise.resolve(readReviewProgress(id)),
+      ]);
       if (token !== this.loadToken) return;
-      this.showBundle(id, bundle);
+      this.showBundle(id, bundle, storedProgress ?? readReviewProgress(id));
       if (needsContinuing(bundle.analysis, this.chosenDepth())) await this.ensureRefining(id, token);
     } catch (e) {
       if (token !== this.loadToken) return;
@@ -407,11 +424,12 @@ export class Controller {
       exportOpen: false,
       sessionOwnerOverride: null,
       decisionJournal: null,
+      reviewProgress: null,
       ply: 0,
     });
   }
 
-  private showBundle(id: string, bundle: ReviewBundle): void {
+  private showBundle(id: string, bundle: ReviewBundle, progress: ReviewProgress | null = null): void {
     this.store.set({
       gameId: id,
       bundle,
@@ -423,10 +441,75 @@ export class Controller {
       coachCollapsed: false,
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
+      reviewProgress: progress,
     });
     void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
-    if (this.openPly != null) this.openAt(this.openPly);
+    if (this.openPly != null) {
+      this.openAt(this.openPly);
+    } else if (progress?.status === 'in_review' && hasEngineAnalysis(bundle)) {
+      this.resumeReview();
+    }
+  }
+
+  /** Resume an in-progress review at the first unexamined critical moment. */
+  resumeReview(): void {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    const summary = reviewProgressSummary(bundle.analysis, this.s.reviewProgress);
+    const target = resumePlyForReview(bundle.analysis, this.s.reviewProgress);
+    this.startReview(null, target);
+    if (summary.totalKeyMoments > 0 && summary.nextUnexaminedPly != null) {
+      this.toast(`Resumed at ply ${target} · ${summary.examinedKeyMoments}/${summary.totalKeyMoments} key moments examined`);
+    }
+  }
+
+  /** Mark the current game as fully reviewed. */
+  markReviewed(): void {
+    const { bundle, gameId, reviewProgress } = this.s;
+    if (!bundle || !gameId || !hasEngineAnalysis(bundle)) return;
+    const next = markReviewComplete(reviewProgress, gameId, bundle.analysis);
+    this.store.set({ reviewProgress: next });
+    writeReviewProgress(next);
+    this.toast('Marked game as reviewed');
+  }
+
+  /** Reset persisted review progress for the current game back to unreviewed. */
+  resetReviewProgress(): void {
+    const { gameId } = this.s;
+    if (!gameId) return;
+    this.store.set({ reviewProgress: null });
+    clearReviewProgress(gameId);
+    this.toast('Review progress reset');
+  }
+
+  private noteExaminedPosition(ply: number): void {
+    const { bundle, gameId, reviewProgress, coachCollapsed } = this.s;
+    if (!bundle || !gameId || !hasEngineAnalysis(bundle) || isSpoilerHidden(this.s)) return;
+    const next = recordExaminedPosition(reviewProgress, gameId, bundle.analysis, ply, {
+      explanationVisible: !coachCollapsed,
+    });
+    if (!next) return;
+    this.store.set({ reviewProgress: next });
+    writeReviewProgress(next);
+  }
+
+  private noteExaminedVariation(ply: number, variationId: string): void {
+    const { bundle, gameId, reviewProgress } = this.s;
+    if (!bundle || !gameId || !hasEngineAnalysis(bundle) || isSpoilerHidden(this.s)) return;
+    const next = recordExaminedVariation(reviewProgress, gameId, bundle.analysis, ply, variationId);
+    if (!next) return;
+    this.store.set({ reviewProgress: next });
+    writeReviewProgress(next);
+  }
+
+  noteExaminedExplanation(ply = this.s.ply): void {
+    const { bundle, gameId, reviewProgress } = this.s;
+    if (!bundle || !gameId || !hasEngineAnalysis(bundle) || isSpoilerHidden(this.s)) return;
+    const next = recordExaminedExplanation(reviewProgress, gameId, bundle.analysis, ply);
+    if (!next) return;
+    this.store.set({ reviewProgress: next });
+    writeReviewProgress(next);
   }
 
   /* ------------------------------------------------- review across games */
@@ -903,13 +986,15 @@ export class Controller {
     // A plain "Start review" opens on the start position, like chess.com; only a class tour
     // ("show me my blunders") jumps straight to its first match.
     const first = ply ?? (filter ? this.firstTarget(filter) : 0);
+    const target = clampPly(first, totalPlies(this.s));
     this.store.set({
       ...this.clearTransient(),
       screen: 'review',
       filter,
-      ply: clampPly(first, totalPlies(this.s)),
+      ply: target,
       deeperOpen: this.s.deeperPinned,
     });
+    this.noteExaminedPosition(target);
     this.speakCard();
   }
 
@@ -959,6 +1044,7 @@ export class Controller {
       this.pendingNavCallbacks = [];
       if (target == null || !this.s.bundle) return;
       this.store.set({ ...this.clearTransient(), screen: 'review', ply: target, deeperOpen: this.s.deeperPinned });
+      this.noteExaminedPosition(target);
       this.speakCard();
       for (const cb of callbacks) cb();
     });
@@ -1164,6 +1250,7 @@ export class Controller {
     });
     const v = this.buildVariation('show', pos.fen_after, ucis, 'Continuation', note, []);
     this.setVariation(v);
+    if (v) this.noteExaminedVariation(this.s.ply, 'show');
   }
 
   best(): void {
@@ -1187,6 +1274,7 @@ export class Controller {
       { from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' },
     ]);
     this.setVariation(v);
+    if (v) this.noteExaminedVariation(this.s.ply, 'best');
   }
 
   visual(button: VisualButton): void {
@@ -1199,6 +1287,7 @@ export class Controller {
     const start = button.from_before ? pos.fen_before : pos.fen_after;
     const v = this.buildVariation('visual', start, button.line, button.label, [t(`${button.label}.`)], button.arrows);
     this.setVariation(v);
+    if (v) this.noteExaminedVariation(this.s.ply, `visual:${button.label}`);
   }
 
   /* -------------------------------------------------------------------- retry */
@@ -1287,6 +1376,7 @@ export class Controller {
         feedback: null,
       },
     });
+    this.noteExaminedVariation(this.s.ply, 'explore');
   }
 
   private mainlineBranch(ex: ExploreState, uci: string): { feedback: BranchFeedback; evaluation: PositionEvaluation } | null {
@@ -1544,6 +1634,7 @@ export class Controller {
       return;
     }
     this.store.set({ ...this.clearTransient(), screen: 'review', compare });
+    this.noteExaminedVariation(this.s.ply, 'compare');
   }
 
   closeCompare(): void {
@@ -1592,6 +1683,7 @@ export class Controller {
       return;
     }
     this.stopAll();
+    this.noteExaminedVariation(targetPly, 'threat');
     const token = ++this.threatToken;
     const initial = {
       ply: targetPly,
@@ -2267,6 +2359,7 @@ export class Controller {
     const open = !this.s.deeperOpen;
     if (!open && this.s.deeperPinned) writeDeeperPinned(false);
     this.store.set({ deeperOpen: open, deeperPinned: open && this.s.deeperPinned });
+    if (open) this.noteExaminedExplanation();
   }
 
   /** Pin the "More" section open between moves (pinning opens it), or release the pin. */
@@ -2274,10 +2367,13 @@ export class Controller {
     const pinned = !this.s.deeperPinned;
     writeDeeperPinned(pinned);
     this.store.set({ deeperPinned: pinned, deeperOpen: pinned || this.s.deeperOpen });
+    if (pinned) this.noteExaminedExplanation();
   }
 
   toggleGradeExplain(): void {
-    this.store.set({ gradeExplainOpen: !this.s.gradeExplainOpen });
+    const open = !this.s.gradeExplainOpen;
+    this.store.set({ gradeExplainOpen: open });
+    if (open) this.noteExaminedExplanation();
   }
 
   pinCurrentBoard(): void {

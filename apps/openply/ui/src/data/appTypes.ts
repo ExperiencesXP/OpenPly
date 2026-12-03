@@ -56,6 +56,8 @@ export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
 export type GameSort = 'newest_first' | 'oldest_first' | 'accuracy_first' | 'rating_first';
 export type { OwnerSide } from './types';
 import type { OwnerSide } from './types';
+import type { ReviewStatus } from '../logic/reviewProgress';
+export type { ReviewStatus } from '../logic/reviewProgress';
 export type OwnerResult = 'win' | 'loss' | 'draw' | 'both' | 'neither';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
@@ -71,6 +73,7 @@ export interface GameQuery {
   exclude_tag?: string | null;
   favourite_only?: boolean;
   analysed_only?: boolean;
+  review_status?: ReviewStatus | null;
   started_after?: number | null;
   started_before?: number | null;
   sort?: GameSort | null;
@@ -104,6 +107,10 @@ export interface LibraryRow {
   favourite?: boolean;
   analysis_depth?: number | null;
   ply_count?: number;
+  /** User's review progress state, distinct from engine-analysis coverage. */
+  review_status?: ReviewStatus;
+  review_examined_count?: number;
+  review_total_count?: number;
 }
 
 export type AnalysisPhase = 'queued' | 'running' | 'partial' | 'complete' | 'cancelled' | 'failed';
@@ -213,6 +220,26 @@ export interface ImportOutcome {
   errors: string[];
 }
 
+export interface WatchedPgnStatus {
+  generation: number;
+  watching: boolean;
+  folder: string | null;
+  last_import: {
+    file: string;
+    inserted: number;
+    updated: number;
+    duplicates: number;
+    errors: number;
+    first_error: string | null;
+  } | null;
+  error: string | null;
+}
+
+export interface WatchedPgnUpdate {
+  status: WatchedPgnStatus;
+  games_changed: boolean;
+}
+
 export interface SyncOutcome {
   platform: string;
   username: string;
@@ -302,6 +329,10 @@ export interface EditablePgn {
 export interface PgnEditOutcome {
   analysis_invalidated: boolean;
   original_pgn: string | null;
+  /** Only clocks, ratings or the time control changed: the review was regraded from the stored evaluations. */
+  analysis_regraded?: boolean;
+  /** Plies at the start of the game the edit left unchanged; their evaluations seed the next analysis. */
+  preserved_plies?: number;
 }
 
 /** Everything the desktop shell does, on top of the review reads. */
@@ -317,6 +348,7 @@ export interface AppSource extends ReviewSource {
   getEditablePgn(id: string): Promise<EditablePgn>;
   saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome>;
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome>;
+  importPgnUrl?(url: string): Promise<ImportOutcome>;
   listAccounts(): Promise<Account[]>;
   addAccount(platform: AccountPlatform, username: string): Promise<Account>;
   setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void>;
@@ -324,6 +356,9 @@ export interface AppSource extends ReviewSource {
   setGameOwnerOverride?(id: string, side: OwnerSide | null): Promise<OwnerSide>;
   removeAccount(platform: string, username: string): Promise<void>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
+  watchedPgnStatus?(): Promise<WatchedPgnStatus>;
+  setWatchedPgnFolder?(folder: string | null): Promise<WatchedPgnStatus>;
+  onWatchedPgnUpdate?(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe>;
   /** Sync this account automatically every `minutes` (and when the app starts); null turns it off. */
   setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void>;
 

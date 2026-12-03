@@ -1,4 +1,5 @@
 import type { Series } from '../data/insightsTypes';
+import { formatDayMonth, formatMediumDate, formatMonth } from '../i18n';
 
 /**
  * SVG line charts for the Insights screen. Pure: `drawLineChart` returns markup plus the pixel
@@ -63,8 +64,6 @@ export function niceTicks(min: number, max: number, count: number): number[] {
   return out;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /** Axis labels along the time axis: month names, with the year on January or at the left edge. */
 export function timeTicks(t0: number, t1: number, maxTicks: number): { t: number; label: string }[] {
   if (!(t1 > t0)) return [{ t: t0, label: shortDate(t0) }];
@@ -75,7 +74,7 @@ export function timeTicks(t0: number, t1: number, maxTicks: number): { t: number
     const d = new Date(t0);
     d.setHours(0, 0, 0, 0);
     for (let t = d.getTime() + 86_400_000; t < t1; t += step * 86_400_000) {
-      out.push({ t, label: `${new Date(t).getDate()} ${MONTHS[new Date(t).getMonth()]}` });
+      out.push({ t, label: formatDayMonth(t) });
     }
   } else {
     const monthsSpan = spanDays / 30.4;
@@ -91,7 +90,7 @@ export function timeTicks(t0: number, t1: number, maxTicks: number): { t: number
       const t = new Date(y, m, 1).getTime();
       if (t >= t1) break;
       if (t > t0 && (m % every === 0 || every === 1)) {
-        out.push({ t, label: m === 0 ? String(y) : MONTHS[m] ?? '' });
+        out.push({ t, label: m === 0 ? String(y) : formatMonth(t) });
       }
       m += 1;
       if (y > 3000) break;
@@ -101,8 +100,7 @@ export function timeTicks(t0: number, t1: number, maxTicks: number): { t: number
 }
 
 function shortDate(t: number): string {
-  const d = new Date(t);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  return formatMediumDate(t);
 }
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);

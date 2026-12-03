@@ -17,6 +17,7 @@ import {
 } from '../logic/insightsModel';
 import { formatPlayed } from '../logic/library';
 import type { Route } from '../logic/router';
+import { focusToday, type TrainingFocus } from '../logic/trainingToday';
 import type { LiveModel } from '../state/live';
 import { drawLineChart, nearestPoint, speedColor, type ChartDraw, type ChartPoint } from './insightsCharts';
 import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
@@ -24,6 +25,8 @@ import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
+import { scrollBehavior } from './motion';
+import { formatNumber } from '../i18n';
 
 interface Deps {
   source: AppSource;
@@ -239,7 +242,7 @@ export class InsightsView {
     const count = this.host.querySelector<HTMLElement>('#insCount');
     if (count) {
       const r = this.report;
-      count.textContent = r && r.games_considered > 0 ? `${r.games_considered.toLocaleString('en-US')} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
+      count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
     }
     this.host.querySelector<HTMLElement>('#insTools')?.toggleAttribute('hidden', s.kind === 'empty-archive');
     this.paintAccuracyMethod();
@@ -259,7 +262,7 @@ export class InsightsView {
             stickyOffset: this.stickyNavHeight(),
             gap: 12,
           }),
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          behavior: scrollBehavior(),
         });
       }
       el?.classList.add('is-flash');
@@ -505,6 +508,30 @@ export class InsightsView {
         this.ratingTab = el.dataset['speed'] ?? this.ratingTab;
         this.render();
         break;
+      case 'train-claim': {
+        const claim = this.report?.claims.find((item) => item.id === el.dataset['id']);
+        if (claim) this.train({
+          title: claim.title, family: claim.family,
+          phase: claim.family === 'openings' ? 'opening' : claim.family === 'conversion' || claim.id.includes('endgame') ? 'endgame' : undefined,
+          gameIds: [...new Set([...claim.example_ids, ...claim.game_ids])],
+        });
+        break;
+      }
+      case 'train-opening': {
+        const row = this.report?.trends.openings.find((item) => `${item.color}:${item.name}` === el.dataset['key']);
+        if (row) this.train({ title: row.name, color: row.color, phase: 'opening',
+          gameIds: [...new Set([...row.example_ids, ...row.game_ids])] });
+        break;
+      }
+      case 'train-position': {
+        const position = this.report?.recurring_positions?.find((item) => item.fen === el.dataset['fen']);
+        if (position) this.train({
+          title: 'Recurring position',
+          position: { fen: position.fen, color: position.fen.split(' ')[1] === 'b' ? 'b' : 'w' },
+          gameIds: position.choices.flatMap((choice) => choice.examples.map((example) => example.game_id)),
+        });
+        break;
+      }
       case 'sort-openings':
         this.openingSort = nextSort(this.openingSort, el.dataset['key'] as OpeningSortKey);
         this.render();
@@ -529,6 +556,11 @@ export class InsightsView {
         this.render();
         break;
     }
+  }
+
+  private train(focus: TrainingFocus): void {
+    focusToday(focus);
+    this.deps.go({ name: 'train', section: 'today' });
   }
 
   /* ---------------------------------------------------------- section nav */
@@ -556,7 +588,7 @@ export class InsightsView {
         stickyOffset: this.stickyNavHeight(),
         gap: 12,
       }),
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      behavior: scrollBehavior(),
     });
     this.markSection(id);
     el.querySelector<HTMLElement>('h2')?.focus?.({ preventScroll: true });
@@ -614,7 +646,7 @@ export class InsightsView {
       },
     );
     this.queue.start();
-    this.deps.toast(`Analysing ${ids.length.toLocaleString('en-US')} ${ids.length === 1 ? 'game' : 'games'} in the background`);
+    this.deps.toast(`Analysing ${formatNumber(ids.length)} ${ids.length === 1 ? 'game' : 'games'} in the background`);
   }
 
   private onProgress(p: AnalysisProgress): void {
