@@ -1,4 +1,5 @@
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
+import type { AnalysisStudy } from '../logic/analysisStudy';
 import type {
   Arrow,
   Color,
@@ -332,6 +333,9 @@ export interface AppSource extends ReviewSource {
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
   openingExplorer?(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer>;
+  listAnalysisStudies?(): Promise<AnalysisStudy[]>;
+  saveAnalysisStudy?(study: AnalysisStudy): Promise<void>;
+  deleteAnalysisStudy?(id: string): Promise<void>;
 
   /** Local-first puzzle training. Desktop commands mirror these method names in snake_case. */
   puzzleCounts(): Promise<PuzzleCounts>;
@@ -733,6 +737,7 @@ export interface OpeningRepertoire {
   max_plies: number;
   updated_at: number;
   positions: RepertoirePosition[];
+  initial_fen?: string;
 }
 
 export interface ReviewSchedule {

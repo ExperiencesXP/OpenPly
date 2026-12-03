@@ -32,7 +32,7 @@ export class RepertoireDrill {
   mistakes = 0;
   awaitingOpponent = false;
   complete = false;
-  private chess = new Chess();
+  private chess: Chess;
   private seed: number;
 
   constructor(
@@ -41,6 +41,7 @@ export class RepertoireDrill {
     seed = 1,
   ) {
     this.seed = seed;
+    this.chess = new Chess(repertoire.initial_fen);
   }
 
   get fen(): string {
@@ -133,7 +134,9 @@ export class RepertoireDrill {
     this.chess = played.chess;
     this.record(choice.uci, played.move.san);
     this.awaitingOpponent = false;
-    this.feedback = `Opponent reply: ${played.move.san} (${choice.games} of your games).`;
+    this.complete = !this.expected;
+    const frequency = choice.games ? ` (${choice.games} of your games)` : '';
+    this.feedback = `Opponent reply: ${played.move.san}${frequency}.`;
     return choice;
   }
 }
