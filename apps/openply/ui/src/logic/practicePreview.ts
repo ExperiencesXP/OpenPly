@@ -214,21 +214,21 @@ export class PracticePreviewStore {
   }
 
   async practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire> {
-    const chess = new Chess();
-    chess.loadPgn(pgn);
-    const headers = chess.getHeaders();
-    const history = chess.history({ verbose: true });
-    const replay = new Chess();
-    const moves: MoveRecord[] = history.map((move, index) => {
-      replay.move(move);
-      return { ply: index + 1, san: move.san, uci: `${move.from}${move.to}${move.promotion ?? ''}`, fen_after: replay.fen(), clock_ms: null, think_ms: null };
+    const games = pgn.trim().split(/\r?\n(?=\[Event\s+")/i).map((text) => {
+      const chess = new Chess();
+      chess.loadPgn(text);
+      const history = chess.history({ verbose: true });
+      const moves: MoveRecord[] = history.map((move, index) => ({
+        ply: index + 1, san: move.san, uci: `${move.from}${move.to}${move.promotion ?? ''}`,
+        fen_after: move.after, clock_ms: null, think_ms: null,
+      }));
+      return {
+        initial_fen: history[0]?.before ?? chess.fen(),
+        result: (chess.getHeaders()['Result'] ?? '*') as GameResult,
+        moves,
+      } as Game;
     });
-    const game = {
-      initial_fen: new Chess().fen(),
-      result: (headers['Result'] ?? '*') as GameResult,
-      moves,
-    } as Game;
-    const repertoire = this.buildRepertoire(name, color, 'pgn', [game], maxPlies);
+    const repertoire = this.buildRepertoire(name, color, 'pgn', games, maxPlies);
     this.repertoires.set(repertoire.id, repertoire);
     return repertoire;
   }
