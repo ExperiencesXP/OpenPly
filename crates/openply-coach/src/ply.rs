@@ -974,11 +974,7 @@ fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         let square = motif.squares.last()?.clone();
         return Some(vec![
             Span::Text {
-                text: format!(
-                    "{} {} one step from promoting on ",
-                    other.lower,
-                    other.is()
-                ),
+                text: format!("{} {} one step from promoting on ", other.lower, other.is()),
             },
             Span::Square {
                 text: square.clone(),

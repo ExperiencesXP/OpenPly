@@ -11,6 +11,7 @@ import { ImportView } from './importView';
 import { InsightsView } from './insightsView';
 import { insightsIcon } from './insightsIcon';
 import { LibraryView } from './library';
+import { PlayerView } from './playerView';
 import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
 import { TrainView } from './train';
@@ -20,6 +21,7 @@ const NAV_BAR_BELOW = 720;
 
 const TITLES: Record<RouteName, MessageKey> = {
   library: 'nav.library',
+  player: 'nav.player',
   insights: 'nav.insights',
   train: 'nav.train',
   analysis: 'nav.analysis',
@@ -29,7 +31,7 @@ const TITLES: Record<RouteName, MessageKey> = {
 };
 
 /**
- * The app frame: a navigation rail (a bottom bar on narrow windows) and the four screens. It owns
+ * The app frame: a navigation rail (a bottom bar on narrow windows) and the screens. It owns
  * routing, the deep-link handler and the models the screens share.
  */
 export class Shell {
@@ -38,6 +40,7 @@ export class Shell {
   readonly accounts: AccountsModel;
   readonly review: ReviewApp;
   private library!: LibraryView;
+  private player!: PlayerView;
   private importView!: ImportView;
   private insights!: InsightsView;
   private train!: TrainView;
@@ -78,6 +81,7 @@ export class Shell {
         </nav>
         <div class="views" id="views">
           <section class="view" id="view-library" data-view="library" hidden></section>
+          <section class="view" id="view-player" data-view="player" hidden></section>
           <section class="view" id="view-insights" data-view="insights" hidden></section>
           <section class="view" id="view-train" data-view="train" hidden></section>
           <section class="view" id="view-analysis" data-view="analysis" hidden aria-label="${t('nav.analysisBoard')}"></section>
@@ -86,7 +90,7 @@ export class Shell {
           <section class="view" id="view-settings" data-view="settings" hidden></section>
         </div>
       </div>`;
-    for (const name of ['library', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
+    for (const name of ['library', 'player', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
     }
     const nav = {
@@ -95,6 +99,7 @@ export class Shell {
       ownershipChanged: () => {
         this.library.reload();
         this.insights.invalidate();
+        this.player.refresh();
       },
     };
     this.review = new ReviewApp(this.view('review'), source, this.live, nav);
@@ -114,6 +119,7 @@ export class Shell {
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
       getSettings: () => this.review.store.state.settings,
     });
+    this.player = new PlayerView(this.view('player'), source, this.accounts, (route) => this.navigate(route), () => this.insights.invalidate());
     this.importView = new ImportView(this.view('import'), {
       source,
       accounts: this.accounts,
@@ -121,6 +127,7 @@ export class Shell {
       gamesChanged: () => {
         this.library.reload();
         this.insights.invalidate();
+        this.player.refresh();
       },
       toast,
     });
@@ -174,6 +181,12 @@ export class Shell {
     if (this.source.onUpdaterStatus) {
       this.unlistenUpdater = await this.source.onUpdaterStatus((status) => this.onUpdaterStatus(status)).catch(() => null);
     }
+    void this.source.onWatchedPgnUpdate?.((event) => {
+      if (event.games_changed) {
+        void this.library.reload();
+        this.insights.invalidate();
+      }
+    }).catch(() => undefined);
     await this.review.ctl.initSettings();
     document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
     this.apply(parseRoute(location.hash), false);
@@ -244,8 +257,12 @@ export class Shell {
     this.review.setActive(route.name === 'review');
     if (route.name === 'review') this.review.open(route.gameId, route.ply);
     this.library.setActive(route.name === 'library', route);
+    this.player.setActive(route.name === 'player' ? route : null);
     this.insights.setActive(route.name === 'insights');
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
+    if (route.name === 'train' && route.section === 'practice' && route.repertoireId) {
+      window.dispatchEvent(new CustomEvent('openply:practice', { detail: { repertoireId: route.repertoireId } }));
+    }
     this.analysis.setActive(route.name === 'analysis', route.name === 'analysis' ? route : undefined);
     this.settings.setActive(route.name === 'settings', route.name === 'settings' ? route : undefined);
     if (route.name === 'import') this.importView.apply(route);
@@ -254,6 +271,7 @@ export class Shell {
     if (focus && !this.first) {
       // Keyboard and screen-reader users land on the new screen's heading.
       if (route.name === 'library') this.library.focusTitle();
+      else if (route.name === 'player') this.player.focusTitle();
       else if (route.name === 'import') this.importView.focusTitle();
       else if (route.name === 'insights') this.insights.focusTitle();
       else if (route.name === 'train') this.train.focusTitle();

@@ -3,13 +3,13 @@
 The desktop frontend: TypeScript (strict), Vite, `@lichess-org/chessground` 10.5, `chess.js` 1.4. No UI
 framework: each screen is a small class that renders into a stable DOM region.
 
-Four screens behind a navigation rail (a bottom bar below 720 px): **Library**, **Review**, **Import**,
-**Settings**. Inside the Tauri shell the data comes from `TauriSource` (one command per method); in a plain
-browser it comes from `PreviewSource`, a deterministic in-memory backend built on three real analysed
-fixtures, so every screen and state can be designed and tested without the desktop app.
+The navigation rail opens **Library**, **Insights**, **Train**, **Analysis**, **Review**, **Import**,
+and **Settings**. Train contains Puzzles and Practice for repertoire drills, engine practice, and
+endgame lessons. The desktop app uses `TauriSource` to call the Rust shell. In a browser,
+`PreviewSource` uses real analysed fixtures and an in-memory archive for UI development.
 
 ```
-npm install
+npm ci
 npm run dev          # http://localhost:5173  (?games=5000 sizes the preview archive)
 npm run typecheck
 npm test             # vitest: logic, data layer, models
@@ -37,12 +37,12 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 
 ## Behaviour worth knowing
 
-- **Routes** live in the hash: `#/library`, `#/review/<game id>`, `#/import?source=&user=`, `#/settings?section=`.
-  `deep-link` events map to them (`game/<id>` and `review/<id>` open the review, `import` and `open?pgn=` pre-fill
-  Import and never start anything, `player/...` filters the library, `insights` opens the library).
-- **Library** pages 100 rows at a time through `list_games` and renders only the visible window (fixed row height),
-  so thousands of games stay fast. Ratings, colour, time control, opening, favourite and depth are filled lazily from
-  `get_game` / `get_analysis` for the visible rows until `list_games` returns them (see "Backend gaps").
+- **Routes** live in the hash. `#/library`, `#/insights`, `#/train/puzzles`, `#/train/practice`,
+  `#/analysis?fen=…`, `#/review/<game id>?ply=…`, `#/import?source=…&user=…`, and `#/settings?section=…`
+  can be opened directly. Deep links can navigate to the corresponding screen or pre-fill Import.
+  `player/…` opens the Library with the player filter applied.
+- **Library** reads paginated summaries through `list_games` and renders a fixed-height window of rows
+  for large archives. Sort by date, accuracy, or rating, and use the star to save favourites.
   Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
 - **Live analysis**: opening a game without an analysis queues it (`request_analysis`) and shows progress; the summary
   opens when the fast pass lands. Every later pass is re-read (`get_bundle`) and swapped in place: the class table,
@@ -113,17 +113,6 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
   `formatNumber`, `formatPercent`, `formatShortDate`, `formatMediumDate` and friends from `src/i18n`, never
   `toLocaleString('en-US')`. The preview takes `?locale=de-DE` to try another locale. Tests run in `en-GB`
   (`src/test-setup.ts`). Machine formats (PGN dates, file names) stay fixed.
-
-## Backend gaps (what the UI calls that the shell does not have yet)
-
-| Needed | Why |
-| --- | --- |
-| `set_favourite(id: String, favourite: bool) -> ()` | The library star. Until it exists the click is reverted with a toast that carries the shell's error. |
-| `GameListItem` fields `white`, `black` (`Player`), `user_color`, `time_control_raw`, `opening` (`{eco, name}`), `favourite`, `analysis_depth`, `ply_count` | The rows fill these lazily with one `get_game` (+ `get_analysis`) per visible row. Returning them from `list_games` removes those calls; the UI already prefers them when present. |
-| `sync-progress` event (`{platform, username, fetched, inserted}`) | `sync_account` is one long call; the UI shows elapsed time and the final counts, not a live count. |
-| Window `dragDropEnabled: false` in `tauri.conf.json` | With the default, WebView2 swallows file drops (the shell gets paths). The Import screen supports DOM file drops and a file picker; the picker always works. |
-| `link_host_status() -> LinkHostReport` | Settings shows the state of the Ply Link host only after an install or uninstall in this session. |
-| More sorts (accuracy, rating, opponent) in `GameQuery.sort` | The sort control offers newest and oldest first only. |
 
 ## Licences
 
