@@ -151,6 +151,7 @@ export class AnalysisView {
           <textarea id="anLoadText" rows="3" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
           <label for="anLoadFile">Open a FEN or PGN file</label>
           <input type="file" id="anLoadFile" accept=".fen,.pgn,.txt">
+          <p class="an-muted" id="anLoadError" role="alert"></p>
           <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply">Load</button><button class="chip-btn" data-an="load">Cancel</button></div>
         </div>
         <div class="an-body">
@@ -322,14 +323,17 @@ export class AnalysisView {
       case 'load': {
         const panel = this.$('anLoad');
         panel.hidden = !panel.hidden;
-        if (!panel.hidden) (this.$('anLoadText') as HTMLTextAreaElement).focus();
+        if (!panel.hidden) {
+          this.$('anLoadError').textContent = '';
+          this.$('anLoadText').focus();
+        }
         return;
       }
       case 'loadApply': {
         const text = (this.$('anLoadText') as HTMLTextAreaElement).value;
         const tree = treeFromText(text);
         if (!tree) {
-          this.deps.toast('Could not read that as a FEN or a PGN');
+          this.$('anLoadError').textContent = 'Could not read a FEN or a single PGN game';
           return;
         }
         this.reset(tree);
@@ -389,8 +393,11 @@ export class AnalysisView {
     } else if (t.id === 'anLoadFile') {
       const file = t.files?.[0];
       if (file) void file.text().then(
-        (content) => { (this.$('anLoadText') as HTMLTextAreaElement).value = content; },
-        () => this.deps.toast('Could not read the file'),
+        (content) => {
+          this.$('anLoadError').textContent = '';
+          (this.$('anLoadText') as HTMLTextAreaElement).value = content;
+        },
+        () => { this.$('anLoadError').textContent = 'Could not read the file'; },
       );
       t.value = '';
     }

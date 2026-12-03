@@ -274,5 +274,5 @@ export function treeFromText(text: string): AnalysisTree | null {
     }
   }
   if (end !== rest.length || contexts.length) return null;
-  return tree.root.children.length || tree.root.comment || root !== START_FEN ? tree : null;
+  return tree.root.children.length || tree.root.comment || root !== START_FEN || finished ? tree : null;
 }
