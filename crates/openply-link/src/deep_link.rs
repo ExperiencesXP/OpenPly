@@ -229,11 +229,21 @@ mod tests {
 
     #[test]
     fn the_opener_receives_the_url_as_one_argument() {
-        let (program, args) = opener_command("openply://game/chesscom:1");
-        assert_eq!(args[1], "openply://game/chesscom:1");
+        let url = "openply://game/chesscom:1";
+        let (program, args) = opener_command(url);
         if cfg!(target_os = "windows") {
             assert_eq!(program, "rundll32.exe");
-            assert_eq!(args[0], "url.dll,FileProtocolHandler");
+            assert_eq!(args, ["url.dll,FileProtocolHandler", url]);
+        } else {
+            assert_eq!(
+                program,
+                if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                }
+            );
+            assert_eq!(args, [url]);
         }
     }
 }

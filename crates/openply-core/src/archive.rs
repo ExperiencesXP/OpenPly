@@ -968,7 +968,10 @@ impl Archive {
     }
 
     /// Read many cached position answers in chunked queries rather than one query per FEN.
-    pub fn get_cached_positions(&self, keys: &[String]) -> Result<HashMap<String, serde_json::Value>> {
+    pub fn get_cached_positions(
+        &self,
+        keys: &[String],
+    ) -> Result<HashMap<String, serde_json::Value>> {
         let mut out = HashMap::new();
         if keys.is_empty() {
             return Ok(out);
@@ -980,9 +983,10 @@ impl Archive {
                 .join(", ");
             let sql = format!("SELECT fen, json FROM position_cache WHERE fen IN ({placeholders})");
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
+            let rows = stmt
+                .query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
             for row in rows {
                 let (key, raw) = row?;
                 if let Ok(value) = serde_json::from_str(&raw) {
@@ -1832,11 +1836,18 @@ mod settings_tests {
         let path = dir.path().join("archive.sqlite");
         let archive = Archive::open(&path).unwrap();
         archive.set_setting("theme", &json!("dark")).unwrap();
-        archive.conn.execute_batch(
-            "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
+        archive
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
              BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
-        ).unwrap();
-        assert!(archive.set_settings(&[("theme", json!("light")), ("voice", json!(true))]).is_err());
+            )
+            .unwrap();
+        assert!(
+            archive
+                .set_settings(&[("theme", json!("light")), ("voice", json!(true))])
+                .is_err()
+        );
         drop(archive);
 
         let archive = Archive::open(&path).unwrap();
