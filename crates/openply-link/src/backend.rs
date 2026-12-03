@@ -5,7 +5,7 @@
 //! shape, so an existing profile list can be reused verbatim. The host never takes an executable
 //! from the wire.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -30,9 +30,10 @@ use tokio::sync::{mpsc, watch};
 
 use crate::protocol::{
     self, AnalysisDone, AnalysisPayload, AnalysisUpdate, ConfigError, ErrorCode, GamePresence,
-    HostDescription, InsightClaim, InsightCounts, InsightSummary, LivePly, PrincipalVariation,
-    PushResult, RequestError,
+    GameState, GameStatus, HostDescription, InsightClaim, InsightCounts, InsightRecord,
+    InsightSummary, LivePly, PrincipalVariation, PushResult, RequestError,
 };
+use crate::queue_marker::{QueueMarker, SETTING_ANALYSIS_QUEUE};
 use crate::server::{AnalyzeJob, Backend};
 
 /// How many live games may be tracked at once.
@@ -43,6 +44,10 @@ pub const LIVE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 pub const SETTING_SEALED_LIVE: &str = "link.sealed_live";
 /// Setting key naming the default engine profile id.
 pub const SETTING_ENGINE_PROFILE: &str = "engine.profile_id";
+/// Setting key of the accuracy method the user picked in the app (`lichess` by default).
+pub const SETTING_ACCURACY_METHOD: &str = "accuracy_method";
+/// How long a computed insights report is reused while the archive's counts do not move.
+pub const INSIGHTS_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 
 /// One validated engine: the stamp the extension sees and the launch data it never sees.
 #[derive(Debug, Clone, PartialEq)]
@@ -261,6 +266,19 @@ pub struct LiveBackend {
     /// `link.sealed_live` as read at start-up; the store is built with the same value.
     sealed_live: bool,
     default_profile: Option<String>,
+    /// Primary ids of games whose review this host queued (`live.end`) and has not finished.
+    reviews: Arc<Mutex<HashSet<String>>>,
+    insights_cache: Mutex<Option<CachedInsights>>,
+}
+
+/// The last insights computation, reused while the archive looks the same.
+struct CachedInsights {
+    games: u64,
+    analysed: u64,
+    method: openply_core::AccuracyMethod,
+    computed: std::time::Instant,
+    claims: Vec<InsightClaim>,
+    record: Option<InsightRecord>,
 }
 
 impl LiveBackend {
@@ -334,6 +352,8 @@ impl LiveBackend {
             positions: Mutex::new(HashMap::new()),
             sealed_live,
             default_profile,
+            reviews: Arc::new(Mutex::new(HashSet::new())),
+            insights_cache: Mutex::new(None),
         })
     }
 
@@ -374,7 +394,10 @@ impl LiveBackend {
         let archive = Arc::clone(&self.archive);
         let profile = engine.stamp.clone();
         let launch = engine.launch.clone();
+        let pending = PendingReview::start(Arc::clone(&self.reviews), game.id.to_string());
         self.runtime.spawn(async move {
+            // Dropped on every exit path below, so `game.status` stops saying `queued`.
+            let _pending = pending;
             let mut engine = match Engine::start(launch).await {
                 Ok(engine) => engine,
                 Err(error) => {
@@ -471,6 +494,126 @@ impl LiveBackend {
     fn sealed_enabled(&self) -> bool {
         self.sealed_live
     }
+}
+
+/// Marks one game as queued by this host for as long as the value lives.
+struct PendingReview {
+    reviews: Arc<Mutex<HashSet<String>>>,
+    game_id: String,
+}
+
+impl PendingReview {
+    fn start(reviews: Arc<Mutex<HashSet<String>>>, game_id: String) -> PendingReview {
+        reviews
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(game_id.clone());
+        PendingReview { reviews, game_id }
+    }
+}
+
+impl Drop for PendingReview {
+    fn drop(&mut self) {
+        self.reviews
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&self.game_id);
+    }
+}
+
+/// Turns an insights report into the wire summary: "work on next" items first (by rank), then
+/// established claims by rating impact, then established claims without one. Emerging claims
+/// only appear as focus items; resolved and stale claims, observations, and claims with no wire
+/// dimension stay in the app.
+pub fn summary_claims(claims: &[openply_insights::Claim]) -> Vec<InsightClaim> {
+    use openply_insights::{Family, Kind, Status};
+    let mut picked: Vec<&openply_insights::Claim> = claims
+        .iter()
+        .filter(|claim| protocol::insight_dimension(&claim.id).is_some())
+        .filter(|claim| match claim.status {
+            Status::Established => true,
+            Status::Emerging => claim.focus_rank.is_some(),
+            Status::Resolved | Status::Stale => false,
+        })
+        .filter(|claim| claim.kind != Kind::Observation || claim.family == Family::Trends)
+        .collect();
+    let impact = |claim: &openply_insights::Claim| {
+        claim
+            .impact
+            .as_ref()
+            .map_or(0.0, |impact| impact.rating_points)
+    };
+    picked.sort_by(|a, b| {
+        let rank = |claim: &openply_insights::Claim| claim.focus_rank.unwrap_or(u32::MAX);
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| impact(b).total_cmp(&impact(a)))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    picked
+        .into_iter()
+        .map(|claim| {
+            let kind = if claim.family == Family::Trends {
+                "trend"
+            } else {
+                match claim.kind {
+                    Kind::Strength => "strength",
+                    Kind::Weakness | Kind::Observation => "weakness",
+                }
+            };
+            // The most telling games first, then the rest of the evidence, without repeats.
+            let mut game_ids: Vec<String> = Vec::new();
+            for id in claim.example_ids.iter().chain(claim.game_ids.iter()) {
+                if game_ids.len() == protocol::MAX_INSIGHT_GAME_IDS {
+                    break;
+                }
+                if !game_ids.contains(id) {
+                    game_ids.push(id.clone());
+                }
+            }
+            InsightClaim {
+                id: claim.id.clone(),
+                kind: kind.to_string(),
+                dimension: protocol::insight_dimension(&claim.id)
+                    .unwrap_or_default()
+                    .to_string(),
+                text: claim.body.clone(),
+                game_ids,
+                title: Some(claim.title.clone()).filter(|text| !text.is_empty()),
+                action: Some(claim.action.clone()).filter(|text| !text.is_empty()),
+                status: Some(
+                    match claim.status {
+                        Status::Established => "established",
+                        _ => "emerging",
+                    }
+                    .to_string(),
+                ),
+                focus_rank: claim.focus_rank,
+                rating_points: claim
+                    .impact
+                    .as_ref()
+                    .map(|impact| (impact.rating_points * 10.0).round() / 10.0),
+                game_count: Some(claim.game_ids.len() as u32),
+            }
+        })
+        .collect()
+}
+
+/// The owner's record; `None` when no game could be attributed (nothing honest to show).
+pub fn summary_record(report: &openply_insights::InsightsReport) -> Option<InsightRecord> {
+    let summary = &report.summary;
+    if summary.wins + summary.draws + summary.losses == 0 {
+        return None;
+    }
+    let round = |value: Option<f64>| value.map(|value| (value * 10.0).round() / 10.0);
+    Some(InsightRecord {
+        wins: summary.wins,
+        draws: summary.draws,
+        losses: summary.losses,
+        accuracy: round(summary.mean_accuracy),
+        recent_accuracy: round(summary.recent_accuracy),
+        previous_accuracy: round(summary.previous_accuracy),
+    })
 }
 
 fn setting_bool(archive: &Archive, key: &str) -> Option<bool> {
@@ -809,16 +952,93 @@ impl Backend for LiveBackend {
                 })
             })?
             .unwrap_or(0);
-        let insights: Vec<InsightClaim> = Vec::new();
+        let method = self
+            .with_archive(|archive| archive.get_setting(SETTING_ACCURACY_METHOD))?
+            .flatten()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or(openply_core::AccuracyMethod::Lichess);
+        let mut cache = self.insights_cache.lock().expect("insights cache lock");
+        let fresh = cache.as_ref().is_some_and(|cached| {
+            cached.games == games
+                && cached.analysed == analysed
+                && cached.method == method
+                && cached.computed.elapsed() < INSIGHTS_CACHE_TTL
+        });
+        if !fresh {
+            let report = self
+                .with_archive(|archive| {
+                    openply_insights::insights(
+                        archive,
+                        &openply_insights::InsightsFilter::default(),
+                        method,
+                        now_ms(),
+                    )
+                })?
+                .ok_or_else(|| {
+                    RequestError::new(ErrorCode::Refused, "the OpenPly archive is not available")
+                })?;
+            *cache = Some(CachedInsights {
+                games,
+                analysed,
+                method,
+                computed: std::time::Instant::now(),
+                claims: summary_claims(&report.claims),
+                record: summary_record(&report),
+            });
+        }
+        let cached = cache.as_ref().expect("filled above");
         Ok(InsightSummary {
             generated_at: now_ms(),
             counts: InsightCounts {
                 games,
                 analysed,
-                insights: insights.len() as u64,
+                insights: cached.claims.len() as u64,
             },
-            insights: insights.into_iter().take(limit).collect(),
+            insights: cached.claims.iter().take(limit).cloned().collect(),
+            record: cached.record.clone(),
         })
+    }
+
+    fn status(&self, game_ids: &[String]) -> Result<Vec<GameStatus>, RequestError> {
+        self.require_archive()?;
+        let marker = self
+            .with_archive(|archive| archive.get_setting(SETTING_ANALYSIS_QUEUE))?
+            .and_then(|value| QueueMarker::from_setting(value, now_ms()));
+        let reviews = self.reviews.lock().expect("reviews lock").clone();
+        let mut states = Vec::with_capacity(game_ids.len());
+        for id in game_ids {
+            let Some(primary) = self
+                .with_archive(|archive| archive.resolve_id(id))?
+                .flatten()
+            else {
+                states.push(GameStatus::not_archived(id));
+                continue;
+            };
+            let analysis = self
+                .with_archive(|archive| archive.get_analysis(&primary, None))?
+                .flatten();
+            let primary = primary.to_string();
+            let queued = marker
+                .as_ref()
+                .and_then(|marker| marker.position(&primary))
+                .or_else(|| reviews.contains(&primary).then_some(false));
+            let complete = analysis
+                .as_ref()
+                .map(|analysis| analysis.status == openply_core::AnalysisStatus::Complete);
+            let state = match (queued, &analysis) {
+                (Some(_), _) => GameState::Queued,
+                (None, Some(_)) => GameState::ReviewReady,
+                (None, None) => GameState::Archived,
+            };
+            states.push(GameStatus {
+                game_id: id.clone(),
+                state,
+                analysed_depth: analysis.as_ref().map(|analysis| analysis.depth),
+                complete,
+                active: queued,
+            });
+        }
+        Ok(states)
     }
 
     fn open_app(&self, route: &str) -> Result<String, RequestError> {
@@ -1006,6 +1226,180 @@ mod tests {
             .live_begin("live-1", openply_core::START_FEN)
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Disabled);
+    }
+
+    fn claim(id: &str, status: openply_insights::Status) -> openply_insights::Claim {
+        use openply_insights::{Basis, Claim, Family, Kind, Unit};
+        Claim {
+            id: id.to_string(),
+            family: match id.split(':').next().unwrap() {
+                "openings" => Family::Openings,
+                "time" => Family::Time,
+                "trends" => Family::Trends,
+                "splits" => Family::Splits,
+                _ => Family::Errors,
+            },
+            kind: Kind::Weakness,
+            status,
+            basis: Basis::Tested,
+            title: format!("title of {id}"),
+            body: format!("body of {id}"),
+            action: String::new(),
+            n: 30,
+            n_unit: "games".to_string(),
+            needs_more: 0,
+            unit: Unit::Share,
+            effect: -0.1,
+            ci_low: -0.2,
+            ci_high: -0.05,
+            baseline: None,
+            value: None,
+            p_value: None,
+            q_value: None,
+            impact: None,
+            game_ids: (0..80).map(|i| format!("g{i}")).collect(),
+            example_ids: vec!["g70".to_string(), "g3".to_string()],
+            first_game_at: None,
+            last_game_at: None,
+            focus_rank: None,
+        }
+    }
+
+    #[test]
+    fn summary_puts_focus_first_then_impact_and_drops_what_the_wire_cannot_say() {
+        use openply_insights::{Impact, Status};
+        let mut small = claim("time:flag:losses", Status::Established);
+        small.impact = Some(Impact {
+            score_per_game: 0.01,
+            rating_points: 4.04,
+        });
+        let mut big = claim("openings:white:sicilian", Status::Established);
+        big.impact = Some(Impact {
+            score_per_game: 0.05,
+            rating_points: 20.0,
+        });
+        let mut focus = claim("errors:cause:hung_piece", Status::Emerging);
+        focus.focus_rank = Some(1);
+        focus.action = "Check every capture.".to_string();
+        let emerging = claim("errors:rushed:critical", Status::Emerging);
+        let resolved = claim("time:scramble:score", Status::Resolved);
+        let split = claim("splits:color:black", Status::Established);
+        let mut trend = claim("trends:accuracy:blitz", Status::Established);
+        trend.kind = openply_insights::Kind::Observation;
+
+        let wire = summary_claims(&[small, big, focus, emerging, resolved, split, trend]);
+        let ids: Vec<&str> = wire.iter().map(|claim| claim.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "errors:cause:hung_piece",
+                "openings:white:sicilian",
+                "time:flag:losses",
+                "trends:accuracy:blitz"
+            ]
+        );
+        assert_eq!(wire[0].dimension, "tactics");
+        assert_eq!(wire[0].status.as_deref(), Some("emerging"));
+        assert_eq!(wire[0].action.as_deref(), Some("Check every capture."));
+        assert_eq!(wire[1].action, None, "empty advice is omitted");
+        assert_eq!(wire[2].rating_points, Some(4.0));
+        assert_eq!(wire[3].kind, "trend");
+        // Examples lead, no repeats, capped; the full count travels separately.
+        assert_eq!(wire[0].game_ids[..3], ["g70", "g3", "g0"]);
+        assert_eq!(wire[0].game_ids.len(), protocol::MAX_INSIGHT_GAME_IDS);
+        assert_eq!(wire[0].game_count, Some(80));
+        for claim in &wire {
+            assert!(protocol::INSIGHT_DIMENSIONS.contains(&claim.dimension.as_str()));
+        }
+    }
+
+    fn push_one_game(backend: &LiveBackend, id: &str) {
+        let envelope = serde_json::json!({
+            "format": "openskak.games.v1",
+            "exportedAt": 1735689600000_i64,
+            "games": [{
+                "id": id,
+                "source": "chesscom",
+                "pgn": "",
+                "white": "alex",
+                "black": "opponent",
+                "userColor": "w",
+                "timeControl": {"initial": 180, "increment": 2, "family": "blitz"},
+                "rated": true,
+                "result": "1-0",
+                "ratedAt": 1735689600000_i64,
+                "initialFen": openply_core::START_FEN,
+                "moves": [{
+                    "san": "e4",
+                    "uci": "e2e4",
+                    "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+                }],
+                "importedAt": 1735689600000_i64,
+                "updatedAt": 1735689600000_i64
+            }]
+        });
+        let results = backend.push(&envelope).unwrap();
+        assert_eq!(
+            results[0].status,
+            protocol::UpsertStatus::Inserted,
+            "{results:?}"
+        );
+    }
+
+    #[test]
+    fn status_reads_the_archive_and_the_apps_queue_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        push_one_game(&backend, "chesscom:1234");
+        let ids = ["chesscom:1234".to_string(), "chesscom:404".to_string()];
+
+        let states = backend.status(&ids).unwrap();
+        assert_eq!(states[0].state, GameState::Archived);
+        assert_eq!(states[1].state, GameState::NotArchived);
+
+        let write_marker = |updated_at: i64| {
+            let marker = QueueMarker {
+                updated_at,
+                active: vec!["chesscom:1234".to_string()],
+                queued: Vec::new(),
+            };
+            backend
+                .with_archive(|archive| {
+                    archive.set_setting(SETTING_ANALYSIS_QUEUE, &marker.to_setting())
+                })
+                .unwrap();
+        };
+        write_marker(now_ms());
+        let states = backend.status(&ids).unwrap();
+        assert_eq!(states[0].state, GameState::Queued);
+        assert_eq!(states[0].active, Some(true));
+
+        // A marker the app stopped refreshing (it exited mid-queue) is not believed.
+        write_marker(now_ms() - crate::queue_marker::MARKER_MAX_AGE_MS - 1_000);
+        assert_eq!(backend.status(&ids).unwrap()[0].state, GameState::Archived);
+
+        // A review this host queued itself counts until its task ends.
+        let pending = PendingReview::start(Arc::clone(&backend.reviews), "chesscom:1234".into());
+        assert_eq!(backend.status(&ids).unwrap()[0].state, GameState::Queued);
+        drop(pending);
+        assert_eq!(backend.status(&ids).unwrap()[0].state, GameState::Archived);
+    }
+
+    #[test]
+    fn insights_run_the_real_engine_over_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let empty = backend.insights(10).unwrap();
+        assert_eq!(empty.counts.games, 0);
+        assert!(empty.insights.is_empty());
+        assert!(empty.record.is_none());
+
+        push_one_game(&backend, "chesscom:1234");
+        let summary = backend.insights(10).unwrap();
+        assert_eq!(summary.counts.games, 1, "a new game invalidates the cache");
+        assert_eq!(summary.counts.analysed, 0);
+        // One unanalysed game cannot establish anything.
+        assert!(summary.insights.is_empty());
     }
 
     /// A host with no config and no usable archive still describes itself: `hello` stays

@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use openply_coach::{CoachNote, Span};
-use openply_core::archive::{AnalysisStudy, GameQuery, OwnerSide, ReviewBookmark};
+use openply_core::archive::{
+    AnalysisStudy, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
+};
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
@@ -19,7 +21,7 @@ use tauri::State;
 use crate::bundle::ReviewBundle;
 use crate::commands::{
     AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineReport, GameListItem,
-    ImportOutcome, LinkHostReport, PgnEditOutcome, SyncOutcome,
+    ImportOutcome, LinkHostReport, PgnEditOutcome, PositionValidation, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -160,6 +162,36 @@ pub async fn save_review_bookmarks(
     state.save_review_bookmarks(&items)
 }
 
+/// Persisted review session progress for one game.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn get_review_progress(
+    state: Shared<'_>,
+    game_id: String,
+) -> Result<Option<ReviewProgress>, AppError> {
+    state.review_progress(&game_id)
+}
+
+/// All persisted review session progress records.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_review_progress(state: Shared<'_>) -> Result<Vec<ReviewProgress>, AppError> {
+    state.list_review_progress()
+}
+
+/// Save or update one game's review session progress.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_review_progress(
+    state: Shared<'_>,
+    progress: ReviewProgress,
+) -> Result<(), AppError> {
+    state.save_review_progress(&progress)
+}
+
+/// Reset one game's persisted review progress back to unreviewed.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn reset_review_progress(state: Shared<'_>, game_id: String) -> Result<(), AppError> {
+    state.reset_review_progress(&game_id)
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn list_analysis_studies(state: Shared<'_>) -> Result<Vec<AnalysisStudy>, AppError> {
     state.analysis_studies()
@@ -244,6 +276,11 @@ pub async fn save_game_pgn(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn import_pgn_url(state: Shared<'_>, url: String) -> Result<ImportOutcome, AppError> {
+    crate::pgn_stream::import_url(state.inner().clone(), &url).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn import_pgn(
     state: Shared<'_>,
     text: String,
@@ -259,6 +296,21 @@ pub async fn sync_account(
     username: String,
 ) -> Result<SyncOutcome, AppError> {
     state.sync_account(platform, &username).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn watched_pgn_status(
+    state: State<'_, Arc<crate::watched_pgn::WatchedPgn>>,
+) -> Result<crate::watched_pgn::WatchedPgnStatus, AppError> {
+    Ok(state.status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_watched_pgn_folder(
+    state: State<'_, Arc<crate::watched_pgn::WatchedPgn>>,
+    folder: Option<std::path::PathBuf>,
+) -> Result<crate::watched_pgn::WatchedPgnStatus, AppError> {
+    state.set_folder(folder)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -369,6 +421,15 @@ pub async fn analyse_position(
     depth: u16,
 ) -> Result<PositionEval, AppError> {
     state.analyse_position(&fen, depth).await
+}
+
+/// Authoritative position-legality check for the board editor.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn validate_position(
+    state: Shared<'_>,
+    fen: String,
+) -> Result<PositionValidation, AppError> {
+    Ok(state.validate_position(&fen))
 }
 
 #[tauri::command(rename_all = "snake_case")]

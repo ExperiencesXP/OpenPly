@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import type { Color } from '../../../data/types';
 import { needsPromotion } from '../../../logic/retry';
 import { BoardOverlay } from '../../boardOverlay';
+import { boardAnimation } from '../../motion';
 
 export interface PracticeBoardState {
   fen: string;
@@ -33,7 +34,7 @@ export class PracticeBoard {
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: false,
-      animation: { enabled: true, duration: 190 },
+      animation: boardAnimation(190),
       highlight: { lastMove: true, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (orig, dest) => this.move(orig, dest) } },
       premovable: { enabled: false },

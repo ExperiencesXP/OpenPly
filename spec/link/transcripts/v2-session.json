@@ -2,7 +2,7 @@
   "name": "v2-session",
   "protocol": "v2",
   "backend": "with-analysis",
-  "notes": "Ply Link v2 data bridge: push a finished game, ask what the archive holds, fetch the stored evals of one game, ask for an insight summary and open a route. The backend already holds the analysed game chesscom:123, so analysis.get returns real evals.",
+  "notes": "Ply Link v2 data bridge: push a finished game, ask what the archive holds and where each game stands (game.status), fetch the stored evals of one game, ask for an insight summary (focus item, strength and record) and open a route. The backend already holds the analysed game chesscom:123, so analysis.get returns real evals.",
   "steps": [
     {
       "request": {
@@ -43,7 +43,8 @@
             "analysis.fetch",
             "insights.summary",
             "app.open",
-            "live.sealed"
+            "live.sealed",
+            "game.status"
           ],
           "features": { "archive": true, "sealedLive": true },
           "description": {
@@ -168,6 +169,32 @@
     },
     {
       "request": {
+        "type": "game.status",
+        "requestId": "status-1",
+        "gameIds": ["chesscom:123", "chesscom:777", "chesscom:404"]
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "status-1",
+          "payload": {
+            "type": "game.status.result",
+            "games": [
+              {
+                "gameId": "chesscom:123",
+                "state": "review_ready",
+                "analysedDepth": 20,
+                "complete": true
+              },
+              { "gameId": "chesscom:777", "state": "archived" },
+              { "gameId": "chesscom:404", "state": "not_archived" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "request": {
         "type": "analysis.get",
         "requestId": "fetch-1",
         "gameId": "chesscom:123"
@@ -237,8 +264,37 @@
           "payload": {
             "type": "insights.summary.result",
             "generatedAt": "<clock>",
-            "counts": { "games": 3, "analysed": 1, "insights": 0 },
-            "insights": []
+            "counts": { "games": 3, "analysed": 1, "insights": 2 },
+            "insights": [
+              {
+                "id": "time:scramble:score",
+                "kind": "weakness",
+                "dimension": "time_pressure",
+                "text": "You score 0.31 in games that reach a scramble, against 0.52 in the rest (24 games).",
+                "gameIds": ["chesscom:123"],
+                "title": "Low clock costs you points",
+                "action": "Bank time in the opening: aim to reach move 15 with two thirds of your clock.",
+                "status": "established",
+                "focusRank": 1,
+                "ratingPoints": 18.5,
+                "gameCount": 24
+              },
+              {
+                "id": "openings:white:italian_game",
+                "kind": "strength",
+                "dimension": "opening",
+                "text": "As White in the Italian Game you score 0.64 over 21 games.",
+                "gameIds": ["chesscom:123"]
+              }
+            ],
+            "record": {
+              "wins": 12,
+              "draws": 3,
+              "losses": 9,
+              "accuracy": 81.4,
+              "recentAccuracy": 83.0,
+              "previousAccuracy": 79.2
+            }
           }
         }
       ]

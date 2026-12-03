@@ -515,17 +515,131 @@ fn analysis_get_for_an_unknown_game_says_present_false() {
 }
 
 #[test]
-fn insights_summary_returns_counts_and_an_empty_placeholder() {
-    let mut harness = Harness::with(FakeBackend::with_sample_analysis());
+fn insights_summary_is_empty_until_something_is_analysed() {
+    let mut harness = Harness::standard();
     harness.handshake(2);
     let answer = harness.one(json!({"type":"insights.summary","requestId":"i1"}));
     let payload = &answer["payload"];
     assert_eq!(payload["type"], "insights.summary.result");
-    assert_eq!(payload["counts"]["games"], 1);
-    assert_eq!(payload["counts"]["analysed"], 1);
+    assert_eq!(payload["counts"]["games"], 0);
     assert_eq!(payload["counts"]["insights"], 0);
     assert_eq!(payload["insights"], json!([]));
+    // No attributed games, no record: the field is omitted rather than zero-filled.
+    assert!(payload.get("record").is_none());
+}
+
+#[test]
+fn insights_summary_carries_claims_focus_items_and_the_record() {
+    let mut harness = Harness::with(FakeBackend::with_sample_analysis());
+    harness.handshake(2);
+    let answer = harness.one(json!({"type":"insights.summary","requestId":"i1"}));
+    let payload = &answer["payload"];
+    assert_eq!(payload["counts"]["games"], 1);
+    assert_eq!(payload["counts"]["analysed"], 1);
+    assert_eq!(payload["counts"]["insights"], 2);
     assert!(payload["generatedAt"].as_i64().is_some());
+
+    let focus = &payload["insights"][0];
+    // The frozen v2 fields are all there, with values from the documented enums.
+    for key in ["id", "kind", "dimension", "text", "gameIds"] {
+        assert!(focus.get(key).is_some(), "missing {key}");
+    }
+    assert!(protocol::INSIGHT_DIMENSIONS.contains(&focus["dimension"].as_str().unwrap()));
+    assert_eq!(focus["focusRank"], 1);
+    assert_eq!(focus["status"], "established");
+    assert!(
+        focus["action"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
+
+    // A claim without optional data omits those fields instead of sending nulls.
+    let strength = &payload["insights"][1];
+    assert_eq!(strength["kind"], "strength");
+    assert!(strength.get("focusRank").is_none());
+    assert!(strength.get("ratingPoints").is_none());
+
+    assert_eq!(payload["record"]["wins"], 12);
+    assert_eq!(payload["record"]["losses"], 9);
+}
+
+#[test]
+fn insights_summary_honours_the_limit_but_counts_everything() {
+    let mut harness = Harness::with(FakeBackend::with_sample_analysis());
+    harness.handshake(2);
+    let answer = harness.one(json!({"type":"insights.summary","requestId":"i1","limit":1}));
+    assert_eq!(answer["payload"]["insights"].as_array().unwrap().len(), 1);
+    assert_eq!(answer["payload"]["counts"]["insights"], 2);
+
+    let error = harness.one(json!({"type":"insights.summary","requestId":"i2","limit":11}));
+    assert_eq!(error_code(&error), "invalid_request");
+}
+
+#[test]
+fn game_status_reports_each_state_for_the_ids_asked() {
+    let backend = FakeBackend::with_sample_analysis();
+    backend.insert_analysis("chesscom:7", 0, false, Vec::new());
+    backend.insert_analysis("chesscom:8", 0, false, Vec::new());
+    backend.queue_review("chesscom:8");
+    let mut harness = Harness::with(backend);
+    harness.handshake(2);
+    let answer = harness.one(json!({
+        "type": "game.status",
+        "requestId": "s1",
+        "gameIds": ["chesscom:123", "chesscom:7", "chesscom:8", "chesscom:404"]
+    }));
+    let payload = &answer["payload"];
+    assert_eq!(payload["type"], "game.status.result");
+    let games = payload["games"].as_array().unwrap();
+    assert_eq!(games.len(), 4, "one entry per id, in order");
+    assert_eq!(games[0]["gameId"], "chesscom:123");
+    assert_eq!(games[0]["state"], "review_ready");
+    assert_eq!(games[0]["analysedDepth"], 20);
+    assert_eq!(games[0]["complete"], true);
+    assert_eq!(games[1]["state"], "archived");
+    assert!(games[1].get("analysedDepth").is_none());
+    assert_eq!(games[2]["state"], "queued");
+    assert_eq!(games[2]["active"], false);
+    assert_eq!(games[3]["state"], "not_archived");
+}
+
+#[test]
+fn a_live_game_that_ended_reads_as_queued() {
+    let mut harness = Harness::standard();
+    harness.handshake(2);
+    harness.one(json!({"type":"live.begin","requestId":"l1","liveId":"live-1"}));
+    harness.one(json!({
+        "type": "live.end", "requestId": "l2", "liveId": "live-1",
+        "gameId": "chesscom:55", "result": "1-0"
+    }));
+    let answer =
+        harness.one(json!({"type":"game.status","requestId":"s1","gameIds":["chesscom:55"]}));
+    assert_eq!(answer["payload"]["games"][0]["state"], "queued");
+}
+
+#[test]
+fn game_status_validates_like_archive_has_and_needs_v2() {
+    let mut harness = Harness::standard();
+    harness.handshake(1);
+    let error = harness.one(json!({"type":"game.status","requestId":"s1","gameIds":["a"]}));
+    assert_eq!(error_code(&error), "unsupported_message");
+
+    let mut harness = Harness::standard();
+    harness.handshake(2);
+    for bad in [
+        json!({"type":"game.status","requestId":"s1","gameIds":[]}),
+        json!({"type":"game.status","requestId":"s1","gameIds":[""]}),
+        json!({"type":"game.status","requestId":"s1","gameIds":"chesscom:1"}),
+        json!({"type":"game.status","requestId":"s1","gameIds":["a"],"extra":1}),
+    ] {
+        let error = harness.one(bad.clone());
+        assert_eq!(error_code(&error), "invalid_request", "{bad}");
+    }
+    let too_many: Vec<String> = (0..=protocol::MAX_HAS_IDS)
+        .map(|i| format!("g{i}"))
+        .collect();
+    let error = harness.one(json!({"type":"game.status","requestId":"s1","gameIds":too_many}));
+    assert_eq!(error_code(&error), "invalid_request");
 }
 
 #[test]

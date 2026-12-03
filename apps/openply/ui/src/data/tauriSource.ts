@@ -20,6 +20,8 @@ import type {
   SealedLiveWarning,
   SyncOutcome,
   SyncProgress,
+  WatchedPgnStatus,
+  WatchedPgnUpdate,
   Unsubscribe,
   BranchGradeInput,
   ArchiveExplorer,
@@ -86,6 +88,7 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     exclude_tag: query.exclude_tag ?? null,
     favourite_only: query.favourite_only ?? false,
     analysed_only: query.analysed_only ?? false,
+    review_status: query.review_status ?? null,
     started_after: query.started_after ?? null,
     started_before: query.started_before ?? null,
     sort: query.sort ?? null,
@@ -159,6 +162,10 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
 
+  validatePosition(fen: string): Promise<{ valid: boolean; errors: string[] }> {
+    return call<{ valid: boolean; errors: string[] }>('validate_position', { fen });
+  }
+
   async getSettings(): Promise<ReviewSettings> {
     const settings = await call<ReviewSettings>('get_settings');
     if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
@@ -200,12 +207,32 @@ export class TauriSource implements AppSource {
     return call<void>('delete_analysis_study', { id });
   }
 
+  getReviewProgress(gameId: string): Promise<import('../logic/reviewProgress').ReviewProgress | null> {
+    return call<import('../logic/reviewProgress').ReviewProgress | null>('get_review_progress', { game_id: gameId });
+  }
+
+  listReviewProgress(): Promise<import('../logic/reviewProgress').ReviewProgress[]> {
+    return call<import('../logic/reviewProgress').ReviewProgress[]>('list_review_progress');
+  }
+
+  async saveReviewProgress(progress: import('../logic/reviewProgress').ReviewProgress): Promise<void> {
+    await call<void>('save_review_progress', { progress });
+  }
+
+  async resetReviewProgress(gameId: string): Promise<void> {
+    await call<void>('reset_review_progress', { game_id: gameId });
+  }
+
   getEditablePgn(id: string): Promise<EditablePgn> {
     return call<EditablePgn>('get_editable_pgn', { id });
   }
 
   saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome> {
     return call<PgnEditOutcome>('save_game_pgn', { id, expected_pgn: expectedPgn, pgn });
+  }
+
+  importPgnUrl(url: string): Promise<ImportOutcome> {
+    return call<ImportOutcome>('import_pgn_url', { url });
   }
 
   importPgn(text: string, platformHint?: Platform | null): Promise<ImportOutcome> {
@@ -514,6 +541,18 @@ export class TauriSource implements AppSource {
 
   async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {
     return listen<QueueSnapshot>('analysis-queue', (event) => handler(event.payload));
+  }
+
+  watchedPgnStatus(): Promise<WatchedPgnStatus> {
+    return invoke<WatchedPgnStatus>('watched_pgn_status');
+  }
+
+  setWatchedPgnFolder(folder: string | null): Promise<WatchedPgnStatus> {
+    return invoke<WatchedPgnStatus>('set_watched_pgn_folder', { folder });
+  }
+
+  async onWatchedPgnUpdate(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe> {
+    return listen<WatchedPgnUpdate>('watched-pgn-update', ({ payload }) => handler(payload));
   }
 
   async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {
