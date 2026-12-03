@@ -28,7 +28,7 @@ function randomUnit(seed: number, fen: string): number {
 
 export class RepertoireDrill {
   readonly moves: MoveRecord[] = [];
-  feedback = 'Play your prepared move. Opponent replies are weighted by your own games.';
+  feedback = 'Play your prepared move. Opponent replies are weighted by games in the repertoire.';
   mistakes = 0;
   awaitingOpponent = false;
   complete = false;
@@ -41,6 +41,11 @@ export class RepertoireDrill {
     seed = 1,
   ) {
     this.seed = seed;
+    this.awaitingOpponent = repertoire.color === 'b';
+    if (!this.awaitingOpponent && !this.expected) {
+      this.complete = true;
+      this.feedback = 'No prepared move is recorded for this starting position.';
+    }
   }
 
   get fen(): string {
@@ -121,6 +126,7 @@ export class RepertoireDrill {
   }
 
   async respond(): Promise<RepertoireMoveStat | null> {
+    if (!this.awaitingOpponent || this.complete) return null;
     const choice = this.opponentChoice();
     if (!choice) {
       this.awaitingOpponent = false;
@@ -133,7 +139,8 @@ export class RepertoireDrill {
     this.chess = played.chess;
     this.record(choice.uci, played.move.san);
     this.awaitingOpponent = false;
-    this.feedback = `Opponent reply: ${played.move.san} (${choice.games} of your games).`;
+    this.complete = !this.expected;
+    this.feedback = `Opponent move: ${played.move.san} (${choice.games} recorded). ${this.complete ? 'Prepared line complete.' : 'Play your prepared move.'}`;
     return choice;
   }
 }
