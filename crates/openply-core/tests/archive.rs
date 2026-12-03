@@ -9,7 +9,7 @@ use openply_core::{
 };
 
 mod common;
-use common::{DAY, T0, analysis, evals, game};
+use common::{DAY, T0, analysis, evals, game, game_evals};
 
 fn open_temp() -> (tempfile::TempDir, Archive) {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -26,6 +26,72 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
     let reopened = Archive::open(&dir.path().join("archive.sqlite")).expect("reopen");
     assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 0);
+}
+
+#[test]
+fn upgrading_a_populated_v7_archive_preserves_user_data() {
+    let (dir, archive) = open_temp();
+    let path = dir.path().join("archive.sqlite");
+    let mut incoming = game("chesscom:upgrade");
+    incoming.pgn = "1. e4 e5 2. Nf3 Nc6 *".into();
+    let id = archive.upsert_game(&incoming).unwrap().game_id;
+    let original = archive.get_game(&id).unwrap().unwrap();
+    let mut edited = original.clone();
+    edited.pgn = "[White \"Alice\"]\n\n1. e4 e5 2. Nf3 Nc6 *".into();
+    archive.save_game_pgn(&original, &edited).unwrap();
+    archive.set_favourite(&id, true).unwrap();
+    archive
+        .set_setting("theme", &serde_json::json!("light"))
+        .unwrap();
+    let saved_analysis = analysis(id.as_str(), AnalysisStatus::Complete, 18, None, None);
+    archive.put_analysis(&saved_analysis).unwrap();
+    drop(archive);
+
+    // V8 added this column. Remove it (and the later revision objects, whose triggers read it)
+    // so opening the archive must run those migrations.
+    {
+        let legacy = rusqlite::Connection::open(&path).unwrap();
+        legacy
+            .execute_batch(
+                "DROP TRIGGER games_revision_on_insert;
+                 DROP TRIGGER games_revision_on_update;
+                 DROP TRIGGER analyses_revision_on_insert;
+                 DROP TRIGGER analyses_revision_on_update;
+                 DROP TABLE revision_counter;
+                 ALTER TABLE games DROP COLUMN revision;
+                 ALTER TABLE analyses DROP COLUMN revision;
+                 ALTER TABLE games DROP COLUMN owner_override;
+                 PRAGMA user_version = 7;",
+            )
+            .unwrap();
+    }
+
+    let upgraded = Archive::open(&path).unwrap();
+    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
+    let game = upgraded.get_game(&id).unwrap().unwrap();
+    assert_eq!(game.pgn, edited.pgn);
+    assert!(game.favourite);
+    assert_eq!(upgraded.original_pgn(&id).unwrap(), Some(original.pgn));
+    assert_eq!(
+        upgraded.get_analysis(&id, None).unwrap(),
+        Some(saved_analysis)
+    );
+    assert_eq!(
+        upgraded.get_setting("theme").unwrap(),
+        Some(serde_json::json!("light"))
+    );
+    assert_eq!(upgraded.get_game_owner_override(&id).unwrap(), None);
+    upgraded
+        .set_game_owner_override(&id, Some(OwnerSide::Black))
+        .unwrap();
+    drop(upgraded);
+
+    let reopened = Archive::open(&path).unwrap();
+    assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(
+        reopened.get_game_owner_override(&id).unwrap(),
+        Some(OwnerSide::Black)
+    );
 }
 
 #[test]
@@ -1901,4 +1967,192 @@ fn a_v8_archive_gains_revisions_and_its_rows_start_at_zero() {
     assert_eq!(migrated.analysis, Some(0));
     archive.set_favourite(&id, true).unwrap();
     assert!(revision_of(&archive, &id).game > 0);
+}
+
+/// An archived game with a complete analysis and full evals for every position.
+fn analysed_game(archive: &Archive, id: &str) -> openply_core::Game {
+    let mut incoming = game(id);
+    incoming.pgn = "1. e4 e5 2. Nf3 Nc6 *".into();
+    let id = archive.upsert_game(&incoming).unwrap().game_id;
+    let stored = archive.get_game(&id).unwrap().unwrap();
+    archive
+        .put_evals_and_analysis(
+            &game_evals(&stored, "stockfish-17", 18),
+            &analysis(id.as_str(), AnalysisStatus::Complete, 18, None, None),
+        )
+        .unwrap();
+    stored
+}
+
+fn record(ply: u16, san: &str, uci: &str, fen_after: &str) -> openply_core::MoveRecord {
+    openply_core::MoveRecord {
+        ply,
+        san: san.into(),
+        uci: uci.into(),
+        fen_after: fen_after.into(),
+        clock_ms: None,
+        think_ms: None,
+    }
+}
+
+#[test]
+fn a_late_move_correction_keeps_the_evals_of_the_unchanged_prefix() {
+    let (_dir, archive) = open_temp();
+    let stored = analysed_game(&archive, "chesscom:prefix");
+
+    // The scoresheet said 2...Nc6, the game went 2...d6.
+    let mut edited = stored.clone();
+    edited.moves[3] = record(
+        4,
+        "d6",
+        "d7d6",
+        "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+    );
+    edited.pgn = "1. e4 e5 2. Nf3 d6 *".into();
+    let outcome = archive
+        .save_game_pgn_with_outcome(&stored, &edited)
+        .unwrap();
+    assert!(outcome.invalidated);
+    assert!(!outcome.positions_unchanged);
+    assert_eq!(outcome.preserved_plies, 3);
+    assert_eq!(outcome.retained_positions, 4);
+
+    // The graded analysis and the game-shaped evals are gone; the prefix seeds the next run.
+    assert!(archive.get_analysis(&stored.id, None).unwrap().is_none());
+    assert!(archive.get_evals(&stored.id, None).unwrap().is_none());
+    let retained = archive.get_retained_evals(&stored.id).unwrap();
+    let mut fens: Vec<&str> = retained.iter().map(|eval| eval.fen.as_str()).collect();
+    fens.sort();
+    let mut expected: Vec<&str> = std::iter::once(openply_core::START_FEN)
+        .chain(stored.moves[..3].iter().map(|m| m.fen_after.as_str()))
+        .collect();
+    expected.sort();
+    assert_eq!(fens, expected);
+    assert!(retained.iter().all(|eval| eval.depth == 18));
+
+    // Storing a full run for the edited moves supersedes what was kept.
+    let current = archive.get_game(&stored.id).unwrap().unwrap();
+    archive
+        .put_evals(&game_evals(&current, "stockfish-17", 12))
+        .unwrap();
+    assert!(archive.get_retained_evals(&stored.id).unwrap().is_empty());
+}
+
+#[test]
+fn a_reordered_game_keeps_the_positions_it_still_reaches() {
+    let (_dir, archive) = open_temp();
+    let stored = analysed_game(&archive, "chesscom:transposed");
+
+    // 1. Nf3 Nc6 2. e4 e5 reaches the stored game's final position by another move order.
+    let mut edited = stored.clone();
+    edited.moves = vec![
+        record(
+            1,
+            "Nf3",
+            "g1f3",
+            "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1",
+        ),
+        record(
+            2,
+            "Nc6",
+            "b8c6",
+            "r1bqkbnr/pppppppp/2n5/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2",
+        ),
+        record(
+            3,
+            "e4",
+            "e2e4",
+            "r1bqkbnr/pppppppp/2n5/8/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 2",
+        ),
+        record(
+            4,
+            "e5",
+            "e7e5",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+        ),
+    ];
+    edited.pgn = "1. Nf3 Nc6 2. e4 e5 *".into();
+    let outcome = archive
+        .save_game_pgn_with_outcome(&stored, &edited)
+        .unwrap();
+    assert!(outcome.invalidated);
+    assert_eq!(outcome.preserved_plies, 0);
+    // The start position (by index) and the final position (by transposition).
+    assert_eq!(outcome.retained_positions, 2);
+    let fens: Vec<String> = archive
+        .get_retained_evals(&stored.id)
+        .unwrap()
+        .into_iter()
+        .map(|eval| eval.fen)
+        .collect();
+    assert!(fens.contains(&openply_core::START_FEN.to_string()));
+    assert!(fens.contains(&stored.moves[3].fen_after));
+}
+
+#[test]
+fn a_second_edit_before_reanalysis_filters_what_the_first_kept() {
+    let (_dir, archive) = open_temp();
+    let stored = analysed_game(&archive, "chesscom:twice");
+
+    let mut first = stored.clone();
+    first.moves.truncate(3);
+    first.pgn = "1. e4 e5 2. Nf3 *".into();
+    let outcome = archive.save_game_pgn_with_outcome(&stored, &first).unwrap();
+    assert_eq!(outcome.retained_positions, 4);
+
+    let previous = archive.get_game(&stored.id).unwrap().unwrap();
+    let mut second = previous.clone();
+    second.moves.truncate(1);
+    second.pgn = "1. e4 *".into();
+    let outcome = archive
+        .save_game_pgn_with_outcome(&previous, &second)
+        .unwrap();
+    assert!(outcome.invalidated);
+    assert_eq!(outcome.preserved_plies, 1);
+    assert_eq!(outcome.retained_positions, 2);
+    assert_eq!(archive.get_retained_evals(&stored.id).unwrap().len(), 2);
+}
+
+#[test]
+fn a_new_start_position_keeps_only_positions_the_game_still_reaches() {
+    let (_dir, archive) = open_temp();
+    let stored = analysed_game(&archive, "chesscom:setup");
+
+    // The game is re-entered from after 1. e4 e5 (a set-up position), with the same moves after.
+    let mut edited = stored.clone();
+    edited.initial_fen = stored.moves[1].fen_after.clone();
+    edited.moves = vec![
+        record(1, "Nf3", "g1f3", &stored.moves[2].fen_after),
+        record(2, "Nc6", "b8c6", &stored.moves[3].fen_after),
+    ];
+    edited.pgn = "[SetUp \"1\"]\n\n2. Nf3 Nc6 *".into();
+    let outcome = archive
+        .save_game_pgn_with_outcome(&stored, &edited)
+        .unwrap();
+    assert!(outcome.invalidated);
+    assert_eq!(outcome.preserved_plies, 0);
+    assert_eq!(outcome.retained_positions, 3);
+}
+
+#[test]
+fn a_clock_or_rating_correction_keeps_the_evals_in_place() {
+    let (_dir, archive) = open_temp();
+    let stored = analysed_game(&archive, "chesscom:clocks");
+
+    let mut edited = stored.clone();
+    edited.moves[2].clock_ms = Some(170_000);
+    edited.black.rating = Some(1950);
+    edited.pgn = "1. e4 e5 2. Nf3 { [%clk 0:02:50] } Nc6 *".into();
+    let outcome = archive
+        .save_game_pgn_with_outcome(&stored, &edited)
+        .unwrap();
+    assert!(outcome.invalidated);
+    assert!(outcome.positions_unchanged);
+    assert_eq!(outcome.preserved_plies, 4);
+    assert_eq!(outcome.retained_positions, 0);
+    // Grades depend on clocks and ratings, evaluations do not.
+    assert!(archive.get_analysis(&stored.id, None).unwrap().is_none());
+    let evals = archive.get_evals(&stored.id, None).unwrap().unwrap();
+    assert_eq!(evals.positions.len(), 5);
+    assert!(archive.get_retained_evals(&stored.id).unwrap().is_empty());
 }

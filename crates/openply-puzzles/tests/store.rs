@@ -50,11 +50,21 @@ fn attempts_update_glicko_history_theme_rates_and_the_review_schedule() {
     puzzle.source = PuzzleSource::Game;
     store.import_puzzles(std::slice::from_ref(&puzzle)).unwrap();
 
+    let mut due_query = PuzzleQuery {
+        source: Some(PuzzleSource::Game),
+        due_before: Some(1_000),
+        ..PuzzleQuery::default()
+    };
+    assert!(store.list(&due_query).unwrap().is_empty());
+    due_query.include_unseen = true;
+    assert_eq!(store.list(&due_query).unwrap(), vec![puzzle.clone()]);
+
     let first = store
         .record_attempt(&puzzle.id, false, 1_000, "mistakes")
         .unwrap();
     assert!(first.rating.rating < 1500.0);
     assert_eq!(first.due_at, Some(1_000 + DAY));
+    assert!(store.list(&due_query).unwrap().is_empty());
     let second = store
         .record_attempt(&puzzle.id, false, 2_000, "mistakes")
         .unwrap();

@@ -7,7 +7,7 @@
 //! their original order (Seven Tag Roster first), so a parsed game can be exported and parsed
 //! again without losing a header.
 
-use std::io::Cursor;
+use std::io::{self, BufRead, Cursor, Read};
 use std::ops::ControlFlow;
 
 use pgn_reader::{Outcome, RawComment, Reader, SanPlus, Visitor};
@@ -31,6 +31,119 @@ pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Ve
         .enumerate()
         .map(|(index, block)| parse_block(index, block, platform_hint, now_ms, false))
         .collect()
+}
+
+/// Keep streamed parsing bounded even if a source contains one enormous game or line.
+const MAX_GAME_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Parse tagged archive exports from a buffered stream, reporting each game as it finishes.
+pub fn parse_pgn_reader(
+    mut reader: impl BufRead,
+    platform_hint: Option<Platform>,
+    now_ms: i64,
+    mut on_game: impl FnMut(Result<Game>),
+) -> io::Result<()> {
+    let mut buffer = Vec::new();
+    let mut game = String::new();
+    let mut index = 0;
+    let mut movetext = false;
+    let mut comment = false;
+    let mut malformed = None;
+    let mut first_line = true;
+    loop {
+        buffer.clear();
+        let size = (&mut reader)
+            .take(MAX_GAME_BYTES + 1)
+            .read_until(b'\n', &mut buffer)?;
+        if size == 0 {
+            break;
+        }
+        if size as u64 > MAX_GAME_BYTES {
+            malformed = Some("PGN line exceeds 8 MiB");
+            movetext = true;
+            if !buffer.ends_with(b"\n") {
+                reader.skip_until(b'\n')?;
+            }
+            continue;
+        }
+        let Ok(line) = std::str::from_utf8(&buffer) else {
+            malformed = Some("PGN is not UTF-8");
+            movetext = true;
+            continue;
+        };
+        let line = if first_line {
+            first_line = false;
+            line.trim_start_matches('\u{feff}')
+        } else {
+            line
+        };
+        if line.starts_with('%') {
+            continue;
+        }
+        let tagged = !comment && is_header_line(line);
+        if tagged && movetext {
+            emit_stream_game(
+                &game, malformed, &mut index, platform_hint, now_ms, &mut on_game,
+            );
+            game.clear();
+            malformed = None;
+            movetext = false;
+        }
+        if !tagged && !line.trim().is_empty() {
+            movetext = true;
+            comment = pgn_comment_at_end(line, comment);
+        }
+        if game.len().saturating_add(size) as u64 > MAX_GAME_BYTES {
+            malformed = Some("PGN game exceeds 8 MiB");
+        }
+        if malformed.is_none() {
+            game.push_str(line);
+        }
+    }
+    emit_stream_game(
+        &game, malformed, &mut index, platform_hint, now_ms, &mut on_game,
+    );
+    Ok(())
+}
+
+fn emit_stream_game(
+    game: &str,
+    malformed: Option<&str>,
+    index: &mut usize,
+    platform_hint: Option<Platform>,
+    now_ms: i64,
+    on_game: &mut impl FnMut(Result<Game>),
+) {
+    if let Some(message) = malformed {
+        on_game(Err(ImportError::Pgn {
+            index: *index + 1,
+            message: message.to_string(),
+        }));
+    } else if !game.trim().is_empty() {
+        on_game(parse_block(
+            *index,
+            game.trim(),
+            platform_hint,
+            now_ms,
+            false,
+        ));
+    } else {
+        return;
+    }
+    *index += 1;
+}
+
+// A tag-like line inside a multiline annotation belongs to the current game.
+fn pgn_comment_at_end(line: &str, mut comment: bool) -> bool {
+    for byte in line.bytes() {
+        match (comment, byte) {
+            (false, b';') => break,
+            (false, b'{') => comment = true,
+            (true, b'}') => comment = false,
+            _ => {}
+        }
+    }
+    comment
 }
 
 /// Text to edit for an archive record, including older records with no saved PGN.
@@ -395,18 +508,20 @@ fn split_games(text: &str) -> Vec<String> {
     let mut blocks = Vec::new();
     let mut current: Vec<&str> = Vec::new();
     let mut in_movetext = false;
+    let mut comment = false;
 
     for line in normalized.lines() {
         if line.starts_with('%') {
             continue;
         }
-        let is_header = is_header_line(line);
+        let is_header = !comment && is_header_line(line);
         if is_header && in_movetext {
             push_block(&mut blocks, &mut current);
             in_movetext = false;
         }
         if !is_header && !line.trim().is_empty() {
             in_movetext = true;
+            comment = pgn_comment_at_end(line, comment);
         }
         current.push(line);
     }

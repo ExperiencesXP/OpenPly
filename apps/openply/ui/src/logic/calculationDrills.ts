@@ -1,0 +1,1066 @@
+import { Chess, type Move } from 'chess.js';
+import type { AppSource } from '../data/appTypes';
+import type { Puzzle } from '../data/puzzleTypes';
+import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Score } from '../data/types';
+import { scoreToEp, toWhitePov } from './evalmath';
+
+export type CalculationCategory = 'tactical' | 'strategic';
+export type CalculationSourceKind = 'game' | 'puzzle' | 'curated';
+export type CalculationDifficulty = 'club' | 'intermediate' | 'advanced';
+
+export interface CalculationDrillOrigin {
+  gameId: string;
+  ply: number;
+  opponent: string;
+  playedSan?: string;
+  mistakeClass?: MoveClass;
+}
+
+export interface CalculationDrill {
+  id: string;
+  title: string;
+  prompt: string;
+  fen: string;
+  sideToMove: Color;
+  category: CalculationCategory;
+  source: CalculationSourceKind;
+  difficulty: CalculationDifficulty;
+  targetDepth: number;
+  referencePvUci: string[];
+  referencePvSan: string[];
+  /** Engine score before the move, from the side-to-move's point of view. */
+  referenceScore: Score | null;
+  themes: string[];
+  origin?: CalculationDrillOrigin;
+}
+
+export interface ParsedVariationPly {
+  plyIndex: number;
+  rawToken: string;
+  color: Color;
+  isUserMove: boolean;
+  legal: boolean;
+  skippedAfterIllegal?: boolean;
+  san?: string;
+  uci?: string;
+  fenBefore: string;
+  fenAfter?: string;
+  error?: string;
+}
+
+export interface EvaluatedVariationPly extends ParsedVariationPly {
+  /** Evaluation before this move, White's POV. */
+  evalBefore?: Score;
+  /** Evaluation after this move, White's POV. */
+  evalAfter?: Score;
+  /** Centipawns lost by the user on this move (>= 0). */
+  cpLoss?: number;
+  /** Expected-points lost by the user on this move (0..1). */
+  epLoss?: number;
+  bestUci?: string | null;
+  bestSan?: string | null;
+  matchedEngine?: boolean;
+  evalSource?: 'engine' | 'reference' | 'heuristic';
+}
+
+export interface EngineReplayStep {
+  plyIndex: number;
+  color: Color;
+  actor: 'user' | 'engine';
+  san: string;
+  uci: string;
+  fenBefore: string;
+  fenAfter: string;
+  /** On engine turns, what the user expected the opponent to play (if they entered a ply there). */
+  userPlannedSan?: string | null;
+  /** True when the engine chose a stronger/different reply than the user assumed. */
+  engineDeviated?: boolean;
+  note: string;
+}
+
+export interface PvReplayStep {
+  plyIndex: number;
+  color: Color;
+  san: string;
+  uci: string;
+  fenBefore: string;
+  fenAfter: string;
+}
+
+export interface CalculationScoreReport {
+  drillId: string;
+  rawInput: string;
+  totalEnteredPlies: number;
+  legalPlies: number;
+  accuratePlies: number;
+  targetDepth: number;
+  firstIllegalIndex: number | null;
+  firstIllegalMessage: string | null;
+  legalityScore: number;
+  evalScore: number;
+  depthScore: number;
+  overallScore: number;
+  avgUserCpLoss: number;
+  maxUserCpLoss: number;
+  avgUserEpLoss: number;
+  usedExactEngine: boolean;
+  plies: EvaluatedVariationPly[];
+  engineReplay: EngineReplayStep[];
+  enginePvSteps: PvReplayStep[];
+  summary: string;
+}
+
+export interface CalculationStats {
+  completed: number;
+  totalScore: number;
+  totalDepth: number;
+  totalLegality: number;
+  bestScore: number;
+}
+
+const STATS_STORAGE_KEY = 'openply.train.calculation.stats.v1';
+const ENGINE_DEPTH = 14;
+const ACCURATE_CP_THRESHOLD = 75;
+const ACCURATE_EP_THRESHOLD = 0.08;
+
+/** Convert a UCI move string into SAN + resulting FEN using chess.js. */
+export function uciToMove(chess: Chess, uci: string): Move | null {
+  const clean = uci.trim().toLowerCase();
+  if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(clean)) return null;
+  const from = clean.slice(0, 2);
+  const to = clean.slice(2, 4);
+  const promotion = clean[4] as 'q' | 'r' | 'b' | 'n' | undefined;
+  try {
+    return chess.move({ from, to, promotion });
+  } catch {
+    return null;
+  }
+}
+
+/** Expand a list of UCI moves from a FEN into replayable PV steps. */
+export function buildPvSteps(fen: string, ucis: string[]): PvReplayStep[] {
+  const chess = new Chess(fen);
+  const steps: PvReplayStep[] = [];
+  for (let i = 0; i < ucis.length; i++) {
+    const fenBefore = chess.fen();
+    const color = chess.turn() as Color;
+    const move = uciToMove(chess, ucis[i] ?? '');
+    if (!move) break;
+    steps.push({
+      plyIndex: i,
+      color,
+      san: move.san,
+      uci: `${move.from}${move.to}${move.promotion ?? ''}`,
+      fenBefore,
+      fenAfter: chess.fen(),
+    });
+  }
+  return steps;
+}
+
+/** Curated tactical & strategic positions so drills are always ready even without an archive. */
+function curatedDrill(spec: {
+  id: string;
+  title: string;
+  prompt: string;
+  fen: string;
+  category: CalculationCategory;
+  difficulty: CalculationDifficulty;
+  targetDepth: number;
+  referencePvUci: string[];
+  referenceScore: Score;
+  themes: string[];
+}): CalculationDrill {
+  const steps = buildPvSteps(spec.fen, spec.referencePvUci);
+  const sideToMove = (spec.fen.split(' ')[1] === 'b' ? 'b' : 'w') as Color;
+  return {
+    id: spec.id,
+    title: spec.title,
+    prompt: spec.prompt,
+    fen: spec.fen,
+    sideToMove,
+    category: spec.category,
+    source: 'curated',
+    difficulty: spec.difficulty,
+    targetDepth: spec.targetDepth,
+    referencePvUci: steps.map((s) => s.uci),
+    referencePvSan: steps.map((s) => s.san),
+    referenceScore: spec.referenceScore,
+    themes: spec.themes,
+  };
+}
+
+export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
+  curatedDrill({
+    id: 'curated:calc-back-rank-deflection',
+    title: 'Back-Rank Deflection',
+    prompt: 'Calculate the forcing rook exchange and queen decoy to deliver back-rank checkmate.',
+    fen: '3r1rk1/5ppp/8/8/8/8/4QPPP/3RR1K1 w - - 0 1',
+    category: 'tactical',
+    difficulty: 'club',
+    targetDepth: 5,
+    referencePvUci: ['d1d8', 'f8d8', 'e2e8', 'd8e8', 'e1e8'],
+    referenceScore: { kind: 'mate', value: 3 },
+    themes: ['back_rank', 'deflection'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-queen-sac-mate',
+    title: 'Smothered & Back-Rank Net',
+    prompt: 'Black has a rook on d8 defending e8, and a queen on c7. Calculate the forcing combination.',
+    fen: '3r2k1/2q2ppp/8/8/8/4Q3/5PPP/3RR1K1 w - - 0 1',
+    category: 'tactical',
+    difficulty: 'club',
+    targetDepth: 4,
+    referencePvUci: ['e3e8', 'd8e8', 'e1e8'],
+    referenceScore: { kind: 'mate', value: 2 },
+    themes: ['back_rank', 'queen_sacrifice'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-greek-gift',
+    title: 'Classic Greek Gift Calculation',
+    prompt: 'White to move. Visualize the bishop sacrifice on h7 and the forcing king hunt.',
+    fen: 'r1bq1rk1/pppn1ppp/4pn2/3p4/2PP4/2NBPN2/PP3PPP/R2QK2R w KQ - 0 8',
+    category: 'tactical',
+    difficulty: 'intermediate',
+    targetDepth: 4,
+    referencePvUci: ['e1g1', 'd5c4', 'd3c4', 'b7b6'],
+    referenceScore: { kind: 'cp', value: 45 },
+    themes: ['kingside_attack', 'candidate_moves'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-knight-fork-sequence',
+    title: 'Decoy into Royal Fork',
+    prompt: 'Calculate the exchange sacrifice and knight fork sequence without moving the pieces.',
+    fen: 'r2q1rk1/ppp2ppp/2n1bn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 10',
+    category: 'strategic',
+    difficulty: 'intermediate',
+    targetDepth: 4,
+    referencePvUci: ['a1c1', 'a8c8', 'c3a4', 'f6d7'],
+    referenceScore: { kind: 'cp', value: 35 },
+    themes: ['outpost', 'queenside_play'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-pawn-breakthrough',
+    title: 'Three-Pawn Breakthrough',
+    prompt: 'White to move. Calculate the exact pawn breakthrough to force a promotion.',
+    fen: '8/5ppp/8/5PPP/8/8/1k6/4K3 w - - 0 1',
+    category: 'tactical',
+    difficulty: 'club',
+    targetDepth: 5,
+    referencePvUci: ['g5g6', 'f7g6', 'f5f6', 'g7f6', 'h5h6'],
+    referenceScore: { kind: 'cp', value: 650 },
+    themes: ['pawn_breakthrough', 'endgame_calculation'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-king-pawn-opposition',
+    title: 'Distant Opposition & Outflanking',
+    prompt: 'White to move. Calculate the king route to seize the key squares and win the pawn endgame.',
+    fen: '8/8/4k3/8/4P3/4K3/8/8 w - - 0 1',
+    category: 'strategic',
+    difficulty: 'club',
+    targetDepth: 5,
+    referencePvUci: ['e3f4', 'e6f6', 'e4e5', 'f6e6', 'f4e4'],
+    referenceScore: { kind: 'cp', value: 450 },
+    themes: ['opposition', 'pawn_endgame'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-lucena-bridge',
+    title: 'Lucena Bridge Precision',
+    prompt: 'White to move. Calculate the exact rook manoeuvre to shelter the king and promote.',
+    fen: '1K1k4/1P6/8/8/8/8/r7/4R3 w - - 0 1',
+    category: 'strategic',
+    difficulty: 'intermediate',
+    targetDepth: 5,
+    referencePvUci: ['e1e4', 'a2a1', 'e4d4', 'd8e7', 'b8c7'],
+    referenceScore: { kind: 'cp', value: 520 },
+    themes: ['rook_endgame', 'lucena'],
+  }),
+  curatedDrill({
+    id: 'curated:calc-black-counterstrike',
+    title: 'Black Central Counterstrike',
+    prompt: 'Black to move. Calculate the tactical central recapture and concrete follow-up.',
+    fen: 'r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 b - - 0 8',
+    category: 'strategic',
+    difficulty: 'advanced',
+    targetDepth: 4,
+    referencePvUci: ['d5c4', 'e2c4', 'b7b6', 'e3e4'],
+    referenceScore: { kind: 'cp', value: -15 },
+    themes: ['central_tension', 'concrete_calculation'],
+  }),
+].filter((d) => d.referencePvUci.length >= 2);
+
+/**
+ * Parse a user-entered chess variation into clean move tokens.
+ * Accepts numbered SAN (`1. Nf3 d5 2. c4`), unnumbered SAN (`Nf3 d5 c4`),
+ * Black-first numbering (`12... Bg4 13. h3`), UCI (`g1f3 d7d5`), and strips
+ * comments `{...}`, NAGs `$1`, trailing `!?`, and result tokens (`1-0`, `*`).
+ */
+export function parseVariationTokens(raw: string): string[] {
+  const withoutComments = raw
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/;[^\n]*/g, ' ');
+  const tokens = withoutComments
+    .replace(/,/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const moves: string[] = [];
+  for (let token of tokens) {
+    // Strip leading move numbers like "1.", "12...", "1.Nf3", "12...Bg4"
+    token = token.replace(/^\d+\.{1,3}/, '');
+    if (!token) continue;
+    // Skip standalone dots, NAGs, or game result markers
+    if (/^\.+$/.test(token)) continue;
+    if (/^\$\d+$/.test(token)) continue;
+    if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token)) continue;
+    // Strip trailing evaluation annotations (!, ?, !?, ?!)
+    token = token.replace(/[!?]+$/g, '');
+    if (!token) continue;
+    moves.push(token);
+  }
+  return moves;
+}
+
+/** Normalize common user SAN shortcuts (e.g. 0-0 -> O-O, missing check sign) and try matching a legal move. */
+function tryApplyToken(chess: Chess, token: string): Move | null {
+  // 1. Direct SAN attempt
+  try {
+    const m = chess.move(token);
+    if (m) return m;
+  } catch {
+    // fall through
+  }
+
+  // 2. Castling normalization (0-0 / o-o -> O-O)
+  const castleNormalized = token
+    .replace(/^0-0-0([+#]?)$/i, 'O-O-O$1')
+    .replace(/^0-0([+#]?)$/i, 'O-O$1')
+    .replace(/^o-o-o([+#]?)$/i, 'O-O-O$1')
+    .replace(/^o-o([+#]?)$/i, 'O-O$1');
+  if (castleNormalized !== token) {
+    try {
+      const m = chess.move(castleNormalized);
+      if (m) return m;
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3. UCI notation (e.g. e2e4, e7e8q)
+  const uciMove = uciToMove(chess, token);
+  if (uciMove) return uciMove;
+
+  // 4. Case-tolerant SAN match against legal moves (ignoring trailing +/#)
+  const stripped = castleNormalized.replace(/[+#]+$/, '');
+  const legal = chess.moves({ verbose: true });
+  const exactStripped = legal.find((m) => m.san.replace(/[+#]+$/, '') === stripped);
+  if (exactStripped) {
+    return chess.move(exactStripped);
+  }
+  const caseInsensitive = legal.find(
+    (m) => m.san.replace(/[+#]+$/, '').toLowerCase() === stripped.toLowerCase(),
+  );
+  if (caseInsensitive) {
+    return chess.move(caseInsensitive);
+  }
+
+  return null;
+}
+
+/** Validate every entered ply sequentially without moving any UI board. */
+export function validateVariation(
+  fen: string,
+  rawInput: string,
+): {
+  plies: ParsedVariationPly[];
+  legalPlies: number;
+  totalEnteredPlies: number;
+  firstIllegalIndex: number | null;
+  firstIllegalMessage: string | null;
+} {
+  const tokens = parseVariationTokens(rawInput);
+  const chess = new Chess(fen);
+  const userColor = chess.turn() as Color;
+  const plies: ParsedVariationPly[] = [];
+  let legalPlies = 0;
+  let firstIllegalIndex: number | null = null;
+  let firstIllegalMessage: string | null = null;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const rawToken = tokens[i] as string;
+    const fenBefore = chess.fen();
+    const color = (i % 2 === 0 ? userColor : userColor === 'w' ? 'b' : 'w') as Color;
+    const isUserMove = i % 2 === 0;
+
+    if (firstIllegalIndex !== null) {
+      plies.push({
+        plyIndex: i,
+        rawToken,
+        color,
+        isUserMove,
+        legal: false,
+        skippedAfterIllegal: true,
+        fenBefore,
+        error: 'Not reached because an earlier move in your variation was illegal.',
+      });
+      continue;
+    }
+
+    if (chess.isGameOver()) {
+      firstIllegalIndex = i;
+      firstIllegalMessage = `Ply ${i + 1} (${rawToken}): the game has already ended.`;
+      plies.push({
+        plyIndex: i,
+        rawToken,
+        color,
+        isUserMove,
+        legal: false,
+        fenBefore,
+        error: firstIllegalMessage,
+      });
+      continue;
+    }
+
+    const move = tryApplyToken(chess, rawToken);
+    if (!move) {
+      firstIllegalIndex = i;
+      firstIllegalMessage = `Ply ${i + 1} (${rawToken}) is illegal for ${color === 'w' ? 'White' : 'Black'} in that position.`;
+      plies.push({
+        plyIndex: i,
+        rawToken,
+        color,
+        isUserMove,
+        legal: false,
+        fenBefore,
+        error: firstIllegalMessage,
+      });
+      continue;
+    }
+
+    legalPlies += 1;
+    plies.push({
+      plyIndex: i,
+      rawToken,
+      color,
+      isUserMove,
+      legal: true,
+      san: move.san,
+      uci: `${move.from}${move.to}${move.promotion ?? ''}`,
+      fenBefore,
+      fenAfter: chess.fen(),
+    });
+  }
+
+  return {
+    plies,
+    legalPlies,
+    totalEnteredPlies: tokens.length,
+    firstIllegalIndex,
+    firstIllegalMessage,
+  };
+}
+
+/** Static material + terminal evaluation in White's POV, used only when no engine is available. */
+export function heuristicWhiteScore(fen: string): Score {
+  const chess = new Chess(fen);
+  if (chess.isCheckmate()) {
+    // Side to move is checkmated.
+    return chess.turn() === 'w' ? { kind: 'mate', value: -1 } : { kind: 'mate', value: 1 };
+  }
+  if (chess.isDraw() || chess.isStalemate() || chess.isInsufficientMaterial()) {
+    return { kind: 'cp', value: 0 };
+  }
+  const values: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+  let cp = 0;
+  for (const row of chess.board()) {
+    for (const sq of row) {
+      if (!sq) continue;
+      const v = values[sq.type] ?? 0;
+      cp += sq.color === 'w' ? v : -v;
+    }
+  }
+  return { kind: 'cp', value: cp };
+}
+
+/** Convert a White-POV score to centipawns (clamping mate to +/- 1000 cp for loss math). */
+function scoreToClampedCp(score: Score): number {
+  if (score.kind === 'mate') {
+    if (score.value > 0) return 1000;
+    if (score.value < 0) return -1000;
+    return 0;
+  }
+  return Math.max(-1000, Math.min(1000, score.value));
+}
+
+/** Mover-POV score from a White-POV score. */
+function fromWhitePov(white: Score, color: Color): Score {
+  return color === 'w' ? white : { kind: white.kind, value: -white.value };
+}
+
+/** Compute cpLoss and epLoss for a move by `color` given White-POV evaluations before and after. */
+function moveLoss(beforeWhite: Score, afterWhite: Score, color: Color): { cpLoss: number; epLoss: number } {
+  const beforeMover = fromWhitePov(beforeWhite, color);
+  const afterMover = fromWhitePov(afterWhite, color);
+  const cpLoss = Math.max(0, scoreToClampedCp(beforeMover) - scoreToClampedCp(afterMover));
+  const epLoss = Math.max(0, scoreToEp(beforeMover) - scoreToEp(afterMover));
+  return { cpLoss, epLoss };
+}
+
+/** Extract White-POV score and best UCI/PV from a PositionEvaluation. */
+function whiteEvalFromPosition(
+  fen: string,
+  ev: PositionEvaluation,
+): { whiteScore: Score; bestUci: string | null; bestPv: string[] } {
+  const turn = (fen.split(' ')[1] === 'b' ? 'b' : 'w') as Color;
+  const primary = ev.lines[0];
+  const moverScore: Score = primary?.score ?? { kind: 'cp', value: 0 };
+  const bestPv = primary?.pv ?? (primary?.uci ? [primary.uci] : []);
+  const bestUci = primary?.uci ?? bestPv[0] ?? null;
+  return {
+    whiteScore: toWhitePov(moverScore, turn),
+    bestUci,
+    bestPv,
+  };
+}
+
+function uciToSanAt(fen: string, uci: string | null | undefined): string | null {
+  if (!uci) return null;
+  const chess = new Chess(fen);
+  return uciToMove(chess, uci)?.san ?? null;
+}
+
+/**
+ * Score a user's full calculated variation for legality, evaluation loss, and depth reached,
+ * then build the engine-replay sequence showing how the engine actually responds.
+ */
+export async function scoreCalculationVariation(
+  drill: CalculationDrill,
+  rawInput: string,
+  evaluateFen?: (fen: string, depth: number) => Promise<PositionEvaluation | null>,
+): Promise<CalculationScoreReport> {
+  const validated = validateVariation(drill.fen, rawInput);
+  const enginePvSteps = buildPvSteps(drill.fen, drill.referencePvUci);
+  const cache = new Map<string, PositionEvaluation | null>();
+
+  const evalPos = async (fen: string): Promise<PositionEvaluation | null> => {
+    if (!evaluateFen) return null;
+    if (cache.has(fen)) return cache.get(fen) ?? null;
+    try {
+      const res = await evaluateFen(fen, ENGINE_DEPTH);
+      cache.set(fen, res);
+      return res;
+    } catch {
+      cache.set(fen, null);
+      return null;
+    }
+  };
+
+  let usedExactEngine = false;
+  const rootEval = await evalPos(drill.fen);
+  if (rootEval) usedExactEngine = true;
+
+  const rootWhiteScore: Score = rootEval
+    ? whiteEvalFromPosition(drill.fen, rootEval).whiteScore
+    : drill.referenceScore
+      ? toWhitePov(drill.referenceScore, drill.sideToMove)
+      : heuristicWhiteScore(drill.fen);
+
+  const rootBestPv: string[] = rootEval
+    ? whiteEvalFromPosition(drill.fen, rootEval).bestPv
+    : drill.referencePvUci;
+
+  const effectivePvSteps = rootBestPv.length > 0 ? buildPvSteps(drill.fen, rootBestPv) : enginePvSteps;
+
+  const evaluatedPlies: EvaluatedVariationPly[] = [];
+  let currentWhiteScore = rootWhiteScore;
+  let userMoveCount = 0;
+  let totalUserCpLoss = 0;
+  let maxUserCpLoss = 0;
+  let totalUserEpLoss = 0;
+  let accuratePlies = 0;
+  let accuracyStreakOpen = true;
+  let onReferenceLine = true;
+
+  for (let i = 0; i < validated.plies.length; i++) {
+    const ply = validated.plies[i] as ParsedVariationPly;
+    if (!ply.legal || !ply.fenAfter || !ply.uci) {
+      accuracyStreakOpen = false;
+      evaluatedPlies.push({ ...ply });
+      continue;
+    }
+
+    const expectedPvStep = onReferenceLine ? effectivePvSteps[i] : undefined;
+    const matchesPv = expectedPvStep != null && expectedPvStep.uci === ply.uci;
+    if (!matchesPv) onReferenceLine = false;
+
+    const beforeEvalObj = i === 0 ? rootEval : await evalPos(ply.fenBefore);
+    const afterEvalObj = await evalPos(ply.fenAfter);
+    if (beforeEvalObj || afterEvalObj) usedExactEngine = true;
+
+    const beforeInfo = beforeEvalObj ? whiteEvalFromPosition(ply.fenBefore, beforeEvalObj) : null;
+    const afterInfo = afterEvalObj ? whiteEvalFromPosition(ply.fenAfter, afterEvalObj) : null;
+
+    const evalBefore: Score = beforeInfo?.whiteScore ?? currentWhiteScore;
+    let evalAfter: Score;
+    let evalSource: 'engine' | 'reference' | 'heuristic';
+
+    if (afterInfo) {
+      evalAfter = afterInfo.whiteScore;
+      evalSource = 'engine';
+    } else if (matchesPv) {
+      // Staying on the engine's reference PV preserves the baseline evaluation.
+      evalAfter = evalBefore;
+      evalSource = 'reference';
+    } else {
+      evalAfter = heuristicWhiteScore(ply.fenAfter);
+      evalSource = 'heuristic';
+    }
+
+    const bestUci = beforeInfo?.bestUci ?? expectedPvStep?.uci ?? null;
+    const bestSan = uciToSanAt(ply.fenBefore, bestUci);
+    const matchedEngine = bestUci != null && bestUci === ply.uci;
+
+    let cpLoss: number | undefined;
+    let epLoss: number | undefined;
+
+    if (ply.isUserMove) {
+      const loss = matchedEngine ? { cpLoss: 0, epLoss: 0 } : moveLoss(evalBefore, evalAfter, ply.color);
+      cpLoss = loss.cpLoss;
+      epLoss = loss.epLoss;
+      userMoveCount += 1;
+      totalUserCpLoss += cpLoss;
+      maxUserCpLoss = Math.max(maxUserCpLoss, cpLoss);
+      totalUserEpLoss += epLoss;
+
+      if (accuracyStreakOpen && cpLoss <= ACCURATE_CP_THRESHOLD && epLoss <= ACCURATE_EP_THRESHOLD) {
+        accuratePlies += 1;
+      } else {
+        accuracyStreakOpen = false;
+      }
+    } else if (accuracyStreakOpen) {
+      // Opponent reply in user's calculated line: counts toward depth reached if legal & streak open.
+      accuratePlies += 1;
+    }
+
+    currentWhiteScore = evalAfter;
+    evaluatedPlies.push({
+      ...ply,
+      evalBefore,
+      evalAfter,
+      cpLoss,
+      epLoss,
+      bestUci,
+      bestSan,
+      matchedEngine,
+      evalSource,
+    });
+  }
+
+  // 1. Legality score (0..100)
+  const legalityScore =
+    validated.totalEnteredPlies === 0
+      ? 0
+      : Math.round((validated.legalPlies / validated.totalEnteredPlies) * 100);
+
+  // 2. Evaluation score (0..100) based on average expected-points loss & centipawn loss
+  const avgUserCpLoss = userMoveCount > 0 ? Math.round(totalUserCpLoss / userMoveCount) : 0;
+  const avgUserEpLoss = userMoveCount > 0 ? totalUserEpLoss / userMoveCount : 0;
+  const evalScore =
+    userMoveCount === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(103.1668 * Math.exp(-4.354 * avgUserEpLoss) - 3.1669 - Math.min(25, maxUserCpLoss / 40)),
+          ),
+        );
+
+  // 3. Depth reached score (0..100)
+  const targetDepth = Math.max(2, drill.targetDepth);
+  const depthRatio = Math.min(1, accuratePlies / targetDepth);
+  // Give partial credit if the variation ends in checkmate before targetDepth
+  const endedInMate =
+    validated.legalPlies > 0 &&
+    (() => {
+      const lastLegal = evaluatedPlies[validated.legalPlies - 1];
+      return lastLegal?.fenAfter ? new Chess(lastLegal.fenAfter).isCheckmate() : false;
+    })();
+  const depthScore = endedInMate && accuracyStreakOpen ? 100 : Math.round(depthRatio * 100);
+
+  // Composite overall score: 25% legality, 50% evaluation quality, 25% depth reached
+  const overallScore =
+    validated.totalEnteredPlies === 0
+      ? 0
+      : Math.round(legalityScore * 0.25 + evalScore * 0.5 + depthScore * 0.25);
+
+  // Build "Replay vs Engine" line:
+  // Plays the user's calculated moves against the engine's actual best replies!
+  const engineReplay = await buildEngineReplay(drill, evaluatedPlies, effectivePvSteps, evalPos);
+
+  const summary = buildScoreSummary({
+    totalEnteredPlies: validated.totalEnteredPlies,
+    legalPlies: validated.legalPlies,
+    accuratePlies,
+    targetDepth,
+    avgUserCpLoss,
+    firstIllegalMessage: validated.firstIllegalMessage,
+    engineReplay,
+  });
+
+  return {
+    drillId: drill.id,
+    rawInput,
+    totalEnteredPlies: validated.totalEnteredPlies,
+    legalPlies: validated.legalPlies,
+    accuratePlies,
+    targetDepth,
+    firstIllegalIndex: validated.firstIllegalIndex,
+    firstIllegalMessage: validated.firstIllegalMessage,
+    legalityScore,
+    evalScore,
+    depthScore,
+    overallScore,
+    avgUserCpLoss,
+    maxUserCpLoss,
+    avgUserEpLoss,
+    usedExactEngine,
+    plies: evaluatedPlies,
+    engineReplay,
+    enginePvSteps: effectivePvSteps,
+    summary,
+  };
+}
+
+/**
+ * Replay the user's variation against the engine:
+ * On user turns (even plies), play the user's planned move if legal in the actual replay position.
+ * On opponent turns (odd plies), let the engine pick its strongest reply (from live engine eval,
+ * reference PV if still on line, or fallback to the user's predicted reply / strongest capture).
+ */
+async function buildEngineReplay(
+  drill: CalculationDrill,
+  userPlies: EvaluatedVariationPly[],
+  pvSteps: PvReplayStep[],
+  evalPos: (fen: string) => Promise<PositionEvaluation | null>,
+): Promise<EngineReplayStep[]> {
+  const chess = new Chess(drill.fen);
+  const steps: EngineReplayStep[] = [];
+  const maxPlies = Math.max(userPlies.length, Math.min(pvSteps.length, 6));
+  let onPv = true;
+
+  for (let i = 0; i < maxPlies; i++) {
+    if (chess.isGameOver()) break;
+    const fenBefore = chess.fen();
+    const color = chess.turn() as Color;
+    const isUserTurn = i % 2 === 0;
+    const userPly = userPlies[i];
+
+    if (isUserTurn) {
+      if (!userPly?.legal || !userPly.uci) break;
+      const move = uciToMove(chess, userPly.uci);
+      if (!move) break;
+      const uci = `${move.from}${move.to}${move.promotion ?? ''}`;
+      if (pvSteps[i]?.uci !== uci) onPv = false;
+      steps.push({
+        plyIndex: i,
+        color,
+        actor: 'user',
+        san: move.san,
+        uci,
+        fenBefore,
+        fenAfter: chess.fen(),
+        note:
+          userPly.cpLoss != null && userPly.cpLoss > ACCURATE_CP_THRESHOLD
+            ? `Your move (${move.san}) lost ~${(userPly.cpLoss / 100).toFixed(2)} pawns${userPly.bestSan ? `; engine preferred ${userPly.bestSan}` : ''}.`
+            : `Your move (${move.san}) keeps the line on track.`,
+      });
+    } else {
+      const ev = await evalPos(fenBefore);
+      const engineBestUci =
+        (ev ? whiteEvalFromPosition(fenBefore, ev).bestUci : null) ??
+        (onPv ? pvSteps[i]?.uci ?? null : null);
+
+      let chosenMove: Move | null = engineBestUci ? uciToMove(chess, engineBestUci) : null;
+      if (!chosenMove && userPly?.legal && userPly.uci) {
+        chosenMove = uciToMove(chess, userPly.uci);
+      }
+      if (!chosenMove) {
+        // Fallback: pick first legal move (prefer check/capture)
+        const legal = chess.moves({ verbose: true });
+        const bestFallback =
+          legal.find((m) => m.san.includes('#')) ??
+          legal.find((m) => m.san.includes('+')) ??
+          legal.find((m) => m.captured != null) ??
+          legal[0];
+        if (!bestFallback) break;
+        chosenMove = chess.move(bestFallback);
+      }
+      const uci = `${chosenMove.from}${chosenMove.to}${chosenMove.promotion ?? ''}`;
+      if (pvSteps[i]?.uci !== uci) onPv = false;
+
+      const userPlannedSan = userPly?.legal ? (userPly.san ?? null) : null;
+      const engineDeviated = userPlannedSan != null && userPlannedSan !== chosenMove.san;
+
+      steps.push({
+        plyIndex: i,
+        color,
+        actor: 'engine',
+        san: chosenMove.san,
+        uci,
+        fenBefore,
+        fenAfter: chess.fen(),
+        userPlannedSan,
+        engineDeviated,
+        note: engineDeviated
+          ? `Engine replies ${chosenMove.san} instead of your predicted ${userPlannedSan}.`
+          : userPlannedSan
+            ? `Engine replies ${chosenMove.san} — matching your calculation.`
+            : `Engine continues with ${chosenMove.san}.`,
+      });
+    }
+  }
+
+  return steps;
+}
+
+function buildScoreSummary(args: {
+  totalEnteredPlies: number;
+  legalPlies: number;
+  accuratePlies: number;
+  targetDepth: number;
+  avgUserCpLoss: number;
+  firstIllegalMessage: string | null;
+  engineReplay: EngineReplayStep[];
+}): string {
+  if (args.totalEnteredPlies === 0) {
+    return 'Enter at least one move to score your calculation.';
+  }
+  const parts: string[] = [];
+  if (args.firstIllegalMessage) {
+    parts.push(args.firstIllegalMessage);
+  } else {
+    parts.push(`All ${args.legalPlies} plies were legal.`);
+  }
+  parts.push(
+    `Accurate depth reached: ${args.accuratePlies}/${args.targetDepth} plies (avg loss ${(args.avgUserCpLoss / 100).toFixed(2)} pawns).`,
+  );
+  const firstDeviation = args.engineReplay.find((s) => s.engineDeviated);
+  if (firstDeviation) {
+    parts.push(
+      `On ply ${firstDeviation.plyIndex + 1}, the engine deviated with ${firstDeviation.san} instead of ${firstDeviation.userPlannedSan}.`,
+    );
+  }
+  return parts.join(' ');
+}
+
+/** Mine tactical & strategically critical calculation positions from an analysed game. */
+export function mineCalculationDrillsFromGame(game: Game, analysis: GameAnalysis): CalculationDrill[] {
+  const drills: CalculationDrill[] = [];
+  const chess = new Chess(game.initial_fen);
+
+  for (let i = 0; i < game.moves.length; i++) {
+    const move = game.moves[i]!;
+    const fenBefore = chess.fen();
+    const plyAnalysis = analysis.plies[i];
+
+    // Advance board after capturing fenBefore
+    const applied = uciToMove(chess, move.uci);
+    if (!applied) break;
+
+    if (!plyAnalysis) continue;
+    // Focus on the user's side when known
+    if (game.user_color && plyAnalysis.color !== game.user_color) continue;
+    if (plyAnalysis.class === 'book' || plyAnalysis.class === 'forced') continue;
+    if (!plyAnalysis.best_pv || plyAnalysis.best_pv.length < 3) continue;
+
+    const isCritical =
+      plyAnalysis.turning_point ||
+      plyAnalysis.class === 'blunder' ||
+      plyAnalysis.class === 'miss' ||
+      plyAnalysis.class === 'mistake' ||
+      plyAnalysis.class === 'brilliant' ||
+      plyAnalysis.class === 'great' ||
+      plyAnalysis.ep_loss >= 0.08;
+
+    if (!isCritical) continue;
+
+    const pvSteps = buildPvSteps(fenBefore, plyAnalysis.best_pv.slice(0, 6));
+    if (pvSteps.length < 3) continue;
+
+    const isTactical =
+      plyAnalysis.motifs.length > 0 ||
+      (plyAnalysis.sacrificed_material ?? 0) > 0 ||
+      plyAnalysis.blunder_cause === 'one_move_tactic' ||
+      plyAnalysis.blunder_cause === 'mate' ||
+      plyAnalysis.blunder_cause === 'hung_piece' ||
+      plyAnalysis.ep_loss >= 0.15;
+
+    const opponent = plyAnalysis.color === 'w' ? game.black.name : game.white.name;
+    const moveNum = Math.ceil(move.ply / 2);
+    const category: CalculationCategory = isTactical ? 'tactical' : 'strategic';
+    const targetDepth = Math.min(6, Math.max(3, pvSteps.length));
+
+    drills.push({
+      id: `game:${game.id}:ply:${move.ply}`,
+      title: `Move ${moveNum} vs ${opponent}`,
+      prompt: isTactical
+        ? `Critical tactical moment from your game vs ${opponent}. Calculate the forcing line without moving the pieces.`
+        : `Critical strategic turning point from your game vs ${opponent}. Calculate the strongest continuation.`,
+      fen: fenBefore,
+      sideToMove: plyAnalysis.color,
+      category,
+      source: 'game',
+      difficulty: targetDepth >= 5 ? 'advanced' : targetDepth >= 4 ? 'intermediate' : 'club',
+      targetDepth,
+      referencePvUci: pvSteps.map((s) => s.uci),
+      referencePvSan: pvSteps.map((s) => s.san),
+      referenceScore: plyAnalysis.score_before,
+      themes: plyAnalysis.motifs.length > 0 ? [...plyAnalysis.motifs] : [plyAnalysis.phase, category],
+      origin: {
+        gameId: game.id,
+        ply: move.ply,
+        opponent,
+        playedSan: move.san,
+        mistakeClass: plyAnalysis.class,
+      },
+    });
+  }
+
+  return drills;
+}
+
+/** Convert a multi-move puzzle into a calculation drill. */
+export function drillFromPuzzle(puzzle: Puzzle): CalculationDrill | null {
+  if (!puzzle.moves || puzzle.moves.length < 2) return null;
+  const chess = new Chess(puzzle.fen);
+  let remainingMoves = [...puzzle.moves];
+
+  if (puzzle.convention === 'opponent-first') {
+    const setup = remainingMoves.shift();
+    if (!setup || !uciToMove(chess, setup)) return null;
+  }
+
+  if (remainingMoves.length < 2) return null;
+  const startFen = chess.fen();
+  const pvSteps = buildPvSteps(startFen, remainingMoves.slice(0, 6));
+  if (pvSteps.length < 2) return null;
+
+  const sideToMove = chess.turn() as Color;
+  const difficulty: CalculationDifficulty =
+    puzzle.rating >= 1800 ? 'advanced' : puzzle.rating >= 1350 ? 'intermediate' : 'club';
+
+  return {
+    id: `puzzle:${puzzle.id}`,
+    title: puzzle.origin
+      ? `Game tactic vs ${puzzle.origin.opponent}`
+      : `Tactical calculation (${puzzle.rating})`,
+    prompt: `Visualize the complete ${pvSteps.length}-ply forcing sequence before submitting.`,
+    fen: startFen,
+    sideToMove,
+    category: 'tactical',
+    source: 'puzzle',
+    difficulty,
+    targetDepth: Math.min(6, Math.max(3, pvSteps.length)),
+    referencePvUci: pvSteps.map((s) => s.uci),
+    referencePvSan: pvSteps.map((s) => s.san),
+    referenceScore: { kind: 'cp', value: 250 },
+    themes: puzzle.themes.slice(0, 4),
+    origin: puzzle.origin
+      ? {
+          gameId: puzzle.origin.game_id,
+          ply: puzzle.origin.ply,
+          opponent: puzzle.origin.opponent,
+          mistakeClass: puzzle.origin.mistake_class,
+        }
+      : undefined,
+  };
+}
+
+/** Load calculation drills from the user's analysed games, puzzles, and curated positions. */
+export async function loadCalculationDrills(source: AppSource): Promise<CalculationDrill[]> {
+  const seenFens = new Set<string>();
+  const result: CalculationDrill[] = [];
+
+  const pushUnique = (drill: CalculationDrill) => {
+    const key = drill.fen.split(' ').slice(0, 4).join(' ');
+    if (seenFens.has(key)) return;
+    seenFens.add(key);
+    result.push(drill);
+  };
+
+  // 1. Mine from analysed user games
+  try {
+    const rows = await source.listLibrary({ analysed_only: true, sort: 'newest_first', limit: 25 });
+    for (const row of rows) {
+      if (result.length >= 20) break;
+      try {
+        const [game, analysis] = await Promise.all([source.getGame(row.id), source.getAnalysis(row.id)]);
+        const mined = mineCalculationDrillsFromGame(game, analysis);
+        for (const drill of mined.slice(0, 3)) pushUnique(drill);
+      } catch {
+        // Skip games whose analysis cannot be loaded
+      }
+    }
+  } catch {
+    // Archive may be unavailable in minimal test sources
+  }
+
+  // 2. Pull multi-move tactical puzzles
+  try {
+    const puzzles = await source.listPuzzles({ limit: 20 });
+    for (const puzzle of puzzles) {
+      const drill = drillFromPuzzle(puzzle);
+      if (drill) pushUnique(drill);
+    }
+  } catch {
+    // Puzzles may be empty
+  }
+
+  // 3. Always include curated tactical & strategic drills
+  for (const drill of CURATED_CALCULATION_DRILLS) {
+    pushUnique(drill);
+  }
+
+  return result;
+}
+
+export function loadCalculationStats(): CalculationStats {
+  const empty: CalculationStats = { completed: 0, totalScore: 0, totalDepth: 0, totalLegality: 0, bestScore: 0 };
+  if (typeof localStorage === 'undefined') return empty;
+  try {
+    const raw = localStorage.getItem(STATS_STORAGE_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<CalculationStats>;
+    return {
+      completed: Number(parsed.completed ?? 0) || 0,
+      totalScore: Number(parsed.totalScore ?? 0) || 0,
+      totalDepth: Number(parsed.totalDepth ?? 0) || 0,
+      totalLegality: Number(parsed.totalLegality ?? 0) || 0,
+      bestScore: Number(parsed.bestScore ?? 0) || 0,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function recordCalculationResult(report: CalculationScoreReport): CalculationStats {
+  const current = loadCalculationStats();
+  const next: CalculationStats = {
+    completed: current.completed + 1,
+    totalScore: current.totalScore + report.overallScore,
+    totalDepth: current.totalDepth + report.accuratePlies,
+    totalLegality: current.totalLegality + report.legalityScore,
+    bestScore: Math.max(current.bestScore, report.overallScore),
+  };
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return next;
+}

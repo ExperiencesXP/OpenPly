@@ -85,7 +85,7 @@
   background: var(--accent-soft);
 }
 .nav-item[aria-current='page'] svg {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .nav-item[aria-current='page']::before {
   content: '';
@@ -264,12 +264,12 @@
 
 /* ---- Buttons and fields shared across screens ---- */
 .chip-btn.is-danger {
-  color: #fff;
+  color: var(--on-loss);
   background: var(--loss);
   border-color: transparent;
 }
 .chip-btn.is-danger:hover:not(:disabled) {
-  background: #ee6a5b;
+  filter: brightness(0.92);
 }
 .btn-primary.is-warn {
   background: var(--arrow-orange);
@@ -384,7 +384,7 @@
   color: var(--text);
 }
 .tgl[aria-pressed='true'] svg {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .fchip {
@@ -647,12 +647,13 @@ button.fchip:hover {
 }
 .nav-close {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 0;
+  right: 0;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  /* 24px: the WCAG 2.2 minimum target size (2.5.8). */
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   color: var(--text-faint);
   background: var(--surface);

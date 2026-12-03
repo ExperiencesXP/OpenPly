@@ -19,11 +19,63 @@ use serde::{Deserialize, Serialize};
 use crate::ids::content_ids_for_game;
 use crate::{
     Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin, GameResult, LinkedAccount,
-    Opening, Platform, Player, Result, Speed,
+    Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 11;
+
+/// User's review progress for a game, distinct from engine-analysis coverage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    #[default]
+    Unreviewed,
+    InReview,
+    Reviewed,
+}
+
+/// Persisted per-game review session state: which key moments, variations, and coach explanations
+/// the user has actually examined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewProgress {
+    pub game_id: String,
+    pub status: ReviewStatus,
+    #[serde(default)]
+    pub key_moments_total: u32,
+    #[serde(default)]
+    pub examined_plies: Vec<u32>,
+    #[serde(default)]
+    pub examined_variations: Vec<String>,
+    #[serde(default)]
+    pub examined_explanations: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_ply: Option<u32>,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// What saving a PGN edit did to the game's stored analysis.
+///
+/// An edit that changes what the analysis was computed from (moves, start position, clocks, the
+/// time control or a rating) removes the graded analysis, but engine evaluations describe
+/// positions, not games: every evaluation of a position the edited game still reaches stays
+/// valid. Those are kept so the next analysis run searches only what the edit changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PgnEditAnalysis {
+    /// The stored graded analysis no longer describes the game and was removed.
+    pub invalidated: bool,
+    /// Every position is the same as before (only clocks, ratings or the time control changed).
+    /// The stored evaluations were kept in place, so the game can be regraded without the engine.
+    pub positions_unchanged: bool,
+    /// Plies at the start of the game whose positions are unchanged (the common prefix of the
+    /// old and new move lists from the same start position).
+    pub preserved_plies: u16,
+    /// Position evaluations kept to seed the next analysis run when the moves changed: the
+    /// unchanged prefix plus any later position the edited game still reaches by transposition.
+    pub retained_positions: usize,
+}
 
 /// Provider-specific progress, committed only after an entire successful sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +169,8 @@ pub struct GameQuery {
     pub exclude_tag: Option<String>,
     pub favourite_only: bool,
     pub analysed_only: bool,
+    #[serde(default)]
+    pub review_status: Option<ReviewStatus>,
     /// Inclusive lower bound on `started_at` (Unix ms). Games without a date never match.
     pub started_after: Option<i64>,
     /// Inclusive upper bound on `started_at` (Unix ms). Games without a date never match.
@@ -150,6 +204,13 @@ pub struct GameSummary {
     /// Accuracy (default method) of the user's side, or white's when unknown, if analysed.
     pub accuracy: Option<f64>,
     pub analysis_depth: Option<u16>,
+    /// User's review progress state, distinct from engine analysis coverage.
+    #[serde(default)]
+    pub review_status: ReviewStatus,
+    #[serde(default)]
+    pub review_examined_count: u32,
+    #[serde(default)]
+    pub review_total_count: u32,
 }
 
 #[derive(Debug)]
@@ -295,10 +356,38 @@ CREATE TABLE IF NOT EXISTS review_bookmarks (
 );
 "#;
 
+/// Resumable review sessions: tracks which key moments, variations, and coach explanations the
+/// user has actually examined, independent of engine-analysis coverage.
+const SCHEMA_V9: &str = r#"
+CREATE TABLE IF NOT EXISTS review_progress (
+    game_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    key_moments_total INTEGER NOT NULL DEFAULT 0,
+    examined_plies TEXT NOT NULL DEFAULT '[]',
+    examined_variations TEXT NOT NULL DEFAULT '[]',
+    examined_explanations TEXT NOT NULL DEFAULT '[]',
+    last_ply INTEGER,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_progress_status ON review_progress(status);
+"#;
+
+/// Engine evaluations kept across a PGN edit that changed the moves: the positions the edited
+/// game still reaches, keyed by FEN and seeding the next analysis run. Cleared as soon as full
+/// evals for the edited game are stored. One row per (game, engine profile), shaped like `evals`.
+const SCHEMA_V10: &str = r#"
+CREATE TABLE IF NOT EXISTS retained_evals (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (game_id, profile_id)
+);
+"#;
+
 /// Content revisions (see [`GameRevision`]). One counter shared by games and analyses; the
 /// triggers stamp a row on insert and whenever an update changes its content, so a re-import that
 /// stores an identical row keeps its revision and the caches keyed by it stay warm.
-const SCHEMA_V9_REVISIONS: &str = r#"
+const SCHEMA_V11_REVISIONS: &str = r#"
 CREATE TABLE IF NOT EXISTS revision_counter (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     value INTEGER NOT NULL
@@ -538,8 +627,26 @@ impl Archive {
             .optional()?)
     }
 
-    /// Save a parsed edit and preserve the original in the same transaction.
+    /// Save a parsed edit and preserve the original in the same transaction. Returns whether the
+    /// stored analysis was invalidated; [`Archive::save_game_pgn_with_outcome`] says what was kept.
     pub fn save_game_pgn(&self, previous: &Game, edited: &Game) -> Result<bool> {
+        Ok(self
+            .save_game_pgn_with_outcome(previous, edited)?
+            .invalidated)
+    }
+
+    /// Save a parsed edit and preserve the original in the same transaction.
+    ///
+    /// When the edit invalidates the graded analysis, only the analysis is dropped outright. If
+    /// every position is unchanged the evaluations stay where they are. Otherwise each stored
+    /// evaluation of a position the edited game still reaches (the unchanged prefix, and later
+    /// positions reached again by transposition) moves to the retained store, which seeds the
+    /// next run (see [`Archive::get_retained_evals`]); the rest are discarded.
+    pub fn save_game_pgn_with_outcome(
+        &self,
+        previous: &Game,
+        edited: &Game,
+    ) -> Result<PgnEditAnalysis> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let stored = self.stored_game(&previous.id)?;
         if stored.pgn != previous.pgn || stored.updated_at != previous.updated_at {
@@ -560,15 +667,99 @@ impl Archive {
             rusqlite::params![game.id.as_str(), stored.pgn],
         )?;
         self.replace_row(&tx, &game)?;
+        let mut outcome = PgnEditAnalysis {
+            invalidated: analysis_invalidated,
+            ..PgnEditAnalysis::default()
+        };
         if analysis_invalidated {
+            // `previous` is the stored version (checked above): the one the stored evals describe.
+            let edit = PositionEdit::between(previous, &game);
+            outcome.positions_unchanged = edit.unchanged;
+            outcome.preserved_plies = edit.preserved_plies();
             tx.execute(
                 "DELETE FROM analyses WHERE game_id = ?1",
                 [game.id.as_str()],
             )?;
-            tx.execute("DELETE FROM evals WHERE game_id = ?1", [game.id.as_str()])?;
+            if !edit.unchanged {
+                outcome.retained_positions = self.retain_evals(&tx, &game.id, &edit)?;
+            }
         }
         tx.commit()?;
-        Ok(analysis_invalidated)
+        Ok(outcome)
+    }
+
+    /// Move the still-valid evaluations of an edited game from `evals` (and an earlier edit's
+    /// retained store) into the retained store, dropping the rest. Returns how many were kept.
+    fn retain_evals(&self, conn: &Connection, id: &GameId, edit: &PositionEdit) -> Result<usize> {
+        let mut by_profile: Vec<(String, GameEvals)> = Vec::new();
+        for (table, aligned) in [("evals", true), ("retained_evals", false)] {
+            let mut statement = conn.prepare(&format!(
+                "SELECT profile_id, json FROM {table} WHERE game_id = ?1 ORDER BY profile_id"
+            ))?;
+            let rows = statement.query_map([id.as_str()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (profile_id, json) = row?;
+                let Ok(evals) = serde_json::from_str::<GameEvals>(&json) else {
+                    continue;
+                };
+                let kept = edit.retain(&evals.positions, aligned);
+                match by_profile
+                    .iter_mut()
+                    .find(|(stored, _)| *stored == profile_id)
+                {
+                    Some((_, existing)) => existing.positions.extend(kept),
+                    None => by_profile.push((
+                        profile_id,
+                        GameEvals {
+                            game_id: id.clone(),
+                            profile: evals.profile,
+                            positions: kept,
+                        },
+                    )),
+                }
+            }
+        }
+        conn.execute("DELETE FROM evals WHERE game_id = ?1", [id.as_str()])?;
+        conn.execute(
+            "DELETE FROM retained_evals WHERE game_id = ?1",
+            [id.as_str()],
+        )?;
+        let mut retained = 0;
+        for (profile_id, mut evals) in by_profile {
+            evals.positions = deepest_per_position(evals.positions);
+            if evals.positions.is_empty() {
+                continue;
+            }
+            retained += evals.positions.len();
+            conn.execute(
+                "INSERT INTO retained_evals (game_id, profile_id, json) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id.as_str(), profile_id, serde_json::to_string(&evals)?],
+            )?;
+        }
+        Ok(retained)
+    }
+
+    /// Evaluations kept from before a PGN edit that changed the moves, for every engine profile,
+    /// shallowest first (so a consumer that lets the last match win takes the deepest). They are
+    /// keyed by FEN, not by ply: positions the edited game reaches, in no particular game order.
+    /// Empty once the game has been analysed again (storing evals clears them).
+    pub fn get_retained_evals(&self, id: &GameId) -> Result<Vec<PositionEval>> {
+        let Some(primary) = self.resolve_id(id.as_str())? else {
+            return Ok(Vec::new());
+        };
+        let mut statement = self
+            .conn
+            .prepare("SELECT json FROM retained_evals WHERE game_id = ?1 ORDER BY profile_id")?;
+        let rows = statement.query_map([primary.as_str()], |row| row.get::<_, String>(0))?;
+        let mut positions = Vec::new();
+        for json in rows {
+            let evals: GameEvals = serde_json::from_str(&json?)?;
+            positions.extend(evals.positions);
+        }
+        positions.sort_by_key(|position| position.depth);
+        Ok(positions)
     }
 
     /// Resolve any known id (primary or alternate) to the stored primary id.
@@ -611,8 +802,8 @@ impl Archive {
         let mut listed = Vec::new();
         self.for_each_listed(query, |row| {
             let revision = GameRevision {
-                game: row.get(21)?,
-                analysis: row.get(22)?,
+                game: row.get(24)?,
+                analysis: row.get(25)?,
             };
             listed.push((read_summary(row)?, revision));
             Ok(())
@@ -628,7 +819,8 @@ impl Archive {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, g.revision, an.revision
+            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
+                    g.revision, an.revision
              FROM games g
              LEFT JOIN analyses an ON an.rowid = (
                  SELECT a2.rowid FROM analyses a2
@@ -636,6 +828,7 @@ impl Archive {
                  ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
              )
+             LEFT JOIN review_progress rp ON rp.game_id = g.id
              WHERE {filter}
              ORDER BY {order}
              LIMIT ? OFFSET ?"
@@ -654,7 +847,9 @@ impl Archive {
 
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
         let (filter, values) = filter_clause(query);
-        let sql = format!("SELECT COUNT(*) FROM games g WHERE {filter}");
+        let sql = format!(
+            "SELECT COUNT(*) FROM games g LEFT JOIN review_progress rp ON rp.game_id = g.id WHERE {filter}"
+        );
         let count: i64 = self
             .conn
             .query_row(&sql, params_from_iter(values.iter()), |row| row.get(0))?;
@@ -714,6 +909,11 @@ impl Archive {
                  depth = excluded.depth
              WHERE excluded.depth >= evals.depth",
             rusqlite::params![primary.as_str(), stored.profile.id, depth, json],
+        )?;
+        // Full evals for the current moves supersede anything kept from before an edit.
+        self.conn.execute(
+            "DELETE FROM retained_evals WHERE game_id = ?1",
+            [primary.as_str()],
         )?;
         Ok(())
     }
@@ -811,6 +1011,10 @@ impl Archive {
                 evals_depth,
                 evals_json
             ],
+        )?;
+        tx.execute(
+            "DELETE FROM retained_evals WHERE game_id = ?1",
+            [evals_primary.as_str()],
         )?;
 
         let mut stored_analysis = analysis.clone();
@@ -1061,7 +1265,10 @@ impl Archive {
     }
 
     /// Read many cached position answers in chunked queries rather than one query per FEN.
-    pub fn get_cached_positions(&self, keys: &[String]) -> Result<HashMap<String, serde_json::Value>> {
+    pub fn get_cached_positions(
+        &self,
+        keys: &[String],
+    ) -> Result<HashMap<String, serde_json::Value>> {
         let mut out = HashMap::new();
         if keys.is_empty() {
             return Ok(out);
@@ -1073,9 +1280,10 @@ impl Archive {
                 .join(", ");
             let sql = format!("SELECT fen, json FROM position_cache WHERE fen IN ({placeholders})");
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
+            let rows = stmt
+                .query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
             for row in rows {
                 let (key, raw) = row?;
                 if let Ok(value) = serde_json::from_str(&raw) {
@@ -1209,6 +1417,110 @@ impl Archive {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Return the persisted review session progress for one game, if any.
+    pub fn get_review_progress(&self, game_id: &str) -> Result<Option<ReviewProgress>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT game_id, status, key_moments_total, examined_plies, examined_variations,
+                        examined_explanations, last_ply, updated_at
+                 FROM review_progress
+                 WHERE game_id = ?1",
+                [game_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, Option<i64>>(6)?,
+                        row.get::<_, i64>(7)?,
+                    ))
+                },
+            )
+            .optional()?;
+        match row {
+            Some(r) => Ok(Some(parse_review_progress(r)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Return all persisted review sessions, newest first.
+    pub fn list_review_progress(&self) -> Result<Vec<ReviewProgress>> {
+        let mut statement = self.conn.prepare(
+            "SELECT game_id, status, key_moments_total, examined_plies, examined_variations,
+                    examined_explanations, last_ply, updated_at
+             FROM review_progress
+             ORDER BY updated_at DESC, game_id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, i64>(7)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(parse_review_progress(row?)?);
+        }
+        Ok(out)
+    }
+
+    /// Persist or update one game's review session progress.
+    pub fn save_review_progress(&self, progress: &ReviewProgress, now_ms: i64) -> Result<()> {
+        let status = enum_text(&progress.status)?;
+        let examined_plies = serde_json::to_string(&progress.examined_plies)?;
+        let examined_variations = serde_json::to_string(&progress.examined_variations)?;
+        let examined_explanations = serde_json::to_string(&progress.examined_explanations)?;
+        let updated_at = if progress.updated_at > 0 {
+            progress.updated_at
+        } else {
+            now_ms
+        };
+        self.conn.execute(
+            "INSERT INTO review_progress
+                (game_id, status, key_moments_total, examined_plies, examined_variations,
+                 examined_explanations, last_ply, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(game_id) DO UPDATE SET
+                status = excluded.status,
+                key_moments_total = excluded.key_moments_total,
+                examined_plies = excluded.examined_plies,
+                examined_variations = excluded.examined_variations,
+                examined_explanations = excluded.examined_explanations,
+                last_ply = excluded.last_ply,
+                updated_at = excluded.updated_at",
+            rusqlite::params![
+                progress.game_id,
+                status,
+                i64::from(progress.key_moments_total),
+                examined_plies,
+                examined_variations,
+                examined_explanations,
+                progress.last_ply.map(i64::from),
+                updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Delete persisted review progress for one game (resets it to unreviewed).
+    pub fn delete_review_progress(&self, game_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM review_progress WHERE game_id = ?1",
+            [game_id],
+        )?;
         Ok(())
     }
 
@@ -1434,6 +1746,102 @@ impl Archive {
     }
 }
 
+/// How a PGN edit changed a game's positions, for deciding which evaluations stay valid.
+struct PositionEdit {
+    /// Same start position and the same moves: every position is unchanged.
+    unchanged: bool,
+    /// Leading positions (index 0 = start, i = after ply i) identical in both games, or `None`
+    /// when the start position changed.
+    prefix: Option<usize>,
+    /// Position keys of every position the edited game reaches.
+    reached: std::collections::HashSet<String>,
+}
+
+impl PositionEdit {
+    fn between(before: &Game, after: &Game) -> PositionEdit {
+        let same_start = start_fen(before) == start_fen(after);
+        let common = before
+            .moves
+            .iter()
+            .zip(&after.moves)
+            .take_while(|(old, new)| old.uci == new.uci)
+            .count();
+        let unchanged = same_start && common == before.moves.len() && common == after.moves.len();
+        let reached = std::iter::once(start_fen(after))
+            .chain(after.moves.iter().map(|record| record.fen_after.as_str()))
+            .map(position_key)
+            .collect();
+        PositionEdit {
+            unchanged,
+            prefix: same_start.then_some(common),
+            reached,
+        }
+    }
+
+    fn preserved_plies(&self) -> u16 {
+        self.prefix
+            .map_or(0, |plies| u16::try_from(plies).unwrap_or(u16::MAX))
+    }
+
+    /// The evaluations in `positions` that still describe a position of the edited game.
+    /// `aligned` evals are indexed like the pre-edit game, so the unchanged prefix is kept by
+    /// index; every other position is kept when the edited game reaches the same position.
+    /// Positions never analysed (no lines) carry nothing worth keeping.
+    fn retain(&self, positions: &[PositionEval], aligned: bool) -> Vec<PositionEval> {
+        positions
+            .iter()
+            .enumerate()
+            .filter(|(index, eval)| {
+                !eval.lines.is_empty()
+                    && ((aligned && self.prefix.is_some_and(|prefix| *index <= prefix))
+                        || self.reached.contains(&position_key(&eval.fen)))
+            })
+            .map(|(_, eval)| eval.clone())
+            .collect()
+    }
+}
+
+fn start_fen(game: &Game) -> &str {
+    match game.initial_fen.trim() {
+        "" => START_FEN,
+        fen => fen,
+    }
+}
+
+/// Placement, side to move, castling rights and en-passant square: what an engine evaluation of
+/// a FEN depends on, short of the move counters. The analysis runner matches seeds with its own
+/// (stricter) key, so a coarse match here can only keep an evaluation it then declines to use.
+fn position_key(fen: &str) -> String {
+    fen.split_ascii_whitespace()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// One evaluation per position (the deepest; on a tie the one with more lines), in a stable order.
+fn deepest_per_position(positions: Vec<PositionEval>) -> Vec<PositionEval> {
+    let mut best: Vec<PositionEval> = Vec::with_capacity(positions.len());
+    let mut index: HashMap<String, usize> = HashMap::with_capacity(positions.len());
+    for eval in positions {
+        let key = eval.fen.trim().to_string();
+        match index.get(&key) {
+            Some(&slot) => {
+                let existing = &best[slot];
+                if eval.depth > existing.depth
+                    || (eval.depth == existing.depth && eval.lines.len() > existing.lines.len())
+                {
+                    best[slot] = eval;
+                }
+            }
+            None => {
+                index.insert(key, best.len());
+                best.push(eval);
+            }
+        }
+    }
+    best
+}
+
 fn migrate(conn: &Connection) -> Result<()> {
     let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if found > SCHEMA_VERSION {
@@ -1498,6 +1906,12 @@ fn migrate(conn: &Connection) -> Result<()> {
             }
         }
         if found < 9 {
+            tx.execute_batch(SCHEMA_V9)?;
+        }
+        if found < 10 {
+            tx.execute_batch(SCHEMA_V10)?;
+        }
+        if found < 11 {
             for table in ["games", "analyses"] {
                 if table_exists(&tx, table)? && !column_exists(&tx, table, "revision")? {
                     tx.execute_batch(&format!(
@@ -1506,7 +1920,7 @@ fn migrate(conn: &Connection) -> Result<()> {
                 }
             }
             if table_exists(&tx, "games")? && table_exists(&tx, "analyses")? {
-                tx.execute_batch(SCHEMA_V9_REVISIONS)?;
+                tx.execute_batch(SCHEMA_V11_REVISIONS)?;
             }
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -1839,6 +2253,19 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
     if query.analysed_only {
         clauses.push("EXISTS (SELECT 1 FROM analyses a WHERE a.game_id = g.id)".into());
     }
+    if let Some(status) = query.review_status {
+        match status {
+            ReviewStatus::Unreviewed => {
+                clauses.push("(rp.status IS NULL OR rp.status = 'unreviewed')".into());
+            }
+            ReviewStatus::InReview => {
+                clauses.push("rp.status = 'in_review'".into());
+            }
+            ReviewStatus::Reviewed => {
+                clauses.push("rp.status = 'reviewed'".into());
+            }
+        }
+    }
     if let Some(after) = query.started_after {
         clauses.push("g.started_at >= ?".into());
         values.push(Value::Integer(after));
@@ -1863,6 +2290,38 @@ fn escape_like(value: &str) -> String {
         .replace('_', "\\_")
 }
 
+#[allow(clippy::type_complexity)]
+fn parse_review_progress(
+    row: (String, String, i64, String, String, String, Option<i64>, i64),
+) -> Result<ReviewProgress> {
+    let (
+        game_id,
+        status_raw,
+        key_moments_total,
+        examined_plies_raw,
+        examined_variations_raw,
+        examined_explanations_raw,
+        last_ply,
+        updated_at,
+    ) = row;
+    let status = enum_from_text::<ReviewStatus>(&status_raw).unwrap_or(ReviewStatus::Unreviewed);
+    let examined_plies: Vec<u32> = serde_json::from_str(&examined_plies_raw).unwrap_or_default();
+    let examined_variations: Vec<String> =
+        serde_json::from_str(&examined_variations_raw).unwrap_or_default();
+    let examined_explanations: Vec<u32> =
+        serde_json::from_str(&examined_explanations_raw).unwrap_or_default();
+    Ok(ReviewProgress {
+        game_id,
+        status,
+        key_moments_total: key_moments_total.max(0) as u32,
+        examined_plies,
+        examined_variations,
+        examined_explanations,
+        last_ply: last_ply.map(|p| p.max(0) as u32),
+        updated_at,
+    })
+}
+
 fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let platform: String = row.get(1)?;
     let white_rating: Option<i64> = row.get(3)?;
@@ -1880,6 +2339,9 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let origin_json: Option<String> = row.get(18)?;
     let analysis_json: Option<String> = row.get(19)?;
     let owner_side: String = row.get(20)?;
+    let review_status_raw: Option<String> = row.get(21)?;
+    let examined_plies_raw: Option<String> = row.get(22)?;
+    let key_moments_total: Option<i64> = row.get(23)?;
 
     let owner_side: OwnerSide = enum_from_text(&owner_side)?;
     let user_color = match owner_side {
@@ -1907,6 +2369,17 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         side.overall
     });
 
+    let review_status = review_status_raw
+        .as_deref()
+        .and_then(|raw| enum_from_text::<ReviewStatus>(raw).ok())
+        .unwrap_or(ReviewStatus::Unreviewed);
+    let review_examined_count = examined_plies_raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Vec<u32>>(raw).ok())
+        .map(|plies| plies.len() as u32)
+        .unwrap_or(0);
+    let review_total_count = key_moments_total.unwrap_or(0).max(0) as u32;
+
     Ok(GameSummary {
         id: GameId(row.get(0)?),
         platform: enum_from_text(&platform)?,
@@ -1932,6 +2405,9 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         favourite: favourite != 0,
         accuracy,
         analysis_depth: analysis.map(|head| head.depth),
+        review_status,
+        review_examined_count,
+        review_total_count,
     })
 }
 
@@ -1953,11 +2429,18 @@ mod settings_tests {
         let path = dir.path().join("archive.sqlite");
         let archive = Archive::open(&path).unwrap();
         archive.set_setting("theme", &json!("dark")).unwrap();
-        archive.conn.execute_batch(
-            "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
+        archive
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
              BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
-        ).unwrap();
-        assert!(archive.set_settings(&[("theme", json!("light")), ("voice", json!(true))]).is_err());
+            )
+            .unwrap();
+        assert!(
+            archive
+                .set_settings(&[("theme", json!("light")), ("voice", json!(true))])
+                .is_err()
+        );
         drop(archive);
 
         let archive = Archive::open(&path).unwrap();

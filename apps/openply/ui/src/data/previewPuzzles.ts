@@ -46,7 +46,7 @@ export class PreviewPuzzleStore {
       && (!query.theme || puzzle.themes.includes(query.theme))
       && (query.min_rating === undefined || puzzle.rating >= query.min_rating)
       && (query.max_rating === undefined || puzzle.rating <= query.max_rating)
-      && (query.due_before === undefined || (this.reviews.get(puzzle.id)?.dueAt ?? Number.POSITIVE_INFINITY) <= query.due_before),
+      && (query.due_before === undefined || (this.reviews.get(puzzle.id)?.dueAt ?? (query.include_unseen && puzzle.source === 'game' ? 0 : Number.POSITIVE_INFINITY)) <= query.due_before),
     ).sort((a, b) => a.rating - b.rating || a.id.localeCompare(b.id)).slice(0, query.limit);
   }
 

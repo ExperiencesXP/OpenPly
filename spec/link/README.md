@@ -104,7 +104,8 @@ what OpenSkak's existing request/response client already resolves.
 | `archive.push` | `archive.push {envelope}` | `archive.ack {results:[{gameId, status, error?}]}`, status ∈ `inserted\|duplicate\|updated\|failed` |
 | `archive.query` | `archive.has {gameIds}` (alias `archive.query`) | `archive.has.result {games:[{gameId, present, analysedDepth?, profile?}]}` |
 | `analysis.fetch` | `analysis.get {gameId}` (alias `analysis.fetch`) | `analysis.result {gameId, present, profile?, depth?, complete?, evals?}` |
-| `insights.summary` | `insights.summary {limit?}` | `insights.summary.result {generatedAt, counts, insights}` |
+| `insights.summary` | `insights.summary {limit?}` | `insights.summary.result {generatedAt, counts, insights, record?}` |
+| `game.status` | `game.status {gameIds}` | `game.status.result {games:[{gameId, state, analysedDepth?, complete?, active?}]}` |
 | `app.open` | `app.open {route}` | `app.ack {opened:true, route}` |
 | `live.sealed` | `live.begin` / `live.ply` / `live.end` / `live.abandon` | `live.ack` (see below) |
 
@@ -120,8 +121,64 @@ v2 invariants:
   and does not abort the rest.
 * **No unasked data.** `analysis.get` answers for exactly the id it was given. The host never
   returns PGN, evals or insights for games the extension did not ask about by id.
-* **Insights are placeholders with a final shape.** `counts` are real; `insights` is currently
-  empty and the shape is frozen so the extension can ship first.
+* **Insights come from OpenPly's insights engine** (see below). The five original claim fields
+  are unchanged; everything else in the answer is optional and additive.
+* **A host without a capability does not answer its method.** A client checks `hello.capabilities`
+  before calling, and falls back (or hides the feature) when the name is missing; the host answers
+  an unknown method with `unsupported_message`.
+
+### insights.summary
+
+`counts.games` and `counts.analysed` cover the whole archive; `counts.insights` is how many claims
+qualified before `limit` (1–10, default 10) was applied. Claims are ordered:
+
+1. OpenPly's **"work on next"** items, by `focusRank` (at most three; they may be `emerging`);
+2. other **established** claims (n ≥ 20, Benjamini-Hochberg screened), by `ratingPoints`.
+
+Resolved and stale claims, neutral observations, and claims with no counterpart among the eight
+wire `dimension`s (colour/speed/hour splits, rating trends) stay in the app. The mapping:
+
+| OpenPly claim id | `dimension` |
+| --- | --- |
+| `openings:*`, `phases:accuracy:opening` | `opening` |
+| `phases:accuracy:middlegame`, `errors:rushed:*`, `trends:accuracy:*` | `calculation` |
+| `phases:accuracy:endgame`, `errors:cause:endgame_technique` | `endgame` |
+| other `errors:cause:*`, `trends:blunders:*` | `tactics` |
+| `errors:pressure:*`, `time:*` | `time_pressure` |
+| `conversion:winning:*` | `conversion` |
+| `conversion:losing:*` | `recovery` |
+
+`kind` is `trend` for `trends:*` claims, else `strength` or `weakness`. `text` is the claim's
+plain-English body (numbers and sample size included). `gameIds` lists the most telling games
+first and is capped at 50; `gameCount` is the full number. Additive fields (contract 2): `title`,
+`action`, `status` (`established`/`emerging`), `focusRank`, `ratingPoints`, `gameCount`, and the
+top-level `record {wins, draws, losses, accuracy?, recentAccuracy?, previousAccuracy?}` — the
+archive owner's results, absent when no game can be attributed to them.
+
+The host computes the report with the accuracy method chosen in the app and reuses it for up to
+ten minutes while the archive's game and analysis counts do not change.
+
+### game.status
+
+Where each named game stands, for the badges the extension shows beside a game:
+
+| `state` | Meaning |
+| --- | --- |
+| `not_archived` | OpenPly does not hold the game |
+| `archived` | stored, no analysis and none pending |
+| `queued` | waiting (`active:false`) or being analysed (`active:true`); `analysedDepth` is set when an earlier pass is already stored |
+| `review_ready` | a stored analysis can be opened; `complete` says whether it reached its target depth |
+
+Same id rules and 500-id cap as `archive.has`, one entry per id in request order. `queued` comes
+from two places: the app's analysis queue, which the app publishes into the shared archive on every
+change (setting `link.analysis_queue`, `{updatedAt, active[], queued[]}`; ignored once two hours
+stale, cleared when the app starts), and reviews the host itself queued after `live.end`. A host
+without `game.status` still answers `archive.has`, from which a client can tell `archived` from
+`review_ready` but never `queued`.
+
+The fair-play rule is unchanged: a game in progress has no game id on the host side (the sealed
+store is keyed by `liveId`), and the extension never asks about one. After `live.end`, the game
+reads as `queued` until its review is stored.
 
 ### live.sealed — the fair-play contract
 
@@ -215,16 +272,18 @@ scalars. Problems are reported per profile in `hello.configErrors` and that prof
 Data directory (`org.OpenPly.OpenPly`): archive `openply.sqlite` (WAL, shared with the GUI),
 `engines.json`, `logs/link.log`, and the generated native-messaging manifest.
 
-Settings read by the host from the archive: `link.sealed_live` (bool, default false) and
-`engine.profile_id` (the default profile for queued reviews).
+Settings read by the host from the archive: `link.sealed_live` (bool, default false),
+`engine.profile_id` (the default profile for queued reviews), `accuracy_method` (the app's
+accuracy formula, for insights) and `link.analysis_queue` (written by the app, see
+`game.status`).
 
 ## 8. Compact summary of the golden transcripts
 
 | File | Covers |
 | --- | --- |
 | `v1-session.json` | handshake, ping, one streamed analysis, cancel-after-done, `forbidden_override`, unsupported `analyzeGame` |
-| `v2-session.json` | handshake with capabilities, push + ack, archive.has, analysis.get with evals, insights.summary, app.open |
-| `v2-live.json` | begin, two plies, end, then a ply after the game ended (refused) |
+| `v2-session.json` | handshake with capabilities, push + ack, archive.has, game.status (three states), analysis.get with evals, insights.summary with a focus item and record, app.open |
+| `v2-live.json` | begin, two plies, end, game.status reads `queued`, then a ply after the game ended (refused) |
 | `errors.json` | handshake_required, protocol_mismatch, v2-on-v1, unknown_profile, stamp_mismatch, invalid FEN, unknown field, unknown type |
 | `unconfigured-host.json` | honest hello with a config error, then unknown_profile and disabled |
 

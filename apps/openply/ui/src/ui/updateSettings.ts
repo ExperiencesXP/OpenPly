@@ -8,6 +8,7 @@ import type {
 } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { escapeHtml as esc, icons } from './icons';
+import { formatMediumDate } from '../i18n';
 
 export interface UpdateSectionState {
   status: UpdaterStatus | null;
@@ -83,7 +84,7 @@ function formatDate(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return formatMediumDate(d.getTime());
 }
 
 function effectiveMode(s: ReviewSettings): UpdateMode {
