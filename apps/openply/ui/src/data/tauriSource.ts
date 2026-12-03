@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { LibraryFilters } from '../logic/library';
 import type {
   Account,
   AccountPlatform,
@@ -82,9 +83,11 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     player: query.player?.trim() ? query.player.trim() : null,
     opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
     tag: query.tag ?? null,
+    required_tags: query.required_tags ?? [],
     exclude_tag: query.exclude_tag ?? null,
     favourite_only: query.favourite_only ?? false,
     analysed_only: query.analysed_only ?? false,
+    unanalysed_only: query.unanalysed_only ?? false,
     started_after: query.started_after ?? null,
     started_before: query.started_before ?? null,
     sort: query.sort ?? null,
@@ -122,6 +125,26 @@ export class TauriSource implements AppSource {
 
   countLibrary(query: GameQuery): Promise<number> {
     return call<number>('count_games', { query: wireQuery(query) });
+  }
+
+  setLibraryFavourites(ids: readonly string[], favourite: boolean): Promise<void> {
+    return call<void>('set_library_favourites', { ids, favourite });
+  }
+
+  listLibraryTags(): Promise<string[]> {
+    return call<string[]>('list_library_tags');
+  }
+
+  editLibraryTag(ids: readonly string[], tag: string, add: boolean): Promise<void> {
+    return call<void>('edit_library_tag', { ids, tag, add });
+  }
+
+  listLibraryCollections(): Promise<Record<string, Partial<LibraryFilters>>> {
+    return call('list_library_collections');
+  }
+
+  saveLibraryCollection(name: string, filters: LibraryFilters | null): Promise<void> {
+    return call<void>('save_library_collection', { name, filters });
   }
 
   getGame(id: string): Promise<Game> {

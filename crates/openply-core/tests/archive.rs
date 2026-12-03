@@ -732,6 +732,90 @@ fn seeded() -> (tempfile::TempDir, Archive) {
 }
 
 #[test]
+fn library_tags_match_case_insensitively_and_bulk_edits_roll_back() {
+    let (_dir, archive) = seeded();
+    let first = GameId("chesscom:1".into());
+    let second = GameId("lichess:2".into());
+    let both = [first.clone(), second.clone()];
+    let first_tags = archive.get_game(&first).unwrap().unwrap().tags;
+    let second_tags = archive.get_game(&second).unwrap().unwrap().tags;
+
+    archive.edit_library_tag(&both, " Prep ", true).unwrap();
+    archive.edit_library_tag(&both, "prep", true).unwrap();
+    assert_eq!(
+        archive
+            .library_tags()
+            .unwrap()
+            .iter()
+            .filter(|name| *name == "Prep")
+            .count(),
+        1
+    );
+    let query = GameQuery {
+        tag: Some("PREP".into()),
+        unanalysed_only: true,
+        ..GameQuery::default()
+    };
+    assert_eq!(archive.count_games(&query).unwrap(), 1);
+    assert_eq!(archive.list_games(&query).unwrap()[0].id, first);
+    assert_eq!(
+        archive.get_game(&first).unwrap().unwrap().tags,
+        [first_tags.clone(), vec!["Prep".into()]].concat()
+    );
+
+    let invalid_selection = [first.clone(), GameId("missing".into())];
+    assert!(
+        archive
+            .edit_library_tag(&invalid_selection, "Prep", false)
+            .is_err()
+    );
+    assert!(archive.set_favourites(&invalid_selection, false).is_err());
+    assert_eq!(archive.count_games(&query).unwrap(), 1);
+    assert!(archive.get_game(&first).unwrap().unwrap().favourite);
+    assert!(archive.edit_library_tag(&both, "Practice", true).is_err());
+
+    archive.edit_library_tag(&both, "prep", false).unwrap();
+    archive.set_favourites(&both, true).unwrap();
+    assert_eq!(archive.get_game(&first).unwrap().unwrap().tags, first_tags);
+    assert_eq!(
+        archive.get_game(&second).unwrap().unwrap().tags,
+        second_tags
+    );
+    assert_eq!(archive.count_games(&query).unwrap(), 0);
+    let favourites = GameQuery {
+        favourite_only: true,
+        ..GameQuery::default()
+    };
+    assert_eq!(archive.count_games(&favourites).unwrap(), 2);
+}
+
+#[test]
+fn named_library_filters_survive_reopening_and_delete_independently() {
+    let (dir, archive) = open_temp();
+    let filters = serde_json::json!({"speed": "rapid", "colour": "b", "ownerResult": "loss"});
+    let other = serde_json::json!({"player": "Alice", "unanalysed": true});
+    archive
+        .save_library_collection(" Rapid losses as Black ", Some(&filters))
+        .unwrap();
+    archive
+        .save_library_collection("Alice", Some(&other))
+        .unwrap();
+    drop(archive);
+    let archive = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
+    assert_eq!(
+        archive.library_collections().unwrap()["Rapid losses as Black"],
+        filters
+    );
+    archive
+        .save_library_collection("Rapid losses as Black", None)
+        .unwrap();
+    assert_eq!(
+        archive.library_collections().unwrap(),
+        [("Alice".to_owned(), other)].into()
+    );
+}
+
+#[test]
 fn list_filters_sort_and_page() {
     let (_dir, archive) = seeded();
     let q = GameQuery::default();

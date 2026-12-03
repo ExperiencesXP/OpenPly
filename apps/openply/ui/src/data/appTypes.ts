@@ -1,3 +1,4 @@
+import type { LibraryFilters } from '../logic/library';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   Arrow,
@@ -68,9 +69,11 @@ export interface GameQuery {
   player?: string | null;
   opening_eco?: string | null;
   tag?: string | null;
+  required_tags?: string[];
   exclude_tag?: string | null;
   favourite_only?: boolean;
   analysed_only?: boolean;
+  unanalysed_only?: boolean;
   started_after?: number | null;
   started_before?: number | null;
   sort?: GameSort | null;
@@ -313,6 +316,11 @@ export interface AppSource extends ReviewSource {
   countLibrary(query: GameQuery): Promise<number>;
   /** Needs the `set_favourite` command; rejects when the backend does not have it yet. */
   setFavourite(id: string, favourite: boolean): Promise<void>;
+  setLibraryFavourites?(ids: readonly string[], favourite: boolean): Promise<void>;
+  listLibraryTags?(): Promise<string[]>;
+  editLibraryTag?(ids: readonly string[], tag: string, add: boolean): Promise<void>;
+  listLibraryCollections?(): Promise<Record<string, Partial<LibraryFilters>>>;
+  saveLibraryCollection?(name: string, filters: LibraryFilters | null): Promise<void>;
 
   getEditablePgn(id: string): Promise<EditablePgn>;
   saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome>;
