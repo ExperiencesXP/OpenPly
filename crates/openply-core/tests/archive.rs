@@ -29,6 +29,61 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
 }
 
 #[test]
+fn upgrading_a_populated_v7_archive_preserves_user_data() {
+    let (dir, archive) = open_temp();
+    let path = dir.path().join("archive.sqlite");
+    let mut incoming = game("chesscom:upgrade");
+    incoming.pgn = "1. e4 e5 2. Nf3 Nc6 *".into();
+    let id = archive.upsert_game(&incoming).unwrap().game_id;
+    let original = archive.get_game(&id).unwrap().unwrap();
+    let mut edited = original.clone();
+    edited.pgn = "[White \"Alice\"]\n\n1. e4 e5 2. Nf3 Nc6 *".into();
+    archive.save_game_pgn(&original, &edited).unwrap();
+    archive.set_favourite(&id, true).unwrap();
+    archive
+        .set_setting("theme", &serde_json::json!("light"))
+        .unwrap();
+    let saved_analysis = analysis(id.as_str(), AnalysisStatus::Complete, 18, None, None);
+    archive.put_analysis(&saved_analysis).unwrap();
+    drop(archive);
+
+    // V8 added this column. Remove it so opening the archive must run that migration.
+    {
+        let legacy = rusqlite::Connection::open(&path).unwrap();
+        legacy
+            .execute_batch("ALTER TABLE games DROP COLUMN owner_override; PRAGMA user_version = 7;")
+            .unwrap();
+    }
+
+    let upgraded = Archive::open(&path).unwrap();
+    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
+    let game = upgraded.get_game(&id).unwrap().unwrap();
+    assert_eq!(game.pgn, edited.pgn);
+    assert!(game.favourite);
+    assert_eq!(upgraded.original_pgn(&id).unwrap(), Some(original.pgn));
+    assert_eq!(
+        upgraded.get_analysis(&id, None).unwrap(),
+        Some(saved_analysis)
+    );
+    assert_eq!(
+        upgraded.get_setting("theme").unwrap(),
+        Some(serde_json::json!("light"))
+    );
+    assert_eq!(upgraded.get_game_owner_override(&id).unwrap(), None);
+    upgraded
+        .set_game_owner_override(&id, Some(OwnerSide::Black))
+        .unwrap();
+    drop(upgraded);
+
+    let reopened = Archive::open(&path).unwrap();
+    assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(
+        reopened.get_game_owner_override(&id).unwrap(),
+        Some(OwnerSide::Black)
+    );
+}
+
+#[test]
 fn pgn_edits_keep_the_first_original_and_are_not_merged_away_by_sync() {
     let (dir, archive) = open_temp();
     let mut incoming = game("lichess:original");

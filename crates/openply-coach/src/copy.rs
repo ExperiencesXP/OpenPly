@@ -97,8 +97,9 @@ pub(crate) fn render(template: &str, slots: &Slots) -> Option<Vec<Span>> {
                     return None;
                 }
                 flush(&mut spans, &mut literal);
-                if let Some((second, third)) =
-                    token.strip_prefix("m:").and_then(|pair| pair.split_once('|'))
+                if let Some((second, third)) = token
+                    .strip_prefix("m:")
+                    .and_then(|pair| pair.split_once('|'))
                 {
                     push(
                         &mut spans,
@@ -108,8 +109,9 @@ pub(crate) fn render(template: &str, slots: &Slots) -> Option<Vec<Span>> {
                     );
                     continue;
                 }
-                if let Some((second, third)) =
-                    token.strip_prefix("o:").and_then(|pair| pair.split_once('|'))
+                if let Some((second, third)) = token
+                    .strip_prefix("o:")
+                    .and_then(|pair| pair.split_once('|'))
                 {
                     push(
                         &mut spans,
@@ -1028,7 +1030,12 @@ mod tests {
                 Actor::color(openply_core::Color::Black),
                 true,
             ),
-            ("names", Actor::named("Morphy"), Actor::named("Allies"), true),
+            (
+                "names",
+                Actor::named("Morphy"),
+                Actor::named("Allies"),
+                true,
+            ),
         ];
         let all_pools: &[(&str, &[&str])] = &[
             ("best", WHY_BEST),

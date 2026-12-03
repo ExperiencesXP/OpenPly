@@ -23,7 +23,38 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
+
+/// User's review progress for a game, distinct from engine-analysis coverage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    #[default]
+    Unreviewed,
+    InReview,
+    Reviewed,
+}
+
+/// Persisted per-game review session state: which key moments, variations, and coach explanations
+/// the user has actually examined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewProgress {
+    pub game_id: String,
+    pub status: ReviewStatus,
+    #[serde(default)]
+    pub key_moments_total: u32,
+    #[serde(default)]
+    pub examined_plies: Vec<u32>,
+    #[serde(default)]
+    pub examined_variations: Vec<String>,
+    #[serde(default)]
+    pub examined_explanations: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_ply: Option<u32>,
+    #[serde(default)]
+    pub updated_at: i64,
+}
 
 /// What saving a PGN edit did to the game's stored analysis.
 ///
@@ -124,6 +155,8 @@ pub struct GameQuery {
     pub exclude_tag: Option<String>,
     pub favourite_only: bool,
     pub analysed_only: bool,
+    #[serde(default)]
+    pub review_status: Option<ReviewStatus>,
     /// Inclusive lower bound on `started_at` (Unix ms). Games without a date never match.
     pub started_after: Option<i64>,
     /// Inclusive upper bound on `started_at` (Unix ms). Games without a date never match.
@@ -157,6 +190,13 @@ pub struct GameSummary {
     /// Accuracy (default method) of the user's side, or white's when unknown, if analysed.
     pub accuracy: Option<f64>,
     pub analysis_depth: Option<u16>,
+    /// User's review progress state, distinct from engine analysis coverage.
+    #[serde(default)]
+    pub review_status: ReviewStatus,
+    #[serde(default)]
+    pub review_examined_count: u32,
+    #[serde(default)]
+    pub review_total_count: u32,
 }
 
 #[derive(Debug)]
@@ -302,10 +342,26 @@ CREATE TABLE IF NOT EXISTS review_bookmarks (
 );
 "#;
 
+/// Resumable review sessions: tracks which key moments, variations, and coach explanations the
+/// user has actually examined, independent of engine-analysis coverage.
+const SCHEMA_V9: &str = r#"
+CREATE TABLE IF NOT EXISTS review_progress (
+    game_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    key_moments_total INTEGER NOT NULL DEFAULT 0,
+    examined_plies TEXT NOT NULL DEFAULT '[]',
+    examined_variations TEXT NOT NULL DEFAULT '[]',
+    examined_explanations TEXT NOT NULL DEFAULT '[]',
+    last_ply INTEGER,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_progress_status ON review_progress(status);
+"#;
+
 /// Engine evaluations kept across a PGN edit that changed the moves: the positions the edited
 /// game still reaches, keyed by FEN and seeding the next analysis run. Cleared as soon as full
 /// evals for the edited game are stored. One row per (game, engine profile), shaped like `evals`.
-const SCHEMA_V9: &str = r#"
+const SCHEMA_V10: &str = r#"
 CREATE TABLE IF NOT EXISTS retained_evals (
     game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
     profile_id TEXT NOT NULL,
@@ -670,7 +726,7 @@ impl Archive {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}
+            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total
              FROM games g
              LEFT JOIN analyses an ON an.rowid = (
                  SELECT a2.rowid FROM analyses a2
@@ -678,6 +734,7 @@ impl Archive {
                  ORDER BY (a2.status = 'complete') DESC, a2.depth DESC
                  LIMIT 1
              )
+             LEFT JOIN review_progress rp ON rp.game_id = g.id
              WHERE {filter}
              ORDER BY {order}
              LIMIT ? OFFSET ?"
@@ -697,7 +754,9 @@ impl Archive {
 
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
         let (filter, values) = filter_clause(query);
-        let sql = format!("SELECT COUNT(*) FROM games g WHERE {filter}");
+        let sql = format!(
+            "SELECT COUNT(*) FROM games g LEFT JOIN review_progress rp ON rp.game_id = g.id WHERE {filter}"
+        );
         let count: i64 = self
             .conn
             .query_row(&sql, params_from_iter(values.iter()), |row| row.get(0))?;
@@ -1112,7 +1171,10 @@ impl Archive {
     }
 
     /// Read many cached position answers in chunked queries rather than one query per FEN.
-    pub fn get_cached_positions(&self, keys: &[String]) -> Result<HashMap<String, serde_json::Value>> {
+    pub fn get_cached_positions(
+        &self,
+        keys: &[String],
+    ) -> Result<HashMap<String, serde_json::Value>> {
         let mut out = HashMap::new();
         if keys.is_empty() {
             return Ok(out);
@@ -1124,9 +1186,10 @@ impl Archive {
                 .join(", ");
             let sql = format!("SELECT fen, json FROM position_cache WHERE fen IN ({placeholders})");
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
+            let rows = stmt
+                .query_map(params_from_iter(chunk.iter().map(String::as_str)), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
             for row in rows {
                 let (key, raw) = row?;
                 if let Ok(value) = serde_json::from_str(&raw) {
@@ -1260,6 +1323,110 @@ impl Archive {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Return the persisted review session progress for one game, if any.
+    pub fn get_review_progress(&self, game_id: &str) -> Result<Option<ReviewProgress>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT game_id, status, key_moments_total, examined_plies, examined_variations,
+                        examined_explanations, last_ply, updated_at
+                 FROM review_progress
+                 WHERE game_id = ?1",
+                [game_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, Option<i64>>(6)?,
+                        row.get::<_, i64>(7)?,
+                    ))
+                },
+            )
+            .optional()?;
+        match row {
+            Some(r) => Ok(Some(parse_review_progress(r)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Return all persisted review sessions, newest first.
+    pub fn list_review_progress(&self) -> Result<Vec<ReviewProgress>> {
+        let mut statement = self.conn.prepare(
+            "SELECT game_id, status, key_moments_total, examined_plies, examined_variations,
+                    examined_explanations, last_ply, updated_at
+             FROM review_progress
+             ORDER BY updated_at DESC, game_id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, i64>(7)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(parse_review_progress(row?)?);
+        }
+        Ok(out)
+    }
+
+    /// Persist or update one game's review session progress.
+    pub fn save_review_progress(&self, progress: &ReviewProgress, now_ms: i64) -> Result<()> {
+        let status = enum_text(&progress.status)?;
+        let examined_plies = serde_json::to_string(&progress.examined_plies)?;
+        let examined_variations = serde_json::to_string(&progress.examined_variations)?;
+        let examined_explanations = serde_json::to_string(&progress.examined_explanations)?;
+        let updated_at = if progress.updated_at > 0 {
+            progress.updated_at
+        } else {
+            now_ms
+        };
+        self.conn.execute(
+            "INSERT INTO review_progress
+                (game_id, status, key_moments_total, examined_plies, examined_variations,
+                 examined_explanations, last_ply, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(game_id) DO UPDATE SET
+                status = excluded.status,
+                key_moments_total = excluded.key_moments_total,
+                examined_plies = excluded.examined_plies,
+                examined_variations = excluded.examined_variations,
+                examined_explanations = excluded.examined_explanations,
+                last_ply = excluded.last_ply,
+                updated_at = excluded.updated_at",
+            rusqlite::params![
+                progress.game_id,
+                status,
+                i64::from(progress.key_moments_total),
+                examined_plies,
+                examined_variations,
+                examined_explanations,
+                progress.last_ply.map(i64::from),
+                updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Delete persisted review progress for one game (resets it to unreviewed).
+    pub fn delete_review_progress(&self, game_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM review_progress WHERE game_id = ?1",
+            [game_id],
+        )?;
         Ok(())
     }
 
@@ -1647,6 +1814,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         if found < 9 {
             tx.execute_batch(SCHEMA_V9)?;
         }
+        if found < 10 {
+            tx.execute_batch(SCHEMA_V10)?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -1961,6 +2131,19 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
     if query.analysed_only {
         clauses.push("EXISTS (SELECT 1 FROM analyses a WHERE a.game_id = g.id)".into());
     }
+    if let Some(status) = query.review_status {
+        match status {
+            ReviewStatus::Unreviewed => {
+                clauses.push("(rp.status IS NULL OR rp.status = 'unreviewed')".into());
+            }
+            ReviewStatus::InReview => {
+                clauses.push("rp.status = 'in_review'".into());
+            }
+            ReviewStatus::Reviewed => {
+                clauses.push("rp.status = 'reviewed'".into());
+            }
+        }
+    }
     if let Some(after) = query.started_after {
         clauses.push("g.started_at >= ?".into());
         values.push(Value::Integer(after));
@@ -1985,6 +2168,38 @@ fn escape_like(value: &str) -> String {
         .replace('_', "\\_")
 }
 
+#[allow(clippy::type_complexity)]
+fn parse_review_progress(
+    row: (String, String, i64, String, String, String, Option<i64>, i64),
+) -> Result<ReviewProgress> {
+    let (
+        game_id,
+        status_raw,
+        key_moments_total,
+        examined_plies_raw,
+        examined_variations_raw,
+        examined_explanations_raw,
+        last_ply,
+        updated_at,
+    ) = row;
+    let status = enum_from_text::<ReviewStatus>(&status_raw).unwrap_or(ReviewStatus::Unreviewed);
+    let examined_plies: Vec<u32> = serde_json::from_str(&examined_plies_raw).unwrap_or_default();
+    let examined_variations: Vec<String> =
+        serde_json::from_str(&examined_variations_raw).unwrap_or_default();
+    let examined_explanations: Vec<u32> =
+        serde_json::from_str(&examined_explanations_raw).unwrap_or_default();
+    Ok(ReviewProgress {
+        game_id,
+        status,
+        key_moments_total: key_moments_total.max(0) as u32,
+        examined_plies,
+        examined_variations,
+        examined_explanations,
+        last_ply: last_ply.map(|p| p.max(0) as u32),
+        updated_at,
+    })
+}
+
 fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let platform: String = row.get(1)?;
     let white_rating: Option<i64> = row.get(3)?;
@@ -2002,6 +2217,9 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let origin_json: Option<String> = row.get(18)?;
     let analysis_json: Option<String> = row.get(19)?;
     let owner_side: String = row.get(20)?;
+    let review_status_raw: Option<String> = row.get(21)?;
+    let examined_plies_raw: Option<String> = row.get(22)?;
+    let key_moments_total: Option<i64> = row.get(23)?;
 
     let owner_side: OwnerSide = enum_from_text(&owner_side)?;
     let user_color = match owner_side {
@@ -2029,6 +2247,17 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         side.overall
     });
 
+    let review_status = review_status_raw
+        .as_deref()
+        .and_then(|raw| enum_from_text::<ReviewStatus>(raw).ok())
+        .unwrap_or(ReviewStatus::Unreviewed);
+    let review_examined_count = examined_plies_raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Vec<u32>>(raw).ok())
+        .map(|plies| plies.len() as u32)
+        .unwrap_or(0);
+    let review_total_count = key_moments_total.unwrap_or(0).max(0) as u32;
+
     Ok(GameSummary {
         id: GameId(row.get(0)?),
         platform: enum_from_text(&platform)?,
@@ -2054,6 +2283,9 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         favourite: favourite != 0,
         accuracy,
         analysis_depth: analysis.map(|head| head.depth),
+        review_status,
+        review_examined_count,
+        review_total_count,
     })
 }
 
@@ -2075,11 +2307,18 @@ mod settings_tests {
         let path = dir.path().join("archive.sqlite");
         let archive = Archive::open(&path).unwrap();
         archive.set_setting("theme", &json!("dark")).unwrap();
-        archive.conn.execute_batch(
-            "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
+        archive
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER reject_voice BEFORE INSERT ON settings WHEN NEW.key = 'voice'
              BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
-        ).unwrap();
-        assert!(archive.set_settings(&[("theme", json!("light")), ("voice", json!(true))]).is_err());
+            )
+            .unwrap();
+        assert!(
+            archive
+                .set_settings(&[("theme", json!("light")), ("voice", json!(true))])
+                .is_err()
+        );
         drop(archive);
 
         let archive = Archive::open(&path).unwrap();
