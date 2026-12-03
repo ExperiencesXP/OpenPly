@@ -22,6 +22,65 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --locked -p openply-app
 
+  # Releases ship .deb and AppImage builds, so Linux is checked on every change, not first at tag
+  # time. Same runner image and system libraries as the release's build-linux job.
+  desktop-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/openply/ui/package-lock.json
+      - run: npm --prefix apps/openply/ui ci
+      - run: npm --prefix apps/openply/ui test
+      - run: npm --prefix apps/openply/ui run build
+      - name: Accessibility audit (axe-core, keyboard focus, reduced motion; both themes)
+        run: |
+          npx --prefix apps/openply/ui playwright install --with-deps chromium
+          npm --prefix apps/openply/ui run a11y
+      - run: cargo test --workspace --locked
+      - name: Package a .deb (debug) and check it
+        working-directory: apps/openply/src-tauri
+        env:
+          NO_STRIP: "true"
+        run: |
+          set -euo pipefail
+          # The UI was built above; skip tauri's beforeBuildCommand rebuild.
+          ../ui/node_modules/.bin/tauri build --debug --ci --bundles deb --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          deb="$(ls ../../../target/debug/bundle/deb/*.deb)"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" | tee contents.txt
+          grep -q 'usr/bin/' contents.txt
+          grep -q '\.desktop$' contents.txt
+
+  # macOS builds only when the repository opts in (Settings → Variables: OPENPLY_MACOS = true);
+  # macOS runners bill at ten times the Linux rate on private repositories.
+  desktop-macos:
+    if: ${{ vars.OPENPLY_MACOS == 'true' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/openply/ui/package-lock.json
+      - run: npm --prefix apps/openply/ui ci
+      - run: npm --prefix apps/openply/ui test
+      - run: npm --prefix apps/openply/ui run build
+      - run: cargo test --workspace --locked
+      - name: Bundle the .app (debug, unsigned)
+        working-directory: apps/openply/src-tauri
+        run: |
+          ../ui/node_modules/.bin/tauri build --debug --ci --bundles app --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          ls -R ../../../target/debug/bundle/macos | head -40
+
   python:
     runs-on: ubuntu-latest
     steps:

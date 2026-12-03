@@ -92,6 +92,28 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
   catalogue are the English ones Whisper transcribed correctly from such a run. fp16 Kokoro is left out because it
   overflows to NaN on the CPU.
 
+## Accessibility and localization
+
+- **Audit.** `npm run build && npm run a11y` serves `dist/` (the browser preview), opens every screen and a game
+  review in both themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus
+  always lands on something visible with a focus style, and that nothing animates under `prefers-reduced-motion`.
+  It exits non-zero on any finding; `--report` prints without failing. CI runs it on Linux.
+- **Contrast.** `src/styles/contrast.test.ts` checks the token pairs in `tokens.css` for both themes: every text
+  token (`--text*`, `--primary-text`, `--book-text`, the outcome colours) at 4.5:1 on every surface, ink on the
+  filled primary and danger controls at 4.5:1, and the focus ring at 3:1. Use `--primary` for fills and borders and
+  `--primary-text` for green text; ink on a primary fill is `--on-primary` (dark: white on `#81b64c` is 2.4:1).
+- **Reduced motion.** CSS handles transitions in `@media (prefers-reduced-motion: reduce)` blocks. Movement started
+  from script goes through `src/ui/motion.ts`: `scrollBehavior()` for scrolls and `boardAnimation(ms)` for
+  Chessground, so pieces jump instead of gliding.
+- **Strings.** Interface text lives in the catalog in `src/i18n/messages.ts` and is read with `t(key, params)` or,
+  for counts, `tn(key, count)`, which picks the plural form with `Intl.PluralRules`. The navigation, page titles,
+  engine panel and update notices use it; other screens still have inline English and move over as they are
+  touched. A translation is another catalog registered for its language; missing keys fall back to English.
+- **Numbers and dates** follow the system locale (`navigator.languages`), not the interface language: use
+  `formatNumber`, `formatPercent`, `formatShortDate`, `formatMediumDate` and friends from `src/i18n`, never
+  `toLocaleString('en-US')`. The preview takes `?locale=de-DE` to try another locale. Tests run in `en-GB`
+  (`src/test-setup.ts`). Machine formats (PGN dates, file names) stay fixed.
+
 ## Backend gaps (what the UI calls that the shell does not have yet)
 
 | Needed | Why |

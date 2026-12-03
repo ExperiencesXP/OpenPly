@@ -305,7 +305,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--primary);
+  color: var(--primary-text);
   font: inherit;
   cursor: pointer;
   white-space: nowrap;

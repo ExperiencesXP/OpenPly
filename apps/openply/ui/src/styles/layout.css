@@ -110,7 +110,7 @@
   background: var(--surface-hover);
 }
 .acc-adj-chip {
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-bold);
   font-size: var(--fs-xs);
 }
@@ -164,7 +164,7 @@
 .picker-item svg {
   grid-area: chk;
   align-self: center;
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* ---- Stage ---- */
