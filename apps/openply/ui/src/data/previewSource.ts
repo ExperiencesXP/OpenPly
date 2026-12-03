@@ -239,6 +239,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private games: PreviewGame[] = [];
   private bundles = new Map<string, ReviewBundle>();
+  private reviewProgressMap = new Map<string, import('../logic/reviewProgress').ReviewProgress>();
   /** Analysis progress per game id: how many passes are stored (0..3). */
   private passesDone = new Map<string, number>();
   private waiting: QueueEntry[] = [];
@@ -404,6 +405,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
       favourite: g.favourite,
       analysis_depth: g.analysed ? (PASS_DEPTHS[Math.max(0, pass - 1)] ?? 24) : null,
       ply_count: game?.moves.length ?? 0,
+      review_status: this.reviewProgressMap.get(g.id)?.status ?? 'unreviewed',
+      review_examined_count: this.reviewProgressMap.get(g.id)?.examinedPlies.length ?? 0,
+      review_total_count: this.reviewProgressMap.get(g.id)?.keyMomentsTotal ?? 0,
     };
   }
 
@@ -430,6 +434,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => !tag || this.tagsFor(g).some((name) => libraryTagKey(name) === tag))
       .filter((g) => requiredTags.every((key) => this.tagsFor(g).some((name) => libraryTagKey(name) === key)))
       .filter((g) => !excludeTag || !this.tagsFor(g).some((name) => libraryTagKey(name) === excludeTag))
+      .filter((g) => !q.review_status || (this.reviewProgressMap.get(g.id)?.status ?? 'unreviewed') === q.review_status)
       .filter((g) => q.started_after == null || g.startedAt >= q.started_after)
       .filter((g) => q.started_before == null || g.startedAt <= q.started_before)
       .filter((g) => !needle || g.white.name.toLowerCase().includes(needle) || g.black.name.toLowerCase().includes(needle))
@@ -468,6 +473,31 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const offset = q.offset ?? 0;
     const limit = q.limit ?? rows.length;
     return rows.slice(offset, offset + limit).map(({ row }) => row);
+  }
+
+  async getReviewProgress(gameId: string): Promise<import('../logic/reviewProgress').ReviewProgress | null> {
+    await this.ready;
+    return this.reviewProgressMap.get(gameId) ?? null;
+  }
+
+  async listReviewProgress(): Promise<import('../logic/reviewProgress').ReviewProgress[]> {
+    await this.ready;
+    return [...this.reviewProgressMap.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async saveReviewProgress(progress: import('../logic/reviewProgress').ReviewProgress): Promise<void> {
+    await this.ready;
+    this.reviewProgressMap.set(progress.gameId, {
+      ...progress,
+      examinedPlies: progress.examinedPlies.slice(),
+      examinedVariations: progress.examinedVariations.slice(),
+      examinedExplanations: progress.examinedExplanations.slice(),
+    });
+  }
+
+  async resetReviewProgress(gameId: string): Promise<void> {
+    await this.ready;
+    this.reviewProgressMap.delete(gameId);
   }
 
   private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {

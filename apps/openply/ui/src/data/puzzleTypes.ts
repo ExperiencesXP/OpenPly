@@ -45,6 +45,7 @@ export interface PuzzleQuery {
   min_rating?: number;
   max_rating?: number;
   due_before?: number;
+  include_unseen?: boolean;
   speed_filter?: PuzzleSpeedFilter;
   limit: number;
 }

@@ -1,0 +1,276 @@
+/*
+ * Visual board editor dialog: the Chessground board and piece palette on the left, the position
+ * controls (turn, castling, en passant, counters) and validation on the right.
+ */
+
+.be-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 100%);
+  max-height: min(760px, 100%);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  outline: none;
+  overflow: hidden;
+}
+.be-dialog::backdrop {
+  background: var(--overlay);
+  animation: fade-in var(--dur) both;
+}
+.be-dialog:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.be-dialog .be-close {
+  margin-left: auto;
+}
+
+.be-body {
+  display: grid;
+  grid-template-columns: auto minmax(240px, 1fr);
+  gap: var(--sp-5);
+  padding: 0 var(--sp-5);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.be-board-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.be-board {
+  width: min(440px, 52vh);
+  height: min(440px, 52vh);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--board-light);
+}
+.be-board.cg-wrap {
+  position: relative;
+}
+
+/* Palette: 12 buttons, two rows of six, pieces drawn like the promotion picker. */
+.be-palette {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--sp-2);
+}
+.be-piece {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: grab;
+}
+.be-piece:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.be-piece:active {
+  cursor: grabbing;
+}
+.be-piece .cg-wrap {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Chessground sizes board pieces to 12.5% of their wrapper; palette pieces fill the button. */
+.be-piece .cg-wrap piece {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.be-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+
+.be-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.be-field {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.be-field legend,
+.be-field > label,
+.be-counters label,
+.be-fen > label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+}
+.be-field select,
+.be-counters input,
+.be-fen input {
+  height: 34px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.be-field select:focus-visible,
+.be-counters input:focus-visible,
+.be-fen input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.be-seg {
+  display: flex;
+  gap: var(--sp-2);
+}
+.be-seg label {
+  flex: 1;
+}
+.be-seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.be-seg span {
+  display: block;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: center;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.be-seg input:checked + span {
+  border-color: var(--primary-edge);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.be-seg input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.be-castling {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+.be-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.be-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+.be-check input:disabled + span {
+  color: var(--text-faint);
+}
+
+.be-counters {
+  display: flex;
+  gap: var(--sp-3);
+}
+.be-counters label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.be-counters input {
+  width: 100%;
+}
+
+.be-fen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.be-fen-row {
+  display: flex;
+  gap: var(--sp-2);
+}
+.be-fen-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.be-valid {
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+.be-valid.is-ok {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  border-color: var(--primary-edge);
+  background: var(--accent-soft);
+  color: var(--primary);
+  font-weight: var(--fw-semibold);
+}
+.be-valid.is-bad {
+  border-color: var(--loss);
+  background: color-mix(in srgb, var(--loss) 10%, var(--surface-2));
+}
+.be-valid.is-bad ul {
+  margin: 0;
+  padding-left: var(--sp-5);
+}
+.be-valid.is-bad li + li {
+  margin-top: var(--sp-1);
+}
+
+.be-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.be-foot-group {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* Narrow dialogs: stack the board above the controls. */
+@media (max-width: 720px) {
+  .be-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .be-board {
+    width: min(440px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}

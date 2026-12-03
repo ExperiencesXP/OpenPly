@@ -1,4 +1,4 @@
-import type { AppSource, EditablePgn } from '../data/appTypes';
+import type { AppSource, EditablePgn, PgnEditOutcome } from '../data/appTypes';
 
 export function downloadPgnFile(pgn: string, filename: string): void {
   const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
@@ -131,7 +131,7 @@ export class PgnEditDialog {
       game.data = { pgn, original_pgn: outcome.original_pgn };
       this.text.value = game.data.pgn;
       this.baseline = this.text.value;
-      this.show(this.status, outcome.analysis_invalidated ? 'PGN saved. Analyse the game again to refresh its review.' : 'PGN saved.');
+      this.show(this.status, savedMessage(outcome));
       this.onSaved(game.id, outcome.analysis_invalidated);
     } catch (error) {
       this.show(this.status, '');
@@ -150,4 +150,14 @@ export class PgnEditDialog {
     const basename = game.id.replace(/[^a-z0-9_-]+/gi, '_');
     downloadPgnFile(pgn, `${basename}${original ? '-original' : ''}.pgn`);
   }
+}
+
+/** The status line after a save: what happened to the game's review. */
+export function savedMessage(outcome: PgnEditOutcome): string {
+  if (outcome.analysis_regraded) return 'PGN saved. The review was regraded with the corrected details.';
+  if (!outcome.analysis_invalidated) return 'PGN saved.';
+  const kept = Math.floor((outcome.preserved_plies ?? 0) / 2);
+  return kept > 0
+    ? `PGN saved. Analyse the game again to refresh its review; the unchanged first ${kept === 1 ? 'move is' : `${kept} moves are`} not searched again.`
+    : 'PGN saved. Analyse the game again to refresh its review.';
 }

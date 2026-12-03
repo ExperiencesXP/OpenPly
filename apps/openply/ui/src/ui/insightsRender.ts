@@ -50,6 +50,7 @@ import { formatRoute } from '../logic/router';
 import { classLabel } from './format';
 import { intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
+import { formatNumber, formatPercent } from '../i18n';
 
 /**
  * Markup of the Insights screen. Everything here is a pure function of its input (the report, the
@@ -87,7 +88,7 @@ export interface RenderState {
 
 const fmt1 = (n: number): string => n.toFixed(1);
 const pctText = (x: number): string => `${Math.round(x * 100)}%`;
-const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many: string): string => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
 /* ------------------------------------------------------------------ header bits */
 
@@ -136,16 +137,16 @@ export function renderAnalysedBar(s: RenderState): string {
   let action = '';
   if (a?.running) {
     const done = a.finished + a.failed;
-    action = `<span class="ins-run" role="status">Analysing ${done.toLocaleString('en-US')} of ${a.total.toLocaleString('en-US')}</span><button class="chip-btn" data-action="stop-analyse">Stop</button>`;
+    action = `<span class="ins-run" role="status">Analysing ${formatNumber(done)} of ${formatNumber(a.total)}</span><button class="chip-btn" data-action="stop-analyse">Stop</button>`;
   } else if (r.unanalysed_ids.length > 0 && s.kind !== 'nothing-analysed') {
     // With nothing analysed the hero card below carries the one button.
     const why = s.engineReady ? '' : ' title="No chess engine found yet; the games queue until one is available"';
-    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${r.unanalysed_ids.length.toLocaleString('en-US')} more</span></button>`;
+    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${formatNumber(r.unanalysed_ids.length)} more</span></button>`;
   }
   const partial = r.games_partial > 0 ? ` <span class="ins-faint">${plural(r.games_partial, 'game has only a fast pass', 'games have only a fast pass')}</span>` : '';
   const depths = r.analysis_depths?.length
-    ? `<ul class="ins-depths" aria-label="Stored analysis depths">${r.analysis_depths.map(({ depth, games }) => `<li>${depth > 0 ? `Depth ${depth}` : 'Unknown depth'} <b>${games.toLocaleString('en-US')}</b></li>`).join('')}</ul>` : '';
-  return `<div class="ins-analysed"><div class="ins-an-text"><b>${share.analysed.toLocaleString('en-US')}</b> of <b>${share.total.toLocaleString('en-US')}</b> games analysed${partial}${depths}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="Games analysed"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
+    ? `<ul class="ins-depths" aria-label="Stored analysis depths">${r.analysis_depths.map(({ depth, games }) => `<li>${depth > 0 ? `Depth ${depth}` : 'Unknown depth'} <b>${formatNumber(games)}</b></li>`).join('')}</ul>` : '';
+  return `<div class="ins-analysed"><div class="ins-an-text"><b>${formatNumber(share.analysed)}</b> of <b>${formatNumber(share.total)}</b> games analysed${partial}${depths}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="Games analysed"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
 }
 
 /* ----------------------------------------------------------------------- states */
@@ -175,7 +176,7 @@ export function renderNothingAnalysed(s: RenderState): string {
   const engine = s.engineReady
     ? 'The engine is ready.'
     : 'No chess engine is set up yet; the games wait in the queue until one is. You can choose one in Settings.';
-  return `<section class="ins-card ins-hero" aria-labelledby="insNothing"><span class="ins-state-icon">${icons.cpu(26)}</span><div><h2 id="insNothing">Your games are not analysed yet</h2><p>${plural(r.games_considered, 'game is', 'games are')} here, and Insights is mostly about moves: where the evaluation fell, under what clock and why. Results by opening and colour work now; the rest needs the engine to go through your games once. ${esc(engine)}</p><div class="btn-row"><button class="btn-primary" data-action="analyse-rest">Analyse ${missing.toLocaleString('en-US')} ${missing === 1 ? 'game' : 'games'}</button></div></div></section>`;
+  return `<section class="ins-card ins-hero" aria-labelledby="insNothing"><span class="ins-state-icon">${icons.cpu(26)}</span><div><h2 id="insNothing">Your games are not analysed yet</h2><p>${plural(r.games_considered, 'game is', 'games are')} here, and Insights is mostly about moves: where the evaluation fell, under what clock and why. Results by opening and colour work now; the rest needs the engine to go through your games once. ${esc(engine)}</p><div class="btn-row"><button class="btn-primary" data-action="analyse-rest">Analyse ${formatNumber(missing)} ${missing === 1 ? 'game' : 'games'}</button></div></div></section>`;
 }
 
 /** Shown when some games are analysed but not enough for a claim to be established. */
@@ -226,7 +227,8 @@ function focusCard(f: FocusItem, claim: Claim | undefined, r: InsightsReport, no
     ${f.action ? `<div class="ins-do"><b>What to do</b><p>${esc(f.action)}</p></div>` : ''}
     ${claim ? `<div class="ins-evidence">${claim.baseline != null || claim.basis === 'tested' ? intervalBar(claim.effect, claim.ci_low, claim.ci_high) : ''}<span>${esc(evidenceLine(claim))}</span></div>` : ''}
     <div class="ins-focus-games"><span class="ins-label">Example games</span>${gameChips(f.example_ids, r, now, 3)}</div>
-    <button class="chip-btn ins-focus-more" data-action="goto-claim" data-id="${esc(f.claim_id)}">See all ${claim ? claim.game_ids.length.toLocaleString('en-US') : ''} games behind it</button>
+    <button class="chip-btn ins-focus-more" data-action="goto-claim" data-id="${esc(f.claim_id)}">See all ${claim ? formatNumber(claim.game_ids.length) : ''} games behind it</button>
+    ${claim?.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(claim.id)}">Train this</button>` : ''}
   </article>`;
 }
 
@@ -284,7 +286,7 @@ function principleCard(p: PrincipleInsight, r: InsightsReport, now: number): str
   const trend = p.trend ? `<span class="ins-trend" data-trend="${p.trend}" title="Newer half of your games against the older half">${TREND_LABEL[p.trend]}</span>` : '';
   const rate = empty
     ? `<div class="prx-rate is-none"><b>\u2013</b><span>No checked moves yet</span></div>`
-    : `<div class="prx-rate"><b>${formatRate(p.violation_rate)}</b><span>${p.violations.toLocaleString('en-US')} of ${plural(p.observations, 'checked move', 'checked moves')} broke it</span></div>`;
+    : `<div class="prx-rate"><b>${formatRate(p.violation_rate)}</b><span>${formatNumber(p.violations)} of ${plural(p.observations, 'checked move', 'checked moves')} broke it</span></div>`;
   const sample = empty
     ? `<div class="prx-sample"><small>This rule has not applied in your analysed games yet.</small></div>`
     : `<div class="prx-sample"><span><b>Sample</b> ${plural(p.observations, 'checked move', 'checked moves')} in ${plural(p.games, 'game', 'games')}${p.violations > 0 ? `; broken in ${plural(p.games_with_violations, 'game', 'games')}` : ''}</span>${need > 0 ? `<div class="prx-meter" role="progressbar" aria-valuemin="0" aria-valuemax="${min}" aria-valuenow="${Math.min(min, p.observations)}" aria-label="Checked moves, ${min} needed"><i style="width:${Math.round(principleProgress(p, min) * 100)}%"></i></div><small>${plural(need, 'more checked move', 'more checked moves')} needed before this can count as a pattern.</small>` : ''}</div>`;
@@ -388,10 +390,10 @@ function scoreBar(score: number, low: number, high: number): string {
 }
 
 function openingRow(o: OpeningRow, key: string, open: boolean, r: InsightsReport, now: number, variations: OpeningRow[]): string {
-  const variationDetails = variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">Variations</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? 'game' : 'games'}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}</div></div>`).join('')}</div>` : '';
+  const variationDetails = variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">Variations</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? 'game' : 'games'}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}<button class="chip-btn" data-action="train-opening" data-key="${esc(`${v.color}:${v.name}`)}">Train this</button></div></div>`).join('')}</div>` : '';
   const examples = open ? `<tr class="ins-row-more"><td colspan="5">${variationDetails}<div class="ins-games"><span class="ins-label">Games in this opening, worst results first</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
   const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
-  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small></td></tr>${examples}`;
+  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">Train this</button></td></tr>${examples}`;
 }
 
 export function renderOpenings(r: InsightsReport, s: RenderState): string {
@@ -453,7 +455,7 @@ export function renderCauses(r: InsightsReport): string {
 
 function pressureCol(p: PressureRow, max: number): string {
   const h = (v: number): string => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
-  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(p.label)}</span><small>${p.moves.toLocaleString('en-US')} moves</small></li>`;
+  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(p.label)}</span><small>${formatNumber(p.moves)} moves</small></li>`;
 }
 
 export function renderPressure(r: InsightsReport): string {
@@ -478,7 +480,7 @@ export function renderTime(r: InsightsReport): string {
   const tiles: string[] = [];
   if (t.games_with_clock > 0) {
     for (const row of t.median_think_by_phase) {
-      tiles.push(tile(`${PHASE_LABEL[row.phase]} think time`, `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, `median per move, ${row.moves.toLocaleString('en-US')} moves`));
+      tiles.push(tile(`${PHASE_LABEL[row.phase]} think time`, `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, `median per move, ${formatNumber(row.moves)} moves`));
     }
     if (t.book_time_share != null) tiles.push(tile('Clock on book moves', pctText(t.book_time_share), `of the time you used, in ${t.games_with_clock} games`));
     tiles.push(tile('Scrambles', String(t.scramble_games), `games with 3+ moves in the last seconds`));
@@ -521,7 +523,7 @@ export function renderRecurringPositions(r: InsightsReport): string {
     }).join('');
     return `<article class="ins-card ins-recurring">
       <div><span class="ins-recurring-board" aria-hidden="true" data-fen-after="${esc(position.fen)}" data-color="${color}"></span>
-        <p>${plural(position.games, 'game', 'games')} · ${color === 'b' ? 'Black' : 'White'} to move</p></div>
+        <p>${plural(position.games, 'game', 'games')} · ${color === 'b' ? 'Black' : 'White'} to move</p><button class="chip-btn" data-action="train-position" data-fen="${esc(position.fen)}">Train this</button></div>
       <div class="ins-recurring-table"><table aria-label="Moves from this position"><thead><tr><th>Move</th><th>Games</th><th>Mean loss</th><th>Review examples</th></tr></thead><tbody>${choices}</tbody></table></div>
     </article>`;
   }).join('');
@@ -601,9 +603,10 @@ function claimCard(c: Claim, r: InsightsReport, s: RenderState): string {
     <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span><span class="ins-status" data-status="${c.status}" title="${esc(STATUS_HINT[c.status])}">${STATUS_LABEL[c.status]}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(c.title)}</h3></header>
     <p class="ins-claim-body">${esc(c.body)}</p>
     ${c.action ? `<div class="ins-do"><b>What to do</b><p>${esc(c.action)}</p></div>` : ''}
+    ${c.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(c.id)}">Train this</button>` : ''}
     <div class="ins-evidence">${c.basis === 'tested' ? intervalBar(c.effect, c.ci_low, c.ci_high) : ''}<span class="ins-ev-main"><b>${esc(formatEffect(c))}</b>${c.basis === 'tested' && c.baseline != null ? ' against the rest' : ''}</span><span class="ins-ev-meta">${esc(formatN(c))}${interval ? ` \u00b7 ${esc(interval)}` : ''}${c.basis === 'descriptive' ? ' \u00b7 counted, not tested' : ''}</span></div>
     ${need ? `<p class="ins-need">${esc(need)}.</p>` : ''}
-    <div class="ins-games"><span class="ins-label">${open ? `${Math.min(200, c.game_ids.length)} of ${c.game_ids.length.toLocaleString('en-US')} games` : 'Example games'}</span><div class="ins-chips">${gameChips(ids, r, s.now, 200)}</div>${more ? `<button class="chip-btn" data-action="toggle-games" data-id="${esc(c.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${c.game_ids.length.toLocaleString('en-US')} games`}</button>` : ''}</div>
+    <div class="ins-games"><span class="ins-label">${open ? `${Math.min(200, c.game_ids.length)} of ${formatNumber(c.game_ids.length)} games` : 'Example games'}</span><div class="ins-chips">${gameChips(ids, r, s.now, 200)}</div>${more ? `<button class="chip-btn" data-action="toggle-games" data-id="${esc(c.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${formatNumber(c.game_ids.length)} games`}</button>` : ''}</div>
   </article>`;
 }
 
@@ -640,7 +643,6 @@ export function renderFindings(r: InsightsReport, s: RenderState): string {
 
 /* ----------------------------------------------------------- move classifications */
 
-const classShare = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 // Best and Excellent share the same review colour. Give Excellent its own shade in the pie.
 const sliceColor = (cls: MoveClass): string => cls === 'excellent' ? 'var(--ins-class-excellent)' : `var(--c-${cls})`;
 
@@ -661,7 +663,7 @@ function renderMoveClassifications(r: InsightsReport, classLabels: RenderState['
   const legend = rows.map(({ cls, count }) => {
     const share = count / total;
     const label = classLabel({ class_labels: classLabels }, cls);
-    return `<li><span aria-hidden="true">${classBadge(cls, 20)}</span><span>${esc(label)}</span><b>${share < 0.001 ? '&lt;0.1%' : classShare.format(share)}</b></li>`;
+    return `<li><span aria-hidden="true">${classBadge(cls, 20)}</span><span>${esc(label)}</span><b>${share < 0.001 ? '&lt;0.1%' : formatPercent(share, 1)}</b></li>`;
   });
 
   return `<section class="ins-sec" aria-labelledby="insClassH">
@@ -734,7 +736,7 @@ export function renderOverview(r: InsightsReport, s: RenderState): string {
 
   const share = analysedShare(r);
   tiles.push(
-    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">Analysed</span><b>${share.percent}<span class="ins-kpi-unit">%</span></b><span class="ins-kpi-bar" aria-hidden="true"><i style="width:${share.percent}%"></i></span><small>${share.analysed.toLocaleString('en-US')} of ${plural(share.total, 'game', 'games')}</small></div>`,
+    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">Analysed</span><b>${share.percent}<span class="ins-kpi-unit">%</span></b><span class="ins-kpi-bar" aria-hidden="true"><i style="width:${share.percent}%"></i></span><small>${formatNumber(share.analysed)} of ${plural(share.total, 'game', 'games')}</small></div>`,
   );
 
   const glance: string[] = [];
@@ -802,7 +804,7 @@ export function renderInsightsNav(sections: InsightsSection[], current: string |
   return `<nav class="ins-nav" aria-label="Insights sections"><span class="ins-nav-title" aria-hidden="true">On this page</span>${sections
     .map(
       (sec) =>
-        `<a href="#ins-s-${sec.id}" data-ins-jump="${sec.id}"${sec.id === current ? ' class="is-current" aria-current="true"' : ''}><span>${esc(sec.label)}</span>${sec.count ? `<small>${sec.count.toLocaleString('en-US')}</small>` : ''}</a>`,
+        `<a href="#ins-s-${sec.id}" data-ins-jump="${sec.id}"${sec.id === current ? ' class="is-current" aria-current="true"' : ''}><span>${esc(sec.label)}</span>${sec.count ? `<small>${formatNumber(sec.count)}</small>` : ''}</a>`,
     )
     .join('')}</nav>`;
 }

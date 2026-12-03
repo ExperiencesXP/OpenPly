@@ -188,3 +188,32 @@ pub fn evals(game_id: &str, profile_id: &str, depth: u16) -> GameEvals {
         }],
     }
 }
+
+/// Evals for every position of `game` (start, then after each ply), each with one line, at
+/// `depth`: the shape a finished analysis run stores.
+pub fn game_evals(game: &Game, profile_id: &str, depth: u16) -> GameEvals {
+    let start = if game.initial_fen.trim().is_empty() {
+        START_FEN.to_string()
+    } else {
+        game.initial_fen.clone()
+    };
+    let fens = std::iter::once(start).chain(game.moves.iter().map(|m| m.fen_after.clone()));
+    GameEvals {
+        game_id: game.id.clone(),
+        profile: profile(profile_id),
+        positions: fens
+            .map(|fen| PositionEval {
+                fen,
+                depth,
+                lines: vec![openply_core::Line {
+                    uci: "e2e4".into(),
+                    score: openply_core::Score::Cp(20),
+                    pv: vec!["e2e4".into()],
+                    depth,
+                    nodes: None,
+                }],
+                source: None,
+            })
+            .collect(),
+    }
+}

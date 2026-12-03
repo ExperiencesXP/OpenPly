@@ -22,7 +22,7 @@
   text-decoration: none;
 }
 .train-tab:hover { color: var(--text); background: var(--surface-hover); }
-.train-tab[aria-selected='true'] { color: var(--primary); border-bottom-color: var(--primary); }
+.train-tab[aria-selected='true'] { color: var(--primary-text); border-bottom-color: var(--primary); }
 .train-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .train-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .puzzles-home { padding: var(--sp-6); }

@@ -18,6 +18,7 @@ import type { AnalysisDepth } from '../data/types';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import type { ReviewSession, SessionSetup } from '../logic/session';
+import type { ReviewProgress } from '../logic/reviewProgress';
 
 /** The insights report behind the review's personal context, for one game. */
 export interface PersonalContext {
@@ -239,6 +240,8 @@ export interface AppState {
   exportOpen: boolean;
   /** Session-only owner side override when game_owner_scope === 'session'. */
   sessionOwnerOverride: OwnerSide | null;
+  /** Persisted resumable review session progress for the open game. */
+  reviewProgress: ReviewProgress | null;
 }
 
 export function initialState(width: number, height: number): AppState {
@@ -293,6 +296,7 @@ export function initialState(width: number, height: number): AppState {
     pinnedBoard: null,
     exportOpen: false,
     sessionOwnerOverride: null,
+    reviewProgress: null,
   };
 }
 
