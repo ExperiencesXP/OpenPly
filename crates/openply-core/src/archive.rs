@@ -6,7 +6,7 @@
 //! id the game is known under to its primary id (dedupe in both directions); `tags`, `evals`
 //! and `analyses` are keyed by game and profile.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::Duration;
 
@@ -151,11 +151,15 @@ pub struct GameQuery {
     pub player: Option<String>,
     pub opening_eco: Option<String>,
     pub tag: Option<String>,
+    /// Extra required tags can be combined with the primary tag and the exclusion filter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_tags: Vec<String>,
     /// Games carrying this tag are left out (the library hides practice games by default).
     pub exclude_tag: Option<String>,
     pub favourite_only: bool,
     pub analysed_only: bool,
     #[serde(default)]
+    pub unanalysed_only: bool,
     pub review_status: Option<ReviewStatus>,
     /// Inclusive lower bound on `started_at` (Unix ms). Games without a date never match.
     pub started_after: Option<i64>,
@@ -806,6 +810,16 @@ impl Archive {
         Ok(())
     }
 
+    /// Set the same favourite state for the whole selection in one transaction.
+    pub fn set_favourites(&self, ids: &[GameId], favourite: bool) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for id in ids {
+            self.set_favourite(id, favourite)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Replace one game's book classification without going through import dedupe. Returns false
     /// when the stored value was already identical, so book-versioned archive refreshes stay lazy.
     pub fn set_opening(&self, id: &GameId, opening: Option<Opening>) -> Result<bool> {
@@ -825,6 +839,98 @@ impl Archive {
         self.replace_row(&tx, &game)?;
         self.replace_tags(&tx, &game)?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Names available for filtering, using the same case-insensitive comparison as the query.
+    pub fn library_tags(&self) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT MIN(tag) AS name FROM tags
+             WHERE lower(tag) != 'practice' AND length(trim(tag)) > 0
+             GROUP BY lower(tag) ORDER BY lower(name), name",
+        )?;
+        let tags = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(tags)
+    }
+
+    /// Add or remove one tag across a selection while preserving the other stored tags.
+    pub fn edit_library_tag(&self, ids: &[GameId], tag: &str, add: bool) -> Result<()> {
+        let tag = if add { tag.trim() } else { tag };
+        if tag.trim().is_empty() || tag.eq_ignore_ascii_case("practice") {
+            return Err(CoreError::Invalid("Enter a non-reserved tag name.".into()));
+        }
+        if add && (tag.chars().count() > 80 || tag.chars().any(char::is_control)) {
+            return Err(CoreError::Invalid(
+                "A tag must have at most 80 characters and cannot contain control characters."
+                    .into(),
+            ));
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for id in ids {
+            let mut game = self.stored_game(id)?;
+            let exists = game
+                .tags
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(tag));
+            if exists == add {
+                continue;
+            }
+            if add {
+                game.tags.push(tag.to_owned());
+            } else {
+                game.tags
+                    .retain(|existing| !existing.eq_ignore_ascii_case(tag));
+            }
+            self.replace_row(&tx, &game)?;
+            self.replace_tags(&tx, &game)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Named Library views in the archive settings. Filtering remains a UI-level preference.
+    pub fn library_collections(&self) -> Result<BTreeMap<String, serde_json::Value>> {
+        let mut statement = self.conn.prepare(
+            "SELECT substr(key, length('library.collection.') + 1), value
+             FROM settings WHERE key GLOB 'library.collection.*' ORDER BY key",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut collections = BTreeMap::new();
+        for row in rows {
+            let (name, filters) = row?;
+            collections.insert(name, serde_json::from_str(&filters)?);
+        }
+        Ok(collections)
+    }
+
+    /// Save a collection, or remove it when filters are absent.
+    pub fn save_library_collection(
+        &self,
+        name: &str,
+        filters: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+            return Err(CoreError::Invalid(
+                "Enter a collection name of 1–80 characters.".into(),
+            ));
+        }
+        let key = format!("library.collection.{name}");
+        if let Some(filters) = filters {
+            if !filters.is_object() {
+                return Err(CoreError::Invalid(
+                    "Expected a Library filter object.".into(),
+                ));
+            }
+            self.set_setting(&key, filters)?;
+        } else {
+            self.conn
+                .execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        }
         Ok(())
     }
 
@@ -2191,12 +2297,17 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         clauses.push("upper(g.opening_eco) = upper(?)".into());
         values.push(Value::Text(eco.to_string()));
     }
-    if let Some(tag) = query.tag.as_deref().filter(|tag| !tag.is_empty()) {
+    for tag in query
+        .tag
+        .iter()
+        .chain(&query.required_tags)
+        .filter(|tag| !tag.is_empty())
+    {
         clauses.push(
             "EXISTS (SELECT 1 FROM tags t WHERE t.game_id = g.id AND lower(t.tag) = lower(?))"
                 .into(),
         );
-        values.push(Value::Text(tag.to_string()));
+        values.push(Value::Text(tag.clone()));
     }
     if let Some(tag) = &query.exclude_tag {
         clauses.push(
@@ -2210,6 +2321,9 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
     }
     if query.analysed_only {
         clauses.push("EXISTS (SELECT 1 FROM analyses a WHERE a.game_id = g.id)".into());
+    }
+    if query.unanalysed_only {
+        clauses.push("NOT EXISTS (SELECT 1 FROM analyses a WHERE a.game_id = g.id)".into());
     }
     if let Some(status) = query.review_status {
         match status {
