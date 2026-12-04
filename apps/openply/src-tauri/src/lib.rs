@@ -322,6 +322,7 @@ pub fn run() {
             ipc::review_find_position,
             ipc::export_annotated_pgn,
             ipc::engine_status,
+            ipc::compare_engines,
             ipc::install_link_host,
             ipc::uninstall_link_host,
             ipc::link_host_status,

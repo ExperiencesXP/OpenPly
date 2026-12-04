@@ -36,6 +36,7 @@ pub const KEY_TURNING_POINT_LAYER: &str = "turning_point_layer";
 pub const KEY_RISKY_LAYER: &str = "risky_layer";
 pub const KEY_CLASS_LABELS: &str = "class_labels";
 pub const KEY_ENGINE_PATH: &str = "engine.path";
+pub const KEY_ENGINE_COMPARE_PATH: &str = "engine.compare_path";
 pub const KEY_ENGINE_DEPTHS: &str = "engine.depths";
 pub const KEY_ENGINE_THREADS: &str = "engine.threads";
 pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
@@ -223,6 +224,9 @@ pub struct Settings {
     /// Explicit engine binary. `None` = use discovery.
     #[serde(default)]
     pub engine_path: Option<String>,
+    /// Optional second UCI engine used by Analysis board comparison.
+    #[serde(default)]
+    pub engine_compare_path: Option<String>,
     #[serde(default)]
     pub engine_depths: Option<EngineDepths>,
     /// Search threads for the engine process. `None` = the conservative default (see
@@ -293,6 +297,7 @@ impl Default for Settings {
             risky_layer: Some(false),
             class_labels: BTreeMap::new(),
             engine_path: None,
+            engine_compare_path: None,
             engine_depths: None,
             engine_threads: None,
             sealed_live: Some(false),
@@ -331,6 +336,7 @@ impl std::fmt::Debug for Settings {
             .field("risky_layer", &self.risky_layer)
             .field("class_labels", &self.class_labels)
             .field("engine_path", &self.engine_path)
+            .field("engine_compare_path", &self.engine_compare_path)
             .field("engine_depths", &self.engine_depths)
             .field("engine_threads", &self.engine_threads)
             .field("sealed_live", &self.sealed_live)
@@ -404,6 +410,7 @@ impl Settings {
             settings.class_labels = value;
         }
         settings.engine_path = read(archive, KEY_ENGINE_PATH);
+        settings.engine_compare_path = read(archive, KEY_ENGINE_COMPARE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
         settings.engine_threads = read(archive, KEY_ENGINE_THREADS);
         settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
@@ -522,6 +529,10 @@ impl Settings {
             (
                 KEY_UPDATE_BRANCH,
                 serde_json::to_value(self.effective_update_branch())?,
+            ),
+            (
+                KEY_ENGINE_COMPARE_PATH,
+                serde_json::to_value(&self.engine_compare_path)?,
             ),
             (
                 KEY_UPDATE_CHECK_ON_STARTUP,
@@ -835,6 +846,7 @@ mod tests {
             .class_labels
             .insert(MoveClass::Brilliant, "Sigma".to_string());
         settings.engine_path = Some("C:/Chess/stockfish.exe".to_string());
+        settings.engine_compare_path = Some("C:/Chess/lc0/lc0.exe".to_string());
         settings.engine_depths = Some(EngineDepths {
             fast: 10,
             deep: 16,
@@ -958,6 +970,25 @@ mod tests {
         assert!(AnalysisDepth::Fast < AnalysisDepth::Deep);
         assert!(AnalysisDepth::Deep < AnalysisDepth::Maximum);
         assert_eq!(AnalysisDepth::Deep.rungs(), 2);
+    }
+
+    #[test]
+    fn engine_compare_path_round_trips_and_defaults_to_unset() {
+        let (_dir, archive) = archive();
+        assert_eq!(Settings::load(&archive).engine_compare_path, None);
+        let settings = Settings {
+            engine_compare_path: Some("C:/Chess/lc0/lc0.exe".to_string()),
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+        assert_eq!(
+            archive.get_setting(KEY_ENGINE_COMPARE_PATH).unwrap(),
+            Some(serde_json::json!("C:/Chess/lc0/lc0.exe"))
+        );
+        assert_eq!(
+            Settings::load(&archive).engine_compare_path.as_deref(),
+            Some("C:/Chess/lc0/lc0.exe")
+        );
     }
 
     #[test]

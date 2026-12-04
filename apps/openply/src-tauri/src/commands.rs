@@ -9,6 +9,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::Duration;
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{
@@ -34,6 +35,7 @@ use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 use crate::bundle::{ReviewBundle, build_bundle_with_addressing};
 use crate::puzzles::DownloadControl;
 use openply_engine::discover::Candidate;
+use openply_engine::process::{Engine, EngineConfig, SearchLimit};
 
 use crate::engine::{
     EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads, max_threads,
@@ -239,6 +241,67 @@ pub struct EngineReport {
     pub engine: EngineStatus,
     pub queued: usize,
     pub active: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EngineComparisonSide {
+    pub path: String,
+    pub name: String,
+    pub eval: PositionEval,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EngineComparison {
+    pub fen: String,
+    pub depth: u16,
+    pub a: EngineComparisonSide,
+    pub b: EngineComparisonSide,
+}
+
+/// Run one short-lived comparison engine. On timeout, dropping the future drops `Engine`, whose
+/// `Drop` implementation kills the child. On every completed search, shut the child down explicitly.
+async fn run_engine_once(
+    path: PathBuf,
+    fen: String,
+    depth: u16,
+    threads: u16,
+    hash_mb: u32,
+) -> Result<EngineComparisonSide, AppError> {
+    let attempt = async {
+        let mut engine = Engine::start(EngineConfig {
+            path: path.clone(),
+            threads,
+            hash_mb,
+            options: Vec::new(),
+        })
+        .await
+        .map_err(|error| AppError::Engine(format!("{}: {}", path.display(), error)))?;
+        let reported_name = engine.identity().name.trim();
+        let name = if reported_name.is_empty() {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Unknown engine".to_string())
+        } else {
+            reported_name.to_string()
+        };
+        let eval = engine.analyse(&fen, SearchLimit::Depth(depth), 3).await;
+        Ok::<_, AppError>((engine, name, eval))
+    };
+
+    match tokio::time::timeout(Duration::from_secs(60), attempt).await {
+        Err(_) => Err(AppError::Engine(format!("{}: timed out", path.display()))),
+        Ok(Err(error)) => Err(error),
+        Ok(Ok((engine, name, eval))) => {
+            let _ = engine.shutdown().await;
+            let eval =
+                eval.map_err(|error| AppError::Engine(format!("{}: {}", path.display(), error)))?;
+            Ok(EngineComparisonSide {
+                path: path.to_string_lossy().into_owned(),
+                name,
+                eval,
+            })
+        }
+    }
 }
 
 /// What `request_analysis_batch` did: where each of the games went.
@@ -1392,6 +1455,51 @@ impl Backend {
         }
     }
 
+    /// Analyse one position with two independent engines at the same search budget.
+    pub async fn compare_engines(
+        &self,
+        fen: &str,
+        depth: u16,
+        secondary_path: Option<&str>,
+    ) -> Result<EngineComparison, AppError> {
+        let depth = depth.clamp(1, 40);
+        let primary = self.engine.chosen().ok_or_else(|| {
+            AppError::Engine(
+                "No primary engine is configured. Choose one in Settings → Engine.".to_string(),
+            )
+        })?;
+        let settings = self.settings.get();
+        let secondary = secondary_path
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                settings
+                    .engine_compare_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+            })
+            .ok_or_else(|| {
+                AppError::Engine(
+                    "No comparison engine is configured. Add one in Settings → Engine.".to_string(),
+                )
+            })?;
+        let threads = resolve_threads(settings.engine_threads, max_threads());
+        let hash_mb = self.hash_mb;
+        let (a, b) = tokio::join!(
+            run_engine_once(primary, fen.to_string(), depth, threads, hash_mb),
+            run_engine_once(secondary, fen.to_string(), depth, threads, hash_mb),
+        );
+        Ok(EngineComparison {
+            fen: fen.to_string(),
+            depth,
+            a: a?,
+            b: b?,
+        })
+    }
+
     /// Register the Ply Link native-messaging host for this user. Only ever called from an explicit
     /// user action in settings.
     pub fn install_link_host(&self) -> Result<LinkHostReport, AppError> {
@@ -1836,6 +1944,57 @@ mod tests {
             archive.put_analysis(&analysis).unwrap();
         }
         (dir, backend, game)
+    }
+
+    #[tokio::test]
+    async fn comparison_requires_a_primary_engine() {
+        let (_dir, backend) = backend();
+        let error = backend
+            .compare_engines(START_FEN, 18, None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("primary engine"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn comparison_requires_a_secondary_engine_before_spawning() {
+        let (_dir, backend) = backend();
+        backend
+            .engine
+            .choose(Some(PathBuf::from("C:/fake/engine.exe")));
+        let error = backend
+            .compare_engines(START_FEN, 18, None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("comparison engine"), "{error}");
+    }
+
+    #[test]
+    fn engine_comparison_serializes_the_exact_wire_keys() {
+        let eval = PositionEval {
+            fen: START_FEN.to_string(),
+            depth: 18,
+            lines: Vec::new(),
+            source: None,
+        };
+        let side = |path: &str, name: &str| EngineComparisonSide {
+            path: path.to_string(),
+            name: name.to_string(),
+            eval: eval.clone(),
+        };
+        let comparison = EngineComparison {
+            fen: START_FEN.to_string(),
+            depth: 18,
+            a: side("C:/Chess/stockfish.exe", "Stockfish"),
+            b: side("C:/Chess/lc0.exe", "Lc0"),
+        };
+        let json = serde_json::to_value(comparison).unwrap();
+        let mut keys = json.as_object().unwrap().keys().collect::<Vec<_>>();
+        keys.sort();
+        assert_eq!(keys, ["a", "b", "depth", "fen"]);
+        let mut side_keys = json["a"].as_object().unwrap().keys().collect::<Vec<_>>();
+        side_keys.sort();
+        assert_eq!(side_keys, ["eval", "name", "path"]);
     }
 
     #[test]
