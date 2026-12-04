@@ -165,6 +165,7 @@ export interface Game {
   origin?: GameOrigin | null;
   /** Archive flag; absent in older payloads. */
   favourite?: boolean;
+  tags?: string[];
 }
 
 /* ------------------------------------------------------------ core::analysis */

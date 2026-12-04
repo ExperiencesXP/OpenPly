@@ -77,6 +77,15 @@ describe('queryFromFilters', () => {
     expect(q.favourite_only).toBe(true);
   });
 
+  it('combines tags, practice and unanalysed filters', () => {
+    const filters = { ...DEFAULT_FILTERS, tag: 'prep', practice: true, unanalysed: true };
+    expect(queryFromFilters(filters, 0)).toMatchObject({
+      tag: 'prep', required_tags: ['practice'], unanalysed_only: true, analysed_only: false, exclude_tag: null,
+    });
+    expect(activeFilterCount(filters)).toBe(3);
+    expect(filterChips(filters).map((chip) => chip.clear)).toEqual(['unanalysed', 'practice', 'tag']);
+  });
+
   it('counts active filters but not the sort', () => {
     expect(activeFilterCount({ ...DEFAULT_FILTERS, sort: 'oldest_first' })).toBe(0);
     expect(activeFilterCount({ ...DEFAULT_FILTERS, platform: 'lichess', analysed: true, player: ' ' })).toBe(2);

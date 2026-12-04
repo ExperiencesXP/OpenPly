@@ -55,6 +55,17 @@
 .lib-filters {
   display: contents;
 }
+.lib-collections {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.lib-collections select,
+.lib-filters select[data-filter='tag'] {
+  max-width: 13rem;
+  text-overflow: ellipsis;
+}
 .lib-filter-btn {
   display: none;
 }
@@ -129,7 +140,7 @@
   overflow: hidden;
 }
 .lib-list {
-  --lib-cols: 76px minmax(170px, 1.35fr) minmax(140px, 1.5fr) 92px 92px 62px 176px 76px;
+  --lib-cols: 76px minmax(170px, 1.35fr) minmax(140px, 1.5fr) 92px 92px 62px 176px 112px;
   --lib-head: 34px;
 }
 .lib-head {
@@ -491,7 +502,8 @@
   justify-self: center;
 }
 .lr-fav,
-.lr-edit {
+.lr-edit,
+.lr-tag {
   display: grid;
   place-items: center;
   width: 36px;
@@ -500,7 +512,8 @@
   color: var(--text-faint);
 }
 .lr-fav:hover,
-.lr-edit:hover {
+.lr-edit:hover,
+.lr-tag:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -577,6 +590,12 @@
   .lr-actions button {
     width: 32px;
     height: 30px;
+  }
+  .lr-actions:has(.lr-tag) button {
+    height: 22px;
+  }
+  .is-compact .lr-actions:has(.lr-tag) button {
+    height: 29px;
   }
   .lib-list {
     --lib-cols: 70px minmax(150px, 1.3fr) minmax(120px, 1.3fr) 80px 80px 56px 168px 44px;
@@ -701,4 +720,40 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-2);
+}
+.lib-organization-dialog {
+  width: min(460px, 92vw);
+}
+.lib-organization-dialog fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.lib-organization-dialog fieldset label {
+  flex-basis: 100%;
+}
+.lib-organization-dialog input {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.lib-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.lib-tag-list:empty {
+  display: none;
+}
+.lib-tag-list button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
