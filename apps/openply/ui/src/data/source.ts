@@ -1,4 +1,5 @@
 import type { ReviewBookmark } from './reviewBookmarks';
+import type { EngineComparison } from './appTypes';
 import type { ReviewProgress } from '../logic/reviewProgress';
 import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
 
@@ -35,6 +36,8 @@ export interface ReviewSource {
   getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
+  /** Two configured UCI engines on one position and depth. Desktop command: `compare_engines`. */
+  compareEngines?(fen: string, depth: number, secondaryPath?: string | null): Promise<EngineComparison>;
   /** Authoritative position-legality check for the board editor. Desktop command: `validate_position`. */
   validatePosition?(fen: string): Promise<{ valid: boolean; errors: string[] }>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
