@@ -1,4 +1,6 @@
+import type { LibraryFilters } from '../logic/library';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
+import type { AnalysisStudy } from '../logic/analysisStudy';
 import type {
   Arrow,
   Color,
@@ -70,9 +72,11 @@ export interface GameQuery {
   player?: string | null;
   opening_eco?: string | null;
   tag?: string | null;
+  required_tags?: string[];
   exclude_tag?: string | null;
   favourite_only?: boolean;
   analysed_only?: boolean;
+  unanalysed_only?: boolean;
   review_status?: ReviewStatus | null;
   started_after?: number | null;
   started_before?: number | null;
@@ -191,6 +195,19 @@ export interface EngineStatus {
   hash_mb: number;
   queued: number;
   active: string | null;
+}
+
+export interface EngineCompareSide {
+  path: string;
+  name: string;
+  eval: PositionEvaluation;
+}
+
+export interface EngineComparison {
+  fen: string;
+  depth: number;
+  a: EngineCompareSide;
+  b: EngineCompareSide;
 }
 
 export interface SealedLiveWarning {
@@ -344,6 +361,11 @@ export interface AppSource extends ReviewSource {
   countLibrary(query: GameQuery): Promise<number>;
   /** Needs the `set_favourite` command; rejects when the backend does not have it yet. */
   setFavourite(id: string, favourite: boolean): Promise<void>;
+  setLibraryFavourites?(ids: readonly string[], favourite: boolean): Promise<void>;
+  listLibraryTags?(): Promise<string[]>;
+  editLibraryTag?(ids: readonly string[], tag: string, add: boolean): Promise<void>;
+  listLibraryCollections?(): Promise<Record<string, Partial<LibraryFilters>>>;
+  saveLibraryCollection?(name: string, filters: LibraryFilters | null): Promise<void>;
 
   getEditablePgn(id: string): Promise<EditablePgn>;
   saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome>;
@@ -367,6 +389,9 @@ export interface AppSource extends ReviewSource {
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
   openingExplorer?(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer>;
+  listAnalysisStudies?(): Promise<AnalysisStudy[]>;
+  saveAnalysisStudy?(study: AnalysisStudy): Promise<void>;
+  deleteAnalysisStudy?(id: string): Promise<void>;
 
   /** Local-first puzzle training. Desktop commands mirror these method names in snake_case. */
   puzzleCounts(): Promise<PuzzleCounts>;
@@ -768,6 +793,7 @@ export interface OpeningRepertoire {
   max_plies: number;
   updated_at: number;
   positions: RepertoirePosition[];
+  initial_fen?: string;
 }
 
 export interface ReviewSchedule {

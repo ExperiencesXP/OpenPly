@@ -2,26 +2,46 @@
 //! shell can take its archive lock one call at a time instead of holding it for the whole read.
 
 use openply_analysis::clock::even_pace_budget_ms;
-use openply_core::archive::{Archive, GameQuery, GameSummary, OwnerSide};
+use openply_core::archive::{Archive, GameQuery, GameRevision, GameSummary, OwnerSide};
 use openply_core::timecontrol::parse_pgn_time_control;
 use openply_core::{
     AccuracyMethod, AccuracyReport, Color, Game, GameAnalysis, GameId, GameResult, Result,
     SideAccuracy,
 };
 
+use crate::cache::{FactsKey, InsightsCache, Listed};
 use crate::model::*;
 
-/// The three reads the loader needs. `Archive` implements it directly.
+/// The reads the loader needs. `Archive` implements it directly.
 pub trait ArchiveReader {
     fn list(&self, query: &GameQuery) -> Result<Vec<GameSummary>>;
     fn game(&self, id: &GameId) -> Result<Option<Game>>;
     fn analysis(&self, id: &GameId) -> Result<Option<GameAnalysis>>;
     fn count(&self) -> Result<u64>;
+    /// [`ArchiveReader::list`] with each game's content revision, which lets
+    /// [`crate::insights_cached`] reuse facts for games that did not change. A reader without
+    /// revisions answers `None` and every game is read afresh.
+    fn list_with_revisions(
+        &self,
+        query: &GameQuery,
+    ) -> Result<Vec<(GameSummary, Option<GameRevision>)>> {
+        Ok(self.list(query)?.into_iter().map(|s| (s, None)).collect())
+    }
 }
 
 impl ArchiveReader for Archive {
     fn list(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
         self.list_games(query)
+    }
+    fn list_with_revisions(
+        &self,
+        query: &GameQuery,
+    ) -> Result<Vec<(GameSummary, Option<GameRevision>)>> {
+        Ok(self
+            .list_games_with_revisions(query)?
+            .into_iter()
+            .map(|(summary, revision)| (summary, Some(revision)))
+            .collect())
     }
     fn game(&self, id: &GameId) -> Result<Option<Game>> {
         self.get_game(id)
@@ -145,6 +165,17 @@ pub fn load(
     filter: &InsightsFilter,
     method: AccuracyMethod,
 ) -> Result<Loaded> {
+    let listed = list(reader, filter, method)?;
+    materialise(reader, listed, method, None)
+}
+
+/// The cheap first step of a load: the matching games with their owner colour and, when the
+/// reader knows revisions, the key their facts are cached under. Reads no game or analysis.
+pub(crate) fn list(
+    reader: &dyn ArchiveReader,
+    filter: &InsightsFilter,
+    method: AccuracyMethod,
+) -> Result<Listed> {
     // Practice sessions are training data, not the player's rated history: exclude them from
     // claims and from the archive total (tagged `practice`, any casing).
     let practice_ids: std::collections::HashSet<String> = reader
@@ -155,10 +186,11 @@ pub fn load(
         .into_iter()
         .map(|s| s.id.as_str().to_string())
         .collect();
-    let summaries = reader.list(&query_for(filter))?;
+    let query = query_for(filter);
+    let summaries = reader.list_with_revisions(&query)?;
     let mut games = Vec::with_capacity(summaries.len());
     let mut unattributed = 0u32;
-    for s in summaries {
+    for (s, revision) in summaries {
         if practice_ids.contains(s.id.as_str()) {
             continue;
         }
@@ -171,59 +203,111 @@ pub fn load(
                 continue;
             }
         };
-        let outcome = outcome(s.result, color);
-        let tc = parse_pgn_time_control(&s.time_control_raw);
-        let (user, opp) = match color {
-            Color::White => (&s.white, &s.black),
-            Color::Black => (&s.black, &s.white),
-        };
-        let has_analysis = s.analysis_depth.is_some();
-        // Termination lives in the full game record; only a loss can be a loss on time. The
-        // principles need the played moves, so an analysed game is read in full as well.
-        let may_have_flagged = outcome == Some(Outcome::Loss) && !tc.is_correspondence();
-        let full_game = if has_analysis || may_have_flagged {
-            reader.game(&s.id)?
-        } else {
-            None
-        };
-        let lost_on_time = may_have_flagged
-            && full_game
-                .as_ref()
-                .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
-        let stored = if has_analysis {
-            reader.analysis(&s.id)?
-        } else {
-            None
-        };
-        let analysis = stored
-            .as_ref()
-            .map(|a| analysis_facts(a, color, method, full_game.as_ref()));
-        let principles = match (&full_game, &stored) {
-            (Some(game), Some(a)) => crate::principles::facts_for(game, a, color),
-            _ => Vec::new(),
-        };
-        games.push(GameFacts {
-            id: s.id.as_str().to_string(),
-            started_at: s.started_at,
-            speed: s.speed,
-            platform: s.platform,
-            color,
-            outcome,
-            lost_on_time,
-            user_rating: user.rating,
-            opponent_rating: opp.rating,
-            opponent: opp.name.clone(),
-            eco: s.opening.as_ref().and_then(|o| o.eco.clone()),
-            opening_name: s.opening.as_ref().map(|o| o.name.clone()),
-            budget_ms: even_pace_budget_ms(&tc),
-            analysis,
-            principles,
-        });
+        let key = revision.map(|revision| FactsKey::new(revision, color, method));
+        games.push((s, color, key));
     }
-    Ok(Loaded {
+    Ok(Listed {
+        unfiltered: query == GameQuery::default(),
         games,
         unattributed,
         archive_total: u32::try_from(reader.count()?.saturating_sub(practice_ids.len() as u64))
             .unwrap_or(u32::MAX),
+    })
+}
+
+/// The second step: facts for every listed game, from `cache` where the game's revision, colour
+/// and accuracy method are unchanged since they were derived, otherwise read and derived afresh
+/// (and cached for next time).
+pub(crate) fn materialise(
+    reader: &dyn ArchiveReader,
+    listed: Listed,
+    method: AccuracyMethod,
+    cache: Option<&InsightsCache>,
+) -> Result<Loaded> {
+    if let Some(cache) = cache
+        && listed.unfiltered
+    {
+        // Every game is listed: forget the ones that were removed or are no longer the owner's.
+        cache.retain_facts(listed.games.iter().map(|(s, _, _)| s.id.as_str()));
+    }
+    let mut games = Vec::with_capacity(listed.games.len());
+    for (summary, color, key) in listed.games {
+        let cached = match (cache, &key) {
+            (Some(cache), Some(key)) => cache.facts(summary.id.as_str(), key),
+            _ => None,
+        };
+        let facts = match cached {
+            Some(facts) => facts,
+            None => {
+                let facts = game_facts(reader, &summary, color, method)?;
+                if let (Some(cache), Some(key)) = (cache, key) {
+                    cache.store_facts(summary.id.as_str(), key, facts.clone());
+                }
+                facts
+            }
+        };
+        games.push(facts);
+    }
+    Ok(Loaded {
+        games,
+        unattributed: listed.unattributed,
+        archive_total: listed.archive_total,
+    })
+}
+
+/// Read one game (and its analysis, when it has one) and derive its facts for the owner.
+fn game_facts(
+    reader: &dyn ArchiveReader,
+    s: &GameSummary,
+    color: Color,
+    method: AccuracyMethod,
+) -> Result<GameFacts> {
+    let outcome = outcome(s.result, color);
+    let tc = parse_pgn_time_control(&s.time_control_raw);
+    let (user, opp) = match color {
+        Color::White => (&s.white, &s.black),
+        Color::Black => (&s.black, &s.white),
+    };
+    let has_analysis = s.analysis_depth.is_some();
+    // Termination lives in the full game record; only a loss can be a loss on time. The
+    // principles need the played moves, so an analysed game is read in full as well.
+    let may_have_flagged = outcome == Some(Outcome::Loss) && !tc.is_correspondence();
+    let full_game = if has_analysis || may_have_flagged {
+        reader.game(&s.id)?
+    } else {
+        None
+    };
+    let lost_on_time = may_have_flagged
+        && full_game
+            .as_ref()
+            .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
+    let stored = if has_analysis {
+        reader.analysis(&s.id)?
+    } else {
+        None
+    };
+    let analysis = stored
+        .as_ref()
+        .map(|a| analysis_facts(a, color, method, full_game.as_ref()));
+    let principles = match (&full_game, &stored) {
+        (Some(game), Some(a)) => crate::principles::facts_for(game, a, color),
+        _ => Vec::new(),
+    };
+    Ok(GameFacts {
+        id: s.id.as_str().to_string(),
+        started_at: s.started_at,
+        speed: s.speed,
+        platform: s.platform,
+        color,
+        outcome,
+        lost_on_time,
+        user_rating: user.rating,
+        opponent_rating: opp.rating,
+        opponent: opp.name.clone(),
+        eco: s.opening.as_ref().and_then(|o| o.eco.clone()),
+        opening_name: s.opening.as_ref().map(|o| o.name.clone()),
+        budget_ms: even_pace_budget_ms(&tc),
+        analysis,
+        principles,
     })
 }

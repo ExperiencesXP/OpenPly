@@ -5,6 +5,14 @@ import { formatPlayed } from '../logic/library';
 import { summarizeSpoilerChoices } from '../logic/spoilerFree';
 import type { ThreatTab } from '../logic/threat';
 import { KIND_LABEL, SCOPE_LABEL, type SessionKind, type SessionScope } from '../logic/session';
+import {
+  CONFIDENCE_OPTIONS,
+  DECISION_TAGS,
+  EVAL_OPTIONS,
+  computeCalibrationReport,
+  evalLabelText,
+  evalRank,
+} from '../logic/decisionJournal';
 import { plyAnalysis } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -360,3 +368,174 @@ export function renderSessionBar(s: AppState): string {
     </div>
   </div>`;
 }
+
+/** Decision journal & longitudinal calibration panel. */
+export function renderDecisionJournalPanel(s: AppState): string {
+  const j = s.decisionJournal;
+  if (!j || !j.open) return '';
+
+  const tabBtn = (id: 'entry' | 'calibration' | 'history', label: string) =>
+    `<button class="ox-tab" data-action="journalTab" data-tab="${id}" aria-pressed="${j.tab === id}">${escapeHtml(label)}</button>`;
+
+  let body = '';
+  if (j.tab === 'entry') {
+    if (j.activeEntry && !j.blind) {
+      const e = j.activeEntry;
+      const evalDelta = e.engineEvalLabel
+        ? evalRank(e.userEval) - evalRank(e.engineEvalLabel)
+        : 0;
+      const evalVerdict = e.evalAccurate
+        ? '<span class="dj-badge is-good">Accurate</span>'
+        : evalDelta > 0
+          ? '<span class="dj-badge is-warn">Too optimistic</span>'
+          : '<span class="dj-badge is-info">Too pessimistic</span>';
+      const moveVerdict = e.matchedBest
+        ? '<span class="dj-badge is-good">Matched engine best</span>'
+        : '<span class="dj-badge is-warn">Missed engine best</span>';
+      const confLabel = CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.label ?? `Level ${e.confidence}`;
+      const defenseAlert = e.missedDefense
+        ? `<div class="dj-alert is-warn" role="status"><strong>Defensive resource missed:</strong> You assessed ${escapeHtml(evalLabelText(e.userEval))} and picked ${escapeHtml(e.candidateSan)}, while the engine recommended ${escapeHtml(e.engineBestSan ?? 'another defence')}.</div>`
+        : '';
+      body = `
+        <div class="dj-compare">
+          <div class="dj-cmp-card">
+            <span class="dj-k">Evaluation</span>
+            <div class="dj-v"><b>You:</b> ${escapeHtml(evalLabelText(e.userEval))} · <b>Engine:</b> ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')}</div>
+            ${evalVerdict}
+          </div>
+          <div class="dj-cmp-card">
+            <span class="dj-k">Candidate move</span>
+            <div class="dj-v"><b>You:</b> ${escapeHtml(e.candidateSan)} · <b>Best:</b> ${escapeHtml(e.engineBestSan ?? '–')}${e.playedSan ? ` · <b>Game:</b> ${escapeHtml(e.playedSan)}` : ''}</div>
+            ${moveVerdict}
+          </div>
+          <div class="dj-cmp-card">
+            <span class="dj-k">Confidence</span>
+            <div class="dj-v">${escapeHtml(confLabel)}</div>
+          </div>
+        </div>
+        ${defenseAlert}
+        ${e.reasoning ? `<div class="dj-note"><span class="dj-k">Your reasoning</span><p>${escapeHtml(e.reasoning)}</p></div>` : ''}
+        ${e.coachSummary ? `<div class="dj-note"><span class="dj-k">Coach comparison</span><p>${escapeHtml(e.coachSummary)}</p></div>` : ''}
+        <div class="dj-actions">
+          <button class="chip-btn" data-action="journalNewAssessment">${icons.edit(13)}<span>Re-assess ply ${e.ply}</span></button>
+          <button class="chip-btn" data-action="journalTab" data-tab="calibration"><span>View calibration</span></button>
+        </div>`;
+    } else if (j.draft) {
+      const d = j.draft;
+      const evalPills = EVAL_OPTIONS.map(
+        (opt) => `<button type="button" class="dj-pill" data-action="journalEval" data-eval="${opt.id}" aria-pressed="${d.userEval === opt.id}">${escapeHtml(opt.label)}</button>`,
+      ).join('');
+      const confPills = CONFIDENCE_OPTIONS.map(
+        (opt) => `<button type="button" class="dj-pill" data-action="journalConf" data-conf="${opt.level}" aria-pressed="${d.confidence === opt.level}" title="${escapeHtml(opt.label)}">${Math.round(opt.expected * 100)}%</button>`,
+      ).join('');
+      const tagPills = DECISION_TAGS.map(
+        (t) => `<button type="button" class="dj-pill" data-action="journalTag" data-tag="${t.id}" aria-pressed="${d.tags.includes(t.id)}">${escapeHtml(t.label)}</button>`,
+      ).join('');
+      body = `
+        <p class="rv-muted">Ply ${d.ply} (${d.color === 'w' ? 'White' : 'Black'} to move) · Engine &amp; grades hidden until you save.</p>
+        <div class="dj-field">
+          <span class="dj-k">1. Your evaluation</span>
+          <div class="dj-pills" role="group" aria-label="Your evaluation">${evalPills}</div>
+        </div>
+        <div class="dj-field">
+          <label class="dj-k" for="journalMoveInput">2. Candidate move (play on board or type SAN/UCI)</label>
+          <input id="journalMoveInput" class="dj-input" type="text" value="${escapeHtml(d.candidateSan)}" placeholder="e.g. Nf3 or e2e4" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="dj-field">
+          <span class="dj-k">3. Confidence</span>
+          <div class="dj-pills" role="group" aria-label="Confidence level">${confPills}</div>
+        </div>
+        <div class="dj-field">
+          <span class="dj-k">Focus tags (optional)</span>
+          <div class="dj-pills" role="group" aria-label="Decision tags">${tagPills}</div>
+        </div>
+        <div class="dj-field">
+          <label class="dj-k" for="journalReasoning">4. Reasoning</label>
+          <textarea id="journalReasoning" class="dj-textarea" rows="3" placeholder="What threat, plan, or tactical resource drives your choice?">${escapeHtml(d.reasoning)}</textarea>
+        </div>
+        ${j.error ? `<p class="is-wrong" role="alert">${escapeHtml(j.error)}</p>` : ''}
+        <div class="dj-actions">
+          <button class="chip-btn" data-primary data-action="journalSubmit">${icons.eye(14)}<span>Save &amp; reveal engine</span></button>
+        </div>`;
+    } else {
+      body = '<p class="rv-muted">Step to a move to log a decision.</p>';
+    }
+  } else if (j.tab === 'calibration') {
+    const rep = computeCalibrationReport(j.entries);
+    if (rep.revealedEntries === 0) {
+      body = '<p class="rv-muted">Log and reveal your first decision to start tracking calibration over time.</p>';
+    } else {
+      const pct = (v: number | null) => (v == null ? '–' : `${Math.round(v * 100)}%`);
+      const gapText = rep.calibrationGap == null
+        ? '–'
+        : rep.calibrationGap >= 0.1
+          ? `+${Math.round(rep.calibrationGap * 100)}% over`
+          : rep.calibrationGap <= -0.1
+            ? `${Math.round(rep.calibrationGap * 100)}% under`
+            : 'Calibrated';
+      const patternsHtml = rep.patterns.length > 0
+        ? `<div class="dj-patterns">${rep.patterns
+            .map(
+              (p) => `<div class="dj-pattern is-${p.tone}"><strong>${escapeHtml(p.title)}</strong><p>${escapeHtml(p.detail)}</p></div>`,
+            )
+            .join('')}</div>`
+        : '<p class="rv-muted">Log a few more decisions to detect calibration patterns (overconfidence, missed defenses, eval bias).</p>';
+      const bucketRows = rep.buckets
+        .filter((b) => b.count > 0)
+        .map(
+          (b) => `<tr><td>${escapeHtml(b.label)}</td><td>${b.count}</td><td>${b.expectedPct}%</td><td>${b.moveHitPct == null ? '–' : `${b.moveHitPct}%`}</td><td>${b.evalHitPct == null ? '–' : `${b.evalHitPct}%`}</td></tr>`,
+        )
+        .join('');
+      body = `
+        <div class="dj-stats">
+          <div class="dj-stat"><b>${rep.revealedEntries}</b><span>Logged</span></div>
+          <div class="dj-stat"><b>${pct(rep.moveHitRate)}</b><span>Best move</span></div>
+          <div class="dj-stat"><b>${pct(rep.evalAccuracyRate)}</b><span>Eval match</span></div>
+          <div class="dj-stat"><b>${escapeHtml(gapText)}</b><span>Calibration</span></div>
+          <div class="dj-stat"><b>${rep.missedDefenseCount}</b><span>Missed defense</span></div>
+        </div>
+        ${patternsHtml}
+        ${bucketRows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>Confidence</th><th>N</th><th>Exp.</th><th>Move</th><th>Eval</th></tr></thead><tbody>${bucketRows}</tbody></table></div>` : ''}`;
+    }
+  } else {
+    if (j.entries.length === 0) {
+      body = '<p class="rv-muted">No journal entries yet.</p>';
+    } else {
+      const items = j.entries
+        .slice(0, 40)
+        .map((e) => {
+          const flags = [
+            e.matchedBest ? '<span class="dj-badge is-good">Best</span>' : '<span class="dj-badge is-warn">Missed</span>',
+            e.missedDefense ? '<span class="dj-badge is-warn">Defense</span>' : '',
+          ].filter(Boolean).join(' ');
+          return `<li class="dj-log-item">
+            <div class="dj-log-head">
+              <button class="link" data-action="openGame" data-id="${escapeHtml(e.gameId)}" data-ply="${e.ply}">Ply ${e.ply} · ${escapeHtml(e.candidateSan)} vs ${escapeHtml(e.engineBestSan ?? '–')}</button>
+              <span class="dj-log-meta">${escapeHtml(evalLabelText(e.userEval))} / ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')} · ${Math.round((CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.expected ?? 0.6) * 100)}%</span>
+            </div>
+            <div class="dj-log-foot">
+              <span>${flags}</span>
+              ${e.reasoning ? `<span class="dj-log-reason">${escapeHtml(e.reasoning)}</span>` : ''}
+              <button class="icon-btn" data-action="journalDeleteEntry" data-id="${escapeHtml(e.id)}" aria-label="Delete entry" title="Delete entry">${icons.close(12)}</button>
+            </div>
+          </li>`;
+        })
+        .join('');
+      body = `<ul class="dj-log">${items}</ul>`;
+    }
+  }
+
+  return `<section class="rv-panel rv-journal" aria-label="Decision journal and calibration">
+    <header class="rv-panel-head">
+      <h3>${icons.edit(16)} Decision journal</h3>
+      <button class="chip-btn" data-action="closeDecisionJournal">${icons.close(14)}<span>Close</span></button>
+    </header>
+    <div class="ox-tabs" role="group" aria-label="Decision journal views">
+      ${tabBtn('entry', 'Assess & Compare')}
+      ${tabBtn('calibration', 'Calibration')}
+      ${tabBtn('history', `Log (${j.entries.length})`)}
+    </div>
+    ${body}
+  </section>`;
+}
+

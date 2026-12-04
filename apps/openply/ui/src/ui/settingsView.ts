@@ -103,7 +103,7 @@ export class SettingsView {
       return JSON.stringify(rest);
     };
     this.sections = [
-      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
+      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
@@ -256,6 +256,8 @@ export class SettingsView {
       ${candidates}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Point OpenPly at a different executable, or leave empty to search automatically.</span></div>
         <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Comparison engine</span><span class="set-hint">A second UCI engine for side-by-side comparison on the Analysis board. It uses the same depth as the primary engine.</span></div>
+        <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">Comparison engine path</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\\Chess\\lc0\\lc0.exe" spellcheck="false" autocomplete="off" aria-label="Comparison engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>Clear</button></form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Threads</span><span class="set-hint">More threads analyse faster but use more of your processor, which leaves less for everything else you are doing. The default is ${defaultThreads}; the limit is ${maxThreads}, every core but one. A new count applies from the next game.</span></div>
         <form class="thr" data-form="threads">
           <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="Engine threads" aria-valuetext="${threads} ${threads === 1 ? 'thread' : 'threads'}" ${maxThreads === 1 ? 'disabled' : ''} />
@@ -364,6 +366,9 @@ export class SettingsView {
         case 'clearEnginePath':
           void this.saveEngine({ engine_path: null }, 'OpenPly will search for an engine on its own.');
           break;
+        case 'clearCompareEnginePath':
+          void this.saveEngine({ engine_compare_path: null }, 'Comparison engine cleared.');
+          break;
         case 'resetThreads':
           void this.saveEngine({ engine_threads: null }, 'Threads back to the default. They apply from the next game.');
           break;
@@ -457,6 +462,15 @@ export class SettingsView {
           return;
         }
         void this.saveEngine({ engine_path: path }, `Using ${baseName(path)}.`);
+      } else if (form.dataset['form'] === 'compareEnginePath') {
+        const path = String(data.get('comparePath') ?? '').trim();
+        if (!path) {
+          this.engineMsg = { ok: false, text: 'Enter the path of the comparison engine file, or click Clear to remove it.' };
+          this.keys.delete('engine');
+          this.render();
+          return;
+        }
+        void this.saveEngine({ engine_compare_path: path || null }, `Using ${baseName(path)} for comparison.`);
       } else if (form.dataset['form'] === 'depths') {
         const check = validateDepths(String(data.get('fast')), String(data.get('deep')), String(data.get('maximum')));
         if (!check.ok) {
