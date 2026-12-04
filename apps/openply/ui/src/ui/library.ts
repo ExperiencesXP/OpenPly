@@ -32,7 +32,8 @@ import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import type { QueueModel } from '../state/queue';
 import { escapeHtml, icons } from './icons';
-import { PgnEditDialog } from './pgnEditDialog';
+import { LibraryTagsDialog } from './libraryTags';
+import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
 import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
 import type { ReviewStatus } from '../logic/reviewProgress';
 
@@ -63,6 +64,7 @@ interface ViewRow {
   title: string;
   analysed: boolean;
   analysis_depth: number | null;
+  favourite?: boolean;
 }
 
 function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
@@ -94,6 +96,12 @@ export class LibraryView {
   private searchTimer: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private readonly pgnEditor: PgnEditDialog;
+  private readonly tagsEditor: LibraryTagsDialog;
+  private libraryTags: string[] = [];
+  private tagRequest = 0;
+  private collections = new Map<string, Partial<LibraryFilters>>();
+  private currentCollection = '';
+  private savingCollection = false;
   private loaded = false;
   private filtersOpen = false;
   private viewRows: ViewRow[] = [];
@@ -131,6 +139,7 @@ export class LibraryView {
       this.reload();
       deps.onGameEdited(id);
     }, () => this.focusTitle());
+    this.tagsEditor = new LibraryTagsDialog(deps.source, () => this.reload(), () => this.focusTitle());
     deps.live.on((p) => this.onProgress(p));
     deps.queue.subscribe(() => this.scheduleQueue());
     this.renderSyncButton();
@@ -163,6 +172,7 @@ export class LibraryView {
 
   private build(): void {
     const f = this.filters;
+    const source = this.deps.source;
     this.host.innerHTML = `
       <header class="view-head">
         <div class="vh-title"><h1 id="libTitle" tabindex="-1">Library</h1><span class="lib-count" id="libCount" aria-live="polite"></span></div>
@@ -177,15 +187,22 @@ export class LibraryView {
         <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libFilters">${icons.filter(14)}<span>Filters</span><b class="badge-n" hidden></b></button>
         <div class="lib-filters" id="libFilters">
           ${SELECTS.map((s) => selectHtml(f, s)).join('')}
+          ${source.listLibraryTags ? `<label class="sel"><span class="sr-only">Game tag</span><select data-filter="tag" aria-label="Game tag"><option value="">Any tag</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>` : ''}
           <label class="eco"><span class="sr-only">Opening ECO code</span><input type="text" data-filter="eco" placeholder="ECO (B01)" maxlength="3" aria-label="Opening ECO code" autocomplete="off" spellcheck="false" /></label>
           <button class="tgl" data-action="toggleFav" aria-pressed="false">${icons.star(14)}<span>Favourites</span></button>
-          <button class="tgl" data-action="toggleAnalysed" aria-pressed="false">${icons.check(14)}<span>Analysed</span></button>
+          <label class="sel"><span class="sr-only">Analysis status</span><select id="libAnalysisFilter" aria-label="Analysis status"><option value="">Any analysis status</option><option value="analysed">Analysed</option><option value="unanalysed">Unanalysed</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
           <button class="tgl" data-action="togglePractice" aria-pressed="false" title="Show only practice and play-out games; they are hidden otherwise">${icons.swords(14)}<span>Practice</span></button>
         </div>
+        ${source.listLibraryCollections && source.saveLibraryCollection ? `
+          <div class="lib-collections">
+            <label class="sel"><span class="sr-only">Saved filters</span><select id="libCollections" aria-label="Saved filters"><option value="">Saved filters</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+            <button type="button" class="chip-btn" data-action="openSaveCollection">Save filters</button>
+            <button type="button" class="chip-btn" data-action="deleteCollection" aria-label="Delete saved filters" title="Delete saved filters" disabled>${icons.trash(14)}</button>
+          </div>` : ''}
         <label class="sel sel-sort"><span class="sr-only">Sort</span><select data-filter="sort" aria-label="Sort games"><option value="newest_first">Newest first</option><option value="oldest_first">Oldest first</option><option value="accuracy_first">Highest accuracy</option><option value="rating_first">Highest rated</option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
       </div>
       <div class="lib-active" id="libActive" hidden></div>
-      <div class="lib-batch" id="libBatch" role="toolbar" aria-label="Analyse several games at once"></div>
+      <div class="lib-batch" id="libBatch" role="toolbar" aria-label="Actions for selected games"></div>
       <div class="lib-queue" id="libQueue" hidden></div>
       <div class="lib-list">
         <div class="lib-head" aria-hidden="true"><span>Result</span><span>Opponent</span><span>Opening</span><span>Time</span><span>Played</span><span>Acc</span><span>Analysis</span><span></span></div>
@@ -193,7 +210,20 @@ export class LibraryView {
           <div class="lib-spacer" id="libSpacer"><ul class="lib-rows" id="libRows" aria-label="Games"></ul></div>
         </div>
         <div class="lib-overlay" id="libOverlay"></div>
-      </div>`;
+      </div>
+      <dialog class="lib-pgn-dialog lib-organization-dialog" id="libCollectionDialog" aria-labelledby="libCollectionTitle">
+        <form>
+          <h2 id="libCollectionTitle">Save filters</h2>
+          <label for="libCollectionName">Name</label>
+          <input id="libCollectionName" type="text" maxlength="80" autocomplete="off" required />
+          <p class="muted">Saving with an existing name replaces its filters.</p>
+          <p class="modal-err" role="alert" hidden></p>
+          <footer>
+            <button type="button" class="chip-btn" data-action="closeSaveCollection">Cancel</button>
+            <button type="submit" class="btn-primary">Save</button>
+          </footer>
+        </form>
+      </dialog>`;
     const q = <T extends HTMLElement>(id: string) => this.host.querySelector<T>(`#${id}`) as T;
     this.els = {
       root: this.host,
@@ -243,10 +273,26 @@ export class LibraryView {
     });
     this.host.addEventListener('change', (e) => {
       const t = e.target as HTMLSelectElement;
+      if (t.id === 'libCollections') {
+        this.applyCollection(t.value);
+        return;
+      }
+      if (t.id === 'libAnalysisFilter') {
+        this.setFilters({ analysed: t.value === 'analysed', unanalysed: t.value === 'unanalysed' });
+        return;
+      }
       const key = t.dataset['filter'];
       if (key && key !== 'eco') this.setFilters({ [key]: t.value } as Partial<LibraryFilters>);
     });
     this.host.addEventListener('click', (e) => this.onClick(e));
+    const dialog = this.collectionDialog;
+    dialog.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void this.saveCollection();
+    });
+    dialog.addEventListener('cancel', (event) => {
+      if (this.savingCollection) event.preventDefault();
+    });
     this.host.addEventListener('keydown', (e) => {
       // Escape drops the selection when focus is in the library's own controls.
       if (e.key === 'Escape' && this.selected.size > 0 && !(e.target instanceof HTMLInputElement && e.target.type === 'search')) this.clearSelection();
@@ -265,6 +311,8 @@ export class LibraryView {
     this.active = active;
     if (!active) {
       this.pgnEditor.close();
+      this.tagsEditor.close();
+      if (!this.savingCollection) this.collectionDialog.close();
       return;
     }
     if (route?.name === 'library' && route.player !== undefined && route.player !== this.filters.player) {
@@ -273,6 +321,8 @@ export class LibraryView {
     }
     if (!this.loaded) {
       this.loaded = true;
+      void this.refreshTags();
+      void this.refreshCollections();
       void this.load(true);
     } else {
       this.refreshVisible(false);
@@ -285,6 +335,7 @@ export class LibraryView {
   reload(): void {
     if (!this.loaded) return;
     this.details.clear();
+    void this.refreshTags();
     void this.load(true);
   }
 
@@ -296,6 +347,7 @@ export class LibraryView {
 
   private setFilters(patch: Partial<LibraryFilters>, load = true): void {
     this.filters = { ...this.filters, ...patch };
+    this.currentCollection = '';
     this.syncControls();
     if (load) void this.load(true);
   }
@@ -308,7 +360,8 @@ export class LibraryView {
     const eco = this.host.querySelector<HTMLInputElement>('input[data-filter="eco"]');
     if (eco && eco !== document.activeElement) eco.value = f.eco;
     this.host.querySelector('[data-action="toggleFav"]')?.setAttribute('aria-pressed', String(f.favourite));
-    this.host.querySelector('[data-action="toggleAnalysed"]')?.setAttribute('aria-pressed', String(f.analysed));
+    const analysis = this.host.querySelector<HTMLSelectElement>('#libAnalysisFilter');
+    if (analysis) analysis.value = f.analysed ? 'analysed' : f.unanalysed ? 'unanalysed' : '';
     this.host.querySelector('[data-action="togglePractice"]')?.setAttribute('aria-pressed', String(f.practice));
     const n = activeFilterCount(f);
     const badge = this.host.querySelector<HTMLElement>('.badge-n');
@@ -317,6 +370,8 @@ export class LibraryView {
       badge.hidden = n === 0;
     }
     this.renderActive();
+    this.renderTagFilter();
+    this.renderCollectionSelection();
   }
 
   private renderActive(): void {
@@ -337,6 +392,121 @@ export class LibraryView {
   private clearAll(): void {
     this.els.search.value = '';
     this.setFilters({ ...DEFAULT_FILTERS, sort: this.filters.sort });
+  }
+
+  private async refreshTags(): Promise<void> {
+    const source = this.deps.source;
+    if (!source.listLibraryTags) return;
+    const request = ++this.tagRequest;
+    try {
+      const tags = await source.listLibraryTags();
+      if (request !== this.tagRequest) return;
+      this.libraryTags = tags;
+      this.renderTagFilter();
+    } catch (error) {
+      if (request === this.tagRequest) this.deps.toast(`Could not load game tags: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private renderTagFilter(): void {
+    const select = this.host.querySelector<HTMLSelectElement>('select[data-filter="tag"]');
+    if (!select) return;
+    const tag = this.filters.tag;
+    const names = tag && !this.libraryTags.includes(tag) ? [...this.libraryTags, tag] : this.libraryTags;
+    select.replaceChildren(new Option('Any tag', ''), ...names.map((name) => new Option(name, name)));
+    select.value = tag;
+  }
+
+  private get collectionDialog(): HTMLDialogElement {
+    return this.host.querySelector('#libCollectionDialog')!;
+  }
+
+  private async refreshCollections(): Promise<void> {
+    try {
+      const collections = await this.deps.source.listLibraryCollections?.();
+      if (!collections) return;
+      this.collections = new Map(Object.entries(collections));
+      const select = this.host.querySelector<HTMLSelectElement>('#libCollections');
+      select?.replaceChildren(new Option('Saved filters', ''), ...[...this.collections.keys()].map((name) => new Option(name, name)));
+      this.renderCollectionSelection();
+    } catch (error) {
+      this.deps.toast(`Could not load saved filters: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private renderCollectionSelection(): void {
+    const select = this.host.querySelector<HTMLSelectElement>('#libCollections');
+    if (select) select.value = this.currentCollection;
+    const remove = this.host.querySelector<HTMLButtonElement>('[data-action="deleteCollection"]');
+    if (remove) remove.disabled = this.savingCollection || !this.collections.has(this.currentCollection);
+  }
+
+  private applyCollection(name: string): void {
+    const saved = this.collections.get(name);
+    if (saved) {
+      if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
+      const filters = { ...DEFAULT_FILTERS, ...saved };
+      this.els.search.value = filters.player;
+      this.setFilters(filters);
+    }
+    this.currentCollection = name;
+    this.renderCollectionSelection();
+  }
+
+  private openSaveCollection(): void {
+    if (this.savingCollection || this.collectionDialog.open) return;
+    const dialog = this.collectionDialog;
+    dialog.querySelector<HTMLInputElement>('input')!.value = this.currentCollection;
+    dialog.querySelector<HTMLElement>('[role="alert"]')!.hidden = true;
+    dialog.showModal();
+  }
+
+  private async saveCollection(): Promise<void> {
+    const source = this.deps.source;
+    if (this.savingCollection || !source.saveLibraryCollection) return;
+    const dialog = this.collectionDialog;
+    const input = dialog.querySelector<HTMLInputElement>('input')!;
+    const save = dialog.querySelector<HTMLButtonElement>('[type="submit"]')!;
+    const errorEl = dialog.querySelector<HTMLElement>('[role="alert"]')!;
+    const name = input.value.trim();
+    const filters = { ...this.filters, player: this.els.search.value };
+    this.savingCollection = true;
+    input.disabled = save.disabled = true;
+    errorEl.hidden = true;
+    try {
+      await source.saveLibraryCollection(name, filters);
+      this.currentCollection = name;
+      await this.refreshCollections();
+      dialog.close();
+      this.deps.toast('Filters saved');
+    } catch (error) {
+      errorEl.textContent = error instanceof Error ? error.message : String(error);
+      errorEl.hidden = false;
+    } finally {
+      this.savingCollection = false;
+      input.disabled = save.disabled = false;
+      this.renderCollectionSelection();
+    }
+  }
+
+  private async deleteCollection(): Promise<void> {
+    const source = this.deps.source;
+    const name = this.currentCollection;
+    if (!source.saveLibraryCollection || this.savingCollection || !this.collections.has(name)) return;
+    if (!window.confirm(`Delete the saved filters “${name}”?`)) return;
+    this.savingCollection = true;
+    this.renderCollectionSelection();
+    try {
+      await source.saveLibraryCollection(name, null);
+      if (this.currentCollection === name) this.currentCollection = '';
+      await this.refreshCollections();
+      this.deps.toast('Saved filters deleted');
+    } catch (error) {
+      this.deps.toast(`Could not delete the saved filters: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.savingCollection = false;
+      this.renderCollectionSelection();
+    }
   }
 
   /* ------------------------------------------------------------------ loading */
@@ -404,11 +574,15 @@ export class LibraryView {
     try {
       const rows = await this.deps.source.listLibrary({ ...this.query, limit: 1_000_000 });
       if (version !== this.version) return;
-      this.viewRows = rows.map((r) => ({ id: r.id, title: r.title, analysed: r.analysed, analysis_depth: r.analysis_depth ?? null }));
+      this.viewRows = rows.map(({ id, title, analysed, analysis_depth, favourite }) => ({
+        id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
+      }));
     } catch {
       // The page list reports read errors; the batch bar just acts on what is loaded.
       if (version !== this.version) return;
-      this.viewRows = this.items.map((r) => ({ id: r.id, title: r.title, analysed: r.analysed, analysis_depth: r.analysis_depth ?? null }));
+      this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, favourite }) => ({
+        id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
+      }));
     }
     this.renderBatch();
   }
@@ -649,7 +823,9 @@ export class LibraryView {
     const selBox = `<label class="lr-sel" title="${picked ? 'Deselect' : 'Select'} this game"><input class="lr-selbox" type="checkbox" data-action="selectRow" data-id="${escapeHtml(row.id)}" ${picked ? 'checked' : ''} aria-label="Select ${escapeHtml(row.title)}" /><i aria-hidden="true">${icons.check(12)}</i></label>`;
     const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" title="${fav ? 'Favourite' : 'Add to favourites'}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
     const editBtn = `<button class="lr-edit" data-action="editPgn" data-id="${escapeHtml(row.id)}" aria-label="Edit PGN for ${escapeHtml(row.title)}" title="Edit PGN">${icons.edit(16)}</button>`;
-    const actions = `<div class="lr-actions">${favBtn}${editBtn}</div>`;
+    const tagBtn = this.deps.source.editLibraryTag
+      ? `<button class="lr-tag" data-action="editTags" data-id="${escapeHtml(row.id)}" aria-label="Edit tags for ${escapeHtml(row.title)}" title="Edit tags">${icons.tag(16)}</button>` : '';
+    const actions = `<div class="lr-actions">${favBtn}${editBtn}${tagBtn}</div>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? 'Your accuracy in this game' : 'Accuracy appears once the game is analysed'}"><b>${acc || '–'}</b><span>acc</span></span>`;
     const link = `<a class="lr-main" href="${formatRoute({ name: 'review', gameId: row.id })}" aria-label="${escapeHtml(label)}"></a>`;
     const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
@@ -794,8 +970,10 @@ export class LibraryView {
         break;
       }
       case 'toggleFav': this.setFilters({ favourite: !this.filters.favourite }); break;
-      case 'toggleAnalysed': this.setFilters({ analysed: !this.filters.analysed }); break;
       case 'togglePractice': this.setFilters({ practice: !this.filters.practice }); break;
+      case 'openSaveCollection': this.openSaveCollection(); break;
+      case 'closeSaveCollection': if (!this.savingCollection) this.collectionDialog.close(); break;
+      case 'deleteCollection': void this.deleteCollection(); break;
       case 'openOrigin':
         if (el.dataset['game']) {
           this.deps.go({ name: 'review', gameId: el.dataset['game'], ply: Number(el.dataset['ply'] ?? 0) });
@@ -809,6 +987,14 @@ export class LibraryView {
         if (row) void this.pgnEditor.open(row.id, row.title);
         break;
       }
+      case 'editTags': {
+        const row = this.items.find((item) => item.id === id);
+        if (row) void this.tagsEditor.open([row.id], row.title, this.libraryTags);
+        break;
+      }
+      case 'batchTags': if (!this.busy) void this.tagsEditor.open([...this.selected], null, this.libraryTags); break;
+      case 'batchFavourites': void this.favouriteSelected(); break;
+      case 'batchExport': void this.exportSelected(); break;
       case 'toggleFavRow': if (id) void this.toggleFavourite(id); break;
       case 'analyseRow': if (id) void this.analyse(id); break;
       case 'deepenRow': if (id) void this.deepen(id); break;
@@ -910,6 +1096,56 @@ export class LibraryView {
     return batchFacts(this.viewRows.length ? this.viewRows : this.items, this.selected, s.analysis_depth, s.engine_depths);
   }
 
+  private allSelectedFavourites(): boolean {
+    if (this.selected.size === 0) return false;
+    const rows = this.viewRows.length ? this.viewRows : this.items;
+    let favourites = 0;
+    for (const row of rows) {
+      if (row.favourite && this.selected.has(row.id)) favourites++;
+    }
+    return favourites === this.selected.size;
+  }
+
+  private async favouriteSelected(): Promise<void> {
+    const source = this.deps.source;
+    if (!source.setLibraryFavourites || this.selected.size === 0 || this.busy) return;
+    const ids = [...this.selected];
+    const favourite = !this.allSelectedFavourites();
+    this.busy = true;
+    this.renderBatch();
+    try {
+      await source.setLibraryFavourites(ids, favourite);
+      this.deps.toast(`${favourite ? 'Favourited' : 'Unfavourited'} ${formatLibraryCount(ids.length)}`);
+      this.reload();
+    } catch (error) {
+      this.deps.toast(`Could not change favourites: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.busy = false;
+      this.renderBatch();
+    }
+  }
+
+  private async exportSelected(): Promise<void> {
+    if (this.selected.size === 0 || this.busy) return;
+    const ids = [...this.selected];
+    const games: string[] = [];
+    this.busy = true;
+    this.renderBatch();
+    try {
+      for (let offset = 0; offset < ids.length; offset += 8) {
+        const batch = await Promise.all(ids.slice(offset, offset + 8).map((id) => this.deps.source.getEditablePgn(id)));
+        games.push(...batch.map(({ pgn }) => pgn.trim()));
+      }
+      downloadPgnFile(`${games.join('\n\n')}\n`, 'openply-selected-games.pgn');
+      this.deps.toast(`Exported ${formatLibraryCount(ids.length)}`);
+    } catch (error) {
+      this.deps.toast(`Could not export selected games: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.busy = false;
+      this.renderBatch();
+    }
+  }
+
   private async runBatch(kind: 'selected' | 'unanalysed' | 'deepen'): Promise<void> {
     if (this.busy) return;
     const facts = this.facts();
@@ -984,7 +1220,15 @@ export class LibraryView {
     const analyseOff = this.busy || facts.analyse.length === 0;
     const allOff = this.busy || facts.unanalysed.length === 0;
     const deepenOff = this.busy || facts.deepen.length === 0;
+    const source = this.deps.source;
+    const favouritesLabel = this.allSelectedFavourites() ? 'Unfavourite' : 'Favourite';
+    const organizationActions = noSel ? '' : `<span class="lb-actions lb-organize">
+      ${source.editLibraryTag ? btn('batchTags', 'Tag', 0, this.busy, 'Add or remove tags on selected games') : ''}
+      ${source.setLibraryFavourites ? btn('batchFavourites', favouritesLabel, 0, this.busy, `${favouritesLabel} selected games`) : ''}
+      ${btn('batchExport', 'Export PGN', 0, this.busy, 'Download selected games as PGN')}
+    </span>`;
     const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${view.length === 0 ? 'disabled' : ''} aria-label="Select every game in this view" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> selected` : `Select all${view.length > 0 ? ` <em>${formatCount(view.length)}</em>` : ''}`}</span></label>${count > 0 ? '<button class="link lb-clear" data-action="clearSelection">Clear</button>' : '<span class="lb-hint">Tick games to analyse or deepen them together. Shift-click selects a range.</span>'}
+      ${organizationActions}
       <span class="lb-actions">${btn('batchAnalyseSelected', 'Analyse selected', facts.analyse.length, analyseOff, noSel ? 'Tick the games you want analysed' : analyseOff ? `Everything selected is already analysed to depth ${chosen}` : `Queue ${facts.analyse.length} selected games to depth ${chosen}`, !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', 'Analyse all unanalysed <span class="lb-long">in this view</span>', facts.unanalysed.length, allOff, allOff ? 'Every game in this view is analysed' : `Queue the ${facts.unanalysed.length} games in this view that have no analysis, to depth ${chosen}`, noSel && !allOff)}${btn('batchDeepen', 'Deepen selected <span class="lb-long">to maximum</span>', facts.deepen.length, deepenOff, noSel ? 'Tick analysed games to deepen them' : deepenOff ? `None of the selected games is analysed below depth ${max}` : `Take ${facts.deepen.length} selected games down to depth ${max}`)}</span>`;
     if (html === this.batchHtml) {
       const box = this.els.batch.querySelector<HTMLInputElement>('.lb-check');
@@ -1066,6 +1310,9 @@ export class LibraryView {
     this.paint();
     try {
       await this.deps.source.setFavourite(id, next);
+      const selectedRow = this.viewRows.find((candidate) => candidate.id === id);
+      if (selectedRow) selectedRow.favourite = next;
+      this.renderBatch();
       if (this.filters.favourite) this.reload();
     } catch (e) {
       this.items[i] = { ...(this.items[i] as LibraryRow), favourite: !next };
