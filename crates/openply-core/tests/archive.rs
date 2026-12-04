@@ -2,7 +2,8 @@
 //! two handles on one file.
 
 use openply_core::archive::{
-    Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, UpsertOutcome,
+    AnalysisStudy, Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, StudyMove,
+    StudySourceGame, StudyTree, UpsertOutcome,
 };
 use openply_core::{
     AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Platform, Speed,
@@ -26,6 +27,64 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
     let reopened = Archive::open(&dir.path().join("archive.sqlite")).expect("reopen");
     assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 0);
+}
+
+#[test]
+fn studies_migrate_persist_update_and_delete_independently_of_games() {
+    let (dir, archive) = open_temp();
+    let id = archive
+        .upsert_game(&game("lichess:source"))
+        .unwrap()
+        .game_id;
+    let path = dir.path().join("archive.sqlite");
+    drop(archive);
+    {
+        let legacy = rusqlite::Connection::open(&path).unwrap();
+        legacy
+            .execute_batch("DROP TABLE analysis_studies; PRAGMA user_version = 8;")
+            .unwrap();
+    }
+
+    let archive = Archive::open(&path).unwrap();
+    assert!(archive.get_game(&id).unwrap().is_some());
+    assert!(archive.analysis_studies().unwrap().is_empty());
+    let mut study = AnalysisStudy {
+        id: "study-one".into(),
+        name: "First title".into(),
+        source_game: Some(StudySourceGame {
+            game_id: id.0,
+            ply: Some(0),
+        }),
+        tree: StudyTree {
+            fen: openply_core::START_FEN.into(),
+            comment: "Compare two moves".into(),
+            moves: vec![
+                StudyMove {
+                    parent: 0,
+                    uci: "e2e4".into(),
+                    comment: "Open game".into(),
+                },
+                StudyMove {
+                    parent: 0,
+                    uci: "d2d4".into(),
+                    comment: "Closed game".into(),
+                },
+            ],
+            selected: 2,
+        },
+    };
+    archive.save_analysis_study(&study, T0).unwrap();
+    study.name = "Renamed title".into();
+    archive.save_analysis_study(&study, T0 + 1).unwrap();
+    drop(archive);
+
+    let reopened = Archive::open(&path).unwrap();
+    assert_eq!(reopened.analysis_studies().unwrap(), vec![study.clone()]);
+    study.tree.moves[0].parent = 1;
+    assert!(reopened.save_analysis_study(&study, T0 + 2).is_err());
+    reopened.delete_analysis_study(&study.id).unwrap();
+    assert!(reopened.analysis_studies().unwrap().is_empty());
+    assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 1);
 }
 
 #[test]
@@ -1786,6 +1845,7 @@ fn per_game_owner_override_takes_precedence_and_survives_reimport_and_pgn_edit()
             })
             .unwrap(),
         1
+
     );
     assert_eq!(
         archive

@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 
 /// User's review progress for a game, distinct from engine-analysis coverage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -382,6 +382,40 @@ pub struct ReviewBookmark {
     pub note: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branches: Option<serde_json::Value>,
+}
+
+/// A free-board study. Its source game, when supplied, is descriptive and may be deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisStudy {
+    pub id: String,
+    pub name: String,
+    pub source_game: Option<StudySourceGame>,
+    pub tree: StudyTree,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudySourceGame {
+    pub game_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ply: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudyTree {
+    pub fen: String,
+    pub comment: String,
+    pub moves: Vec<StudyMove>,
+    pub selected: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudyMove {
+    /// An earlier entry in this tree, indexed with the root at zero.
+    pub parent: usize,
+    pub uci: String,
+    pub comment: String,
 }
 
 const GAME_COLUMNS: &str = "id, source, platform, external_id, url,
@@ -1254,6 +1288,43 @@ impl Archive {
         Ok(())
     }
 
+    /// Free-board studies, most recently edited first.
+    pub fn analysis_studies(&self) -> Result<Vec<AnalysisStudy>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT study FROM analysis_studies ORDER BY updated_at DESC, id")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    pub fn save_analysis_study(&self, study: &AnalysisStudy, now_ms: i64) -> Result<()> {
+        if study.id.is_empty() || study.name.trim().is_empty() {
+            return Err(CoreError::Invalid("study ID and name are required".into()));
+        }
+        if study.tree.selected > study.tree.moves.len()
+            || study
+                .tree
+                .moves
+                .iter()
+                .enumerate()
+                .any(|(i, node)| node.parent > i)
+        {
+            return Err(CoreError::Invalid("invalid study move tree".into()));
+        }
+        self.conn.execute(
+            "INSERT INTO analysis_studies (id, study, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET study = excluded.study, updated_at = excluded.updated_at",
+            rusqlite::params![study.id, serde_json::to_string(study)?, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_analysis_study(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM analysis_studies WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     /// Every saved review position, in the order the user keeps them (newest first).
     pub fn review_bookmarks(&self) -> Result<Vec<ReviewBookmark>> {
         let mut statement = self.conn.prepare(
@@ -1816,6 +1887,15 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 10 {
             tx.execute_batch(SCHEMA_V10)?;
+        }
+        if found < 11 {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS analysis_studies (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    study TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );",
+            )?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;

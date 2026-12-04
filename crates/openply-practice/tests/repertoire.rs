@@ -68,6 +68,21 @@ fn pgn_import_builds_a_repertoire_per_colour() {
 }
 
 #[test]
+fn unfinished_pgn_lines_keep_their_start_and_do_not_invent_game_results() {
+    let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    let pgn = format!(
+        "[Event \"Study\"]\n[SetUp \"1\"]\n[FEN \"{fen}\"]\n[Result \"*\"]\n\n1... c5 2. Nf3 *"
+    );
+    let repertoire = repertoire_from_pgn("Sicilian", Color::Black, &pgn, 8).unwrap();
+    assert_eq!(repertoire.initial_fen.as_deref(), Some(fen));
+    let expected = expected_move(&repertoire, fen).unwrap();
+    assert_eq!(expected.uci, "c7c5");
+    assert_eq!(expected.book_weight, 1);
+    assert_eq!(expected.games, 0);
+    assert_eq!((expected.wins, expected.draws, expected.losses), (0, 0, 0));
+}
+
+#[test]
 fn spaced_repetition_requeues_mistakes_and_grows_correct_intervals() {
     let now = 1_800_000_000_000;
     let new = ReviewSchedule::new(now);

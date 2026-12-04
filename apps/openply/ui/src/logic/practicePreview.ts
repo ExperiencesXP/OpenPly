@@ -180,17 +180,18 @@ export class PracticePreviewStore {
     for (const game of games) {
       let chess = new Chess(game.initial_fen || undefined);
       const outcome = game.result === '1/2-1/2' ? 'draw' : game.result === '*' ? 'unknown' : (game.result === '1-0') === (color === 'w') ? 'win' : 'loss';
-      if (outcome === 'unknown') continue;
+      if (outcome === 'unknown' && source !== 'pgn') continue;
       for (const record of game.moves.slice(0, maxPlies)) {
         const key = repertoireKey(chess.fen());
         const played = playUci(chess.fen(), record.uci);
         if (!played) break;
         const byMove = positions.get(key) ?? new Map<string, RepertoireMoveStat>();
         const stat = byMove.get(record.uci) ?? { uci: record.uci, san: record.san, games: 0, wins: 0, draws: 0, losses: 0, book_weight: 0 };
-        stat.games += 1;
+        if (outcome === 'unknown') stat.book_weight += 1;
+        else stat.games += 1;
         if (outcome === 'win') stat.wins += 1;
         else if (outcome === 'draw') stat.draws += 1;
-        else stat.losses += 1;
+        else if (outcome === 'loss') stat.losses += 1;
         byMove.set(record.uci, stat);
         positions.set(key, byMove);
         chess = played.chess;
@@ -203,7 +204,12 @@ export class PracticePreviewStore {
       source,
       max_plies: maxPlies,
       updated_at: Date.now(),
-      positions: [...positions].map(([fen, moves]) => ({ fen, moves: [...moves.values()].sort((a, b) => b.games - a.games || a.uci.localeCompare(b.uci)) })),
+      positions: [...positions].map(([fen, moves]) => ({
+        fen,
+        moves: [...moves.values()].sort((a, b) =>
+          (b.games + b.book_weight) - (a.games + a.book_weight) || a.uci.localeCompare(b.uci),
+        ),
+      })),
     };
   }
 
@@ -229,6 +235,11 @@ export class PracticePreviewStore {
       } as Game;
     });
     const repertoire = this.buildRepertoire(name, color, 'pgn', games, maxPlies);
+    // Like the desktop import: a study whose lines all share a custom start keeps that start.
+    const first = games[0]?.initial_fen;
+    if (first && first !== new Chess().fen() && games.every((game) => game.initial_fen === first)) {
+      repertoire.initial_fen = first;
+    }
     this.repertoires.set(repertoire.id, repertoire);
     return repertoire;
   }

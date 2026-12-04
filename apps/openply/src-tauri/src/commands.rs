@@ -15,7 +15,7 @@ use openply_coach::{
     CoachNote, Span, coach_notes_with_addressing, game_summary_line_with_addressing,
 };
 use openply_core::archive::{
-    AccountSyncCheckpoint, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
+    AccountSyncCheckpoint, AnalysisStudy, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
     ReviewProgress, ReviewStatus, UpsertOutcome,
 };
 use openply_core::{
@@ -595,6 +595,18 @@ impl Backend {
     pub fn save_review_bookmarks(&self, items: &[ReviewBookmark]) -> Result<(), AppError> {
         lock(&self.archive).replace_review_bookmarks(items, crate::now_ms())?;
         Ok(())
+    }
+
+    pub fn analysis_studies(&self) -> Result<Vec<AnalysisStudy>, AppError> {
+        Ok(lock(&self.archive).analysis_studies()?)
+    }
+
+    pub fn save_analysis_study(&self, study: &AnalysisStudy) -> Result<(), AppError> {
+        Ok(lock(&self.archive).save_analysis_study(study, crate::now_ms())?)
+    }
+
+    pub fn delete_analysis_study(&self, id: &str) -> Result<(), AppError> {
+        Ok(lock(&self.archive).delete_analysis_study(id)?)
     }
 
     /// Return one game's persisted review session progress.
@@ -3337,6 +3349,7 @@ mod tests {
             .unwrap();
         assert_eq!(cleared.update_github_token, None);
 
+
         let err = backend
             .set_settings(
                 Settings {
@@ -3349,4 +3362,3 @@ mod tests {
         assert!(err.to_string().contains("invalid git branch"), "{err}");
     }
 }
-

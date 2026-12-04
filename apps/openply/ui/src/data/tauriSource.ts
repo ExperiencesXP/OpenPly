@@ -60,6 +60,7 @@ import type {
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewBookmark } from './reviewBookmarks';
+import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
 import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
 
@@ -192,6 +193,18 @@ export class TauriSource implements AppSource {
 
   async saveReviewBookmarks(items: ReviewBookmark[]): Promise<void> {
     await call<void>('save_review_bookmarks', { items });
+  }
+
+  listAnalysisStudies(): Promise<AnalysisStudy[]> {
+    return call<AnalysisStudy[]>('list_analysis_studies');
+  }
+
+  saveAnalysisStudy(study: AnalysisStudy): Promise<void> {
+    return call<void>('save_analysis_study', { study });
+  }
+
+  deleteAnalysisStudy(id: string): Promise<void> {
+    return call<void>('delete_analysis_study', { id });
   }
 
   getReviewProgress(gameId: string): Promise<import('../logic/reviewProgress').ReviewProgress | null> {

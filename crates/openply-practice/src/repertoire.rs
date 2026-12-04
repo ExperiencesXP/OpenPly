@@ -18,8 +18,7 @@ pub struct MoveStat {
     pub wins: u32,
     pub draws: u32,
     pub losses: u32,
-    /// Extra weight from a bundled opening book when a future book supplies move frequencies.
-    /// The current OpenPly book contains names, not frequencies, so mined games carry the weight.
+    /// Weight from prepared lines that have no played game result.
     #[serde(default)]
     pub book_weight: u32,
 }
@@ -50,6 +49,8 @@ pub struct Repertoire {
     pub max_plies: u16,
     pub updated_at: i64,
     pub positions: Vec<RepertoirePosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_fen: Option<String>,
 }
 
 fn outcome(game: &Game, color: Color) -> Option<(u32, u32, u32)> {
@@ -70,6 +71,7 @@ fn accumulate_game(
     color: Color,
     max_plies: u16,
     positions: &mut BTreeMap<String, BTreeMap<String, MoveStat>>,
+    include_unfinished: bool,
 ) {
     if game
         .tags
@@ -89,9 +91,10 @@ fn accumulate_game(
     let Ok(mut position) = Chess::from_setup(fen.into_setup(), CastlingMode::Standard) else {
         return;
     };
-    let Some((wins, draws, losses)) = outcome(game, color) else {
+    let result = outcome(game, color);
+    if result.is_none() && !include_unfinished {
         return;
-    };
+    }
     for record in game.moves.iter().take(usize::from(max_plies)) {
         let Ok(uci) = UciMove::from_ascii(record.uci.as_bytes()) else {
             return;
@@ -113,10 +116,14 @@ fn accumulate_game(
                 losses: 0,
                 book_weight: 0,
             });
-        stat.games += 1;
-        stat.wins += wins;
-        stat.draws += draws;
-        stat.losses += losses;
+        if let Some((wins, draws, losses)) = result {
+            stat.games += 1;
+            stat.wins += wins;
+            stat.draws += draws;
+            stat.losses += losses;
+        } else {
+            stat.book_weight += 1;
+        }
         position = position.clone().play(played).expect("validated move plays");
     }
 }
@@ -124,13 +131,17 @@ fn accumulate_game(
 fn build(name: &str, color: Color, source: &str, games: &[Game], max_plies: u16) -> Repertoire {
     let mut counted = BTreeMap::new();
     for game in games {
-        accumulate_game(game, color, max_plies, &mut counted);
+        accumulate_game(game, color, max_plies, &mut counted, source == "pgn");
     }
     let positions = counted
         .into_iter()
         .map(|(fen, moves)| {
             let mut moves: Vec<MoveStat> = moves.into_values().collect();
-            moves.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.uci.cmp(&b.uci)));
+            moves.sort_by(|a, b| {
+                (b.games + b.book_weight)
+                    .cmp(&(a.games + a.book_weight))
+                    .then_with(|| a.uci.cmp(&b.uci))
+            });
             RepertoirePosition { fen, moves }
         })
         .collect();
@@ -146,6 +157,7 @@ fn build(name: &str, color: Color, source: &str, games: &[Game], max_plies: u16)
         max_plies,
         updated_at: 0,
         positions,
+        initial_fen: None,
     }
 }
 
@@ -175,7 +187,12 @@ pub fn repertoire_from_pgn(
             errors.join("; ")
         }));
     }
-    Ok(build(name, color, "pgn", &games, max_plies))
+    let mut repertoire = build(name, color, "pgn", &games, max_plies);
+    let first = &games[0].initial_fen;
+    if first != openply_core::START_FEN && games.iter().all(|game| &game.initial_fen == first) {
+        repertoire.initial_fen = Some(first.clone());
+    }
+    Ok(repertoire)
 }
 
 fn position_at<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a RepertoirePosition> {
