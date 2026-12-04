@@ -52,6 +52,12 @@ fn position_depth(depth: u16) -> u16 {
     depth.clamp(1, 20)
 }
 
+/// Depth-stability passes need the depth the caller asked for (the depth-24 rung of the ladder),
+/// so the exact path clamps only to the engine's sane range instead of the responsive bound.
+fn exact_position_depth(depth: u16) -> u16 {
+    depth.clamp(1, 40)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CandidateInfo {
     pub path: String,
@@ -292,6 +298,16 @@ pub trait PositionAnalyser: Send + Sync {
         fen: &'a str,
         depth: u16,
     ) -> BoxFuture<'a, EngineResult<PositionEval>>;
+
+    /// The same search at the exact requested depth (1..=40), for depth studies. The default
+    /// keeps existing test fakes compiling: they answer the depth they are given anyway.
+    fn analyse_position_exact<'a>(
+        &'a self,
+        fen: &'a str,
+        depth: u16,
+    ) -> BoxFuture<'a, EngineResult<PositionEval>> {
+        self.analyse_position(fen, depth)
+    }
 }
 
 const POSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -901,110 +917,132 @@ struct PoolPositionAnalyser {
     pool: Arc<SharedPool>,
 }
 
+impl PoolPositionAnalyser {
+    /// One bounded position search through the shared pool. `exact` keeps the requested depth
+    /// (1..=40) instead of the responsive branch clamp.
+    async fn search(&self, fen: &str, depth: u16, exact: bool) -> EngineResult<PositionEval> {
+        let path = self.pool.state.chosen();
+        let guard = self.pool.inner.read().await;
+        if guard.slots.is_empty() {
+            return Err(EngineError::NotFound(
+                "no engine worker slot available".to_string(),
+            ));
+        }
+        let layout = guard.layout;
+        let total_threads = guard.configured_threads;
+
+        // Claim the first idle worker across the pool (preferring unleased slots, then any
+        // slot currently between positions). If every slot is mid-search, cleanly preempt one
+        // background worker so interactive branch evaluation responds immediately instead of
+        // waiting behind a long depth-24 position.
+        let waiting = BranchWaitGuard::enter(&self.pool);
+        let mut preempted_once = false;
+        let (slot, mut engine) = loop {
+            let notified = self.pool.slot_idle.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
+            if let Some((slot, engine)) = guard
+                .slots
+                .iter()
+                .filter(|s| !s.leased.load(std::sync::atomic::Ordering::Acquire))
+                .find_map(|s| {
+                    Arc::clone(&s.engine)
+                        .try_lock_owned()
+                        .ok()
+                        .map(|e| (Arc::clone(s), e))
+                })
+            {
+                break (slot, engine);
+            }
+
+            if let Some((slot, engine)) = guard.slots.iter().find_map(|s| {
+                Arc::clone(&s.engine)
+                    .try_lock_owned()
+                    .ok()
+                    .map(|e| (Arc::clone(s), e))
+            }) {
+                break (slot, engine);
+            }
+
+            if !preempted_once
+                && let Some(target) = guard
+                    .slots
+                    .iter()
+                    .rev()
+                    .find(|s| s.leased.load(std::sync::atomic::Ordering::Acquire))
+            {
+                target
+                    .preempt_gen
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                target.preempt_notify.notify_waiters();
+                preempted_once = true;
+            }
+
+            notified.await;
+        };
+        drop(waiting);
+
+        let result = match self
+            .pool
+            .ensure_slot_started(&mut engine, layout, total_threads, path.as_deref())
+            .await
+        {
+            Ok(()) => {
+                bounded_position(engine.as_mut().expect("engine started"), fen, depth, exact).await
+            }
+            Err(error) => Err(error),
+        };
+        drop(engine);
+        self.pool.slot_idle.notify_waiters();
+        drop(guard);
+        self.pool.recover_slot(&slot, &result).await;
+        result
+    }
+}
+
 impl PositionAnalyser for PoolPositionAnalyser {
     fn analyse_position<'a>(
         &'a self,
         fen: &'a str,
         depth: u16,
     ) -> BoxFuture<'a, EngineResult<PositionEval>> {
-        Box::pin(async move {
-            let path = self.pool.state.chosen();
-            let guard = self.pool.inner.read().await;
-            if guard.slots.is_empty() {
-                return Err(EngineError::NotFound(
-                    "no engine worker slot available".to_string(),
-                ));
-            }
-            let layout = guard.layout;
-            let total_threads = guard.configured_threads;
+        Box::pin(self.search(fen, depth, false))
+    }
 
-            // Claim the first idle worker across the pool (preferring unleased slots, then any
-            // slot currently between positions). If every slot is mid-search, cleanly preempt one
-            // background worker so interactive branch evaluation responds immediately instead of
-            // waiting behind a long depth-24 position.
-            let waiting = BranchWaitGuard::enter(&self.pool);
-            let mut preempted_once = false;
-            let (slot, mut engine) = loop {
-                let notified = self.pool.slot_idle.notified();
-                tokio::pin!(notified);
-                notified.as_mut().enable();
-
-                if let Some((slot, engine)) = guard
-                    .slots
-                    .iter()
-                    .filter(|s| !s.leased.load(std::sync::atomic::Ordering::Acquire))
-                    .find_map(|s| {
-                        Arc::clone(&s.engine)
-                            .try_lock_owned()
-                            .ok()
-                            .map(|e| (Arc::clone(s), e))
-                    })
-                {
-                    break (slot, engine);
-                }
-
-                if let Some((slot, engine)) = guard.slots.iter().find_map(|s| {
-                    Arc::clone(&s.engine)
-                        .try_lock_owned()
-                        .ok()
-                        .map(|e| (Arc::clone(s), e))
-                }) {
-                    break (slot, engine);
-                }
-
-                if !preempted_once
-                    && let Some(target) = guard
-                        .slots
-                        .iter()
-                        .rev()
-                        .find(|s| s.leased.load(std::sync::atomic::Ordering::Acquire))
-                {
-                    target
-                        .preempt_gen
-                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                    target.preempt_notify.notify_waiters();
-                    preempted_once = true;
-                }
-
-                notified.await;
-            };
-            drop(waiting);
-
-            let result = match self
-                .pool
-                .ensure_slot_started(&mut engine, layout, total_threads, path.as_deref())
-                .await
-            {
-                Ok(()) => {
-                    bounded_position(engine.as_mut().expect("engine started"), fen, depth).await
-                }
-                Err(error) => Err(error),
-            };
-            drop(engine);
-            self.pool.slot_idle.notify_waiters();
-            drop(guard);
-            self.pool.recover_slot(&slot, &result).await;
-            result
-        })
+    fn analyse_position_exact<'a>(
+        &'a self,
+        fen: &'a str,
+        depth: u16,
+    ) -> BoxFuture<'a, EngineResult<PositionEval>> {
+        Box::pin(self.search(fen, depth, true))
     }
 }
 
 /// Stop and drain a branch search at the timeout so the UCI stream stays synchronized for the
-/// queued game. Multi-PV 3 is part of the branch command's contract.
+/// queued game. Multi-PV 3 is part of the branch command's contract. `exact` keeps the requested
+/// depth (1..=40) for depth studies instead of clamping to the responsive branch bound, and gets
+/// a longer budget to finish.
 async fn bounded_position(
     engine: &mut Engine,
     fen: &str,
     depth: u16,
+    exact: bool,
 ) -> EngineResult<PositionEval> {
+    let (depth, wait) = if exact {
+        (exact_position_depth(depth), std::time::Duration::from_secs(60))
+    } else {
+        (position_depth(depth), POSITION_TIMEOUT)
+    };
     let handle = engine.handle();
-    let future = engine.analyse(fen, SearchLimit::Depth(position_depth(depth)), 3);
+    let future = engine.analyse(fen, SearchLimit::Depth(depth), 3);
     tokio::pin!(future);
     tokio::select! {
         result = &mut future => result,
-        _ = tokio::time::sleep(POSITION_TIMEOUT) => {
+        _ = tokio::time::sleep(wait) => {
             handle.stop();
             match future.await {
-                Ok(_) | Err(EngineError::Cancelled) => Err(EngineError::Timeout(15_000)),
+                Ok(_) | Err(EngineError::Cancelled) => Err(EngineError::Timeout(wait.as_millis() as u64)),
                 Err(error) => Err(error),
             }
         }
@@ -1294,6 +1332,13 @@ mod tests {
         assert_eq!(position_depth(10), 10);
         assert_eq!(position_depth(20), 20);
         assert_eq!(position_depth(99), 20);
+    }
+
+    #[test]
+    fn exact_depth_searches_keep_the_requested_depth() {
+        assert_eq!(exact_position_depth(0), 1);
+        assert_eq!(exact_position_depth(24), 24);
+        assert_eq!(exact_position_depth(99), 40);
     }
 
     #[test]

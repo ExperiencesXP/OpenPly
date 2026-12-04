@@ -16,8 +16,8 @@ use openply_coach::{
     CoachNote, Span, coach_notes_with_addressing, game_summary_line_with_addressing,
 };
 use openply_core::archive::{
-    AccountSyncCheckpoint, AnalysisStudy, Archive, GameQuery, GameSummary, OwnerSide, ReviewBookmark,
-    ReviewProgress, ReviewStatus, UpsertOutcome,
+    AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
+    OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -408,6 +408,9 @@ pub struct Backend {
     jobs: Mutex<Option<Jobs>>,
     threads: u16,
     hash_mb: u32,
+    /// Facts and reports derived from this archive, reused across insights requests while the
+    /// games they came from are unchanged.
+    insights_cache: openply_insights::InsightsCache,
 }
 
 impl Backend {
@@ -462,6 +465,7 @@ impl Backend {
             jobs: Mutex::new(Some(jobs)),
             threads,
             hash_mb,
+            insights_cache: openply_insights::InsightsCache::new(),
         })
     }
 
@@ -660,6 +664,26 @@ impl Backend {
         Ok(())
     }
 
+    /// Return persisted decision-journal entries (optionally filtered to one game), newest first.
+    pub fn list_decision_journal(
+        &self,
+        game_id: Option<&str>,
+    ) -> Result<Vec<DecisionEntry>, AppError> {
+        Ok(lock(&self.archive).list_decision_entries(game_id)?)
+    }
+
+    /// Persist or update a decision-journal entry.
+    pub fn save_decision_entry(&self, entry: &DecisionEntry) -> Result<(), AppError> {
+        lock(&self.archive).save_decision_entry(entry, crate::now_ms())?;
+        Ok(())
+    }
+
+    /// Delete a decision-journal entry by id.
+    pub fn delete_decision_entry(&self, id: &str) -> Result<(), AppError> {
+        lock(&self.archive).delete_decision_entry(id)?;
+        Ok(())
+    }
+
     pub fn analysis_studies(&self) -> Result<Vec<AnalysisStudy>, AppError> {
         Ok(lock(&self.archive).analysis_studies()?)
     }
@@ -703,6 +727,7 @@ impl Backend {
         let method = self.settings.get().accuracy_method;
         crate::insights::get_insights(
             &self.archive,
+            &self.insights_cache,
             &filter.unwrap_or_default(),
             method,
             crate::now_ms(),
@@ -1080,6 +1105,20 @@ impl Backend {
             .as_ref()
             .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
+    /// Exact-depth variant of [`Self::analyse_position`] for depth studies: the requested depth
+    /// (1..=40) is kept instead of clamping to the responsive branch bound.
+    pub async fn analyse_position_exact(
+        &self,
+        fen: &str,
+        depth: u16,
+    ) -> Result<PositionEval, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.analyse_position_exact(fen, depth).await?)
     }
 
     /// Authoritative position-legality check for the board editor: parses the FEN with shakmaty and
@@ -2786,6 +2825,21 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn analyse_position_exact_keeps_the_requested_depth() {
+        let (_dir, backend) = backend();
+        let scripted = Arc::new(ScriptedPositions::default());
+        let backend = backend.with_position_analyser(scripted.clone());
+
+        let eval = backend.analyse_position_exact(START_FEN, 24).await.unwrap();
+
+        assert_eq!(eval.depth, 24);
+        assert_eq!(
+            lock(&scripted.calls).as_slice(),
+            &[(START_FEN.to_string(), 24)]
+        );
+    }
+
     #[test]
     fn requesting_analysis_queues_a_real_game_and_cancels() {
         let (_dir, backend, game) = with_fixture_game();
@@ -3301,6 +3355,47 @@ mod tests {
         assert_eq!(backend.review_bookmarks().unwrap(), vec![item]);
         backend.save_review_bookmarks(&[]).unwrap();
         assert!(backend.review_bookmarks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn decision_journal_persists_through_the_backend() {
+        let (_dir, backend) = backend();
+        assert!(backend.list_decision_journal(None).unwrap().is_empty());
+        let entry = DecisionEntry {
+            id: "lichess:abc:12".into(),
+            game_id: "lichess:abc".into(),
+            ply: 12,
+            fen: openply_core::START_FEN.into(),
+            color: "w".into(),
+            user_eval: "better".into(),
+            candidate_uci: "e2e4".into(),
+            candidate_san: "e4".into(),
+            confidence: 4,
+            reasoning: "Fight for the center.".into(),
+            tags: vec!["defense".into()],
+            revealed_at: Some(2_000),
+            engine_best_uci: Some("d2d4".into()),
+            engine_best_san: Some("d4".into()),
+            engine_eval_cp: Some(-110),
+            engine_eval_label: Some("worse".into()),
+            played_uci: Some("e2e4".into()),
+            played_san: Some("e4".into()),
+            played_class: Some("mistake".into()),
+            coach_summary: Some("Missed defensive resource d4.".into()),
+            matched_best: Some(false),
+            eval_accurate: Some(false),
+            missed_defense: true,
+            created_at: 1_000,
+            updated_at: 2_000,
+        };
+        backend.save_decision_entry(&entry).unwrap();
+        assert_eq!(backend.list_decision_journal(None).unwrap(), vec![entry.clone()]);
+        assert_eq!(
+            backend.list_decision_journal(Some("lichess:abc")).unwrap(),
+            vec![entry]
+        );
+        backend.delete_decision_entry("lichess:abc:12").unwrap();
+        assert!(backend.list_decision_journal(None).unwrap().is_empty());
     }
 
     #[test]

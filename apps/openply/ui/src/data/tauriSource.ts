@@ -186,6 +186,10 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
   }
 
+  analysePositionExact(fen: string, depth: number): Promise<PositionEvaluation> {
+    return call<PositionEvaluation>('analyse_position_exact', { fen, depth });
+  }
+
   compareEngines(fen: string, depth: number, secondaryPath?: string | null): Promise<EngineComparison> {
     return call<EngineComparison>('compare_engines', { fen, depth, secondary_path: secondaryPath ?? null });
   }
@@ -221,6 +225,20 @@ export class TauriSource implements AppSource {
 
   async saveReviewBookmarks(items: ReviewBookmark[]): Promise<void> {
     await call<void>('save_review_bookmarks', { items });
+  }
+
+  listDecisionJournal(gameId?: string): Promise<import('../logic/decisionJournal').DecisionEntry[]> {
+    return call<import('../logic/decisionJournal').DecisionEntry[]>('list_decision_journal', {
+      game_id: gameId ?? null,
+    });
+  }
+
+  async saveDecisionEntry(entry: import('../logic/decisionJournal').DecisionEntry): Promise<void> {
+    await call<void>('save_decision_entry', { entry });
+  }
+
+  async deleteDecisionEntry(id: string): Promise<void> {
+    await call<void>('delete_decision_entry', { id });
   }
 
   listAnalysisStudies(): Promise<AnalysisStudy[]> {
