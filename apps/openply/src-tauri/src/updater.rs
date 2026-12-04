@@ -2024,13 +2024,30 @@ impl AppUpdater {
             ));
         }
 
+        let launch_path = strip_windows_verbatim_prefix(&candidate);
+
         self.mutate_and_emit(|inner| {
             inner.job.phase = UpdatePhase::Launching;
             inner.job.step = Some("Launching installer and closing OpenPly…".to_string());
         });
 
-        Ok((candidate, kind))
+        Ok((launch_path, kind))
     }
+}
+
+/// Strip the `\\?\` (or `\\?\UNC\`) verbatim prefix that `std::fs::canonicalize` adds on Windows,
+/// because `ShellExecuteEx` (`Start-Process`) and `msiexec.exe` reject verbatim paths.
+pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(stripped);
+    }
+    path.to_path_buf()
 }
 
 /// Spawn a detached platform helper that waits for `parent_pid` to exit, then launches the
@@ -2044,16 +2061,31 @@ pub fn spawn_installer_and_detach(
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+        let launch_path = strip_windows_verbatim_prefix(installer_path);
+        let log_path = launch_path
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or_else(|| launch_path.parent().unwrap_or(Path::new(".")))
+            .join("install-launch.log");
 
         let script = concat!(
             "$pidToWait = [int]$env:OPENPLY_PARENT_PID; ",
             "try { Wait-Process -Id $pidToWait -Timeout 20 -ErrorAction SilentlyContinue } catch {}; ",
             "Start-Sleep -Milliseconds 350; ",
+            "$installer = $env:OPENPLY_INSTALLER_PATH; ",
+            "try { ",
             "if ($env:OPENPLY_INSTALLER_KIND -eq 'msi') { ",
-            "Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', $env:OPENPLY_INSTALLER_PATH) ",
+            "Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $installer + '\"') -ErrorAction Stop ",
             "} else { ",
-            "Start-Process -FilePath $env:OPENPLY_INSTALLER_PATH ",
+            "Start-Process -FilePath $installer -ErrorAction Stop ",
+            "} ",
+            "} catch { ",
+            "if ($env:OPENPLY_INSTALL_LOG) { ",
+            "$msg = \"$(Get-Date -Format o) Failed to launch ${installer}: $_\"; ",
+            "try { Set-Content -Path $env:OPENPLY_INSTALL_LOG -Value $msg -Encoding UTF8 } catch {} ",
+            "} ",
             "}"
         );
         let kind_str = if kind == InstallKind::Msi {
@@ -2071,12 +2103,13 @@ pub fn spawn_installer_and_detach(
                 script,
             ])
             .env("OPENPLY_PARENT_PID", parent_pid.to_string())
-            .env("OPENPLY_INSTALLER_PATH", installer_path)
+            .env("OPENPLY_INSTALLER_PATH", &launch_path)
             .env("OPENPLY_INSTALLER_KIND", kind_str)
+            .env("OPENPLY_INSTALL_LOG", &log_path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
             .spawn()
             .map_err(|e| AppError::Update(format!("could not launch Windows installer: {e}")))?;
         Ok(())
@@ -3128,5 +3161,63 @@ mod tests {
         }
         let err = updater.prepare_install_launch().unwrap_err();
         assert!(err.to_string().contains("outside"), "{err}");
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_unc_and_regular_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(
+                r"\\?\C:\Users\Alice\AppData\Local\org.openply.app\updater\staged\OpenPly_0.1.0_x64-setup.exe"
+            )),
+            PathBuf::from(
+                r"C:\Users\Alice\AppData\Local\org.openply.app\updater\staged\OpenPly_0.1.0_x64-setup.exe"
+            )
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(
+                r"\\?\UNC\server\share\OpenPly_0.1.0_x64-setup.exe"
+            )),
+            PathBuf::from(r"\\server\share\OpenPly_0.1.0_x64-setup.exe")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"C:\Users\Alice\OpenPly.exe")),
+            PathBuf::from(r"C:\Users\Alice\OpenPly.exe")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new("/tmp/openply.AppImage")),
+            PathBuf::from("/tmp/openply.AppImage")
+        );
+    }
+
+    #[test]
+    fn prepare_install_launch_returns_non_verbatim_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater_root = dir.path().join("updater");
+        let staged_dir = updater_root.join("staged");
+        std::fs::create_dir_all(&staged_dir).unwrap();
+        let installer = staged_dir.join("OpenPly_0.1.0_x64-setup.exe");
+        std::fs::write(&installer, b"installer").unwrap();
+
+        let updater = AppUpdater::with_overrides(
+            updater_root,
+            test_build(None, None),
+            "http://127.0.0.1:1".into(),
+            DEFAULT_GIT_REMOTE_URL.into(),
+            Arc::new(NullUpdaterSink),
+        );
+        {
+            let mut inner = updater.inner.lock().unwrap();
+            inner.job.phase = UpdatePhase::ReadyToInstall;
+            inner.job.installer_path = Some(installer.display().to_string());
+            inner.job.installer_kind = Some(InstallKind::Nsis);
+        }
+        let (launch_path, kind) = updater.prepare_install_launch().unwrap();
+        assert_eq!(kind, InstallKind::Nsis);
+        assert!(
+            !launch_path.to_string_lossy().starts_with(r"\\?\"),
+            "launch path must not carry Windows verbatim prefix: {}",
+            launch_path.display()
+        );
+        assert_eq!(std::fs::read(&launch_path).unwrap(), b"installer");
     }
 }
