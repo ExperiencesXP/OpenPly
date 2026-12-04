@@ -8,7 +8,7 @@ export type Route =
   | { name: 'review'; gameId: string; ply?: number }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
-  | { name: 'analysis'; fen?: string }
+  | { name: 'analysis'; fen?: string; sourceGameId?: string; sourcePly?: number }
   | { name: 'train'; section?: string; repertoireId?: string }
   | { name: 'settings'; section?: string };
 
@@ -49,7 +49,14 @@ export function parseRoute(hash: string): Route {
       return { name: 'insights' };
     case 'analysis': {
       const fen = params.get('fen');
-      return fen ? { name: 'analysis', fen } : { name: 'analysis' };
+      const sourceGameId = params.get('game');
+      const sourcePly = parsePly(params.get('ply'));
+      return {
+        name: 'analysis',
+        ...(fen ? { fen } : {}),
+        ...(sourceGameId ? { sourceGameId } : {}),
+        ...(sourceGameId && sourcePly !== null ? { sourcePly } : {}),
+      };
     }
     case 'train': {
       if (parts.length === 1) return { name: 'train' };
@@ -88,8 +95,15 @@ export function formatRoute(route: Route): string {
     }
     case 'insights':
       return '#/insights';
-    case 'analysis':
-      return route.fen ? `#/analysis?fen=${encodeURIComponent(route.fen)}` : '#/analysis';
+    case 'analysis': {
+      const params = [];
+      if (route.fen) params.push(`fen=${encodeURIComponent(route.fen)}`);
+      if (route.sourceGameId) {
+        params.push(`game=${encodeURIComponent(route.sourceGameId)}`);
+        if (route.sourcePly != null) params.push(`ply=${route.sourcePly}`);
+      }
+      return params.length ? `#/analysis?${params.join('&')}` : '#/analysis';
+    }
     case 'train': {
       const repertoire = route.section === 'practice' && route.repertoireId ? `?repertoire=${encodeURIComponent(route.repertoireId)}` : '';
       return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}` : '#/train';

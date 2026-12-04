@@ -2,6 +2,7 @@ import { retryEligible } from '../data/types';
 import { formatScore } from '../logic/evalmath';
 import {
   displayedScore,
+  isJournalBlind,
   isSpoilerHidden,
   plyAnalysis,
   plyNote,
@@ -86,6 +87,21 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const analyse = pick && !inLines && !s.guess.after && canAnalyse
       ? btn('analyseGuess', icons.play(14), s.searchingPosition ? 'Analysing…' : 'Analyse my move', s.searchingPosition ? 'disabled' : '') : '';
     return shell(s, 'intro', '<h2>Guess the move</h2>', `<p>${message}</p>`, actions + analyse, evalChip(s), 'guess');
+  }
+  if (isJournalBlind(s)) {
+    const draft = s.decisionJournal?.draft;
+    const plyNum = draft?.ply ?? Math.max(1, s.ply);
+    const side = draft?.color === 'b' ? 'Black' : 'White';
+    const picked = draft?.candidateSan ? ` Candidate: ${draft.candidateSan}.` : '';
+    return shell(
+      s,
+      'intro',
+      `<span class="mode-ico">${icons.edit(20)}</span><h2>Decision journal · Engine hidden</h2>`,
+      `<p>Ply ${plyNum} (${side} to move). Record your evaluation, candidate move, confidence, and reasoning below before revealing the engine.${escapeHtml(picked)}</p>`,
+      btn('closeDecisionJournal', icons.close(14), 'Close journal'),
+      '',
+      `journal-blind|${plyNum}|${draft?.candidateUci ?? ''}`,
+    );
   }
   if (isSpoilerHidden(s)) {
     const sf = s.spoilerFree!;

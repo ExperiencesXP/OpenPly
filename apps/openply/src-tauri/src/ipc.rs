@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use openply_coach::{CoachNote, Span};
-use openply_core::archive::{GameQuery, OwnerSide, ReviewBookmark, ReviewProgress};
+use openply_core::archive::{
+    AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
+};
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
@@ -18,8 +20,8 @@ use tauri::State;
 
 use crate::bundle::ReviewBundle;
 use crate::commands::{
-    AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineReport, GameListItem,
-    ImportOutcome, LinkHostReport, PgnEditOutcome, PositionValidation, SyncOutcome,
+    AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineComparison, EngineReport,
+    GameListItem, ImportOutcome, LinkHostReport, PgnEditOutcome, PositionValidation, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -160,6 +162,30 @@ pub async fn save_review_bookmarks(
     state.save_review_bookmarks(&items)
 }
 
+/// Persisted decision-journal entries (optionally filtered to one game), newest first.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_decision_journal(
+    state: Shared<'_>,
+    game_id: Option<String>,
+) -> Result<Vec<DecisionEntry>, AppError> {
+    state.list_decision_journal(game_id.as_deref())
+}
+
+/// Persist or update one decision-journal entry.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_decision_entry(
+    state: Shared<'_>,
+    entry: DecisionEntry,
+) -> Result<(), AppError> {
+    state.save_decision_entry(&entry)
+}
+
+/// Delete one decision-journal entry by id.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_decision_entry(state: Shared<'_>, id: String) -> Result<(), AppError> {
+    state.delete_decision_entry(&id)
+}
+
 /// Persisted review session progress for one game.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn get_review_progress(
@@ -188,6 +214,21 @@ pub async fn save_review_progress(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn reset_review_progress(state: Shared<'_>, game_id: String) -> Result<(), AppError> {
     state.reset_review_progress(&game_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_analysis_studies(state: Shared<'_>) -> Result<Vec<AnalysisStudy>, AppError> {
+    state.analysis_studies()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_analysis_study(state: Shared<'_>, study: AnalysisStudy) -> Result<(), AppError> {
+    state.save_analysis_study(&study)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_analysis_study(state: Shared<'_>, id: String) -> Result<(), AppError> {
+    state.delete_analysis_study(&id)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -428,6 +469,19 @@ pub async fn validate_position(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn engine_status(state: Shared<'_>) -> Result<EngineReport, AppError> {
     Ok(state.engine_status())
+}
+
+/// Multi-PV 3 comparison of one position with two engines at one shared depth.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn compare_engines(
+    state: Shared<'_>,
+    fen: String,
+    depth: u16,
+    secondary_path: Option<String>,
+) -> Result<EngineComparison, AppError> {
+    state
+        .compare_engines(&fen, depth, secondary_path.as_deref())
+        .await
 }
 
 /// Registers the Ply Link native-messaging host. Only ever reached from an explicit user action.

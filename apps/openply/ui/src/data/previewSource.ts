@@ -47,6 +47,7 @@ import { renderAnnotatedPgn } from '../logic/pgnExport';
 import { fallbackThreatReport } from '../logic/threat';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { positionEvaluationAt } from '../logic/branch';
+import { libraryTagKey, type LibraryFilters } from '../logic/library';
 import { accuracyReports } from './derive';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
@@ -103,6 +104,8 @@ const USER = 'thibault';
 const SETTINGS_KEY = 'openply.preview.settings.v2';
 const ACCOUNTS_KEY = 'openply.preview.accounts.v1';
 const FAVS_KEY = 'openply.preview.favourites.v1';
+const LIBRARY_TAGS_KEY = 'openply.preview.library-tags.v1';
+const LIBRARY_COLLECTIONS_KEY = 'openply.preview.library-collections.v1';
 
 const OPPONENTS = [
   'brile50', 'alainping', 'Revontuli82', 'subziiro98', 'knightfall77', 'e4e5fan', 'QueenGambitX', 'pawnstorm',
@@ -230,10 +233,13 @@ interface RunningJob extends QueueEntry {
 const PREVIEW_MAX_THREADS = 7;
 
 export class PreviewSource extends FixtureSource implements AppSource {
+  private libraryTags = new Map(Object.entries(this.readJson<Record<string, string[]>>(LIBRARY_TAGS_KEY, {})));
+  private libraryCollections = new Map(Object.entries(this.readJson<Record<string, Partial<LibraryFilters>>>(LIBRARY_COLLECTIONS_KEY, {})));
   readonly kind = 'preview' as const;
 
   private games: PreviewGame[] = [];
   private bundles = new Map<string, ReviewBundle>();
+  private decisionEntries = new Map<string, import('../logic/decisionJournal').DecisionEntry>();
   private reviewProgressMap = new Map<string, import('../logic/reviewProgress').ReviewProgress>();
   /** Analysis progress per game id: how many passes are stored (0..3). */
   private passesDone = new Map<string, number>();
@@ -417,11 +423,18 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private matchingGames(q: GameQuery): PreviewGame[] {
     const needle = q.player?.trim().toLowerCase();
+    const tag = q.tag && libraryTagKey(q.tag);
+    const requiredTags = q.required_tags?.filter(Boolean).map(libraryTagKey) ?? [];
+    const excludeTag = q.exclude_tag && libraryTagKey(q.exclude_tag);
     return this.games
       .filter((g) => !q.platform || g.platform === q.platform)
       .filter((g) => !q.result || g.result === q.result)
       .filter((g) => !q.favourite_only || g.favourite)
       .filter((g) => !q.analysed_only || g.analysed)
+      .filter((g) => !q.unanalysed_only || !g.analysed)
+      .filter((g) => !tag || this.tagsFor(g).some((name) => libraryTagKey(name) === tag))
+      .filter((g) => requiredTags.every((key) => this.tagsFor(g).some((name) => libraryTagKey(name) === key)))
+      .filter((g) => !excludeTag || !this.tagsFor(g).some((name) => libraryTagKey(name) === excludeTag))
       .filter((g) => !q.review_status || (this.reviewProgressMap.get(g.id)?.status ?? 'unreviewed') === q.review_status)
       .filter((g) => q.started_after == null || g.startedAt >= q.started_after)
       .filter((g) => q.started_before == null || g.startedAt <= q.started_before)
@@ -461,6 +474,22 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const offset = q.offset ?? 0;
     const limit = q.limit ?? rows.length;
     return rows.slice(offset, offset + limit).map(({ row }) => row);
+  }
+
+  async listDecisionJournal(gameId?: string): Promise<import('../logic/decisionJournal').DecisionEntry[]> {
+    await this.ready;
+    const all = [...this.decisionEntries.values()].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+    return gameId ? all.filter((e) => e.gameId === gameId) : all;
+  }
+
+  async saveDecisionEntry(entry: import('../logic/decisionJournal').DecisionEntry): Promise<void> {
+    await this.ready;
+    this.decisionEntries.set(entry.id, { ...entry, tags: entry.tags.slice() });
+  }
+
+  async deleteDecisionEntry(id: string): Promise<void> {
+    await this.ready;
+    this.decisionEntries.delete(id);
   }
 
   async getReviewProgress(gameId: string): Promise<import('../logic/reviewProgress').ReviewProgress | null> {
@@ -608,7 +637,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     await this.ready;
     await this.listAccounts();
     const g = this.find(id);
-    if (g.imported) return { ...g.imported, favourite: g.favourite, user_color: this.colourOf(g) };
+    if (g.imported) return { ...g.imported, favourite: g.favourite, user_color: this.colourOf(g), tags: [...this.tagsFor(g)] };
     return this.gameFor(g, await this.templateBundle(g.template as string));
   }
 
@@ -624,6 +653,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       started_at: g.startedAt,
       opening: g.opening ? { eco: g.opening.eco, name: g.opening.name, book_plies: tpl.game.opening?.book_plies ?? 6 } : tpl.game.opening,
       favourite: g.favourite,
+      tags: [...this.tagsFor(g)],
     };
   }
 
@@ -706,9 +736,58 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async setFavourite(id: string, favourite: boolean): Promise<void> {
+    await this.setLibraryFavourites([id], favourite);
+  }
+
+  async setLibraryFavourites(ids: readonly string[], favourite: boolean): Promise<void> {
     await this.ready;
-    this.find(id).favourite = favourite;
+    for (const game of ids.map((id) => this.find(id))) game.favourite = favourite;
     this.writeJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
+  }
+
+  private tagsFor(game: PreviewGame): readonly string[] {
+    return this.libraryTags.get(game.id) ?? game.imported?.tags ?? (game.platform === 'practice' ? ['practice'] : []);
+  }
+
+  async listLibraryTags(): Promise<string[]> {
+    await this.ready;
+    const names = new Map<string, string>();
+    for (const game of this.games) {
+      for (const name of this.tagsFor(game)) {
+        const key = libraryTagKey(name);
+        const existing = names.get(key);
+        if (key !== 'practice' && name.trim() && (existing == null || name < existing)) names.set(key, name);
+      }
+    }
+    return [...names.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, name]) => name);
+  }
+
+  async editLibraryTag(ids: readonly string[], tag: string, add: boolean): Promise<void> {
+    await this.ready;
+    const name = add ? tag.trim() : tag;
+    const key = libraryTagKey(name);
+    if (!name.trim() || key === 'practice') throw new Error('Enter a non-reserved tag name.');
+    if (add && ([...name].length > 80 || /\p{Cc}/u.test(name))) {
+      throw new Error('A tag must have at most 80 characters and cannot contain control characters.');
+    }
+    for (const game of ids.map((id) => this.find(id))) {
+      const tags = this.tagsFor(game);
+      const exists = tags.some((existing) => libraryTagKey(existing) === key);
+      if (exists !== add) this.libraryTags.set(game.id, add ? [...tags, name] : tags.filter((existing) => libraryTagKey(existing) !== key));
+    }
+    this.writeJson(LIBRARY_TAGS_KEY, Object.fromEntries(this.libraryTags));
+  }
+
+  async listLibraryCollections(): Promise<Record<string, Partial<LibraryFilters>>> {
+    return Object.fromEntries(this.libraryCollections);
+  }
+
+  async saveLibraryCollection(name: string, filters: LibraryFilters | null): Promise<void> {
+    const key = name.trim();
+    if (!key || [...key].length > 80 || /\p{Cc}/u.test(key)) throw new Error('Enter a collection name of 1–80 characters.');
+    if (filters == null) this.libraryCollections.delete(key);
+    else this.libraryCollections.set(key, { ...filters });
+    this.writeJson(LIBRARY_COLLECTIONS_KEY, Object.fromEntries(this.libraryCollections));
   }
 
   /* ------------------------------------------------------------------ settings */

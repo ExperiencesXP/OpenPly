@@ -70,7 +70,7 @@ export class BoardView {
     const chess = new Chess(this.currentFen());
     const piece = chess.get(orig as never);
     if (!piece) return;
-    const context = m.mode === 'retry' || m.mode === 'guess' || m.mode === 'playout' || m.mode === 'spoiler'
+    const context = m.mode === 'retry' || m.mode === 'guess' || m.mode === 'playout' || m.mode === 'spoiler' || m.mode === 'journal'
       ? m.mode
       : 'explore';
     if (needsPromotion(piece.type, piece.color, dest)) {
@@ -82,6 +82,7 @@ export class BoardView {
     else if (context === 'guess') this.ctl.guessMove(uci);
     else if (context === 'playout') this.ctl.playoutMove(uci);
     else if (context === 'spoiler') this.ctl.spoilerMove(uci);
+    else if (context === 'journal') this.ctl.journalPickMove(uci);
     else this.ctl.exploreMove(uci);
   }
 

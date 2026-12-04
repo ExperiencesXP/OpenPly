@@ -15,6 +15,7 @@ import './styles/principles.css';
 import './styles/train.css';
 import './styles/analysis.css';
 import './styles/depthStability.css';
+import './styles/engineCompare.css';
 import './styles/boardEditor.css';
 import './styles/puzzles.css';
 import './styles/batch.css';

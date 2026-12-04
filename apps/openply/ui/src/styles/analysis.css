@@ -84,6 +84,7 @@
   background: var(--surface);
 }
 .an-load[hidden] { display: none; }
+.an-load [role='alert']:empty { display: none; }
 .an-load label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .an-load textarea {
   width: 100%;
@@ -184,6 +185,33 @@
   background: var(--surface);
 }
 .an-card[hidden] { display: none; }
+.an-study {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2);
+}
+.an-study .an-card-head { margin: 0; }
+.an-study label {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.an-study :is(input, select, textarea) {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+}
+.an-study textarea { resize: vertical; }
+.an-study-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.an-study-actions [hidden] { display: none; }
 .an-card-head {
   display: flex;
   align-items: center;
