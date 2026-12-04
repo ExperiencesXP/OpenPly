@@ -838,7 +838,14 @@ export class ReviewApp {
       case 'retryAnalysis': ctl.retryAnalysis(); break;
       case 'openLibrary': this.nav.go({ name: 'library' }); break;
       case 'closeGame': this.close(); break;
-      case 'openAnalysis': if (this.store.state.bundle) this.nav.go({ name: 'analysis', fen: activeFen(this.store.state) }); break;
+      case 'openAnalysis':
+        if (s.bundle) this.nav.go({
+          name: 'analysis',
+          fen: activeFen(s),
+          sourceGameId: s.bundle.game.id,
+          sourcePly: s.ply,
+        });
+        break;
       case 'goSettings': this.nav.go({ name: 'settings', section: d['section'] }); break;
     }
   }

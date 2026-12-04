@@ -23,6 +23,7 @@ pub mod error;
 pub mod insights;
 pub mod link_queue;
 pub mod ipc;
+mod library_organization;
 pub mod local_cache;
 pub mod openings;
 mod pgn_stream;
@@ -267,6 +268,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ipc::list_games,
             ipc::count_games,
+            library_organization::list_library_tags,
+            library_organization::edit_library_tag,
+            library_organization::set_library_favourites,
+            library_organization::list_library_collections,
+            library_organization::save_library_collection,
             ipc::get_game,
             ipc::get_analysis,
             ipc::set_favourite,
@@ -276,6 +282,9 @@ pub fn run() {
             ipc::list_decision_journal,
             ipc::save_decision_entry,
             ipc::delete_decision_entry,
+            ipc::list_analysis_studies,
+            ipc::save_analysis_study,
+            ipc::delete_analysis_study,
             ipc::get_review_progress,
             ipc::list_review_progress,
             ipc::save_review_progress,
@@ -316,6 +325,7 @@ pub fn run() {
             ipc::review_find_position,
             ipc::export_annotated_pgn,
             ipc::engine_status,
+            ipc::compare_engines,
             ipc::install_link_host,
             ipc::uninstall_link_host,
             ipc::link_host_status,

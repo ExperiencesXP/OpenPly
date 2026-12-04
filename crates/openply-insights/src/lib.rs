@@ -13,6 +13,7 @@
 //! * lifecycle: emerging -> established -> resolved, with stale decay;
 //! * positive detectors are the mirror of the negative ones (strengths are reported too).
 
+pub mod cache;
 pub mod detect;
 pub mod engine;
 pub mod load;
@@ -21,6 +22,7 @@ mod positions;
 pub mod principles;
 pub mod stats;
 
+pub use cache::{CacheStats, FACTS_RULES_VERSION, InsightsCache};
 pub use engine::{Meta, compute};
 pub use load::{ArchiveReader, Loaded, load, query_for};
 pub use model::*;
@@ -46,8 +48,45 @@ pub fn insights(
     ))
 }
 
+/// [`insights`], incrementally: the per-game facts of games whose revision, owner colour and
+/// accuracy method are unchanged come from `cache` instead of being read and derived again, and a
+/// filter whose games are all unchanged since it was last computed returns that report (with a
+/// fresh `generated_at`) without running the detectors. Identical to [`insights`] otherwise.
+pub fn insights_cached(
+    reader: &dyn ArchiveReader,
+    filter: &InsightsFilter,
+    method: AccuracyMethod,
+    generated_at: i64,
+    cache: &InsightsCache,
+) -> openply_core::Result<InsightsReport> {
+    let listed = load::list(reader, filter, method)?;
+    let report_key = listed.report_key(filter, method);
+    if let Some(key) = &report_key
+        && let Some(mut report) = cache.report(key)
+    {
+        report.generated_at = generated_at;
+        return Ok(report);
+    }
+    let loaded = load::materialise(reader, listed, method, Some(cache))?;
+    let report = compute(
+        loaded.games,
+        filter,
+        Meta {
+            generated_at,
+            archive_total: loaded.archive_total,
+            unattributed: loaded.unattributed,
+        },
+    );
+    if let Some(key) = report_key {
+        cache.store_report(key, report.clone());
+    }
+    Ok(report)
+}
+
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod principles_tests;
 #[cfg(test)]
