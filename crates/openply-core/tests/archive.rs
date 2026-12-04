@@ -2,7 +2,8 @@
 //! two handles on one file.
 
 use openply_core::archive::{
-    Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, UpsertOutcome,
+    AnalysisStudy, Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, StudyMove,
+    StudySourceGame, StudyTree, UpsertOutcome,
 };
 use openply_core::{
     AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Platform, Speed,
@@ -26,6 +27,64 @@ fn schema_version_is_written_and_migrations_are_idempotent() {
     let reopened = Archive::open(&dir.path().join("archive.sqlite")).expect("reopen");
     assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 0);
+}
+
+#[test]
+fn studies_migrate_persist_update_and_delete_independently_of_games() {
+    let (dir, archive) = open_temp();
+    let id = archive
+        .upsert_game(&game("lichess:source"))
+        .unwrap()
+        .game_id;
+    let path = dir.path().join("archive.sqlite");
+    drop(archive);
+    {
+        let legacy = rusqlite::Connection::open(&path).unwrap();
+        legacy
+            .execute_batch("DROP TABLE analysis_studies; PRAGMA user_version = 8;")
+            .unwrap();
+    }
+
+    let archive = Archive::open(&path).unwrap();
+    assert!(archive.get_game(&id).unwrap().is_some());
+    assert!(archive.analysis_studies().unwrap().is_empty());
+    let mut study = AnalysisStudy {
+        id: "study-one".into(),
+        name: "First title".into(),
+        source_game: Some(StudySourceGame {
+            game_id: id.0,
+            ply: Some(0),
+        }),
+        tree: StudyTree {
+            fen: openply_core::START_FEN.into(),
+            comment: "Compare two moves".into(),
+            moves: vec![
+                StudyMove {
+                    parent: 0,
+                    uci: "e2e4".into(),
+                    comment: "Open game".into(),
+                },
+                StudyMove {
+                    parent: 0,
+                    uci: "d2d4".into(),
+                    comment: "Closed game".into(),
+                },
+            ],
+            selected: 2,
+        },
+    };
+    archive.save_analysis_study(&study, T0).unwrap();
+    study.name = "Renamed title".into();
+    archive.save_analysis_study(&study, T0 + 1).unwrap();
+    drop(archive);
+
+    let reopened = Archive::open(&path).unwrap();
+    assert_eq!(reopened.analysis_studies().unwrap(), vec![study.clone()]);
+    study.tree.moves[0].parent = 1;
+    assert!(reopened.save_analysis_study(&study, T0 + 2).is_err());
+    reopened.delete_analysis_study(&study.id).unwrap();
+    assert!(reopened.analysis_studies().unwrap().is_empty());
+    assert_eq!(reopened.count_games(&GameQuery::default()).unwrap(), 1);
 }
 
 #[test]
@@ -795,6 +854,90 @@ fn seeded() -> (tempfile::TempDir, Archive) {
         .unwrap();
 
     (dir, archive)
+}
+
+#[test]
+fn library_tags_match_case_insensitively_and_bulk_edits_roll_back() {
+    let (_dir, archive) = seeded();
+    let first = GameId("chesscom:1".into());
+    let second = GameId("lichess:2".into());
+    let both = [first.clone(), second.clone()];
+    let first_tags = archive.get_game(&first).unwrap().unwrap().tags;
+    let second_tags = archive.get_game(&second).unwrap().unwrap().tags;
+
+    archive.edit_library_tag(&both, " Prep ", true).unwrap();
+    archive.edit_library_tag(&both, "prep", true).unwrap();
+    assert_eq!(
+        archive
+            .library_tags()
+            .unwrap()
+            .iter()
+            .filter(|name| *name == "Prep")
+            .count(),
+        1
+    );
+    let query = GameQuery {
+        tag: Some("PREP".into()),
+        unanalysed_only: true,
+        ..GameQuery::default()
+    };
+    assert_eq!(archive.count_games(&query).unwrap(), 1);
+    assert_eq!(archive.list_games(&query).unwrap()[0].id, first);
+    assert_eq!(
+        archive.get_game(&first).unwrap().unwrap().tags,
+        [first_tags.clone(), vec!["Prep".into()]].concat()
+    );
+
+    let invalid_selection = [first.clone(), GameId("missing".into())];
+    assert!(
+        archive
+            .edit_library_tag(&invalid_selection, "Prep", false)
+            .is_err()
+    );
+    assert!(archive.set_favourites(&invalid_selection, false).is_err());
+    assert_eq!(archive.count_games(&query).unwrap(), 1);
+    assert!(archive.get_game(&first).unwrap().unwrap().favourite);
+    assert!(archive.edit_library_tag(&both, "Practice", true).is_err());
+
+    archive.edit_library_tag(&both, "prep", false).unwrap();
+    archive.set_favourites(&both, true).unwrap();
+    assert_eq!(archive.get_game(&first).unwrap().unwrap().tags, first_tags);
+    assert_eq!(
+        archive.get_game(&second).unwrap().unwrap().tags,
+        second_tags
+    );
+    assert_eq!(archive.count_games(&query).unwrap(), 0);
+    let favourites = GameQuery {
+        favourite_only: true,
+        ..GameQuery::default()
+    };
+    assert_eq!(archive.count_games(&favourites).unwrap(), 2);
+}
+
+#[test]
+fn named_library_filters_survive_reopening_and_delete_independently() {
+    let (dir, archive) = open_temp();
+    let filters = serde_json::json!({"speed": "rapid", "colour": "b", "ownerResult": "loss"});
+    let other = serde_json::json!({"player": "Alice", "unanalysed": true});
+    archive
+        .save_library_collection(" Rapid losses as Black ", Some(&filters))
+        .unwrap();
+    archive
+        .save_library_collection("Alice", Some(&other))
+        .unwrap();
+    drop(archive);
+    let archive = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
+    assert_eq!(
+        archive.library_collections().unwrap()["Rapid losses as Black"],
+        filters
+    );
+    archive
+        .save_library_collection("Rapid losses as Black", None)
+        .unwrap();
+    assert_eq!(
+        archive.library_collections().unwrap(),
+        [("Alice".to_owned(), other)].into()
+    );
 }
 
 #[test]
@@ -1797,6 +1940,7 @@ fn per_game_owner_override_takes_precedence_and_survives_reimport_and_pgn_edit()
             })
             .unwrap(),
         1
+
     );
     assert_eq!(
         archive

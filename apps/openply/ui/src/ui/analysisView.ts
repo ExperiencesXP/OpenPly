@@ -1,16 +1,19 @@
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
+import { analysisStudies } from '../data/analysisStudies';
 import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, ReviewSettings, Score } from '../data/types';
 import { AnalysisTree, normaliseFen, treeFromText, type AnalysisNode } from '../logic/analysisTree';
+import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
 import { makeBranchFeedback } from '../logic/branch';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
-import type { Route } from '../logic/router';
+import { formatRoute, type Route } from '../logic/router';
 import { checkTablebaseEligibility } from '../logic/tablebase';
 import { AnalysisBoard } from './analysisBoard';
 import { BoardEditor } from './boardEditor';
 import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
+import { EngineComparePanel } from './engineCompare';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -101,6 +104,7 @@ export class AnalysisView {
   private tree = new AnalysisTree();
   private board!: AnalysisBoard;
   private explorer!: OpeningExplorer;
+  private comparePanel!: EngineComparePanel;
   private orientation: Color = 'w';
   private reviewMode = false;
   private engineOn = true;
@@ -112,13 +116,20 @@ export class AnalysisView {
   private tablebase = new Map<string, ReviewTablebaseReport | 'error'>();
   private queue: { fen: string; depth: number }[] = [];
   private inFlight: string | null = null;
-  private lastRouteFen = '';
+  private lastRoutePosition = '';
+  private readonly studyStore: ReturnType<typeof analysisStudies>;
+  private studies: AnalysisStudy[] = [];
+  private studyId: string | null = null;
+  private sourceGame: StudySourceGame | null = null;
+  private studyBusy = false;
   private editor: BoardEditor | null = null;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly deps: AnalysisDeps,
-  ) {}
+  ) {
+    this.studyStore = analysisStudies(deps.source);
+  }
 
   private build(): void {
     this.built = true;
@@ -133,6 +144,7 @@ export class AnalysisView {
             <label class="an-switch" title="Use the local engine when the cloud and tablebases have no answer">
               <input type="checkbox" id="anEngine" checked><span class="an-switch-track" aria-hidden="true"></span><span>Engine</span>
             </label>
+            <button class="icon-btn" data-an="compare" aria-label="Compare engines" title="Compare engines">${icons.columns(20)}</button>
             <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
             <button class="icon-btn" data-an="editBoard" aria-label="Edit board" title="Edit board">${icons.edit(20)}</button>
             <button class="icon-btn" data-an="load" aria-label="Paste a FEN or PGN" title="Paste a FEN or PGN">${icons.file(20)}</button>
@@ -143,6 +155,9 @@ export class AnalysisView {
         <div class="an-load" id="anLoad" hidden>
           <label for="anLoadText">Paste a FEN or a PGN</label>
           <textarea id="anLoadText" rows="3" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
+          <label for="anLoadFile">Open a FEN or PGN file</label>
+          <input type="file" id="anLoadFile" accept=".fen,.pgn,.txt">
+          <p class="an-muted" id="anLoadError" role="alert"></p>
           <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply">Load</button><button class="chip-btn" data-an="openEditor">Open board editor</button><button class="chip-btn" data-an="load">Cancel</button></div>
         </div>
         <div class="an-body">
@@ -160,8 +175,30 @@ export class AnalysisView {
           </section>
           <aside class="an-side">
             <section class="an-card an-engine" id="anEngineCard" aria-label="Evaluation" aria-live="polite"></section>
+            <section class="an-card an-compare" id="anCompare" hidden></section>
             <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" aria-label="Moves"></section>
+            <section class="an-card an-study" aria-labelledby="anStudyHeading">
+              <header class="an-card-head"><h2 id="anStudyHeading">Studies</h2></header>
+              <label for="anStudySelect">Saved studies</label>
+              <select id="anStudySelect"><option value="">Select a study</option></select>
+              <label for="anStudyName">Study name</label>
+              <input id="anStudyName" maxlength="120" autocomplete="off">
+              <label for="anStudyComment">Position comment</label>
+              <textarea id="anStudyComment" rows="2"></textarea>
+              <div class="an-study-actions">
+                <button class="chip-btn" data-primary data-an="saveStudy">Save study</button>
+                <button class="chip-btn" data-an="deleteStudy" hidden>Delete study</button>
+                <button class="chip-btn" data-an="sourceGame" hidden>Source game</button>
+              </div>
+              <div class="an-study-actions">
+                <button class="chip-btn" data-an="copyFen">Copy FEN</button>
+                <button class="chip-btn" data-an="downloadStudy">Download PGN</button>
+                <button class="chip-btn" data-an="studyPractice">Practise from here</button>
+                <button class="chip-btn" data-an="studyRepertoire">Add line to repertoire</button>
+              </div>
+              <p class="an-muted" id="anStudyStatus" role="status" hidden></p>
+            </section>
             <section class="an-card an-tb" id="anTablebase" hidden></section>
             <div class="an-explorer" id="anExplorer"></div>
             <div class="an-fen"><label for="anFen">FEN</label><input id="anFen" spellcheck="false" autocomplete="off"><button class="chip-btn" data-an="copyFen" title="Copy the FEN">Copy FEN</button></div>
@@ -171,8 +208,23 @@ export class AnalysisView {
       </div>`;
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
+    this.comparePanel = new EngineComparePanel(this.$('anCompare'), {
+      source: this.deps.source,
+      getSettings: () => this.settings(),
+      toast: (message) => this.deps.toast(message),
+      currentFen: () => this.tree.current.fen,
+      openSettings: () => this.deps.go({ name: 'settings', section: 'engine' }),
+      onLoadFen: (fen) => {
+        this.openFen(fen);
+        this.render();
+      },
+    });
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
+    this.host.addEventListener('input', (e) => {
+      const field = e.target as HTMLTextAreaElement;
+      if (field.id === 'anStudyComment') this.tree.current.comment = field.value;
+    });
     document.addEventListener('keydown', (e) => {
       if (this.active && !e.defaultPrevented) this.onKey(e);
     });
@@ -185,16 +237,22 @@ export class AnalysisView {
 
   /** The shell calls this on every route change. */
   setActive(active: boolean, route?: Extract<Route, { name: 'analysis' }>): void {
+    const entered = active && !this.active;
     this.active = active;
     if (!active) return;
     if (!this.built) this.build();
-    const fen = route?.fen ?? '';
-    if (fen && (fen !== this.lastRouteFen || treeFromText(fen)?.root.fen !== this.tree.root.fen)) {
-      this.lastRouteFen = fen;
-      const tree = treeFromText(fen);
-      if (tree) this.reset(tree);
-      else this.deps.toast('That position is not a valid FEN');
+    if (route?.fen) {
+      const tree = treeFromText(route.fen);
+      const position = formatRoute(route);
+      if (tree && (position !== this.lastRoutePosition || tree.root.fen !== this.tree.root.fen)) {
+        this.reset(tree);
+        this.lastRoutePosition = position;
+        if (route.sourceGameId) this.sourceGame = { gameId: route.sourceGameId, ply: route.sourcePly };
+      } else if (!tree) {
+        this.deps.toast('That position is not a valid FEN');
+      }
     }
+    if (entered) void this.studyAction(async () => { this.studies = await this.studyStore.list(); });
     this.render();
     requestAnimationFrame(() => this.board.redraw());
   }
@@ -238,6 +296,13 @@ export class AnalysisView {
 
   private reset(tree: AnalysisTree): void {
     this.tree = tree;
+    this.lastRoutePosition = '';
+    this.studyId = null;
+    this.sourceGame = null;
+    if (this.built) {
+      (this.$('anStudyName') as HTMLInputElement).value = '';
+      this.studyStatus('');
+    }
     this.grades.clear();
     this.queue = [];
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
@@ -299,6 +364,7 @@ export class AnalysisView {
       case 'flip': this.orientation = this.orientation === 'w' ? 'b' : 'w'; break;
       case 'reset': this.reset(new AnalysisTree()); break;
       case 'deeper': this.goDeeper(); break;
+      case 'compare': this.comparePanel.toggle(); return;
       case 'promote': this.tree.promote(target.closest<HTMLElement>('[data-id]')?.dataset['id'] ?? this.tree.current.id); break;
       case 'delete': this.tree.remove(this.tree.current.id); break;
       case 'editBoard':
@@ -317,14 +383,17 @@ export class AnalysisView {
       case 'load': {
         const panel = this.$('anLoad');
         panel.hidden = !panel.hidden;
-        if (!panel.hidden) (this.$('anLoadText') as HTMLTextAreaElement).focus();
+        if (!panel.hidden) {
+          this.$('anLoadError').textContent = '';
+          this.$('anLoadText').focus();
+        }
         return;
       }
       case 'loadApply': {
         const text = (this.$('anLoadText') as HTMLTextAreaElement).value;
         const tree = treeFromText(text);
         if (!tree) {
-          this.deps.toast('Could not read that as a FEN or a PGN');
+          this.$('anLoadError').textContent = 'Could not read a FEN or a single PGN game';
           return;
         }
         this.reset(tree);
@@ -332,10 +401,28 @@ export class AnalysisView {
         break;
       }
       case 'copyPgn':
-        void navigator.clipboard?.writeText(this.tree.toPgn()).then(
-          () => this.deps.toast('PGN copied'),
-          () => this.deps.toast('Could not copy the PGN'),
-        );
+        void this.copyText(this.tree.toPgn(this.studyName() || 'OpenPly Study'), 'PGN');
+        return;
+      case 'copyFen':
+        void this.copyText(this.tree.current.fen, 'FEN');
+        return;
+      case 'downloadStudy':
+        this.downloadStudy();
+        return;
+      case 'saveStudy':
+        void this.studyAction(() => this.saveStudy());
+        return;
+      case 'deleteStudy':
+        void this.studyAction(() => this.deleteStudy());
+        return;
+      case 'sourceGame':
+        if (this.sourceGame) this.deps.go({ name: 'review', ...this.sourceGame });
+        return;
+      case 'studyPractice':
+        this.practisePosition();
+        return;
+      case 'studyRepertoire':
+        void this.studyAction(() => this.addStudyLine());
         return;
       default:
         return;
@@ -361,6 +448,18 @@ export class AnalysisView {
         this.deps.toast('That is not a valid FEN');
         t.value = this.tree.current.fen;
       }
+    } else if (t.id === 'anStudySelect') {
+      this.openStudy(t.value);
+    } else if (t.id === 'anLoadFile') {
+      const file = t.files?.[0];
+      if (file) void file.text().then(
+        (content) => {
+          this.$('anLoadError').textContent = '';
+          (this.$('anLoadText') as HTMLTextAreaElement).value = content;
+        },
+        () => { this.$('anLoadError').textContent = 'Could not read the file'; },
+      );
+      t.value = '';
     }
   }
 
@@ -391,6 +490,158 @@ export class AnalysisView {
     if (e.deltaY > 0) this.tree.forward();
     else if (e.deltaY < 0) this.tree.back();
     this.render();
+  }
+
+  private studyName(): string {
+    return (this.$('anStudyName') as HTMLInputElement).value.trim();
+  }
+
+  private studyStatus(message: string): void {
+    const status = this.$('anStudyStatus');
+    status.textContent = message;
+    status.hidden = !message;
+  }
+
+  private async studyAction(action: () => Promise<void>): Promise<void> {
+    if (this.studyBusy) return;
+    this.studyBusy = true;
+    this.studyStatus('');
+    this.renderStudy();
+    try {
+      await action();
+    } catch (error) {
+      this.studyStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.studyBusy = false;
+      this.renderStudy(true);
+    }
+  }
+
+  private openStudy(id: string): void {
+    const study = this.studies.find((item) => item.id === id);
+    const select = this.$('anStudySelect') as HTMLSelectElement;
+    select.value = this.studyId ?? '';
+    if (!study || study.id === this.studyId) return;
+    const tree = restoreStudyTree(study.tree);
+    if (!tree) {
+      this.studyStatus('This study could not be opened');
+      return;
+    }
+    const saved = this.studies.find((item) => item.id === this.studyId);
+    const draft = snapshotStudyTree(this.tree);
+    const hasEdits = saved
+      ? JSON.stringify({ ...draft, selected: 0 }) !== JSON.stringify({ ...saved.tree, selected: 0 }) || this.studyName() !== saved.name
+      : !!(draft.moves.length || draft.comment || this.studyName());
+    if (hasEdits && !window.confirm('Open another study and discard the unsaved changes?')) return;
+    this.reset(tree);
+    this.studyId = study.id;
+    this.sourceGame = study.sourceGame;
+    (this.$('anStudyName') as HTMLInputElement).value = study.name;
+    this.render();
+  }
+
+  private async saveStudy(): Promise<void> {
+    const name = this.studyName();
+    if (!name) {
+      this.$('anStudyName').focus();
+      this.studyStatus('Enter a study name');
+      return;
+    }
+    const tree = this.tree;
+    const study: AnalysisStudy = {
+      id: this.studyId ?? crypto.randomUUID(),
+      name,
+      sourceGame: this.sourceGame,
+      tree: snapshotStudyTree(tree),
+    };
+    await this.studyStore.save(study);
+    if (this.tree === tree) this.studyId = study.id;
+    this.studies = [study, ...this.studies.filter((item) => item.id !== study.id)];
+    this.studyStatus('Study saved');
+  }
+
+  private async deleteStudy(): Promise<void> {
+    const id = this.studyId;
+    if (!id || !window.confirm('Delete this study?')) return;
+    await this.studyStore.remove(id);
+    this.studies = this.studies.filter((item) => item.id !== id);
+    if (this.studyId === id) {
+      this.reset(new AnalysisTree());
+      this.render();
+    }
+    this.studyStatus('Study deleted');
+  }
+
+  private async copyText(text: string, label: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.studyStatus(`${label} copied`);
+    } catch {
+      this.studyStatus(`Could not copy the ${label}`);
+    }
+  }
+
+  private downloadStudy(): void {
+    const name = this.studyName() || 'OpenPly Study';
+    const url = URL.createObjectURL(new Blob([this.tree.toPgn(name)], { type: 'application/x-chess-pgn' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')}.pgn`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
+
+  private practisePosition(): void {
+    const fen = this.tree.current.fen;
+    const userColor = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const route = { name: 'train', section: 'practice' } as const;
+    window.addEventListener('hashchange', () => {
+      if (location.hash === formatRoute(route)) {
+        window.dispatchEvent(new CustomEvent('openply:practice', { detail: { fen, userColor } }));
+      }
+    }, { once: true });
+    this.deps.go(route);
+  }
+
+  private async addStudyLine(): Promise<void> {
+    const line = this.tree.line().slice(1);
+    if (!line.length) {
+      this.studyStatus('Play a line before adding it to your repertoire');
+      return;
+    }
+    const color = this.orientation;
+    if (!line.some((node) => node.parent?.fen.split(' ')[1] === color)) {
+      this.studyStatus('Flip the board to choose the side that plays this line');
+      return;
+    }
+    const side = color === 'w' ? 'White' : 'Black';
+    const base = `${this.studyName() || 'Study line'} · ${side}`;
+    const pgn = this.tree.linePgn();
+    const repertoires = await this.deps.source.practiceRepertoires();
+    const names = new Set(repertoires.map((repertoire) => repertoire.name.toLowerCase()));
+    let name = base;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${base} (${n})`;
+    const repertoire = await this.deps.source.practiceImportRepertoire(name, color, pgn, Math.min(40, line.length));
+    if (!repertoire.positions.length) throw new Error('The line contains no repertoire moves');
+    this.studyStatus(`Added ${name} to Practice → Openings`);
+  }
+
+  private renderStudy(refresh = false): void {
+    const select = this.$('anStudySelect') as HTMLSelectElement;
+    if (refresh) {
+      select.replaceChildren(new Option('Select a study', ''));
+      for (const study of this.studies) select.add(new Option(study.name, study.id));
+    }
+    select.value = this.studyId ?? '';
+    select.disabled = this.studyBusy;
+    const comment = this.$('anStudyComment') as HTMLTextAreaElement;
+    if (comment.value !== this.tree.current.comment) comment.value = this.tree.current.comment;
+    const remove = this.host.querySelector<HTMLButtonElement>('[data-an="deleteStudy"]')!;
+    remove.hidden = !this.studyId;
+    remove.disabled = this.studyBusy;
+    this.host.querySelector<HTMLButtonElement>('[data-an="sourceGame"]')!.hidden = !this.sourceGame;
+    this.host.querySelector<HTMLButtonElement>('[data-an="saveStudy"]')!.disabled = this.studyBusy;
+    this.host.querySelector<HTMLButtonElement>('[data-an="studyRepertoire"]')!.disabled = this.studyBusy;
   }
 
   /* ------------------------------------------------------------- evaluation */
@@ -535,6 +786,7 @@ export class AnalysisView {
   private render(schedule = true): void {
     if (!this.built || !this.active) return;
     const node = this.tree.current;
+    this.comparePanel.setFen(node.fen);
     const root = this.$('analysisRoot');
     root.dataset['review'] = this.reviewMode ? 'on' : 'off';
     (this.$('anReview') as HTMLInputElement).checked = this.reviewMode;
@@ -548,6 +800,7 @@ export class AnalysisView {
     this.renderEngine();
     this.renderCoach();
     this.renderMoves();
+    this.renderStudy();
     this.renderTablebase();
     this.explorer.update({ fen: node.fen, open: true, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
     if (schedule) this.schedule();
@@ -641,7 +894,7 @@ export class AnalysisView {
       const grade = this.reviewMode ? this.grade(n) : null;
       const badge = grade ? classBadge(grade.analysis.class, 14, classLabel(s, grade.analysis.class)) : '';
       const label = `${m.number}${m.white ? '.' : '...'} ${n.san}${grade ? `, ${classLabel(s, grade.analysis.class)}` : ''}`;
-      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label)}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}</button>`;
+      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label + (n.comment ? ', with comment' : ''))}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}${n.comment ? '<span aria-hidden="true"> ·</span>' : ''}</button>`;
     };
     const line = (parent: AnalysisNode, forceNumber: boolean, depth: number): string => {
       const out: string[] = [];

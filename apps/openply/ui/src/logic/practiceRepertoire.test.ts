@@ -76,4 +76,16 @@ describe('RepertoireDrill', () => {
     expect(drill.statsAt(AFTER_E4).map((move) => move.uci)).toEqual(['e7e5', 'c7c5']);
     expect(repertoireScore(stat('e2e4', 'e4'))).toBe(0.75);
   });
+
+  it('opens a study repertoire at its custom starting position', async () => {
+    const drill = new RepertoireDrill(source(), {
+      ...repertoire,
+      color: 'b',
+      initial_fen: `${AFTER_E4} 0 1`,
+    });
+    expect(drill.expected?.uci).toBe('e7e5');
+    expect(await drill.play('e7e5')).toBe(true);
+    expect((await drill.respond())?.uci).toBe('g1f3');
+    expect(drill.complete).toBe(true);
+  });
 });
