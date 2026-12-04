@@ -3,7 +3,7 @@ import type { DrawShape } from '@lichess-org/chessground/draw';
 import { playUci } from '../data/chessutil';
 import type { Arrow, Color, MoveClass } from '../data/types';
 import { activeCandidate } from '../logic/compare';
-import { isSpoilerHidden } from '../logic/spoilerFree';
+import { isSpoilerHidden, isJournalBlind } from './selectors';
 import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from './store';
@@ -13,7 +13,7 @@ export interface BoardModel {
   lastMove: [string, string] | undefined;
   check: Color | undefined;
   orientation: Color;
-  mode: 'view' | 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler';
+  mode: 'view' | 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal';
   movableColor: Color | undefined;
   dests: Map<string, string[]>;
   shapes: DrawShape[];
@@ -230,6 +230,28 @@ export function boardModel(s: AppState): BoardModel {
       check: checkOf(fen),
       shapes: [...v.arrows.map(toShape), ...hoverShapes],
       resetKey,
+    };
+  }
+
+  // Pre-reveal Decision Journal: show the position before the move so the user can pick a candidate
+  // move and record their evaluation without seeing the played move or engine verdict.
+  if (isJournalBlind(s) && s.decisionJournal?.draft) {
+    const draft = s.decisionJournal.draft;
+    const candidateShapes: DrawShape[] =
+      draft.candidateUci.length >= 4
+        ? [toShape({ from: draft.candidateUci.slice(0, 2), to: draft.candidateUci.slice(2, 4), color: 'blue' })]
+        : [];
+    return {
+      ...base,
+      fen: draft.fen,
+      lastMove: lastOf(plyAnalysis(s, draft.ply - 1)?.uci),
+      check: checkOf(draft.fen),
+      mode: 'journal',
+      movableColor: draft.color,
+      dests: destsFor(draft.fen),
+      shapes: [...candidateShapes, ...hoverShapes],
+      badge: null,
+      resetKey: `${resetKey}|j:${draft.ply}:${draft.candidateUci}`,
     };
   }
 

@@ -23,7 +23,54 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 13;
+
+/// One persisted decision-journal entry: the user's pre-reveal evaluation, candidate move,
+/// confidence, and reasoning paired with the post-reveal engine/coach comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionEntry {
+    pub id: String,
+    pub game_id: String,
+    pub ply: u32,
+    pub fen: String,
+    pub color: String,
+    pub user_eval: String,
+    pub candidate_uci: String,
+    pub candidate_san: String,
+    pub confidence: u8,
+    pub reasoning: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revealed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_best_uci: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_best_san: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_eval_cp: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_eval_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub played_uci: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub played_san: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub played_class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coach_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_best: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_accurate: Option<bool>,
+    #[serde(default)]
+    pub missed_defense: bool,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+}
 
 /// User's review progress for a game, distinct from engine-analysis coverage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +184,20 @@ pub enum GameSort {
     AccuracyFirst,
     /// Highest rating of the archive owner's side in the game first; games without ratings last.
     RatingFirst,
+}
+
+/// Change counters for one listed game, for caches of facts derived from it.
+///
+/// Every content change to a stored game (moves, headers, tags, favourite, opening, owner
+/// override) or to a stored analysis gives that row a new value from one archive-wide counter,
+/// so equal revisions mean equal content. Rows written before revisions existed read 0 until
+/// they next change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GameRevision {
+    pub game: i64,
+    /// Revision of the analysis [`Archive::get_analysis`] returns for the game with no profile
+    /// given (the same row the summary's accuracy comes from), if there is one.
+    pub analysis: Option<i64>,
 }
 
 /// Filter for the game list. All fields are optional and combine with AND.
@@ -374,6 +435,80 @@ CREATE TABLE IF NOT EXISTS retained_evals (
 );
 "#;
 
+/// Content revisions (see [`GameRevision`]). One counter shared by games and analyses; the
+/// triggers stamp a row on insert and whenever an update changes its content, so a re-import that
+/// stores an identical row keeps its revision and the caches keyed by it stay warm.
+const SCHEMA_V12_REVISIONS: &str = r#"
+CREATE TABLE IF NOT EXISTS revision_counter (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    value INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO revision_counter (id, value) VALUES (1, 0);
+
+CREATE TRIGGER IF NOT EXISTS games_revision_on_insert AFTER INSERT ON games
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE games SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS games_revision_on_update AFTER UPDATE ON games
+WHEN NEW.revision IS OLD.revision
+ AND (NEW.game_json IS NOT OLD.game_json OR NEW.owner_override IS NOT OLD.owner_override)
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE games SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER IF NOT EXISTS analyses_revision_on_insert AFTER INSERT ON analyses
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE analyses SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS analyses_revision_on_update AFTER UPDATE ON analyses
+WHEN NEW.revision IS OLD.revision
+ AND (NEW.json IS NOT OLD.json OR NEW.status IS NOT OLD.status OR NEW.depth IS NOT OLD.depth)
+BEGIN
+    UPDATE revision_counter SET value = value + 1 WHERE id = 1;
+    UPDATE analyses SET revision = (SELECT value FROM revision_counter WHERE id = 1)
+    WHERE rowid = NEW.rowid;
+END;
+"#;
+
+/// Persistent decision journal and calibration learning record.
+const SCHEMA_V13: &str = r#"
+CREATE TABLE IF NOT EXISTS decision_journal (
+    id TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL,
+    ply INTEGER NOT NULL,
+    fen TEXT NOT NULL,
+    color TEXT NOT NULL,
+    user_eval TEXT NOT NULL,
+    candidate_uci TEXT NOT NULL,
+    candidate_san TEXT NOT NULL,
+    confidence INTEGER NOT NULL,
+    reasoning TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',
+    revealed_at INTEGER,
+    engine_best_uci TEXT,
+    engine_best_san TEXT,
+    engine_eval_cp INTEGER,
+    engine_eval_label TEXT,
+    played_uci TEXT,
+    played_san TEXT,
+    played_class TEXT,
+    coach_summary TEXT,
+    matched_best INTEGER,
+    eval_accurate INTEGER,
+    missed_defense INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_decision_journal_game ON decision_journal(game_id, ply);
+CREATE INDEX IF NOT EXISTS idx_decision_journal_created ON decision_journal(created_at DESC);
+"#;
+
 /// One saved review position. Field names match the UI's `ReviewBookmark` (camelCase), and
 /// `branches` is the UI's variation tree, stored as opaque JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -448,6 +583,13 @@ const OWNER_SIDE_SQL: &str = "CASE \
     WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
                     AND lower(ab.username) = g.black_l) THEN 'black' \
     ELSE 'neither' END";
+
+/// Which stored analysis is a game's best: complete before partial, then deepest, then by
+/// profile id so the game list and [`Archive::get_analysis`] always agree on the row (the list's
+/// accuracy and revision describe the analysis a review or report reads).
+const BEST_ANALYSIS_ORDER: &str = "(status = 'complete') DESC, depth DESC, profile_id ASC";
+const BEST_ANALYSIS_ORDER_A2: &str =
+    "(a2.status = 'complete') DESC, a2.depth DESC, a2.profile_id ASC";
 
 /// Columns [`read_summary`] expects, in order (indexes 0..=18, then the analysis JSON and the
 /// owner side). `origin` is read from the stored game JSON so the list pays for no extra table.
@@ -761,15 +903,47 @@ impl Archive {
     }
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
+        let mut summaries = Vec::new();
+        self.for_each_listed(query, |row| {
+            summaries.push(read_summary(row)?);
+            Ok(())
+        })?;
+        Ok(summaries)
+    }
+
+    /// [`Archive::list_games`] with each game's [`GameRevision`], read in the same query, so a
+    /// cache of per-game derived facts can tell which games changed without loading them.
+    pub fn list_games_with_revisions(
+        &self,
+        query: &GameQuery,
+    ) -> Result<Vec<(GameSummary, GameRevision)>> {
+        let mut listed = Vec::new();
+        self.for_each_listed(query, |row| {
+            let revision = GameRevision {
+                game: row.get(24)?,
+                analysis: row.get(25)?,
+            };
+            listed.push((read_summary(row)?, revision));
+            Ok(())
+        })?;
+        Ok(listed)
+    }
+
+    fn for_each_listed(
+        &self,
+        query: &GameQuery,
+        mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<()>,
+    ) -> Result<()> {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total
+            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
+                    g.revision, an.revision
              FROM games g
              LEFT JOIN analyses an ON an.rowid = (
                  SELECT a2.rowid FROM analyses a2
                  WHERE a2.game_id = g.id
-                 ORDER BY (a2.status = 'complete') DESC, a2.depth DESC
+                 ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
              )
              LEFT JOIN review_progress rp ON rp.game_id = g.id
@@ -783,11 +957,10 @@ impl Archive {
 
         let mut statement = self.conn.prepare(&sql)?;
         let mut rows = statement.query(params_from_iter(params.iter()))?;
-        let mut summaries = Vec::new();
         while let Some(row) = rows.next()? {
-            summaries.push(read_summary(row)?);
+            each(row)?;
         }
-        Ok(summaries)
+        Ok(())
     }
 
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
@@ -1123,8 +1296,7 @@ impl Archive {
             Some(profile) => self
                 .conn
                 .query_row(
-                    "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2
-                     ORDER BY (status = 'complete') DESC, depth DESC LIMIT 1",
+                    "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2 LIMIT 1",
                     rusqlite::params![primary.as_str(), profile],
                     |row| row.get(0),
                 )
@@ -1132,8 +1304,10 @@ impl Archive {
             None => self
                 .conn
                 .query_row(
-                    "SELECT json FROM analyses WHERE game_id = ?1
-                     ORDER BY (status = 'complete') DESC, depth DESC LIMIT 1",
+                    &format!(
+                        "SELECT json FROM analyses WHERE game_id = ?1
+                         ORDER BY {BEST_ANALYSIS_ORDER} LIMIT 1"
+                    ),
                     [primary.as_str()],
                     |row| row.get(0),
                 )
@@ -1607,6 +1781,164 @@ impl Archive {
         Ok(())
     }
 
+    /// Return persisted decision-journal entries (optionally filtered to one game), newest first.
+    pub fn list_decision_entries(&self, game_id: Option<&str>) -> Result<Vec<DecisionEntry>> {
+        let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<DecisionEntry> {
+            let tags_raw: String = row.get(10)?;
+            let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+            let matched_best: Option<i64> = row.get(20)?;
+            let eval_accurate: Option<i64> = row.get(21)?;
+            let missed_defense: i64 = row.get(22)?;
+            Ok(DecisionEntry {
+                id: row.get(0)?,
+                game_id: row.get(1)?,
+                ply: row.get::<_, i64>(2)?.max(0) as u32,
+                fen: row.get(3)?,
+                color: row.get(4)?,
+                user_eval: row.get(5)?,
+                candidate_uci: row.get(6)?,
+                candidate_san: row.get(7)?,
+                confidence: row.get::<_, i64>(8)?.clamp(1, 5) as u8,
+                reasoning: row.get(9)?,
+                tags,
+                revealed_at: row.get(11)?,
+                engine_best_uci: row.get(12)?,
+                engine_best_san: row.get(13)?,
+                engine_eval_cp: row.get::<_, Option<i64>>(14)?.map(|v| v as i32),
+                engine_eval_label: row.get(15)?,
+                played_uci: row.get(16)?,
+                played_san: row.get(17)?,
+                played_class: row.get(18)?,
+                coach_summary: row.get(19)?,
+                matched_best: matched_best.map(|v| v != 0),
+                eval_accurate: eval_accurate.map(|v| v != 0),
+                missed_defense: missed_defense != 0,
+                created_at: row.get(23)?,
+                updated_at: row.get(24)?,
+            })
+        };
+
+        let mut out = Vec::new();
+        if let Some(gid) = game_id {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, game_id, ply, fen, color, user_eval, candidate_uci, candidate_san,
+                        confidence, reasoning, tags, revealed_at, engine_best_uci, engine_best_san,
+                        engine_eval_cp, engine_eval_label, played_uci, played_san, played_class,
+                        coach_summary, matched_best, eval_accurate, missed_defense, created_at,
+                        updated_at
+                 FROM decision_journal
+                 WHERE game_id = ?1
+                 ORDER BY ply ASC, created_at DESC",
+            )?;
+            let rows = stmt.query_map([gid], map_row)?;
+            for row in rows {
+                out.push(row?);
+            }
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, game_id, ply, fen, color, user_eval, candidate_uci, candidate_san,
+                        confidence, reasoning, tags, revealed_at, engine_best_uci, engine_best_san,
+                        engine_eval_cp, engine_eval_label, played_uci, played_san, played_class,
+                        coach_summary, matched_best, eval_accurate, missed_defense, created_at,
+                        updated_at
+                 FROM decision_journal
+                 ORDER BY created_at DESC, id ASC",
+            )?;
+            let rows = stmt.query_map([], map_row)?;
+            for row in rows {
+                out.push(row?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Persist or update a decision-journal entry.
+    pub fn save_decision_entry(&self, entry: &DecisionEntry, now_ms: i64) -> Result<()> {
+        let tags = serde_json::to_string(&entry.tags)?;
+        let created_at = if entry.created_at > 0 {
+            entry.created_at
+        } else {
+            now_ms
+        };
+        let updated_at = if entry.updated_at > 0 {
+            entry.updated_at
+        } else {
+            now_ms
+        };
+        self.conn.execute(
+            "INSERT INTO decision_journal (
+                id, game_id, ply, fen, color, user_eval, candidate_uci, candidate_san,
+                confidence, reasoning, tags, revealed_at, engine_best_uci, engine_best_san,
+                engine_eval_cp, engine_eval_label, played_uci, played_san, played_class,
+                coach_summary, matched_best, eval_accurate, missed_defense, created_at, updated_at
+             ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                ?9, ?10, ?11, ?12, ?13, ?14,
+                ?15, ?16, ?17, ?18, ?19,
+                ?20, ?21, ?22, ?23, ?24, ?25
+             )
+             ON CONFLICT(id) DO UPDATE SET
+                game_id = excluded.game_id,
+                ply = excluded.ply,
+                fen = excluded.fen,
+                color = excluded.color,
+                user_eval = excluded.user_eval,
+                candidate_uci = excluded.candidate_uci,
+                candidate_san = excluded.candidate_san,
+                confidence = excluded.confidence,
+                reasoning = excluded.reasoning,
+                tags = excluded.tags,
+                revealed_at = excluded.revealed_at,
+                engine_best_uci = excluded.engine_best_uci,
+                engine_best_san = excluded.engine_best_san,
+                engine_eval_cp = excluded.engine_eval_cp,
+                engine_eval_label = excluded.engine_eval_label,
+                played_uci = excluded.played_uci,
+                played_san = excluded.played_san,
+                played_class = excluded.played_class,
+                coach_summary = excluded.coach_summary,
+                matched_best = excluded.matched_best,
+                eval_accurate = excluded.eval_accurate,
+                missed_defense = excluded.missed_defense,
+                updated_at = excluded.updated_at",
+            rusqlite::params![
+                entry.id,
+                entry.game_id,
+                i64::from(entry.ply),
+                entry.fen,
+                entry.color,
+                entry.user_eval,
+                entry.candidate_uci,
+                entry.candidate_san,
+                i64::from(entry.confidence.clamp(1, 5)),
+                entry.reasoning,
+                tags,
+                entry.revealed_at,
+                entry.engine_best_uci,
+                entry.engine_best_san,
+                entry.engine_eval_cp.map(i64::from),
+                entry.engine_eval_label,
+                entry.played_uci,
+                entry.played_san,
+                entry.played_class,
+                entry.coach_summary,
+                entry.matched_best.map(i64::from),
+                entry.eval_accurate.map(i64::from),
+                i64::from(entry.missed_defense),
+                created_at,
+                updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Delete one decision-journal entry by id.
+    pub fn delete_decision_entry(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM decision_journal WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     // ---- internals -------------------------------------------------------------------------
 
     fn owner_side_for_game(
@@ -2003,10 +2335,41 @@ fn migrate(conn: &Connection) -> Result<()> {
                 );",
             )?;
         }
+        if found < 12 {
+            for table in ["games", "analyses"] {
+                if table_exists(&tx, table)? && !column_exists(&tx, table, "revision")? {
+                    tx.execute_batch(&format!(
+                        "ALTER TABLE {table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;"
+                    ))?;
+                }
+            }
+            if table_exists(&tx, "games")? && table_exists(&tx, "analyses")? {
+                tx.execute_batch(SCHEMA_V12_REVISIONS)?;
+            }
+        }
+        if found < 13 {
+            tx.execute_batch(SCHEMA_V13)?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }
     Ok(())
+}
+
+fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [table],
+        |row| row.get(0),
+    )?)
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        [table, column],
+        |row| row.get(0),
+    )?)
 }
 
 /// New records always carry the content ids OpenSkak would derive, so a later link-less paste

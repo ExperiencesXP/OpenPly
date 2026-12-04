@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use openply_coach::{CoachNote, Span};
 use openply_core::archive::{
-    AnalysisStudy, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
+    AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
 };
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
@@ -160,6 +160,30 @@ pub async fn save_review_bookmarks(
     items: Vec<ReviewBookmark>,
 ) -> Result<(), AppError> {
     state.save_review_bookmarks(&items)
+}
+
+/// Persisted decision-journal entries (optionally filtered to one game), newest first.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_decision_journal(
+    state: Shared<'_>,
+    game_id: Option<String>,
+) -> Result<Vec<DecisionEntry>, AppError> {
+    state.list_decision_journal(game_id.as_deref())
+}
+
+/// Persist or update one decision-journal entry.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_decision_entry(
+    state: Shared<'_>,
+    entry: DecisionEntry,
+) -> Result<(), AppError> {
+    state.save_decision_entry(&entry)
+}
+
+/// Delete one decision-journal entry by id.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_decision_entry(state: Shared<'_>, id: String) -> Result<(), AppError> {
+    state.delete_decision_entry(&id)
 }
 
 /// Persisted review session progress for one game.
@@ -421,6 +445,16 @@ pub async fn analyse_position(
     depth: u16,
 ) -> Result<PositionEval, AppError> {
     state.analyse_position(&fen, depth).await
+}
+
+/// Exact-depth (1..=40) Multi-PV 3 analysis of one position for the depth-stability study.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn analyse_position_exact(
+    state: Shared<'_>,
+    fen: String,
+    depth: u16,
+) -> Result<PositionEval, AppError> {
+    state.analyse_position_exact(&fen, depth).await
 }
 
 /// Authoritative position-legality check for the board editor.
