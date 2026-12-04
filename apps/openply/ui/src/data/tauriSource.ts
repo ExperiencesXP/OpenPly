@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { LibraryFilters } from '../logic/library';
 import type {
   Account,
   AccountPlatform,
@@ -9,6 +10,7 @@ import type {
   DeepLinkEvent,
   EditablePgn,
   EngineStatus,
+  EngineComparison,
   PgnEditOutcome,
   GameQuery,
   ImportOutcome,
@@ -60,6 +62,7 @@ import type {
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewBookmark } from './reviewBookmarks';
+import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
 import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
 
@@ -84,9 +87,11 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     player: query.player?.trim() ? query.player.trim() : null,
     opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
     tag: query.tag ?? null,
+    required_tags: query.required_tags ?? [],
     exclude_tag: query.exclude_tag ?? null,
     favourite_only: query.favourite_only ?? false,
     analysed_only: query.analysed_only ?? false,
+    unanalysed_only: query.unanalysed_only ?? false,
     review_status: query.review_status ?? null,
     started_after: query.started_after ?? null,
     started_before: query.started_before ?? null,
@@ -127,6 +132,26 @@ export class TauriSource implements AppSource {
     return call<number>('count_games', { query: wireQuery(query) });
   }
 
+  setLibraryFavourites(ids: readonly string[], favourite: boolean): Promise<void> {
+    return call<void>('set_library_favourites', { ids, favourite });
+  }
+
+  listLibraryTags(): Promise<string[]> {
+    return call<string[]>('list_library_tags');
+  }
+
+  editLibraryTag(ids: readonly string[], tag: string, add: boolean): Promise<void> {
+    return call<void>('edit_library_tag', { ids, tag, add });
+  }
+
+  listLibraryCollections(): Promise<Record<string, Partial<LibraryFilters>>> {
+    return call('list_library_collections');
+  }
+
+  saveLibraryCollection(name: string, filters: LibraryFilters | null): Promise<void> {
+    return call<void>('save_library_collection', { name, filters });
+  }
+
   getGame(id: string): Promise<Game> {
     return call<Game>('get_game', { id });
   }
@@ -159,6 +184,10 @@ export class TauriSource implements AppSource {
 
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
+  }
+
+  compareEngines(fen: string, depth: number, secondaryPath?: string | null): Promise<EngineComparison> {
+    return call<EngineComparison>('compare_engines', { fen, depth, secondary_path: secondaryPath ?? null });
   }
 
   validatePosition(fen: string): Promise<{ valid: boolean; errors: string[] }> {
@@ -206,6 +235,18 @@ export class TauriSource implements AppSource {
 
   async deleteDecisionEntry(id: string): Promise<void> {
     await call<void>('delete_decision_entry', { id });
+  }
+
+  listAnalysisStudies(): Promise<AnalysisStudy[]> {
+    return call<AnalysisStudy[]>('list_analysis_studies');
+  }
+
+  saveAnalysisStudy(study: AnalysisStudy): Promise<void> {
+    return call<void>('save_analysis_study', { study });
+  }
+
+  deleteAnalysisStudy(id: string): Promise<void> {
+    return call<void>('delete_analysis_study', { id });
   }
 
   getReviewProgress(gameId: string): Promise<import('../logic/reviewProgress').ReviewProgress | null> {

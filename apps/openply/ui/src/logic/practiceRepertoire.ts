@@ -32,7 +32,7 @@ export class RepertoireDrill {
   mistakes = 0;
   awaitingOpponent = false;
   complete = false;
-  private chess = new Chess();
+  private chess: Chess;
   private seed: number;
 
   constructor(
@@ -41,7 +41,9 @@ export class RepertoireDrill {
     seed = 1,
   ) {
     this.seed = seed;
-    this.awaitingOpponent = repertoire.color === 'b';
+    this.chess = new Chess(repertoire.initial_fen);
+    // The opponent moves first whenever the starting position is not the repertoire side's turn.
+    this.awaitingOpponent = this.chess.turn() !== repertoire.color;
     if (!this.awaitingOpponent && !this.expected) {
       this.complete = true;
       this.feedback = 'No prepared move is recorded for this starting position.';
@@ -140,7 +142,8 @@ export class RepertoireDrill {
     this.record(choice.uci, played.move.san);
     this.awaitingOpponent = false;
     this.complete = !this.expected;
-    this.feedback = `Opponent move: ${played.move.san} (${choice.games} recorded). ${this.complete ? 'Prepared line complete.' : 'Play your prepared move.'}`;
+    const frequency = choice.games ? ` (${choice.games} recorded)` : '';
+    this.feedback = `Opponent move: ${played.move.san}${frequency}. ${this.complete ? 'Prepared line complete.' : 'Play your prepared move.'}`;
     return choice;
   }
 }
