@@ -75,6 +75,33 @@ fn stamp() -> Value {
     })
 }
 
+/// A UCI engine that finishes every search at once and appends each `position` it is given to
+/// `positions.log`.
+fn instant_engine(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let log = dir.join("positions.log");
+    let script = dir.join("instant-engine");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n\
+             while IFS= read -r line; do\n\
+               case \"$line\" in\n\
+                 uci) echo 'id name Instant'; echo 'id author test'; echo 'uciok' ;;\n\
+                 isready) echo 'readyok' ;;\n\
+                 position*) echo \"$line\" >> '{}' ;;\n\
+                 go*) echo 'info depth 24 seldepth 24 multipv 1 score cp 12 nodes 10 pv e7e5'; echo 'bestmove e7e5' ;;\n\
+                 quit) exit 0 ;;\n\
+               esac\n\
+             done\n",
+            log.display()
+        ),
+    )
+    .expect("write the engine script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    script
+}
+
 struct Session {
     server: Server,
     frames: Receiver<Value>,
@@ -85,8 +112,13 @@ struct Session {
 impl Session {
     /// A host with the endless engine configured and `link.sealed_live` set as given.
     fn open(sealed_live: bool) -> Session {
+        Session::open_with(sealed_live, endless_engine)
+    }
+
+    /// A host with the engine `make_engine` writes and `link.sealed_live` set as given.
+    fn open_with(sealed_live: bool, make_engine: fn(&Path) -> PathBuf) -> Session {
         let dir = tempfile::tempdir().expect("temp dir");
-        let engine = endless_engine(dir.path());
+        let engine = make_engine(dir.path());
         let config = dir.path().join("engines.json");
         std::fs::write(&config, engines_json(&engine)).expect("write config");
         {
@@ -110,6 +142,14 @@ impl Session {
         let hello = session.next(Duration::from_secs(5)).expect("hello");
         assert_eq!(hello["configErrors"], json!([]), "{hello}");
         session
+    }
+
+    /// Writes `link.sealed_live` the way the app does, behind the running host's back.
+    fn set_sealed_live(&self, value: bool) {
+        Archive::open(&self.dir.join("openply.sqlite"))
+            .expect("archive")
+            .set_setting(SETTING_SEALED_LIVE, &json!(value))
+            .expect("setting");
     }
 
     fn send(&mut self, message: Value) {
@@ -247,4 +287,73 @@ fn live_end_for_a_game_not_in_the_archive_keeps_the_live_entry() {
         .answer("p", Duration::from_secs(5))
         .expect("answered");
     assert_eq!(accepted["payload"]["accepted"], true, "{accepted}");
+}
+
+#[test]
+fn switching_sealed_live_off_in_the_app_reaches_a_running_host() {
+    let mut session = Session::open(true);
+    session
+        .send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
+    let begun = session.answer("b", Duration::from_secs(5)).expect("begun");
+    assert_eq!(begun["payload"]["accepted"], true, "{begun}");
+
+    session.set_sealed_live(false);
+    session.send(json!({
+        "type": "live.ply", "requestId": "p", "liveId": "l", "ply": 1, "san": "e4", "uci": "e2e4"
+    }));
+    let refused = session
+        .answer("p", Duration::from_secs(5))
+        .expect("answered");
+    assert_eq!(refused["code"], "disabled", "{refused}");
+
+    // The live game was dropped, not just paused: switching back on does not bring it back.
+    session.set_sealed_live(true);
+    session.send(json!({
+        "type": "live.ply", "requestId": "p2", "liveId": "l", "ply": 1, "san": "e4", "uci": "e2e4"
+    }));
+    let unknown = session
+        .answer("p2", Duration::from_secs(5))
+        .expect("answered");
+    assert_eq!(unknown["type"], "error", "{unknown}");
+    assert_ne!(unknown["code"], "disabled", "{unknown}");
+}
+
+#[test]
+fn switching_sealed_live_on_in_the_app_reaches_a_running_host() {
+    let mut session = Session::open(false);
+    session.set_sealed_live(true);
+    session
+        .send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
+    let begun = session.answer("b", Duration::from_secs(5)).expect("begun");
+    assert_eq!(begun["payload"]["accepted"], true, "{begun}");
+}
+
+#[test]
+fn live_positions_are_analysed_while_the_game_is_played() {
+    let mut session = Session::open_with(true, instant_engine);
+    session
+        .send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
+    session.answer("b", Duration::from_secs(5)).expect("begun");
+    session.send(json!({
+        "type": "live.ply", "requestId": "p", "liveId": "l", "ply": 1, "san": "e4", "uci": "e2e4"
+    }));
+    let accepted = session
+        .answer("p", Duration::from_secs(5))
+        .expect("answered");
+    assert_eq!(accepted["payload"]["accepted"], true, "{accepted}");
+
+    // No live.end yet: the worker searches the new position in the background.
+    let log = session.dir.join("positions.log");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let searched = std::fs::read_to_string(&log).unwrap_or_default();
+        if searched.contains("4P3") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the position after 1. e4 was never searched: {searched:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

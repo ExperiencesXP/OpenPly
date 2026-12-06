@@ -122,6 +122,21 @@ impl SealedStore {
         }
     }
 
+    /// Whether the store accepts live data.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Whether any live game is being tracked.
+    pub fn is_tracking(&self) -> bool {
+        !self.games.is_empty()
+    }
+
+    /// Whether [`SealedStore::next_job`] has a position to hand out.
+    pub fn has_pending_jobs(&self) -> bool {
+        self.enabled && self.games.iter().any(|game| !game.queue.is_empty())
+    }
+
     pub fn set_enabled(&mut self, enabled: bool) {
         if self.enabled && !enabled {
             // Switching the feature off abandons every live game: whatever was analysed so far is
