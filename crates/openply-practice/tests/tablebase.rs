@@ -159,3 +159,59 @@ fn the_best_defence_maximises_resistance_not_the_attackers_mate_speed() {
     assert_eq!(best.uci, "f3f2");
     assert_eq!(best.san, "Kf2");
 }
+
+fn tb_move(value: serde_json::Value) -> openply_practice::tablebase::TablebaseMove {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn mate_in_n_reads_lichess_dtm_as_plies() {
+    let mut before = response();
+    before.moves = vec![
+        // Mate in 3: after the move the opponent is mated in 4 plies.
+        tb_move(serde_json::json!({"uci":"a1a7","san":"Ra7","category":"loss","dtm":-4,"dtz":-4})),
+        // Mate in 4.
+        tb_move(serde_json::json!({"uci":"a1a6","san":"Ra6","category":"loss","dtm":-6,"dtz":-6})),
+    ];
+    let fast = judge_move(&before, "a1a7", Goal::MateIn(3)).unwrap();
+    assert!(fast.keeps_result, "{}", fast.feedback);
+    assert_eq!(fast.best_uci.as_deref(), Some("a1a7"));
+    let slow = judge_move(&before, "a1a6", Goal::MateIn(3)).unwrap();
+    assert!(!slow.keeps_result);
+    assert!(slow.feedback.contains("still wins"), "{}", slow.feedback);
+
+    // Under a plain win goal the slower mate costs 2 plies, i.e. one extra move.
+    let cost = judge_move(&before, "a1a6", Goal::Win).unwrap();
+    assert!(cost.keeps_result);
+    assert_eq!(cost.dtm_cost, Some(2));
+    assert!(cost.feedback.contains("adds 1 move to"), "{}", cost.feedback);
+
+    let mut mate = response();
+    mate.moves = vec![tb_move(
+        serde_json::json!({"uci":"a1a8","san":"Ra8#","category":"loss","dtm":0,"dtz":0,"checkmate":true}),
+    )];
+    assert!(judge_move(&mate, "a1a8", Goal::MateIn(1)).unwrap().keeps_result);
+}
+
+#[test]
+fn blessed_losses_and_cursed_wins_are_fifty_move_draws() {
+    let mut before = response();
+    before.moves = vec![
+        tb_move(serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-24})),
+        tb_move(serde_json::json!({"uci":"a1b1","san":"Rb1","category":"blessed-loss","dtm":-90,"dtz":-120})),
+    ];
+    let blessed = judge_move(&before, "a1b1", Goal::Win).unwrap();
+    assert!(!blessed.keeps_result, "the 50-move rule draws it");
+    assert_eq!(blessed.best_uci.as_deref(), Some("a1e1"));
+    assert_eq!(blessed.drawing_move.as_deref(), Some("Rb1"));
+    assert!(blessed.feedback.contains("only a draw"), "{}", blessed.feedback);
+
+    let mut drawn = response();
+    drawn.category = "draw".to_string();
+    drawn.moves = vec![
+        tb_move(serde_json::json!({"uci":"h1h2","san":"Kh2","category":"cursed-win","dtm":80,"dtz":110})),
+        tb_move(serde_json::json!({"uci":"h1g1","san":"Kg1","category":"win","dtm":30,"dtz":30})),
+    ];
+    assert!(judge_move(&drawn, "h1h2", Goal::Draw).unwrap().keeps_result);
+    assert!(!judge_move(&drawn, "h1g1", Goal::Draw).unwrap().keeps_result);
+}

@@ -256,25 +256,42 @@ impl PuzzleStore {
         })?;
         let mut puzzles = Vec::new();
         for row in rows {
-            puzzles.push(serde_json::from_str(&row?)?);
+            // One unreadable row must not hide every other puzzle.
+            match serde_json::from_str(&row?) {
+                Ok(puzzle) => puzzles.push(puzzle),
+                Err(error) => eprintln!("openply-puzzles: skipping an unreadable puzzle row: {error}"),
+            }
         }
         Ok(puzzles)
     }
 
     /// One stable local puzzle per caller-supplied local date (YYYY-MM-DD).
+    ///
+    /// The pick is the `hash(date) % count`-th Lichess puzzle in id order. Only that one row is
+    /// read, so the full multi-million-row database is never loaded into memory.
     pub fn daily(&self, date: &str) -> Result<Option<Puzzle>> {
         let conn = self.conn()?;
-        let mut statement = conn.prepare(
-            "SELECT json FROM puzzles WHERE source IN ('lichess_starter', 'lichess') ORDER BY id",
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM puzzles WHERE source IN ('lichess_starter', 'lichess')",
+            [],
+            |row| row.get(0),
         )?;
-        let puzzles = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        if puzzles.is_empty() {
+        let Ok(count) = u64::try_from(count) else {
+            return Ok(None);
+        };
+        if count == 0 {
             return Ok(None);
         }
-        let index = usize::try_from(stable_hash(date) % puzzles.len() as u64).unwrap_or(0);
-        Ok(Some(serde_json::from_str(&puzzles[index])?))
+        let offset = i64::try_from(stable_hash(date) % count).unwrap_or(0);
+        let json: Option<String> = conn
+            .query_row(
+                "SELECT json FROM puzzles WHERE source IN ('lichess_starter', 'lichess')
+                 ORDER BY id LIMIT 1 OFFSET ?1",
+                [offset],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(json.map(|json| serde_json::from_str(&json)).transpose()?)
     }
 
     pub fn rating(&self) -> Result<GlickoRating> {
@@ -414,21 +431,56 @@ impl PuzzleStore {
 
     pub fn stats(&self) -> Result<PuzzleStats> {
         let rating = self.rating()?;
-        let history = self.history(1000)?;
-        let solved = history.iter().filter(|attempt| attempt.solved).count();
-        let current_streak = history.iter().take_while(|attempt| attempt.solved).count();
+        let conn = self.conn()?;
+        let (attempts, solved): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(solved), 0) FROM puzzle_attempts",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        // The streak walks back from the newest attempt and stops at the first miss.
+        let mut statement =
+            conn.prepare("SELECT solved FROM puzzle_attempts ORDER BY played_at DESC, id DESC")?;
+        let mut rows = statement.query([])?;
+        let mut current_streak = 0;
+        while let Some(row) = rows.next()? {
+            if !row.get::<_, bool>(0)? {
+                break;
+            }
+            current_streak += 1;
+        }
         Ok(PuzzleStats {
             rating,
-            attempts: history.len(),
-            solved,
+            attempts: usize::try_from(attempts).unwrap_or(0),
+            solved: usize::try_from(solved).unwrap_or(0),
             current_streak,
         })
     }
 
     /// Remove only the optional full import. The bundled starter set remains available offline.
+    ///
+    /// Solve history is kept: attempts (and the themes of attempted puzzles, which the theme
+    /// statistics join on) survive, so removing the download never rewrites stats or streaks.
+    /// The schema's `ON DELETE CASCADE` would otherwise erase them, so foreign keys are switched
+    /// off for this one delete; a later re-import of the same ids re-attaches the history.
     pub fn remove_downloaded(&self) -> Result<usize> {
         let conn = self.conn()?;
-        Ok(conn.execute("DELETE FROM puzzles WHERE source = 'lichess'", [])?)
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        let removed = (|| -> Result<usize> {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute(
+                "DELETE FROM puzzle_themes
+                 WHERE puzzle_id IN (SELECT id FROM puzzles WHERE source = 'lichess')
+                   AND puzzle_id NOT IN (SELECT puzzle_id FROM puzzle_attempts)",
+                [],
+            )?;
+            let removed = tx.execute("DELETE FROM puzzles WHERE source = 'lichess'", [])?;
+            tx.commit()?;
+            Ok(removed)
+        })();
+        let restored = conn.pragma_update(None, "foreign_keys", "ON");
+        let removed = removed?;
+        restored?;
+        Ok(removed)
     }
 
     pub fn counts(&self) -> Result<DatabaseStatus> {
@@ -471,7 +523,14 @@ fn ensure_speed_rank(conn: &Connection) -> Result<()> {
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     for (id, json) in rows {
-        let puzzle: Puzzle = serde_json::from_str(&json)?;
+        // A corrupt row keeps its stored rank; it must not stop the whole store from opening.
+        let puzzle: Puzzle = match serde_json::from_str(&json) {
+            Ok(puzzle) => puzzle,
+            Err(error) => {
+                eprintln!("openply-puzzles: skipping unreadable puzzle {id}: {error}");
+                continue;
+            }
+        };
         conn.execute(
             "UPDATE puzzles SET speed_rank = ?2 WHERE id = ?1",
             (&id, puzzle.speed_rank()),

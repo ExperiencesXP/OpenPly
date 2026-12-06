@@ -22,6 +22,7 @@ from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from openply_ml.data import portable_path  # noqa: E402
 from openply_ml.export import (  # noqa: E402
     export_histogram_model,
     export_logistic_model,
@@ -185,7 +186,7 @@ def previous_predictions(
         for row, vector in zip(rows, matrix, strict=True)
     ]
     return predictions, {
-        "path": str(model_path),
+        "path": portable_path(model_path),
         "sha256": sha256(model_path),
         "candidate": model["provenance"]["candidate"],
         "feature_adapter": "existing local_feature_row; White-POV scores oriented by mover colour",
@@ -356,7 +357,7 @@ def main() -> None:
         )
         model_path = args.output_dir / f"{candidate.name}.json"
         result["model_bytes"] = write_model_json(exported, model_path)
-        result["model_path"] = str(model_path)
+        result["model_path"] = portable_path(model_path)
         summary["candidates"][candidate.name] = result
         print(
             f"{candidate.name}: train={train_metrics['agreement']:.4%} "
@@ -455,7 +456,7 @@ def main() -> None:
     exported["provenance"]["data"]["train_rows"] = len(train)
     exported["provenance"]["data"]["held_out_rows"] = len(held_out)
     best_result["model_bytes"] = write_model_json(exported, args.export_model)
-    best_result["exported_model"] = str(args.export_model)
+    best_result["exported_model"] = portable_path(args.export_model)
     best_result["exported_model_sha256"] = sha256(args.export_model)
     args.metrics_output.parent.mkdir(parents=True, exist_ok=True)
     summary["total_seconds"] = time.monotonic() - started

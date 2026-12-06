@@ -30,11 +30,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     std::fs::write(&temporary, bytes)
         .map_err(|error| format!("cannot write {}: {error}", temporary.display()))?;
-    if path.exists() {
-        std::fs::remove_file(path)
-            .map_err(|error| format!("cannot replace {}: {error}", path.display()))?;
-    }
+    // `rename` replaces an existing destination in one step on every supported platform (POSIX
+    // rename(2); MoveFileExW with MOVEFILE_REPLACE_EXISTING on Windows), so the previous file is
+    // never deleted first and a crash leaves either the old or the new contents in place.
     std::fs::rename(&temporary, path).map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
         format!(
             "cannot rename {} to {}: {error}",
             temporary.display(),
@@ -58,4 +58,44 @@ pub(crate) fn game_dirs(root: &Path) -> Result<Vec<PathBuf>, String> {
         .collect::<Vec<_>>();
     dirs.sort();
     Ok(dirs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_atomic_replaces_an_existing_file_without_leaving_a_temporary() {
+        let dir = std::env::var_os("TMPDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("openply-parity-atomic-{}", std::process::id()));
+        let path = dir.join("evals.json");
+        write_atomic(&path, b"old").expect("first write");
+        write_atomic(&path, b"new").expect("replacing write");
+        assert_eq!(std::fs::read(&path).expect("read back"), b"new");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("list directory")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(leftovers, vec![std::ffi::OsString::from("evals.json")]);
+    }
+
+    #[test]
+    fn a_failed_rename_keeps_the_previous_file() {
+        let dir = std::env::var_os("TMPDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("openply-parity-atomic-fail-{}", std::process::id()));
+        // A non-empty directory at the destination cannot be replaced by a file.
+        let path = dir.join("report.json");
+        std::fs::create_dir_all(path.join("keep")).expect("blocking directory");
+        assert!(write_atomic(&path, b"new").is_err());
+        let still_there = path.join("keep").is_dir();
+        let leftovers = std::fs::read_dir(&dir).expect("list directory").count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(still_there, "the old destination was not deleted");
+        assert_eq!(leftovers, 1, "the temporary file was cleaned up");
+    }
 }
