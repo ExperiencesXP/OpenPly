@@ -14,7 +14,7 @@ use openply_core::archive::Archive;
 use openply_link::queue_marker::{QueueMarker, SETTING_ANALYSIS_QUEUE};
 
 use crate::commands::SyncProgress;
-use crate::queue::{AnalysisProgress, EventSink, QueueSnapshot};
+use crate::queue::{AnalysisProgress, EventSink, QueueSnapshot, ResumeState, SETTING_QUEUE_RESUME};
 
 /// The marker a snapshot becomes.
 pub fn marker_for(snapshot: &QueueSnapshot, now_ms: i64) -> QueueMarker {
@@ -39,20 +39,27 @@ pub fn marker_for(snapshot: &QueueSnapshot, now_ms: i64) -> QueueMarker {
     }
 }
 
-/// Forwards every event to `inner` and mirrors queue changes into the archive.
+/// What the writer thread stores.
+enum Write {
+    Marker(QueueMarker),
+    Resume(ResumeState),
+}
+
+/// Forwards every event to `inner` and mirrors queue changes into the archive: the marker the
+/// Link host reads, and the outstanding work the next start re-queues.
 pub struct QueuePublisher {
     inner: Arc<dyn EventSink>,
-    sender: Mutex<Sender<QueueMarker>>,
+    sender: Mutex<Sender<Write>>,
 }
 
 impl QueuePublisher {
     /// Starts the writer thread and clears any marker a previous run left behind.
     pub fn start(inner: Arc<dyn EventSink>, archive: Arc<Mutex<Archive>>) -> QueuePublisher {
         let (sender, receiver) = channel();
-        let _ = sender.send(QueueMarker {
+        let _ = sender.send(Write::Marker(QueueMarker {
             updated_at: crate::now_ms(),
             ..QueueMarker::default()
-        });
+        }));
         std::thread::Builder::new()
             .name("link-queue-marker".to_string())
             .spawn(move || write_markers(&receiver, &archive))
@@ -65,17 +72,46 @@ impl QueuePublisher {
     }
 }
 
-fn write_markers(receiver: &Receiver<QueueMarker>, archive: &Mutex<Archive>) {
-    while let Ok(mut marker) = receiver.recv() {
-        // Keep only the newest of whatever piled up while the last write ran.
-        while let Ok(newer) = receiver.try_recv() {
-            marker = newer;
+fn write_markers(receiver: &Receiver<Write>, archive: &Mutex<Archive>) {
+    while let Ok(first) = receiver.recv() {
+        // Keep only the newest of each kind of whatever piled up while the last write ran.
+        let mut marker = None;
+        let mut resume = None;
+        for write in std::iter::once(first).chain(std::iter::from_fn(|| receiver.try_recv().ok())) {
+            match write {
+                Write::Marker(newer) => marker = Some(newer),
+                Write::Resume(newer) => resume = Some(newer),
+            }
         }
         let guard = archive.lock().unwrap_or_else(|error| error.into_inner());
-        if let Err(error) = guard.set_setting(SETTING_ANALYSIS_QUEUE, &marker.to_setting()) {
+        if let Some(marker) = marker
+            && let Err(error) = guard.set_setting(SETTING_ANALYSIS_QUEUE, &marker.to_setting())
+        {
             tracing::warn!(%error, "could not publish the analysis queue to the Link host");
         }
+        if let Some(resume) = resume {
+            let saved = serde_json::to_value(&resume)
+                .map_err(|error| error.to_string())
+                .and_then(|value| {
+                    guard
+                        .set_setting(SETTING_QUEUE_RESUME, &value)
+                        .map_err(|error| error.to_string())
+                });
+            if let Err(error) = saved {
+                tracing::warn!(%error, "could not save the analysis queue for the next start");
+            }
+        }
     }
+}
+
+/// The outstanding work a previous run saved, if any and readable.
+pub fn saved_resume_state(archive: &Archive) -> ResumeState {
+    archive
+        .get_setting(SETTING_QUEUE_RESUME)
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
 }
 
 impl EventSink for QueuePublisher {
@@ -85,9 +121,16 @@ impl EventSink for QueuePublisher {
 
     fn queue_changed(&self, snapshot: &QueueSnapshot) {
         if let Ok(sender) = self.sender.lock() {
-            let _ = sender.send(marker_for(snapshot, crate::now_ms()));
+            let _ = sender.send(Write::Marker(marker_for(snapshot, crate::now_ms())));
         }
         self.inner.queue_changed(snapshot);
+    }
+
+    fn queue_resume(&self, state: &ResumeState) {
+        if let Ok(sender) = self.sender.lock() {
+            let _ = sender.send(Write::Resume(state.clone()));
+        }
+        self.inner.queue_resume(state);
     }
 
     fn sync_progress(&self, progress: &SyncProgress) {
@@ -180,5 +223,33 @@ mod tests {
         let marker = wait_for(&archive, |marker| !marker.active.is_empty());
         assert_eq!(marker.active, ["chesscom:1"]);
         assert_eq!(marker.queued, ["chesscom:2"]);
+    }
+
+    #[test]
+    fn the_outstanding_queue_is_saved_and_read_back() {
+        use crate::queue::ResumeJob;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Arc::new(Mutex::new(
+            Archive::open(&dir.path().join("a.sqlite")).unwrap(),
+        ));
+        assert_eq!(
+            saved_resume_state(&archive.lock().unwrap()),
+            ResumeState::default()
+        );
+        let publisher = QueuePublisher::start(Arc::new(Silent), Arc::clone(&archive));
+        let state = ResumeState {
+            paused: true,
+            jobs: vec![ResumeJob {
+                id: "chesscom:1".to_string(),
+                target: AnalysisDepth::Maximum,
+                progressive: false,
+            }],
+        };
+        publisher.queue_resume(&state);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while saved_resume_state(&archive.lock().unwrap()) != state {
+            assert!(Instant::now() < deadline, "the queue was never saved");
+            std::thread::yield_now();
+        }
     }
 }

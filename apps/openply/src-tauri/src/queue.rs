@@ -26,7 +26,7 @@ use openply_core::{Game, GameAnalysis, GameEvals, GameId, PositionEval};
 use openply_engine::EngineError;
 use openply_engine::analyze::{Pass, Progress, first_missing_pass, game_positions};
 use openply_engine::process::SearchLimit;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 
 use crate::engine::EngineState;
@@ -131,6 +131,26 @@ fn is_one_or_zero(value: &usize) -> bool {
     *value <= 1
 }
 
+/// Archive setting the outstanding queue is saved under between runs.
+pub const SETTING_QUEUE_RESUME: &str = "analysis.queue_resume";
+
+/// One outstanding request, as saved for the next start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeJob {
+    pub id: String,
+    pub target: AnalysisDepth,
+    /// Whether the game runs progressive passes (a single request) or jumps to its target (a
+    /// batch job).
+    pub progressive: bool,
+}
+
+/// What the queue still has to do: running games first, then waiting games in their order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeState {
+    pub paused: bool,
+    pub jobs: Vec<ResumeJob>,
+}
+
 /// Most queued entries a snapshot lists; the count is always exact.
 const SNAPSHOT_LIST_CAP: usize = 2000;
 
@@ -141,6 +161,10 @@ pub trait EventSink: Send + Sync {
     /// The queue itself changed (games added, started, finished, cancelled; paused or resumed).
     /// The default sink ignores it.
     fn queue_changed(&self, _snapshot: &QueueSnapshot) {}
+
+    /// Everything the queue still has to do, after every queue change, so the next start can
+    /// pick it up again ([`AnalysisQueue::restore`]). The default sink ignores it.
+    fn queue_resume(&self, _state: &ResumeState) {}
 
     /// Running counts while `sync_account` stores batches. The default sink ignores them: only the
     /// desktop webview subscribes to `sync-progress`.
@@ -385,6 +409,29 @@ impl QueueState {
         self.workers = workers.max(1);
     }
 
+    /// Everything still to do, uncapped: running games first, then the waiting ones in order. A
+    /// game already told to stop is left out.
+    pub fn resume_state(&self) -> ResumeState {
+        let jobs = self
+            .active
+            .iter()
+            .map(String::as_str)
+            .chain(self.pending.iter().map(GameId::as_str))
+            .filter(|id| self.status(id) != Some(AnalysisPhase::Cancelled))
+            .filter_map(|id| {
+                self.entries.get(id).map(|entry| ResumeJob {
+                    id: id.to_string(),
+                    target: entry.target,
+                    progressive: self.is_progressive(id),
+                })
+            })
+            .collect();
+        ResumeState {
+            paused: self.paused(),
+            jobs,
+        }
+    }
+
     pub fn snapshot(&self) -> QueueSnapshot {
         let entry = |id: &str| self.entries.get(id).cloned();
         let active_games: Vec<QueueEntry> = self
@@ -480,7 +527,53 @@ impl AnalysisQueue {
     }
 
     fn notify(&self) {
-        self.events.queue_changed(&self.snapshot());
+        let (snapshot, resume) = {
+            let state = lock(&self.state);
+            (state.snapshot(), state.resume_state())
+        };
+        self.events.queue_changed(&snapshot);
+        self.events.queue_resume(&resume);
+    }
+
+    /// Re-queue what a previous run left outstanding ([`ResumeState`]), in its order, and restore
+    /// its paused state. Games already in the queue are not queued twice. Returns how many games
+    /// were queued.
+    pub fn restore(&self, saved: &ResumeState) -> usize {
+        let mut to_dispatch: Vec<Job> = Vec::with_capacity(saved.jobs.len());
+        {
+            let mut state = lock(&self.state);
+            if saved.paused {
+                state.pause.set(true);
+            }
+            for job in &saved.jobs {
+                if let EnqueueResult::Queued(cancel_rx) = enqueue_locked(
+                    &mut state,
+                    &job.id,
+                    job.target,
+                    Size::default(),
+                    job.progressive,
+                ) {
+                    to_dispatch.push(Job {
+                        id: GameId(job.id.clone()),
+                        cancel: cancel_rx,
+                    });
+                }
+            }
+        }
+        let queued = to_dispatch.len();
+        for job in &to_dispatch {
+            if let Some(target) = lock(&self.state).target_of(job.id.as_str()) {
+                self.events.analysis_progress(
+                    &AnalysisProgress::new(job.id.as_str(), 0, 0, 0, AnalysisPhase::Queued)
+                        .targeted(target),
+                );
+            }
+        }
+        self.notify();
+        for job in to_dispatch {
+            let _ = self.jobs.send(job);
+        }
+        queued
     }
 
     /// Queue a game to `target` depth. A game that is queued or running is not queued twice; a
@@ -747,8 +840,12 @@ impl Context {
 
     /// Tell the UI the queue changed.
     fn notify(&self) {
-        let snapshot = lock(&self.state).snapshot();
+        let (snapshot, resume) = {
+            let state = lock(&self.state);
+            (state.snapshot(), state.resume_state())
+        };
         self.events.queue_changed(&snapshot);
+        self.events.queue_resume(&resume);
     }
 
     /// Record the job's final status and free its slot (drops its cancel sender).
@@ -1435,6 +1532,7 @@ mod tests {
     struct Sink {
         events: Mutex<Vec<AnalysisProgress>>,
         snapshots: Mutex<Vec<QueueSnapshot>>,
+        resumes: Mutex<Vec<ResumeState>>,
     }
 
     impl Sink {
@@ -1455,6 +1553,93 @@ mod tests {
         fn queue_changed(&self, snapshot: &QueueSnapshot) {
             lock(&self.snapshots).push(snapshot.clone());
         }
+
+        fn queue_resume(&self, state: &ResumeState) {
+            lock(&self.resumes).push(state.clone());
+        }
+    }
+
+    fn resume_job(id: &str, target: AnalysisDepth, progressive: bool) -> ResumeJob {
+        ResumeJob {
+            id: id.to_string(),
+            target,
+            progressive,
+        }
+    }
+
+    #[test]
+    fn every_queue_change_saves_the_outstanding_work_without_cancelled_games() {
+        let sink = Arc::new(Sink::default());
+        let (queue, _jobs, _state) = AnalysisQueue::new(sink.clone());
+        queue.request("single", AnalysisDepth::Fast);
+        queue.request_batch(
+            &[
+                BatchItem {
+                    id: "batch-1".to_string(),
+                    size: Size::default(),
+                },
+                BatchItem {
+                    id: "batch-2".to_string(),
+                    size: Size::default(),
+                },
+            ],
+            AnalysisDepth::Maximum,
+        );
+        queue.cancel("batch-1");
+        queue.set_paused(true);
+
+        let saved = lock(&sink.resumes).last().cloned().expect("saved");
+        assert_eq!(
+            saved,
+            ResumeState {
+                paused: true,
+                jobs: vec![
+                    resume_job("single", AnalysisDepth::Fast, true),
+                    resume_job("batch-2", AnalysisDepth::Maximum, false),
+                ],
+            }
+        );
+        assert_eq!(lock(&sink.resumes).len(), lock(&sink.snapshots).len());
+    }
+
+    #[test]
+    fn restore_requeues_saved_work_in_order_once() {
+        let sink = Arc::new(Sink::default());
+        let (queue, _jobs, state) = AnalysisQueue::new(sink.clone());
+        let saved = ResumeState {
+            paused: true,
+            jobs: vec![
+                resume_job("a", AnalysisDepth::Deep, true),
+                resume_job("b", AnalysisDepth::Maximum, false),
+            ],
+        };
+        assert_eq!(queue.restore(&saved), 2);
+        assert_eq!(
+            queue.restore(&saved),
+            0,
+            "already queued games are not queued twice"
+        );
+
+        let snapshot = queue.snapshot();
+        assert!(snapshot.paused);
+        let queued: Vec<(String, AnalysisDepth)> = snapshot
+            .queued
+            .iter()
+            .map(|entry| (entry.id.clone(), entry.target))
+            .collect();
+        assert_eq!(
+            queued,
+            [
+                ("a".to_string(), AnalysisDepth::Deep),
+                ("b".to_string(), AnalysisDepth::Maximum)
+            ]
+        );
+        assert_eq!(lock(&state).resume_state(), saved);
+        assert!(
+            sink.events()
+                .iter()
+                .any(|event| event.game_id == "b" && event.status == AnalysisPhase::Queued)
+        );
     }
 
     struct FixedSettings(Settings);
