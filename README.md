@@ -18,7 +18,7 @@ cargo run --locked -p openply-app
 The Python research suites use Python 3.12 in CI. In a virtual environment, run the following commands from the repository root.
 
 ```sh
-python -m pip install python-chess==1.999 numpy==2.4.3 scikit-learn==1.9.0
+python -m pip install python-chess==1.999 chess==1.11.2 numpy==2.4.3 scikit-learn==1.9.0
 python -m unittest discover -s tools/openply-accuracy/tests
 python -m unittest discover -s tools/data/tests
 python -m unittest discover -s tools/openply-ml/tests
@@ -27,3 +27,7 @@ python -m unittest discover -s crates/openply-analysis/tools
 ```
 
 See the [desktop setup and engine discovery guide](apps/openply/src-tauri/README.md), [UI guide](apps/openply/ui/README.md), and [accuracy corpus guide](tools/openply-accuracy/README.md).
+
+## License
+
+OpenPly is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Bundled third-party code, artwork and data keep their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
