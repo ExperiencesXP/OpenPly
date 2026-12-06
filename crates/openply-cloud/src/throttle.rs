@@ -7,8 +7,8 @@
 //! start", and the caller does the sleeping. That keeps the policy testable with a fake clock and
 //! keeps local analysis unaffected — a paused lookup never blocks anything except the next lookup.
 
-use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Minimum spacing between two requests by default: one per second, the figure measured as

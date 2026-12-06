@@ -394,7 +394,10 @@ mod tests {
             }
         }
         assert!(rows > 3800, "only {rows} rows read");
-        assert_eq!(game_over, 2, "Fool's Mate and the Sea-Cadet Mate end the game");
+        assert_eq!(
+            game_over, 2,
+            "Fool's Mate and the Sea-Cadet Mate end the game"
+        );
         assert_eq!(book.len(), rows - game_over);
     }
 

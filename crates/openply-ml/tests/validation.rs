@@ -60,7 +60,11 @@ fn rejects(model: &Value, expected: &str) {
 fn cyclic_or_backward_trees_are_rejected_instead_of_hanging() {
     let mut model = embedded_json();
     let root = &mut model["trees"][0][0]["nodes"][0];
-    assert_eq!(root[0], json!(0), "the first tree's root is an internal node");
+    assert_eq!(
+        root[0],
+        json!(0),
+        "the first tree's root is an internal node"
+    );
     root[4] = json!(0);
     rejects(&model, "child must follow its parent");
 
@@ -109,9 +113,7 @@ fn input_type_must_match_the_model_feature_order() {
     let swapped = Model::from_json(&swapped.to_string()).unwrap();
     assert!(swapped.predict(&features()).is_err());
     assert!(
-        swapped
-            .predict_vector(&features().vector(true))
-            .is_ok(),
+        swapped.predict_vector(&features().vector(true)).is_ok(),
         "generic vectors remain usable"
     );
 }

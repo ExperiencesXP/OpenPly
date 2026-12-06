@@ -483,7 +483,10 @@ mod tests {
         };
         let rendered = render_report(&report);
         assert!(rendered.contains("Game agreement: 0/0 = n/a"), "{rendered}");
-        assert!(rendered.contains("Overall agreement: 0/0 = n/a"), "{rendered}");
+        assert!(
+            rendered.contains("Overall agreement: 0/0 = n/a"),
+            "{rendered}"
+        );
         assert!(!rendered.contains("100.0%"));
     }
 }

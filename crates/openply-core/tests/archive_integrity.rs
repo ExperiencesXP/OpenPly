@@ -109,7 +109,8 @@ fn concurrent_first_opens_both_succeed() {
 fn completing_a_truncated_copy_drops_the_stale_analysis_and_refreshes_the_pgn() {
     let (_dir, _path, archive) = open_temp();
     let mut full = game("chesscom:42");
-    full.pgn = "[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0".into();
+    full.pgn =
+        "[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0".into();
     let mut truncated = full.clone();
     truncated.moves.truncate(2);
     truncated.result = GameResult::Unknown;
@@ -122,7 +123,13 @@ fn completing_a_truncated_copy_drops_the_stale_analysis_and_refreshes_the_pgn() 
     archive
         .put_evals_and_analysis(
             &game_evals(&truncated, "sf", 20),
-            &analysis("chesscom:42", AnalysisStatus::Complete, 20, Some(91.0), None),
+            &analysis(
+                "chesscom:42",
+                AnalysisStatus::Complete,
+                20,
+                Some(91.0),
+                None,
+            ),
         )
         .unwrap();
 
@@ -157,7 +164,13 @@ fn filling_in_clocks_or_ratings_drops_the_analysis_but_keeps_the_evals() {
     archive
         .put_evals_and_analysis(
             &game_evals(&bare, "sf", 20),
-            &analysis("chesscom:43", AnalysisStatus::Complete, 20, Some(91.0), None),
+            &analysis(
+                "chesscom:43",
+                AnalysisStatus::Complete,
+                20,
+                Some(91.0),
+                None,
+            ),
         )
         .unwrap();
 
@@ -180,7 +193,13 @@ fn filling_in_clocks_or_ratings_drops_the_analysis_but_keeps_the_evals() {
     archive
         .put_evals_and_analysis(
             &game_evals(&full, "sf", 20),
-            &analysis("chesscom:43", AnalysisStatus::Complete, 20, Some(91.0), None),
+            &analysis(
+                "chesscom:43",
+                AnalysisStatus::Complete,
+                20,
+                Some(91.0),
+                None,
+            ),
         )
         .unwrap();
     assert_eq!(
@@ -201,25 +220,37 @@ fn a_matching_id_from_a_different_game_does_not_replace_the_moves() {
     let mut forged = game("chesscom:777");
     forged.white.name = "Mallory".into();
     archive.upsert_game(&forged).unwrap();
-    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().moves.len(), 2);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().moves.len(),
+        2
+    );
 
     // Same players but another start position.
     let mut forged = game("chesscom:777");
     forged.initial_fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1".into();
     archive.upsert_game(&forged).unwrap();
-    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().moves.len(), 2);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().moves.len(),
+        2
+    );
 
     // Conflicting decisive results.
     let mut forged = game("chesscom:777");
     forged.result = GameResult::BlackWins;
     archive.upsert_game(&forged).unwrap();
-    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().moves.len(), 2);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().moves.len(),
+        2
+    );
 
     // The genuine full copy (names differing only in case) still completes the game.
     let mut genuine = game("chesscom:777");
     genuine.white.name = "alice".into();
     archive.upsert_game(&genuine).unwrap();
-    assert_eq!(archive.get_game(&stored.id).unwrap().unwrap().moves.len(), 4);
+    assert_eq!(
+        archive.get_game(&stored.id).unwrap().unwrap().moves.len(),
+        4
+    );
     assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
 }
 
@@ -238,7 +269,13 @@ fn an_analysis_of_a_truncated_copy_is_not_stored_on_the_completed_game() {
             .put_game_analysis(
                 &truncated,
                 &stale,
-                Some(&analysis("chesscom:44", AnalysisStatus::Complete, 18, None, None)),
+                Some(&analysis(
+                    "chesscom:44",
+                    AnalysisStatus::Complete,
+                    18,
+                    None,
+                    None
+                )),
             )
             .unwrap()
     );
@@ -254,7 +291,13 @@ fn an_analysis_of_a_truncated_copy_is_not_stored_on_the_completed_game() {
             .put_game_analysis(
                 &clockless,
                 &game_evals(&full, "sf", 18),
-                Some(&analysis("chesscom:44", AnalysisStatus::Complete, 18, None, None)),
+                Some(&analysis(
+                    "chesscom:44",
+                    AnalysisStatus::Complete,
+                    18,
+                    None,
+                    None
+                )),
             )
             .unwrap()
     );

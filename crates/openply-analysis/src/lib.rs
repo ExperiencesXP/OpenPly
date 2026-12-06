@@ -181,7 +181,10 @@ pub fn grade_game_with(
 
     // Every position's score, in the side-to-move's point of view like every engine score.
     let mut scores: Vec<Score> = Vec::with_capacity(want);
-    scores.push(position_score(&position, evals.positions.first()).ok_or(GradeError::MissingLine { ply: 0 })?);
+    scores.push(
+        position_score(&position, evals.positions.first())
+            .ok_or(GradeError::MissingLine { ply: 0 })?,
+    );
 
     let mut pending: Vec<PendingPly> = Vec::with_capacity(game.moves.len());
     let mut after_positions: Vec<Chess> = Vec::with_capacity(game.moves.len());
@@ -1105,8 +1108,8 @@ mod tests {
                 (20, vec![line(uci, 0, &[uci], 20)])
             })
             .collect();
-        let analysis = grade_game(&game, &evals(&game, positions), &context(), &options(), 0)
-            .expect("graded");
+        let analysis =
+            grade_game(&game, &evals(&game, positions), &context(), &options(), 0).expect("graded");
         assert_eq!(analysis.phase_starts, [Some(8), Some(8)]);
         assert_eq!(analysis.plies[9].phase, openply_core::Phase::Endgame);
     }

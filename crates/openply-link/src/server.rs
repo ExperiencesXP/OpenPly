@@ -533,7 +533,11 @@ fn write_frame<W: Write>(writer: &mut W, frame: &Value) {
                 .get("requestId")
                 .and_then(Value::as_str)
                 .and_then(protocol::validate_request_id);
-            tracing::error!(bytes, ?request_id, "an answer exceeded the outbound frame limit");
+            tracing::error!(
+                bytes,
+                ?request_id,
+                "an answer exceeded the outbound frame limit"
+            );
             let refusal = RequestError::new(
                 ErrorCode::TooLarge,
                 format!(

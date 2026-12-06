@@ -83,13 +83,18 @@ impl LichessClient {
         let mut total = 0usize;
         let mut batch = Vec::new();
         if !reached_limit(options, total) {
-            self.read_export(client_or_error(&self.http)?.get(&url), &url, &user, |value| {
-                if let Some(game) = read_game(&value, &user, now_ms) {
-                    push_game(&mut batch, game, on_batch);
-                    total += 1;
-                }
-                Ok(!reached_limit(options, total))
-            })
+            self.read_export(
+                client_or_error(&self.http)?.get(&url),
+                &url,
+                &user,
+                |value| {
+                    if let Some(game) = read_game(&value, &user, now_ms) {
+                        push_game(&mut batch, game, on_batch);
+                        total += 1;
+                    }
+                    Ok(!reached_limit(options, total))
+                },
+            )
             .await?;
         }
         if !batch.is_empty() {
@@ -120,10 +125,15 @@ impl LichessClient {
         let mut pending = BTreeSet::new();
         // Take this snapshot before reading finished games. A game that finishes during or
         // after the snapshot is either in the finished export or represented by its ID here.
-        self.read_export(client_or_error(&self.http)?.get(&snapshot), &snapshot, &user, |value| {
-            track_if_old(&value, cutoff, &mut pending)?;
-            Ok(true)
-        })
+        self.read_export(
+            client_or_error(&self.http)?.get(&snapshot),
+            &snapshot,
+            &user,
+            |value| {
+                track_if_old(&value, cutoff, &mut pending)?;
+                Ok(true)
+            },
+        )
         .await?;
 
         let options = SyncOptions {
@@ -136,24 +146,29 @@ impl LichessClient {
         let url = format!("{}&ongoing=true", self.export_url(&user, &options)?);
         let mut batch = Vec::new();
         let mut resolved = BTreeSet::new();
-        self.read_export(client_or_error(&self.http)?.get(&url), &url, &user, |value| {
-            match value.get("status").and_then(Value::as_str) {
-                Some("created" | "started") => track_if_old(&value, cutoff, &mut pending)?,
-                Some("aborted") => {}
-                _ => {
-                    if let Some(game) = read_game(&value, &user, now_ms) {
-                        if let Some(id) = value.get("id").and_then(Value::as_str)
-                            && (pending.remove(id)
-                                || previous.is_some_and(|(_, ids)| ids.contains(id)))
-                        {
-                            resolved.insert(id.to_string());
+        self.read_export(
+            client_or_error(&self.http)?.get(&url),
+            &url,
+            &user,
+            |value| {
+                match value.get("status").and_then(Value::as_str) {
+                    Some("created" | "started") => track_if_old(&value, cutoff, &mut pending)?,
+                    Some("aborted") => {}
+                    _ => {
+                        if let Some(game) = read_game(&value, &user, now_ms) {
+                            if let Some(id) = value.get("id").and_then(Value::as_str)
+                                && (pending.remove(id)
+                                    || previous.is_some_and(|(_, ids)| ids.contains(id)))
+                            {
+                                resolved.insert(id.to_string());
+                            }
+                            push_game(&mut batch, game, on_batch);
                         }
-                        push_game(&mut batch, game, on_batch);
                     }
                 }
-            }
-            Ok(true)
-        })
+                Ok(true)
+            },
+        )
         .await?;
         if !batch.is_empty() {
             on_batch(batch);
@@ -480,7 +495,9 @@ mod tests {
             .export_url("x/../../api/account?max=1", &SyncOptions::default())
             .unwrap();
         assert!(
-            url.starts_with("https://lichess.example/api/games/user/x%2F..%2F..%2Fapi%2Faccount%3Fmax%3D1?"),
+            url.starts_with(
+                "https://lichess.example/api/games/user/x%2F..%2F..%2Fapi%2Faccount%3Fmax%3D1?"
+            ),
             "{url}"
         );
         assert!(client.export_url("..", &SyncOptions::default()).is_err());

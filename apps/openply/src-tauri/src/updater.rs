@@ -145,8 +145,7 @@ impl BuildInfo {
         let target_arch = non_empty(option_env!("OPENPLY_TARGET_ARCH"))
             .unwrap_or_else(|| std::env::consts::ARCH.to_string());
         let appimage_env = std::env::var("APPIMAGE").ok();
-        let install_kind =
-            detect_install_kind(exe.as_deref(), &target_os, appimage_env.as_deref());
+        let install_kind = detect_install_kind(exe.as_deref(), &target_os, appimage_env.as_deref());
         let git_sha = non_empty(option_env!("OPENPLY_GIT_SHA"));
         let git_short_sha = non_empty(option_env!("OPENPLY_GIT_SHORT_SHA"))
             .or_else(|| git_sha.as_ref().map(|s| s.chars().take(7).collect()));
@@ -184,7 +183,11 @@ pub fn detect_install_kind(
             detect_windows_install_kind(exe, has_uninstaller)
         }),
         "linux" => {
-            if appimage_env.map(str::trim).filter(|s| !s.is_empty()).is_some() {
+            if appimage_env
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .is_some()
+            {
                 return InstallKind::AppImage;
             }
             if let Some(exe) = exe_path {
@@ -383,9 +386,7 @@ pub fn validate_branch_name(raw: &str) -> Result<String, AppError> {
         || branch.contains("//")
         || branch.contains('\\')
         || branch.chars().any(|c| {
-            c.is_control()
-                || c.is_whitespace()
-                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[')
+            c.is_control() || c.is_whitespace() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[')
         });
     if bad {
         return Err(AppError::Invalid(format!(
@@ -756,9 +757,9 @@ fn is_allowed_redirect_url(url: &reqwest::Url, allow_loopback: bool) -> bool {
     }
     match url.host_str() {
         Some(host) if host.ends_with(".githubusercontent.com") => true,
-        Some("github.com") => raw.starts_with(&format!(
-            "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/"
-        )),
+        Some("github.com") => {
+            raw.starts_with(&format!("https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/"))
+        }
         Some("api.github.com") => raw.starts_with(&format!(
             "https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/"
         )),
@@ -1205,10 +1206,7 @@ impl AppUpdater {
         } else if !is_newer {
             (
                 CheckStatus::UpToDate,
-                format!(
-                    "Up to date with the latest release ({}).",
-                    release.tag_name
-                ),
+                format!("Up to date with the latest release ({}).", release.tag_name),
             )
         } else if release_info.asset_url.is_none() {
             (
@@ -1337,10 +1335,7 @@ impl AppUpdater {
         let (status, summary) = match self.build.git_sha.as_deref() {
             Some(current_sha) if current_sha == info.remote_sha && !self.build.git_dirty => (
                 CheckStatus::UpToDate,
-                format!(
-                    "Up to date with {branch} ({}).",
-                    info.remote_short_sha
-                ),
+                format!("Up to date with {branch} ({}).", info.remote_short_sha),
             ),
             Some(current_sha) if current_sha == info.remote_sha => (
                 CheckStatus::UpdateAvailable,
@@ -1350,11 +1345,7 @@ impl AppUpdater {
                 ),
             ),
             Some(_) => {
-                let current_short = self
-                    .build
-                    .git_short_sha
-                    .as_deref()
-                    .unwrap_or("unknown");
+                let current_short = self.build.git_short_sha.as_deref().unwrap_or("unknown");
                 if self.build.git_branch.as_deref() == Some(branch) {
                     (
                         CheckStatus::UpdateAvailable,
@@ -1538,7 +1529,11 @@ impl AppUpdater {
         tokio::spawn(async move {
             let outcome = match mode {
                 UpdateMode::Releases => updater.run_release_update(&settings).await,
-                UpdateMode::Branch => updater.run_branch_update(&settings, &build_dir, &branch).await,
+                UpdateMode::Branch => {
+                    updater
+                        .run_branch_update(&settings, &build_dir, &branch)
+                        .await
+                }
             };
             updater.finish_job(outcome);
         });
@@ -1594,10 +1589,7 @@ impl AppUpdater {
         true
     }
 
-    async fn run_release_update(
-        &self,
-        settings: &Settings,
-    ) -> Result<StagedInstaller, AppError> {
+    async fn run_release_update(&self, settings: &Settings) -> Result<StagedInstaller, AppError> {
         let check = self.check_releases(settings).await?;
         self.mutate_and_emit(|inner| {
             inner.last_check = Some(check.clone());
@@ -1823,7 +1815,10 @@ impl AppUpdater {
             )));
         }
 
-        let tauri_bin = ui_dir.join("node_modules").join(".bin").join(tauri_bin_name());
+        let tauri_bin = ui_dir
+            .join("node_modules")
+            .join(".bin")
+            .join(tauri_bin_name());
         let lock_path = ui_dir.join("package-lock.json");
         let lock_stamp = file_sha256(&lock_path)
             .await
@@ -2038,9 +2033,9 @@ impl AppUpdater {
         }
         configure_background_command(&mut cmd);
 
-        let mut child = cmd.spawn().map_err(|e| {
-            AppError::Update(format!("could not start {}: {e}", program.display()))
-        })?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| AppError::Update(format!("could not start {}: {e}", program.display())))?;
         let pid = child.id();
         {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -2119,11 +2114,10 @@ impl AppUpdater {
                     "no downloaded or built installer is ready yet".to_string(),
                 ));
             }
-            let path = inner
-                .job
-                .installer_path
-                .clone()
-                .ok_or_else(|| AppError::Update("staged installer path is missing".to_string()))?;
+            let path =
+                inner.job.installer_path.clone().ok_or_else(|| {
+                    AppError::Update("staged installer path is missing".to_string())
+                })?;
             let kind = inner.job.installer_kind.unwrap_or(self.build.install_kind);
             let expected = inner.staged_sha256.clone().ok_or_else(|| {
                 AppError::Update("the staged installer has no recorded checksum".to_string())
@@ -2559,8 +2553,8 @@ fn path_including_tools(tools: &[Option<&Path>]) -> Option<String> {
 }
 
 async fn git_ls_remote_heads(remote: &str) -> Result<Vec<RemoteBranch>, AppError> {
-    let git_bin = resolve_tool("git")
-        .ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
+    let git_bin =
+        resolve_tool("git").ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
     let mut cmd = Command::new(&git_bin);
     cmd.args(safe_git_args(&["ls-remote", "--heads", "--", remote]))
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -2585,15 +2579,21 @@ async fn git_ls_remote_branch(
     remote: &str,
     branch: &str,
 ) -> Result<Option<RemoteBranch>, AppError> {
-    let git_bin = resolve_tool("git")
-        .ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
+    let git_bin =
+        resolve_tool("git").ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
     let ref_name = format!("refs/heads/{branch}");
     let mut cmd = Command::new(&git_bin);
-    cmd.args(safe_git_args(&["ls-remote", "--heads", "--", remote, &ref_name]))
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(safe_git_args(&[
+        "ls-remote",
+        "--heads",
+        "--",
+        remote,
+        &ref_name,
+    ]))
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
     configure_background_command(&mut cmd);
     let output = tokio::time::timeout(Duration::from_secs(20), cmd.output())
         .await
@@ -2608,8 +2608,8 @@ async fn git_ls_remote_branch(
 }
 
 async fn git_origin_url(repo_dir: &Path) -> Result<String, AppError> {
-    let git_bin = resolve_tool("git")
-        .ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
+    let git_bin =
+        resolve_tool("git").ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
     git_stdout(&git_bin, repo_dir, &["remote", "get-url", "origin"]).await
 }
 
@@ -2618,9 +2618,13 @@ async fn git_local_commit_info(repo_dir: &Path, sha: &str) -> Option<(String, St
         return None;
     }
     let git_bin = resolve_tool("git")?;
-    let raw = git_stdout(&git_bin, repo_dir, &["show", "-s", "--format=%s%n%cI%n%an", sha])
-        .await
-        .ok()?;
+    let raw = git_stdout(
+        &git_bin,
+        repo_dir,
+        &["show", "-s", "--format=%s%n%cI%n%an", sha],
+    )
+    .await
+    .ok()?;
     let mut lines = raw.lines();
     let msg = lines.next()?.to_string();
     let date = lines.next()?.to_string();
@@ -2760,7 +2764,10 @@ mod tests {
     fn semver_ordering_handles_v_prefix_and_prereleases() {
         assert_eq!(compare_semver("v0.2.0", "0.1.0"), Some(Ordering::Greater));
         assert_eq!(compare_semver("0.1.0", "v0.1.0"), Some(Ordering::Equal));
-        assert_eq!(compare_semver("v0.2.0-rc.1", "v0.2.0"), Some(Ordering::Less));
+        assert_eq!(
+            compare_semver("v0.2.0-rc.1", "v0.2.0"),
+            Some(Ordering::Less)
+        );
         assert_eq!(
             compare_semver("v0.2.0-rc.2", "v0.2.0-rc.1"),
             Some(Ordering::Greater)
@@ -3477,10 +3484,7 @@ mod tests {
         for tag in ["v0.1.0", "v0.0.9", "nightly"] {
             let dir = tempfile::tempdir().unwrap();
             let bytes = b"installer".to_vec();
-            let manifest = format!(
-                "{}  OpenPly_x64-setup.exe\n",
-                hex(&Sha256::digest(&bytes))
-            );
+            let manifest = format!("{}  OpenPly_x64-setup.exe\n", hex(&Sha256::digest(&bytes)));
             let base = release_fixture(
                 tag,
                 &[

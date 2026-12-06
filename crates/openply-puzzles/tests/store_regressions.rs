@@ -60,7 +60,11 @@ fn stats_count_every_attempt_not_only_the_last_thousand() {
     assert_eq!(stats.attempts, 1_005);
     assert_eq!(stats.solved, 1_002);
     assert_eq!(stats.current_streak, 1_002);
-    assert_eq!(store.history(5_000).unwrap().len(), 1_000, "history stays capped");
+    assert_eq!(
+        store.history(5_000).unwrap().len(),
+        1_000,
+        "history stays capped"
+    );
 }
 
 #[test]

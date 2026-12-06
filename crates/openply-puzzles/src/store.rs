@@ -259,7 +259,9 @@ impl PuzzleStore {
             // One unreadable row must not hide every other puzzle.
             match serde_json::from_str(&row?) {
                 Ok(puzzle) => puzzles.push(puzzle),
-                Err(error) => eprintln!("openply-puzzles: skipping an unreadable puzzle row: {error}"),
+                Err(error) => {
+                    eprintln!("openply-puzzles: skipping an unreadable puzzle row: {error}")
+                }
             }
         }
         Ok(puzzles)

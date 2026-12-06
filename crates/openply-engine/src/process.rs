@@ -582,11 +582,7 @@ fn cached_hash_file(path: &Path) -> std::io::Result<String> {
 
     static CACHE: OnceLock<Mutex<HashMap<HashKey, String>>> = OnceLock::new();
     let metadata = std::fs::metadata(path)?;
-    let key: HashKey = (
-        path.to_path_buf(),
-        metadata.len(),
-        metadata.modified().ok(),
-    );
+    let key: HashKey = (path.to_path_buf(), metadata.len(), metadata.modified().ok());
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(hash) = cache
         .lock()
@@ -994,7 +990,10 @@ mod tests {
         // A final line without a newline still counts, then the stream ends.
         let third = read_line_lossy(&mut input, &mut buffer).await.unwrap();
         assert_eq!(third.as_deref(), Some("tail"));
-        assert_eq!(read_line_lossy(&mut input, &mut buffer).await.unwrap(), None);
+        assert_eq!(
+            read_line_lossy(&mut input, &mut buffer).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -1028,8 +1027,14 @@ mod tests {
         let second = engine
             .analyse(openply_core::START_FEN, SearchLimit::Depth(18), 1)
             .await;
-        assert!(matches!(second, Err(EngineError::Protocol(_))), "{second:?}");
-        assert!(matches!(engine.new_game().await, Err(EngineError::Protocol(_))));
+        assert!(
+            matches!(second, Err(EngineError::Protocol(_))),
+            "{second:?}"
+        );
+        assert!(matches!(
+            engine.new_game().await,
+            Err(EngineError::Protocol(_))
+        ));
         script.abort();
     }
 

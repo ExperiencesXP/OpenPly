@@ -95,7 +95,10 @@ impl CdbClient {
         if wait > 0 {
             tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(60_000))).await;
         }
-        let http = self.http.as_ref().map_err(|error| CloudError::Network(error.clone()))?;
+        let http = self
+            .http
+            .as_ref()
+            .map_err(|error| CloudError::Network(error.clone()))?;
         self.limiter.record_request(self.clock.now_ms());
         let response = http
             .get(self.lookup_url(action, fen))

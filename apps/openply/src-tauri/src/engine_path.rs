@@ -28,7 +28,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 pub fn check_engine_file(raw: &str, data_dir: &Path) -> Result<PathBuf, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(AppError::Invalid("enter the path to the engine file".into()));
+        return Err(AppError::Invalid(
+            "enter the path to the engine file".into(),
+        ));
     }
     let path = PathBuf::from(trimmed);
     if !path.is_absolute() {

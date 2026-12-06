@@ -84,7 +84,9 @@ fn score(cp: Option<i32>, mate: Option<i32>, sign: i32) -> (f64, f64, f64) {
         let score_cp = if signed_distance > 0 { 7000.0 } else { -7000.0 };
         return (score_cp, signed_distance as f64, 1.0);
     }
-    cp.map_or((f64::NAN, 0.0, 0.0), |cp| ((sign * i64::from(cp)) as f64, 0.0, 0.0))
+    cp.map_or((f64::NAN, 0.0, 0.0), |cp| {
+        ((sign * i64::from(cp)) as f64, 0.0, 0.0)
+    })
 }
 
 fn positive_loss(before: f64, after: f64) -> f64 {

@@ -431,7 +431,10 @@ mod tests {
         let result = client
             .fetch_games("x/../../other?y=1", &SyncOptions::default(), 0, &mut |_| {})
             .await;
-        assert!(matches!(result, Err(ImportError::UserNotFound(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(ImportError::UserNotFound(_))),
+            "{result:?}"
+        );
         assert_eq!(
             requests.recv().unwrap(),
             "GET /pub/player/x%2F..%2F..%2Fother%3Fy%3D1/games/archives HTTP/1.1"

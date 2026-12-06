@@ -184,32 +184,50 @@ fn mate_in_n_reads_lichess_dtm_as_plies() {
     let cost = judge_move(&before, "a1a6", Goal::Win).unwrap();
     assert!(cost.keeps_result);
     assert_eq!(cost.dtm_cost, Some(2));
-    assert!(cost.feedback.contains("adds 1 move to"), "{}", cost.feedback);
+    assert!(
+        cost.feedback.contains("adds 1 move to"),
+        "{}",
+        cost.feedback
+    );
 
     let mut mate = response();
     mate.moves = vec![tb_move(
         serde_json::json!({"uci":"a1a8","san":"Ra8#","category":"loss","dtm":0,"dtz":0,"checkmate":true}),
     )];
-    assert!(judge_move(&mate, "a1a8", Goal::MateIn(1)).unwrap().keeps_result);
+    assert!(
+        judge_move(&mate, "a1a8", Goal::MateIn(1))
+            .unwrap()
+            .keeps_result
+    );
 }
 
 #[test]
 fn blessed_losses_and_cursed_wins_are_fifty_move_draws() {
     let mut before = response();
     before.moves = vec![
-        tb_move(serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-24})),
-        tb_move(serde_json::json!({"uci":"a1b1","san":"Rb1","category":"blessed-loss","dtm":-90,"dtz":-120})),
+        tb_move(
+            serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-24}),
+        ),
+        tb_move(
+            serde_json::json!({"uci":"a1b1","san":"Rb1","category":"blessed-loss","dtm":-90,"dtz":-120}),
+        ),
     ];
     let blessed = judge_move(&before, "a1b1", Goal::Win).unwrap();
     assert!(!blessed.keeps_result, "the 50-move rule draws it");
     assert_eq!(blessed.best_uci.as_deref(), Some("a1e1"));
     assert_eq!(blessed.drawing_move.as_deref(), Some("Rb1"));
-    assert!(blessed.feedback.contains("only a draw"), "{}", blessed.feedback);
+    assert!(
+        blessed.feedback.contains("only a draw"),
+        "{}",
+        blessed.feedback
+    );
 
     let mut drawn = response();
     drawn.category = "draw".to_string();
     drawn.moves = vec![
-        tb_move(serde_json::json!({"uci":"h1h2","san":"Kh2","category":"cursed-win","dtm":80,"dtz":110})),
+        tb_move(
+            serde_json::json!({"uci":"h1h2","san":"Kh2","category":"cursed-win","dtm":80,"dtz":110}),
+        ),
         tb_move(serde_json::json!({"uci":"h1g1","san":"Kg1","category":"win","dtm":30,"dtz":30})),
     ];
     assert!(judge_move(&drawn, "h1h2", Goal::Draw).unwrap().keeps_result);

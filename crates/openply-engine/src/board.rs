@@ -149,9 +149,6 @@ mod tests {
         let late_a = "8/8/8/8/8/5k2/4r3/6K1 w - - 60 80";
         let late_b = "8/8/8/8/8/5k2/4r3/6K1 w - - 85 92";
         assert_ne!(position_cache_key(late_a), position_cache_key(late_b));
-        assert_eq!(
-            position_cache_key(late_a),
-            "8/8/8/8/8/5k2/4r3/6K1 w - - 60"
-        );
+        assert_eq!(position_cache_key(late_a), "8/8/8/8/8/5k2/4r3/6K1 w - - 60");
     }
 }

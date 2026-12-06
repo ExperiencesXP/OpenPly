@@ -456,7 +456,9 @@ fn content_type(path: &str) -> &'static str {
 
 fn percent_decode(s: &str) -> String {
     fn hex_value(byte: u8) -> Option<u8> {
-        char::from(byte).to_digit(16).and_then(|v| u8::try_from(v).ok())
+        char::from(byte)
+            .to_digit(16)
+            .and_then(|v| u8::try_from(v).ok())
     }
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());

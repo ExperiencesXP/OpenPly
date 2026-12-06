@@ -22,9 +22,9 @@ pub mod engine;
 pub mod engine_path;
 pub mod error;
 pub mod insights;
-pub mod link_queue;
 pub mod ipc;
 mod library_organization;
+pub mod link_queue;
 pub mod local_cache;
 pub mod openings;
 mod pgn_stream;
@@ -34,11 +34,11 @@ pub mod queue;
 pub mod review_tools;
 pub mod sealed_live;
 pub mod settings;
+#[cfg(test)]
+mod testing;
 pub mod updater;
 pub mod voice_models;
 mod watched_pgn;
-#[cfg(test)]
-mod testing;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};

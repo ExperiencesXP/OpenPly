@@ -489,7 +489,12 @@ fn safe_destination(
 
 /// Board-only danger test: `attacker` attacks the piece on `square` and it is either undefended or
 /// attacked by something cheaper than itself.
-fn statically_en_prise(board: &shakmaty::Board, square: Square, piece: Piece, attacker: Color) -> bool {
+fn statically_en_prise(
+    board: &shakmaty::Board,
+    square: Square,
+    piece: Piece,
+    attacker: Color,
+) -> bool {
     let occupied = board.occupied();
     let Some(cheapest) = board
         .attacks_to(square, attacker, occupied)
@@ -535,8 +540,7 @@ fn overloaded_defenders(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
         let mut duties: Vec<Square> = Vec::new();
         for (guarded_sq, guarded) in board.iter() {
             // An attacked king is in check, not a duty another piece can be overloaded with.
-            if guarded.color != them || guarded_sq == defender_sq || guarded.role == Role::King
-            {
+            if guarded.color != them || guarded_sq == defender_sq || guarded.role == Role::King {
                 continue;
             }
             if !board.attacks_to(guarded_sq, mover, occupied).any() {

@@ -88,10 +88,18 @@ fn leader_text(white_ep: &[f64], perspective: &Perspective) -> String {
     let mean = white_ep.iter().sum::<f64>() / white_ep.len() as f64;
     if mean > LEANING_EP {
         let leader = perspective.of_core(Color::White);
-        format!("{} {} better for most of the game", leader.cap, leader.was())
+        format!(
+            "{} {} better for most of the game",
+            leader.cap,
+            leader.was()
+        )
     } else if mean < 1.0 - LEANING_EP {
         let leader = perspective.of_core(Color::Black);
-        format!("{} {} better for most of the game", leader.cap, leader.was())
+        format!(
+            "{} {} better for most of the game",
+            leader.cap,
+            leader.was()
+        )
     } else {
         "the game stayed balanced for a long time".to_string()
     }
@@ -260,7 +268,10 @@ mod tests {
         for (termination, expected) in [
             ("Sometimes won by resignation", "White won by resignation"),
             ("Mateusz won on time", "White won on time"),
-            ("Timekeeper won by checkmate", "White won with mate on the board"),
+            (
+                "Timekeeper won by checkmate",
+                "White won with mate on the board",
+            ),
             ("Time forfeit", "White won on time"),
             ("Normal", "White won"),
         ] {

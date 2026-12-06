@@ -213,7 +213,10 @@ impl CloudClient {
         }
         self.limiter.record_request(self.clock.now_ms());
 
-        let http = self.http.as_ref().map_err(|error| CloudError::Network(error.clone()))?;
+        let http = self
+            .http
+            .as_ref()
+            .map_err(|error| CloudError::Network(error.clone()))?;
         let url = self.lookup_url(fen, multipv);
         let response = http
             .get(&url)
@@ -242,9 +245,7 @@ impl CloudClient {
             // Not in the database. The body is `{"error": …}`; read it so a truncated answer still
             // leaves the stream in a sane state, but the answer is the miss either way.
             404 => {
-                let body = read_body(response, "lichess.org")
-                    .await
-                    .unwrap_or_default();
+                let body = read_body(response, "lichess.org").await.unwrap_or_default();
                 if serde_json::from_str::<ErrorBody>(&body).is_err() {
                     tracing::debug!(
                         body = %excerpt(&body),
