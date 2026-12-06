@@ -64,9 +64,15 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-9` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-10` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-10` fixes four implementation bugs without changing a band or a class rule: the endgame phase
+threshold leaves pawns out of the material count (as documented); chess.com-style accuracy reads the
+stored classification loss (`PlyAnalysis::ep_loss`, docs/review-spec.md §3.3) and scores Brilliant
+and Great as Best; the static sacrifice signal also works for a move played in check (only the moved
+piece can be the offer there); and a checkmated or stalemated position is scored from the board even
+when an eval source stored a line (`Mate(0)`) for it.
 `-9` makes Miss a missed chance only (an opponent's gift handed back, or a forced mate let go,
 with no new damage; docs/review-spec.md §3.8). A collapse with nothing to miss, and any mate walked
 into from a position that was not lost, is graded by its loss (usually Blunder). Cases that changed

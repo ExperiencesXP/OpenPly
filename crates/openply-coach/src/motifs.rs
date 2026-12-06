@@ -132,7 +132,41 @@ fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut 
 }
 
 /// Mate in one and promotion threats for `attacker`, who is *not* the side to move.
+///
+/// When the defender is in check the "if the opponent did nothing" position does not exist (the
+/// attacker cannot be to move while the defender's king is attacked), so the threat is read the
+/// way a check actually plays: it counts only when it survives every legal answer to the check.
+/// Checkmate and stalemate threaten nothing.
 fn threats(pos: &Chess, attacker: Color, out: &mut Vec<Motif>) {
+    if pos.turn() != attacker && pos.is_check() {
+        let mut common: Option<Vec<Motif>> = None;
+        for reply in pos.legal_moves() {
+            let Some(next) = play(pos, reply) else {
+                continue;
+            };
+            let mut found = Vec::new();
+            direct_threats(&next, attacker, &mut found);
+            let kept = match common {
+                None => found,
+                Some(previous) => previous
+                    .into_iter()
+                    .filter(|motif| found.iter().any(|f| f.id == motif.id))
+                    .collect(),
+            };
+            let empty = kept.is_empty();
+            common = Some(kept);
+            if empty {
+                break;
+            }
+        }
+        out.extend(common.unwrap_or_default());
+        return;
+    }
+    direct_threats(pos, attacker, out);
+}
+
+/// [`threats`] for a position where the attacker could move next if it were its turn.
+fn direct_threats(pos: &Chess, attacker: Color, out: &mut Vec<Motif>) {
     let Some(hypothetical) = with_turn(pos, attacker) else {
         return;
     };
@@ -362,30 +396,27 @@ fn discovered_attack(before: &Chess, after: &Chess, mover: Color, out: &mut Vec<
 ///
 /// Only knights and up count: a coach sentence about a loose pawn on every other move is noise, and
 /// a pawn that can be picked off is already covered by the engine's evaluation. "Insufficiently
-/// defended" means either no defender at all, or more attackers than defenders with a cheaper
-/// attacker than the victim — a lost piece in any sane exchange sequence.
+/// defended" is decided by static exchange ([`en_prise`]): the mover wins material by taking it,
+/// which covers an undefended piece and a defended piece attacked by something cheaper.
 fn hanging_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
     let board = pos.board();
     let occupied = board.occupied();
     for (target_sq, target) in board.iter() {
-        if target.color == mover || value(target.role) < 3 {
+        // A king is never "hanging": an attack on it is a check, which has its own wording.
+        if target.color == mover || target.role == Role::King || value(target.role) < 3 {
             continue;
         }
         let attackers = board.attacks_to(target_sq, mover, occupied);
         if attackers.is_empty() {
             continue;
         }
-        let defenders = board.attacks_to(target_sq, target.color, occupied);
         let Some(cheapest_attacker) = attackers
             .into_iter()
             .min_by_key(|s| board.role_at(*s).map(value).unwrap_or(100))
         else {
             continue;
         };
-        let attacker_value = board.role_at(cheapest_attacker).map(value).unwrap_or(100);
-        let insufficient = defenders.is_empty()
-            || (attackers.count() > defenders.count() && attacker_value < value(target.role));
-        if insufficient {
+        if en_prise(pos, mover, target_sq) {
             out.push(Motif {
                 id: "hanging_piece",
                 squares: vec![sq(cheapest_attacker), sq(target_sq)],
@@ -394,10 +425,14 @@ fn hanging_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
     }
 }
 
-/// An attacked opponent piece (knight or bigger) with no square it can move to safely.
+/// An attacked opponent piece (knight or bigger) that is in danger where it stands and has no
+/// square it can move to safely.
 ///
-/// A destination is safe when, after the piece actually moves there, the mover no longer attacks
-/// it. A piece with no legal moves and no attacker is merely blocked, not trapped.
+/// The destinations are the piece's own reach on the board, not the side's legal moves: a piece
+/// that cannot move this turn only because its king is in check, or because it is pinned, is
+/// stuck, not trapped. A destination is safe when the piece would not be en prise there (not
+/// attacked, or defended and attacked only by pieces worth at least as much), or when it takes a
+/// piece worth at least as much as itself. A piece with no attacker is merely blocked.
 fn trapped_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
     let board = pos.board();
     let occupied = board.occupied();
@@ -407,27 +442,14 @@ fn trapped_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
             continue;
         }
         let attackers = board.attacks_to(from, mover, occupied);
-        if attackers.is_empty() {
+        if attackers.is_empty() || !statically_en_prise(board, from, piece, mover) {
             continue;
         }
-        let mut safe_squares = 0_u32;
-        for m in pos.legal_moves() {
-            if m.from() != Some(from) {
-                continue;
-            }
-            let Some(next) = play(pos, m) else {
-                continue;
-            };
-            let to = m.to();
-            let still_attacked = next
-                .board()
-                .attacks_to(to, mover, next.board().occupied())
-                .any();
-            if !still_attacked {
-                safe_squares += 1;
-            }
-        }
-        if safe_squares > 0 {
+        let destinations = board.attacks_from(from) & !board.by_color(them);
+        if destinations
+            .into_iter()
+            .any(|to| safe_destination(board, from, to, piece, mover))
+        {
             continue;
         }
         let mut squares = Vec::new();
@@ -445,6 +467,62 @@ fn trapped_pieces(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
     }
 }
 
+/// Whether `piece` would be safe on `to` after moving there from `from`.
+fn safe_destination(
+    board: &shakmaty::Board,
+    from: Square,
+    to: Square,
+    piece: Piece,
+    attacker: Color,
+) -> bool {
+    if board
+        .role_at(to)
+        .is_some_and(|taken| taken != Role::King && value(taken) >= value(piece.role))
+    {
+        return true;
+    }
+    let mut moved = board.clone();
+    moved.discard_piece_at(from);
+    moved.set_piece_at(to, piece);
+    !statically_en_prise(&moved, to, piece, attacker)
+}
+
+/// Board-only danger test: `attacker` attacks the piece on `square` and it is either undefended or
+/// attacked by something cheaper than itself.
+fn statically_en_prise(board: &shakmaty::Board, square: Square, piece: Piece, attacker: Color) -> bool {
+    let occupied = board.occupied();
+    let Some(cheapest) = board
+        .attacks_to(square, attacker, occupied)
+        .into_iter()
+        .filter_map(|s| board.role_at(s))
+        .map(value)
+        .min()
+    else {
+        return false;
+    };
+    let defended = board.attacks_to(square, piece.color, occupied).any();
+    !defended || cheapest < value(piece.role)
+}
+
+/// Whether `attacker` wins material by taking the piece on `square`, by static exchange
+/// evaluation when the position can be put with `attacker` to move, else by the board-only test
+/// (the defender is in check, so the attacker cannot be to move in a legal position).
+pub(crate) fn en_prise(pos: &Chess, attacker: Color, square: Square) -> bool {
+    let board = pos.board();
+    let Some(piece) = board.piece_at(square) else {
+        return false;
+    };
+    if piece.color == attacker || piece.role == Role::King {
+        return false;
+    }
+    match with_turn(pos, attacker) {
+        Some(turned) => turned.capture_moves().into_iter().any(|capture| {
+            capture.to() == square && openply_analysis::see::capture_gain(&turned, capture) > 0
+        }),
+        None => statically_en_prise(board, square, piece, attacker),
+    }
+}
+
 /// An opponent piece that is the only defender of two or more of its own attacked pieces.
 fn overloaded_defenders(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
     let board = pos.board();
@@ -456,7 +534,9 @@ fn overloaded_defenders(pos: &Chess, mover: Color, out: &mut Vec<Motif>) {
         }
         let mut duties: Vec<Square> = Vec::new();
         for (guarded_sq, guarded) in board.iter() {
-            if guarded.color != them || guarded_sq == defender_sq {
+            // An attacked king is in check, not a duty another piece can be overloaded with.
+            if guarded.color != them || guarded_sq == defender_sq || guarded.role == Role::King
+            {
                 continue;
             }
             if !board.attacks_to(guarded_sq, mover, occupied).any() {
@@ -728,6 +808,48 @@ mod tests {
         let motifs = detect_line(fen, &["e1e2"]);
         let trapped = contains(&motifs, "trapped_piece").expect("trapped piece");
         assert_eq!(trapped.squares.last().map(String::as_str), Some("b8"));
+    }
+
+    #[test]
+    fn a_check_never_calls_the_king_hanging() {
+        let fen = "4k3/8/8/8/8/8/8/3QK3 w - - 0 1";
+        let motifs = detect_line(fen, &["d1a4"]);
+        assert!(!ids(&motifs).contains(&"hanging_piece"), "{motifs:?}");
+    }
+
+    #[test]
+    fn a_piece_that_cannot_move_only_because_of_check_is_not_trapped() {
+        // Re8+ leaves the rook on a5 without a legal move, but it is defended by b6, attacked only
+        // by the queen, and has plenty of squares once the check is answered.
+        let fen = "6k1/5pp1/1p5p/r7/8/8/3Q4/4R1K1 w - - 0 1";
+        let motifs = detect_line(fen, &["e1e8"]);
+        assert!(!ids(&motifs).contains(&"trapped_piece"), "{motifs:?}");
+        assert!(!ids(&motifs).contains(&"hanging_piece"), "{motifs:?}");
+    }
+
+    #[test]
+    fn a_pinned_piece_is_not_trapped_by_the_pin_alone() {
+        // Ba4 pins the knight on d7 to the king and attacks it, but the knight is defended by the
+        // king and cannot move only because of the pin.
+        let fen = "4k3/3n4/8/8/8/1B6/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["b3a4"]);
+        assert!(!ids(&motifs).contains(&"trapped_piece"), "{motifs:?}");
+    }
+
+    #[test]
+    fn a_defended_rook_attacked_by_a_pawn_is_hanging() {
+        let fen = "4k3/8/3p4/2r5/8/1P6/8/4K3 w - - 0 1";
+        let motifs = detect_line(fen, &["b3b4"]);
+        let hanging = contains(&motifs, "hanging_piece").expect("rook en prise to a pawn");
+        assert_eq!(hanging.squares, vec!["b4", "c5"]);
+    }
+
+    #[test]
+    fn a_mate_threat_that_survives_the_answer_to_a_check_is_reported() {
+        // Nf7+ forces Kg8, and then Ra8 is mate.
+        let fen = "7k/8/3N2K1/8/8/8/8/R7 w - - 0 1";
+        let motifs = detect_line(fen, &["d6f7"]);
+        assert!(ids(&motifs).contains(&"mate_threat"), "{motifs:?}");
     }
 
     #[test]

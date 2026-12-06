@@ -67,7 +67,11 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-9`: Miss means a missed chance only (an opponent's gift handed back, or a forced mate let go,
 /// with no new damage); a collapse with nothing to miss, and any mate walked into from a position
 /// that was not lost, is graded by its loss, usually Blunder.
-pub const RULES_VERSION: &str = "openply-grading-9";
+/// `-10`: the endgame threshold leaves pawns out of the material count (as documented all along),
+/// chess.com-style accuracy reads the stored classification loss with Brilliant and Great scored
+/// as Best, the static sacrifice signal works for moves played in check, and a checkmated or
+/// stalemated position is scored from the board even when an eval source stored a line for it.
+pub const RULES_VERSION: &str = "openply-grading-10";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -177,10 +181,7 @@ pub fn grade_game_with(
 
     // Every position's score, in the side-to-move's point of view like every engine score.
     let mut scores: Vec<Score> = Vec::with_capacity(want);
-    scores.push(match evals.positions.first().and_then(|eval| eval.best()) {
-        Some(line) => line.score,
-        None => terminal_score(&position).ok_or(GradeError::MissingLine { ply: 0 })?,
-    });
+    scores.push(position_score(&position, evals.positions.first()).ok_or(GradeError::MissingLine { ply: 0 })?);
 
     let mut pending: Vec<PendingPly> = Vec::with_capacity(game.moves.len());
     let mut after_positions: Vec<Chess> = Vec::with_capacity(game.moves.len());
@@ -209,10 +210,8 @@ pub fn grade_game_with(
         previous_capture = played.is_capture().then(|| played.to());
         let after = position.clone().play(played).map_err(|_| illegal())?;
 
-        let after_score = match after_eval.best() {
-            Some(line) => line.score,
-            None => terminal_score(&after).ok_or(GradeError::MissingLine { ply: ply_index })?,
-        };
+        let after_score = position_score(&after, Some(after_eval))
+            .ok_or(GradeError::MissingLine { ply: ply_index })?;
         scores.push(after_score);
 
         let score_before = scores.get(index).copied().unwrap_or(Score::Cp(0));
@@ -670,6 +669,22 @@ fn scored_identically(before: &PositionEval, played: &str) -> bool {
         .is_some_and(|line| line.score == best.score)
 }
 
+/// Side-to-move score of a position: the board's own verdict when the game is over (checkmate,
+/// stalemate), else the engine's best line, else the terminal fallback for dead positions.
+///
+/// A checkmate or stalemate is never read from its stored line. An engine or an imported eval can
+/// record a mated position as `Mate(0)`, and `Mate(0).negate()` is still `Mate(0)`, which would grade
+/// the mating move as walking into mate (rules `openply-grading-10`).
+fn position_score(position: &Chess, eval: Option<&PositionEval>) -> Option<Score> {
+    if position.is_checkmate() || position.is_stalemate() {
+        return terminal_score(position);
+    }
+    match eval.and_then(|eval| eval.best()) {
+        Some(line) => Some(line.score),
+        None => terminal_score(position),
+    }
+}
+
 /// Score for a position that has no engine line because the game is over, in the side-to-move's
 /// point of view. `Mate(-1)` rather than `Mate(0)` for a checkmate on purpose: `Mate(0).negate()`
 /// is still `Mate(0)`, which would read as "the winner is mated" once the POV flips.
@@ -744,11 +759,15 @@ fn material_value(role: Role) -> u32 {
     }
 }
 
-/// Combined non-pawn, non-king material of both sides, in pawn units.
+/// Combined non-pawn, non-king material of both sides, in pawn units. Pawns are left out: they
+/// are what an endgame is usually about, and counting them (rules up to `openply-grading-9`) kept
+/// a rook ending with eight pawns in the middlegame.
 fn non_pawn_material(position: &Chess) -> u32 {
     let mut total = 0u32;
     for (_, piece) in position.board().iter() {
-        total = total.saturating_add(material_value(piece.role));
+        if piece.role != Role::Pawn {
+            total = total.saturating_add(material_value(piece.role));
+        }
     }
     total
 }
@@ -1028,6 +1047,68 @@ mod tests {
                 uci: "e1e2".to_string()
             }
         );
+    }
+
+    #[test]
+    fn a_stored_mate_zero_line_on_the_final_position_does_not_turn_the_mate_into_a_blunder() {
+        // Fool's mate. The engine's first choice before 2...Qh4# is another move scored as mate in
+        // one, and the mated position carries a `Mate(0)` line as some eval sources store it.
+        let game = game(&[
+            ("f3", "f2f3"),
+            ("e5", "e7e5"),
+            ("g4", "g2g4"),
+            ("Qh4#", "d8h4"),
+        ]);
+        let mate_line = |uci: &str, mate: i32| Line {
+            uci: uci.to_string(),
+            score: Score::Mate(mate),
+            pv: vec![uci.to_string()],
+            depth: 20,
+            nodes: None,
+        };
+        let graded = |last: Vec<Line>| {
+            let evals = evals(
+                &game,
+                vec![
+                    (20, vec![line("e2e4", 30, &["e2e4"], 20)]),
+                    (20, vec![line("e7e5", 60, &["e7e5"], 20)]),
+                    (20, vec![line("e1f2", -200, &["e1f2"], 20)]),
+                    (20, vec![mate_line("h7h6", 1)]),
+                    (20, last),
+                ],
+            );
+            grade_game(&game, &evals, &context(), &options(), 0).expect("graded")
+        };
+        let without = graded(Vec::new());
+        let with_mate_zero = graded(vec![mate_line("", 0)]);
+        assert_eq!(with_mate_zero.plies[3].score_after, Score::Mate(1));
+        assert_eq!(with_mate_zero.plies[3].class, without.plies[3].class);
+        assert_ne!(with_mate_zero.plies[3].class, MoveClass::Blunder);
+        assert_eq!(with_mate_zero.plies[3].blunder_cause, None);
+    }
+
+    #[test]
+    fn a_rook_ending_with_pawns_is_an_endgame() {
+        // One rook and four pawns a side: 10 pawn units of non-pawn material, under the threshold.
+        // Pawns are not counted (rules up to grading-9 counted them and never reached the endgame).
+        let moves: Vec<(&str, &str)> = [
+            "e1e2", "e8e7", "e2e1", "e7e8", "e1e2", "e8e7", "e2e1", "e7e8", "e1e2", "e8e7",
+        ]
+        .iter()
+        .map(|uci| ("K", *uci))
+        .collect();
+        let mut game = game(&moves);
+        game.initial_fen = "4k3/pppp4/5r2/8/8/5R2/PPPP4/4K3 w - - 0 1".to_string();
+        let positions = (0..=moves.len())
+            .map(|index| {
+                let uci = moves.get(index).map_or("e1e2", |(_, uci)| *uci);
+                (20, vec![line(uci, 0, &[uci], 20)])
+            })
+            .collect();
+        let analysis = grade_game(&game, &evals(&game, positions), &context(), &options(), 0)
+            .expect("graded");
+        assert_eq!(analysis.phase_starts, [Some(8), Some(8)]);
+        assert_eq!(analysis.plies[9].phase, openply_core::Phase::Endgame);
     }
 
     #[test]
