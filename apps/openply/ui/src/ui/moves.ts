@@ -57,6 +57,23 @@ function cell(s: AppState, p: PlyAnalysis | null): string {
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${rk}${timeCell(s, p)}</button>`;
 }
 
+/**
+ * Move the "current move" marker to `ply`: the class for the eye and `aria-current` for screen
+ * readers, taken off the previous move too so only one move is ever announced as current.
+ */
+export function markCurrentMove(root: ParentNode, ply: number): HTMLElement | null {
+  root.querySelectorAll('.is-current, [aria-current]').forEach((n) => {
+    n.classList.remove('is-current');
+    n.removeAttribute('aria-current');
+  });
+  const btn = root.querySelector<HTMLElement>(`[data-ply="${ply}"]`);
+  if (btn) {
+    btn.classList.add('is-current');
+    btn.setAttribute('aria-current', 'true');
+  }
+  return btn;
+}
+
 /** Landscape move list: number | white | black, with class icons and a time column. */
 export class MoveList {
   private key = '';
@@ -94,13 +111,8 @@ export class MoveList {
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
     if (ply === this.current) return;
     this.current = ply;
-    this.body.querySelectorAll('.is-current').forEach((n) => n.classList.remove('is-current'));
-    const btn = this.body.querySelector<HTMLElement>(`[data-ply="${ply}"]`);
-    if (btn) {
-      btn.classList.add('is-current');
-      btn.setAttribute('aria-current', 'true');
-      this.scrollTo(btn);
-    }
+    const btn = markCurrentMove(this.body, ply);
+    if (btn) this.scrollTo(btn);
   }
 
   /** Bring the current move fully into view with a margin, so it is never cut at the scroll edge. */

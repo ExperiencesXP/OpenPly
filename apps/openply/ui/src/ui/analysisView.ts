@@ -14,6 +14,7 @@ import { BoardEditor } from './boardEditor';
 import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
+import { downloadPgnFile } from './pgnEditDialog';
 import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 
@@ -607,12 +608,7 @@ export class AnalysisView {
 
   private downloadStudy(): void {
     const name = this.studyName() || 'OpenPly Study';
-    const url = URL.createObjectURL(new Blob([this.tree.toPgn(name)], { type: 'application/x-chess-pgn' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')}.pgn`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    downloadPgnFile(this.tree.toPgn(name), `${name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')}.pgn`, 'application/x-chess-pgn');
   }
 
   private practisePosition(): void {

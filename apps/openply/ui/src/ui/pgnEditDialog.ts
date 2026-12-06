@@ -1,13 +1,20 @@
 import type { AppSource, EditablePgn, PgnEditOutcome } from '../data/appTypes';
 
-export function downloadPgnFile(pgn: string, filename: string): void {
-  const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
+/**
+ * How long a download's blob URL stays valid. WebKit webviews (macOS, Linux) read the blob after
+ * the click returns, so revoking it at once can fail the download; a minute is plenty.
+ */
+export const BLOB_URL_LIFETIME_MS = 60_000;
+
+/** Save `pgn` through the webview's download, keeping the blob URL alive until it has been read. */
+export function downloadPgnFile(pgn: string, filename: string, type = 'application/x-chess-pgn;charset=utf-8'): void {
+  const blob = new Blob([pgn], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
   link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), BLOB_URL_LIFETIME_MS);
 }
 
 export class PgnEditDialog {
