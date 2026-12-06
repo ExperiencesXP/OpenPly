@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "license": "AGPL-3.0-only",
+  "license": "AGPL-3.0-or-later",
   "description": "OpenPly game-review frontend (TypeScript, Vite, Chessground)",
   "scripts": {
     "dev": "vite",
@@ -27,5 +27,8 @@
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
