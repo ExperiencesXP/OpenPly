@@ -191,7 +191,9 @@ fn live_messages_answer_disabled_when_the_setting_is_off() {
         ),
     ] {
         session.send(message);
-        let answer = session.answer(id, Duration::from_secs(5)).expect("answered");
+        let answer = session
+            .answer(id, Duration::from_secs(5))
+            .expect("answered");
         assert_eq!(answer["code"], "disabled", "{answer}");
     }
 }
@@ -199,40 +201,50 @@ fn live_messages_answer_disabled_when_the_setting_is_off() {
 #[test]
 fn an_illegal_uci_ply_is_refused_and_the_game_stays_usable() {
     let mut session = Session::open(true);
-    session.send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
+    session
+        .send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
     let begun = session.answer("b", Duration::from_secs(5)).expect("begun");
     assert_eq!(begun["payload"]["accepted"], true, "{begun}");
 
     session.send(json!({
         "type": "live.ply", "requestId": "bad", "liveId": "l", "ply": 1, "san": "e5", "uci": "e2e5"
     }));
-    let refused = session.answer("bad", Duration::from_secs(5)).expect("answered");
+    let refused = session
+        .answer("bad", Duration::from_secs(5))
+        .expect("answered");
     assert_eq!(refused["type"], "error", "{refused}");
     assert_eq!(refused["code"], "invalid_request", "{refused}");
 
     session.send(json!({
         "type": "live.ply", "requestId": "good", "liveId": "l", "ply": 1, "san": "e4", "uci": "e2e4"
     }));
-    let accepted = session.answer("good", Duration::from_secs(5)).expect("answered");
+    let accepted = session
+        .answer("good", Duration::from_secs(5))
+        .expect("answered");
     assert_eq!(accepted["payload"]["accepted"], true, "{accepted}");
 }
 
 #[test]
 fn live_end_for_a_game_not_in_the_archive_keeps_the_live_entry() {
     let mut session = Session::open(true);
-    session.send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
+    session
+        .send(json!({"type": "live.begin", "requestId": "b", "liveId": "l", "initialFen": START}));
     session.answer("b", Duration::from_secs(5)).expect("begun");
 
     session.send(json!({
         "type": "live.end", "requestId": "e", "liveId": "l", "gameId": "chesscom:404", "result": "1-0"
     }));
-    let refused = session.answer("e", Duration::from_secs(5)).expect("answered");
+    let refused = session
+        .answer("e", Duration::from_secs(5))
+        .expect("answered");
     assert_eq!(refused["code"], "unknown_game", "{refused}");
 
     // The live game was not consumed: it still takes plies.
     session.send(json!({
         "type": "live.ply", "requestId": "p", "liveId": "l", "ply": 1, "san": "e4", "uci": "e2e4"
     }));
-    let accepted = session.answer("p", Duration::from_secs(5)).expect("answered");
+    let accepted = session
+        .answer("p", Duration::from_secs(5))
+        .expect("answered");
     assert_eq!(accepted["payload"]["accepted"], true, "{accepted}");
 }

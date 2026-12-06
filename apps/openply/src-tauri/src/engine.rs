@@ -1038,7 +1038,10 @@ async fn bounded_position(
     exact: bool,
 ) -> EngineResult<PositionEval> {
     let (depth, wait) = if exact {
-        (exact_position_depth(depth), std::time::Duration::from_secs(60))
+        (
+            exact_position_depth(depth),
+            std::time::Duration::from_secs(60),
+        )
     } else {
         (position_depth(depth), POSITION_TIMEOUT)
     };

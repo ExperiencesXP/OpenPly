@@ -1474,7 +1474,12 @@ fn position_cache_stores_json_by_fen_and_survives_reopening() {
 fn batched_position_cache_round_trips_many_keys() {
     let (_dir, archive) = open_temp();
     let entries: Vec<(String, serde_json::Value)> = (0..12)
-        .map(|i| (format!("local:p:fen-{i}"), serde_json::json!({ "depth": 18, "i": i })))
+        .map(|i| {
+            (
+                format!("local:p:fen-{i}"),
+                serde_json::json!({ "depth": 18, "i": i }),
+            )
+        })
         .collect();
     archive.put_cached_positions(&entries).unwrap();
 
@@ -1492,15 +1497,30 @@ fn put_evals_and_analysis_stores_both_atomically() {
     archive.upsert_game(&stored).unwrap();
 
     let e = evals("chesscom:atomic", "stockfish", 18);
-    let a = analysis("chesscom:atomic", AnalysisStatus::Complete, 18, Some(91.0), Some(88.0));
+    let a = analysis(
+        "chesscom:atomic",
+        AnalysisStatus::Complete,
+        18,
+        Some(91.0),
+        Some(88.0),
+    );
     archive.put_evals_and_analysis(&e, &a).unwrap();
 
     assert_eq!(
-        archive.get_evals(&stored.id, None).unwrap().unwrap().positions[0].depth,
+        archive
+            .get_evals(&stored.id, None)
+            .unwrap()
+            .unwrap()
+            .positions[0]
+            .depth,
         18
     );
     assert_eq!(
-        archive.get_analysis(&stored.id, None).unwrap().unwrap().depth,
+        archive
+            .get_analysis(&stored.id, None)
+            .unwrap()
+            .unwrap()
+            .depth,
         18
     );
 }
@@ -1940,7 +1960,6 @@ fn per_game_owner_override_takes_precedence_and_survives_reimport_and_pgn_edit()
             })
             .unwrap(),
         1
-
     );
     assert_eq!(
         archive
@@ -2001,7 +2020,6 @@ fn per_game_owner_override_takes_precedence_and_survives_reimport_and_pgn_edit()
     );
 }
 
-
 fn revision_of(archive: &Archive, id: &GameId) -> openply_core::archive::GameRevision {
     archive
         .list_games_with_revisions(&GameQuery::default())
@@ -2050,7 +2068,10 @@ fn game_revisions_change_with_content_and_only_with_content() {
 #[test]
 fn analysis_revisions_follow_the_row_the_review_reads() {
     let (_dir, archive) = open_temp();
-    let id = archive.upsert_game(&game("chesscom:rev-analysis")).unwrap().game_id;
+    let id = archive
+        .upsert_game(&game("chesscom:rev-analysis"))
+        .unwrap()
+        .game_id;
     let partial = analysis(id.as_str(), AnalysisStatus::Partial, 12, Some(60.0), None);
     archive.put_analysis(&partial).unwrap();
     let first = revision_of(&archive, &id).analysis.expect("analysed");
@@ -2085,7 +2106,13 @@ fn a_v8_archive_gains_revisions_and_its_rows_start_at_zero() {
     let (dir, archive) = open_temp();
     let id = archive.upsert_game(&game("chesscom:v8")).unwrap().game_id;
     archive
-        .put_analysis(&analysis(id.as_str(), AnalysisStatus::Complete, 18, Some(70.0), None))
+        .put_analysis(&analysis(
+            id.as_str(),
+            AnalysisStatus::Complete,
+            18,
+            Some(70.0),
+            None,
+        ))
         .unwrap();
     drop(archive);
     let path = dir.path().join("archive.sqlite");

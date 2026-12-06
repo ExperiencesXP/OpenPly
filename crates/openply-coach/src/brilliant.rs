@@ -32,7 +32,10 @@ pub(crate) fn missed(
         " was great: it was the move the position needed, and nothing else kept the game \
          together.",
     );
-    text(&mut spans, &format!(" {} score would have been ", mover.poss_cap));
+    text(
+        &mut spans,
+        &format!(" {} score would have been ", mover.poss_cap),
+    );
     spans.push(Span::Eval { text: eval });
     text(&mut spans, ".");
     spans

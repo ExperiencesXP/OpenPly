@@ -9,7 +9,13 @@ fn open_temp() -> (tempfile::TempDir, Archive) {
     (dir, archive)
 }
 
-fn sample_entry(id: &str, game_id: &str, ply: u32, confidence: u8, missed_defense: bool) -> DecisionEntry {
+fn sample_entry(
+    id: &str,
+    game_id: &str,
+    ply: u32,
+    confidence: u8,
+    missed_defense: bool,
+) -> DecisionEntry {
     DecisionEntry {
         id: id.to_string(),
         game_id: game_id.to_string(),
@@ -53,12 +59,21 @@ fn decision_entries_round_trip_filter_by_game_and_delete() {
     archive.save_decision_entry(&e2, 2_000).unwrap();
 
     // Newest first when listing all entries.
-    assert_eq!(archive.list_decision_entries(None).unwrap(), vec![e2.clone(), e1.clone()]);
-    assert_eq!(archive.list_decision_entries(Some("g1")).unwrap(), vec![e1.clone()]);
+    assert_eq!(
+        archive.list_decision_entries(None).unwrap(),
+        vec![e2.clone(), e1.clone()]
+    );
+    assert_eq!(
+        archive.list_decision_entries(Some("g1")).unwrap(),
+        vec![e1.clone()]
+    );
     drop(archive);
 
     let reopened = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
-    assert_eq!(reopened.list_decision_entries(None).unwrap(), vec![e2.clone(), e1.clone()]);
+    assert_eq!(
+        reopened.list_decision_entries(None).unwrap(),
+        vec![e2.clone(), e1.clone()]
+    );
 
     reopened.delete_decision_entry("g1:12").unwrap();
     assert_eq!(reopened.list_decision_entries(None).unwrap(), vec![e2]);

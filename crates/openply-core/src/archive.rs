@@ -616,7 +616,9 @@ impl Archive {
         // without consulting the busy handler, so that one step is retried for the same budget.
         let started = std::time::Instant::now();
         loop {
-            match conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get::<_, String>(0)) {
+            match conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
+                row.get::<_, String>(0)
+            }) {
                 Ok(_mode) => break,
                 Err(rusqlite::Error::SqliteFailure(error, _))
                     if error.code == rusqlite::ErrorCode::DatabaseBusy
@@ -1824,10 +1826,8 @@ impl Archive {
 
     /// Delete persisted review progress for one game (resets it to unreviewed).
     pub fn delete_review_progress(&self, game_id: &str) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM review_progress WHERE game_id = ?1",
-            [game_id],
-        )?;
+        self.conn
+            .execute("DELETE FROM review_progress WHERE game_id = ?1", [game_id])?;
         Ok(())
     }
 
@@ -2826,7 +2826,16 @@ fn escape_like(value: &str) -> String {
 
 #[allow(clippy::type_complexity)]
 fn parse_review_progress(
-    row: (String, String, i64, String, String, String, Option<i64>, i64),
+    row: (
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+        Option<i64>,
+        i64,
+    ),
 ) -> Result<ReviewProgress> {
     let (
         game_id,

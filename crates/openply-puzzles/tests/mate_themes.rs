@@ -52,7 +52,10 @@ fn a_drill_from_a_position_where_the_solver_is_mated_is_not_a_mate_puzzle() {
     assert_eq!(puzzle.moves, ["e2e4"]);
     assert!(!has(&puzzle.themes, "mate"), "{:?}", puzzle.themes);
     assert!(
-        !puzzle.themes.iter().any(|theme| theme.starts_with("mateIn")),
+        !puzzle
+            .themes
+            .iter()
+            .any(|theme| theme.starts_with("mateIn")),
         "{:?}",
         puzzle.themes
     );
@@ -91,5 +94,9 @@ fn a_line_that_reaches_mate_keeps_its_mate_in_n() {
     let puzzles = generate_from_analysis(&game, &line, None, false);
     assert_eq!(puzzles[0].moves.len(), 5);
     assert!(has(&puzzles[0].themes, "mate"));
-    assert!(has(&puzzles[0].themes, "mateIn3"), "{:?}", puzzles[0].themes);
+    assert!(
+        has(&puzzles[0].themes, "mateIn3"),
+        "{:?}",
+        puzzles[0].themes
+    );
 }

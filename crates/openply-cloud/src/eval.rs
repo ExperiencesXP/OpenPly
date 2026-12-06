@@ -183,7 +183,8 @@ mod tests {
     /// Black to move, Black mates in one (`…Qh4#`): the live API answers `mate: -1`.
     const FOOLS_MATE: &str = "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2";
     /// White to move, `Qxf7#` mates in one.
-    const SCHOLARS_MATE: &str = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+    const SCHOLARS_MATE: &str =
+        "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
 
     fn eval(depth: u32, pvs: Vec<CloudPv>) -> CloudEval {
         CloudEval {

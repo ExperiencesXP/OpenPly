@@ -71,7 +71,12 @@ pub fn parse_pgn_reader(
         }
         if splitter.starts_new_game(line) {
             emit_stream_game(
-                &game, malformed, &mut index, platform_hint, now_ms, &mut on_game,
+                &game,
+                malformed,
+                &mut index,
+                platform_hint,
+                now_ms,
+                &mut on_game,
             );
             game.clear();
             malformed = None;
@@ -88,7 +93,12 @@ pub fn parse_pgn_reader(
         }
     }
     emit_stream_game(
-        &game, malformed, &mut index, platform_hint, now_ms, &mut on_game,
+        &game,
+        malformed,
+        &mut index,
+        platform_hint,
+        now_ms,
+        &mut on_game,
     );
     Ok(())
 }
@@ -130,7 +140,11 @@ struct LineRead {
 
 /// Read one line ending in LF, CRLF or a lone CR into `line`, without its terminator. A longer
 /// line than `limit` is still consumed to its end, but only `limit` bytes of it are kept.
-fn read_pgn_line(reader: &mut impl BufRead, line: &mut Vec<u8>, limit: usize) -> io::Result<LineRead> {
+fn read_pgn_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    limit: usize,
+) -> io::Result<LineRead> {
     let mut read = LineRead {
         consumed: 0,
         too_long: false,
@@ -141,7 +155,9 @@ fn read_pgn_line(reader: &mut impl BufRead, line: &mut Vec<u8>, limit: usize) ->
             if available.is_empty() {
                 return Ok(read);
             }
-            let end = available.iter().position(|byte| matches!(byte, b'\n' | b'\r'));
+            let end = available
+                .iter()
+                .position(|byte| matches!(byte, b'\n' | b'\r'));
             let content = &available[..end.unwrap_or(available.len())];
             let room = limit.saturating_sub(line.len());
             if content.len() > room {
@@ -181,10 +197,11 @@ fn decode_pgn_line(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
 /// code page leaves undefined map to the C1 control of the same value, as WHATWG does.
 fn windows_1252(byte: u8) -> char {
     const HIGH: [char; 32] = [
-        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
-        '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}', '\u{017D}', '\u{008F}',
-        '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
-        '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',
+        '\u{017D}', '\u{008F}', '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
+        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
+        '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
     ];
     match byte {
         0x80..=0x9F => HIGH[usize::from(byte - 0x80)],
@@ -224,8 +241,8 @@ impl GameSplitter {
         let after_blank = std::mem::replace(&mut self.after_blank, false);
 
         if self.comment {
-            let header_after_gap = after_blank
-                && tag_line_movetext(line).is_some_and(|rest| rest.trim().is_empty());
+            let header_after_gap =
+                after_blank && tag_line_movetext(line).is_some_and(|rest| rest.trim().is_empty());
             if !header_after_gap {
                 self.scan(line);
                 return false;
@@ -280,7 +297,10 @@ impl GameSplitter {
 /// `1.`, `12...` and the like at the start of a line.
 fn starts_with_move_number(line: &str) -> bool {
     let trimmed = line.trim_start();
-    let digits = trimmed.len() - trimmed.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let digits = trimmed.len()
+        - trimmed
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
     digits > 0 && trimmed[digits..].starts_with('.')
 }
 
@@ -487,7 +507,9 @@ fn parse_block(
         ) {
             return Err(ImportError::Pgn {
                 index,
-                message: format!("unsupported variant \"{variant}\" (only standard chess is supported)"),
+                message: format!(
+                    "unsupported variant \"{variant}\" (only standard chess is supported)"
+                ),
             });
         }
     }

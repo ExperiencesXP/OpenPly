@@ -33,7 +33,9 @@ pub(crate) fn import_reader(
         if outcome.parsed == 0 {
             return Err(AppError::Import(error.to_string()));
         }
-        outcome.errors.push(format!("Import stopped before the end of the source: {error}"));
+        outcome.errors.push(format!(
+            "Import stopped before the end of the source: {error}"
+        ));
     }
     Ok(outcome)
 }
@@ -43,7 +45,9 @@ fn download_url(input: &str) -> Result<(Url, Option<Platform>), AppError> {
     let mut url = Url::parse(input.trim())
         .map_err(|_| AppError::Invalid("Enter a complete HTTPS URL.".into()))?;
     if !public_https(&url) {
-        return Err(AppError::Invalid("Enter an HTTPS URL without embedded credentials.".into()));
+        return Err(AppError::Invalid(
+            "Enter an HTTPS URL without embedded credentials.".into(),
+        ));
     }
     url.set_fragment(None);
     if url.host_str() != Some("lichess.org") || !url.path().starts_with("/study/") {
@@ -56,10 +60,16 @@ fn download_url(input: &str) -> Result<(Url, Option<Platform>), AppError> {
         ["", "study", study, chapter] if is_id(study) && is_id(chapter) => {
             format!("/api/study/{study}/{chapter}.pgn")
         }
-        _ => return Err(AppError::Invalid("Use a Lichess study or chapter link.".into())),
+        _ => {
+            return Err(AppError::Invalid(
+                "Use a Lichess study or chapter link.".into(),
+            ));
+        }
     };
     url.set_path(&path);
-    url.set_query(Some("clocks=true&comments=true&variations=true&source=true"));
+    url.set_query(Some(
+        "clocks=true&comments=true&variations=true&source=true",
+    ));
     Ok((url, Some(Platform::Lichess)))
 }
 
@@ -112,7 +122,11 @@ async fn ensure_public_host(url: &Url) -> Result<(), AppError> {
     let Some(host) = url.host_str() else {
         return Err(refused());
     };
-    if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
+    if let Ok(ip) = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
         return is_public_ip(ip).then_some(()).ok_or_else(refused);
     }
     let domain = host.trim_end_matches('.').to_ascii_lowercase();
@@ -132,7 +146,10 @@ async fn ensure_public_host(url: &Url) -> Result<(), AppError> {
 
 const MAX_REDIRECTS: usize = 5;
 
-pub(crate) async fn import_url(backend: Arc<Backend>, input: &str) -> Result<ImportOutcome, AppError> {
+pub(crate) async fn import_url(
+    backend: Arc<Backend>,
+    input: &str,
+) -> Result<ImportOutcome, AppError> {
     let (mut url, platform) = download_url(input)?;
     let http = reqwest::Client::builder()
         .user_agent(openply_import::USER_AGENT)
@@ -148,7 +165,10 @@ pub(crate) async fn import_url(backend: Arc<Backend>, input: &str) -> Result<Imp
         ensure_public_host(&url).await?;
         let response = http
             .get(url.clone())
-            .header(reqwest::header::ACCEPT, "application/x-chess-pgn, text/plain, application/octet-stream")
+            .header(
+                reqwest::header::ACCEPT,
+                "application/x-chess-pgn, text/plain, application/octet-stream",
+            )
             .send()
             .await
             .map_err(|error| AppError::Import(error.without_url().to_string()))?;
@@ -169,12 +189,20 @@ pub(crate) async fn import_url(backend: Arc<Backend>, input: &str) -> Result<Imp
             })?;
         url = next;
     };
-    if response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok())
+    if response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
         .is_some_and(|kind| kind.starts_with("text/html") || kind.starts_with("application/json"))
     {
-        return Err(AppError::Import("The URL returned a web page or JSON instead of PGN.".into()));
+        return Err(AppError::Import(
+            "The URL returned a web page or JSON instead of PGN.".into(),
+        ));
     }
-    if response.content_length().is_some_and(|size| size > MAX_REMOTE_BYTES) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_REMOTE_BYTES)
+    {
         return Err(AppError::Import("The remote PGN exceeds 1 GiB.".into()));
     }
 
@@ -182,7 +210,11 @@ pub(crate) async fn import_url(backend: Arc<Backend>, input: &str) -> Result<Imp
     // disconnect. A temporary file keeps memory bounded and is released on every exit path.
     let mut file = tokio::fs::File::from_std(tempfile::tempfile()?);
     let mut received = 0u64;
-    while let Some(chunk) = response.chunk().await.map_err(|error| AppError::Import(error.without_url().to_string()))? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| AppError::Import(error.without_url().to_string()))?
+    {
         received += chunk.len() as u64;
         if received > MAX_REMOTE_BYTES {
             return Err(AppError::Import("The remote PGN exceeds 1 GiB.".into()));
@@ -233,13 +265,30 @@ mod tests {
     #[test]
     fn only_public_addresses_are_reachable() {
         for private in [
-            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0",
-            "100.64.0.1", "255.255.255.255", "224.0.0.1", "::1", "::", "fe80::1", "fd00::1",
-            "::ffff:127.0.0.1", "::ffff:192.168.0.1",
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "255.255.255.255",
+            "224.0.0.1",
+            "::1",
+            "::",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.0.1",
         ] {
             assert!(!is_public_ip(private.parse().unwrap()), "{private}");
         }
-        for public in ["1.1.1.1", "140.82.112.3", "2606:4700::1111", "::ffff:8.8.8.8"] {
+        for public in [
+            "1.1.1.1",
+            "140.82.112.3",
+            "2606:4700::1111",
+            "::ffff:8.8.8.8",
+        ] {
             assert!(is_public_ip(public.parse().unwrap()), "{public}");
         }
     }

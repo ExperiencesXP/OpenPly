@@ -132,7 +132,9 @@ pub fn analysis_facts(
         phase_accuracy: [acc.opening, acc.middlegame, acc.endgame],
         partial: analysis.status == openply_core::AnalysisStatus::Partial,
         depth: analysis.depth,
-        positions: game.map_or_else(Vec::new, |game| crate::positions::samples(game, analysis, color)),
+        positions: game.map_or_else(Vec::new, |game| {
+            crate::positions::samples(game, analysis, color)
+        }),
         plies: analysis
             .plies
             .iter()

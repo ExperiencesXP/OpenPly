@@ -263,7 +263,11 @@ async fn illegal_moves_never_reach_a_seed() {
     let Lookup::Hit(eval) = client.lookup(AFTER_E4, 3).await.unwrap() else {
         panic!("one variation is playable");
     };
-    assert_eq!(eval.pvs.len(), 1, "the variation starting with White's move is dropped");
+    assert_eq!(
+        eval.pvs.len(),
+        1,
+        "the variation starting with White's move is dropped"
+    );
     assert_eq!(eval.pvs[0].moves, "e7e5 g1f3");
     assert_eq!(eval.depth, openply_cloud::MAX_CLOUD_DEPTH);
 }

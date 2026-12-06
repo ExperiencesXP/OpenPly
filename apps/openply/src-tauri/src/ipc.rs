@@ -25,13 +25,13 @@ use crate::commands::{
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
-use crate::review_tools::{
-    AnnotatedPgnExport, ExportPgnOptions, PositionLookupResult, ReviewTablebaseReport, ThreatReport,
-};
 use crate::puzzles::{
     LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport, TrainingAdd,
 };
 use crate::queue::{QueueSnapshot, RequestOutcome};
+use crate::review_tools::{
+    AnnotatedPgnExport, ExportPgnOptions, PositionLookupResult, ReviewTablebaseReport, ThreatReport,
+};
 use crate::sealed_live::SealedLiveWarning;
 use crate::settings::{AnalysisDepth, Settings};
 
@@ -86,10 +86,7 @@ pub async fn list_games(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn count_games(
-    state: Shared<'_>,
-    query: GameQuery,
-) -> Result<u64, AppError> {
+pub async fn count_games(state: Shared<'_>, query: GameQuery) -> Result<u64, AppError> {
     blocking(state.inner(), move |backend| backend.count_games(query)).await
 }
 
@@ -159,33 +156,29 @@ pub async fn export_annotated_pgn(
     state: Shared<'_>,
     options: ExportPgnOptions,
 ) -> Result<AnnotatedPgnExport, AppError> {
-    blocking(state.inner(), move |backend| backend.export_annotated_pgn(&options)).await
+    blocking(state.inner(), move |backend| {
+        backend.export_annotated_pgn(&options)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_game(
-    state: Shared<'_>,
-    id: String,
-) -> Result<Game, AppError> {
+pub async fn get_game(state: Shared<'_>, id: String) -> Result<Game, AppError> {
     blocking(state.inner(), move |backend| backend.get_game(&id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_analysis(
-    state: Shared<'_>,
-    id: String,
-) -> Result<GameAnalysis, AppError> {
+pub async fn get_analysis(state: Shared<'_>, id: String) -> Result<GameAnalysis, AppError> {
     blocking(state.inner(), move |backend| backend.get_analysis(&id)).await
 }
 
 /// The library star. Rejects when the game is not in the archive, so the UI can revert the click.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn set_favourite(
-    state: Shared<'_>,
-    id: String,
-    favourite: bool,
-) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.set_favourite(&id, favourite)).await
+pub async fn set_favourite(state: Shared<'_>, id: String, favourite: bool) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.set_favourite(&id, favourite)
+    })
+    .await
 }
 
 /// Explicitly mark White, Black, Both, or Neither as yourself for one game (or `None` to clear).
@@ -195,14 +188,15 @@ pub async fn set_game_owner_override(
     id: String,
     side: Option<OwnerSide>,
 ) -> Result<OwnerSide, AppError> {
-    blocking(state.inner(), move |backend| backend.set_game_owner_override(&id, side)).await
+    blocking(state.inner(), move |backend| {
+        backend.set_game_owner_override(&id, side)
+    })
+    .await
 }
 
 /// Saved review positions with their notes and named branches.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn list_review_bookmarks(
-    state: Shared<'_>,
-) -> Result<Vec<ReviewBookmark>, AppError> {
+pub async fn list_review_bookmarks(state: Shared<'_>) -> Result<Vec<ReviewBookmark>, AppError> {
     blocking(state.inner(), move |backend| backend.review_bookmarks()).await
 }
 
@@ -212,7 +206,10 @@ pub async fn save_review_bookmarks(
     state: Shared<'_>,
     items: Vec<ReviewBookmark>,
 ) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.save_review_bookmarks(&items)).await
+    blocking(state.inner(), move |backend| {
+        backend.save_review_bookmarks(&items)
+    })
+    .await
 }
 
 /// Persisted decision-journal entries (optionally filtered to one game), newest first.
@@ -221,25 +218,28 @@ pub async fn list_decision_journal(
     state: Shared<'_>,
     game_id: Option<String>,
 ) -> Result<Vec<DecisionEntry>, AppError> {
-    blocking(state.inner(), move |backend| backend.list_decision_journal(game_id.as_deref())).await
+    blocking(state.inner(), move |backend| {
+        backend.list_decision_journal(game_id.as_deref())
+    })
+    .await
 }
 
 /// Persist or update one decision-journal entry.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn save_decision_entry(
-    state: Shared<'_>,
-    entry: DecisionEntry,
-) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.save_decision_entry(&entry)).await
+pub async fn save_decision_entry(state: Shared<'_>, entry: DecisionEntry) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.save_decision_entry(&entry)
+    })
+    .await
 }
 
 /// Delete one decision-journal entry by id.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn delete_decision_entry(
-    state: Shared<'_>,
-    id: String,
-) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.delete_decision_entry(&id)).await
+pub async fn delete_decision_entry(state: Shared<'_>, id: String) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.delete_decision_entry(&id)
+    })
+    .await
 }
 
 /// Persisted review session progress for one game.
@@ -248,14 +248,15 @@ pub async fn get_review_progress(
     state: Shared<'_>,
     game_id: String,
 ) -> Result<Option<ReviewProgress>, AppError> {
-    blocking(state.inner(), move |backend| backend.review_progress(&game_id)).await
+    blocking(state.inner(), move |backend| {
+        backend.review_progress(&game_id)
+    })
+    .await
 }
 
 /// All persisted review session progress records.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn list_review_progress(
-    state: Shared<'_>,
-) -> Result<Vec<ReviewProgress>, AppError> {
+pub async fn list_review_progress(state: Shared<'_>) -> Result<Vec<ReviewProgress>, AppError> {
     blocking(state.inner(), move |backend| backend.list_review_progress()).await
 }
 
@@ -265,54 +266,49 @@ pub async fn save_review_progress(
     state: Shared<'_>,
     progress: ReviewProgress,
 ) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.save_review_progress(&progress)).await
+    blocking(state.inner(), move |backend| {
+        backend.save_review_progress(&progress)
+    })
+    .await
 }
 
 /// Reset one game's persisted review progress back to unreviewed.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn reset_review_progress(
-    state: Shared<'_>,
-    game_id: String,
-) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.reset_review_progress(&game_id)).await
+pub async fn reset_review_progress(state: Shared<'_>, game_id: String) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.reset_review_progress(&game_id)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn list_analysis_studies(
-    state: Shared<'_>,
-) -> Result<Vec<AnalysisStudy>, AppError> {
+pub async fn list_analysis_studies(state: Shared<'_>) -> Result<Vec<AnalysisStudy>, AppError> {
     blocking(state.inner(), move |backend| backend.analysis_studies()).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn save_analysis_study(
-    state: Shared<'_>,
-    study: AnalysisStudy,
-) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.save_analysis_study(&study)).await
+pub async fn save_analysis_study(state: Shared<'_>, study: AnalysisStudy) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.save_analysis_study(&study)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn delete_analysis_study(
-    state: Shared<'_>,
-    id: String,
-) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.delete_analysis_study(&id)).await
+pub async fn delete_analysis_study(state: Shared<'_>, id: String) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.delete_analysis_study(&id)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_coach_notes(
-    state: Shared<'_>,
-    id: String,
-) -> Result<Vec<CoachNote>, AppError> {
+pub async fn get_coach_notes(state: Shared<'_>, id: String) -> Result<Vec<CoachNote>, AppError> {
     blocking(state.inner(), move |backend| backend.get_coach_notes(&id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_summary_line(
-    state: Shared<'_>,
-    id: String,
-) -> Result<Vec<Span>, AppError> {
+pub async fn get_summary_line(state: Shared<'_>, id: String) -> Result<Vec<Span>, AppError> {
     blocking(state.inner(), move |backend| backend.get_summary_line(&id)).await
 }
 
@@ -338,7 +334,10 @@ pub async fn get_bundle(
     id: String,
     owner_override: Option<OwnerSide>,
 ) -> Result<ReviewBundle, AppError> {
-    blocking(state.inner(), move |backend| backend.get_bundle_with_owner(&id, owner_override)).await
+    blocking(state.inner(), move |backend| {
+        backend.get_bundle_with_owner(&id, owner_override)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -366,10 +365,7 @@ pub async fn get_sealed_live_warning(state: Shared<'_>) -> Result<SealedLiveWarn
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_editable_pgn(
-    state: Shared<'_>,
-    id: String,
-) -> Result<EditablePgn, AppError> {
+pub async fn get_editable_pgn(state: Shared<'_>, id: String) -> Result<EditablePgn, AppError> {
     blocking(state.inner(), move |backend| backend.get_editable_pgn(&id)).await
 }
 
@@ -380,7 +376,10 @@ pub async fn save_game_pgn(
     expected_pgn: String,
     pgn: String,
 ) -> Result<PgnEditOutcome, AppError> {
-    blocking(state.inner(), move |backend| backend.save_game_pgn(&id, &expected_pgn, &pgn)).await
+    blocking(state.inner(), move |backend| {
+        backend.save_game_pgn(&id, &expected_pgn, &pgn)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -394,7 +393,10 @@ pub async fn import_pgn(
     text: String,
     platform_hint: Option<Platform>,
 ) -> Result<ImportOutcome, AppError> {
-    blocking(state.inner(), move |backend| backend.import_pgn(&text, platform_hint)).await
+    blocking(state.inner(), move |backend| {
+        backend.import_pgn(&text, platform_hint)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -422,9 +424,7 @@ pub async fn set_watched_pgn_folder(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn list_accounts(
-    state: Shared<'_>,
-) -> Result<Vec<AccountView>, AppError> {
+pub async fn list_accounts(state: Shared<'_>) -> Result<Vec<AccountView>, AppError> {
     blocking(state.inner(), move |backend| backend.list_account_views()).await
 }
 
@@ -436,7 +436,10 @@ pub async fn set_account_auto_sync(
     username: String,
     minutes: Option<u32>,
 ) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.set_account_auto_sync(platform, &username, minutes)).await
+    blocking(state.inner(), move |backend| {
+        backend.set_account_auto_sync(platform, &username, minutes)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -445,7 +448,10 @@ pub async fn add_account(
     platform: Platform,
     username: String,
 ) -> Result<LinkedAccount, AppError> {
-    blocking(state.inner(), move |backend| backend.add_account(platform, &username)).await
+    blocking(state.inner(), move |backend| {
+        backend.add_account(platform, &username)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -455,7 +461,10 @@ pub async fn set_account_owner(
     username: String,
     is_owner: bool,
 ) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.set_account_owner(platform, &username, is_owner)).await
+    blocking(state.inner(), move |backend| {
+        backend.set_account_owner(platform, &username, is_owner)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -464,7 +473,10 @@ pub async fn remove_account(
     platform: Platform,
     username: String,
 ) -> Result<(), AppError> {
-    blocking(state.inner(), move |backend| backend.remove_account(platform, &username)).await
+    blocking(state.inner(), move |backend| {
+        backend.remove_account(platform, &username)
+    })
+    .await
 }
 
 /// `target` is how deep to go (`fast`, `deep`, `maximum`); without it the depth chosen in the
@@ -475,7 +487,10 @@ pub async fn request_analysis(
     id: String,
     target: Option<AnalysisDepth>,
 ) -> Result<RequestOutcome, AppError> {
-    blocking(state.inner(), move |backend| backend.request_analysis(&id, target)).await
+    blocking(state.inner(), move |backend| {
+        backend.request_analysis(&id, target)
+    })
+    .await
 }
 
 /// Move a waiting game to the front without interrupting the running game.
@@ -491,7 +506,10 @@ pub async fn request_analysis_batch(
     ids: Vec<String>,
     target: Option<AnalysisDepth>,
 ) -> Result<BatchReport, AppError> {
-    blocking(state.inner(), move |backend| backend.request_analysis_batch(&ids, target)).await
+    blocking(state.inner(), move |backend| {
+        backend.request_analysis_batch(&ids, target)
+    })
+    .await
 }
 
 /// Stop the running game and clear the queue. Answers how many games were stopped.
@@ -572,16 +590,12 @@ pub async fn compare_engines(
 
 /// Registers the Ply Link native-messaging host. Only ever reached from an explicit user action.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn install_link_host(
-    state: Shared<'_>,
-) -> Result<LinkHostReport, AppError> {
+pub async fn install_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
     blocking(state.inner(), move |backend| backend.install_link_host()).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn uninstall_link_host(
-    state: Shared<'_>,
-) -> Result<LinkHostReport, AppError> {
+pub async fn uninstall_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
     blocking(state.inner(), move |backend| backend.uninstall_link_host()).await
 }
 
@@ -608,7 +622,10 @@ pub async fn archive_opening_explorer(
     state: Shared<'_>,
     fen: String,
 ) -> Result<ArchiveExplorer, AppError> {
-    blocking(state.inner(), move |backend| backend.archive_opening_explorer(&fen)).await
+    blocking(state.inner(), move |backend| {
+        backend.archive_opening_explorer(&fen)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -639,9 +656,7 @@ pub async fn practice_lessons() -> Result<Vec<Lesson>, AppError> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn practice_overview(
-    state: PracticeShared<'_>,
-) -> Result<PracticeOverview, AppError> {
+pub async fn practice_overview(state: PracticeShared<'_>) -> Result<PracticeOverview, AppError> {
     blocking(state.inner(), move |practice| practice.overview()).await
 }
 
@@ -672,9 +687,7 @@ pub async fn practice_best_defence(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn practice_tablebase_enabled(
-    state: PracticeShared<'_>,
-) -> Result<bool, AppError> {
+pub async fn practice_tablebase_enabled(state: PracticeShared<'_>) -> Result<bool, AppError> {
     blocking(state.inner(), move |practice| practice.tablebase_enabled()).await
 }
 
@@ -683,7 +696,10 @@ pub async fn practice_set_tablebase(
     state: PracticeShared<'_>,
     enabled: bool,
 ) -> Result<bool, AppError> {
-    blocking(state.inner(), move |practice| practice.set_tablebase_enabled(enabled)).await
+    blocking(state.inner(), move |practice| {
+        practice.set_tablebase_enabled(enabled)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -693,7 +709,10 @@ pub async fn practice_record_lesson(
     succeeded: bool,
     plies: u16,
 ) -> Result<LessonProgress, AppError> {
-    blocking(state.inner(), move |practice| practice.record_lesson(&lesson_id, succeeded, plies)).await
+    blocking(state.inner(), move |practice| {
+        practice.record_lesson(&lesson_id, succeeded, plies)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -703,7 +722,10 @@ pub async fn practice_mine_repertoire(
     color: Color,
     max_plies: u16,
 ) -> Result<Repertoire, AppError> {
-    blocking(state.inner(), move |practice| practice.mine_repertoire(&name, color, max_plies)).await
+    blocking(state.inner(), move |practice| {
+        practice.mine_repertoire(&name, color, max_plies)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -714,13 +736,14 @@ pub async fn practice_import_repertoire(
     pgn: String,
     max_plies: u16,
 ) -> Result<Repertoire, AppError> {
-    blocking(state.inner(), move |practice| practice.import_repertoire(&name, color, &pgn, max_plies)).await
+    blocking(state.inner(), move |practice| {
+        practice.import_repertoire(&name, color, &pgn, max_plies)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn practice_repertoires(
-    state: PracticeShared<'_>,
-) -> Result<Vec<Repertoire>, AppError> {
+pub async fn practice_repertoires(state: PracticeShared<'_>) -> Result<Vec<Repertoire>, AppError> {
     blocking(state.inner(), move |practice| practice.repertoires()).await
 }
 
@@ -730,7 +753,10 @@ pub async fn practice_opening_stats(
     repertoire_id: String,
     fen: String,
 ) -> Result<Vec<MoveStat>, AppError> {
-    blocking(state.inner(), move |practice| practice.opening_stats(&repertoire_id, &fen)).await
+    blocking(state.inner(), move |practice| {
+        practice.opening_stats(&repertoire_id, &fen)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -741,7 +767,10 @@ pub async fn practice_review_move(
     uci: String,
     correct: bool,
 ) -> Result<ReviewSchedule, AppError> {
-    blocking(state.inner(), move |practice| practice.review_move(&repertoire_id, &fen, &uci, correct)).await
+    blocking(state.inner(), move |practice| {
+        practice.review_move(&repertoire_id, &fen, &uci, correct)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -749,7 +778,10 @@ pub async fn practice_due_reviews(
     state: PracticeShared<'_>,
     repertoire_id: String,
 ) -> Result<Vec<ReviewItem>, AppError> {
-    blocking(state.inner(), move |practice| practice.due_reviews(&repertoire_id)).await
+    blocking(state.inner(), move |practice| {
+        practice.due_reviews(&repertoire_id)
+    })
+    .await
 }
 
 /// Rated practice opponent: the search itself always goes through the shared engine command.
@@ -791,9 +823,7 @@ pub async fn practice_finish(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn puzzle_counts(
-    state: Shared<'_>,
-) -> Result<DatabaseStatus, AppError> {
+pub async fn puzzle_counts(state: Shared<'_>) -> Result<DatabaseStatus, AppError> {
     blocking(state.inner(), move |backend| backend.puzzle_counts()).await
 }
 
@@ -806,10 +836,7 @@ pub async fn list_puzzles(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn daily_puzzle(
-    state: Shared<'_>,
-    date: String,
-) -> Result<Option<Puzzle>, AppError> {
+pub async fn daily_puzzle(state: Shared<'_>, date: String) -> Result<Option<Puzzle>, AppError> {
     blocking(state.inner(), move |backend| backend.daily_puzzle(date)).await
 }
 
@@ -818,7 +845,10 @@ pub async fn generate_puzzles(
     state: Shared<'_>,
     include_opponent: bool,
 ) -> Result<PuzzleGeneration, AppError> {
-    blocking(state.inner(), move |backend| backend.generate_puzzles(include_opponent)).await
+    blocking(state.inner(), move |backend| {
+        backend.generate_puzzles(include_opponent)
+    })
+    .await
 }
 
 /// "Add to training" from the review: one move becomes a puzzle.
@@ -828,7 +858,10 @@ pub async fn add_training_puzzle(
     id: String,
     ply: u16,
 ) -> Result<TrainingAdd, AppError> {
-    blocking(state.inner(), move |backend| backend.add_training_puzzle(&id, ply)).await
+    blocking(state.inner(), move |backend| {
+        backend.add_training_puzzle(&id, ply)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -838,13 +871,14 @@ pub async fn record_puzzle_attempt(
     solved: bool,
     mode: String,
 ) -> Result<AttemptOutcome, AppError> {
-    blocking(state.inner(), move |backend| backend.record_puzzle_attempt(puzzle_id, solved, mode)).await
+    blocking(state.inner(), move |backend| {
+        backend.record_puzzle_attempt(puzzle_id, solved, mode)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn puzzle_stats(
-    state: Shared<'_>,
-) -> Result<PuzzleStats, AppError> {
+pub async fn puzzle_stats(state: Shared<'_>) -> Result<PuzzleStats, AppError> {
     blocking(state.inner(), move |backend| backend.puzzle_stats()).await
 }
 
@@ -857,17 +891,16 @@ pub async fn puzzle_history(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn puzzle_theme_rates(
-    state: Shared<'_>,
-) -> Result<Vec<ThemeSolveRate>, AppError> {
+pub async fn puzzle_theme_rates(state: Shared<'_>) -> Result<Vec<ThemeSolveRate>, AppError> {
     blocking(state.inner(), move |backend| backend.puzzle_theme_rates()).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn remove_puzzle_database(
-    state: Shared<'_>,
-) -> Result<usize, AppError> {
-    blocking(state.inner(), move |backend| backend.remove_puzzle_database()).await
+pub async fn remove_puzzle_database(state: Shared<'_>) -> Result<usize, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.remove_puzzle_database()
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -876,9 +909,7 @@ pub async fn lichess_puzzle_info(state: Shared<'_>) -> Result<LichessPuzzleInfo,
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn download_puzzle_database(
-    state: Shared<'_>,
-) -> Result<PuzzleImportReport, AppError> {
+pub async fn download_puzzle_database(state: Shared<'_>) -> Result<PuzzleImportReport, AppError> {
     // Always the built-in Lichess URL: the webview cannot choose what the shell downloads.
     state.inner().download_puzzle_database().await
 }
@@ -1028,12 +1059,18 @@ mod tests {
         let web = WebSettings::from(settings);
         let json = serde_json::to_value(&web).unwrap();
         let text = json.to_string();
-        assert!(!text.contains("ghp_secret") && !text.contains("lip_secret"), "{text}");
+        assert!(
+            !text.contains("ghp_secret") && !text.contains("lip_secret"),
+            "{text}"
+        );
         assert_eq!(json["has_update_github_token"], true);
         assert_eq!(json["has_lichess_explorer_token"], true);
         assert!(json["update_github_token"].is_null());
         // The flattened shape keeps every ordinary field at the top level.
-        assert_eq!(json["theme"], serde_json::to_value(web.settings.theme).unwrap());
+        assert_eq!(
+            json["theme"],
+            serde_json::to_value(web.settings.theme).unwrap()
+        );
 
         let none = serde_json::to_value(WebSettings::from(Settings::default())).unwrap();
         assert_eq!(none["has_update_github_token"], false);

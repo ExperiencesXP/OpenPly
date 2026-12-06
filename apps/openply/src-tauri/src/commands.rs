@@ -1151,7 +1151,10 @@ impl Backend {
                 };
                 push(PositionErrorKinds::EMPTY_BOARD, "The board is empty.");
                 push(PositionErrorKinds::MISSING_KING, "Both sides need a king.");
-                push(PositionErrorKinds::TOO_MANY_KINGS, "A side has more than one king.");
+                push(
+                    PositionErrorKinds::TOO_MANY_KINGS,
+                    "A side has more than one king.",
+                );
                 push(
                     PositionErrorKinds::PAWNS_ON_BACKRANK,
                     "Pawns cannot stand on the first or last rank.",
@@ -1578,7 +1581,10 @@ impl Backend {
         let current = self.get_settings();
         let data_dir = self.data_dir();
         for (wanted, stored) in [
-            (incoming.engine_path.as_deref(), current.engine_path.as_deref()),
+            (
+                incoming.engine_path.as_deref(),
+                current.engine_path.as_deref(),
+            ),
             (
                 incoming.engine_compare_path.as_deref(),
                 current.engine_compare_path.as_deref(),
@@ -2074,7 +2080,10 @@ mod tests {
             .compare_engines(START_FEN, 18, Some("/bin/sh"))
             .await
             .unwrap_err();
-        assert!(error.to_string().contains("Save this comparison engine"), "{error}");
+        assert!(
+            error.to_string().contains("Save this comparison engine"),
+            "{error}"
+        );
     }
 
     #[cfg(unix)]
@@ -2097,7 +2106,10 @@ mod tests {
                 .set_settings_from_webview(settings, None)
                 .await
                 .unwrap_err();
-            assert!(error.to_string().contains("data folder"), "{field}: {error}");
+            assert!(
+                error.to_string().contains("data folder"),
+                "{field}: {error}"
+            );
         }
 
         // Outside the data and temp folders, but not a UCI engine: refused after the probe.
@@ -2144,7 +2156,12 @@ mod tests {
         let mut settings = backend.get_settings();
         let missing = dir.path().join("no-such-folder");
         settings.update_build_dir = Some(missing.to_string_lossy().into_owned());
-        assert!(backend.set_settings_from_webview(settings, None).await.is_err());
+        assert!(
+            backend
+                .set_settings_from_webview(settings, None)
+                .await
+                .is_err()
+        );
         assert!(!missing.exists());
     }
 
@@ -2473,13 +2490,19 @@ mod tests {
 
         // Fixture links White as owner, so default bundle has user_color = Some(White).
         let default_bundle = backend.get_bundle(id).unwrap();
-        assert_eq!(default_bundle.game.user_color, Some(openply_core::Color::White));
+        assert_eq!(
+            default_bundle.game.user_color,
+            Some(openply_core::Color::White)
+        );
 
         // Session-only override changes the bundle without mutating the archive.
         let session_bundle = backend
             .get_bundle_with_owner(id, Some(OwnerSide::Black))
             .unwrap();
-        assert_eq!(session_bundle.game.user_color, Some(openply_core::Color::Black));
+        assert_eq!(
+            session_bundle.game.user_color,
+            Some(openply_core::Color::Black)
+        );
         assert_eq!(
             backend.get_bundle(id).unwrap().game.user_color,
             Some(openply_core::Color::White)
@@ -2935,8 +2958,8 @@ mod tests {
     fn validate_position_explains_missing_kings_bad_ep_and_parse_errors() {
         let (_dir, backend) = backend();
 
-        let missing = backend
-            .validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
+        let missing =
+            backend.validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
         assert!(!missing.valid);
         assert!(
             missing
@@ -3181,13 +3204,20 @@ mod tests {
 
         let (_dir, backend, game) = with_fixture_game();
         let fen = openply_engine::analyze::game_positions(&game).unwrap()[0].clone();
-        let entry = CachedEntry::hit(CloudEval {
-            fen: fen.clone(),
-            knodes: 12,
-            depth: 30,
-            pvs: vec![CloudPv { moves: "e2e4".into(), cp: Some(42), mate: None }],
-            source: None,
-        }, crate::now_ms());
+        let entry = CachedEntry::hit(
+            CloudEval {
+                fen: fen.clone(),
+                knodes: 12,
+                depth: 30,
+                pvs: vec![CloudPv {
+                    moves: "e2e4".into(),
+                    cp: Some(42),
+                    mate: None,
+                }],
+                source: None,
+            },
+            crate::now_ms(),
+        );
         crate::cloud::ArchiveCache::new(backend.archive.clone()).put(&fen, &entry);
         let id = game.id.as_str();
         assert!(backend.review_cloud_eval(id, 0).await.unwrap().is_none());
@@ -3197,7 +3227,12 @@ mod tests {
         let preview = backend.review_cloud_eval(id, 0).await.unwrap().unwrap();
         assert_eq!(preview.fen, fen);
         assert_eq!(preview.depth, 30);
-        assert!(backend.review_cloud_eval(id, game.moves.len() + 1).await.is_err());
+        assert!(
+            backend
+                .review_cloud_eval(id, game.moves.len() + 1)
+                .await
+                .is_err()
+        );
     }
 
     #[test]
@@ -3444,7 +3479,11 @@ mod tests {
         let mut analysis = backend.get_analysis(game.id.as_str()).unwrap();
         assert_eq!(game.initial_fen, START_FEN);
         let index = 0;
-        let alternative = if analysis.plies[0].uci == "g1f3" { "d2d4" } else { "g1f3" };
+        let alternative = if analysis.plies[0].uci == "g1f3" {
+            "d2d4"
+        } else {
+            "g1f3"
+        };
         analysis.plies[index].class = MoveClass::Mistake;
         analysis.plies[index].best_pv = vec![alternative.to_string(), "g8f6".to_string()];
         lock(&backend.archive).put_analysis(&analysis).unwrap();
@@ -3542,7 +3581,10 @@ mod tests {
             updated_at: 2_000,
         };
         backend.save_decision_entry(&entry).unwrap();
-        assert_eq!(backend.list_decision_journal(None).unwrap(), vec![entry.clone()]);
+        assert_eq!(
+            backend.list_decision_journal(None).unwrap(),
+            vec![entry.clone()]
+        );
         assert_eq!(
             backend.list_decision_journal(Some("lichess:abc")).unwrap(),
             vec![entry]
@@ -3566,7 +3608,10 @@ mod tests {
             updated_at: 1_000,
         };
         backend.save_review_progress(&item).unwrap();
-        assert_eq!(backend.review_progress("lichess:abc").unwrap(), Some(item.clone()));
+        assert_eq!(
+            backend.review_progress("lichess:abc").unwrap(),
+            Some(item.clone())
+        );
         assert_eq!(backend.list_review_progress().unwrap(), vec![item]);
         backend.reset_review_progress("lichess:abc").unwrap();
         assert!(backend.review_progress("lichess:abc").unwrap().is_none());
@@ -3755,7 +3800,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(cleared.update_github_token, None);
-
 
         let err = backend
             .set_settings(

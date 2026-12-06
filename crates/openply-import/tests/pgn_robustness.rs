@@ -9,8 +9,10 @@ use openply_import::pgn::{parse_pgn, parse_pgn_reader};
 
 fn stream(bytes: &[u8]) -> Vec<Result<Game, ImportError>> {
     let mut games = Vec::new();
-    parse_pgn_reader(Cursor::new(bytes.to_vec()), None, 0, |game| games.push(game))
-        .expect("an in-memory stream reads");
+    parse_pgn_reader(Cursor::new(bytes.to_vec()), None, 0, |game| {
+        games.push(game)
+    })
+    .expect("an in-memory stream reads");
     games
 }
 
@@ -25,8 +27,12 @@ fn ok(games: &[Result<Game, ImportError>]) -> Vec<&Game> {
 fn a_latin1_header_is_decoded_instead_of_splitting_its_game() {
     let mut bytes = b"[Event \"Club\"]\n[Site \"Town\"]\n[White \"M".to_vec();
     bytes.push(0xFC); // `ü` in Latin-1 / Windows-1252
-    bytes.extend_from_slice(b"ller\"]\n[Black \"Smith\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 1-0\n\n");
-    bytes.extend_from_slice(b"[Event \"Club\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"0-1\"]\n\n1. d4 { Z");
+    bytes.extend_from_slice(
+        b"ller\"]\n[Black \"Smith\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 1-0\n\n",
+    );
+    bytes.extend_from_slice(
+        b"[Event \"Club\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"0-1\"]\n\n1. d4 { Z",
+    );
     bytes.push(0x9A); // `š` in Windows-1252
     bytes.extend_from_slice(b"pan } d5 0-1\n");
 
@@ -112,10 +118,18 @@ fn non_standard_variants_are_rejected() {
             "[Event \"x\"]\n[Variant \"{variant}\"]\n[White \"a\"]\n[Black \"b\"]\n\n1. e4 e5 *\n"
         )
     };
-    for variant in ["Atomic", "Crazyhouse", "Chess960", "King of the Hill", "Three-check"] {
+    for variant in [
+        "Atomic",
+        "Crazyhouse",
+        "Chess960",
+        "King of the Hill",
+        "Three-check",
+    ] {
         let games = parse_pgn(&game(variant), None, 0);
         match &games[0] {
-            Err(ImportError::Pgn { message, .. }) => assert!(message.contains("variant"), "{message}"),
+            Err(ImportError::Pgn { message, .. }) => {
+                assert!(message.contains("variant"), "{message}")
+            }
             other => panic!("{variant} was accepted: {other:?}"),
         }
     }
@@ -133,6 +147,12 @@ fn both_parsers_number_failing_games_from_one() {
             Err(ImportError::IllegalMove { index, .. }) => assert_eq!(*index, 2),
             other => panic!("unexpected: {other:?}"),
         }
-        assert!(games[1].as_ref().unwrap_err().to_string().contains("game 2"));
+        assert!(
+            games[1]
+                .as_ref()
+                .unwrap_err()
+                .to_string()
+                .contains("game 2")
+        );
     }
 }

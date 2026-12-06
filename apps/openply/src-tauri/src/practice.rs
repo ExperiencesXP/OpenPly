@@ -92,9 +92,10 @@ impl PracticeBackend {
             if practice_ids.contains(summary.id.as_str()) {
                 continue;
             }
-            let relevant = wanted.values().flatten().any(|(_, started)| {
-                source_started_before(summary.started_at, *started)
-            });
+            let relevant = wanted
+                .values()
+                .flatten()
+                .any(|(_, started)| source_started_before(summary.started_at, *started));
             if !relevant {
                 continue;
             }

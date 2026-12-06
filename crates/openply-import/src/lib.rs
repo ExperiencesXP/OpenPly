@@ -102,7 +102,10 @@ mod tests {
 
     #[test]
     fn usernames_become_one_encoded_path_segment() {
-        assert_eq!(username_segment("Magnus_Carlsen-1").unwrap(), "Magnus_Carlsen-1");
+        assert_eq!(
+            username_segment("Magnus_Carlsen-1").unwrap(),
+            "Magnus_Carlsen-1"
+        );
         assert_eq!(
             username_segment("a/../../api/account?x=1#f").unwrap(),
             "a%2F..%2F..%2Fapi%2Faccount%3Fx%3D1%23f"
