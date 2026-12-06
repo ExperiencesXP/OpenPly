@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { AccuracyMethod, AccuracyReport } from '../data/types';
 import {
+  accuracyReportFor,
   aggregateAccuracy,
   expectedPointsMoveAccuracy,
   lichessMoveAccuracy,
@@ -61,5 +63,23 @@ describe('volatilityWeights', () => {
       expect(x).toBeGreaterThanOrEqual(0.5);
       expect(x).toBeLessThanOrEqual(12);
     }
+  });
+});
+
+describe('accuracyReportFor', () => {
+  const side = (overall: number) => ({ overall, opening: null, middlegame: null, endgame: null });
+  const report = (method: AccuracyMethod, overall: number): AccuracyReport =>
+    ({ method, white: side(overall), black: side(overall) });
+
+  it('picks the lichess report when it is the headline', () => {
+    const a = { accuracy: report('lichess', 80), alt_accuracy: report('chess_com_style', 70) };
+    expect(accuracyReportFor(a, 'lichess').white.overall).toBe(80);
+    expect(accuracyReportFor(a, 'chess_com_style').white.overall).toBe(70);
+  });
+
+  it('picks by method when the game was graded with chess.com-style as the headline', () => {
+    const a = { accuracy: report('chess_com_style', 70), alt_accuracy: report('lichess', 80) };
+    expect(accuracyReportFor(a, 'lichess').white.overall).toBe(80);
+    expect(accuracyReportFor(a, 'chess_com_style').white.overall).toBe(70);
   });
 });

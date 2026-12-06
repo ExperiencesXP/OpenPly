@@ -1,6 +1,7 @@
 import { riskyMove, type RiskyMove } from '../logic/risky';
 import { Chess } from 'chess.js';
 import { accuracyReports } from '../data/derive';
+import { accuracyReportFor } from '../logic/accuracy';
 import { legalDests } from '../data/chessutil';
 import {
   retryEligible,
@@ -231,7 +232,7 @@ export function accuracyFor(
 ): { report: AccuracyReport; adjusted: AccuracyReport | null } | null {
   if (!s.bundle) return null;
   const a = s.bundle.analysis;
-  const report = s.settings.accuracy_method === 'lichess' ? a.accuracy : a.alt_accuracy;
+  const report = accuracyReportFor(a, s.settings.accuracy_method);
   if (s.retried.length === 0) return { report, adjusted: null };
   const plies = a.plies.map((p) =>
     s.retried.includes(p.ply) ? { ...p, class: 'best' as const, ep_loss: 0, move_accuracy: 100 } : p,

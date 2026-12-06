@@ -1,4 +1,19 @@
-import type { Color } from '../data/types';
+import type { AccuracyMethod, AccuracyReport, Color } from '../data/types';
+
+/**
+ * The report computed with `method`. The backend stores the method that was selected at grading
+ * time as `accuracy` and the other as `alt_accuracy`, so which slot holds which depends on the
+ * game; each report carries its own `method`. Falls back to the slot order the default
+ * (`lichess`) setting produces when neither report is tagged with `method`.
+ */
+export function accuracyReportFor(
+  analysis: { accuracy: AccuracyReport; alt_accuracy: AccuracyReport },
+  method: AccuracyMethod,
+): AccuracyReport {
+  if (analysis.accuracy.method === method) return analysis.accuracy;
+  if (analysis.alt_accuracy.method === method) return analysis.alt_accuracy;
+  return method === 'lichess' ? analysis.accuracy : analysis.alt_accuracy;
+}
 
 /**
  * Lichess per-move accuracy (published formula incl. the +1 uncertainty term), win percents are
