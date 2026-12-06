@@ -236,3 +236,51 @@ async fn a_rate_limited_server_stops_the_seed_without_retrying() {
     assert!(evals.is_empty());
     assert!(cache.is_empty(), "a 429 is not cached as a miss");
 }
+
+#[tokio::test]
+async fn an_answer_for_another_position_is_refused_and_not_cached() {
+    // The server answers the start position's entry whatever was asked.
+    let server = Server::start(|_: &Recorded| Response::json(START_BODY)).await;
+    let client = immediate(&server.base);
+    assert!(matches!(
+        client.lookup(AFTER_E4, 3).await,
+        Err(CloudError::Format(_))
+    ));
+
+    let seeder = CloudSeeder::new(immediate(&server.base));
+    let cache = MemoryCache::new();
+    let (evals, stats) = seeder.seed(&[AFTER_E4.to_string()], &cache, 1_000).await;
+    assert!(evals.is_empty());
+    assert_eq!(stats.hits, 0);
+    assert_eq!(cache.len(), 0, "a refused answer is never cached");
+}
+
+#[tokio::test]
+async fn illegal_moves_never_reach_a_seed() {
+    let body = r#"{"fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1","knodes":1,"depth":99999,"pvs":[{"moves":"e2e4 e7e5","cp":5},{"moves":"e7e5 g1f3 h8h1","cp":22}]}"#;
+    let server = Server::start(move |_: &Recorded| Response::json(body)).await;
+    let client = immediate(&server.base);
+    let Lookup::Hit(eval) = client.lookup(AFTER_E4, 3).await.unwrap() else {
+        panic!("one variation is playable");
+    };
+    assert_eq!(eval.pvs.len(), 1, "the variation starting with White's move is dropped");
+    assert_eq!(eval.pvs[0].moves, "e7e5 g1f3");
+    assert_eq!(eval.depth, openply_cloud::MAX_CLOUD_DEPTH);
+}
+
+#[tokio::test]
+async fn an_oversized_body_is_refused() {
+    let huge = format!(
+        r#"{{"fen":"{AFTER_E4}","knodes":1,"depth":40,"pvs":[{{"moves":"{}","cp":1}}]}}"#,
+        "e7e5 ".repeat(100_000)
+    );
+    let server = Server::start(move |_: &Recorded| Response::json(huge.clone())).await;
+    let client = immediate(&server.base);
+    match client.lookup(AFTER_E4, 3).await {
+        Err(CloudError::Format(message)) => {
+            assert!(message.contains("more than"), "{message}");
+            assert!(message.len() < 300, "the body is never echoed whole");
+        }
+        other => panic!("expected a size refusal, got {other:?}"),
+    }
+}

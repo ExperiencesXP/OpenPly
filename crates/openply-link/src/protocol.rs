@@ -171,13 +171,25 @@ impl From<openply_core::CoreError> for RequestError {
 }
 
 impl From<openply_engine::EngineError> for RequestError {
+    /// Engine failures name the binary and the OS error; those details go to the host log, and the
+    /// extension gets a sentence without local paths.
     fn from(error: openply_engine::EngineError) -> RequestError {
-        match error {
-            openply_engine::EngineError::Cancelled => {
-                RequestError::new(ErrorCode::EngineError, "analysis cancelled")
+        use openply_engine::EngineError;
+        let message = match &error {
+            EngineError::Cancelled => "analysis cancelled".to_string(),
+            EngineError::NotFound(_) => {
+                "the configured engine binary was not found; check engines.json".to_string()
             }
-            other => RequestError::new(ErrorCode::EngineError, other.to_string()),
+            EngineError::Spawn(_) => {
+                "the configured engine could not be started; see the host log".to_string()
+            }
+            EngineError::Io(_) => "the engine could not be reached; see the host log".to_string(),
+            other => other.to_string(),
+        };
+        if !matches!(error, EngineError::Cancelled) {
+            tracing::warn!(%error, "engine error");
         }
+        RequestError::new(ErrorCode::EngineError, message)
     }
 }
 
@@ -214,6 +226,20 @@ pub fn done_frame(request_id: &str, done: &AnalysisDone) -> Value {
 // ---------------------------------------------------------------------------------------------
 // ids and field rules
 // ---------------------------------------------------------------------------------------------
+
+/// Longest piece of request text echoed back in an error message.
+pub const MAX_ECHO: usize = 64;
+
+/// `text` cut to [`MAX_ECHO`] characters (with an ellipsis), for echoing untrusted input in an
+/// error message without letting it grow the answer past the outbound frame limit.
+pub fn clip(text: &str) -> String {
+    if text.chars().count() <= MAX_ECHO {
+        return text.to_string();
+    }
+    let mut clipped: String = text.chars().take(MAX_ECHO).collect();
+    clipped.push('…');
+    clipped
+}
 
 /// Request ids must be `[A-Za-z0-9._:-]{1,128}`, exactly what v1 accepted.
 pub fn validate_request_id(raw: &str) -> Option<&str> {
@@ -279,8 +305,9 @@ fn check_fields(map: &Map<String, Value>, allowed: &[&str]) -> Result<(), Reques
         }
         if !allowed.contains(&key.as_str()) {
             return Err(RequestError::invalid(format!(
-                "unknown field \"{key}\" for message \"{}\"",
-                map.get("type").and_then(Value::as_str).unwrap_or("")
+                "unknown field \"{}\" for message \"{}\"",
+                clip(key),
+                clip(map.get("type").and_then(Value::as_str).unwrap_or(""))
             )));
         }
     }
@@ -584,7 +611,8 @@ pub fn parse_profile(value: &Value) -> Result<EngineProfile, RequestError> {
         }
         if !PROFILE_FIELDS.contains(&key.as_str()) {
             return Err(RequestError::invalid(format!(
-                "unknown profile field \"{key}\""
+                "unknown profile field \"{}\"",
+                clip(key)
             )));
         }
     }
@@ -602,7 +630,8 @@ pub fn parse_profile(value: &Value) -> Result<EngineProfile, RequestError> {
         Some("desktop") => openply_core::Backend::Desktop,
         Some(other) => {
             return Err(RequestError::invalid(format!(
-                "profile.backend must be \"desktop\" for this bridge, got \"{other}\""
+                "profile.backend must be \"desktop\" for this bridge, got \"{}\"",
+                clip(other)
             )));
         }
         None => return Err(RequestError::invalid("profile.backend must be \"desktop\"")),
@@ -1652,5 +1681,26 @@ mod tests {
             json!({"type":"error","requestId":"r1","code":"refused","message":"too many requests"})
         );
         assert!(error.to_frame(None)["requestId"].is_null());
+    }
+
+    #[test]
+    fn clip_keeps_short_text_and_cuts_long_text_on_a_char_boundary() {
+        assert_eq!(clip("analyze"), "analyze");
+        let long = "é".repeat(MAX_ECHO * 4);
+        let clipped = clip(&long);
+        assert_eq!(clipped.chars().count(), MAX_ECHO + 1);
+        assert!(clipped.ends_with('…'));
+    }
+
+    #[test]
+    fn engine_errors_do_not_reveal_local_paths() {
+        let error: RequestError =
+            openply_engine::EngineError::NotFound("/home/someone/engines/sf".to_string()).into();
+        assert_eq!(error.code, ErrorCode::EngineError);
+        assert!(!error.message.contains("/home/someone"));
+        let error: RequestError =
+            openply_engine::EngineError::Spawn("C:\\Users\\someone\\sf.exe: denied".to_string())
+                .into();
+        assert!(!error.message.contains("someone"));
     }
 }

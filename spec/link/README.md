@@ -34,6 +34,9 @@ spec/link/
 * A frame that is not valid JSON is answered with `malformed_message` and the connection keeps
   serving. A frame whose declared length exceeds the cap is answered with `malformed_frame` and
   the host exits.
+* An answer that would exceed the 1 MiB outbound cap is never sent half-way or dropped silently:
+  the host sends `error {code:"too_large"}` with the same `requestId` instead. Error messages that
+  echo request text (an unknown `type` or field name, for example) quote at most 64 characters.
 
 ## 2. Versioning
 
@@ -90,6 +93,12 @@ v1 rules carried over verbatim:
 * Unknown request fields → `invalid_request`. `multipv` must be 1–5, `depth` 1–64, `nodes` up to
   1e12, `movetime` up to 600 000 ms, and at least one of the three must be present.
 * At most 64 analyses in flight → `refused`; a running id cannot be reused → `duplicate_request`.
+  Of those, at most two run an engine process at a time; the rest wait their turn (a `cancel`
+  while waiting ends the stream with `done{cancelled:true}` without starting an engine).
+* `cancel` sends the engine `stop`: a running search ends promptly with `done{cancelled:true}`
+  and no `update` for the cancelled search.
+* Engine failures are reported as `engine_error` with a message that names no local path; the
+  details are in the host log.
 * One unreadable `update` must fail its stream in the extension's parser; the host never sends a
   half-formed frame.
 
@@ -187,19 +196,30 @@ During-game analysis is opt-in in OpenPly's settings (off by default).
 * `live.begin {liveId, initialFen?}` → `{type:"live.ack", liveId, accepted:true}`.
 * `live.ply {liveId, ply, san, uci?, clockMs?}` → **the same** `{type:"live.ack", liveId,
   accepted:true}` for every position. `ply` is 1-based. When `uci` is absent the host replays
-  `san` from the live game's start position; an illegal SAN is refused with `invalid_request`.
+  `san` from the live game's start position. A move that is not legal in the live game's
+  position — an illegal SAN, or a `uci` that does not apply — is refused with `invalid_request`
+  and the live game does not advance; `accepted` is never `false`.
 * `live.end {liveId, gameId, result}` → `{type:"live.ack", liveId, gameId, queued:true}`. The
-  sealed store is unsealed and the review is queued onto that game. Nothing about the game's
-  content is returned.
+  finished game must already be in the archive (send it with `archive.push` first) and a review
+  engine must be configured; otherwise the answer is `unknown_game` or `refused`, the live entry
+  is **kept**, and the extension may push the game and send `live.end` again. `queued:true` is
+  only sent once the review really is queued. Nothing about the game's content is returned.
 * `live.abandon {liveId}` → the same ack as `begin`; the entry is dropped, never revealed.
+
+**Current host behaviour.** The sealed store records the moves and queues positions for
+background analysis, but this host does not yet run a background worker: no analysis happens
+while the game is live, and the review after `live.end` analyses the whole game from scratch.
+The contract (acks only, analysis readable only after `live.end`) is unaffected; a later host
+may start analysing during the game without any wire change.
 
 Enforced in OpenPly's Rust core: the only way to read a live game's analysis is `live.end`, which
 consumes the entry. Before that, no score, best move, arrow, class, sound or position-dependent
 progress figure exists on the wire. `crates/openply-link/tests/contract.rs` pins the acks as
 byte-identical for different positions and asserts they carry no eval-like field.
 
-If the feature is off, every `live.*` answers `disabled` — one code, no leak of whether a live
-game exists.
+If the feature is off, every `live.*` — `begin`, `ply`, `end` and `abandon` — answers
+`disabled`: one code, no leak of whether a live game exists. The host reads the setting when it
+starts, so a change in the app applies to the next connection.
 
 ## 5. PlyEval mapping (`analysis.get`)
 
@@ -268,6 +288,12 @@ works verbatim:
 `protocolVersion` in a profile is the host protocol the profile is stamped for; it must be `1`.
 `executable` must be absolute and exist; `args` are simple printable strings; option values are
 scalars. Problems are reported per profile in `hello.configErrors` and that profile is excluded.
+`configErrors` name files by their file name only (`engines.json`, `stockfish.exe`), never by
+their full local path; the full path is in the host log.
+
+**`args` are accepted but not used.** OpenPly starts engines without command-line arguments and
+configures them through UCI `options`. A non-empty `args` list is validated (so an existing
+OpenSkak config still loads) and logged as ignored.
 
 Data directory (`org.OpenPly.OpenPly`): archive `openply.sqlite` (WAL, shared with the GUI),
 `engines.json`, `logs/link.log`, and the generated native-messaging manifest.
@@ -291,12 +317,10 @@ Both placeholders used by the fixtures are documented at the top of
 `crates/openply-link/tests/transcripts.rs`: `"<version>"` matches any string and `"<clock>"`
 matches any integer, so host build numbers and wall-clock fields do not make the fixtures brittle.
 
-## 9. Known gap that needs a contract decision
+## 9. Cancellation (resolved)
 
-`openply_engine::process::Engine::analyse(&mut self, fen, limit, multipv)` has no cancellation
-token, and `stop()` needs `&mut self`, which the running task holds. The link host therefore
-reports `done{cancelled:true}` as soon as the search returns, but cannot interrupt a search that
-is already inside Stockfish. A v1 client sees a correct end state, just later than the old Node
-host managed. The fix is one added parameter (for example
-`analyse_with_cancel(fen, limit, multipv, cancel: &watch::Receiver<bool>)`) on the engine crate's
-side; nothing in this contract changes.
+Earlier hosts could not interrupt a search already inside the engine and reported
+`done{cancelled:true}` only once it returned. The host now sends the engine `stop` as soon as
+`cancel` arrives (`openply_engine::EngineHandle::stop`), so the stream ends promptly. Nothing in
+the contract changed; `crates/openply-link/tests/live_backend.rs` pins the behaviour with an
+engine that never finishes on its own.

@@ -7,19 +7,23 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::time::timeout;
 
-use crate::process::command_for;
+use crate::process::{command_for, read_line_lossy};
 use crate::uci::{EngineMessage, parse_line};
 
 /// A candidate must answer `uci` with `uciok` within this window.
 /// Generous on purpose: the first launch of a large NNUE binary under an antivirus scan or a busy
 /// machine can take several seconds, and a too-short probe silently drops a working engine.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
-/// Local development install (see docs/LANES.md).
+/// Local development install (see docs/LANES.md). Scanned in debug builds only: in a release
+/// build any local user who can create `C:\\Chess` (the default ACL of `C:\\` allows it) could plant
+/// a binary there that every other user's OpenPly would then run.
+#[cfg(debug_assertions)]
 const LOCAL_DEV_ROOT: &str = "C:/Chess/stockfish";
-/// How deep the recursive scans go before giving up.
+/// How deep the scan of [`LOCAL_DEV_ROOT`] goes before giving up.
+#[cfg(debug_assertions)]
 const MAX_SCAN_DEPTH: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,11 +59,15 @@ fn candidate_paths(explicit: Option<&Path>, exe_dir: Option<&Path>) -> Vec<PathB
         raw.extend(sidecars);
     }
 
-    // Common install locations.
-    let mut local = Vec::new();
-    scan_dir(Path::new(LOCAL_DEV_ROOT), MAX_SCAN_DEPTH, &mut local);
-    raw.extend(local);
+    // The developer install, debug builds only (see [`LOCAL_DEV_ROOT`]).
+    #[cfg(debug_assertions)]
+    {
+        let mut local = Vec::new();
+        scan_dir(Path::new(LOCAL_DEV_ROOT), MAX_SCAN_DEPTH, &mut local);
+        raw.extend(local);
+    }
 
+    // Common install locations.
     let mut program_files = Vec::new();
     for root in program_files_roots() {
         scan_dir(&root, 2, &mut program_files);
@@ -195,9 +203,12 @@ async fn probe(path: &Path) -> Option<String> {
         if stdin.write_all(b"uci\n").await.is_err() || stdin.flush().await.is_err() {
             return None;
         }
-        let mut lines = BufReader::new(stdout).lines();
+        // Lossy and length-capped, like the engine session: a non-UTF-8 `info string` before
+        // `uciok` must not hide a working engine.
+        let mut reader = BufReader::new(stdout);
+        let mut buffer = Vec::new();
         let mut name = None;
-        while let Ok(Some(line)) = lines.next_line().await {
+        while let Ok(Some(line)) = read_line_lossy(&mut reader, &mut buffer).await {
             match parse_line(&line) {
                 EngineMessage::Id { name: key, value } if key == "name" => name = Some(value),
                 EngineMessage::UciOk => return name,
@@ -310,6 +321,22 @@ mod tests {
         assert!(!found.iter().any(|candidate| candidate.path == missing));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_non_utf8_banner_does_not_hide_an_engine() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir();
+        let script = dir.path().join("stockfish-latin1");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nread line\nprintf 'info string caf\\351\\nid name Fake Fish\\nuciok\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(probe(&script).await.as_deref(), Some("Fake Fish"));
+    }
+
     #[tokio::test]
     async fn finds_the_configured_local_stockfish() {
         let Some(path) = std::env::var_os("OPENPLY_TEST_STOCKFISH") else {
@@ -340,23 +367,27 @@ mod tests {
             1
         );
 
-        // A development install under C:/Chess/stockfish is found without any explicit setting.
-        let canonical = std::fs::canonicalize(&path).unwrap();
-        if canonical
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .replace('\\', "/")
-            .starts_with("c:/chess/stockfish")
+        // A development install under C:/Chess/stockfish is found without any explicit setting
+        // (debug builds only; release builds never scan it).
+        #[cfg(debug_assertions)]
         {
-            let scanned = discover(None, None).await;
-            assert!(
-                scanned
-                    .iter()
-                    .any(|candidate| std::fs::canonicalize(&candidate.path)
-                        .map(|found| found == canonical)
-                        .unwrap_or(false)),
-                "{scanned:?}"
-            );
+            let canonical = std::fs::canonicalize(&path).unwrap();
+            if canonical
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .replace('\\', "/")
+                .starts_with("c:/chess/stockfish")
+            {
+                let scanned = discover(None, None).await;
+                assert!(
+                    scanned
+                        .iter()
+                        .any(|candidate| std::fs::canonicalize(&candidate.path)
+                            .map(|found| found == canonical)
+                            .unwrap_or(false)),
+                    "{scanned:?}"
+                );
+            }
         }
     }
 }

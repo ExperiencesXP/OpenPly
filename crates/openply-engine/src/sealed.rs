@@ -8,7 +8,9 @@
 //! * There is no Debug/Serialize impl that exposes stored evals and no public field.
 //! * Live entries are dropped (not revealed) after `abandon` or `max_age`.
 //!
-//! Background analysis runs at low priority so it never competes with the browser.
+//! The store queues positions ([`SealedStore::next_job`]) for a background worker to analyse at
+//! low priority, but no such worker is wired up yet: the link host never drains the queue, so
+//! `end` currently returns no during-game evals and the post-game review does all of the work.
 //!
 //! ```
 //! use std::time::Duration;
