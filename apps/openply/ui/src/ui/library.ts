@@ -25,6 +25,7 @@ import {
   type LibraryFilters,
   type RowAnalysis,
 } from '../logic/library';
+import { accuracyReportFor } from '../logic/accuracy';
 import { batchFacts, formatEta, rangeIds, targetDepth, toggled, type BatchFacts } from '../logic/queue';
 import { isPlayerPlatform } from '../logic/player';
 import { formatRoute, type Route } from '../logic/router';
@@ -899,7 +900,7 @@ export class LibraryView {
       const an = analysis.status === 'fulfilled' ? analysis.value : null;
       const side = g?.user_color ?? row.user_color ?? null;
       const method = this.deps.getAccuracyMethod();
-      const report = an ? (method === 'lichess' ? an.accuracy : an.alt_accuracy) : null;
+      const report = an ? accuracyReportFor(an, method) : null;
       const acc = report ? (side === 'b' ? report.black.overall : report.white.overall) : null;
       this.details.set(id, {
         white: g?.white,
