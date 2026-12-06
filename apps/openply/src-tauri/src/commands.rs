@@ -439,6 +439,8 @@ impl Backend {
         tracing::info!(archive = %path.display(), "archive opened");
         let puzzles = PuzzleStore::open(path)?;
         puzzles.ensure_starter()?;
+        // What the previous run left in the queue; re-queued once the queue exists.
+        let resume = crate::link_queue::saved_resume_state(&archive);
         let archive = Arc::new(Mutex::new(archive));
         let settings = Arc::new(SettingsCache::load(archive.clone()));
         engine.set_threads(resolve_threads(
@@ -452,6 +454,14 @@ impl Backend {
             archive.clone(),
         ));
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
+        let restored = queue.restore(&resume);
+        if restored > 0 {
+            tracing::info!(
+                games = restored,
+                paused = resume.paused,
+                "analysis queue restored"
+            );
+        }
         Ok(Backend {
             archive,
             puzzles,
@@ -2031,6 +2041,56 @@ mod tests {
             Arc::new(Silent),
         )
         .expect("backend opens")
+    }
+
+    #[test]
+    fn the_analysis_queue_survives_a_restart() {
+        use crate::queue::{BatchItem, SETTING_QUEUE_RESUME, Size};
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        {
+            // No worker runs here, so the games stay queued.
+            let backend = backend_at(&path);
+            backend.queue().request("chesscom:1", AnalysisDepth::Deep);
+            backend.queue().request_batch(
+                &[BatchItem {
+                    id: "chesscom:2".to_string(),
+                    size: Size::default(),
+                }],
+                AnalysisDepth::Maximum,
+            );
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let saved = lock(&backend.archive())
+                    .get_setting(SETTING_QUEUE_RESUME)
+                    .unwrap();
+                if saved.is_some_and(|value| {
+                    value["jobs"].as_array().is_some_and(|jobs| jobs.len() == 2)
+                }) {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the queue was never saved"
+                );
+                std::thread::yield_now();
+            }
+        }
+
+        let reopened = backend_at(&path);
+        let snapshot = reopened.queue().snapshot();
+        let queued: Vec<(&str, AnalysisDepth)> = snapshot
+            .queued
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.target))
+            .collect();
+        assert_eq!(
+            queued,
+            [
+                ("chesscom:1", AnalysisDepth::Deep),
+                ("chesscom:2", AnalysisDepth::Maximum)
+            ]
+        );
     }
 
     fn backend() -> (tempfile::TempDir, Backend) {
