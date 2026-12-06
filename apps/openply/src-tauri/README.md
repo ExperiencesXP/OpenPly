@@ -64,6 +64,15 @@ staples the `.dmg` itself and checks both with `spctl`, `codesign --verify --dee
 before uploading. DMG names carry the arch token the updater matches (`select_release_asset`). The publish job waits
 for the macOS job when it runs and goes ahead without it when it is skipped.
 
+A manual run (`workflow_dispatch`) builds a tag that already exists on the remote: push the `v*` tag first, then
+start the run with it (or from it). The tag's version must match `Cargo.toml` and `tauri.conf.json`, and it must
+still point at the built commit when the publish job runs. Only a draft release has its assets replaced; the assets of
+a published release are never overwritten, so the run fails instead. Bump the version (or delete the release) to
+publish again.
+
+Every release must ship `SHA256SUMS.txt` (or one `<asset>.sha256` per installer): the in-app updater refuses to
+install a release whose installer it cannot verify, and never installs the running version or an older one.
+
 ## Where state lives
 
 Everything is in the archive both the app and `openply-link` open:

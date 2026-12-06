@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use openply_core::GameId;
@@ -154,17 +154,22 @@ impl From<PuzzleError> for AppError {
     }
 }
 
+/// The download always comes from the built-in Lichess URL; the check keeps the transport honest
+/// (HTTPS only; plain HTTP to loopback only for the unit-test fixture).
 fn validate_download_url(raw: &str) -> Result<reqwest::Url, AppError> {
     let url = reqwest::Url::parse(raw).map_err(|error| AppError::Invalid(error.to_string()))?;
-    let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "::1"));
-    if url.scheme() != "https" && !(url.scheme() == "http" && loopback) {
+    let loopback_fixture =
+        cfg!(test) && url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1"));
+    if url.scheme() != "https" && !loopback_fixture {
         return Err(AppError::Invalid(
-            "the puzzle database URL must use HTTPS (HTTP is allowed only for local fixtures)"
-                .into(),
+            "the puzzle database URL must use HTTPS".into(),
         ));
     }
     Ok(url)
 }
+
+/// Stalled connections fail instead of hanging the download (and its Cancel button) forever.
+const DOWNLOAD_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Download only on explicit command. A `.partial` file resumes with Range; a complete file is
 /// reused for an interrupted import. Cancellation leaves either file available for the next run.
@@ -181,7 +186,11 @@ async fn download_database_files(
     if let Some(parent) = partial.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(DOWNLOAD_READ_TIMEOUT)
+        .build()
+        .map_err(|error| AppError::Import(format!("puzzle database client: {error}")))?;
     let head = client
         .head(url.clone())
         .send()
@@ -510,20 +519,27 @@ impl Backend {
         active
     }
 
+    /// Download and import the Lichess puzzle database from its built-in URL. The URL is not a
+    /// parameter: the webview cannot make the shell fetch (and keep) anything else.
     pub async fn download_puzzle_database(
-        &self,
-        url: Option<String>,
+        self: &Arc<Self>,
     ) -> Result<PuzzleImportReport, AppError> {
-        let url = url.unwrap_or_else(|| openply_puzzles::csv::LICHESS_PUZZLE_URL.to_string());
-        validate_download_url(&url)?;
-        self.puzzle_download.begin(&url)?;
+        let url = openply_puzzles::csv::LICHESS_PUZZLE_URL;
+        validate_download_url(url)?;
+        self.puzzle_download.begin(url)?;
         let result = async {
             let (partial, complete) = self.puzzle_file_paths();
-            download_database_files(&url, &partial, &complete, &self.puzzle_download).await?;
+            download_database_files(url, &partial, &complete, &self.puzzle_download).await?;
             self.puzzle_download.update(|status| {
                 status.phase = DownloadPhase::Importing;
             });
-            import_zstd(&self.puzzles, &complete, &self.puzzle_download)
+            // Millions of rows: decompress and insert on the blocking pool, not an async worker.
+            let backend = Arc::clone(self);
+            tokio::task::spawn_blocking(move || {
+                import_zstd(&backend.puzzles, &complete, &backend.puzzle_download)
+            })
+            .await
+            .map_err(|error| AppError::Import(error.to_string()))?
         }
         .await;
         match &result {
@@ -589,6 +605,19 @@ mod download_tests {
         assert_eq!(summary.inserted, 2);
         assert_eq!(store.counts().unwrap().downloaded, 2);
         assert!(store.get("00sHx").unwrap().is_some());
+    }
+
+    #[test]
+    fn only_https_puzzle_downloads_are_accepted() {
+        assert!(validate_download_url(openply_puzzles::csv::LICHESS_PUZZLE_URL).is_ok());
+        for url in [
+            "http://example.com/puzzles.zst",
+            "http://localhost:8080/puzzles.zst",
+            "http://[::1]:8080/puzzles.zst",
+            "file:///etc/passwd",
+        ] {
+            assert!(validate_download_url(url).is_err(), "{url}");
+        }
     }
 
     #[tokio::test]

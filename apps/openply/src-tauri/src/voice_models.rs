@@ -230,6 +230,9 @@ impl VoiceModels {
     async fn download_files(&self, model: &CatalogModel) -> Result<(), AppError> {
         let client = reqwest::Client::builder()
             .user_agent("OpenPly voice download")
+            .connect_timeout(std::time::Duration::from_secs(15))
+            // A stalled transfer fails instead of hanging the download (and Cancel) forever.
+            .read_timeout(std::time::Duration::from_secs(60))
             .build()
             .map_err(|e| AppError::Import(format!("voice download: {e}")))?;
         let mut done = 0_u64;
@@ -452,15 +455,19 @@ fn content_type(path: &str) -> &'static str {
 }
 
 fn percent_decode(s: &str) -> String {
+    fn hex_value(byte: u8) -> Option<u8> {
+        char::from(byte).to_digit(16).and_then(|v| u8::try_from(v).ok())
+    }
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
+        // Works on bytes, so a non-ASCII character after `%` can never split a UTF-8 sequence.
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let (Some(&high), Some(&low)) = (bytes.get(i + 1), bytes.get(i + 2))
+            && let (Some(high), Some(low)) = (hex_value(high), hex_value(low))
         {
-            out.push(v);
+            out.push(high << 4 | low);
             i += 3;
             continue;
         }
@@ -568,6 +575,11 @@ mod tests {
     fn percent_decoding_handles_escapes() {
         assert_eq!(percent_decode("a%20b%2Fc"), "a b/c");
         assert_eq!(percent_decode("plain"), "plain");
+        // A trailing escape decodes too, and a non-ASCII byte after `%` never panics.
+        assert_eq!(percent_decode("a%2F"), "a/");
+        assert_eq!(percent_decode("%aé"), "%aé");
+        assert_eq!(percent_decode("%é1"), "%é1");
+        assert_eq!(percent_decode("%"), "%");
     }
 
     /// Serve `body` once per connection on a loopback port, as the download path expects.

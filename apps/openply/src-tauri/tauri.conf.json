@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost",
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost; object-src 'none'; base-uri 'self'; form-action 'none'",
       "headers": {
         "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "credentialless"
@@ -46,6 +46,10 @@
     "shortDescription": "Local-first chess game review",
     "longDescription": "OpenPly reviews your finished chess games on your own machine: archive, engine analysis and coach notes, without sending anything to a server.",
     "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": {
+      "../../../LICENSE": "LICENSE",
+      "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" }
     },
