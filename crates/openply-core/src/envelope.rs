@@ -400,7 +400,10 @@ fn family_of(game: &Game) -> &'static str {
             if game.time_control.daily_seconds_per_move.is_some() {
                 return "daily";
             }
-            let estimate = game.time_control.initial_ms + 40 * game.time_control.increment_ms;
+            let estimate = game
+                .time_control
+                .initial_ms
+                .saturating_add(game.time_control.increment_ms.saturating_mul(40));
             if estimate < 180_000 {
                 "bullet"
             } else if estimate < 480_000 {
@@ -423,7 +426,8 @@ fn raw_time_control(initial_ms: u64, increment_ms: u64) -> String {
 }
 
 fn ms_to_seconds(ms: u64) -> u64 {
-    (ms + 500) / 1000
+    // Saturating: a PGN control such as `18446744073709552+0` parses to `u64::MAX` ms.
+    ms.saturating_add(500) / 1000
 }
 
 fn seconds_to_ms(seconds: f64, field: &str) -> Result<u64> {
@@ -572,6 +576,25 @@ mod tests {
         assert_eq!(single["format"], COLLECTION_FORMAT);
         assert_eq!(single["exportedAt"], 1_714_521_900_000i64);
         assert_eq!(single["games"][0], original["game"]);
+    }
+
+    #[test]
+    fn exporting_an_absurd_time_control_does_not_overflow() {
+        let source = fixture("openskak.game.v1.json");
+        let mut game = parse_envelope(&source, false).expect("envelope")[0]
+            .as_ref()
+            .expect("valid game")
+            .clone();
+        game.time_control.initial_ms = u64::MAX;
+        game.time_control.increment_ms = u64::MAX;
+        let exported = export_collection(std::slice::from_ref(&game), 0).expect("export");
+        let value: Value = serde_json::from_str(&exported).expect("json");
+        assert_eq!(value["games"][0]["timeControl"]["initial"], u64::MAX / 1000);
+
+        game.time_control.speed = None;
+        let exported = export_collection(&[game], 0).expect("export without a speed");
+        let value: Value = serde_json::from_str(&exported).expect("json");
+        assert_eq!(value["games"][0]["timeControl"]["family"], "classical");
     }
 
     #[test]

@@ -23,7 +23,7 @@
 use std::io::Cursor;
 use std::ops::ControlFlow;
 
-use openply_core::{Game, Line, PositionEval, Score};
+use openply_core::{Game, Line, Platform, PositionEval, Score};
 use pgn_reader::{RawComment, Reader, SanPlus, Visitor};
 
 /// Depth stamped on an imported server-analysis seed.
@@ -71,7 +71,14 @@ pub fn server_analysis_plies(pgn: &str) -> usize {
 }
 
 /// Seed evals for `game` from the analysis in its own PGN, one per annotated position.
+///
+/// Only a Lichess game is read: `[%eval …]` is also written by other tools (ChessBase, study
+/// exports, any engine at any depth) and can be typed into a pasted PGN, and the seed is trusted as
+/// a standard-depth search. Any other platform yields no seed.
 pub fn server_evals(game: &Game, depth: u16) -> Vec<PositionEval> {
+    if game.platform != Platform::Lichess {
+        return Vec::new();
+    }
     let annotations = eval_annotations(&game.pgn);
     let mut seeds = Vec::new();
     for (index, record) in game.moves.iter().enumerate() {
@@ -354,6 +361,28 @@ mod tests {
         let seeds = server_evals(&game, SERVER_ANALYSIS_DEPTH);
         assert_eq!(seeds.len(), 1);
         assert!(!seeds.iter().any(|seed| seed.fen == START_FEN));
+    }
+
+    #[test]
+    fn evals_in_a_game_from_another_platform_are_not_trusted() {
+        let pgn = "[Event \"t\"]\n[White \"a\"]\n[Black \"b\"]\n[Result \"*\"]\n\n1. e4 { [%eval 9.99] } *\n";
+        for platform in [
+            openply_core::Platform::Unknown,
+            openply_core::Platform::ChessCom,
+            openply_core::Platform::Otb,
+        ] {
+            let parsed = crate::pgn::parse_pgn(pgn, Some(platform), 0);
+            let game = parsed.into_iter().next().unwrap().expect("the PGN parses");
+            assert!(server_evals(&game, SERVER_ANALYSIS_DEPTH).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_extreme_mate_annotation_does_not_overflow() {
+        let pgn = "[Event \"t\"]\n[White \"a\"]\n[Black \"b\"]\n[Result \"*\"]\n\n1. e4 { [%eval #-2147483648] } *\n";
+        let game = game_with_pgn(pgn);
+        let seeds = server_evals(&game, SERVER_ANALYSIS_DEPTH);
+        assert_eq!(seeds[0].best().unwrap().score, Score::Mate(i32::MAX));
     }
 
     #[test]

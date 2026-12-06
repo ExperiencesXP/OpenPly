@@ -7,7 +7,7 @@
 //! their original order (Seven Tag Roster first), so a parsed game can be exported and parsed
 //! again without losing a header.
 
-use std::io::{self, BufRead, Cursor, Read};
+use std::io::{self, BufRead, Cursor};
 use std::ops::ControlFlow;
 
 use pgn_reader::{Outcome, RawComment, Reader, SanPlus, Visitor};
@@ -24,12 +24,12 @@ use openply_core::{
 use crate::{ImportError, Result};
 
 /// Parse every game in `text`. Each game is parsed independently: one bad game does not stop the
-/// rest. `platform_hint` is used when headers do not reveal the platform.
+/// rest. `platform_hint` is used when headers do not reveal the platform. Errors number games from 1.
 pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Vec<Result<Game>> {
     split_games(text)
         .iter()
         .enumerate()
-        .map(|(index, block)| parse_block(index, block, platform_hint, now_ms, false))
+        .map(|(index, block)| parse_block(index + 1, block, platform_hint, now_ms, false))
         .collect()
 }
 
@@ -37,67 +37,54 @@ pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Ve
 const MAX_GAME_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Parse tagged archive exports from a buffered stream, reporting each game as it finishes.
+///
+/// Lines may end in LF, CRLF or a lone CR. A line that is not valid UTF-8 is read as
+/// Windows-1252 (a superset of Latin-1), the encoding of most older PGN databases, so an accented
+/// name costs nothing instead of failing (and splitting) its game. Errors number games from 1.
 pub fn parse_pgn_reader(
     mut reader: impl BufRead,
     platform_hint: Option<Platform>,
     now_ms: i64,
     mut on_game: impl FnMut(Result<Game>),
 ) -> io::Result<()> {
+    let limit = usize::try_from(MAX_GAME_BYTES).unwrap_or(usize::MAX);
     let mut buffer = Vec::new();
     let mut game = String::new();
     let mut index = 0;
-    let mut movetext = false;
-    let mut comment = false;
+    let mut splitter = GameSplitter::default();
     let mut malformed = None;
     let mut first_line = true;
     loop {
         buffer.clear();
-        let size = (&mut reader)
-            .take(MAX_GAME_BYTES + 1)
-            .read_until(b'\n', &mut buffer)?;
-        if size == 0 {
+        let read = read_pgn_line(&mut reader, &mut buffer, limit)?;
+        if read.consumed == 0 {
             break;
         }
-        if size as u64 > MAX_GAME_BYTES {
-            malformed = Some("PGN line exceeds 8 MiB");
-            movetext = true;
-            if !buffer.ends_with(b"\n") {
-                reader.skip_until(b'\n')?;
-            }
-            continue;
-        }
-        let Ok(line) = std::str::from_utf8(&buffer) else {
-            malformed = Some("PGN is not UTF-8");
-            movetext = true;
-            continue;
-        };
-        let line = if first_line {
+        let decoded = decode_pgn_line(&buffer);
+        let mut line: &str = &decoded;
+        if first_line {
             first_line = false;
-            line.trim_start_matches('\u{feff}')
-        } else {
-            line
-        };
+            line = line.trim_start_matches('\u{feff}');
+        }
         if line.starts_with('%') {
             continue;
         }
-        let tagged = !comment && is_header_line(line);
-        if tagged && movetext {
+        if splitter.starts_new_game(line) {
             emit_stream_game(
                 &game, malformed, &mut index, platform_hint, now_ms, &mut on_game,
             );
             game.clear();
             malformed = None;
-            movetext = false;
         }
-        if !tagged && !line.trim().is_empty() {
-            movetext = true;
-            comment = pgn_comment_at_end(line, comment);
+        if read.too_long {
+            malformed = Some("PGN line exceeds 8 MiB");
         }
-        if game.len().saturating_add(size) as u64 > MAX_GAME_BYTES {
+        if game.len().saturating_add(line.len() + 1) as u64 > MAX_GAME_BYTES {
             malformed = Some("PGN game exceeds 8 MiB");
         }
         if malformed.is_none() {
             game.push_str(line);
+            game.push('\n');
         }
     }
     emit_stream_game(
@@ -121,7 +108,7 @@ fn emit_stream_game(
         }));
     } else if !game.trim().is_empty() {
         on_game(parse_block(
-            *index,
+            *index + 1,
             game.trim(),
             platform_hint,
             now_ms,
@@ -133,17 +120,184 @@ fn emit_stream_game(
     *index += 1;
 }
 
-// A tag-like line inside a multiline annotation belongs to the current game.
-fn pgn_comment_at_end(line: &str, mut comment: bool) -> bool {
-    for byte in line.bytes() {
-        match (comment, byte) {
-            (false, b';') => break,
-            (false, b'{') => comment = true,
-            (true, b'}') => comment = false,
-            _ => {}
+/// What [`read_pgn_line`] read.
+struct LineRead {
+    /// Bytes taken from the reader, terminator included (0 at the end of the input).
+    consumed: usize,
+    /// The line was longer than the limit; only its first `limit` bytes were kept.
+    too_long: bool,
+}
+
+/// Read one line ending in LF, CRLF or a lone CR into `line`, without its terminator. A longer
+/// line than `limit` is still consumed to its end, but only `limit` bytes of it are kept.
+fn read_pgn_line(reader: &mut impl BufRead, line: &mut Vec<u8>, limit: usize) -> io::Result<LineRead> {
+    let mut read = LineRead {
+        consumed: 0,
+        too_long: false,
+    };
+    loop {
+        let (used, terminator) = {
+            let available = reader.fill_buf()?;
+            if available.is_empty() {
+                return Ok(read);
+            }
+            let end = available.iter().position(|byte| matches!(byte, b'\n' | b'\r'));
+            let content = &available[..end.unwrap_or(available.len())];
+            let room = limit.saturating_sub(line.len());
+            if content.len() > room {
+                read.too_long = true;
+            }
+            line.extend_from_slice(&content[..content.len().min(room)]);
+            match end {
+                Some(end) => (end + 1, Some(available[end])),
+                None => (available.len(), None),
+            }
+        };
+        reader.consume(used);
+        read.consumed += used;
+        match terminator {
+            Some(b'\r') => {
+                if reader.fill_buf()?.first() == Some(&b'\n') {
+                    reader.consume(1);
+                    read.consumed += 1;
+                }
+                return Ok(read);
+            }
+            Some(_) => return Ok(read),
+            None => {}
         }
     }
-    comment
+}
+
+/// A line as text: UTF-8 when it is valid UTF-8, else Windows-1252.
+fn decode_pgn_line(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => std::borrow::Cow::Borrowed(text),
+        Err(_) => std::borrow::Cow::Owned(bytes.iter().map(|&byte| windows_1252(byte)).collect()),
+    }
+}
+
+/// One Windows-1252 byte as a char. 0x80-0x9F hold the typographic extras; the five bytes the
+/// code page leaves undefined map to the C1 control of the same value, as WHATWG does.
+fn windows_1252(byte: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+        '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}', '\u{017D}', '\u{008F}',
+        '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+        '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+    ];
+    match byte {
+        0x80..=0x9F => HIGH[usize::from(byte - 0x80)],
+        other => char::from(other),
+    }
+}
+
+/// Where one game ends and the next begins, line by line; shared by the in-memory and the streamed
+/// parser so both split a collection the same way.
+///
+/// A new game starts at:
+/// - the first tag pair that follows movetext (how every server export lays games out; a blank
+///   line is optional, and the movetext may continue on the tag line itself);
+/// - a move-number line (`1. d4 …`) after movetext that ended with a result token, for pasted
+///   games that carry no headers at all.
+///
+/// A `{` comment may span lines and contain tag-like text, which then belongs to the current game.
+/// A comment never closed would swallow the rest of the file, so a complete tag-pair line after a
+/// blank line ends it: that is the next game's header far more often than annotation text.
+#[derive(Default)]
+struct GameSplitter {
+    in_movetext: bool,
+    comment: bool,
+    /// The movetext read so far ends with a game-termination marker.
+    ended: bool,
+    after_blank: bool,
+}
+
+impl GameSplitter {
+    /// Feed one line (without its terminator). True when this line begins a new game, so the
+    /// lines before it form a complete block.
+    fn starts_new_game(&mut self, line: &str) -> bool {
+        if line.trim().is_empty() {
+            self.after_blank = true;
+            return false;
+        }
+        let after_blank = std::mem::replace(&mut self.after_blank, false);
+
+        if self.comment {
+            let header_after_gap = after_blank
+                && tag_line_movetext(line).is_some_and(|rest| rest.trim().is_empty());
+            if !header_after_gap {
+                self.scan(line);
+                return false;
+            }
+            self.comment = false;
+        }
+
+        if let Some(rest) = tag_line_movetext(line) {
+            let new_game = self.in_movetext;
+            self.in_movetext = false;
+            self.ended = false;
+            if !rest.trim().is_empty() {
+                self.in_movetext = true;
+                self.scan(rest);
+            }
+            return new_game;
+        }
+
+        let new_game = self.in_movetext && self.ended && starts_with_move_number(line);
+        if new_game {
+            self.ended = false;
+        }
+        self.in_movetext = true;
+        self.scan(line);
+        new_game
+    }
+
+    /// Track comments across the line and whether its last token (outside comments) is a result.
+    fn scan(&mut self, line: &str) {
+        let mut text = String::with_capacity(line.len());
+        for c in line.chars() {
+            match (self.comment, c) {
+                (false, ';') => break,
+                (false, '{') => {
+                    self.comment = true;
+                    text.push(' ');
+                }
+                (true, '}') => self.comment = false,
+                (false, other) => text.push(other),
+                (true, _) => {}
+            }
+        }
+        if self.comment {
+            return;
+        }
+        if let Some(last) = text.split_whitespace().last() {
+            self.ended = matches!(last, "1-0" | "0-1" | "1/2-1/2" | "*");
+        }
+    }
+}
+
+/// `1.`, `12...` and the like at the start of a line.
+fn starts_with_move_number(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let digits = trimmed.len() - trimmed.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    digits > 0 && trimmed[digits..].starts_with('.')
+}
+
+/// For a line that starts with a tag pair, the text after its tag pairs (empty when the line holds
+/// only tags); `None` for any other line.
+fn tag_line_movetext(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start();
+    if !is_header_line(rest) {
+        return None;
+    }
+    let mut parsed = false;
+    while let Some((_, used)) = parse_tag_pair(rest) {
+        rest = rest[used..].trim_start();
+        parsed = true;
+    }
+    // A tag line that does not even parse (an unterminated value) still counts as a header line.
+    Some(if parsed { rest } else { "" })
 }
 
 /// Text to edit for an archive record, including older records with no saved PGN.
@@ -319,6 +473,25 @@ fn parse_block(
         .unwrap_or_default()
         .trim_start();
 
+    if let Some(variant) = headers.get("Variant") {
+        let key: String = variant
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        // Other rules (Chess960, Crazyhouse, Atomic, …) would be read as standard chess whenever
+        // the moves happen to be legal, and analysed as such.
+        if !matches!(
+            key.as_str(),
+            "" | "standard" | "chess" | "normal" | "fromposition"
+        ) {
+            return Err(ImportError::Pgn {
+                index,
+                message: format!("unsupported variant \"{variant}\" (only standard chess is supported)"),
+            });
+        }
+    }
+
     let platform = detect_platform(&headers, platform_hint);
     let start_position = match headers.get("FEN") {
         Some(fen) => parse_fen(fen).ok_or_else(|| ImportError::Pgn {
@@ -438,17 +611,29 @@ struct Headers {
 }
 
 impl Headers {
+    /// Tag pairs from the top of the block. Several may share a line, and the movetext may begin
+    /// on the line of the last tag pair (`[White "a"] [Black "b"] 1. e4 …`).
     fn scan(block: &str) -> Headers {
         let mut pairs = Vec::new();
         let mut offset = 0;
         for line in block.split_inclusive('\n') {
             let body = line.trim_end_matches(['\n', '\r']);
-            if let Some(pair) = parse_header_line(body) {
+            let mut rest = body.trim_start();
+            let mut found = false;
+            while let Some((pair, used)) = parse_tag_pair(rest) {
                 pairs.push(pair);
-            } else if !body.trim().is_empty() {
-                break;
+                rest = rest[used..].trim_start();
+                found = true;
             }
-            offset += line.len();
+            if rest.is_empty() {
+                offset += line.len();
+                continue;
+            }
+            if found {
+                // `rest` is a suffix of `body`: the movetext starts there.
+                offset += body.len() - rest.len();
+            }
+            break;
         }
         Headers {
             pairs,
@@ -468,10 +653,17 @@ impl Headers {
     }
 }
 
-/// `[Name "value"]`, with `\"` and `\\` unescaped. Lines that are not a complete tag pair yield
-/// `None`.
+/// `[Name "value"]`, with `\"` and `\\` unescaped. Lines that do not start with a complete tag
+/// pair yield `None`.
+#[cfg(test)]
 fn parse_header_line(line: &str) -> Option<(String, String)> {
-    let rest = line.trim_start().strip_prefix('[')?.trim_start();
+    parse_tag_pair(line.trim_start()).map(|(pair, _)| pair)
+}
+
+/// The tag pair at the start of `text` (`[Name "value"]`, the closing `]` optional as before) and
+/// the number of bytes it spans, closing `]` included.
+fn parse_tag_pair(text: &str) -> Option<((String, String), usize)> {
+    let rest = text.strip_prefix('[')?.trim_start();
     let name_end = rest
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .unwrap_or(rest.len());
@@ -479,14 +671,19 @@ fn parse_header_line(line: &str) -> Option<(String, String)> {
         return None;
     }
     let name = rest[..name_end].to_string();
-    let mut chars = rest[name_end..].trim_start().strip_prefix('"')?.chars();
+    let quoted = rest[name_end..].trim_start().strip_prefix('"')?;
+    let mut chars = quoted.char_indices();
     let mut value = String::new();
-    while let Some(c) = chars.next() {
+    while let Some((at, c)) = chars.next() {
         match c {
-            '"' => return Some((name, value)),
+            '"' => {
+                let after = quoted[at + 1..].trim_start();
+                let tail = after.strip_prefix(']').unwrap_or(after);
+                return Some(((name, value), text.len() - tail.len()));
+            }
             '\\' => match chars.next() {
-                Some(escaped @ ('"' | '\\')) => value.push(escaped),
-                Some(other) => {
+                Some((_, escaped @ ('"' | '\\'))) => value.push(escaped),
+                Some((_, other)) => {
                     value.push('\\');
                     value.push(other);
                 }
@@ -498,30 +695,22 @@ fn parse_header_line(line: &str) -> Option<(String, String)> {
     None
 }
 
-/// Split a PGN collection into game blocks.
+/// Split a PGN collection into game blocks (see [`GameSplitter`] for where one game ends).
 ///
-/// Games are separated by the first tag pair that follows movetext, which is how every server
-/// export lays them out (a blank line is optional). `%` escape lines, a leading BOM and CRLF line
-/// endings are handled here so the rest of the parser only sees LF and plain moves.
+/// `%` escape lines, a leading BOM and CR/CRLF line endings are handled here so the rest of the
+/// parser only sees LF and plain moves.
 fn split_games(text: &str) -> Vec<String> {
     let normalized = normalize_newlines(text);
     let mut blocks = Vec::new();
     let mut current: Vec<&str> = Vec::new();
-    let mut in_movetext = false;
-    let mut comment = false;
+    let mut splitter = GameSplitter::default();
 
     for line in normalized.lines() {
         if line.starts_with('%') {
             continue;
         }
-        let is_header = !comment && is_header_line(line);
-        if is_header && in_movetext {
+        if splitter.starts_new_game(line) {
             push_block(&mut blocks, &mut current);
-            in_movetext = false;
-        }
-        if !is_header && !line.trim().is_empty() {
-            in_movetext = true;
-            comment = pgn_comment_at_end(line, comment);
         }
         current.push(line);
     }

@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 
 use crate::pgn::{parse_pgn, reidentify};
-use crate::{ImportError, Result, USER_AGENT};
+use crate::{ImportError, Result, api_client, client_or_error, username_segment};
 
 /// Published-Data API root (`https://www.chess.com/news/view/published-data-api`).
 pub const DEFAULT_BASE_URL: &str = "https://api.chess.com/pub";
@@ -19,6 +19,8 @@ pub const DEFAULT_BASE_URL: &str = "https://api.chess.com/pub";
 /// Longest `Retry-After` this client waits out. A longer one is reported as
 /// [`ImportError::RateLimited`] rather than blocking the caller for an hour.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// Whole-request bound for one archive download (on top of the client's connect/read timeouts).
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Wait used for a 429 that carries no usable `Retry-After` header.
 const FALLBACK_RETRY_AFTER: Duration = Duration::from_secs(10);
 
@@ -28,7 +30,7 @@ const ARCHIVE_OVERLAP_MS: i64 = 2 * 24 * 60 * 60 * 1000;
 
 pub struct ChessComClient {
     base: String,
-    http: reqwest::Client,
+    http: std::result::Result<reqwest::Client, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -48,10 +50,7 @@ impl ChessComClient {
     /// appended when the argument does not already end with it, so both `https://api.chess.com`
     /// and `https://api.chess.com/pub` name the same API.
     pub fn with_base_url(base: &str) -> ChessComClient {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .build()
-            .unwrap_or_default();
+        let http = api_client();
         let base = base.trim_end_matches('/');
         let base = if base.ends_with("/pub") {
             base.to_string()
@@ -165,7 +164,11 @@ impl ChessComClient {
     }
 
     async fn archives(&self, user: &str) -> Result<Vec<String>> {
-        let url = format!("{}/player/{user}/games/archives", self.base);
+        let url = format!(
+            "{}/player/{}/games/archives",
+            self.base,
+            username_segment(user)?
+        );
         let payload = match self.get_json(&url).await {
             Ok(payload) => payload,
             Err(ImportError::Http { status: 404, .. }) => {
@@ -201,10 +204,11 @@ impl ChessComClient {
     async fn get_json(&self, url: &str) -> Result<Value> {
         let mut retried = false;
         loop {
-            let response = self
-                .http
+            let response = client_or_error(&self.http)?
                 .get(url)
                 .header(ACCEPT, "application/json")
+                // A monthly archive is one JSON document: bound the whole exchange too.
+                .timeout(REQUEST_TIMEOUT)
                 .send()
                 .await
                 .map_err(|error| ImportError::Network(error.to_string()))?;
@@ -395,4 +399,48 @@ fn parse_time_class(value: &str) -> Option<Speed> {
         "correspondence" => Speed::Correspondence,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    /// A server that answers one request with 404 and reports its request line.
+    fn recording_server() -> (String, std::sync::mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut request = [0u8; 4096];
+                let read = socket.read(&mut request).unwrap_or(0);
+                let text = String::from_utf8_lossy(&request[..read]);
+                let _ = sender.send(text.lines().next().unwrap_or_default().to_string());
+                let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n");
+            }
+        });
+        (format!("http://{address}"), receiver)
+    }
+
+    #[tokio::test]
+    async fn the_username_cannot_reshape_the_request() {
+        let (base, requests) = recording_server();
+        let client = ChessComClient::with_base_url(&base);
+        let result = client
+            .fetch_games("x/../../other?y=1", &SyncOptions::default(), 0, &mut |_| {})
+            .await;
+        assert!(matches!(result, Err(ImportError::UserNotFound(_))), "{result:?}");
+        assert_eq!(
+            requests.recv().unwrap(),
+            "GET /pub/player/x%2F..%2F..%2Fother%3Fy%3D1/games/archives HTTP/1.1"
+        );
+        assert!(matches!(
+            client
+                .fetch_games("..", &SyncOptions::default(), 0, &mut |_| {})
+                .await,
+            Err(ImportError::UserNotFound(_))
+        ));
+    }
 }
