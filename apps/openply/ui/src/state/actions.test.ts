@@ -612,3 +612,79 @@ describe('Controller navigation scheduling', () => {
   });
 });
 
+
+describe('Controller settings writes (audit 05, finding 3)', () => {
+  let store: Store;
+  let ctl: Controller;
+  let live: LiveModel;
+  let calls: { settings: Record<string, unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void }[];
+
+  beforeEach(() => {
+    calls = [];
+    const source = {
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+      setSettings: vi.fn((settings: Record<string, unknown>) => new Promise((resolve, reject) => {
+        calls.push({ settings, resolve, reject });
+      })),
+    } as unknown as AppSource;
+    store = new Store(initialState(1440, 900));
+    store.set({ settings: { ...store.state.settings, show_time_per_move: false, turning_point_layer: false } });
+    live = new LiveModel(source);
+    ctl = new Controller(store, source, live);
+  });
+
+  afterEach(() => {
+    ctl.dispose();
+    live.dispose();
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it('sends one write at a time, in order, each with every change made so far', async () => {
+    const a = ctl.updateSettings({ show_time_per_move: true });
+    const b = ctl.updateSettings({ turning_point_layer: true });
+    await settle();
+    expect(calls).toHaveLength(1);
+    calls[0]!.resolve(calls[0]!.settings);
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.settings).toMatchObject({ show_time_per_move: true, turning_point_layer: true });
+    calls[1]!.resolve(calls[1]!.settings);
+    expect(await a).toBe(true);
+    expect(await b).toBe(true);
+    expect(store.state.settings).toMatchObject({ show_time_per_move: true, turning_point_layer: true });
+  });
+
+  it('a refused write undoes only its own change, not a newer one that was saved', async () => {
+    vi.spyOn(ctl, 'toast').mockImplementation(() => undefined);
+    const a = ctl.updateSettings({ show_time_per_move: true });
+    const b = ctl.updateSettings({ turning_point_layer: true });
+    await settle();
+    calls[0]!.reject(new Error('refused'));
+    expect(await a).toBe(false);
+    expect(ctl.lastSettingsError).toBe('refused');
+    expect(store.state.settings).toMatchObject({ show_time_per_move: false, turning_point_layer: true });
+    await settle();
+    // The next write goes out without the refused change.
+    expect(calls[1]!.settings).toMatchObject({ show_time_per_move: false, turning_point_layer: true });
+    calls[1]!.resolve(calls[1]!.settings);
+    expect(await b).toBe(true);
+    expect(store.state.settings).toMatchObject({ show_time_per_move: false, turning_point_layer: true });
+  });
+
+  it('an older answer does not overwrite a newer change still on its way', async () => {
+    const a = ctl.updateSettings({ show_time_per_move: true });
+    const b = ctl.updateSettings({ turning_point_layer: true });
+    await settle();
+    // The backend normalises the first write's answer: it must not roll back the second change.
+    calls[0]!.resolve({ ...calls[0]!.settings, turning_point_layer: false });
+    expect(await a).toBe(true);
+    expect(store.state.settings.turning_point_layer).toBe(true);
+    await settle();
+    calls[1]!.resolve(calls[1]!.settings);
+    await b;
+    expect(store.state.settings).toMatchObject({ show_time_per_move: true, turning_point_layer: true });
+  });
+});

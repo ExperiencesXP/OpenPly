@@ -23,6 +23,7 @@ import type { AppSource } from './data/appTypes';
 import { PreviewSource } from './data/previewSource';
 import { TauriSource, isTauri } from './data/tauriSource';
 import { documentLanguage } from './i18n';
+import { exposeDebugGlobals } from './ui/debugGlobals';
 import { Shell } from './ui/shell';
 
 // The interface language, for screen readers and hyphenation; dates and numbers follow the system locale.
@@ -42,4 +43,5 @@ const shell = new Shell(host, source);
 void shell.start();
 
 // Handy for the browser console while reviewing the design; the preview also feeds deep links here.
-(window as unknown as { openply: Shell }).openply = shell;
+// Development and the browser preview only: the desktop app does not publish it.
+if (exposeDebugGlobals()) (window as unknown as { openply: Shell }).openply = shell;
