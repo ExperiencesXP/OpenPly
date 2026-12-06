@@ -25,6 +25,8 @@
 use openply_core::{Backend, PositionEval, Score};
 use serde::{Deserialize, Serialize};
 
+use crate::validate;
+
 /// One principal variation of a cloud eval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudPv {
@@ -84,15 +86,24 @@ impl CloudEval {
     /// key the caller used is the one that is kept. Variations with no moves or no score are
     /// dropped; a payload with no usable variation yields a `PositionEval` with no lines, which the
     /// engine crate treats as "not analysed".
+    ///
+    /// Only the legal prefix of each variation is kept (played from `fen`), so an entry cached
+    /// before answers were checked cannot seed an illegal move either; a FEN that does not parse
+    /// yields no lines.
     pub fn to_position_eval(&self, fen: &str, multipv: u16) -> PositionEval {
         let white_to_move = white_to_move(fen).unwrap_or(true);
         let width = usize::from(multipv.max(1));
+        let asked = validate::position(fen);
         let mut lines = Vec::new();
         for pv in self.pvs.iter().take(width) {
             let Some(white_pov) = pv.white_pov() else {
                 continue;
             };
-            let moves = pv.uci_moves();
+            let mut moves = pv.uci_moves();
+            let legal = asked
+                .as_ref()
+                .map_or(0, |position| validate::legal_prefix(position, &moves));
+            moves.truncate(legal);
             let Some(first) = moves.first() else {
                 continue;
             };
@@ -117,9 +128,40 @@ impl CloudEval {
         }
     }
 
-    /// The depth clamped into the domain's `u16`.
+    /// The depth clamped to [`validate::MAX_CLOUD_DEPTH`] (no real search is deeper), as the
+    /// domain's `u16`.
     pub fn depth_u16(&self) -> u16 {
-        u16::try_from(self.depth).unwrap_or(u16::MAX)
+        u16::try_from(self.depth.min(validate::MAX_CLOUD_DEPTH)).unwrap_or(u16::MAX)
+    }
+
+    /// This answer checked against the position that was asked for, ready to cache.
+    ///
+    /// Refused (`Err`) when the answer names another position, or when it carries variations but
+    /// none of them starts with a legal move. Otherwise each variation is cut to its legal prefix,
+    /// variations with no legal move or no score are dropped, and the depth is clamped.
+    pub fn checked(mut self, asked_fen: &str) -> Result<CloudEval, String> {
+        let asked = validate::position(asked_fen)
+            .ok_or_else(|| "the requested FEN is not a legal position".to_string())?;
+        if !self.fen.trim().is_empty() && !validate::same_position(&asked, &self.fen) {
+            return Err("the answer is for a different position".to_string());
+        }
+        let offered = self.pvs.len();
+        self.pvs.retain_mut(|pv| {
+            let moves = pv.uci_moves();
+            let legal = validate::legal_prefix(&asked, &moves);
+            if legal == 0 || pv.white_pov().is_none() {
+                return false;
+            }
+            if legal < moves.len() {
+                pv.moves = moves[..legal].join(" ");
+            }
+            true
+        });
+        if offered > 0 && self.pvs.is_empty() {
+            return Err("no variation starts with a legal move".to_string());
+        }
+        self.depth = self.depth.min(validate::MAX_CLOUD_DEPTH);
+        Ok(self)
     }
 }
 
@@ -140,6 +182,8 @@ mod tests {
     const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
     /// Black to move, Black mates in one (`…Qh4#`): the live API answers `mate: -1`.
     const FOOLS_MATE: &str = "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2";
+    /// White to move, `Qxf7#` mates in one.
+    const SCHOLARS_MATE: &str = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
 
     fn eval(depth: u32, pvs: Vec<CloudPv>) -> CloudEval {
         CloudEval {
@@ -215,14 +259,14 @@ mod tests {
                 mate: Some(1),
             }],
         )
-        .to_position_eval(openply_core::START_FEN, 1);
+        .to_position_eval(SCHOLARS_MATE, 1);
         assert_eq!(white.best().unwrap().score, Score::Mate(1));
 
         // A mated White (Black mates next, White to move) stays negative.
         let losing = eval(
             100,
             vec![CloudPv {
-                moves: "e1f1".into(),
+                moves: "f2f3".into(),
                 cp: None,
                 mate: Some(-3),
             }],
@@ -298,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_side_to_move_is_read_as_white() {
+    fn an_unreadable_fen_seeds_nothing() {
         let payload = eval(
             10,
             vec![CloudPv {
@@ -307,16 +351,80 @@ mod tests {
                 mate: None,
             }],
         );
-        assert_eq!(
-            payload.to_position_eval("garbage", 1).best().unwrap().score,
-            Score::Cp(20)
-        );
+        assert!(payload.to_position_eval("garbage", 1).lines.is_empty());
     }
 
     #[test]
-    fn depths_beyond_the_domain_are_clamped() {
+    fn depths_beyond_any_real_search_are_clamped() {
         let payload = eval(70_000, Vec::new());
-        assert_eq!(payload.depth_u16(), u16::MAX);
+        assert_eq!(payload.depth_u16(), 250);
+        assert_eq!(eval(245, Vec::new()).depth_u16(), 245);
+    }
+
+    #[test]
+    fn only_the_legal_prefix_of_a_variation_seeds() {
+        let payload = eval(
+            40,
+            vec![
+                // Illegal from the first move: dropped.
+                CloudPv {
+                    moves: "e1e8 e7e5".into(),
+                    cp: Some(900),
+                    mate: None,
+                },
+                // Legal, then nonsense: cut after the legal part.
+                CloudPv {
+                    moves: "d2d4 d7d5 a1a8 junk".into(),
+                    cp: Some(3),
+                    mate: None,
+                },
+            ],
+        );
+        let converted = payload.to_position_eval(openply_core::START_FEN, 3);
+        assert_eq!(converted.lines.len(), 1);
+        assert_eq!(converted.best().unwrap().pv, vec!["d2d4", "d7d5"]);
+    }
+
+    #[test]
+    fn checked_refuses_another_position_and_unplayable_answers() {
+        let mut answer = eval(
+            60,
+            vec![CloudPv {
+                moves: "e7e5 g1f3 zz".into(),
+                cp: Some(22),
+                mate: None,
+            }],
+        );
+        answer.fen = AFTER_E4.to_string();
+        let checked = answer.clone().checked(AFTER_E4).expect("same position");
+        assert_eq!(checked.pvs[0].moves, "e7e5 g1f3");
+
+        // The answer names a different position than the one asked for.
+        assert!(answer.clone().checked(openply_core::START_FEN).is_err());
+
+        // Every variation is illegal from the asked position.
+        let mut illegal = eval(
+            60,
+            vec![CloudPv {
+                moves: "e2e4".into(),
+                cp: Some(22),
+                mate: None,
+            }],
+        );
+        illegal.fen = AFTER_E4.to_string();
+        assert!(illegal.checked(AFTER_E4).is_err());
+
+        // Depth is clamped when the answer is kept.
+        let mut deep = eval(
+            90_000,
+            vec![CloudPv {
+                moves: "e2e4".into(),
+                cp: Some(20),
+                mate: None,
+            }],
+        );
+        deep.fen = openply_core::START_FEN.to_string();
+        assert_eq!(deep.checked(openply_core::START_FEN).unwrap().depth, 250);
     }
 
     #[test]

@@ -22,7 +22,7 @@
             {
               "code": "config_error",
               "path": "engines[0].executable",
-              "message": "executable not found: C:\\engines\\missing.exe"
+              "message": "executable not found: missing.exe"
             }
           ],
           "capabilities": [

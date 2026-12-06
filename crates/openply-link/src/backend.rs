@@ -48,6 +48,12 @@ pub const SETTING_ENGINE_PROFILE: &str = "engine.profile_id";
 pub const SETTING_ACCURACY_METHOD: &str = "accuracy_method";
 /// How long a computed insights report is reused while the archive's counts do not move.
 pub const INSIGHTS_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+/// Most engine processes v1 `analyze` runs at once. Further requests (up to the protocol's
+/// in-flight limit) wait for a slot, so a burst of requests cannot start dozens of full-strength
+/// engines; a waiting request can still be cancelled.
+pub const MAX_ANALYZE_ENGINES: usize = 2;
+/// Most whole-game reviews (queued by `live.end`) analysed at once; the rest wait their turn.
+pub const MAX_REVIEW_ENGINES: usize = 1;
 
 /// One validated engine: the stamp the extension sees and the launch data it never sees.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,10 +103,13 @@ impl EnginesConfig {
             Ok(raw) => EnginesConfig::parse(&raw, path),
             Err(error) => EnginesConfig {
                 engines: Vec::new(),
-                errors: vec![ConfigError::new(
-                    path.to_string_lossy(),
-                    format!("config file could not be read ({error})"),
-                )],
+                errors: vec![{
+                    tracing::warn!(path = %path.display(), %error, "engines.json could not be read");
+                    ConfigError::new(
+                        file_label(path),
+                        format!("config file could not be read ({})", error.kind()),
+                    )
+                }],
             },
         }
     }
@@ -113,7 +122,7 @@ impl EnginesConfig {
                 return EnginesConfig {
                     engines: Vec::new(),
                     errors: vec![ConfigError::new(
-                        path.to_string_lossy(),
+                        file_label(path),
                         format!("config file is not a valid engine list ({error})"),
                     )],
                 };
@@ -133,6 +142,14 @@ impl EnginesConfig {
     pub fn profile(&self, id: &str) -> Option<&ConfiguredEngine> {
         self.engines.iter().find(|engine| engine.stamp.id == id)
     }
+}
+
+/// The last component of a local path. `hello.configErrors` goes to the extension, so it names
+/// files without revealing the user's directory layout; the full path is in the host log.
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "(path)".to_string())
 }
 
 fn validate_entry(entry: EngineEntry, index: usize) -> Result<ConfiguredEngine, ConfigError> {
@@ -172,7 +189,7 @@ fn validate_entry(entry: EngineEntry, index: usize) -> Result<ConfiguredEngine, 
     if !path.is_file() {
         return Err(ConfigError::new(
             at("executable"),
-            format!("executable not found: {}", path.display()),
+            format!("executable not found: {}", file_label(&path)),
         ));
     }
     for (position, arg) in entry.args.iter().enumerate() {
@@ -202,6 +219,14 @@ fn validate_entry(entry: EngineEntry, index: usize) -> Result<ConfiguredEngine, 
                 "args entries must be simple printable strings",
             ));
         }
+    }
+    if !entry.args.is_empty() {
+        // Engines are started without command-line arguments (UCI engines are configured through
+        // `options`); `args` is validated for forward compatibility but not passed on.
+        tracing::warn!(
+            profile = %entry.id,
+            "engines.json args are not passed to the engine; use options instead"
+        );
     }
     let mut options = Vec::with_capacity(entry.options.len());
     for (name, value) in entry.options {
@@ -269,6 +294,10 @@ pub struct LiveBackend {
     /// Primary ids of games whose review this host queued (`live.end`) and has not finished.
     reviews: Arc<Mutex<HashSet<String>>>,
     insights_cache: Mutex<Option<CachedInsights>>,
+    /// Engine slots for v1 `analyze` ([`MAX_ANALYZE_ENGINES`]).
+    analyze_slots: Arc<tokio::sync::Semaphore>,
+    /// Engine slots for queued reviews ([`MAX_REVIEW_ENGINES`]).
+    review_slots: Arc<tokio::sync::Semaphore>,
 }
 
 /// The last insights computation, reused while the archive looks the same.
@@ -297,9 +326,10 @@ impl LiveBackend {
             })?;
         let mut errors = Vec::new();
         if let Err(error) = std::fs::create_dir_all(data_dir) {
+            tracing::warn!(path = %data_dir.display(), %error, "data directory could not be created");
             errors.push(ConfigError::new(
-                data_dir.to_string_lossy(),
-                format!("data directory could not be created ({error})"),
+                "dataDir",
+                format!("data directory could not be created ({})", error.kind()),
             ));
         }
         let archive_path = data_dir.join("openply.sqlite");
@@ -311,16 +341,17 @@ impl LiveBackend {
         let archive = match opened {
             Ok(Ok(archive)) => Some(archive),
             Ok(Err(error)) => {
+                tracing::warn!(path = %archive_path.display(), %error, "archive could not be opened");
                 errors.push(ConfigError::new(
-                    archive_path.to_string_lossy(),
-                    format!("archive could not be opened ({error})"),
+                    file_label(&archive_path),
+                    "archive could not be opened (see the host log)",
                 ));
                 None
             }
             Err(_) => {
                 tracing::error!("opening the archive panicked; serving without it");
                 errors.push(ConfigError::new(
-                    archive_path.to_string_lossy(),
+                    file_label(&archive_path),
                     "archive could not be opened (internal error)",
                 ));
                 None
@@ -354,6 +385,8 @@ impl LiveBackend {
             default_profile,
             reviews: Arc::new(Mutex::new(HashSet::new())),
             insights_cache: Mutex::new(None),
+            analyze_slots: Arc::new(tokio::sync::Semaphore::new(MAX_ANALYZE_ENGINES)),
+            review_slots: Arc::new(tokio::sync::Semaphore::new(MAX_REVIEW_ENGINES)),
         })
     }
 
@@ -395,9 +428,14 @@ impl LiveBackend {
         let profile = engine.stamp.clone();
         let launch = engine.launch.clone();
         let pending = PendingReview::start(Arc::clone(&self.reviews), game.id.to_string());
+        let slots = Arc::clone(&self.review_slots);
         self.runtime.spawn(async move {
             // Dropped on every exit path below, so `game.status` stops saying `queued`.
             let _pending = pending;
+            // One review engine at a time; the game reads as `queued` while it waits.
+            let Ok(_slot) = slots.acquire_owned().await else {
+                return;
+            };
             let mut engine = match Engine::start(launch).await {
                 Ok(engine) => engine,
                 Err(error) => {
@@ -411,12 +449,14 @@ impl LiveBackend {
             let analysed_game = game.clone();
             let drain = tokio::spawn(async move {
                 while let Some(progress) = progress_rx.recv().await {
-                    if let Progress::PassDone { evals, .. } = progress
-                        && let Ok(guard) = store.lock()
-                        && let Some(archive) = guard.as_ref()
-                        && let Err(error) = archive.put_game_analysis(&analysed_game, &evals, None)
-                    {
-                        tracing::warn!(%error, "could not store a review pass");
+                    if let Progress::PassDone { evals, .. } = progress {
+                        // SQLite under a std mutex: keep it off the async workers.
+                        let store = Arc::clone(&store);
+                        let game = analysed_game.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            store_analysis(&store, &game, &evals, None, "a review pass");
+                        })
+                        .await;
                     }
                 }
             });
@@ -453,12 +493,17 @@ impl LiveBackend {
                         return;
                     }
                 };
-            if let Ok(guard) = archive.lock()
-                && let Some(archive) = guard.as_ref()
-                && let Err(error) = archive.put_game_analysis(&game, &evals, Some(&analysis))
-            {
-                tracing::warn!(%error, "could not store the graded analysis");
-            }
+            let stored_game = game.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                store_analysis(
+                    &archive,
+                    &stored_game,
+                    &evals,
+                    Some(&analysis),
+                    "the graded analysis",
+                );
+            })
+            .await;
             tracing::info!(game = %game.id, profile = %profile.id, "queued review finished");
         });
     }
@@ -493,6 +538,36 @@ impl LiveBackend {
     /// Whether the sealed store accepts live data (settings opt-in, read at start-up).
     fn sealed_enabled(&self) -> bool {
         self.sealed_live
+    }
+}
+
+/// Writes evals (and, when graded, the analysis) for `game`; failures are only logged.
+fn store_analysis(
+    archive: &Mutex<Option<Archive>>,
+    game: &Game,
+    evals: &GameEvals,
+    analysis: Option<&openply_core::GameAnalysis>,
+    what: &str,
+) {
+    let guard = archive
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(archive) = guard.as_ref()
+        && let Err(error) = archive.put_game_analysis(game, evals, analysis)
+    {
+        tracing::warn!(%error, "could not store {what}");
+    }
+}
+
+/// Resolves when `cancel` reads `true` (never, if its sender goes away without cancelling).
+async fn cancelled(cancel: &mut watch::Receiver<bool>) {
+    loop {
+        if *cancel.borrow_and_update() {
+            return;
+        }
+        if cancel.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 
@@ -736,7 +811,31 @@ impl Backend for LiveBackend {
         let fen = job.params.fen.clone();
         let multipv = job.params.multipv;
         let cancels = Arc::clone(&self.cancels);
+        let slots = Arc::clone(&self.analyze_slots);
+        let mut cancel_rx = cancel_rx;
         self.runtime.spawn(async move {
+            let cancelled_done = |sink: &crate::server::FrameSink, request_id: &str| {
+                sink.send(protocol::done_frame(
+                    request_id,
+                    &AnalysisDone {
+                        best_move: None,
+                        cancelled: true,
+                        depth: None,
+                        nodes: None,
+                    },
+                ));
+            };
+            // Wait for an engine slot; a cancel while waiting ends the request without starting
+            // a process at all.
+            let slot = tokio::select! {
+                slot = Arc::clone(&slots).acquire_owned() => slot.ok(),
+                _ = cancelled(&mut cancel_rx) => None,
+            };
+            let Some(_slot) = slot else {
+                cancels.lock().expect("cancel lock").remove(&request_id);
+                cancelled_done(&sink, &request_id);
+                return;
+            };
             let mut engine = match Engine::start(engine.launch).await {
                 Ok(engine) => engine,
                 Err(error) => {
@@ -757,14 +856,24 @@ impl Backend for LiveBackend {
             let outcome = if *cancel_rx.borrow() {
                 Err(openply_engine::EngineError::Cancelled)
             } else {
-                engine.analyse(&fen, limit, multipv).await
+                // A cancel during the search sends `stop` to the engine, which answers with its
+                // `bestmove` promptly; `analyse` then reports `Cancelled`.
+                let handle = engine.handle();
+                let search = engine.analyse(&fen, limit, multipv);
+                tokio::pin!(search);
+                tokio::select! {
+                    outcome = &mut search => outcome,
+                    _ = cancelled(&mut cancel_rx) => {
+                        handle.stop();
+                        search.await
+                    }
+                }
             };
             let _ = engine.shutdown().await;
             cancels.lock().expect("cancel lock").remove(&request_id);
             match outcome {
                 Ok(eval) => {
-                    // `cancel` cannot interrupt the search itself (the engine API has no token),
-                    // so a late cancel suppresses the result and reports `cancelled`.
+                    // A cancel that lands after the search finished still suppresses the result.
                     let cancelled = *cancel_rx.borrow();
                     let pvs: Vec<PrincipalVariation> = eval
                         .lines
@@ -1047,12 +1156,22 @@ impl Backend for LiveBackend {
     }
 
     fn live_begin(&self, live_id: &str, initial_fen: &str) -> Result<(), RequestError> {
+        // With the feature off every `live.*` answers `disabled`, before anything is looked at.
+        if !self.sealed_enabled() {
+            return Err(seal_error(SealError::Disabled));
+        }
         let position = parse_position(initial_fen)?;
-        self.sealed
+        let ack = self
+            .sealed
             .lock()
             .expect("sealed lock")
             .begin(live_id, initial_fen)
             .map_err(seal_error)?;
+        if !ack.accepted {
+            return Err(RequestError::invalid(
+                "initialFen is not a usable starting position",
+            ));
+        }
         self.positions
             .lock()
             .expect("positions lock")
@@ -1061,25 +1180,59 @@ impl Backend for LiveBackend {
     }
 
     fn live_ply(&self, ply: &LivePly) -> Result<(), RequestError> {
-        if !self.sealed_live {
+        if !self.sealed_enabled() {
             return Err(seal_error(SealError::Disabled));
         }
         let uci = match &ply.uci {
             Some(uci) => uci.clone(),
             None => self.derive_uci(&ply.live_id, &ply.san)?,
         };
-        self.sealed
+        let ack = self
+            .sealed
             .lock()
             .expect("sealed lock")
             .ply(&ply.live_id, ply.ply, &uci, ply.clock_ms)
             .map_err(seal_error)?;
+        if !ack.accepted {
+            // The store refused the move (it is not legal in the live game's position) and did
+            // not advance; say so, exactly like an illegal SAN, instead of acknowledging it.
+            return Err(RequestError::invalid(format!(
+                "\"{uci}\" is not legal in the live game's position"
+            )));
+        }
         self.advance(&ply.live_id, &uci);
         Ok(())
     }
 
     fn live_end(&self, live_id: &str, game_id: &str, result: &str) -> Result<(), RequestError> {
+        if !self.sealed_enabled() {
+            return Err(seal_error(SealError::Disabled));
+        }
         self.require_archive()?;
         let id = GameId(game_id.to_string());
+        // Everything the review needs is checked *before* the live entry is consumed, so a
+        // refusal leaves it in place: the extension can push the game and send `live.end` again.
+        let Some(game) = self
+            .with_archive(|archive| archive.get_game(&id))?
+            .flatten()
+        else {
+            return Err(RequestError::new(
+                ErrorCode::UnknownGame,
+                format!(
+                    "game \"{}\" is not in the archive; push it with archive.push, then send live.end again",
+                    protocol::clip(game_id)
+                ),
+            ));
+        };
+        let engine = match &self.default_profile {
+            Some(id) => self.engine_for(id)?,
+            None => self.engines.engines.first().cloned().ok_or_else(|| {
+                RequestError::new(
+                    ErrorCode::Refused,
+                    "no engine is configured, so no review can be queued",
+                )
+            })?,
+        };
         let seed = self
             .sealed
             .lock()
@@ -1090,37 +1243,21 @@ impl Backend for LiveBackend {
             .lock()
             .expect("positions lock")
             .remove(live_id);
-        let Some(game) = self
-            .with_archive(|archive| archive.get_game(&id))?
-            .flatten()
-        else {
-            tracing::info!(
-                %game_id,
-                result,
-                "live game ended but is not in the archive; nothing to review"
-            );
-            return Ok(());
-        };
-        let engine =
-            match &self.default_profile {
-                Some(id) => self.engine_for(id),
-                None => self.engines.engines.first().cloned().ok_or_else(|| {
-                    RequestError::new(ErrorCode::Refused, "no engine is configured")
-                }),
-            };
-        match engine {
-            Ok(engine) => self.queue_analysis(game, seed, engine),
-            Err(error) => tracing::warn!(%error, "live game ended without a usable engine"),
-        }
+        tracing::info!(%game_id, result, seeded = seed.len(), "live game ended; review queued");
+        self.queue_analysis(game, seed, engine);
         Ok(())
     }
 
-    fn live_abandon(&self, live_id: &str) {
+    fn live_abandon(&self, live_id: &str) -> Result<(), RequestError> {
+        if !self.sealed_enabled() {
+            return Err(seal_error(SealError::Disabled));
+        }
         self.sealed.lock().expect("sealed lock").abandon(live_id);
         self.positions
             .lock()
             .expect("positions lock")
             .remove(live_id);
+        Ok(())
     }
 }
 
@@ -1179,6 +1316,29 @@ mod tests {
         assert_eq!(config.errors.len(), 1);
         assert_eq!(config.errors[0].code, "config_error");
         assert!(config.errors[0].path.ends_with("executable"));
+    }
+
+    #[test]
+    fn a_missing_executable_is_named_without_its_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing-engine.exe");
+        let config = EnginesConfig::parse(&fixture(&missing), Path::new("engines.json"));
+        assert_eq!(config.errors.len(), 1);
+        // The extension learns which file is missing, not where the user keeps it.
+        assert_eq!(
+            config.errors[0].message,
+            "executable not found: missing-engine.exe"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_config_is_reported_without_its_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = EnginesConfig::load(&dir.path().join("engines.json"));
+        assert_eq!(config.errors.len(), 1);
+        assert_eq!(config.errors[0].path, "engines.json");
+        let leaked = dir.path().to_string_lossy();
+        assert!(!config.errors[0].message.contains(leaked.as_ref()));
     }
 
     #[test]

@@ -2816,6 +2816,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "shakmaty",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

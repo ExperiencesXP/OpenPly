@@ -27,6 +27,7 @@ pub mod client;
 pub mod eval;
 pub mod seed;
 pub mod throttle;
+pub mod validate;
 
 pub use cache::{CachedEntry, CachedLookup, EvalCache, MISS_TTL_MS, MemoryCache, NoCache};
 pub use cdb::{CdbAll, CdbClient, CdbMove, DEFAULT_CDB_BASE_URL};
@@ -39,6 +40,7 @@ pub use throttle::{
     Clock, DEFAULT_BACKOFF_MS, DEFAULT_MIN_INTERVAL_MS, ManualClock, RateLimiter, RatePolicy,
     SystemClock,
 };
+pub use validate::MAX_CLOUD_DEPTH;
 
 use openply_core::{Backend, EngineProfile};
 

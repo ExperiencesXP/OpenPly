@@ -228,8 +228,17 @@ mod tests {
         }
     }
 
+    /// Distinct FEN strings of real positions (the start position at successive move numbers),
+    /// so the scripted `e2e4 e7e5` answers stay legal for every one of them.
     fn fens(count: usize) -> Vec<String> {
-        (0..count).map(|index| format!("fen-{index}")).collect()
+        (0..count)
+            .map(|index| {
+                format!(
+                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 {}",
+                    index + 1
+                )
+            })
+            .collect()
     }
 
     fn hit(depth: u32) -> CloudResult<Lookup> {
@@ -269,7 +278,7 @@ mod tests {
         assert_eq!(stats.evals, 3);
         assert!(!stats.stopped_early);
         assert_eq!(evals.len(), 3);
-        assert_eq!(evals[0].fen, "fen-0");
+        assert_eq!(evals[0].fen, fens(1)[0]);
         assert_eq!(evals[0].depth, 60);
         assert_eq!(cache.len(), 3, "hits are cached");
     }
@@ -290,7 +299,7 @@ mod tests {
         assert_eq!(cache.len(), 2, "the miss is cached too");
         assert_eq!(
             probe.asked(),
-            vec!["fen-0".to_string(), "fen-1".to_string()],
+            fens(2),
             "positions are asked about in game order"
         );
     }
@@ -315,7 +324,7 @@ mod tests {
     async fn cached_hits_cost_nothing_and_still_seed() {
         let cache = MemoryCache::new();
         cache.put(
-            "fen-0",
+            &fens(1)[0],
             &CachedEntry::hit(
                 CloudEval {
                     fen: String::new(),
