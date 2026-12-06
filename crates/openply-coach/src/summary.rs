@@ -40,7 +40,7 @@ pub(crate) fn summary_line(
         }];
     };
     slots.san = Some((san, uci));
-    slots.n = u64::from(ply.div_ceil(2));
+    slots.n = move_number(game, ply);
 
     let hash = copy::hash(game.id.as_str(), 0, 0x4000_0004);
     let usable: Vec<&'static str> = copy::SUMMARY
@@ -53,6 +53,20 @@ pub(crate) fn summary_line(
         .pick("summary", &usable, hash)
         .unwrap_or(copy::SUMMARY[0]);
     copy::render(template, &slots).unwrap_or_default()
+}
+
+/// The move number of 1-based `ply`, counted from the start position's fullmove number and side to
+/// move, so a game set up from a FEN with Black to move (or at move 30) is numbered correctly.
+fn move_number(game: &Game, ply: u16) -> u64 {
+    let fields: Vec<&str> = game.initial_fen.split_whitespace().collect();
+    let black_first = fields.get(1) == Some(&"b");
+    let start = fields
+        .get(5)
+        .and_then(|n| n.parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(1);
+    let offset = u64::from(ply.saturating_sub(1)) + u64::from(black_first);
+    start + offset / 2
 }
 
 /// White's expected score after every ply, so one series describes the whole game.
@@ -74,10 +88,18 @@ fn leader_text(white_ep: &[f64], perspective: &Perspective) -> String {
     let mean = white_ep.iter().sum::<f64>() / white_ep.len() as f64;
     if mean > LEANING_EP {
         let leader = perspective.of_core(Color::White);
-        format!("{} {} better for most of the game", leader.cap, leader.was())
+        format!(
+            "{} {} better for most of the game",
+            leader.cap,
+            leader.was()
+        )
     } else if mean < 1.0 - LEANING_EP {
         let leader = perspective.of_core(Color::Black);
-        format!("{} {} better for most of the game", leader.cap, leader.was())
+        format!(
+            "{} {} better for most of the game",
+            leader.cap,
+            leader.was()
+        )
     } else {
         "the game stayed balanced for a long time".to_string()
     }
@@ -116,16 +138,16 @@ fn ending_text(game: &Game, perspective: &Perspective) -> String {
         GameResult::Draw => return "the game ended in a draw".to_string(),
         GameResult::Unknown => return "the game stopped without a result".to_string(),
     };
-    let termination = game
-        .termination
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let how = if termination.contains("time") || termination.contains("forfeit") {
+    let termination = termination_reason(game.termination.as_deref().unwrap_or_default());
+    let how = if termination.contains("time forfeit")
+        || termination.contains("on time")
+        || termination.contains("timeout")
+        || termination == "time"
+    {
         " on time"
     } else if termination.contains("resign") {
         " by resignation"
-    } else if termination.contains("mate") || termination.contains("checkmate") {
+    } else if termination.contains("mate") {
         " with mate on the board"
     } else if termination.contains("abandon") {
         " after an abandoned game"
@@ -133,6 +155,20 @@ fn ending_text(game: &Game, perspective: &Perspective) -> String {
         ""
     };
     format!("{outcome}{how}")
+}
+
+/// The reason part of a PGN `Termination` value, lower-cased, without the player name chess.com
+/// puts in front ("Sometimes won by resignation" -> "by resignation"). chess.com usernames have no
+/// spaces, so the name is exactly the token before "won". Lichess values ("Time forfeit",
+/// "Normal") carry no name and are returned whole.
+fn termination_reason(raw: &str) -> String {
+    let lower = raw.to_lowercase();
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    let rest = match tokens.as_slice() {
+        [_name, "won", rest @ ..] => rest,
+        all => all,
+    };
+    rest.join(" ")
 }
 
 #[cfg(test)]
@@ -210,5 +246,41 @@ mod tests {
             ending_text(&game, &Perspective::colors()),
             "the game ended in a draw"
         );
+    }
+
+    #[test]
+    fn move_numbers_follow_the_start_position() {
+        let mut game = testkit::game_from_san("chesscom:n", &["e4", "e5"]);
+        assert_eq!(move_number(&game, 1), 1);
+        assert_eq!(move_number(&game, 2), 1);
+        assert_eq!(move_number(&game, 3), 2);
+        // Black to move at move 30: ply 1 is 30..., ply 2 is 31.
+        game.initial_fen = "4k3/8/8/8/8/8/8/4K3 b - - 0 30".to_string();
+        assert_eq!(move_number(&game, 1), 30);
+        assert_eq!(move_number(&game, 2), 31);
+        assert_eq!(move_number(&game, 3), 31);
+    }
+
+    #[test]
+    fn a_player_name_in_the_termination_does_not_decide_how_the_game_ended() {
+        let mut game = testkit::game_from_san("chesscom:t", &["e4", "e5"]);
+        game.result = GameResult::WhiteWins;
+        for (termination, expected) in [
+            ("Sometimes won by resignation", "White won by resignation"),
+            ("Mateusz won on time", "White won on time"),
+            (
+                "Timekeeper won by checkmate",
+                "White won with mate on the board",
+            ),
+            ("Time forfeit", "White won on time"),
+            ("Normal", "White won"),
+        ] {
+            game.termination = Some(termination.to_string());
+            assert_eq!(
+                ending_text(&game, &Perspective::colors()),
+                expected,
+                "{termination}"
+            );
+        }
     }
 }

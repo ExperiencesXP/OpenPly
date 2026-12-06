@@ -74,9 +74,10 @@ impl Step<'_> {
         mv.is_capture() && crate::board::capture_gain(&self.after, mv) > 0
     }
 
-    /// `12. Qh5` / `12... Qh5`.
+    /// `12. Qh5` / `12... Qh5`. The number is the position's own fullmove counter, so a game set
+    /// up from a FEN (Black to move, or a later move number) is numbered as its moves were played.
     pub fn label(&self) -> String {
-        let n = self.ply.div_ceil(2);
+        let n = self.before.fullmoves();
         if self.side == Color::White {
             format!("{n}. {}", self.san)
         } else {
@@ -140,4 +141,49 @@ pub(crate) fn replay<'a>(game: &Game, analysis: &'a GameAnalysis, window: u16) -
         pos = next;
     }
     steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step_from(fen: &str, uci: &str, san: &str, ply: u16) -> Step<'static> {
+        let before: Chess = Fen::from_ascii(fen.as_bytes())
+            .expect("fen")
+            .into_position(CastlingMode::Standard)
+            .expect("legal");
+        let mv = UciMove::from_ascii(uci.as_bytes())
+            .expect("uci")
+            .to_move(&before)
+            .expect("legal move");
+        let after = before.clone().play(mv).expect("plays");
+        Step {
+            ply,
+            side: before.turn(),
+            mv,
+            san: san.to_string(),
+            before,
+            after,
+            grade: None,
+            opponent_best_uci: None,
+            window: OPENING_WINDOW_PLIES,
+        }
+    }
+
+    #[test]
+    fn labels_use_the_positions_own_move_number() {
+        // A game set up with Black to move at move 12: its first ply is 12..., its second 13.
+        let first = step_from("4k3/8/8/8/8/8/8/4K3 b - - 0 12", "e8d8", "Kd8", 1);
+        assert_eq!(first.label(), "12... Kd8");
+        let second = step_from("3k4/8/8/8/8/8/8/4K3 w - - 1 13", "e1d1", "Kd1", 2);
+        assert_eq!(second.label(), "13. Kd1");
+        // From the standard start the numbering is unchanged.
+        let start = step_from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "e2e4",
+            "e4",
+            1,
+        );
+        assert_eq!(start.label(), "1. e4");
+    }
 }

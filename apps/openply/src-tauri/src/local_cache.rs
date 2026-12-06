@@ -43,7 +43,8 @@ impl CachedLocalEval {
         self.depth > existing.depth
             || (self.depth == existing.depth
                 && (self.multipv > existing.multipv
-                    || (self.multipv == existing.multipv && self.lines.len() > existing.lines.len())))
+                    || (self.multipv == existing.multipv
+                        && self.lines.len() > existing.lines.len())))
     }
 
     fn satisfies(&self, min_depth: u16, min_multipv: u16) -> bool {
@@ -85,7 +86,10 @@ impl MemoryStore {
 
 /// Stable fingerprint for an engine binary + weights, used to isolate cached evaluations.
 pub fn profile_cache_key(profile: &EngineProfile) -> String {
-    format!("{}:{}:{}", profile.id, profile.version, profile.weights_hash)
+    format!(
+        "{}:{}:{}",
+        profile.id, profile.version, profile.weights_hash
+    )
 }
 
 /// Shared two-tier local evaluation cache for the analysis queue.
@@ -268,11 +272,23 @@ mod tests {
         assert_eq!(hits[0].lines.len(), 3);
 
         // Deeper or wider requirement misses cleanly.
-        assert!(cache.lookup(&archive, "sf:18:hash1", &positions, 24, 3).is_empty());
-        assert!(cache.lookup(&archive, "sf:18:hash1", &positions, 18, 4).is_empty());
+        assert!(
+            cache
+                .lookup(&archive, "sf:18:hash1", &positions, 24, 3)
+                .is_empty()
+        );
+        assert!(
+            cache
+                .lookup(&archive, "sf:18:hash1", &positions, 18, 4)
+                .is_empty()
+        );
 
         // Different engine profile is completely isolated.
-        assert!(cache.lookup(&archive, "sf:18:hash2", &positions, 12, 1).is_empty());
+        assert!(
+            cache
+                .lookup(&archive, "sf:18:hash2", &positions, 12, 1)
+                .is_empty()
+        );
 
         // A fresh in-memory cache still gets L2 hits from SQLite.
         let fresh_cache = LocalEvalCache::new();
@@ -288,7 +304,11 @@ mod tests {
         let cloud = vec![eval(START_FEN, 40, 3, Some(Backend::Lichess))];
 
         cache.record(&archive, "sf:18:hash1", &cloud, 3);
-        assert!(cache.lookup(&archive, "sf:18:hash1", &positions, 12, 1).is_empty());
+        assert!(
+            cache
+                .lookup(&archive, "sf:18:hash1", &positions, 12, 1)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -311,12 +331,18 @@ mod tests {
         // Present in L1 memory.
         let positions = vec![fen.to_string()];
         assert_eq!(
-            cache.lookup(&archive, "sf:18:hash1", &positions, 18, 2).len(),
+            cache
+                .lookup(&archive, "sf:18:hash1", &positions, 18, 2)
+                .len(),
             1
         );
         // Not written to L2 SQLite.
         let fresh = LocalEvalCache::new();
-        assert!(fresh.lookup(&archive, "sf:18:hash1", &positions, 18, 2).is_empty());
+        assert!(
+            fresh
+                .lookup(&archive, "sf:18:hash1", &positions, 18, 2)
+                .is_empty()
+        );
     }
 
     #[test]

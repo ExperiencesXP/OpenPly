@@ -4,6 +4,7 @@ import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
 import { bookmarksToExportPayload, branchFromBundleBestLine, renderAnnotatedPgn } from '../logic/pgnExport';
 import { classLabel } from './format';
 import { escapeHtml, icons } from './icons';
+import { downloadPgnFile } from './pgnEditDialog';
 
 export class ExportPgnDialog {
   private bundle: ReviewBundle | null = null;
@@ -153,13 +154,7 @@ export class ExportPgnDialog {
 
   private downloadPgn(): void {
     if (!this.lastExport || !this.bundle) return;
-    const blob = new Blob([this.lastExport.pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${this.bundle.game.id.replace(/[^a-z0-9_-]+/gi, '_')}-annotated.pgn`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPgnFile(this.lastExport.pgn, `${this.bundle.game.id.replace(/[^a-z0-9_-]+/gi, '_')}-annotated.pgn`);
     this.status = 'Downloaded annotated PGN.';
     this.render();
   }

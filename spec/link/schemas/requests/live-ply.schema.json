@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/live-ply.schema.json",
   "title": "live.ply (extension -> host)",
-  "description": "One ply of a live game. The host acknowledges and stores it; it never answers with a score, move, depth or timing. uci is optional: when absent the host replays san from the live game's start position.",
+  "description": "One ply of a live game. The host acknowledges and stores it; it never answers with a score, move, depth or timing. uci is optional: when absent the host replays san from the live game's start position. A move that is not legal in the live game's position is refused with invalid_request. Refused with disabled unless the user opted in.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,7 +35,7 @@
     "san": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 15
+      "maxLength": 16
     },
     "uci": {
       "type": "string",

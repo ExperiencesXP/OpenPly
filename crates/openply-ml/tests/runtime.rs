@@ -106,7 +106,7 @@ fn deterministic_best_bypasses_missing_scores() {
     };
     // Use a model with the production feature contract for the actual bypass assertion.
     let production = Model::embedded().unwrap();
-    let prediction = production.predict(&features);
+    let prediction = production.predict(&features).unwrap();
     assert_eq!(prediction.label, "best");
     assert_eq!(prediction.probabilities[0], 1.0);
     assert!(model.predict_vector(&[0.0]).is_ok());

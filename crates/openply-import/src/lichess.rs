@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::chesscom::SyncOptions;
 use crate::pgn::{parse_pgn, reidentify};
-use crate::{ImportError, Result, USER_AGENT};
+use crate::{ImportError, Result, api_client, client_or_error, username_segment};
 
 /// Lichess API root.
 pub const DEFAULT_BASE_URL: &str = "https://lichess.org";
@@ -35,7 +35,7 @@ const EXPORT_QUERY: &str = "pgnInJson=true&clocks=true&opening=true&moves=true";
 
 pub struct LichessClient {
     base: String,
-    http: reqwest::Client,
+    http: std::result::Result<reqwest::Client, String>,
     /// Ask for Lichess's own analysis in the export (`evals=true`).
     evals: bool,
 }
@@ -46,10 +46,7 @@ impl LichessClient {
     }
 
     pub fn with_base_url(base: &str) -> LichessClient {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .build()
-            .unwrap_or_default();
+        let http = api_client();
         LichessClient {
             base: base.trim_end_matches('/').to_string(),
             http,
@@ -82,17 +79,22 @@ impl LichessClient {
         on_batch: &mut (dyn FnMut(Vec<Game>) + Send),
     ) -> Result<usize> {
         let user = normalize_username(username)?;
-        let url = self.export_url(&user, options);
+        let url = self.export_url(&user, options)?;
         let mut total = 0usize;
         let mut batch = Vec::new();
         if !reached_limit(options, total) {
-            self.read_export(self.http.get(&url), &url, &user, |value| {
-                if let Some(game) = read_game(&value, &user, now_ms) {
-                    push_game(&mut batch, game, on_batch);
-                    total += 1;
-                }
-                Ok(!reached_limit(options, total))
-            })
+            self.read_export(
+                client_or_error(&self.http)?.get(&url),
+                &url,
+                &user,
+                |value| {
+                    if let Some(game) = read_game(&value, &user, now_ms) {
+                        push_game(&mut batch, game, on_batch);
+                        total += 1;
+                    }
+                    Ok(!reached_limit(options, total))
+                },
+            )
             .await?;
         }
         if !batch.is_empty() {
@@ -116,16 +118,22 @@ impl LichessClient {
         let previous_cutoff = previous.map(|(old, _)| old).filter(|old| *old <= now_ms);
         let cutoff = previous_cutoff.map_or(cutoff, |old| old.max(cutoff));
         let snapshot = format!(
-            "{}/api/games/user/{user}?ongoing=true&finished=false&moves=false",
-            self.base
+            "{}/api/games/user/{}?ongoing=true&finished=false&moves=false",
+            self.base,
+            username_segment(&user)?
         );
         let mut pending = BTreeSet::new();
         // Take this snapshot before reading finished games. A game that finishes during or
         // after the snapshot is either in the finished export or represented by its ID here.
-        self.read_export(self.http.get(&snapshot), &snapshot, &user, |value| {
-            track_if_old(&value, cutoff, &mut pending)?;
-            Ok(true)
-        })
+        self.read_export(
+            client_or_error(&self.http)?.get(&snapshot),
+            &snapshot,
+            &user,
+            |value| {
+                track_if_old(&value, cutoff, &mut pending)?;
+                Ok(true)
+            },
+        )
         .await?;
 
         let options = SyncOptions {
@@ -135,27 +143,32 @@ impl LichessClient {
         };
         // Include active records in the dated export too: the two reads can see different
         // replicas during a finish. Active PGNs never enter the archive.
-        let url = format!("{}&ongoing=true", self.export_url(&user, &options));
+        let url = format!("{}&ongoing=true", self.export_url(&user, &options)?);
         let mut batch = Vec::new();
         let mut resolved = BTreeSet::new();
-        self.read_export(self.http.get(&url), &url, &user, |value| {
-            match value.get("status").and_then(Value::as_str) {
-                Some("created" | "started") => track_if_old(&value, cutoff, &mut pending)?,
-                Some("aborted") => {}
-                _ => {
-                    if let Some(game) = read_game(&value, &user, now_ms) {
-                        if let Some(id) = value.get("id").and_then(Value::as_str)
-                            && (pending.remove(id)
-                                || previous.is_some_and(|(_, ids)| ids.contains(id)))
-                        {
-                            resolved.insert(id.to_string());
+        self.read_export(
+            client_or_error(&self.http)?.get(&url),
+            &url,
+            &user,
+            |value| {
+                match value.get("status").and_then(Value::as_str) {
+                    Some("created" | "started") => track_if_old(&value, cutoff, &mut pending)?,
+                    Some("aborted") => {}
+                    _ => {
+                        if let Some(game) = read_game(&value, &user, now_ms) {
+                            if let Some(id) = value.get("id").and_then(Value::as_str)
+                                && (pending.remove(id)
+                                    || previous.is_some_and(|(_, ids)| ids.contains(id)))
+                            {
+                                resolved.insert(id.to_string());
+                            }
+                            push_game(&mut batch, game, on_batch);
                         }
-                        push_game(&mut batch, game, on_batch);
                     }
                 }
-            }
-            Ok(true)
-        })
+                Ok(true)
+            },
+        )
         .await?;
         if !batch.is_empty() {
             on_batch(batch);
@@ -175,8 +188,7 @@ impl LichessClient {
                     "{}/api/games/export/_ids?{EXPORT_QUERY}",
                     self.base
                 ));
-                let request = self
-                    .http
+                let request = client_or_error(&self.http)?
                     .post(&url)
                     .header(CONTENT_TYPE, "text/plain")
                     .body(ids.join(","));
@@ -257,15 +269,19 @@ impl LichessClient {
         Ok(())
     }
 
-    fn export_url(&self, user: &str, options: &SyncOptions) -> String {
-        let mut url = format!("{}/api/games/user/{user}?{EXPORT_QUERY}", self.base);
+    fn export_url(&self, user: &str, options: &SyncOptions) -> Result<String> {
+        let mut url = format!(
+            "{}/api/games/user/{}?{EXPORT_QUERY}",
+            self.base,
+            username_segment(user)?
+        );
         if let Some(since) = options.since_ms {
             url.push_str(&format!("&since={since}"));
         }
         if let Some(max) = options.max_games {
             url.push_str(&format!("&max={max}"));
         }
-        self.with_export_evals(url)
+        Ok(self.with_export_evals(url))
     }
 
     fn with_export_evals(&self, mut url: String) -> String {
@@ -433,4 +449,57 @@ fn parse_speed(value: &str) -> Option<Speed> {
         "correspondence" => Speed::Correspondence,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// A server that answers 200 and starts an NDJSON body, then goes silent without closing.
+    fn stalling_server() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut request = [0u8; 4096];
+                let _ = socket.read(&mut request);
+                let _ = socket.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\ntransfer-encoding: chunked\r\n\r\n1\r\n\n\r\n",
+                );
+                let _ = socket.flush();
+                std::thread::sleep(Duration::from_secs(30));
+            }
+        });
+        format!("http://{address}")
+    }
+
+    #[tokio::test]
+    async fn a_stalled_export_fails_instead_of_hanging() {
+        let mut client = LichessClient::with_base_url(&stalling_server());
+        client.http = crate::api_client_with(Duration::from_millis(300));
+        let started = Instant::now();
+        let result = client
+            .fetch_games("someone", &SyncOptions::default(), 0, &mut |_| {})
+            .await;
+        assert!(matches!(result, Err(ImportError::Network(_))), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_username_is_encoded_into_one_path_segment() {
+        let client = LichessClient::with_base_url("https://lichess.example");
+        let url = client
+            .export_url("x/../../api/account?max=1", &SyncOptions::default())
+            .unwrap();
+        assert!(
+            url.starts_with(
+                "https://lichess.example/api/games/user/x%2F..%2F..%2Fapi%2Faccount%3Fmax%3D1?"
+            ),
+            "{url}"
+        );
+        assert!(client.export_url("..", &SyncOptions::default()).is_err());
+    }
 }

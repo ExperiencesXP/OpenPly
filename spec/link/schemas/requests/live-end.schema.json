@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/live-end.schema.json",
   "title": "live.end (extension -> host)",
-  "description": "The live game is over: the sealed store is unsealed and its analysis is queued onto the finished game. Only acknowledgement comes back.",
+  "description": "The live game is over: the sealed store is unsealed and its analysis is queued onto the finished game. Only acknowledgement comes back. The finished game must already be archived (archive.push); otherwise the host answers unknown_game and keeps the live entry so live.end can be retried. Refused with disabled unless the user opted in.",
   "type": "object",
   "additionalProperties": false,
   "required": [

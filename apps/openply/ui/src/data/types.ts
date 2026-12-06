@@ -361,6 +361,13 @@ export interface ReviewSettings {
   update_build_dir?: string | null;
   /** Desktop shell only: optional GitHub token (only needed for private Releases or API metadata). */
   update_github_token?: string | null;
+  /**
+   * Desktop shell only, read-only: whether a GitHub token is saved. The shell never sends saved
+   * tokens to the page; `TauriSource` turns these flags into a placeholder token value.
+   */
+  has_update_github_token?: boolean;
+  /** Desktop shell only, read-only: whether a Lichess explorer token is saved. */
+  has_lichess_explorer_token?: boolean;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */

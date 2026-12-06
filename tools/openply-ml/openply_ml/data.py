@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import TypeVar
 
 FNV_OFFSET = 0xCBF29CE484222325
@@ -37,3 +39,33 @@ def split_rows(rows: Iterable[Row]) -> tuple[list[Row], list[Row]]:
         destination = held_out if is_held_out_game(row["game_id"]) else train
         destination.append(row)
     return train, held_out
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def portable_path(
+    path: Path | str,
+    *,
+    repo_root: Path = REPO_ROOT,
+    data_root: Path | str | None = None,
+) -> str:
+    """Return a path safe to commit in provenance: never an absolute, personal location.
+
+    Paths inside the repository are written repo-relative, paths inside ``$OPENPLY_DATA`` as
+    ``$OPENPLY_DATA/...`` (both with ``/`` separators), and anything else as its bare file name.
+    The recorded SHA-256 beside a path, not the path, identifies the input.
+    """
+
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        pass
+    data = data_root if data_root is not None else os.environ.get("OPENPLY_DATA")
+    if data:
+        try:
+            return "$OPENPLY_DATA/" + resolved.relative_to(Path(data).resolve()).as_posix()
+        except ValueError:
+            pass
+    return resolved.name

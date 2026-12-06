@@ -109,8 +109,8 @@ pub(crate) fn capture_on(pos: &Chess, square: Square) -> Option<(String, String)
     None
 }
 
-/// A piece of `owner` that is attacked and not adequately defended after the move: the piece the
-/// player just left hanging. Returns the piece, its square and the square of the cheapest attacker.
+/// A piece of `owner` that the other side wins material by taking (static exchange) after the
+/// move: the piece the player just left hanging. Returns the piece, its square and the square of the cheapest attacker.
 pub(crate) fn loose_piece(
     pos: &Chess,
     owner: openply_core::Color,
@@ -127,7 +127,6 @@ pub(crate) fn loose_piece(
         if attackers.is_empty() {
             continue;
         }
-        let defenders = board.attacks_to(square, owner, occupied);
         let Some((attacker_square, attacker_role)) = attackers
             .into_iter()
             .map(|s| (s, board.role_at(s)))
@@ -135,12 +134,12 @@ pub(crate) fn loose_piece(
         else {
             continue;
         };
-        let Some(attacker_role) = attacker_role else {
+        if attacker_role.is_none() {
             continue;
-        };
-        let insufficient = defenders.is_empty()
-            || (attackers.count() > defenders.count() && value(attacker_role) < value(piece.role));
-        if !insufficient {
+        }
+        // Static exchange decides "lost": an undefended piece, and a defended one attacked by
+        // something cheaper (a rook hit by a pawn), both lose material.
+        if !crate::motifs::en_prise(pos, owner.other(), square) {
             continue;
         }
         let weight = value(piece.role);
@@ -202,6 +201,17 @@ mod tests {
         assert_eq!(role, Role::Knight);
         assert_eq!(square.to_string(), "e4");
         assert_eq!(attacker.to_string(), "e1");
+    }
+
+    #[test]
+    fn loose_piece_finds_a_defended_rook_attacked_by_a_pawn() {
+        // b4 hits the rook on c5; d6 defends it, but a rook for a pawn is still a lost rook.
+        let pos = parse("4k3/8/3p4/2r5/1P6/8/8/4K3 b - - 0 1");
+        let (role, square, attacker) =
+            loose_piece(&pos, openply_core::Color::Black).expect("rook en prise to a pawn");
+        assert_eq!(role, Role::Rook);
+        assert_eq!(square.to_string(), "c5");
+        assert_eq!(attacker.to_string(), "b4");
     }
 
     #[test]

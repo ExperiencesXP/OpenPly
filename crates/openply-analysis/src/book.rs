@@ -40,8 +40,11 @@ const VOLUMES: [&str; 5] = [VOLUME_A, VOLUME_B, VOLUME_C, VOLUME_D, VOLUME_E];
 
 /// Revision stored with every game classification. Reopening an archive with an older or missing
 /// value reclassifies its games from their stored positions.
+///
+/// The `-2` suffix marks the index fix for castling: earlier builds skipped every `O-O`/`O-O-O`
+/// token as if it were a result, which dropped or mis-keyed every book line that castles.
 pub const OPENING_BOOK_VERSION: &str =
-    "lichess-chess-openings-48a8c0e733facfdc9a3723fe882e51ec28014074";
+    "lichess-chess-openings-48a8c0e733facfdc9a3723fe882e51ec28014074-2";
 
 pub struct OpeningBook {
     /// EPD (board, turn, castling, en passant) -> index into `openings`.
@@ -158,8 +161,7 @@ impl OpeningBook {
 fn play_pgn(start: &Chess, pgn: &str) -> Option<(Chess, u16)> {
     let mut position = start.clone();
     for token in pgn.split_whitespace() {
-        // Skip move numbers ("1.", "12...") and results ("1-0", "1/2-1/2", "*").
-        if token.contains('.') || token.contains('-') || token == "*" {
+        if !is_move_token(token) {
             continue;
         }
         let san = San::from_ascii(token.as_bytes()).ok()?;
@@ -179,9 +181,15 @@ fn play_pgn(start: &Chess, pgn: &str) -> Option<(Chess, u16)> {
 fn pgn_plies(pgn: &str) -> Option<usize> {
     let count = pgn
         .split_whitespace()
-        .filter(|token| !token.contains('.') && !token.contains('-') && *token != "*")
+        .filter(|token| is_move_token(token))
         .count();
     (count > 0).then_some(count)
+}
+
+/// Whether a PGN token is a move. Move numbers ("1.", "12...") and game results ("1-0", "0-1",
+/// "1/2-1/2", "*") are not; castling ("O-O", "O-O-O", also written with zeros) is.
+fn is_move_token(token: &str) -> bool {
+    !(token.contains('.') || matches!(token, "1-0" | "0-1" | "1/2-1/2" | "*"))
 }
 
 /// The 4-field EPD and the same key without the en passant field.
@@ -344,6 +352,70 @@ mod tests {
             "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq"
         );
         assert_eq!(epd_key("8/8/8/8/8/8/8/8 w", 4), None);
+    }
+
+    /// Every row of the bundled data set must be findable at the position its PGN reaches, with
+    /// its own ply count, except lines that end the game (Fool's Mate and the Sea-Cadet Mate).
+    #[test]
+    fn every_data_set_row_is_found_at_its_own_position() {
+        let book = OpeningBook::bundled();
+        let mut rows = 0;
+        let mut game_over = 0;
+        for source in VOLUMES {
+            for line in source.lines().skip(1) {
+                let mut fields = line.split('\t');
+                let (Some(_eco), Some(name), Some(pgn)) =
+                    (fields.next(), fields.next(), fields.next())
+                else {
+                    continue;
+                };
+                rows += 1;
+                let mut position = Chess::default();
+                let mut plies = 0u16;
+                for token in pgn.split_whitespace().filter(|token| !token.contains('.')) {
+                    let san = San::from_ascii(token.as_bytes()).expect("data set SAN parses");
+                    let mv = san.to_move(&position).expect("data set move is legal");
+                    position = position.play(mv).expect("data set move plays");
+                    plies += 1;
+                }
+                if position.is_game_over() {
+                    game_over += 1;
+                    continue;
+                }
+                let fen = Fen::from_position(&position, EnPassantMode::Legal).to_string();
+                let found = book
+                    .lookup(&fen)
+                    .unwrap_or_else(|| panic!("{name} ({pgn}) is not in the book"));
+                // Transpositions share a key and the first row wins, so only the depth of the
+                // row's own position is compared when the names agree.
+                if found.name == name {
+                    assert_eq!(found.book_plies, Some(plies), "{name} ({pgn})");
+                }
+            }
+        }
+        assert!(rows > 3800, "only {rows} rows read");
+        assert_eq!(
+            game_over, 2,
+            "Fool's Mate and the Sea-Cadet Mate end the game"
+        );
+        assert_eq!(book.len(), rows - game_over);
+    }
+
+    #[test]
+    fn castling_lines_are_indexed_after_the_castle() {
+        let book = OpeningBook::bundled();
+        let (fens, _) = play(&["e4", "e5", "Nf3", "Nc6", "Bb5", "Nf6", "O-O"]);
+        let berlin = book.lookup(&fens[6]).expect("4.O-O Berlin is named");
+        assert_eq!(berlin.name, "Ruy Lopez: Berlin Defense");
+        assert_eq!(berlin.book_plies, Some(7));
+        // Without the castles this position used to be mis-named "Wahls Defense".
+        let (fens, _) = play(&["Nf3", "Nf6", "g3", "g6", "Bg2", "Bg7", "d3", "d5"]);
+        assert_ne!(
+            book.lookup(&fens[7]).map(|o| o.name.as_str()),
+            Some("King's Indian Attack: Wahls Defense")
+        );
+        assert!(is_move_token("O-O") && is_move_token("O-O-O"));
+        assert!(!is_move_token("1-0") && !is_move_token("1/2-1/2") && !is_move_token("12..."));
     }
 
     #[test]

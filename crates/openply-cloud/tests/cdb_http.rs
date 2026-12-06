@@ -78,3 +78,35 @@ async fn unknown_is_a_cacheable_miss_not_an_error() {
     assert_eq!(stats.misses, 1);
     assert_eq!(cache.len(), 1);
 }
+
+#[tokio::test]
+async fn querypv_keeps_the_mate_distance() {
+    // 29997 is CDB's "mate in three plies" (30000 - 3): the side to move mates in two moves.
+    // The score is the provider's; only the PV is checked against the position.
+    const MATE_IN_TWO: &str = "6k1/5ppp/8/8/8/8/5PPP/R2R2K1 w - - 0 1";
+    let server = Server::start(|_: &Recorded| {
+        Response::json(r#"{"status":"ok","score":29997,"depth":30,"pv":["d1d8","a8a1"]}"#)
+    })
+    .await;
+    let client = immediate(&server.base);
+    // `a8a1` is not a legal reply here, so only the legal prefix is kept.
+    let Lookup::Hit(eval) = client.lookup(MATE_IN_TWO, 1).await.unwrap() else {
+        panic!("a hit");
+    };
+    let converted = eval.to_position_eval(MATE_IN_TWO, 1);
+    assert_eq!(converted.best().unwrap().score, Score::Mate(2));
+    assert_eq!(converted.best().unwrap().pv, vec!["d1d8"]);
+}
+
+#[tokio::test]
+async fn querypv_with_an_illegal_pv_is_refused() {
+    let server = Server::start(|_: &Recorded| {
+        Response::json(r#"{"status":"ok","score":12,"depth":30,"pv":["e7e5"]}"#)
+    })
+    .await;
+    let client = immediate(&server.base);
+    assert!(matches!(
+        client.lookup(START, 1).await,
+        Err(openply_cloud::CloudError::Format(_))
+    ));
+}

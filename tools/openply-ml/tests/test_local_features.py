@@ -116,6 +116,17 @@ class LocalFeatureTests(unittest.TestCase):
         self.assertEqual(features["best_score_cp"], 7000.0)
         self.assertEqual(features["after_score_cp"], -7000.0)
 
+    def test_mate_zero_after_a_mating_move_is_a_mover_win_for_either_colour(self) -> None:
+        # White-POV mate 0 has no sign; like features._score (and the native crates) it means the
+        # mover just delivered checkmate, so Black's mating move must not read as being mated.
+        for fen in ("8/8/8/8/8/8/3PP3/4K3 w - - 0 5", "8/8/8/8/8/8/3PP3/4K3 b - - 0 5"):
+            value = local_record(fen_before=fen)
+            value["local_after"].update(best_cp_white=None, best_mate_white=0)
+            features = local_engineered_features(value)
+            self.assertEqual(features["after_mate"], 1.0, fen)
+            self.assertEqual(features["after_score_cp"], 7000.0, fen)
+            self.assertEqual(features["after_is_mate"], 1.0, fen)
+
     def test_native_input_preserves_white_pov_scores_and_explicit_missing_lines(self) -> None:
         value = local_record(fen_before="8/8/8/8/8/8/3PP3/4K3 b - - 0 5")
         value["local_before"]["played_move"] = None

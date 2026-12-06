@@ -29,7 +29,7 @@
     },
     "fen": {
       "type": "string",
-      "maxLength": 511
+      "maxLength": 512
     },
     "multipv": {
       "type": "integer",

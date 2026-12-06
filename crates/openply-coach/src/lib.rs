@@ -5,8 +5,11 @@
 //! # What this crate promises
 //!
 //! * **Deterministic.** The same [`Game`] and [`GameAnalysis`] always produce the same notes, byte
-//!   for byte. Template choice is a stable hash of the game id and the ply, so a review never
-//!   changes its wording between sessions.
+//!   for byte, so a review never changes its wording between sessions. Template choice starts from
+//!   a stable hash of the game id and the ply, and is then nudged so the same situation does not
+//!   repeat the previous ply's sentence. A note's wording can therefore change when an *earlier*
+//!   ply of the same game is re-graded into a different situation; the notes are always produced
+//!   together, in ply order, from the whole analysis.
 //! * **Specific.** Every sentence that can name a piece or a square does, from the engine's PV and
 //!   from [`motifs`]. Generic filler is the fallback, not the default.
 //! * **Never punishing for good moves.** Positive classes are praised or described, never
@@ -146,8 +149,9 @@ pub fn game_summary_line_with_addressing(
     summary::summary_line(game, analysis, addressing)
 }
 
-/// Coach notes for every ply. Deterministic: the same inputs always give the same text; template
-/// choice varies by a hash of (game id, ply) so consecutive moves do not repeat sentences.
+/// Coach notes for every ply. Deterministic: the same inputs always give the same text. Template
+/// choice starts from a hash of (game id, ply) and skips the sentence the same situation used on
+/// the previous ply, so it also depends on the notes before it (see the crate docs).
 ///
 /// # Headline convention
 ///

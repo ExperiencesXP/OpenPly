@@ -55,7 +55,11 @@ export class TrainView {
     const section = trainSections.find((candidate) => candidate.id === id);
     if (!section) return;
     this.paintTabs();
-    this.body.innerHTML = '';
+    // Each section gets a fresh mount point: anything a previous section left on its host (a
+    // listener its cleanup missed) goes away with the old element instead of reacting to the new one.
+    const fresh = this.body.cloneNode(false) as HTMLElement;
+    this.body.replaceWith(fresh);
+    this.body = fresh;
     this.body.setAttribute('aria-labelledby', `train-tab-${id}`);
     this.cleanup = section.mount(this.body, this.deps) ?? null;
   }

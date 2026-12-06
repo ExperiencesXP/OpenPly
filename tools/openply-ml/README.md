@@ -47,6 +47,20 @@ Excluded are `game_id`, row ids, ply identity, UCI/best-UCI, SAN, FEN/position e
 names, search depth and the current label. FEN is used only to obtain the side to move during
 training; the native API accepts that as a boolean. No previous-row evaluations are required.
 
+**Dependence on the previous label.** Training uses chess.com's own label for the preceding ply as
+`prev_*`, so the model expects a reliable previous class at inference time. Measured on the held-out
+games:
+
+| `prev_*` source at inference | Agreement | Balanced recall | Blunder recall |
+| --- | ---: | ---: | ---: |
+| chess.com's true previous label (as trained and reported) | 94.72% | 87.78% | 71.79% |
+| the model's own previous prediction, reviewed sequentially | 94.72% | 87.70% | (not measured) |
+| unknown for every row (`previous_class: None`) | 92.67% | 79.28% | 9.4% |
+
+Feeding back the reviewer's own sequential labels is therefore safe, but any caller that cannot
+supply a previous class (first move after a variation, an unmapped label) loses almost all Blunder
+recall. Always pass the previous move's final label when it exists.
+
 ## Models tried
 
 `linear_*` is median-imputed, standard-scaled multinomial logistic regression. `hgb_*` is histogram
@@ -77,6 +91,12 @@ not evidence about low-rated games.
 
 Full per-class precision/recall and confusion matrices for every candidate are in
 `artifacts/candidate-metrics.json`; the selected model JSON also embeds its metrics and provenance.
+
+**Selection bias.** All ten candidates are scored on the same game-held-out 20%, and the selected
+model is chosen on that set; there is no separate validation fold inside the training games. The
+held-out figures below (and their bootstrap intervals) are therefore slightly optimistic for the
+selected model. Candidates differ by about 1 pp, so the effect is likely small, but a fresh split or
+an independent corpus is needed for an unbiased estimate.
 
 ## Selected model metrics
 
@@ -131,7 +151,11 @@ Its held-out confusion matrix is:
 
 `crates/openply-ml` embeds the 831,258-byte model and uses only serde/serde_json/thiserror. It has
 no Python, engine or ML-library dependency. `Features` documents raw inference inputs;
-`Model::predict` returns a label and probabilities ordered `[Best, *classes]`.
+`Model::predict` returns `Result<Prediction, ModelError>`: a label and probabilities ordered
+`[Best, *classes]`, or an error if the loaded model's feature order is not the chess.com contract
+or a score is not finite. Loading rejects malformed trees (cycles, backward or out-of-range
+children, unknown features) and non-finite parameters instead of panicking or hanging. Model floats
+are parsed with serde_json's `float_roundtrip`, so thresholds match Python bit for bit.
 `Model::predict_vector` is available for pre-engineered vectors and model-conformance tests.
 
 The 121 fixed validation cases include 17 mate rows, missing scores/Elo, unknown categories,

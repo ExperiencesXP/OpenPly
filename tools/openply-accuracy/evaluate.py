@@ -77,10 +77,12 @@ INVALID_RESULT = (ValueError, KeyError, TypeError, AttributeError, IndexError)
 
 def evaluate(corpus: Path, parity_bin: Path, engine: Path, work_root: Path,
              depth: int = 18, multipv: int = 3, threads: int = 2,
-             limit: int | None = None) -> dict:
+             limit: int | None = None, timeout: float | None = 3600.0) -> dict:
     games = corpus_games(corpus)
     if depth < 1 or multipv < 1 or threads not in (1, 2):
         raise ValueError("depth and multipv must be positive and threads must be 1 or 2")
+    if timeout is not None and timeout <= 0:
+        raise ValueError("timeout must be positive seconds")
     with engine.open("rb") as binary:
         engine_hash = hashlib.file_digest(binary, "sha256").hexdigest()
     request = dict(depth=depth, multipv=multipv, threads=threads, engine_sha256=engine_hash)
@@ -110,7 +112,13 @@ def evaluate(corpus: Path, parity_bin: Path, engine: Path, work_root: Path,
                 "--threads", str(threads), "--engine", str(engine),
             ]
             print(f"corpus-eval [{label}] {game_dir.name}", flush=True)
-            result = subprocess.run(command)
+            try:
+                # A stalled engine must not hang the corpus run forever: give up on this game,
+                # like any other failure, and let the end-of-run retry have one more go.
+                result = subprocess.run(command, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                print(f"corpus-eval timed out {game_dir.name} after {timeout} s", flush=True)
+                return False
             staged_evals = stage_game / "evals.json"
             if result.returncode != 0 or not staged_evals.is_file():
                 # One bad game (an engine crash, a stall) must not stop the corpus run: record it
@@ -168,9 +176,12 @@ def main() -> None:
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--timeout", type=float, default=3600.0,
+                        help="seconds allowed per game before it counts as failed (default 3600)")
     args = parser.parse_args()
     summary = evaluate(args.corpus, args.parity_bin, args.engine, args.work_root,
-                       args.depth, args.multipv, args.threads, args.limit)
+                       args.depth, args.multipv, args.threads, args.limit,
+                       args.timeout)
     if summary["failed_games"]:
         raise SystemExit(1)
 

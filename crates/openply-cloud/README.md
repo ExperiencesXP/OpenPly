@@ -42,6 +42,22 @@ and on a 429 a pause of at least a minute before trying again.
 4. `eval::CloudEval::to_position_eval` converts to `openply_core::PositionEval`: scores negated into
    the mover's point of view, mates included, `knodes` kept in `Line::nodes`, PV in UCI.
 
+Answers are not trusted blindly (`validate`, `CloudEval::checked`). Before anything is cached:
+
+* the answer's FEN must name the position that was asked about (placement, side to move,
+  castling, legal en-passant square), or it is refused as a format error and not cached;
+* every PV is cut to its legal prefix; an answer whose PVs are all unplayable is refused;
+* depth is clamped to `MAX_CLOUD_DEPTH` (250), so a bogus depth cannot make a position skip every
+  local pass;
+* bodies are capped at 256 KiB (`Content-Length` and streamed size), and logs quote at most
+  120 characters of a body.
+
+The HTTP client is built with the request timeout and the `User-Agent` above; if it cannot be
+built, lookups fail with a network error (and an error is logged) instead of falling back to a
+client without them. ChessDB `querypv` scores are taken as `±(30000 − plies)` for mates (the
+recorded `…Qh4#` answer is 29999, mate in one ply) and kept as mate distances in moves; scores
+from 20000 to 29000 are clamped centipawns.
+
 A hit whose depth is at or above a pass's depth makes that position skip the pass; an entry of
 depth 60 therefore removes the position from all three passes.
 

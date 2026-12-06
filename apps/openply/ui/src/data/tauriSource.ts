@@ -115,6 +115,39 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   }
 }
 
+/**
+ * Stands in for a saved token. The shell never sends saved tokens to the webview, only
+ * `has_*_token` flags; the settings screens only ask whether a token is set. The placeholder is
+ * never sent back: `null` tells the shell to keep the stored token.
+ */
+export const SAVED_TOKEN = '\u2022\u2022\u2022\u2022';
+
+type TokenKey = 'update_github_token' | 'lichess_explorer_token';
+const TOKEN_FLAGS: [TokenKey, 'has_update_github_token' | 'has_lichess_explorer_token'][] = [
+  ['update_github_token', 'has_update_github_token'],
+  ['lichess_explorer_token', 'has_lichess_explorer_token'],
+];
+
+/** Settings from the shell: presence flags become the placeholder token. */
+export function settingsFromShell(settings: ReviewSettings): ReviewSettings {
+  const out: ReviewSettings = { ...settings };
+  for (const [token, flag] of TOKEN_FLAGS) {
+    if (typeof out[flag] === 'boolean') out[token] = out[flag] ? SAVED_TOKEN : null;
+    delete out[flag];
+  }
+  return out;
+}
+
+/** Settings for the shell: the placeholder (and any flag) never leaves the page. */
+export function settingsForShell(settings: ReviewSettings): ReviewSettings {
+  const out: ReviewSettings = { ...settings };
+  for (const [token, flag] of TOKEN_FLAGS) {
+    if (out[token] === SAVED_TOKEN) out[token] = null;
+    delete out[flag];
+  }
+  return out;
+}
+
 export class TauriSource implements AppSource {
   readonly kind = 'tauri' as const;
   private coachAddressing: CoachAddressing = 'you';
@@ -199,17 +232,19 @@ export class TauriSource implements AppSource {
   }
 
   async getSettings(): Promise<ReviewSettings> {
-    const settings = await call<ReviewSettings>('get_settings');
+    const settings = settingsFromShell(await call<ReviewSettings>('get_settings'));
     if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
     return settings;
   }
 
   async setSettings(settings: ReviewSettings, options: SetSettingsOptions = {}): Promise<ReviewSettings> {
     if (settings.coach_addressing) this.coachAddressing = settings.coach_addressing;
-    const saved = await call<ReviewSettings>('set_settings', {
-      settings,
-      acknowledged_warning: options.acknowledgedWarning ?? null,
-    });
+    const saved = settingsFromShell(
+      await call<ReviewSettings>('set_settings', {
+        settings: settingsForShell(settings),
+        acknowledged_warning: options.acknowledgedWarning ?? null,
+      }),
+    );
     if (saved.coach_addressing) this.coachAddressing = saved.coach_addressing;
     return saved;
   }
@@ -606,7 +641,16 @@ export class TauriSource implements AppSource {
   }
 
   async onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe> {
-    return listen<DeepLinkEvent>('deep-link', (event) => handler(event.payload));
+    const unlisten = await listen<DeepLinkEvent>('deep-link', (event) => handler(event.payload));
+    // Links that arrived before this subscription (the one that launched the app) wait in the
+    // shell until asked for; from now on they arrive as events.
+    try {
+      const pending = await call<DeepLinkEvent[]>('take_pending_deep_links');
+      for (const link of pending) handler(link);
+    } catch {
+      // An older shell without the command delivers everything as events.
+    }
+    return unlisten;
   }
 
   async onUpdaterStatus(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe> {

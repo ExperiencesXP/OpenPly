@@ -28,7 +28,7 @@ from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from openply_ml.data import split_rows  # noqa: E402
+from openply_ml.data import portable_path, split_rows  # noqa: E402
 from openply_ml.export import export_histogram_model, write_model_json  # noqa: E402
 from openply_ml.features import PLAIN_CLASSES, feature_names, is_deterministic_best  # noqa: E402
 from openply_ml.metrics import classification_metrics  # noqa: E402
@@ -281,7 +281,7 @@ def main() -> None:
             exported = export_histogram_model(model, names, provenance)
             model_path = args.output_dir / f"{name}.json"
             result["model_bytes"] = write_model_json(exported, model_path)
-            result["model_path"] = str(model_path)
+            result["model_path"] = portable_path(model_path)
         summary["candidates"][name] = result
         summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         recalls = result["baseline_comparison"]["recall_points"]

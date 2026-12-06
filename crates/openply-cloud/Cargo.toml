@@ -14,6 +14,8 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
+# Checks cloud answers against the position that was asked for (PV legality, matching FEN).
+shakmaty = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

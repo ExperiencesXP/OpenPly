@@ -53,6 +53,61 @@ pub enum Route {
     },
 }
 
+/// Links that arrive before the webview listens for them.
+///
+/// The link that launched the app (and any that arrive while the UI is still starting) would be
+/// lost if emitted as an event nobody listens to yet. They wait here until the UI subscribes and
+/// calls `take_pending_deep_links`; from then on links are emitted as `deep-link` events.
+#[derive(Debug, Default)]
+pub struct DeepLinkInbox {
+    state: std::sync::Mutex<InboxState>,
+}
+
+#[derive(Debug, Default)]
+struct InboxState {
+    ready: bool,
+    pending: Vec<DeepLink>,
+}
+
+/// Most links kept while the UI starts (a flood of launches cannot grow the queue without bound).
+const MAX_PENDING_LINKS: usize = 16;
+
+impl DeepLinkInbox {
+    /// Accept a validated link: `Some` when it should be emitted now, `None` when it was queued.
+    pub fn accept(&self, link: DeepLink) -> Option<DeepLink> {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if state.ready {
+            return Some(link);
+        }
+        // The OS can report the launching link twice (as the current link and as an event).
+        if !state.pending.iter().any(|queued| queued.url == link.url)
+            && state.pending.len() < MAX_PENDING_LINKS
+        {
+            state.pending.push(link);
+        }
+        None
+    }
+
+    /// Hand the queued links to the UI, which now listens: later links are emitted directly.
+    pub fn take(&self) -> Vec<DeepLink> {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        state.ready = true;
+        std::mem::take(&mut state.pending)
+    }
+}
+
+/// A link for the log: escaped (no raw control characters or newlines) and shortened.
+pub fn for_log(raw: &str) -> String {
+    const MAX: usize = 160;
+    let escaped: String = raw.escape_debug().collect();
+    if escaped.chars().count() <= MAX {
+        escaped
+    } else {
+        let short: String = escaped.chars().take(MAX).collect();
+        format!("{short}… ({} bytes)", raw.len())
+    }
+}
+
 /// Parse a link (full `openply://…` URL, or the bare `game/<id>` form the bridge uses).
 ///
 /// Rejects control characters, whitespace, other schemes, unknown routes and malformed
@@ -266,6 +321,29 @@ pub fn percent_decode(raw: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_wait_for_the_ui_then_flow_as_events() {
+        let inbox = DeepLinkInbox::default();
+        let first = parse("openply://insights").unwrap();
+        assert_eq!(inbox.accept(first.clone()), None);
+        // The same launching link reported twice is kept once.
+        assert_eq!(inbox.accept(first.clone()), None);
+        assert_eq!(inbox.take(), vec![first]);
+        let later = parse("openply://game/lichess:abcd").unwrap();
+        assert_eq!(inbox.accept(later.clone()), Some(later));
+        assert!(inbox.take().is_empty());
+    }
+
+    #[test]
+    fn logged_links_are_escaped_and_bounded() {
+        assert_eq!(for_log("openply://x\nINFO fake"), "openply://x\\nINFO fake");
+        assert_eq!(for_log("a\nb"), "a\\nb");
+        let long = "x".repeat(1000);
+        let logged = for_log(&long);
+        assert!(logged.len() < 300, "{logged}");
+        assert!(logged.ends_with("(1000 bytes)"));
+    }
 
     #[test]
     fn parses_the_documented_routes() {

@@ -108,8 +108,9 @@ impl State {
         &mut self,
         observed: BTreeMap<String, Fingerprint>,
     ) -> Vec<(String, Fingerprint)> {
-        self.failed
-            .retain(|name, (key, at)| observed.get(name) == Some(key) && at.elapsed() < RETRY_DELAY);
+        self.failed.retain(|name, (key, at)| {
+            observed.get(name) == Some(key) && at.elapsed() < RETRY_DELAY
+        });
         let ready = observed
             .iter()
             .filter(|(name, key)| {
@@ -288,7 +289,10 @@ impl WatchedPgn {
                 Ok(Some(result)) => {
                     state.last_import = Some(WatchedPgnResult::new(name.clone(), result));
                     state.config.completed.insert(name, key);
-                    state.error = self.save(&state.config).err().map(|error| error.to_string());
+                    state.error = self
+                        .save(&state.config)
+                        .err()
+                        .map(|error| error.to_string());
                 }
                 Ok(None) => {
                     state.seen.remove(&name);
@@ -459,7 +463,10 @@ mod tests {
         assert_eq!(update.status.last_import.unwrap().inserted, 1);
 
         let restarted = WatchedPgn::new(backend.clone());
-        assert_eq!(restarted.status().folder, Some(inbox.canonicalize().unwrap()));
+        assert_eq!(
+            restarted.status().folder,
+            Some(inbox.canonicalize().unwrap())
+        );
         assert!(restarted.scan().is_none());
         assert!(restarted.scan().is_none());
         assert_eq!(backend.count_games(Default::default()).unwrap(), 1);

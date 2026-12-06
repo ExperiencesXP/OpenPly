@@ -127,6 +127,14 @@ impl EngineState {
             .collect()
     }
 
+    /// Whether `path` is one of the engines discovery found (and probed) at startup.
+    pub fn is_candidate(&self, path: &Path) -> bool {
+        self.lock()
+            .candidates
+            .iter()
+            .any(|candidate| candidate.path == path)
+    }
+
     /// Choose an explicit binary (from settings). `None` falls back to the first candidate.
     pub fn choose(&self, path: Option<PathBuf>) {
         let mut inner = self.lock();
@@ -1030,7 +1038,10 @@ async fn bounded_position(
     exact: bool,
 ) -> EngineResult<PositionEval> {
     let (depth, wait) = if exact {
-        (exact_position_depth(depth), std::time::Duration::from_secs(60))
+        (
+            exact_position_depth(depth),
+            std::time::Duration::from_secs(60),
+        )
     } else {
         (position_depth(depth), POSITION_TIMEOUT)
     };

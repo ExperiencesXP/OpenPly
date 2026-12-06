@@ -56,7 +56,8 @@ pub struct MoveJudgement {
     pub best_uci: Option<String>,
     pub best_san: Option<String>,
     pub drawing_move: Option<String>,
-    /// Extra moves to mate compared with the fastest tablebase-equivalent move.
+    /// Extra plies (half-moves) to mate compared with the fastest tablebase-equivalent move.
+    /// Lichess reports DTM in plies.
     pub dtm_cost: Option<i32>,
     /// Extra DTZ plies compared with the fastest tablebase-equivalent move.
     pub dtz_cost: Option<i32>,
@@ -162,16 +163,27 @@ pub fn best_defence(response: &TablebaseResponse) -> Option<&TablebaseMove> {
     }
 }
 
+/// Categories that are a draw under the 50-move rule, from either side's point of view. This is
+/// the app's convention everywhere else (`review_tools`, the UI's tablebase logic): a cursed win
+/// or blessed loss cannot be converted before the 50-move rule draws it.
+fn is_drawn(category: &str) -> bool {
+    matches!(category, "draw" | "cursed-win" | "blessed-loss")
+}
+
 fn keeps_goal(candidate: &TablebaseMove, goal: Goal) -> bool {
     match goal {
-        Goal::Win => candidate.category == "loss" || candidate.category == "blessed-loss",
-        Goal::Draw => candidate.category == "draw",
+        Goal::Win => candidate.checkmate || candidate.category == "loss",
+        Goal::Draw => is_drawn(&candidate.category),
         Goal::MateIn(limit) => {
-            (candidate.category == "loss" || candidate.category == "blessed-loss")
-                && (candidate.checkmate && limit == 1
-                    || candidate
+            // Lichess DTM counts plies. After the solver's move the opponent is to move, so a
+            // mate in `limit` solver moves leaves the opponent mated within 2 * (limit - 1) plies
+            // (0 plies, i.e. checkmate, for mate in one).
+            let max_plies = 2 * (i64::from(limit) - 1).max(0);
+            candidate.checkmate
+                || (candidate.category == "loss"
+                    && candidate
                         .dtm
-                        .is_some_and(|dtm| magnitude(Some(dtm)) <= i64::from(limit)))
+                        .is_some_and(|dtm| magnitude(Some(dtm)) <= max_plies))
         }
     }
 }
@@ -189,16 +201,9 @@ pub fn judge_move(
         .find(|candidate| candidate.uci == uci)
         .ok_or_else(|| PracticeError::Invalid(format!("{uci} is not a legal tablebase move")))?;
     let keeps_result = keeps_goal(played, goal);
-    let wanted = match goal {
-        Goal::Draw => "draw",
-        Goal::Win | Goal::MateIn(_) => "loss",
-    };
     let best = before
         .moves
         .iter()
-        .filter(|candidate| {
-            candidate.category == wanted || wanted == "loss" && candidate.category == "blessed-loss"
-        })
         .filter(|candidate| keeps_goal(candidate, goal))
         .min_by(|a, b| compare_resistance(a, b).then_with(|| a.uci.cmp(&b.uci)));
     let dtm_cost = best.map(|best| {
@@ -208,7 +213,7 @@ pub fn judge_move(
         (magnitude(played.dtz) - magnitude(best.dtz)).clamp(0, i64::from(i32::MAX)) as i32
     });
     let best_san = best.map(|candidate| candidate.san.clone());
-    let drawing_move = (played.category == "draw").then(|| played.san.clone());
+    let drawing_move = is_drawn(&played.category).then(|| played.san.clone());
     let feedback = if keeps_result {
         match (goal, dtm_cost) {
             (Goal::Win | Goal::MateIn(_), Some(0)) => {
@@ -217,10 +222,15 @@ pub fn judge_move(
                     played.san
                 )
             }
-            (_, Some(cost)) if cost > 0 => format!(
-                "{} keeps the result, but adds {cost} moves to the conversion.",
-                played.san
-            ),
+            (_, Some(cost)) if cost > 0 => {
+                // DTM is in plies; each extra solver move costs two of them.
+                let moves = (cost + 1) / 2;
+                let unit = if moves == 1 { "move" } else { "moves" };
+                format!(
+                    "{} keeps the result, but adds {moves} {unit} to the conversion.",
+                    played.san
+                )
+            }
             _ => format!("{} keeps the required result.", played.san),
         }
     } else {
@@ -229,8 +239,12 @@ pub fn judge_move(
             .map(|san| format!(" {san} keeps the required result."))
             .unwrap_or_default();
         match (goal, played.category.as_str()) {
-            (Goal::Win | Goal::MateIn(_), "draw") => format!(
+            (Goal::Win | Goal::MateIn(_), category) if is_drawn(category) => format!(
                 "{} throws away the win; it is only a draw.{correction}",
+                played.san
+            ),
+            (Goal::MateIn(limit), "loss") => format!(
+                "{} still wins, but not with mate in {limit}.{correction}",
                 played.san
             ),
             (Goal::Win | Goal::MateIn(_), _) => {
