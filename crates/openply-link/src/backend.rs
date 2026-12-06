@@ -17,7 +17,8 @@ use openply_core::{
     Backend as ProfileBackend, CoreError, EngineProfile, Game, GameEvals, GameId, GradingContext,
     PositionEval,
 };
-use openply_engine::analyze::{Progress, analyse_game, default_passes};
+use openply_engine::EngineError;
+use openply_engine::analyze::{GameEngine, Pass, Progress, analyse_game, default_passes};
 use openply_engine::process::{Engine, EngineConfig, SearchLimit};
 use openply_engine::sealed::{SealError, SealedStore};
 use serde::Deserialize;
@@ -54,6 +55,12 @@ pub const INSIGHTS_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 pub const MAX_ANALYZE_ENGINES: usize = 2;
 /// Most whole-game reviews (queued by `live.end`) analysed at once; the rest wait their turn.
 pub const MAX_REVIEW_ENGINES: usize = 1;
+/// While live games are tracked, how often the sealed worker re-reads `link.sealed_live` when no
+/// ply arrives, so switching the feature off in the app drops live games without waiting for the
+/// next message.
+pub const LIVE_TOGGLE_POLL: Duration = Duration::from_secs(2);
+/// How long the sealed worker keeps its engine running with nothing to analyse.
+pub const LIVE_ENGINE_IDLE: Duration = Duration::from_secs(60);
 
 /// One validated engine: the stamp the extension sees and the launch data it never sees.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,13 +290,10 @@ pub struct LiveBackend {
     runtime: tokio::runtime::Runtime,
     archive: Arc<Mutex<Option<Archive>>>,
     engines: EnginesConfig,
-    sealed: Mutex<SealedStore>,
+    /// The sealed live store, shared with its background worker.
+    live: Arc<SealedLive>,
     /// Cancellation flags for in-flight v1 analyses (shared with the analysis tasks).
     cancels: CancelMap,
-    /// Board state of each live game, used only to turn SAN into UCI.
-    positions: Mutex<HashMap<String, Chess>>,
-    /// `link.sealed_live` as read at start-up; the store is built with the same value.
-    sealed_live: bool,
     default_profile: Option<String>,
     /// Primary ids of games whose review this host queued (`live.end`) and has not finished.
     reviews: Arc<Mutex<HashSet<String>>>,
@@ -364,6 +368,11 @@ impl LiveBackend {
             .as_ref()
             .and_then(|archive| setting_bool(archive, SETTING_SEALED_LIVE))
             .unwrap_or(false);
+        let live = Arc::new(SealedLive {
+            store: Mutex::new(SealedStore::new(sealed_live, MAX_LIVE_GAMES, LIVE_MAX_AGE)),
+            positions: Mutex::new(HashMap::new()),
+            work: tokio::sync::Notify::new(),
+        });
         let default_profile = archive
             .as_ref()
             .and_then(|archive| {
@@ -374,14 +383,23 @@ impl LiveBackend {
                     .and_then(|value| value.as_str().map(str::to_string))
             })
             .filter(|id| engines.profile(id).is_some());
+        let archive = Arc::new(Mutex::new(archive));
+        if let Some(engine) = live_engine(&engines, default_profile.as_deref())
+            && let Some(pass) = default_passes().pop()
+        {
+            runtime.spawn(sealed_worker(
+                Arc::clone(&live),
+                Arc::clone(&archive),
+                engine.launch.clone(),
+                pass,
+            ));
+        }
         Ok(LiveBackend {
             runtime,
-            archive: Arc::new(Mutex::new(archive)),
+            archive,
             engines,
-            sealed: Mutex::new(SealedStore::new(sealed_live, MAX_LIVE_GAMES, LIVE_MAX_AGE)),
+            live,
             cancels: Arc::new(Mutex::new(HashMap::new())),
-            positions: Mutex::new(HashMap::new()),
-            sealed_live,
             default_profile,
             reviews: Arc::new(Mutex::new(HashSet::new())),
             insights_cache: Mutex::new(None),
@@ -510,7 +528,7 @@ impl LiveBackend {
 
     /// SAN -> UCI for a live ply, using the tracked board of that live game.
     fn derive_uci(&self, live_id: &str, san: &str) -> Result<String, RequestError> {
-        let positions = self.positions.lock().expect("positions lock");
+        let positions = self.live.positions.lock().expect("positions lock");
         let position = positions.get(live_id).ok_or_else(|| {
             RequestError::new(
                 ErrorCode::Refused,
@@ -522,7 +540,7 @@ impl LiveBackend {
 
     /// Applies a move to the tracked board; a failure is only logged (the ply is still recorded).
     fn advance(&self, live_id: &str, uci: &str) {
-        let mut positions = self.positions.lock().expect("positions lock");
+        let mut positions = self.live.positions.lock().expect("positions lock");
         let Some(position) = positions.get_mut(live_id) else {
             return;
         };
@@ -535,9 +553,10 @@ impl LiveBackend {
         }
     }
 
-    /// Whether the sealed store accepts live data (settings opt-in, read at start-up).
+    /// Whether the sealed store accepts live data. The opt-in is re-read on every call, so a
+    /// change the user makes in the app reaches a host that is already running.
     fn sealed_enabled(&self) -> bool {
-        self.sealed_live
+        self.live.refresh(&self.archive)
     }
 }
 
@@ -691,6 +710,144 @@ pub fn summary_record(report: &openply_insights::InsightsReport) -> Option<Insig
     })
 }
 
+/// The sealed live store, the boards of the live games and the worker's wake-up, shared between
+/// the request handlers and the background worker that analyses live positions.
+struct SealedLive {
+    store: Mutex<SealedStore>,
+    /// Board state of each live game, used only to turn SAN into UCI.
+    positions: Mutex<HashMap<String, Chess>>,
+    /// Woken when a live ply queues a position.
+    work: tokio::sync::Notify,
+}
+
+impl SealedLive {
+    /// Re-reads `link.sealed_live` and applies it to the store. Switching it off drops every live
+    /// game, unrevealed, with whatever was analysed so far. Without an archive the feature is off.
+    fn refresh(&self, archive: &Mutex<Option<Archive>>) -> bool {
+        let wanted = archive
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .and_then(|archive| setting_bool(archive, SETTING_SEALED_LIVE))
+            .unwrap_or(false);
+        let turned_off = {
+            let mut store = self.store.lock().expect("sealed lock");
+            let was = store.is_enabled();
+            if was != wanted {
+                store.set_enabled(wanted);
+            }
+            was && !wanted
+        };
+        if turned_off {
+            self.positions.lock().expect("positions lock").clear();
+            tracing::info!("sealed live analysis was switched off; live games dropped unrevealed");
+        }
+        wanted
+    }
+
+    /// Analyses the oldest queued live position, if there is one, and seals the result into the
+    /// store. Returns whether a position was taken. Nothing about the result leaves this function
+    /// except through the store, which reveals it only at `live.end`.
+    async fn analyse_next<E: GameEngine>(
+        &self,
+        engine: &mut E,
+        pass: &Pass,
+    ) -> Result<bool, EngineError> {
+        let Some(job) = self.store.lock().expect("sealed lock").next_job() else {
+            return Ok(false);
+        };
+        let (_cancel_tx, mut cancel) = watch::channel(false);
+        let eval = engine
+            .analyse_one(job.fen(), pass.limit, pass.multipv, &mut cancel)
+            .await?;
+        // A game that ended, was abandoned or was switched off meanwhile drops the result.
+        self.store.lock().expect("sealed lock").store(job, eval);
+        Ok(true)
+    }
+}
+
+/// The engine live positions are analysed with: the one `live.end` queues the review on.
+fn live_engine<'a>(
+    engines: &'a EnginesConfig,
+    default_profile: Option<&str>,
+) -> Option<&'a ConfiguredEngine> {
+    match default_profile {
+        Some(id) => engines.profile(id),
+        None => engines.engines.first(),
+    }
+}
+
+/// Background worker for sealed live analysis (docs/review-spec.md section 8): analyses each live
+/// position at the deepest default pass while the game is played, so the review queued by
+/// `live.end` starts from those evals instead of from nothing. The engine starts on the first
+/// queued position and stops after [`LIVE_ENGINE_IDLE`] without work or as soon as the feature is
+/// switched off.
+async fn sealed_worker(
+    live: Arc<SealedLive>,
+    archive: Arc<Mutex<Option<Archive>>>,
+    launch: EngineConfig,
+    pass: Pass,
+) {
+    let mut engine: Option<Engine> = None;
+    let mut idle_since = std::time::Instant::now();
+    loop {
+        // SQLite under a std mutex: keep it off the async workers.
+        let refresh = {
+            let live = Arc::clone(&live);
+            let archive = Arc::clone(&archive);
+            tokio::task::spawn_blocking(move || live.refresh(&archive)).await
+        };
+        let enabled = refresh.unwrap_or(false);
+        if !enabled {
+            if let Some(engine) = engine.take() {
+                let _ = engine.shutdown().await;
+            }
+            // Nothing can be queued while the feature is off; the next live message wakes us.
+            live.work.notified().await;
+            continue;
+        }
+        let (has_work, tracking) = {
+            let store = live.store.lock().expect("sealed lock");
+            (store.has_pending_jobs(), store.is_tracking())
+        };
+        if !has_work {
+            if idle_since.elapsed() >= LIVE_ENGINE_IDLE
+                && let Some(engine) = engine.take()
+            {
+                let _ = engine.shutdown().await;
+            }
+            if tracking || engine.is_some() {
+                // Keep re-reading the opt-in while a game is live (and the engine waits to idle out).
+                let _ = tokio::time::timeout(LIVE_TOGGLE_POLL, live.work.notified()).await;
+            } else {
+                live.work.notified().await;
+            }
+            continue;
+        }
+        if engine.is_none() {
+            match Engine::start(launch.clone()).await {
+                Ok(started) => engine = Some(started),
+                Err(error) => {
+                    tracing::warn!(%error, "could not start the engine for sealed live analysis");
+                    // Leave the positions queued; the review analyses whatever is left.
+                    let _ = tokio::time::timeout(LIVE_ENGINE_IDLE, live.work.notified()).await;
+                    continue;
+                }
+            }
+        }
+        let Some(running) = engine.as_mut() else {
+            continue;
+        };
+        if let Err(error) = live.analyse_next(running, &pass).await {
+            tracing::warn!(%error, "a sealed live position could not be analysed");
+            if let Some(engine) = engine.take() {
+                let _ = engine.shutdown().await;
+            }
+        }
+        idle_since = std::time::Instant::now();
+    }
+}
+
 fn setting_bool(archive: &Archive, key: &str) -> Option<bool> {
     archive
         .get_setting(key)
@@ -763,6 +920,10 @@ impl std::fmt::Debug for LiveBackend {
 
 impl Backend for LiveBackend {
     fn describe(&self) -> HostDescription {
+        // Each read takes the archive lock on its own: a guard held as a temporary inside the
+        // struct literal would still be held when the next field locks it again.
+        let archive_available = self.archive.lock().expect("archive lock").is_some();
+        let sealed_live = self.sealed_enabled();
         HostDescription {
             backends: vec!["desktop".to_string()],
             max_depth: self
@@ -788,8 +949,8 @@ impl Backend for LiveBackend {
                 .map(|engine| engine.stamp.clone())
                 .collect(),
             config_errors: self.engines.errors.clone(),
-            archive_available: self.archive.lock().expect("archive lock").is_some(),
-            sealed_live: self.sealed_enabled(),
+            archive_available,
+            sealed_live,
         }
     }
 
@@ -1162,7 +1323,8 @@ impl Backend for LiveBackend {
         }
         let position = parse_position(initial_fen)?;
         let ack = self
-            .sealed
+            .live
+            .store
             .lock()
             .expect("sealed lock")
             .begin(live_id, initial_fen)
@@ -1172,10 +1334,12 @@ impl Backend for LiveBackend {
                 "initialFen is not a usable starting position",
             ));
         }
-        self.positions
+        self.live
+            .positions
             .lock()
             .expect("positions lock")
             .insert(live_id.to_string(), position);
+        self.live.work.notify_one();
         Ok(())
     }
 
@@ -1188,7 +1352,8 @@ impl Backend for LiveBackend {
             None => self.derive_uci(&ply.live_id, &ply.san)?,
         };
         let ack = self
-            .sealed
+            .live
+            .store
             .lock()
             .expect("sealed lock")
             .ply(&ply.live_id, ply.ply, &uci, ply.clock_ms)
@@ -1201,6 +1366,7 @@ impl Backend for LiveBackend {
             )));
         }
         self.advance(&ply.live_id, &uci);
+        self.live.work.notify_one();
         Ok(())
     }
 
@@ -1234,12 +1400,14 @@ impl Backend for LiveBackend {
             })?,
         };
         let seed = self
-            .sealed
+            .live
+            .store
             .lock()
             .expect("sealed lock")
             .end(live_id, &id)
             .map_err(seal_error)?;
-        self.positions
+        self.live
+            .positions
             .lock()
             .expect("positions lock")
             .remove(live_id);
@@ -1252,8 +1420,13 @@ impl Backend for LiveBackend {
         if !self.sealed_enabled() {
             return Err(seal_error(SealError::Disabled));
         }
-        self.sealed.lock().expect("sealed lock").abandon(live_id);
-        self.positions
+        self.live
+            .store
+            .lock()
+            .expect("sealed lock")
+            .abandon(live_id);
+        self.live
+            .positions
             .lock()
             .expect("positions lock")
             .remove(live_id);
@@ -1604,5 +1777,184 @@ mod tests {
             parse_position("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").unwrap();
         assert_eq!(uci_from_san(&position, "e5").unwrap(), "e7e5");
         assert!(parse_position("not a fen").is_err());
+    }
+
+    /// Answers every search at once with one line at the requested depth, recording the FENs.
+    struct InstantEngine {
+        searched: Vec<String>,
+    }
+
+    impl GameEngine for InstantEngine {
+        fn new_game<'a>(
+            &'a mut self,
+        ) -> openply_engine::analyze::SearchFuture<'a, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn analyse_one<'a>(
+            &'a mut self,
+            fen: &'a str,
+            limit: SearchLimit,
+            _multipv: u16,
+            _cancel: &'a mut watch::Receiver<bool>,
+        ) -> openply_engine::analyze::SearchFuture<'a, Result<PositionEval, EngineError>> {
+            self.searched.push(fen.to_string());
+            let depth = match limit {
+                SearchLimit::Depth(depth) => depth,
+                _ => 1,
+            };
+            Box::pin(async move {
+                Ok(PositionEval {
+                    fen: fen.to_string(),
+                    depth,
+                    lines: vec![openply_core::Line {
+                        uci: "e7e5".to_string(),
+                        score: openply_core::Score::Cp(20),
+                        pv: vec!["e7e5".to_string()],
+                        depth,
+                        nodes: None,
+                    }],
+                    source: None,
+                })
+            })
+        }
+    }
+
+    fn sealed_live(enabled: bool) -> SealedLive {
+        SealedLive {
+            store: Mutex::new(SealedStore::new(enabled, MAX_LIVE_GAMES, LIVE_MAX_AGE)),
+            positions: Mutex::new(HashMap::new()),
+            work: tokio::sync::Notify::new(),
+        }
+    }
+
+    fn archive_with_sealed_live(value: Option<bool>) -> Mutex<Option<Archive>> {
+        let archive = Archive::open_in_memory().unwrap();
+        if let Some(value) = value {
+            archive
+                .set_setting(SETTING_SEALED_LIVE, &serde_json::json!(value))
+                .unwrap();
+        }
+        Mutex::new(Some(archive))
+    }
+
+    #[test]
+    fn live_positions_are_analysed_into_the_seed_of_the_review() {
+        let live = sealed_live(true);
+        let pass = default_passes().pop().unwrap();
+        {
+            let mut store = live.store.lock().unwrap();
+            assert!(
+                store
+                    .begin("live-1", openply_core::START_FEN)
+                    .unwrap()
+                    .accepted
+            );
+            assert!(store.ply("live-1", 1, "e2e4", None).unwrap().accepted);
+            assert!(store.has_pending_jobs());
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut engine = InstantEngine {
+            searched: Vec::new(),
+        };
+        let mut taken = 0;
+        while runtime
+            .block_on(live.analyse_next(&mut engine, &pass))
+            .unwrap()
+        {
+            taken += 1;
+        }
+        assert!(taken >= 1, "the queued position was analysed");
+        assert!(!live.store.lock().unwrap().has_pending_jobs());
+
+        let seed = live
+            .store
+            .lock()
+            .unwrap()
+            .end("live-1", &GameId("chesscom:1".to_string()))
+            .unwrap();
+        assert_eq!(seed.len(), taken);
+        let SearchLimit::Depth(depth) = pass.limit else {
+            panic!("the deepest default pass is a depth pass");
+        };
+        assert!(seed.iter().all(|eval| eval.depth == depth), "{seed:?}");
+        assert!(
+            seed.iter()
+                .any(|eval| eval.fen.starts_with("rnbqkbnr/pppppppp/8/8/4P3/")),
+            "the position after 1. e4 is in the seed: {seed:?}"
+        );
+    }
+
+    #[test]
+    fn nothing_is_analysed_while_the_feature_is_off() {
+        let live = sealed_live(false);
+        assert!(!live.store.lock().unwrap().has_pending_jobs());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut engine = InstantEngine {
+            searched: Vec::new(),
+        };
+        let pass = default_passes().pop().unwrap();
+        assert!(
+            !runtime
+                .block_on(live.analyse_next(&mut engine, &pass))
+                .unwrap()
+        );
+        assert!(engine.searched.is_empty());
+    }
+
+    #[test]
+    fn refresh_follows_the_setting_and_drops_live_games_when_switched_off() {
+        let live = sealed_live(false);
+        let archive = archive_with_sealed_live(Some(true));
+        assert!(live.refresh(&archive));
+        live.store
+            .lock()
+            .unwrap()
+            .begin("live-1", openply_core::START_FEN)
+            .unwrap();
+        live.positions.lock().unwrap().insert(
+            "live-1".to_string(),
+            parse_position(openply_core::START_FEN).unwrap(),
+        );
+
+        archive
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .set_setting(SETTING_SEALED_LIVE, &serde_json::json!(false))
+            .unwrap();
+        assert!(!live.refresh(&archive));
+        assert!(!live.store.lock().unwrap().is_tracking());
+        assert!(live.positions.lock().unwrap().is_empty());
+
+        // Switching it back on does not resurrect the dropped game.
+        archive
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .set_setting(SETTING_SEALED_LIVE, &serde_json::json!(true))
+            .unwrap();
+        assert!(live.refresh(&archive));
+        assert!(
+            live.store
+                .lock()
+                .unwrap()
+                .end("live-1", &GameId("chesscom:1".to_string()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn refresh_without_the_setting_or_the_archive_keeps_the_feature_off() {
+        let live = sealed_live(true);
+        assert!(!live.refresh(&archive_with_sealed_live(None)));
+        assert!(!live.store.lock().unwrap().is_enabled());
+        assert!(!sealed_live(true).refresh(&Mutex::new(None)));
     }
 }

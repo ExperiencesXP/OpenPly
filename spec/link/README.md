@@ -218,8 +218,13 @@ progress figure exists on the wire. `crates/openply-link/tests/contract.rs` pins
 byte-identical for different positions and asserts they carry no eval-like field.
 
 If the feature is off, every `live.*` — `begin`, `ply`, `end` and `abandon` — answers
-`disabled`: one code, no leak of whether a live game exists. The host reads the setting when it
-starts, so a change in the app applies to the next connection.
+`disabled`: one code, no leak of whether a live game exists. The host re-reads the setting on
+every `live.*` message (and every few seconds while a live game is tracked), so a change in the
+app applies to a running connection; switching it off drops every live game unrevealed.
+
+While the feature is on, the host analyses each live position in the background at the deepest
+default pass and keeps the results sealed; `live.end` hands them to the review it queues as seed
+evaluations, so the review only searches what the live analysis has not covered.
 
 ## 5. PlyEval mapping (`analysis.get`)
 
