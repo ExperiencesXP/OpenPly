@@ -120,8 +120,8 @@ and is not substituted after the fact.
 ## Selected model detail
 
 `linear_raked_soft` uses square-root-balanced weights and all four training raking dimensions.
-The compact logistic export is **30,474 bytes**, SHA-256
-`b08b9a8081f6749684a17a758a69654ab7917110581e93b9bd02512f0ca1d1be`.
+The compact logistic export is **30,388 bytes**, SHA-256
+`316eaa77e1d59e3487221b047e45b8a50572caeff3b96ef3637c11cef9199b1a`.
 
 | Class | Support | Precision | Recall |
 | --- | ---: | ---: | ---: |

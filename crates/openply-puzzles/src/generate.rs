@@ -4,7 +4,7 @@ use openply_core::{Color, Game, GameAnalysis, GameEvals, MoveClass, START_FEN, S
 use shakmaty::Position;
 use shakmaty::uci::UciMove;
 
-use crate::csv::{play, position};
+use crate::csv::{play, position, replay};
 use crate::model::{Puzzle, PuzzleConvention, PuzzleOrigin, PuzzleSource, PuzzleTimeControl};
 
 const CLEAR_WIN_CP: i32 = 250;
@@ -139,7 +139,9 @@ fn puzzle_for_ply(
                 .collect()
         })
         .unwrap_or_default();
-    let themes = themes(game, analysis, ply, &fen, &line);
+    // Mate themes describe the stored line itself: it must end with the solver's mating move.
+    let ends_in_mate = replay(&fen, &line).is_ok_and(|board| board.is_checkmate());
+    let themes = themes(game, analysis, ply, &fen, &line, ends_in_mate);
     let (rating, opponent) = match ply.color {
         Color::White => (game.white.rating, game.black.name.clone()),
         Color::Black => (game.black.rating, game.white.name.clone()),
@@ -233,6 +235,7 @@ fn themes(
     ply: &openply_core::PlyAnalysis,
     fen: &str,
     line: &[String],
+    ends_in_mate: bool,
 ) -> Vec<String> {
     let mut themes = Vec::new();
     for motif in motifs::detect(fen, line, line.len()) {
@@ -258,9 +261,14 @@ fn themes(
     {
         push(&mut themes, "backRankMate");
     }
-    if let Score::Mate(_) = ply.score_before {
-        let moves = line.len().div_ceil(2);
+    // "mate" only when the solver is the side delivering it (a negative score means the solver
+    // is being mated). "mateInN" only when the stored line actually reaches that mate: a line
+    // truncated at MAX_PV_PLIES (or a one-move drill) would otherwise claim the wrong N.
+    if matches!(ply.score_before, Score::Mate(moves) if moves > 0) || ends_in_mate {
         push(&mut themes, "mate");
+    }
+    if ends_in_mate {
+        let moves = line.len().div_ceil(2);
         push_owned(&mut themes, format!("mateIn{moves}"));
     }
     if ply.sacrificed_material >= 2 {

@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .data import split_rows
+from .data import portable_path, split_rows
 from .features import PLAIN_CLASSES
 
 CORPUS_SHA256 = "925055fbaef62532488f202df381b86c74c9019e6e21cedd3c2c483cc0883026"
@@ -112,7 +112,7 @@ def load_local_data(
         expected_rows=CORPUS_ROWS,
         expected_labels=CORPUS_LABEL_COUNTS,
     )
-    sources = [{"path": str(corpus_path), "sha256": corpus_hash, "rows": len(corpus)}]
+    sources = [{"path": portable_path(corpus_path), "sha256": corpus_hash, "rows": len(corpus)}]
     records = list(corpus)
     if sample_path is not None:
         sample_hash = sha256(sample_path)
@@ -120,7 +120,7 @@ def load_local_data(
             raise ValueError(f"local sample SHA-256 mismatch: {sample_hash}")
         sample = read_local_jsonl(sample_path)
         validate_local_records(sample, expected_rows=SAMPLE_ROWS)
-        sources.append({"path": str(sample_path), "sha256": sample_hash, "rows": len(sample)})
+        sources.append({"path": portable_path(sample_path), "sha256": sample_hash, "rows": len(sample)})
         records.extend(sample)
     validate_local_records(records, expected_rows=len(records))
     plain = [record for record in records if record["chesscom_class"] in PLAIN_CLASSES]

@@ -2,6 +2,44 @@ use serde::{Deserialize, Serialize};
 
 use crate::{combined_expected_points, expected_points};
 
+/// Base (pre-rating) feature names of [`LocalFeatures::vector`], in vector order.
+pub(crate) const LOCAL_BASE_FEATURES: [&str; 34] = [
+    "best_score_cp",
+    "played_score_cp",
+    "after_score_cp",
+    "same_search_loss_cp",
+    "after_loss_cp",
+    "classification_loss_cp",
+    "abs_best_score_cp",
+    "abs_after_score_cp",
+    "ep_best",
+    "ep_played",
+    "ep_after",
+    "ep_same_search_loss",
+    "ep_after_loss",
+    "ep_classification_loss",
+    "ep_core_classification_loss",
+    "ep_tail_classification_loss",
+    "second_score_cp",
+    "best_second_gap_cp",
+    "ep_second_best",
+    "ep_best_second_gap",
+    "best_mate",
+    "played_mate",
+    "after_mate",
+    "second_mate",
+    "best_is_mate",
+    "played_is_mate",
+    "after_is_mate",
+    "second_is_mate",
+    "played_multipv_rank",
+    "played_in_multipv",
+    "engine_choice",
+    "same_search_best",
+    "is_capture",
+    "is_check",
+];
+
 /// Raw local-MultiPV inputs for the separate local-trained plain model.
 ///
 /// Every score remains White POV; `mover_is_white` performs the only orientation step. The before
@@ -31,14 +69,22 @@ pub struct LocalFeatures {
 }
 
 fn score(cp: Option<i32>, mate: Option<i32>, sign: i32) -> (f64, f64, f64) {
+    // i64 arithmetic: `i32::MIN` inputs must not overflow (`abs`, sign flip).
+    let sign = i64::from(sign);
     if let Some(mate) = mate {
-        let oriented = sign * mate;
+        let oriented = sign * i64::from(mate);
+        // Mate 0 means the mover has just delivered checkmate (a mover win), exactly as in the
+        // chess.com feature set; White POV cannot carry a sign for 0.
         let distance = if mate == 0 { 1 } else { oriented.abs() };
-        let signed_distance = if oriented > 0 { distance } else { -distance };
+        let signed_distance = if mate == 0 || oriented > 0 {
+            distance
+        } else {
+            -distance
+        };
         let score_cp = if signed_distance > 0 { 7000.0 } else { -7000.0 };
-        return (score_cp, f64::from(signed_distance), 1.0);
+        return (score_cp, signed_distance as f64, 1.0);
     }
-    cp.map_or((f64::NAN, 0.0, 0.0), |cp| (f64::from(sign * cp), 0.0, 0.0))
+    cp.map_or((f64::NAN, 0.0, 0.0), |cp| ((sign * i64::from(cp)) as f64, 0.0, 0.0))
 }
 
 fn positive_loss(before: f64, after: f64) -> f64 {

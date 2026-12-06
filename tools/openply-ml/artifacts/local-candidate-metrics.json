@@ -3,12 +3,12 @@
   "dataset": {
     "sources": [
       {
-        "path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\local-eval-corpus.jsonl",
+        "path": "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl",
         "sha256": "925055fbaef62532488f202df381b86c74c9019e6e21cedd3c2c483cc0883026",
         "rows": 6000
       },
       {
-        "path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\local-eval-sample.jsonl",
+        "path": "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl",
         "sha256": "47aec7914377c41889d1f9d573a6c9212459bccab0d9e01824d6cac3c44dbb41",
         "rows": 600
       }
@@ -1240,7 +1240,7 @@
       "minority_recalls_preserved": false,
       "training_seconds": 4.96900000000096,
       "model_bytes": 17308,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\linear_raw.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/linear_raw.json"
     },
     "linear_raked": {
       "kind": "linear",
@@ -1705,7 +1705,7 @@
       "minority_recalls_preserved": false,
       "training_seconds": 4.921999999998661,
       "model_bytes": 17330,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\linear_raked.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/linear_raked.json"
     },
     "linear_raked_soft": {
       "kind": "linear",
@@ -2177,8 +2177,8 @@
       },
       "minority_recalls_preserved": true,
       "training_seconds": 4.9540000000015425,
-      "model_bytes": 30474,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\linear_raked_soft.json",
+      "model_bytes": 30388,
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/linear_raked_soft.json",
       "held_out_game_bootstrap": {
         "method": "game-cluster percentile bootstrap",
         "repetitions": 1000,
@@ -2314,7 +2314,7 @@
         }
       },
       "exported_model": "crates\\openply-ml\\model\\chesscom-local-plain-v1.json",
-      "exported_model_sha256": "b08b9a8081f6749684a17a758a69654ab7917110581e93b9bd02512f0ca1d1be"
+      "exported_model_sha256": "316eaa77e1d59e3487221b047e45b8a50572caeff3b96ef3637c11cef9199b1a"
     },
     "linear_raked_balanced": {
       "kind": "linear",
@@ -2779,7 +2779,7 @@
       "minority_recalls_preserved": true,
       "training_seconds": 4.78099999999904,
       "model_bytes": 17363,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\linear_raked_balanced.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/linear_raked_balanced.json"
     },
     "hgb_raw": {
       "kind": "hgb",
@@ -3247,7 +3247,7 @@
       "minority_recalls_preserved": false,
       "training_seconds": 9.139999999999418,
       "model_bytes": 981409,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_raw.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_raw.json"
     },
     "hgb_raked": {
       "kind": "hgb",
@@ -3715,7 +3715,7 @@
       "minority_recalls_preserved": false,
       "training_seconds": 8.51600000000326,
       "model_bytes": 982047,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_raked.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_raked.json"
     },
     "hgb_raked_soft": {
       "kind": "hgb",
@@ -4191,7 +4191,7 @@
       "minority_recalls_preserved": true,
       "training_seconds": 8.93699999999808,
       "model_bytes": 984457,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_raked_soft.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_raked_soft.json"
     },
     "hgb_raked_miss": {
       "kind": "hgb",
@@ -4667,7 +4667,7 @@
       "minority_recalls_preserved": true,
       "training_seconds": 8.735000000000582,
       "model_bytes": 982003,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_raked_miss.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_raked_miss.json"
     },
     "hgb_raked_balanced": {
       "kind": "hgb",
@@ -5135,7 +5135,7 @@
       "minority_recalls_preserved": true,
       "training_seconds": 9.187000000001717,
       "model_bytes": 982441,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_raked_balanced.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_raked_balanced.json"
     },
     "hgb_no_rating_raked": {
       "kind": "hgb",
@@ -5602,7 +5602,7 @@
       "minority_recalls_preserved": false,
       "training_seconds": 8.625,
       "model_bytes": 985858,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_no_rating_raked.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_no_rating_raked.json"
     },
     "hgb_no_rating_raked_soft": {
       "kind": "hgb",
@@ -6077,7 +6077,7 @@
       "minority_recalls_preserved": true,
       "training_seconds": 8.625,
       "model_bytes": 988658,
-      "model_path": "C:\\Users\\Alexander\\Workspace\\.cache\\openply\\data\\open-brilly-finder\\ml\\local-ml\\full\\hgb_no_rating_raked_soft.json"
+      "model_path": "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/full/hgb_no_rating_raked_soft.json"
     }
   },
   "best_model": "linear_raked_soft",

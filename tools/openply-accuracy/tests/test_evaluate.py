@@ -30,6 +30,9 @@ fail_once = (here / "fail_once.txt").read_text().split()
 fail_always = (here / "fail_always.txt").read_text().split()
 if game.name in fail_always or (game.name in fail_once and attempts == 1):
     sys.exit(1)
+if (here / f"{game.name}.hang").exists() and attempts == 1:
+    import time
+    time.sleep(60)
 import chess
 def option(name):
     return int(sys.argv[sys.argv.index(name) + 1])
@@ -106,6 +109,17 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(summary["failed_games"], ["a"])
         self.assertEqual(self.attempts("a"), 2)
         self.assertFalse((self.corpus / "a" / "evals.json").exists())
+
+    def test_a_stalled_game_times_out_and_is_retried(self) -> None:
+        (self.bin_dir / "fail_once.txt").write_text("", encoding="utf-8")
+        (self.bin_dir / "fail_always.txt").write_text("", encoding="utf-8")
+        (self.bin_dir / "b.hang").write_text("", encoding="utf-8")
+        summary = evaluate.evaluate(self.corpus, self.parity, self.engine, self.work, timeout=2.0)
+        self.assertEqual(sorted(summary["completed_games"]), ["a", "b", "c"])
+        self.assertEqual(summary["failed_games"], [])
+        self.assertEqual(self.attempts("b"), 2)
+        with self.assertRaises(ValueError):
+            evaluate.evaluate(self.corpus, self.parity, self.engine, self.work, timeout=0)
 
     def test_real_parity_fixture_includes_forced_moves_and_checkmate(self) -> None:
         fixture = Path(__file__).resolve().parents[3] / "spec" / "parity" / "kjsdiweh"
