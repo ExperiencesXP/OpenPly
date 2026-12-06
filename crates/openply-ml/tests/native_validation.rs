@@ -48,7 +48,7 @@ fn native_predictions_match_python_on_fixed_rows() {
                     );
                 }
             }
-            model.predict(input)
+            model.predict(input).expect("chess.com feature order")
         } else {
             model.predict_vector(&vector).expect("vector length")
         };

@@ -233,7 +233,8 @@ fn a_bad_game_fails_only_its_own_index() {
     assert!(games[0].is_ok());
     match games[1].as_ref().expect_err("illegal move") {
         ImportError::IllegalMove { index, ply, san } => {
-            assert_eq!(*index, 1);
+            // Errors number games from 1, like the user sees them.
+            assert_eq!(*index, 2);
             assert_eq!(*ply, 3);
             assert_eq!(san, "Qxf7");
         }
@@ -241,7 +242,7 @@ fn a_bad_game_fails_only_its_own_index() {
     }
     match games[2].as_ref().expect_err("bad fen") {
         ImportError::Pgn { index, message } => {
-            assert_eq!(*index, 2);
+            assert_eq!(*index, 3);
             assert!(message.contains("FEN"), "{message}");
         }
         other => panic!("unexpected error: {other:?}"),

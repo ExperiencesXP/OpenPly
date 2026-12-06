@@ -9,7 +9,7 @@ use openply_ml::{Features, Model};
 
 # fn example(features: &Features) -> Result<(), Box<dyn std::error::Error>> {
 let model = Model::embedded()?;
-let prediction = model.predict(features);
+let prediction = model.predict(features)?;
 println!("{}: {:?}", prediction.label, prediction.probabilities);
 # Ok(())
 # }
@@ -18,6 +18,15 @@ println!("{}: {:?}", prediction.label, prediction.probabilities);
 The model covers Best/Excellent/Good/Inaccuracy/Mistake/Blunder/Miss only. Best is deterministic;
 the other six classes use the embedded histogram-gradient-boosting trees. Probability order is
 `[Best, *model.classes()]`.
+
+`predict` and `predict_local` return `Result`: each checks that the loaded model's feature order is
+the one its input type produces (chess.com `Features` or `LocalFeatures`) and that every score is
+finite. `Model::from_json` rejects cyclic or out-of-range trees and non-finite parameters.
+`predict_vector` accepts any pre-engineered vector of the model's length.
+
+The `previous_class` input matters: the model was trained with chess.com's true previous label.
+Feeding back the reviewer's own previous label keeps held-out agreement at 94.72%, but passing
+`None` everywhere drops Blunder recall from 72% to 9%. See the training README for the table.
 
 - Model: `model/chesscom-plain-v1.json` (831,258 bytes), including data hash, feature order, seed,
   hyperparameters, metrics and AGPL-3.0 data provenance.

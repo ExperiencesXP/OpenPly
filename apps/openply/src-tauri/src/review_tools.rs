@@ -76,12 +76,14 @@ pub fn null_move_fen(fen: &str) -> Option<String> {
 }
 
 fn arrow_from_uci(uci: &str, color: ArrowColor) -> Option<Arrow> {
-    if uci.len() < 4 {
+    // `get` instead of indexing: a malformed (non-ASCII) move from an engine or a cached eval
+    // yields no arrow rather than a panic on a char boundary.
+    if !uci.is_ascii() {
         return None;
     }
     Some(Arrow {
-        from: uci[0..2].to_string(),
-        to: uci[2..4].to_string(),
+        from: uci.get(0..2)?.to_string(),
+        to: uci.get(2..4)?.to_string(),
         color,
     })
 }
@@ -1333,4 +1335,17 @@ fn fullmove_number(fen: &str) -> u32 {
         .and_then(|value| value.parse().ok())
         .unwrap_or(1)
         .max(1)
+}
+
+#[cfg(test)]
+mod arrow_tests {
+    use super::*;
+
+    #[test]
+    fn arrows_from_malformed_moves_do_not_panic() {
+        assert!(arrow_from_uci("e2e4", ArrowColor::Red).is_some());
+        assert!(arrow_from_uci("e2", ArrowColor::Red).is_none());
+        assert!(arrow_from_uci("aé1x", ArrowColor::Red).is_none());
+        assert!(arrow_from_uci("e2é4", ArrowColor::Red).is_none());
+    }
 }

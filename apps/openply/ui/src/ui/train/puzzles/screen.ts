@@ -4,6 +4,7 @@ import { playPuzzleMove, puzzleHint, retryPuzzle, showPuzzleSolution, startPuzzl
 import { escapeHtml, icons } from '../../icons';
 import type { TrainSectionDeps } from '../registry';
 import { PuzzleBoard } from './board';
+import { startPoll, type Poller } from './poll';
 
 type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats' | 'database';
 const MODES: { id: Mode; label: string }[] = [
@@ -54,7 +55,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let themeRates: ThemeSolveRate[] = [];
   let info: LichessPuzzleInfo | null = null;
   let downloadStatus: PuzzleDownloadStatus = { phase: 'idle', url: '', total_bytes: null, downloaded_bytes: 0, imported: 0, rejected: 0, error: null };
-  let downloadPoll: number | null = null;
+  let downloadPoll: Poller | null = null;
   let rush: PuzzleRushSession | null = null;
   let rushSnapshot: RushSnapshot | null = null;
   let rushTicker: RushTicker | null = null;
@@ -156,23 +157,27 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   function stopDownloadPoll(): void {
-    if (downloadPoll !== null) window.clearInterval(downloadPoll);
+    downloadPoll?.stop();
     downloadPoll = null;
   }
 
   function watchDownload(): void {
     if (!['downloading', 'importing'].includes(downloadStatus.phase) || downloadPoll !== null) return;
-    downloadPoll = window.setInterval(() => {
-      void (async () => {
-        downloadStatus = await deps.source.puzzleDownloadStatus();
-        if (!disposed) paint();
-        if (!['downloading', 'importing'].includes(downloadStatus.phase)) {
-          stopDownloadPoll();
-          await refreshStats();
-          if (!disposed) paint();
-        }
-      })();
-    }, 500);
+    downloadPoll = startPoll(async () => {
+      const status = await deps.source.puzzleDownloadStatus();
+      if (disposed) return false;
+      downloadStatus = status;
+      paint();
+      if (['downloading', 'importing'].includes(downloadStatus.phase)) return true;
+      stopDownloadPoll();
+      await refreshStats();
+      if (!disposed) paint();
+      return false;
+    }, 500, (error) => {
+      if (disposed) return;
+      notice = `Could not read the download progress: ${error instanceof Error ? error.message : String(error)}`;
+      paint();
+    });
   }
 
   async function startDownload(): Promise<void> {
@@ -437,19 +442,23 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     paint();
   }
 
-  host.addEventListener('click', (event) => void onClick(event as MouseEvent));
+  // Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this screen.
+  const listeners = new AbortController();
+  const signal = listeners.signal;
+  host.addEventListener('click', (event) => { if (!disposed) void onClick(event as MouseEvent); }, { signal });
   host.addEventListener('change', (event) => {
+    if (disposed) return;
     if ((event.target as HTMLElement).dataset['action'] === 'include-opponent') includeOpponent = (event.target as HTMLInputElement).checked;
-  });
-  window.addEventListener('keydown', onKey);
+  }, { signal });
+  window.addEventListener('keydown', onKey, { signal });
   void initialize();
 
   return () => {
     disposed = true;
     version += 1;
+    listeners.abort();
     stopDownloadPoll();
     rushTicker?.stop();
-    window.removeEventListener('keydown', onKey);
     board.destroy();
     host.innerHTML = '';
   };

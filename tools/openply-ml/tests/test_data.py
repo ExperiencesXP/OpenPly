@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from openply_ml.data import FNV_OFFSET, fnv1a_64, split_rows  # noqa: E402
+from openply_ml.data import FNV_OFFSET, REPO_ROOT, fnv1a_64, portable_path, split_rows  # noqa: E402
 
 
 class SplitTests(unittest.TestCase):
@@ -39,3 +40,30 @@ class SplitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortablePathTests(unittest.TestCase):
+    def test_provenance_paths_are_repo_relative_data_relative_or_bare_names(self) -> None:
+        model = REPO_ROOT / "crates" / "openply-ml" / "model" / "chesscom-local-plain-v1.json"
+        self.assertEqual(
+            portable_path(model), "crates/openply-ml/model/chesscom-local-plain-v1.json"
+        )
+        with tempfile.TemporaryDirectory() as data, tempfile.TemporaryDirectory() as other:
+            corpus = Path(data) / "open-brilly-finder" / "local-eval-corpus.jsonl"
+            self.assertEqual(
+                portable_path(corpus, data_root=data),
+                "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl",
+            )
+            # Outside both roots only the file name survives: no home directory or user name.
+            elsewhere = Path(other) / "example_player" / "local-eval-sample.jsonl"
+            self.assertEqual(portable_path(elsewhere, data_root=data), "local-eval-sample.jsonl")
+
+    def test_committed_artifacts_carry_no_personal_absolute_paths(self) -> None:
+        paths = [
+            REPO_ROOT / "crates" / "openply-ml" / "model" / "chesscom-local-plain-v1.json",
+            *sorted((REPO_ROOT / "tools" / "openply-ml" / "artifacts").glob("*.json")),
+        ]
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            for marker in ("C:\\\\Users", "C:/Users", "/home/", "/Users/"):
+                self.assertNotIn(marker, text, path.name)

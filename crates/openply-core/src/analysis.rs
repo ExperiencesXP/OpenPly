@@ -16,11 +16,12 @@ pub enum Score {
 }
 
 impl Score {
-    /// The same score from the other side's point of view.
+    /// The same score from the other side's point of view. Saturates, so `i32::MIN` (which only
+    /// untrusted input such as an imported `[%eval #-2147483648]` can produce) cannot overflow.
     pub fn negate(self) -> Score {
         match self {
-            Score::Cp(cp) => Score::Cp(-cp),
-            Score::Mate(m) => Score::Mate(-m),
+            Score::Cp(cp) => Score::Cp(cp.saturating_neg()),
+            Score::Mate(m) => Score::Mate(m.saturating_neg()),
         }
     }
 }
@@ -223,4 +224,17 @@ pub struct GameAnalysis {
     /// Plies (1-based) where each phase starts: [middlegame_start, endgame_start].
     pub phase_starts: [Option<u16>; 2],
     pub created_at: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Score;
+
+    #[test]
+    fn negating_the_extreme_scores_saturates_instead_of_overflowing() {
+        assert_eq!(Score::Mate(i32::MIN).negate(), Score::Mate(i32::MAX));
+        assert_eq!(Score::Cp(i32::MIN).negate(), Score::Cp(i32::MAX));
+        assert_eq!(Score::Mate(-3).negate(), Score::Mate(3));
+        assert_eq!(Score::Cp(25).negate(), Score::Cp(-25));
+    }
 }

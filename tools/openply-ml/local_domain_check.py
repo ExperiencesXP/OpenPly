@@ -11,6 +11,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from openply_ml.data import portable_path  # noqa: E402
 from openply_ml.export import predict_exported  # noqa: E402
 from openply_ml.features import PLAIN_CLASSES, feature_names, is_deterministic_best  # noqa: E402
 from openply_ml.local_domain import local_feature_row  # noqa: E402
@@ -99,7 +100,7 @@ def main() -> None:
             "Domain-shift diagnostic only; not model selection, calibration validation or "
             "the adoption gate."
         ),
-        "sample": str(args.sample),
+        "sample": portable_path(args.sample),
         "sample_sha256": sha256(args.sample),
         "analysis_sha256": sha256(args.analysis),
         "model_sha256": sha256(args.model),

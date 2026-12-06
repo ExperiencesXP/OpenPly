@@ -64,15 +64,18 @@ export class CalculationView {
   private stats: CalculationStats = loadCalculationStats();
   private board: CalculationBoard | null = null;
   private disposed = false;
+  /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
+  private readonly listeners = new AbortController();
 
   constructor(
     private readonly host: HTMLElement,
     private readonly deps: TrainSectionDeps,
   ) {
-    host.addEventListener('click', (event) => void this.onClick(event));
-    host.addEventListener('input', (event) => this.onInput(event));
-    host.addEventListener('change', (event) => this.onChange(event));
-    host.addEventListener('keydown', (event) => this.onKeyDown(event as KeyboardEvent));
+    const signal = this.listeners.signal;
+    host.addEventListener('click', (event) => { if (!this.disposed) void this.onClick(event); }, { signal });
+    host.addEventListener('input', (event) => { if (!this.disposed) this.onInput(event); }, { signal });
+    host.addEventListener('change', (event) => { if (!this.disposed) this.onChange(event); }, { signal });
+    host.addEventListener('keydown', (event) => { if (!this.disposed) this.onKeyDown(event as KeyboardEvent); }, { signal });
   }
 
   async start(): Promise<void> {
@@ -91,6 +94,7 @@ export class CalculationView {
 
   dispose(): void {
     this.disposed = true;
+    this.listeners.abort();
     this.stopAutoplay();
     this.board?.dispose();
     this.board = null;

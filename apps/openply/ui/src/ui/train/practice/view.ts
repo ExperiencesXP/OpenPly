@@ -8,6 +8,7 @@ import type { Color, GameOrigin } from '../../../data/types';
 import { PracticeSession } from '../../../logic/practice';
 import { RepertoireDrill, repertoireScore } from '../../../logic/practiceRepertoire';
 import { parseRoute } from '../../../logic/router';
+import { exposeDebugGlobals } from '../../debugGlobals';
 import type { TrainSectionDeps } from '../registry';
 import { PracticeBoard } from './board';
 
@@ -59,7 +60,10 @@ export class PracticeView {
   private tablebaseEnabled = false;
   private statsRepertoire: OpeningRepertoire | null = null;
   private statsHtml = '<p class="practice-muted">Enter a position to see your frequency and score by move.</p>';
+  /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
+  private readonly listeners = new AbortController();
   private readonly onCustomLaunch = (event: Event): void => {
+    if (this.disposed) return;
     const detail = (event as CustomEvent<PracticeLaunchDetail>).detail;
     void this.launch(detail).catch((error) => this.fail(error));
   };
@@ -68,10 +72,12 @@ export class PracticeView {
     private readonly host: HTMLElement,
     private readonly deps: TrainSectionDeps,
   ) {
-    host.addEventListener('click', (event) => void this.click(event));
-    host.addEventListener('change', (event) => void this.change(event));
-    window.addEventListener('openply:practice', this.onCustomLaunch);
-    (window as unknown as { openplyPractice: PracticeView }).openplyPractice = this;
+    const signal = this.listeners.signal;
+    host.addEventListener('click', (event) => { if (!this.disposed) void this.click(event); }, { signal });
+    host.addEventListener('change', (event) => { if (!this.disposed) void this.change(event); }, { signal });
+    window.addEventListener('openply:practice', this.onCustomLaunch, { signal });
+    // A console handle for development and the browser preview only, never in the desktop app.
+    if (exposeDebugGlobals()) (window as unknown as { openplyPractice: PracticeView }).openplyPractice = this;
   }
 
   start(): Promise<void> {
@@ -101,9 +107,9 @@ export class PracticeView {
 
   dispose(): void {
     this.disposed = true;
+    this.listeners.abort();
     this.board?.dispose();
     this.board = null;
-    window.removeEventListener('openply:practice', this.onCustomLaunch);
     if ((window as unknown as { openplyPractice?: PracticeView }).openplyPractice === this) {
       delete (window as unknown as { openplyPractice?: PracticeView }).openplyPractice;
     }

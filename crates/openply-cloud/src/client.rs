@@ -32,6 +32,69 @@ pub const USER_AGENT: &str = concat!(
 /// Widest `multiPv` the server serves (larger values are clamped to this by Lichess itself).
 pub const MAX_MULTIPV: u16 = 5;
 
+/// Largest response body read from a cloud provider. A real answer is a few kilobytes (five PVs
+/// of a few dozen moves); anything bigger is refused rather than buffered.
+pub const MAX_BODY_BYTES: usize = 256 * 1024;
+
+/// Total time one request may take, connection to last byte.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The HTTP client every provider uses: identifying User-Agent and a request timeout. If the
+/// client cannot be built (no TLS backend, for instance) the error is kept and every lookup fails
+/// with it, instead of falling back to a client with neither.
+pub(crate) fn http_client() -> std::result::Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(|error| {
+            tracing::error!(%error, "the cloud-eval HTTP client could not be built");
+            format!("the HTTP client could not be built: {error}")
+        })
+}
+
+/// Reads a response body of at most [`MAX_BODY_BYTES`], as text.
+pub(crate) async fn read_body(mut response: reqwest::Response, provider: &str) -> Result<String> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_BODY_BYTES as u64)
+    {
+        return Err(CloudError::Format(format!(
+            "{provider} answered more than {MAX_BODY_BYTES} bytes"
+        )));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| CloudError::Network(format!("{provider}: {error}")))?
+    {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(CloudError::Format(format!(
+                "{provider} answered more than {MAX_BODY_BYTES} bytes"
+            )));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
+/// A short, single-line excerpt of a body for a log line or an error message (never the whole
+/// answer).
+pub(crate) fn excerpt(body: &str) -> String {
+    const LIMIT: usize = 120;
+    let flat: String = body
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(LIMIT)
+        .collect();
+    if body.chars().count() > LIMIT {
+        format!("{flat}…")
+    } else {
+        flat
+    }
+}
+
 /// What one lookup found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lookup {
@@ -86,7 +149,7 @@ pub trait EvalSource: Send + Sync {
 
 pub struct CloudClient {
     base: String,
-    http: reqwest::Client,
+    http: std::result::Result<reqwest::Client, String>,
     limiter: Arc<RateLimiter>,
     /// Held for the whole request: the "one at a time" rule.
     gate: tokio::sync::Mutex<()>,
@@ -100,14 +163,9 @@ impl CloudClient {
 
     /// Point the client at another root (the fixture server in tests).
     pub fn with_base_url(base: &str) -> CloudClient {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
         CloudClient {
             base: base.trim_end_matches('/').to_string(),
-            http,
+            http: http_client(),
             limiter: Arc::new(RateLimiter::new(RatePolicy::default())),
             gate: tokio::sync::Mutex::new(()),
             clock: Arc::new(SystemClock),
@@ -155,9 +213,12 @@ impl CloudClient {
         }
         self.limiter.record_request(self.clock.now_ms());
 
-        let url = self.lookup_url(fen, multipv);
-        let response = self
+        let http = self
             .http
+            .as_ref()
+            .map_err(|error| CloudError::Network(error.clone()))?;
+        let url = self.lookup_url(fen, multipv);
+        let response = http
             .get(&url)
             .header(ACCEPT, "application/json")
             .send()
@@ -168,20 +229,28 @@ impl CloudClient {
 
         match status {
             200 => {
-                let body = response
-                    .text()
-                    .await
-                    .map_err(|error| CloudError::Network(error.to_string()))?;
-                let eval: CloudEval = serde_json::from_str(&body)
-                    .map_err(|error| CloudError::Format(format!("{error}: {body}")))?;
+                let body = read_body(response, "lichess.org").await?;
+                let eval: CloudEval = serde_json::from_str(&body).map_err(|error| {
+                    CloudError::Format(format!(
+                        "{error} (body of {} bytes: {})",
+                        body.len(),
+                        excerpt(&body)
+                    ))
+                })?;
+                // Remote data: it must describe the position asked for, with playable moves,
+                // before it is cached or used.
+                let eval = eval.checked(fen).map_err(CloudError::Format)?;
                 Ok(Lookup::Hit(eval))
             }
             // Not in the database. The body is `{"error": …}`; read it so a truncated answer still
             // leaves the stream in a sane state, but the answer is the miss either way.
             404 => {
-                let body = response.text().await.unwrap_or_default();
+                let body = read_body(response, "lichess.org").await.unwrap_or_default();
                 if serde_json::from_str::<ErrorBody>(&body).is_err() {
-                    tracing::debug!(body, "cloud eval 404 without the usual body");
+                    tracing::debug!(
+                        body = %excerpt(&body),
+                        "cloud eval 404 without the usual body"
+                    );
                 }
                 Ok(Lookup::Miss)
             }

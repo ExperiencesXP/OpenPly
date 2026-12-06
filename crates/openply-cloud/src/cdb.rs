@@ -13,7 +13,9 @@ use reqwest::header::ACCEPT;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::client::{CloudError, EvalSource, Lookup, Result, USER_AGENT, encode};
+use crate::client::{
+    CloudError, EvalSource, Lookup, Result, encode, excerpt, http_client, read_body,
+};
 use crate::eval::{CloudEval, CloudPv};
 use crate::throttle::{Clock, RateLimiter, RatePolicy, SystemClock};
 use openply_core::{Backend, Score};
@@ -52,7 +54,7 @@ pub struct CdbAll {
 
 pub struct CdbClient {
     base: String,
-    http: reqwest::Client,
+    http: std::result::Result<reqwest::Client, String>,
     limiter: Arc<RateLimiter>,
     gate: tokio::sync::Mutex<()>,
     clock: Arc<dyn Clock>,
@@ -64,14 +66,9 @@ impl CdbClient {
     }
 
     pub fn with_base_url(base: &str) -> CdbClient {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
         CdbClient {
             base: base.trim_end_matches('/').to_string(),
-            http,
+            http: http_client(),
             limiter: Arc::new(RateLimiter::new(RatePolicy::default())),
             gate: tokio::sync::Mutex::new(()),
             clock: Arc::new(SystemClock),
@@ -98,9 +95,12 @@ impl CdbClient {
         if wait > 0 {
             tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(60_000))).await;
         }
-        self.limiter.record_request(self.clock.now_ms());
-        let response = self
+        let http = self
             .http
+            .as_ref()
+            .map_err(|error| CloudError::Network(error.clone()))?;
+        self.limiter.record_request(self.clock.now_ms());
+        let response = http
             .get(self.lookup_url(action, fen))
             .header(ACCEPT, "application/json")
             .send()
@@ -110,12 +110,13 @@ impl CdbClient {
         self.limiter.record_response(self.clock.now_ms(), status);
         match status {
             200 => {
-                let body = response
-                    .text()
-                    .await
-                    .map_err(|error| CloudError::Network(format!("chessdb.cn: {error}")))?;
+                let body = read_body(response, "chessdb.cn").await?;
                 serde_json::from_str(&body).map_err(|error| {
-                    CloudError::Format(format!("chessdb.cn {action}: {error}: {body}"))
+                    CloudError::Format(format!(
+                        "chessdb.cn {action}: {error} (body of {} bytes: {})",
+                        body.len(),
+                        excerpt(&body)
+                    ))
                 })
             }
             429 => Err(CloudError::CdbRateLimited),
@@ -148,11 +149,7 @@ impl CdbClient {
                 "chessdb.cn querypv returned no principal variation".to_string(),
             ));
         }
-        let side_to_move = if score.abs() >= 24_999 {
-            Score::Mate(score.signum())
-        } else {
-            Score::Cp(score)
-        };
+        let side_to_move = side_to_move_score(score);
         let white = if fen.split_whitespace().nth(1) == Some("b") {
             side_to_move.negate()
         } else {
@@ -162,7 +159,7 @@ impl CdbClient {
             Score::Cp(cp) => (Some(cp), None),
             Score::Mate(mate) => (None, Some(mate)),
         };
-        Ok(Lookup::Hit(CloudEval {
+        let eval = CloudEval {
             fen: fen.to_string(),
             knodes: 0,
             depth,
@@ -172,7 +169,43 @@ impl CdbClient {
                 mate,
             }],
             source: Some(Backend::Cdb),
-        }))
+        };
+        // Remote data: only a playable PV is cached or used.
+        Ok(Lookup::Hit(eval.checked(fen).map_err(|error| {
+            CloudError::Format(format!("chessdb.cn querypv: {error}"))
+        })?))
+    }
+}
+
+/// Scores at or above this magnitude are CDB's mate sentinels: `30000 - plies to mate`, from the
+/// side to move (`29999` is mate with the next move, as the recorded `…Qh4#` answer shows).
+const CDB_MATE: i32 = 30_000;
+/// Mates further away than this many plies are not encoded as mates by CDB.
+const CDB_MATE_HORIZON: i32 = 1_000;
+/// Magnitude from which CDB reports a decided result that is not a mate distance (tablebase
+/// wins and other sentinels below the mate band).
+const CDB_DECIDED: i32 = 20_000;
+
+/// A CDB score (side to move) as a domain score, mate distance preserved.
+///
+/// * `±(30000 - p)` with `p` plies to mate becomes a mate in moves: the side to move mates in
+///   `(p + 1) / 2` moves, or is mated in `p / 2` moves (UCI's convention, at least 1);
+/// * any other score at or above 20000 is a decided result without a mate distance, kept as a
+///   large centipawn score rather than an invented mate;
+/// * everything else is centipawns.
+fn side_to_move_score(score: i32) -> Score {
+    let magnitude = score.saturating_abs();
+    if magnitude <= CDB_MATE && magnitude > CDB_MATE - CDB_MATE_HORIZON {
+        let plies = CDB_MATE - magnitude;
+        if score > 0 {
+            Score::Mate(((plies + 1) / 2).max(1))
+        } else {
+            Score::Mate(-(plies / 2).max(1))
+        }
+    } else if magnitude >= CDB_DECIDED {
+        Score::Cp(score.clamp(-CDB_DECIDED, CDB_DECIDED))
+    } else {
+        Score::Cp(score)
     }
 }
 
@@ -193,5 +226,28 @@ impl EvalSource for CdbClient {
 
     fn wait_ms(&self) -> i64 {
         self.limiter.wait_for(self.clock.now_ms())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mate_sentinels_keep_their_distance() {
+        assert_eq!(side_to_move_score(29_999), Score::Mate(1));
+        assert_eq!(side_to_move_score(29_997), Score::Mate(2));
+        assert_eq!(side_to_move_score(29_977), Score::Mate(12));
+        assert_eq!(side_to_move_score(-29_998), Score::Mate(-1));
+        assert_eq!(side_to_move_score(-29_976), Score::Mate(-12));
+        assert_eq!(side_to_move_score(-30_000), Score::Mate(-1));
+    }
+
+    #[test]
+    fn other_decided_scores_are_not_invented_mates() {
+        assert_eq!(side_to_move_score(25_000), Score::Cp(20_000));
+        assert_eq!(side_to_move_score(-24_999), Score::Cp(-20_000));
+        assert_eq!(side_to_move_score(35), Score::Cp(35));
+        assert_eq!(side_to_move_score(i32::MIN), Score::Cp(-20_000));
     }
 }

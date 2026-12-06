@@ -27,7 +27,7 @@
     },
     "initialFen": {
       "type": "string",
-      "maxLength": 511
+      "maxLength": 512
     }
   }
 }

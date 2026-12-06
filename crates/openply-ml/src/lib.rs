@@ -30,6 +30,63 @@ const PREVIOUS_CLASSES: [&str; 11] = [
     "forced",
 ];
 const TIME_CLASSES: [&str; 3] = ["bullet", "blitz", "rapid"];
+/// Base (pre-rating) feature names of [`Features::vector`], in vector order.
+const CHESSCOM_BASE_FEATURES: [&str; 16] = [
+    "before_score_cp",
+    "after_score_cp",
+    "score_loss_cp",
+    "abs_before_score_cp",
+    "abs_after_score_cp",
+    "ep_before",
+    "ep_after",
+    "ep_loss",
+    "ep_core_loss",
+    "ep_tail_loss",
+    "before_mate",
+    "after_mate",
+    "before_is_mate",
+    "after_is_mate",
+    "is_capture",
+    "is_check",
+];
+const RATING_FEATURE: &str = "mover_elo";
+
+/// The full feature order for a base list: base, optional `mover_elo`, then the categorical tail.
+fn feature_order(base: &[&str], include_rating: bool) -> Vec<String> {
+    let mut names: Vec<String> = base.iter().map(|name| (*name).to_string()).collect();
+    if include_rating {
+        names.push(RATING_FEATURE.to_string());
+    }
+    names.extend(PREVIOUS_CLASSES.iter().map(|label| format!("prev_{label}")));
+    names.push("prev_unknown".to_string());
+    names.extend(TIME_CLASSES.iter().map(|label| format!("time_{label}")));
+    names.push("time_unknown".to_string());
+    names
+}
+
+/// Which raw-input type a model's declared feature order corresponds to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum FeatureSet {
+    /// Generic model: usable only through [`Model::predict_vector`].
+    #[default]
+    Other,
+    /// [`Features`] order.
+    Chesscom,
+    /// [`LocalFeatures`] order.
+    Local,
+}
+
+fn feature_set(names: &[String]) -> FeatureSet {
+    for include_rating in [true, false] {
+        if names == feature_order(&CHESSCOM_BASE_FEATURES, include_rating).as_slice() {
+            return FeatureSet::Chesscom;
+        }
+        if names == feature_order(&local::LOCAL_BASE_FEATURES, include_rating).as_slice() {
+            return FeatureSet::Local;
+        }
+    }
+    FeatureSet::Other
+}
 
 /// Inference-available inputs for one mainline move.
 ///
@@ -138,12 +195,15 @@ impl Features {
 }
 
 fn score(cp: Option<i32>, mate: Option<i32>, mover_sign: i32, before: bool) -> (f64, f64, f64) {
+    // i64 arithmetic: `i32::MIN` inputs must not overflow (`abs`, sign flip).
+    let sign = i64::from(mover_sign);
     if let Some(mate) = mate {
-        let signed = mover_sign * mate;
+        let signed = sign * i64::from(mate);
+        // Mate 0 means the mover has just delivered checkmate: a win for the mover.
         let distance = if mate == 0 {
             1
         } else {
-            signed.abs() + i32::from(before)
+            signed.abs() + i64::from(before)
         };
         let signed_distance = if mate == 0 || signed > 0 {
             distance
@@ -151,10 +211,10 @@ fn score(cp: Option<i32>, mate: Option<i32>, mover_sign: i32, before: bool) -> (
             -distance
         };
         let score_cp = if signed_distance > 0 { 7000.0 } else { -7000.0 };
-        return (score_cp, f64::from(signed_distance), 1.0);
+        return (score_cp, signed_distance as f64, 1.0);
     }
     cp.map_or((f64::NAN, 0.0, 0.0), |cp| {
-        (f64::from(mover_sign * cp), 0.0, 0.0)
+        ((sign * i64::from(cp)) as f64, 0.0, 0.0)
     })
 }
 
@@ -249,13 +309,16 @@ pub struct Model {
     #[serde(default)]
     coefficients: Vec<Vec<f64>>,
     provenance: Value,
+    #[serde(skip)]
+    feature_set: FeatureSet,
 }
 
 impl Model {
     /// Parse and validate a model, including tree indices and class dimensions.
     pub fn from_json(json: &str) -> Result<Self, ModelError> {
-        let model: Self = serde_json::from_str(json)?;
+        let mut model: Self = serde_json::from_str(json)?;
         model.validate()?;
+        model.feature_set = feature_set(&model.feature_names);
         Ok(model)
     }
 
@@ -270,7 +333,7 @@ impl Model {
     }
 
     pub fn include_rating(&self) -> bool {
-        self.feature_names.iter().any(|name| name == "mover_elo")
+        self.feature_names.iter().any(|name| name == RATING_FEATURE)
     }
 
     pub fn feature_names(&self) -> &[String] {
@@ -286,19 +349,36 @@ impl Model {
     }
 
     /// Predict from raw inputs; deterministic Best bypasses all learned trees.
-    pub fn predict(&self, features: &Features) -> Prediction {
+    ///
+    /// Fails when the model's declared feature order is not the [`Features`] order (for example
+    /// the local model, which needs [`Model::predict_local`]).
+    pub fn predict(&self, features: &Features) -> Result<Prediction, ModelError> {
+        self.require(FeatureSet::Chesscom, "Features")?;
         if features.played_is_best {
-            return best_prediction(&self.classes);
+            return Ok(best_prediction(&self.classes));
         }
-        self.predict_inner(&features.vector(self.include_rating()))
+        self.predict_vector(&features.vector(self.include_rating()))
     }
 
     /// Predict from raw local-MultiPV inputs; deterministic Best bypasses learned inference.
-    pub fn predict_local(&self, features: &LocalFeatures) -> Prediction {
+    ///
+    /// Fails when the model's declared feature order is not the [`LocalFeatures`] order.
+    pub fn predict_local(&self, features: &LocalFeatures) -> Result<Prediction, ModelError> {
+        self.require(FeatureSet::Local, "LocalFeatures")?;
         if features.played_is_best {
-            return best_prediction(&self.classes);
+            return Ok(best_prediction(&self.classes));
         }
-        self.predict_inner(&features.vector(self.include_rating()))
+        self.predict_vector(&features.vector(self.include_rating()))
+    }
+
+    fn require(&self, expected: FeatureSet, input: &str) -> Result<(), ModelError> {
+        if self.feature_set == expected {
+            Ok(())
+        } else {
+            Err(ModelError::Invalid(format!(
+                "model feature order does not match {input}"
+            )))
+        }
     }
 
     /// Predict from an already engineered vector in [`Model::feature_names`] order.
@@ -310,11 +390,12 @@ impl Model {
                 self.feature_names.len()
             )));
         }
-        Ok(self.predict_inner(vector))
+        self.predict_inner(vector)
     }
 
-    fn predict_inner(&self, vector: &[f64]) -> Prediction {
-        let raw = if self.format == LOGISTIC_MODEL_FORMAT {
+    /// `vector.len() == feature_names.len()` and [`Model::validate`] make every index in bounds.
+    fn predict_inner(&self, vector: &[f64]) -> Result<Prediction, ModelError> {
+        let raw: Vec<f64> = if self.format == LOGISTIC_MODEL_FORMAT {
             let mut transformed: Vec<f64> = vector
                 .iter()
                 .zip(&self.imputer_medians)
@@ -347,6 +428,8 @@ impl Model {
             let mut raw = self.baseline_prediction.clone();
             for class_trees in &self.trees {
                 for (class_index, tree) in class_trees.iter().enumerate() {
+                    // Children always have a higher index than their parent (validated), so
+                    // this walk terminates within `tree.nodes.len()` steps.
                     let mut node = &tree.nodes[0];
                     while !node.is_leaf {
                         let value = vector[node.feature];
@@ -362,6 +445,11 @@ impl Model {
             }
             raw
         };
+        if raw.iter().any(|value| !value.is_finite()) {
+            return Err(ModelError::Invalid(
+                "model produced a non-finite class score".to_string(),
+            ));
+        }
 
         let peak = raw.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let exponentials: Vec<f64> = raw.iter().map(|value| (value - peak).exp()).collect();
@@ -375,21 +463,23 @@ impl Model {
             }
         }
         if self.classes.iter().any(|class| class == "best") {
-            return Prediction {
+            return Ok(Prediction {
                 label: self.classes[best_index].clone(),
                 probabilities: learned_probabilities,
-            };
+            });
         }
         let mut probabilities = Vec::with_capacity(self.classes.len() + 1);
         probabilities.push(0.0);
         probabilities.extend(learned_probabilities);
-        Prediction {
+        Ok(Prediction {
             label: self.classes[best_index].clone(),
             probabilities,
-        }
+        })
     }
 
     fn validate(&self) -> Result<(), ModelError> {
+        let invalid = |message: &str| Err(ModelError::Invalid(message.to_string()));
+        let all_finite = |values: &[f64]| values.iter().all(|value| value.is_finite());
         if self.format != MODEL_FORMAT && self.format != LOGISTIC_MODEL_FORMAT {
             return Err(ModelError::Invalid(format!(
                 "unsupported format {}",
@@ -397,9 +487,7 @@ impl Model {
             )));
         }
         if self.feature_names.is_empty() || self.classes.is_empty() {
-            return Err(ModelError::Invalid(
-                "features and classes must not be empty".to_string(),
-            ));
+            return invalid("features and classes must not be empty");
         }
         if self.format == LOGISTIC_MODEL_FORMAT {
             let transformed = self.feature_names.len() + self.missing_indicator_features.len();
@@ -418,28 +506,35 @@ impl Model {
                     .any(|scale| !scale.is_finite() || *scale <= 0.0)
                 || self.coefficients.iter().any(|row| row.len() != transformed)
             {
-                return Err(ModelError::Invalid(
-                    "logistic dimensions or scales are invalid".to_string(),
-                ));
+                return invalid("logistic dimensions or scales are invalid");
+            }
+            if !all_finite(&self.imputer_medians)
+                || !all_finite(&self.scaler_mean)
+                || !all_finite(&self.intercept)
+                || !self.coefficients.iter().all(|row| all_finite(row))
+            {
+                return invalid("logistic parameters must be finite");
             }
             return Ok(());
         }
         if self.baseline_prediction.len() != self.classes.len() {
-            return Err(ModelError::Invalid(
-                "baseline prediction does not match classes".to_string(),
-            ));
+            return invalid("baseline prediction does not match classes");
+        }
+        if !all_finite(&self.baseline_prediction) {
+            return invalid("baseline prediction must be finite");
         }
         for iteration in &self.trees {
             if iteration.len() != self.classes.len() {
-                return Err(ModelError::Invalid(
-                    "tree iteration does not match classes".to_string(),
-                ));
+                return invalid("tree iteration does not match classes");
             }
             for tree in iteration {
                 if tree.nodes.is_empty() {
-                    return Err(ModelError::Invalid("empty tree".to_string()));
+                    return invalid("empty tree");
                 }
-                for node in &tree.nodes {
+                for (index, node) in tree.nodes.iter().enumerate() {
+                    if !node.value.is_finite() {
+                        return invalid("tree leaf value must be finite");
+                    }
                     if node.is_leaf {
                         continue;
                     }
@@ -447,9 +542,15 @@ impl Model {
                         || node.left >= tree.nodes.len()
                         || node.right >= tree.nodes.len()
                     {
-                        return Err(ModelError::Invalid(
-                            "tree node index out of bounds".to_string(),
-                        ));
+                        return invalid("tree node index out of bounds");
+                    }
+                    // Requiring children after their parent rules out cycles (and matches
+                    // sklearn's export), so inference always reaches a leaf.
+                    if node.left <= index || node.right <= index {
+                        return invalid("tree child must follow its parent");
+                    }
+                    if !node.threshold.is_finite() {
+                        return invalid("tree threshold must be finite");
                     }
                 }
             }

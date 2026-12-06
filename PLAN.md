@@ -1,6 +1,8 @@
 # OpenPly ⇄ OpenSkak — bridge and orchestration plan
 
-Status: **draft for review** (2026-11-23). Nothing here has been built. The product vision is in
+Status: written 2026-11-23 as a **draft for review**; much of it has since been built (the Rust
+workspace, the Tauri desktop app, `openply-link` and the `openply://` deep links). Where this plan
+and the code or `docs/` disagree, the code and `docs/` win. The product vision is in
 [IDEA.md](IDEA.md); this plan covers the architecture, the bridge and how the work is split.
 
 ## 0. Direction (revision 2, from the maintainer's review)

@@ -1,7 +1,7 @@
 {
   "schema": "openply-local-domain-diagnostic-v1",
   "role": "Domain-shift diagnostic only; not model selection, calibration validation or the adoption gate.",
-  "sample": "<cache-dir>\\openply\\data\\open-brilly-finder\\local-eval-sample.jsonl",
+  "sample": "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl",
   "sample_sha256": "47aec7914377c41889d1f9d573a6c9212459bccab0d9e01824d6cac3c44dbb41",
   "analysis_sha256": "ae7065e9a36e8e384e203467d9de824af3c775d3d25984115f471eb7d89d8802",
   "model_sha256": "f86270c82932e89b73efa103b00f04c8d9147986628c1ecd2993e28217871247",

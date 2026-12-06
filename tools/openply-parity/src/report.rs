@@ -23,7 +23,8 @@ pub struct GameReport {
     pub game: String,
     pub labelled_plies: usize,
     pub agreed: usize,
-    pub agreement_pct: f64,
+    /// `None` (JSON `null`) when the game has no labelled plies: 0/0 is not 100% agreement.
+    pub agreement_pct: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,7 +32,8 @@ pub struct Report {
     pub games: Vec<GameReport>,
     pub labelled_plies: usize,
     pub agreed: usize,
-    pub agreement_pct: f64,
+    /// `None` (JSON `null`) when the corpus has no labelled plies.
+    pub agreement_pct: Option<f64>,
     pub confusion: BTreeMap<String, BTreeMap<String, usize>>,
     pub recall: BTreeMap<String, ClassRecall>,
 }
@@ -45,7 +47,7 @@ pub fn report_corpus(
         games: Vec::new(),
         labelled_plies: 0,
         agreed: 0,
-        agreement_pct: 100.0,
+        agreement_pct: None,
         confusion: BTreeMap::new(),
         recall: BTreeMap::new(),
     };
@@ -81,17 +83,22 @@ pub fn report_corpus(
         let mut total = 0;
         let mut agreed = 0;
         for row in &labels.moves {
-            let base = row
-                .number
+            // usize: a large label move number must neither overflow (panic in debug) nor wrap
+            // onto an unrelated ply (release).
+            let base = usize::from(row.number)
                 .checked_sub(1)
                 .ok_or_else(|| format!("{}: label move numbers start at 1", dir.display()))?
                 * 2;
-            for (offset, expected) in [(1, &row.white), (2, &row.black)] {
+            for (offset, expected) in [(1_usize, &row.white), (2, &row.black)] {
                 let Some(expected) = expected else {
                     continue;
                 };
                 let target_ply = base + offset;
-                let Some(graded) = analysis.plies.iter().find(|ply| ply.ply == target_ply) else {
+                let Some(graded) = analysis
+                    .plies
+                    .iter()
+                    .find(|ply| usize::from(ply.ply) == target_ply)
+                else {
                     continue;
                 };
                 let got = graded.class.id().to_string();
@@ -124,7 +131,8 @@ pub fn report_corpus(
             ClassRecall {
                 hits,
                 total,
-                percent: percentage(hits, total),
+                // A confusion row exists only once a label was counted, so total >= 1.
+                percent: percentage(hits, total).unwrap_or(0.0),
             },
         );
     }
@@ -141,8 +149,11 @@ pub fn render_report(report: &Report) -> String {
     let mut out = String::new();
     for game in &report.games {
         out.push_str(&format!(
-            "== {} ==\nGame agreement: {}/{} = {:.1}%\n",
-            game.game, game.agreed, game.labelled_plies, game.agreement_pct
+            "== {} ==\nGame agreement: {}/{} = {}\n",
+            game.game,
+            game.agreed,
+            game.labelled_plies,
+            render_percentage(game.agreement_pct)
         ));
     }
     out.push_str("\nConfusion matrix (chess.com -> openply):\n");
@@ -159,18 +170,21 @@ pub fn render_report(report: &Report) -> String {
         ));
     }
     out.push_str(&format!(
-        "Overall agreement: {}/{} = {:.1}%\n",
-        report.agreed, report.labelled_plies, report.agreement_pct
+        "Overall agreement: {}/{} = {}\n",
+        report.agreed,
+        report.labelled_plies,
+        render_percentage(report.agreement_pct)
     ));
     out
 }
 
-fn percentage(hits: usize, total: usize) -> f64 {
-    if total == 0 {
-        100.0
-    } else {
-        100.0 * hits as f64 / total as f64
-    }
+/// Percent agreement, or `None` when nothing was labelled (0/0 is undefined, not 100%).
+fn percentage(hits: usize, total: usize) -> Option<f64> {
+    (total > 0).then(|| 100.0 * hits as f64 / total as f64)
+}
+
+fn render_percentage(percent: Option<f64>) -> String {
+    percent.map_or_else(|| "n/a".to_string(), |percent| format!("{percent:.1}%"))
 }
 
 #[derive(Debug)]
@@ -423,5 +437,56 @@ mod tests {
             serde_json::from_str(&json_text).expect("saved report parses");
         assert_eq!(saved["labelled_plies"], 61);
         let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    #[test]
+    fn huge_label_move_numbers_neither_panic_nor_wrap_onto_real_plies() {
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/parity/kjsdiweh");
+        let root = std::env::var_os("TMPDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("openply-parity-overflow-{}", std::process::id()));
+        let game_dir = root.join("kjsdiweh");
+        std::fs::create_dir_all(&game_dir).expect("scratch directory");
+        for name in ["game.json", "evals.json"] {
+            std::fs::copy(source.join(name), game_dir.join(name)).expect("copy fixture");
+        }
+        // 32_769 * 2 overflows u16; in release it would wrap to ply 1 or 2.
+        let labels = serde_json::json!({
+            "source": "chesscom",
+            "moves": [{"move": 32_769, "white": "best", "black": "best"},
+                      {"move": 65_535, "white": "best", "black": null}]
+        });
+        std::fs::write(game_dir.join("labels.json"), labels.to_string()).expect("labels");
+        let report = report_corpus(&root, None, None).expect("report");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(report.labelled_plies, 0, "no real ply was matched");
+        assert_eq!(report.agreement_pct, None);
+    }
+
+    #[test]
+    fn empty_label_sets_are_not_reported_as_full_agreement() {
+        assert_eq!(percentage(0, 0), None);
+        assert_eq!(percentage(1, 2), Some(50.0));
+        let report = Report {
+            games: vec![GameReport {
+                game: "unlabelled".to_string(),
+                labelled_plies: 0,
+                agreed: 0,
+                agreement_pct: percentage(0, 0),
+            }],
+            labelled_plies: 0,
+            agreed: 0,
+            agreement_pct: None,
+            confusion: BTreeMap::new(),
+            recall: BTreeMap::new(),
+        };
+        let rendered = render_report(&report);
+        assert!(rendered.contains("Game agreement: 0/0 = n/a"), "{rendered}");
+        assert!(
+            rendered.contains("Overall agreement: 0/0 = n/a"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("100.0%"));
     }
 }

@@ -132,7 +132,9 @@ pub fn analysis_facts(
         phase_accuracy: [acc.opening, acc.middlegame, acc.endgame],
         partial: analysis.status == openply_core::AnalysisStatus::Partial,
         depth: analysis.depth,
-        positions: game.map_or_else(Vec::new, |game| crate::positions::samples(game, analysis, color)),
+        positions: game.map_or_else(Vec::new, |game| {
+            crate::positions::samples(game, analysis, color)
+        }),
         plies: analysis
             .plies
             .iter()
@@ -153,10 +155,23 @@ pub fn analysis_facts(
     }
 }
 
-fn is_time_forfeit(termination: Option<&str>) -> bool {
+/// Whether a PGN `Termination` value says the game was decided on the clock. Only the reason is
+/// read: chess.com writes the winner's username first ("Sometimes won by resignation"), and a name
+/// containing "time" must not turn a resignation into a flag. chess.com usernames have no spaces,
+/// so the name is the token before "won"; Lichess values ("Time forfeit") carry no name.
+pub(crate) fn is_time_forfeit(termination: Option<&str>) -> bool {
     let Some(t) = termination else { return false };
-    let t = t.to_lowercase();
-    t.contains("time") && !t.contains("abandon")
+    let lower = t.to_lowercase();
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    let reason = match tokens.as_slice() {
+        [_name, "won", rest @ ..] => rest.join(" "),
+        all => all.join(" "),
+    };
+    !reason.contains("abandon")
+        && (reason.contains("time forfeit")
+            || reason.contains("on time")
+            || reason.contains("timeout")
+            || reason == "time")
 }
 
 /// Load every game that matches `filter` and belongs to the archive owner.

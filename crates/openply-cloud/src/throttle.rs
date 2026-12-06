@@ -7,9 +7,9 @@
 //! start", and the caller does the sleeping. That keeps the policy testable with a fake clock and
 //! keeps local analysis unaffected — a paused lookup never blocks anything except the next lookup.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Minimum spacing between two requests by default: one per second, the figure measured as
 /// comfortable for `/api/cloud-eval` (Cloudflare serves repeats from its edge cache).
@@ -25,16 +25,25 @@ pub trait Clock: Send + Sync {
     fn now_ms(&self) -> i64;
 }
 
-/// The process's wall clock.
+/// The process's clock: Unix milliseconds at the first reading, then advanced by a monotonic
+/// clock. Spacing and pauses only compare readings, so a wall-clock correction (NTP, a user
+/// setting the date back) can neither stall lookups for the size of the jump nor cut a 429 pause
+/// short.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> i64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
-            .unwrap_or(0)
+        static ORIGIN: OnceLock<(Instant, i64)> = OnceLock::new();
+        let (start, unix_ms) = *ORIGIN.get_or_init(|| {
+            let unix_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+                .unwrap_or(0);
+            (Instant::now(), unix_ms)
+        });
+        let elapsed = i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
+        unix_ms.saturating_add(elapsed)
     }
 }
 

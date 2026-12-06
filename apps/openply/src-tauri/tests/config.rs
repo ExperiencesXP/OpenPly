@@ -125,3 +125,34 @@ fn the_icon_files_the_config_names_exist() {
         assert!(path.is_file(), "missing icon {}", path.display());
     }
 }
+
+/// The CSP closes the injection sinks the app never uses (plugins, `<base>`, form posts) and does
+/// not allow the asset protocol, which the shell does not enable.
+#[test]
+fn the_csp_closes_unused_sinks() {
+    let config = config();
+    let csp = config["app"]["security"]["csp"].as_str().unwrap();
+    for directive in ["object-src 'none'", "base-uri 'self'", "form-action 'none'"] {
+        assert!(csp.contains(directive), "missing {directive}: {csp}");
+    }
+    assert!(!csp.contains("asset:"), "{csp}");
+    assert!(!csp.contains(" 'unsafe-eval'"), "{csp}");
+    assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "{csp}");
+}
+
+/// The installers carry the licence and the third-party notices.
+#[test]
+fn the_bundle_ships_the_licence_and_notices() {
+    let config = config();
+    let resources = config["bundle"]["resources"].as_object().unwrap();
+    for (source, target) in resources {
+        assert!(
+            manifest_dir().join(source).is_file(),
+            "bundled resource {source} is missing"
+        );
+        assert!(target.as_str().is_some());
+    }
+    let targets: Vec<&str> = resources.values().filter_map(|v| v.as_str()).collect();
+    assert!(targets.contains(&"LICENSE"));
+    assert!(targets.contains(&"THIRD_PARTY_NOTICES.md"));
+}

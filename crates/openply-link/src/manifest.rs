@@ -185,10 +185,21 @@ pub fn install(host: NativeHost, executable: &Path) -> Result<InstallReport, Ins
 /// Removes the registration and the manifest file. Missing entries are not an error.
 pub fn uninstall(host: NativeHost) -> Result<(), InstallError> {
     if cfg!(target_os = "windows") {
+        let key = registry_key(host.name());
+        // A missing key is the desired end state. Ask whether it exists first (exit code, not the
+        // localised error text), so a non-English Windows does not report a failure.
+        let exists = Command::new("reg.exe")
+            .args(["query", &key])
+            .output()?
+            .status
+            .success();
+        if !exists {
+            return remove_manifest(host);
+        }
         let output = Command::new("reg.exe")
-            .args(["delete", &registry_key(host.name()), "/f"])
+            .args(["delete", &key, "/f"])
             .output()?;
-        // A missing key is the desired end state, so its exit code is not a failure.
+        // The English messages remain a fallback for a key removed between the two calls.
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
             if !stderr.contains("unable to find") && !stderr.contains("cannot find") {
@@ -196,6 +207,10 @@ pub fn uninstall(host: NativeHost) -> Result<(), InstallError> {
             }
         }
     }
+    remove_manifest(host)
+}
+
+fn remove_manifest(host: NativeHost) -> Result<(), InstallError> {
     let path = manifest_path(host);
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(()),

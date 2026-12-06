@@ -82,7 +82,7 @@ pub trait Backend: Send + Sync + 'static {
     fn live_begin(&self, live_id: &str, initial_fen: &str) -> Result<(), RequestError>;
     fn live_ply(&self, ply: &LivePly) -> Result<(), RequestError>;
     fn live_end(&self, live_id: &str, game_id: &str, result: &str) -> Result<(), RequestError>;
-    fn live_abandon(&self, live_id: &str);
+    fn live_abandon(&self, live_id: &str) -> Result<(), RequestError>;
 }
 
 /// Which analyses are running and which just finished (v1 answers `cancel` differently for both).
@@ -273,7 +273,7 @@ impl Server {
             }
             other => RequestError::new(
                 ErrorCode::UnsupportedMessage,
-                format!("unknown message type \"{other}\""),
+                format!("unknown message type \"{}\"", protocol::clip(other)),
             ),
         };
         self.send(result.to_frame(request_id));
@@ -499,7 +499,7 @@ impl Server {
     fn answer_live_abandon(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
         let request_id = self.required_id(map)?;
         let live_id = protocol::parse_live_abandon(map)?;
-        self.backend.live_abandon(&live_id);
+        self.backend.live_abandon(&live_id)?;
         self.send(protocol::live_ack_frame(&request_id, &live_id));
         Ok(())
     }
@@ -522,6 +522,38 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Writes one frame. A frame over the outbound cap (Firefox drops those) is replaced by a small
+/// `too_large` error carrying the same request id, so the extension gets an answer instead of
+/// waiting for one that never comes.
+fn write_frame<W: Write>(writer: &mut W, frame: &Value) {
+    match framing::write_message(writer, frame) {
+        Ok(()) => {}
+        Err(FrameError::TooLarge(bytes)) => {
+            let request_id = frame
+                .get("requestId")
+                .and_then(Value::as_str)
+                .and_then(protocol::validate_request_id);
+            tracing::error!(
+                bytes,
+                ?request_id,
+                "an answer exceeded the outbound frame limit"
+            );
+            let refusal = RequestError::new(
+                ErrorCode::TooLarge,
+                format!(
+                    "the answer is {bytes} bytes, more than the {} bytes a native message may carry",
+                    framing::MAX_OUTBOUND
+                ),
+            )
+            .to_frame(request_id);
+            if let Err(error) = framing::write_message(writer, &refusal) {
+                tracing::error!(%error, "could not write a frame");
+            }
+        }
+        Err(error) => tracing::error!(%error, "could not write a frame"),
+    }
+}
+
 /// Serves one connection until the extension closes stdin.
 ///
 /// Only frames go to `writer`; a malformed frame is reported once and then the connection ends,
@@ -538,9 +570,7 @@ pub fn run<R: Read, W: Write + Send + 'static>(
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        if let Err(error) = framing::write_message(&mut *guard, &frame) {
-            tracing::error!(%error, "could not write a frame");
-        }
+        write_frame(&mut *guard, &frame);
     });
     let mut server = Server::new(backend, sink.clone());
     loop {
@@ -577,4 +607,79 @@ pub fn run<R: Read, W: Write + Send + 'static>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::fake::FakeBackend;
+
+    fn frames(bytes: Vec<u8>) -> Vec<Value> {
+        let mut reader = Cursor::new(bytes);
+        let mut out = Vec::new();
+        while let Some(frame) = framing::read_message(&mut reader).expect("a well-formed frame") {
+            out.push(frame);
+        }
+        out
+    }
+
+    #[test]
+    fn an_oversized_answer_becomes_a_too_large_error_for_the_same_request() {
+        let mut written = Vec::new();
+        let huge = "x".repeat(framing::MAX_OUTBOUND + 1);
+        write_frame(
+            &mut written,
+            &json!({"type": "analysis", "requestId": "big-1", "body": huge}),
+        );
+        let answers = frames(written);
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0]["type"], "error");
+        assert_eq!(answers[0]["requestId"], "big-1");
+        assert_eq!(answers[0]["code"], "too_large");
+    }
+
+    /// Serves `messages` to a fake backend and returns every frame the host wrote.
+    fn serve(messages: &[Value]) -> Vec<Value> {
+        let mut input = Vec::new();
+        for message in messages {
+            // Encoded by hand: inbound frames may exceed the outbound cap `write_message` enforces.
+            let body = serde_json::to_vec(message).expect("json");
+            input.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            input.extend_from_slice(&body);
+        }
+        let output = Arc::new(Mutex::new(Vec::new()));
+        struct Shared(Arc<Mutex<Vec<u8>>>);
+        impl Write for Shared {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let backend: Arc<dyn Backend> = Arc::new(FakeBackend::standard());
+        run(backend, Cursor::new(input), Shared(Arc::clone(&output))).expect("served");
+        let bytes = output.lock().unwrap().clone();
+        frames(bytes)
+    }
+
+    #[test]
+    fn a_huge_unknown_type_is_answered_with_a_short_echo() {
+        let kind = "z".repeat(framing::MAX_OUTBOUND * 2);
+        let answers = serve(&[
+            json!({"type": "hello", "protocolVersion": 2}),
+            json!({"type": kind, "requestId": "odd-1"}),
+        ]);
+        let error = answers
+            .iter()
+            .find(|frame| frame["requestId"] == "odd-1")
+            .expect("the unknown message is answered, not dropped");
+        assert_eq!(error["code"], "unsupported_message");
+        assert!(error["message"].as_str().unwrap().len() < 200);
+    }
 }

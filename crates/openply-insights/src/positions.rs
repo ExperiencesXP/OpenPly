@@ -21,7 +21,11 @@ fn position_key(position: &Chess) -> String {
 
 pub(crate) fn samples(game: &Game, analysis: &GameAnalysis, color: Color) -> Vec<PositionSample> {
     let initial = game.initial_fen.trim();
-    let initial = if initial.is_empty() { START_FEN } else { initial };
+    let initial = if initial.is_empty() {
+        START_FEN
+    } else {
+        initial
+    };
     let Some(mut position) = Fen::from_ascii(initial.as_bytes())
         .ok()
         .and_then(|fen| fen.into_position::<Chess>(CastlingMode::Standard).ok())
@@ -87,7 +91,12 @@ pub(crate) fn recurring(games: &[GameFacts]) -> Vec<RecurringPosition> {
 
     let mut positions = by_fen
         .into_iter()
-        .filter(|(_, games)| games.iter().skip(1).any(|(_, sample)| sample.uci != games[0].1.uci))
+        .filter(|(_, games)| {
+            games
+                .iter()
+                .skip(1)
+                .any(|(_, sample)| sample.uci != games[0].1.uci)
+        })
         .map(|(fen, games)| {
             let mut choices = BTreeMap::<&str, Choice<'_>>::new();
             for (game, sample) in games {
@@ -128,7 +137,9 @@ pub(crate) fn recurring(games: &[GameFacts]) -> Vec<RecurringPosition> {
         })
         .collect::<Vec<_>>();
     positions.sort_by(|(sa, a), (sb, b)| {
-        sb.total_cmp(sa).then(b.games.cmp(&a.games)).then(a.fen.cmp(&b.fen))
+        sb.total_cmp(sa)
+            .then(b.games.cmp(&a.games))
+            .then(a.fen.cmp(&b.fen))
     });
     positions
         .into_iter()
@@ -151,8 +162,12 @@ mod tests {
 
     #[test]
     fn transposed_positions_match_despite_different_halfmove_counts() {
-        let a = ["g1f3", "g8f6", "d2d4", "d7d5"].into_iter().fold(Chess::default(), play);
-        let b = ["d2d4", "d7d5", "g1f3", "g8f6"].into_iter().fold(Chess::default(), play);
+        let a = ["g1f3", "g8f6", "d2d4", "d7d5"]
+            .into_iter()
+            .fold(Chess::default(), play);
+        let b = ["d2d4", "d7d5", "g1f3", "g8f6"]
+            .into_iter()
+            .fold(Chess::default(), play);
         assert_ne!(
             Fen::from_position(&a, EnPassantMode::Legal).to_string(),
             Fen::from_position(&b, EnPassantMode::Legal).to_string()
@@ -173,13 +188,17 @@ mod tests {
                     &mut rng,
                     &Profile::default(),
                 );
-                game.analysis.as_mut().unwrap().positions.push(PositionSample {
-                    fen: position_key(&Chess::default()),
-                    ply: 5,
-                    san: san.into(),
-                    uci: uci.into(),
-                    ep_loss,
-                });
+                game.analysis
+                    .as_mut()
+                    .unwrap()
+                    .positions
+                    .push(PositionSample {
+                        fen: position_key(&Chess::default()),
+                        ply: 5,
+                        san: san.into(),
+                        uci: uci.into(),
+                        ep_loss,
+                    });
                 game
             },
         );

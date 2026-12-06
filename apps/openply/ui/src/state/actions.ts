@@ -2442,19 +2442,45 @@ export class Controller {
   /** Why the last `updateSettings` failed, for screens that want to say more than the toast. */
   lastSettingsError: string | null = null;
 
-  /** Save a settings change. Resolves false (and reverts the change) when the backend refused it. */
+  /** The tail of the settings-write queue: backend writes run one at a time, in the order asked. */
+  private settingsWrites: Promise<unknown> = Promise.resolve();
+  /** Bumped by every settings change, so an answer can tell whether a newer change followed it. */
+  private settingsSeq = 0;
+
+  /** Run `write` after every earlier settings write has settled, whatever their outcome. */
+  private queueSettingsWrite<T>(write: () => Promise<T>): Promise<T> {
+    const run = this.settingsWrites.then(write, write);
+    this.settingsWrites = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Save a settings change. Resolves false (and reverts the change) when the backend refused it.
+   *
+   * The change shows at once; the backend writes are queued so two quick changes can never reach
+   * the backend out of order. Each write sends the settings as they are when its turn comes (every
+   * change made so far), and a refused write undoes only the keys of its own patch.
+   */
   async updateSettings(patch: Partial<ReviewSettings>): Promise<boolean> {
     this.lastSettingsError = null;
     const before = this.s.settings;
     const settings = { ...before, ...patch };
+    const seq = ++this.settingsSeq;
     this.store.set({ settings });
     if (!settings.voice) this.voice.cancel();
     // Load a neural voice in the background as soon as read-aloud will need it.
     else if (patch.voice || patch.voice_options) void this.voice.warm(settings.voice_options);
     try {
-      const saved = await this.source.setSettings(settings);
-      // The backend answers with what it stored (it can normalise, e.g. the engine path).
-      if (saved && JSON.stringify(saved) !== JSON.stringify(settings)) this.store.set({ settings: { ...settings, ...saved } });
+      let sent = settings;
+      const saved = await this.queueSettingsWrite(() => {
+        sent = this.s.settings;
+        return this.source.setSettings(sent);
+      });
+      // The backend answers with what it stored (it can normalise, e.g. the engine path). A newer
+      // change is still on its way, so its own answer carries the stored state instead.
+      if (saved && seq === this.settingsSeq && JSON.stringify(saved) !== JSON.stringify(sent)) {
+        this.store.set({ settings: { ...sent, ...saved } });
+      }
       if (
         patch.coach_addressing !== undefined &&
         patch.coach_addressing !== before.coach_addressing &&
@@ -2465,7 +2491,13 @@ export class Controller {
       }
       return true;
     } catch (e) {
-      this.store.set({ settings: before });
+      // Undo only this patch, and only where no newer change has replaced its value since.
+      const current = this.s.settings;
+      const reverted: Record<string, unknown> = { ...current };
+      for (const key of Object.keys(patch) as (keyof ReviewSettings)[]) {
+        if (JSON.stringify(current[key]) === JSON.stringify(settings[key])) reverted[key] = before[key];
+      }
+      this.store.set({ settings: reverted as unknown as ReviewSettings });
       this.lastSettingsError = errorText(e);
       this.toast(`Could not save the setting: ${errorText(e)}`);
       return false;
@@ -2478,9 +2510,17 @@ export class Controller {
    * backend's message so the dialog can show it.
    */
   async setSealedLive(enabled: boolean, acknowledged: boolean): Promise<void> {
-    const next = { ...this.s.settings, sealed_live: enabled };
-    const saved = await this.source.setSettings(next, enabled ? { acknowledgedWarning: acknowledged } : {});
-    this.store.set({ settings: { ...next, ...saved, sealed_live: saved?.sealed_live ?? enabled } });
+    const seq = ++this.settingsSeq;
+    // Queued behind any pending settings write, and built from the settings as they are then.
+    let next = { ...this.s.settings, sealed_live: enabled };
+    const saved = await this.queueSettingsWrite(() => {
+      next = { ...this.s.settings, sealed_live: enabled };
+      return this.source.setSettings(next, enabled ? { acknowledgedWarning: acknowledged } : {});
+    });
+    const sealed = saved?.sealed_live ?? enabled;
+    // A newer change is still on its way: keep it, and take only this switch from the answer.
+    if (seq === this.settingsSeq) this.store.set({ settings: { ...next, ...saved, sealed_live: sealed } });
+    else this.store.set({ settings: { ...this.s.settings, sealed_live: sealed } });
   }
 
   async setClassLabel(cls: keyof ReviewSettings['class_labels'], label: string): Promise<void> {

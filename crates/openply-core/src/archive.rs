@@ -612,7 +612,23 @@ impl Archive {
     fn from_connection(conn: Connection) -> Result<Archive> {
         conn.busy_timeout(BUSY_TIMEOUT)?;
         // `journal_mode` answers with a row; in-memory databases report "memory" instead of WAL.
-        let _mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        // Switching a new file to WAL while another process opens it can answer SQLITE_BUSY
+        // without consulting the busy handler, so that one step is retried for the same budget.
+        let started = std::time::Instant::now();
+        loop {
+            match conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
+                row.get::<_, String>(0)
+            }) {
+                Ok(_mode) => break,
+                Err(rusqlite::Error::SqliteFailure(error, _))
+                    if error.code == rusqlite::ErrorCode::DatabaseBusy
+                        && started.elapsed() < BUSY_TIMEOUT =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrate(&conn)?;
@@ -628,7 +644,10 @@ impl Archive {
     /// Insert or merge a game. Dedupe matches on `id` and on every `alternate_ids` entry in both
     /// directions. On a match the stored record keeps its id and gains missing data.
     pub fn upsert_game(&self, game: &Game) -> Result<UpsertResult> {
-        let tx = self.conn.unchecked_transaction()?;
+        // IMMEDIATE: this reads (dedupe) before it writes. A deferred transaction would fail with
+        // SQLITE_BUSY_SNAPSHOT, without waiting, whenever another connection (the link host, the
+        // practice store) committed in between.
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let existing = self.find_existing(game)?;
         let result = match existing {
             None => {
@@ -643,6 +662,7 @@ impl Archive {
                 let mut stored = self
                     .load_game(&id)?
                     .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
+                let before = stored.clone();
                 let changed = if self.original_pgn(&id)?.is_some() {
                     // A local edit is authoritative, including fields the user explicitly cleared.
                     merge_alternates(&mut stored, game)
@@ -652,6 +672,19 @@ impl Archive {
                 self.replace_row(&tx, &stored)?;
                 self.replace_tags(&tx, &stored)?;
                 self.replace_alternates(&tx, &stored)?;
+                if !before.analysis_inputs_match(&stored) {
+                    // The merge filled in moves, clocks or ratings: the graded analysis no longer
+                    // describes the game. Same rule as a PGN edit: drop the analysis, keep every
+                    // evaluation of a position the merged game still reaches.
+                    let edit = PositionEdit::between(&before, &stored);
+                    tx.execute(
+                        "DELETE FROM analyses WHERE game_id = ?1",
+                        [stored.id.as_str()],
+                    )?;
+                    if !edit.unchanged {
+                        self.retain_evals(&tx, &stored.id, &edit)?;
+                    }
+                }
                 UpsertResult {
                     game_id: stored.id.clone(),
                     outcome: if changed {
@@ -975,11 +1008,11 @@ impl Archive {
     }
 
     pub fn set_favourite(&self, id: &GameId, favourite: bool) -> Result<()> {
-        let mut game = self.stored_game(id)?;
-        if game.favourite != favourite {
-            game.favourite = favourite;
-            self.replace_row(&self.conn, &game)?;
-        }
+        // The read-modify-write of the whole row runs in one IMMEDIATE transaction, so a
+        // concurrent upsert in another connection cannot be overwritten by a stale copy.
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.write_favourite(&tx, id, favourite)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -987,28 +1020,40 @@ impl Archive {
     pub fn set_favourites(&self, ids: &[GameId], favourite: bool) -> Result<()> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         for id in ids {
-            self.set_favourite(id, favourite)?;
+            self.write_favourite(&tx, id, favourite)?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// The favourite write itself; the caller holds the transaction.
+    fn write_favourite(&self, conn: &Connection, id: &GameId, favourite: bool) -> Result<()> {
+        let mut game = self.stored_game(id)?;
+        if game.favourite != favourite {
+            game.favourite = favourite;
+            self.replace_row(conn, &game)?;
+        }
         Ok(())
     }
 
     /// Replace one game's book classification without going through import dedupe. Returns false
     /// when the stored value was already identical, so book-versioned archive refreshes stay lazy.
     pub fn set_opening(&self, id: &GameId, opening: Option<Opening>) -> Result<bool> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut game = self.stored_game(id)?;
         if game.opening == opening {
             return Ok(false);
         }
         game.opening = opening;
-        self.replace_row(&self.conn, &game)?;
+        self.replace_row(&tx, &game)?;
+        tx.commit()?;
         Ok(true)
     }
 
     pub fn set_tags(&self, id: &GameId, tags: &[String]) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut game = self.stored_game(id)?;
         game.tags = unique(tags.iter().cloned());
-        let tx = self.conn.unchecked_transaction()?;
         self.replace_row(&tx, &game)?;
         self.replace_tags(&tx, &game)?;
         tx.commit()?;
@@ -1199,7 +1244,8 @@ impl Archive {
 
     /// Store raw evals and the graded analysis together in one transaction.
     pub fn put_evals_and_analysis(&self, evals: &GameEvals, analysis: &GameAnalysis) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        // IMMEDIATE: the id lookups read before the writes (see `upsert_game`).
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let evals_primary = self
             .resolve_id(evals.game_id.as_str())?
             .ok_or_else(|| CoreError::NotFound(evals.game_id.0.clone()))?;
@@ -1273,6 +1319,12 @@ impl Archive {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let stored = self.stored_game(&game.id)?;
         if !stored.analysis_inputs_match(game) && self.original_pgn(&stored.id)?.is_some() {
+            return Ok(false);
+        }
+        // Whatever the provenance, results for a different sequence of positions (an import that
+        // completed a truncated copy while the job ran) describe another game. Clocks and ratings
+        // merged in meanwhile are tolerated here: a pushed copy routinely lacks them.
+        if !PositionEdit::between(&stored, game).unchanged {
             return Ok(false);
         }
         self.put_evals(evals)?;
@@ -1519,7 +1571,7 @@ impl Archive {
         if entries.is_empty() {
             return Ok(());
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO position_cache (fen, json) VALUES (?1, ?2)
@@ -1554,7 +1606,7 @@ impl Archive {
 
     /// Commit a group of settings as one change, including when multiple clients share the archive.
     pub fn set_settings(&self, settings: &[(&str, serde_json::Value)]) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         {
             let mut upsert = tx.prepare(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -1644,7 +1696,7 @@ impl Archive {
     /// as a whole, so the archive stores exactly what it was given; a later duplicate of the same
     /// game and ply wins over an earlier one.
     pub fn replace_review_bookmarks(&self, items: &[ReviewBookmark], now_ms: i64) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM review_bookmarks", [])?;
         {
             let mut insert = tx.prepare(
@@ -1774,10 +1826,8 @@ impl Archive {
 
     /// Delete persisted review progress for one game (resets it to unreviewed).
     pub fn delete_review_progress(&self, game_id: &str) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM review_progress WHERE game_id = ?1",
-            [game_id],
-        )?;
+        self.conn
+            .execute("DELETE FROM review_progress WHERE game_id = ?1", [game_id])?;
         Ok(())
     }
 
@@ -2258,15 +2308,26 @@ fn deepest_per_position(positions: Vec<PositionEval>) -> Vec<PositionEval> {
 }
 
 fn migrate(conn: &Connection) -> Result<()> {
-    let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if found > SCHEMA_VERSION {
-        return Err(CoreError::SchemaTooNew {
-            found,
-            supported: SCHEMA_VERSION,
-        });
-    }
-    if found < SCHEMA_VERSION {
-        let tx = conn.unchecked_transaction()?;
+    let schema_version = |conn: &Connection| -> Result<i64> {
+        let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if found > SCHEMA_VERSION {
+            return Err(CoreError::SchemaTooNew {
+                found,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        Ok(found)
+    };
+    if schema_version(conn)? < SCHEMA_VERSION {
+        // Several processes open the same archive (the app, the link host, the practice store).
+        // Take the write lock first and read the version again under it: another process may have
+        // migrated in the meantime, and several steps (`CREATE TABLE`, `ADD COLUMN`) cannot run
+        // twice.
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let found = schema_version(&tx)?;
+        if found == SCHEMA_VERSION {
+            return Ok(());
+        }
         if found < 1 {
             tx.execute_batch(SCHEMA_V1)?;
         }
@@ -2409,20 +2470,29 @@ fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
 fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     let mut changed = merge_alternates(stored, incoming);
 
-    if stored.moves.is_empty() && !incoming.moves.is_empty() {
-        stored.moves = incoming.moves.clone();
-        changed = true;
-    } else if stored.moves.len() < incoming.moves.len()
+    // Moves are only ever taken from a copy that is recognisably the same game: an id match alone
+    // comes from untrusted `[Link]`/`[Site]` headers or envelope ids.
+    let same_game = same_game_frame(stored, incoming);
+    let extends = stored.moves.len() < incoming.moves.len()
         && incoming
             .moves
             .iter()
             .take(stored.moves.len())
             .zip(stored.moves.iter())
-            .all(|(new, old)| new.san == old.san)
-    {
-        // A truncated copy gains the rest of the game; clocks come with the moves.
+            .all(|(new, old)| new.san == old.san);
+    if same_game && extends {
+        // A truncated (or empty) copy gains the rest of the game; clocks come with the moves, and
+        // so do the PGN text and the result, so the record stays self-consistent.
         stored.moves = incoming.moves.clone();
+        if !incoming.pgn.trim().is_empty() {
+            stored.pgn = incoming.pgn.clone();
+        }
+        if stored.result == GameResult::Unknown {
+            stored.result = incoming.result;
+        }
         changed = true;
+    } else if !same_game {
+        // Not provably the same game: keep the stored moves and clocks untouched.
     } else {
         for (index, old) in stored.moves.iter_mut().enumerate() {
             let Some(new) = incoming.moves.get(index) else {
@@ -2518,6 +2588,35 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     }
 
     changed
+}
+
+/// Whether `incoming` can be the same game as `stored` beyond sharing an id: the same start
+/// position, the same players (case- and whitespace-insensitive; an unknown `?` name matches
+/// anything) and compatible results (an unfinished `*` copy matches any result).
+fn same_game_frame(stored: &Game, incoming: &Game) -> bool {
+    fn start_key(game: &Game) -> String {
+        start_fen(game)
+            .split_ascii_whitespace()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    fn same_player(a: &str, b: &str) -> bool {
+        let norm = |name: &str| {
+            name.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        };
+        let (a, b) = (norm(a), norm(b));
+        a.is_empty() || b.is_empty() || a == "?" || b == "?" || a == b
+    }
+    start_key(stored) == start_key(incoming)
+        && same_player(&stored.white.name, &incoming.white.name)
+        && same_player(&stored.black.name, &incoming.black.name)
+        && (stored.result == incoming.result
+            || stored.result == GameResult::Unknown
+            || incoming.result == GameResult::Unknown)
 }
 
 fn fill_option<T: Clone>(target: &mut Option<T>, incoming: &Option<T>) -> bool {
@@ -2727,7 +2826,16 @@ fn escape_like(value: &str) -> String {
 
 #[allow(clippy::type_complexity)]
 fn parse_review_progress(
-    row: (String, String, i64, String, String, String, Option<i64>, i64),
+    row: (
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+        Option<i64>,
+        i64,
+    ),
 ) -> Result<ReviewProgress> {
     let (
         game_id,

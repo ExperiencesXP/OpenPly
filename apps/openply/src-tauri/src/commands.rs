@@ -411,6 +411,8 @@ pub struct Backend {
     /// Facts and reports derived from this archive, reused across insights requests while the
     /// games they came from are unchanged.
     insights_cache: openply_insights::InsightsCache,
+    /// One engine comparison at a time: each one starts two engine processes with their own hash.
+    compare_gate: tokio::sync::Semaphore,
 }
 
 impl Backend {
@@ -466,6 +468,7 @@ impl Backend {
             threads,
             hash_mb,
             insights_cache: openply_insights::InsightsCache::new(),
+            compare_gate: tokio::sync::Semaphore::new(1),
         })
     }
 
@@ -1148,7 +1151,10 @@ impl Backend {
                 };
                 push(PositionErrorKinds::EMPTY_BOARD, "The board is empty.");
                 push(PositionErrorKinds::MISSING_KING, "Both sides need a king.");
-                push(PositionErrorKinds::TOO_MANY_KINGS, "A side has more than one king.");
+                push(
+                    PositionErrorKinds::TOO_MANY_KINGS,
+                    "A side has more than one king.",
+                );
                 push(
                     PositionErrorKinds::PAWNS_ON_BACKRANK,
                     "Pawns cannot stand on the first or last rank.",
@@ -1495,6 +1501,10 @@ impl Backend {
     }
 
     /// Analyse one position with two independent engines at the same search budget.
+    ///
+    /// The second engine is the saved comparison engine (or one the discovery scan found). Any
+    /// other path is refused: the webview never names a program to run that settings have not
+    /// checked (see [`crate::engine_path`]). Comparisons run one at a time.
     pub async fn compare_engines(
         &self,
         fen: &str,
@@ -1508,23 +1518,36 @@ impl Backend {
             )
         })?;
         let settings = self.settings.get();
-        let secondary = secondary_path
+        let stored = settings
+            .engine_compare_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty());
+        let requested = secondary_path
             .map(str::trim)
             .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                settings
-                    .engine_compare_path
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|path| !path.is_empty())
-                    .map(PathBuf::from)
-            })
+            .or(stored)
             .ok_or_else(|| {
                 AppError::Engine(
                     "No comparison engine is configured. Add one in Settings → Engine.".to_string(),
                 )
             })?;
+        let secondary = PathBuf::from(requested);
+        if !self.engine.is_candidate(&secondary) {
+            if stored != Some(requested) {
+                return Err(AppError::Engine(
+                    "Save this comparison engine in Settings → Engine before comparing with it."
+                        .to_string(),
+                ));
+            }
+            // Saved before paths were checked, or changed on disk since: check it again.
+            crate::engine_path::check_engine_file(requested, &self.data_dir())?;
+        }
+        let _permit = self
+            .compare_gate
+            .acquire()
+            .await
+            .map_err(|error| AppError::Engine(error.to_string()))?;
         let threads = resolve_threads(settings.engine_threads, max_threads());
         let hash_mb = self.hash_mb;
         let (a, b) = tokio::join!(
@@ -1537,6 +1560,58 @@ impl Backend {
             a: a?,
             b: b?,
         })
+    }
+
+    /// The folder the archive (and every download) lives in.
+    pub fn data_dir(&self) -> PathBuf {
+        self.database_path
+            .parent()
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    }
+
+    /// Save settings that came from the webview. Like [`Backend::set_settings`], plus the checks
+    /// a value from an untrusted page needs before the shell acts on it: a new engine path must be
+    /// a discovered engine or an executable outside OpenPly's own folders that answers the UCI
+    /// handshake, and a new updater build folder must be one the updater may use.
+    pub async fn set_settings_from_webview(
+        &self,
+        incoming: Settings,
+        acknowledged_warning: Option<bool>,
+    ) -> Result<Settings, AppError> {
+        let current = self.get_settings();
+        let data_dir = self.data_dir();
+        for (wanted, stored) in [
+            (
+                incoming.engine_path.as_deref(),
+                current.engine_path.as_deref(),
+            ),
+            (
+                incoming.engine_compare_path.as_deref(),
+                current.engine_compare_path.as_deref(),
+            ),
+        ] {
+            let Some(wanted) = wanted.map(str::trim).filter(|path| !path.is_empty()) else {
+                continue;
+            };
+            if stored.map(str::trim) == Some(wanted) || self.engine.is_candidate(Path::new(wanted))
+            {
+                continue;
+            }
+            let path = crate::engine_path::check_engine_file(wanted, &data_dir)?;
+            crate::engine_path::probe(&path).await?;
+        }
+        if let Some(dir) = incoming
+            .update_build_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|dir| !dir.is_empty())
+            && current.update_build_dir.as_deref().map(str::trim) != Some(dir)
+        {
+            let default_dir =
+                crate::updater::AppUpdater::default_root(&self.database_path).join("repo");
+            crate::updater::validate_build_dir(Path::new(dir), &default_dir)?;
+        }
+        self.set_settings(incoming, acknowledged_warning)
     }
 
     /// Register the Ply Link native-messaging host for this user. Only ever called from an explicit
@@ -1996,6 +2071,101 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn comparison_refuses_an_engine_path_settings_have_not_saved() {
+        let (_dir, backend) = backend();
+        backend
+            .engine
+            .choose(Some(PathBuf::from("C:/fake/engine.exe")));
+        let error = backend
+            .compare_engines(START_FEN, 18, Some("/bin/sh"))
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("Save this comparison engine"),
+            "{error}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn webview_settings_refuse_files_in_the_data_folder_and_non_engines() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, backend) = backend();
+        let downloaded = dir.path().join("data").join("lichess_db_puzzle.csv.zst");
+        std::fs::write(&downloaded, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&downloaded, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for field in ["engine_path", "engine_compare_path"] {
+            let mut settings = backend.get_settings();
+            let value = Some(downloaded.to_string_lossy().into_owned());
+            if field == "engine_path" {
+                settings.engine_path = value;
+            } else {
+                settings.engine_compare_path = value;
+            }
+            let error = backend
+                .set_settings_from_webview(settings, None)
+                .await
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("data folder"),
+                "{field}: {error}"
+            );
+        }
+
+        // Outside the data and temp folders, but not a UCI engine: refused after the probe.
+        let elsewhere = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let script = elsewhere.path().join("not-an-engine");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut settings = backend.get_settings();
+        settings.engine_compare_path = Some(script.to_string_lossy().into_owned());
+        let error = backend
+            .set_settings_from_webview(settings, None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("UCI"), "{error}");
+        assert_eq!(backend.get_settings().engine_compare_path, None);
+
+        // A real (fake) UCI engine is accepted and stored as typed.
+        let engine = crate::engine_path::tests::fake_engine(elsewhere.path());
+        let mut settings = backend.get_settings();
+        settings.engine_compare_path = Some(engine.to_string_lossy().into_owned());
+        let stored = backend
+            .set_settings_from_webview(settings, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            stored.engine_compare_path.as_deref(),
+            Some(engine.to_string_lossy().as_ref())
+        );
+    }
+
+    #[tokio::test]
+    async fn webview_settings_keep_unchanged_paths_and_refuse_missing_build_folders() {
+        let (dir, backend) = backend();
+        // Stored before checks existed (or by discovery): echoing it back is not a change.
+        let mut settings = backend.get_settings();
+        settings.engine_path = Some("C:/other/stockfish.exe".to_string());
+        backend.set_settings(settings, None).unwrap();
+        let echoed = backend.get_settings();
+        backend
+            .set_settings_from_webview(echoed, None)
+            .await
+            .unwrap();
+
+        let mut settings = backend.get_settings();
+        let missing = dir.path().join("no-such-folder");
+        settings.update_build_dir = Some(missing.to_string_lossy().into_owned());
+        assert!(
+            backend
+                .set_settings_from_webview(settings, None)
+                .await
+                .is_err()
+        );
+        assert!(!missing.exists());
+    }
+
+    #[tokio::test]
     async fn comparison_requires_a_secondary_engine_before_spawning() {
         let (_dir, backend) = backend();
         backend
@@ -2320,13 +2490,19 @@ mod tests {
 
         // Fixture links White as owner, so default bundle has user_color = Some(White).
         let default_bundle = backend.get_bundle(id).unwrap();
-        assert_eq!(default_bundle.game.user_color, Some(openply_core::Color::White));
+        assert_eq!(
+            default_bundle.game.user_color,
+            Some(openply_core::Color::White)
+        );
 
         // Session-only override changes the bundle without mutating the archive.
         let session_bundle = backend
             .get_bundle_with_owner(id, Some(OwnerSide::Black))
             .unwrap();
-        assert_eq!(session_bundle.game.user_color, Some(openply_core::Color::Black));
+        assert_eq!(
+            session_bundle.game.user_color,
+            Some(openply_core::Color::Black)
+        );
         assert_eq!(
             backend.get_bundle(id).unwrap().game.user_color,
             Some(openply_core::Color::White)
@@ -2782,8 +2958,8 @@ mod tests {
     fn validate_position_explains_missing_kings_bad_ep_and_parse_errors() {
         let (_dir, backend) = backend();
 
-        let missing = backend
-            .validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
+        let missing =
+            backend.validate_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1");
         assert!(!missing.valid);
         assert!(
             missing
@@ -3028,13 +3204,20 @@ mod tests {
 
         let (_dir, backend, game) = with_fixture_game();
         let fen = openply_engine::analyze::game_positions(&game).unwrap()[0].clone();
-        let entry = CachedEntry::hit(CloudEval {
-            fen: fen.clone(),
-            knodes: 12,
-            depth: 30,
-            pvs: vec![CloudPv { moves: "e2e4".into(), cp: Some(42), mate: None }],
-            source: None,
-        }, crate::now_ms());
+        let entry = CachedEntry::hit(
+            CloudEval {
+                fen: fen.clone(),
+                knodes: 12,
+                depth: 30,
+                pvs: vec![CloudPv {
+                    moves: "e2e4".into(),
+                    cp: Some(42),
+                    mate: None,
+                }],
+                source: None,
+            },
+            crate::now_ms(),
+        );
         crate::cloud::ArchiveCache::new(backend.archive.clone()).put(&fen, &entry);
         let id = game.id.as_str();
         assert!(backend.review_cloud_eval(id, 0).await.unwrap().is_none());
@@ -3044,7 +3227,12 @@ mod tests {
         let preview = backend.review_cloud_eval(id, 0).await.unwrap().unwrap();
         assert_eq!(preview.fen, fen);
         assert_eq!(preview.depth, 30);
-        assert!(backend.review_cloud_eval(id, game.moves.len() + 1).await.is_err());
+        assert!(
+            backend
+                .review_cloud_eval(id, game.moves.len() + 1)
+                .await
+                .is_err()
+        );
     }
 
     #[test]
@@ -3291,7 +3479,11 @@ mod tests {
         let mut analysis = backend.get_analysis(game.id.as_str()).unwrap();
         assert_eq!(game.initial_fen, START_FEN);
         let index = 0;
-        let alternative = if analysis.plies[0].uci == "g1f3" { "d2d4" } else { "g1f3" };
+        let alternative = if analysis.plies[0].uci == "g1f3" {
+            "d2d4"
+        } else {
+            "g1f3"
+        };
         analysis.plies[index].class = MoveClass::Mistake;
         analysis.plies[index].best_pv = vec![alternative.to_string(), "g8f6".to_string()];
         lock(&backend.archive).put_analysis(&analysis).unwrap();
@@ -3389,7 +3581,10 @@ mod tests {
             updated_at: 2_000,
         };
         backend.save_decision_entry(&entry).unwrap();
-        assert_eq!(backend.list_decision_journal(None).unwrap(), vec![entry.clone()]);
+        assert_eq!(
+            backend.list_decision_journal(None).unwrap(),
+            vec![entry.clone()]
+        );
         assert_eq!(
             backend.list_decision_journal(Some("lichess:abc")).unwrap(),
             vec![entry]
@@ -3413,7 +3608,10 @@ mod tests {
             updated_at: 1_000,
         };
         backend.save_review_progress(&item).unwrap();
-        assert_eq!(backend.review_progress("lichess:abc").unwrap(), Some(item.clone()));
+        assert_eq!(
+            backend.review_progress("lichess:abc").unwrap(),
+            Some(item.clone())
+        );
         assert_eq!(backend.list_review_progress().unwrap(), vec![item]);
         backend.reset_review_progress("lichess:abc").unwrap();
         assert!(backend.review_progress("lichess:abc").unwrap().is_none());
@@ -3602,7 +3800,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(cleared.update_github_token, None);
-
 
         let err = backend
             .set_settings(

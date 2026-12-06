@@ -8,8 +8,8 @@ use openply_app::engine::{EngineState, HASH_MB, PositionAnalyser, default_thread
 use openply_app::practice::PracticeBackend;
 use openply_app::queue::{AnalyseRequest, EventSink, Runner};
 use openply_app::review_tools::{
-    ExportNote, ExportPgnOptions, ExportVariation, ExportVariationNode, check_tablebase_eligibility,
-    classify_tablebase_report, null_move_fen,
+    ExportNote, ExportPgnOptions, ExportVariation, ExportVariationNode,
+    check_tablebase_eligibility, classify_tablebase_report, null_move_fen,
 };
 use openply_coach::{ArrowColor, coach_notes};
 use openply_core::archive::Archive;
@@ -126,7 +126,14 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
 
     let backend = backend_with_fake(&db(dir.path()), evals.clone());
     let report = backend
-        .review_threat(None, None, fen_before, fen_after_bad, Some("g7g6"), Some(12))
+        .review_threat(
+            None,
+            None,
+            fen_before,
+            fen_after_bad,
+            Some("g7g6"),
+            Some(12),
+        )
         .await
         .unwrap();
 
@@ -156,7 +163,14 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
     );
     let backend2 = backend_with_fake(&dir.path().join("second.sqlite"), evals);
     let good_report = backend2
-        .review_threat(None, None, fen_before, fen_after_good, Some("b8c6"), Some(12))
+        .review_threat(
+            None,
+            None,
+            fen_before,
+            fen_after_good,
+            Some("b8c6"),
+            Some(12),
+        )
         .await
         .unwrap();
     assert!(!good_report.defence_supported);
@@ -347,16 +361,9 @@ fn annotated_pgn_export_includes_selected_grades_variations_notes_and_reimports(
             fen: fen.clone(),
             depth: 12,
             lines: vec![line(
-                game.moves
-                    .get(i)
-                    .map(|m| m.uci.as_str())
-                    .unwrap_or("a2a3"),
+                game.moves.get(i).map(|m| m.uci.as_str()).unwrap_or("a2a3"),
                 Score::Cp(if i == 3 { 150 } else { 20 }),
-                &[game
-                    .moves
-                    .get(i)
-                    .map(|m| m.uci.as_str())
-                    .unwrap_or("a2a3")],
+                &[game.moves.get(i).map(|m| m.uci.as_str()).unwrap_or("a2a3")],
             )],
             source: Some(EvalBackend::Desktop),
         })
@@ -432,10 +439,28 @@ fn annotated_pgn_export_includes_selected_grades_variations_notes_and_reimports(
 
     assert!(exported.verified, "warning: {:?}", exported.warning);
     assert_eq!(exported.reimported_plies, game.moves.len());
-    assert!(exported.pgn.contains("Nc6?"), "mistake selected: {}", exported.pgn);
-    assert!(!exported.pgn.contains("Bc4!"), "great not selected: {}", exported.pgn);
-    assert!(exported.pgn.contains("({ Petrov } 2... Nf6 { Avoids the Ruy Lopez (sharp!) } 3. Nxe5)"), "{}", exported.pgn);
-    assert!(exported.pgn.contains("Normal developing move"), "{}", exported.pgn);
+    assert!(
+        exported.pgn.contains("Nc6?"),
+        "mistake selected: {}",
+        exported.pgn
+    );
+    assert!(
+        !exported.pgn.contains("Bc4!"),
+        "great not selected: {}",
+        exported.pgn
+    );
+    assert!(
+        exported
+            .pgn
+            .contains("({ Petrov } 2... Nf6 { Avoids the Ruy Lopez (sharp!) } 3. Nxe5)"),
+        "{}",
+        exported.pgn
+    );
+    assert!(
+        exported.pgn.contains("Normal developing move"),
+        "{}",
+        exported.pgn
+    );
 
     // Re-importing the exported PGN into a fresh archive succeeds cleanly
     let import_dir = tempfile::tempdir().unwrap();

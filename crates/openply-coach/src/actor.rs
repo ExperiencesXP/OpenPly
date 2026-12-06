@@ -141,8 +141,12 @@ impl Perspective {
                     return Self::colors();
                 }
                 Self {
-                    white: w.map(Actor::named).unwrap_or_else(|| Actor::color(Color::White)),
-                    black: b.map(Actor::named).unwrap_or_else(|| Actor::color(Color::Black)),
+                    white: w
+                        .map(Actor::named)
+                        .unwrap_or_else(|| Actor::color(Color::White)),
+                    black: b
+                        .map(Actor::named)
+                        .unwrap_or_else(|| Actor::color(Color::Black)),
                 }
             }
         }

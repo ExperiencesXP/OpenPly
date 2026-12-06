@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use openply_core::{Line, PositionEval};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -25,6 +25,9 @@ const QUIT_GRACE: Duration = Duration::from_secs(2);
 /// Windows: start the console child without a console window of its own.
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Longest engine output line that is parsed. A longer line (a runaway engine, or one that never
+/// prints a newline) is skipped instead of buffered without bound.
+pub(crate) const MAX_LINE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineConfig {
@@ -76,6 +79,10 @@ pub struct Engine {
     identity: EngineIdentity,
     stopping: Arc<AtomicBool>,
     last_multipv: Option<u16>,
+    /// Set when a timed-out search could not be drained to its `bestmove`: the process may still be
+    /// searching, so its output can no longer be matched to a request. The process is killed and
+    /// every later call fails until the caller starts a new engine.
+    poisoned: bool,
 }
 
 impl Engine {
@@ -123,6 +130,7 @@ impl Engine {
             },
             stopping: Arc::new(AtomicBool::new(false)),
             last_multipv: None,
+            poisoned: false,
         };
 
         engine.handshake().await?;
@@ -138,7 +146,13 @@ impl Engine {
                 engine.identity.name.clone()
             },
             author: engine.identity.author.clone(),
-            weights_hash: weights_hash(&config),
+            // Hashing reads the whole binary (tens of MB): keep it off the async workers.
+            weights_hash: {
+                let config = config.clone();
+                tokio::task::spawn_blocking(move || weights_hash(&config))
+                    .await
+                    .unwrap_or_default()
+            },
         };
         engine.identity = identity;
 
@@ -178,6 +192,7 @@ impl Engine {
             });
         }
         let multipv = multipv.max(1);
+        self.ensure_in_sync()?;
 
         self.stopping.store(false, Ordering::SeqCst);
         if self.last_multipv != Some(multipv) {
@@ -196,8 +211,7 @@ impl Engine {
             if remaining.is_zero() {
                 // Hung search: stop it, drain to `bestmove` so the stream stays in sync, then
                 // report the timeout.
-                let _ = self.writer.send("stop".to_string());
-                let _ = timeout(QUIT_GRACE, self.drain_until_bestmove()).await;
+                self.stop_and_drain().await;
                 return Err(EngineError::Timeout(
                     search_timeout(limit).as_millis() as u64
                 ));
@@ -207,8 +221,7 @@ impl Engine {
                     // `recv_timeout` can expire at the deadline too: it must take the same stop and
                     // drain path as the explicit zero-remaining branch, or the next position can
                     // consume this search's late bestmove.
-                    let _ = self.writer.send("stop".to_string());
-                    let _ = timeout(QUIT_GRACE, self.drain_until_bestmove()).await;
+                    self.stop_and_drain().await;
                     return Err(EngineError::Timeout(
                         search_timeout(limit).as_millis() as u64
                     ));
@@ -238,6 +251,7 @@ impl Engine {
 
     /// Start of a new, unrelated game: `ucinewgame` + `isready`.
     pub async fn new_game(&mut self) -> Result<()> {
+        self.ensure_in_sync()?;
         self.stopping.store(false, Ordering::SeqCst);
         self.send("ucinewgame")?;
         self.isready().await
@@ -351,12 +365,49 @@ impl Engine {
         self.isready().await
     }
 
-    async fn drain_until_bestmove(&mut self) {
+    /// Reads (and discards) messages until the current search's `bestmove`. `false` when the
+    /// stream closed first.
+    async fn drain_until_bestmove(&mut self) -> bool {
         while let Ok(Some(message)) = timeout(QUIT_GRACE, self.rx.recv()).await {
             if matches!(message, EngineMessage::BestMove { .. }) {
-                return;
+                return true;
             }
         }
+        false
+    }
+
+    /// Stops a timed-out search and waits up to [`QUIT_GRACE`] for its `bestmove`. When it does
+    /// not come, the process may still be searching and any later output could be mistaken for
+    /// the next request's answer, so the engine is poisoned: the process is killed and every
+    /// later call fails until the caller starts a new engine.
+    async fn stop_and_drain(&mut self) {
+        let _ = self.writer.send("stop".to_string());
+        let drained = matches!(
+            timeout(QUIT_GRACE, self.drain_until_bestmove()).await,
+            Ok(true)
+        );
+        if !drained {
+            self.poisoned = true;
+            let _ = self.child.start_kill();
+            tracing::warn!("engine did not answer `stop` after a timed-out search; it was killed");
+        }
+    }
+
+    fn ensure_in_sync(&self) -> Result<()> {
+        if self.poisoned {
+            return Err(EngineError::Protocol(
+                "the engine stopped answering after a timed-out search and was shut down; \
+                 start a new engine"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// True after a timed-out search left the process out of sync (see [`Engine::analyse`]).
+    /// A poisoned engine refuses every further request; start a new one.
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
     }
 }
 
@@ -432,9 +483,10 @@ async fn writer_loop(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Stri
 }
 
 async fn reader_loop(stdout: ChildStdout, tx: mpsc::UnboundedSender<EngineMessage>) {
-    let mut lines = BufReader::new(stdout).lines();
+    let mut reader = BufReader::new(stdout);
+    let mut buffer = Vec::new();
     loop {
-        match lines.next_line().await {
+        match read_line_lossy(&mut reader, &mut buffer).await {
             Ok(Some(line)) => {
                 if tx.send(uci::parse_line(&line)).is_err() {
                     return;
@@ -446,7 +498,57 @@ async fn reader_loop(stdout: ChildStdout, tx: mpsc::UnboundedSender<EngineMessag
     }
 }
 
+/// Reads one `\n`-terminated line of engine output. Invalid UTF-8 is replaced rather than
+/// treated as a broken stream (an `info string` may carry a path in a legacy code page), and a
+/// line longer than [`MAX_LINE_BYTES`] is skipped (returned as an empty line) without buffering
+/// more than the cap. `Ok(None)` at end of stream.
+pub(crate) async fn read_line_lossy<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    buffer: &mut Vec<u8>,
+) -> std::io::Result<Option<String>> {
+    buffer.clear();
+    let mut overlong = false;
+    let mut read_any = false;
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            // End of stream: a final unterminated line still counts.
+            if !read_any {
+                return Ok(None);
+            }
+            break;
+        }
+        read_any = true;
+        let (chunk, consumed, done) = match available.iter().position(|&b| b == b'\n') {
+            Some(newline) => (&available[..newline], newline + 1, true),
+            None => (available, available.len(), false),
+        };
+        if !overlong {
+            if buffer.len() + chunk.len() > MAX_LINE_BYTES {
+                overlong = true;
+                buffer.clear();
+            } else {
+                buffer.extend_from_slice(chunk);
+            }
+        }
+        reader.consume(consumed);
+        if done {
+            break;
+        }
+    }
+    if overlong {
+        tracing::warn!(
+            limit = MAX_LINE_BYTES,
+            "skipped an overlong line of engine output"
+        );
+        return Ok(Some(String::new()));
+    }
+    Ok(Some(String::from_utf8_lossy(buffer).into_owned()))
+}
+
 /// Content hash of the engine network (when `EvalFile` points at a real file) or of the binary.
+/// Digests are memoised by (path, length, modification time), so restarting the same engine
+/// (the link host starts one per request) does not re-read tens of megabytes every time.
 fn weights_hash(config: &EngineConfig) -> String {
     if let Some((_, value)) = config
         .options
@@ -455,7 +557,7 @@ fn weights_hash(config: &EngineConfig) -> String {
     {
         let raw = Path::new(value);
         if raw.is_file()
-            && let Ok(hash) = hash_file(raw)
+            && let Ok(hash) = cached_hash_file(raw)
         {
             return hash;
         }
@@ -463,13 +565,41 @@ fn weights_hash(config: &EngineConfig) -> String {
         if let Some(dir) = config.path.parent() {
             let joined = dir.join(value);
             if joined.is_file()
-                && let Ok(hash) = hash_file(&joined)
+                && let Ok(hash) = cached_hash_file(&joined)
             {
                 return hash;
             }
         }
     }
-    hash_file(&config.path).unwrap_or_default()
+    cached_hash_file(&config.path).unwrap_or_default()
+}
+
+type HashKey = (PathBuf, u64, Option<std::time::SystemTime>);
+
+fn cached_hash_file(path: &Path) -> std::io::Result<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static CACHE: OnceLock<Mutex<HashMap<HashKey, String>>> = OnceLock::new();
+    let metadata = std::fs::metadata(path)?;
+    let key: HashKey = (path.to_path_buf(), metadata.len(), metadata.modified().ok());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hash) = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&key)
+    {
+        return Ok(hash.clone());
+    }
+    let hash = hash_file(path)?;
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.len() > 64 {
+        guard.clear();
+    }
+    guard.insert(key, hash.clone());
+    Ok(hash)
 }
 
 pub(crate) fn hash_file(path: &Path) -> std::io::Result<String> {
@@ -760,6 +890,7 @@ mod tests {
             },
             stopping: Arc::new(AtomicBool::new(false)),
             last_multipv: None,
+            poisoned: false,
         };
         (engine, writer_rx, read_tx)
     }
@@ -848,6 +979,65 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn engine_output_lines_survive_invalid_utf8() {
+        let mut input: &[u8] = b"info string caf\xe9\nbestmove e2e4\r\ntail";
+        let mut buffer = Vec::new();
+        let first = read_line_lossy(&mut input, &mut buffer).await.unwrap();
+        assert_eq!(first.as_deref(), Some("info string caf\u{fffd}"));
+        let second = read_line_lossy(&mut input, &mut buffer).await.unwrap();
+        assert_eq!(second.as_deref(), Some("bestmove e2e4\r"));
+        // A final line without a newline still counts, then the stream ends.
+        let third = read_line_lossy(&mut input, &mut buffer).await.unwrap();
+        assert_eq!(third.as_deref(), Some("tail"));
+        assert_eq!(
+            read_line_lossy(&mut input, &mut buffer).await.unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn overlong_engine_lines_are_skipped_not_buffered() {
+        let mut data = vec![b'x'; MAX_LINE_BYTES * 3];
+        data.extend_from_slice(b"\nreadyok\n");
+        // A small BufReader capacity proves the cap holds across many partial reads.
+        let mut reader = tokio::io::BufReader::with_capacity(1024, data.as_slice());
+        let mut buffer = Vec::new();
+        let skipped = read_line_lossy(&mut reader, &mut buffer).await.unwrap();
+        assert_eq!(skipped.as_deref(), Some(""));
+        assert!(buffer.capacity() <= MAX_LINE_BYTES * 2);
+        let next = read_line_lossy(&mut reader, &mut buffer).await.unwrap();
+        assert_eq!(next.as_deref(), Some("readyok"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_undrainable_timed_out_search_poisons_the_engine() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            // Swallow every command and never answer: the search hangs and `stop` is ignored.
+            while commands.recv().await.is_some() {}
+            drop(responses);
+        });
+        let first = engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(18), 1)
+            .await;
+        assert!(matches!(first, Err(EngineError::Timeout(_))));
+        assert!(engine.is_poisoned());
+        // Neither a new search nor a new game may reuse the out-of-sync process.
+        let second = engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(18), 1)
+            .await;
+        assert!(
+            matches!(second, Err(EngineError::Protocol(_))),
+            "{second:?}"
+        );
+        assert!(matches!(
+            engine.new_game().await,
+            Err(EngineError::Protocol(_))
+        ));
+        script.abort();
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_timed_out_search_is_drained_before_the_next_position() {
         let (mut engine, mut commands, responses) = channel_engine();
@@ -896,6 +1086,7 @@ mod tests {
             .expect("the next position must not consume the timed-out search's bestmove");
         assert_eq!(second.depth, 18);
         assert_eq!(second.lines[0].uci, "e2e4");
+        assert!(!engine.is_poisoned());
         script.abort();
     }
 }

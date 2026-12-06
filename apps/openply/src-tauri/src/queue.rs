@@ -687,9 +687,7 @@ fn enqueue_locked(
             if upgraded_progressive {
                 entry.first_rung = base;
             } else if !was_progressive {
-                entry.first_rung = entry
-                    .first_rung
-                    .max(entry.target.rungs().saturating_sub(1));
+                entry.first_rung = entry.first_rung.max(entry.target.rungs().saturating_sub(1));
             }
         }
         if upgraded_progressive {
@@ -1090,8 +1088,9 @@ async fn handle_job(
     }
 
     context.notify();
-    context
-        .emit(AnalysisProgress::new(&id, offset, total, 0, AnalysisPhase::Running).targeted(target));
+    context.emit(
+        AnalysisProgress::new(&id, offset, total, 0, AnalysisPhase::Running).targeted(target),
+    );
 
     let run = Run {
         game: &game,
@@ -1516,7 +1515,10 @@ mod tests {
             self.workers
         }
 
-        fn profile_key<'a>(&'a self, _engine_path: Option<&'a Path>) -> BoxFuture<'a, Option<String>> {
+        fn profile_key<'a>(
+            &'a self,
+            _engine_path: Option<&'a Path>,
+        ) -> BoxFuture<'a, Option<String>> {
             let key = self.profile_key.clone();
             Box::pin(async move { key })
         }
@@ -2632,7 +2634,12 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn concurrent_workers_analyse_multiple_games_in_parallel() {
-        let harness = build_with_workers(Settings::default(), Some(Duration::from_millis(12)), 3, None);
+        let harness = build_with_workers(
+            Settings::default(),
+            Some(Duration::from_millis(12)),
+            3,
+            None,
+        );
         for id in ["chesscom:m1", "chesscom:m2", "chesscom:m3", "chesscom:m4"] {
             harness.add_game(id);
         }

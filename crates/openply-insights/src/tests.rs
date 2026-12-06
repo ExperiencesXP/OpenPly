@@ -883,3 +883,17 @@ fn every_linked_game_has_a_label() {
         );
     }
 }
+
+#[test]
+fn a_time_forfeit_is_read_from_the_reason_not_from_a_player_name() {
+    use crate::load::is_time_forfeit;
+    assert!(is_time_forfeit(Some("Time forfeit")));
+    assert!(is_time_forfeit(Some("Morphy won on time")));
+    assert!(is_time_forfeit(Some("Morphy won by timeout")));
+    // A username containing "time" decides nothing.
+    assert!(!is_time_forfeit(Some("Sometimes won by resignation")));
+    assert!(!is_time_forfeit(Some("Timekeeper won by checkmate")));
+    assert!(!is_time_forfeit(Some("Morphy won - game abandoned")));
+    assert!(!is_time_forfeit(Some("Normal")));
+    assert!(!is_time_forfeit(None));
+}

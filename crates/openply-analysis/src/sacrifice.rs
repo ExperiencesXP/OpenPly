@@ -98,9 +98,21 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
         return None;
     }
     // "Moving a piece to safety cannot be brilliant, even if there are other hanging pieces."
-    let before = see::with_turn(position, mover.other())?;
-    let before_exposure = see::exposure(&before, mover);
-    if after_exposure.total() < before_exposure.total() {
+    //
+    // In check there is no "before" exposure to measure: the opponent cannot be to move while the
+    // mover's king is attacked, so the position cannot be turned around. The move is forced to
+    // answer the check, so only the piece it moves can be a new offer (an interposition or a
+    // capture of the checker that is left en prise); pieces that stay loose behind a forced
+    // evasion (a king stepping out of a fork) are not offered by this move.
+    let before_exposure = if position.is_check() {
+        None
+    } else {
+        let before = see::with_turn(position, mover.other())?;
+        Some(see::exposure(&before, mover))
+    };
+    if let Some(before_exposure) = &before_exposure
+        && after_exposure.total() < before_exposure.total()
+    {
         return None;
     }
     // The offer must be one this move created. A piece that was already hanging on the same square
@@ -109,7 +121,10 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     let offer = *after_exposure
         .offers
         .iter()
-        .find(|offer| before_exposure.on(offer.square).is_none())?;
+        .find(|offer| match &before_exposure {
+            Some(before_exposure) => before_exposure.on(offer.square).is_none(),
+            None => offer.square == mv.to(),
+        })?;
     // "If the moved piece was trapped (desperado), not brilliant": it was already lost, and what it
     // does now is make the best of that, not offer anything new.
     if offer.square == mv.to()
@@ -217,6 +232,32 @@ mod tests {
     fn mv(position: &Chess, uci: &str) -> Move {
         let uci = UciMove::from_ascii(uci.as_bytes()).expect("test move parses");
         uci.to_move(position).expect("test move is legal")
+    }
+
+    #[test]
+    fn an_interposition_while_in_check_can_offer_material() {
+        // White is in check from the rook on e8 and blocks with Ne4, leaving the knight to fxe4.
+        let position = pos("4r1k1/8/8/5p2/8/2N5/8/4K3 w - - 0 1");
+        assert!(position.is_check());
+        let sacrifice =
+            offered_by(&position, mv(&position, "c3e4")).expect("the blocking knight is offered");
+        assert_eq!(sacrifice.material, 3);
+        assert_eq!(sacrifice.offer.square, Square::E4);
+        // The same offer without the check was always seen.
+        let quiet = pos("3r2k1/8/8/5p2/8/2N5/8/4K3 w - - 0 1");
+        assert_eq!(
+            offered_by(&quiet, mv(&quiet, "c3e4")).map(|s| s.material),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn a_king_stepping_out_of_a_fork_offers_nothing() {
+        // The knight on f3 checks the king on e1 and forks the rook on h2: the rook is lost
+        // whatever the king does, which is not a sacrifice by the king move.
+        let position = pos("4k3/8/8/8/8/5n2/7R/4K3 w - - 0 1");
+        assert!(position.is_check());
+        assert!(offered_by(&position, mv(&position, "e1e2")).is_none());
     }
 
     /// The reported game: position after 7...b5, white plays Bxf7+.

@@ -77,8 +77,10 @@ def _score(cp: int | None, mate: int | None, sign: int) -> tuple[float, float, f
 
     if mate is not None:
         oriented = sign * mate
+        # Mate 0 means the mover has just delivered checkmate (a mover win), exactly as in the
+        # chess.com feature set (features._score); a White-POV 0 carries no sign of its own.
         distance = 1 if mate == 0 else abs(oriented)
-        signed_distance = distance if oriented > 0 else -distance
+        signed_distance = distance if mate == 0 or oriented > 0 else -distance
         return (7000.0 if signed_distance > 0 else -7000.0), float(signed_distance), 1.0
     if cp is None:
         return math.nan, 0.0, 0.0

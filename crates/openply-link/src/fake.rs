@@ -117,7 +117,7 @@ impl FakeBackend {
             profiles: Vec::new(),
             config_errors: vec![ConfigError::new(
                 "engines[0].executable",
-                "executable not found: C:\\engines\\missing.exe",
+                "executable not found: missing.exe",
             )],
             archive_available: false,
             sealed_live: false,
@@ -438,6 +438,12 @@ impl Backend for FakeBackend {
     }
 
     fn live_end(&self, live_id: &str, game_id: &str, _result: &str) -> Result<(), RequestError> {
+        if !self.description.sealed_live {
+            return Err(RequestError::new(
+                ErrorCode::Disabled,
+                "sealed live analysis is disabled in OpenPly's settings",
+            ));
+        }
         let mut live = self.live.lock().expect("live lock");
         if live.remove(live_id).is_none() {
             return Err(RequestError::new(
@@ -462,8 +468,15 @@ impl Backend for FakeBackend {
         Ok(())
     }
 
-    fn live_abandon(&self, live_id: &str) {
+    fn live_abandon(&self, live_id: &str) -> Result<(), RequestError> {
+        if !self.description.sealed_live {
+            return Err(RequestError::new(
+                ErrorCode::Disabled,
+                "sealed live analysis is disabled in OpenPly's settings",
+            ));
+        }
         self.live.lock().expect("live lock").remove(live_id);
+        Ok(())
     }
 }
 

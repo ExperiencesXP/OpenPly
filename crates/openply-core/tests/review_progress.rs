@@ -48,9 +48,18 @@ fn review_progress_round_trips_and_resets() {
 #[test]
 fn list_games_and_count_games_surface_and_filter_review_status() {
     let (_dir, archive) = open_temp();
-    let g_unreviewed = archive.upsert_game(&game("lichess:unreviewed")).unwrap().game_id;
-    let g_in_review = archive.upsert_game(&game("lichess:in-review")).unwrap().game_id;
-    let g_reviewed = archive.upsert_game(&game("lichess:reviewed")).unwrap().game_id;
+    let g_unreviewed = archive
+        .upsert_game(&game("lichess:unreviewed"))
+        .unwrap()
+        .game_id;
+    let g_in_review = archive
+        .upsert_game(&game("lichess:in-review"))
+        .unwrap()
+        .game_id;
+    let g_reviewed = archive
+        .upsert_game(&game("lichess:reviewed"))
+        .unwrap()
+        .game_id;
 
     archive
         .save_review_progress(
@@ -60,7 +69,12 @@ fn list_games_and_count_games_surface_and_filter_review_status() {
         .unwrap();
     archive
         .save_review_progress(
-            &progress(g_reviewed.as_str(), ReviewStatus::Reviewed, vec![5, 10, 15], 3),
+            &progress(
+                g_reviewed.as_str(),
+                ReviewStatus::Reviewed,
+                vec![5, 10, 15],
+                3,
+            ),
             20,
         )
         .unwrap();
@@ -68,12 +82,21 @@ fn list_games_and_count_games_surface_and_filter_review_status() {
     let all = archive.list_games(&GameQuery::default()).unwrap();
     assert_eq!(all.len(), 3);
     let by_id = |id: &str| all.iter().find(|g| g.id.as_str() == id).unwrap();
-    assert_eq!(by_id(g_unreviewed.as_str()).review_status, ReviewStatus::Unreviewed);
+    assert_eq!(
+        by_id(g_unreviewed.as_str()).review_status,
+        ReviewStatus::Unreviewed
+    );
     assert_eq!(by_id(g_unreviewed.as_str()).review_examined_count, 0);
-    assert_eq!(by_id(g_in_review.as_str()).review_status, ReviewStatus::InReview);
+    assert_eq!(
+        by_id(g_in_review.as_str()).review_status,
+        ReviewStatus::InReview
+    );
     assert_eq!(by_id(g_in_review.as_str()).review_examined_count, 2);
     assert_eq!(by_id(g_in_review.as_str()).review_total_count, 4);
-    assert_eq!(by_id(g_reviewed.as_str()).review_status, ReviewStatus::Reviewed);
+    assert_eq!(
+        by_id(g_reviewed.as_str()).review_status,
+        ReviewStatus::Reviewed
+    );
     assert_eq!(by_id(g_reviewed.as_str()).review_examined_count, 3);
 
     for (status, expected_id) in [

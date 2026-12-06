@@ -4,7 +4,7 @@
 
 # Node / frontend
 node_modules/
-apps/openply/dist/
+apps/openply/ui/dist/
 *.tsbuildinfo
 
 # Tauri generated
@@ -19,6 +19,14 @@ apps/openply/src-tauri/gen/
 .env.*
 __pycache__/
 *.py[cod]
+.venv/
+venv/
+
+# Signing material (release certificates and keys never belong in the repository)
+*.p12
+*.pfx
+*.pem
+*.key
 
 # OS / editor
 .DS_Store
