@@ -34,6 +34,69 @@ pub const DEFAULT_GIT_REMOTE_URL: &str = "https://github.com/ExperiencesXP/OpenP
 
 const MAX_LOG_LINES: usize = 80;
 const LOG_EMIT_INTERVAL: Duration = Duration::from_millis(150);
+/// A download that delivers nothing for this long is abandoned (so Cancel and retries work).
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// Marker `ensure_clean_repo` leaves in a checkout it created, so a custom build folder is only
+/// ever one OpenPly made (never, say, the user's own clone of the repository).
+const MANAGED_MARKER: &str = "openply-managed";
+/// `core.hooksPath` for every git call: a path that cannot hold hooks, so no hook from a build
+/// folder ever runs.
+const NO_HOOKS: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// Arguments that make git ignore repository-configured programs (hooks, fsmonitor) before `args`.
+fn safe_git_args(args: &[&str]) -> Vec<String> {
+    let mut out = vec![
+        "-c".to_string(),
+        "core.fsmonitor=false".to_string(),
+        "-c".to_string(),
+        format!("core.hooksPath={NO_HOOKS}"),
+    ];
+    out.extend(args.iter().map(|arg| (*arg).to_string()));
+    out
+}
+
+/// Check a custom updater build folder before it is saved or used. The default folder (inside the
+/// data folder) is always allowed. Any other folder must be an absolute path to an existing
+/// directory that is either empty or a checkout OpenPly created there itself; OpenPly never
+/// creates a custom folder, and never builds in an arbitrary existing git repository.
+pub fn validate_build_dir(dir: &Path, default_dir: &Path) -> Result<(), AppError> {
+    if dir == default_dir {
+        return Ok(());
+    }
+    if !dir.is_absolute() {
+        return Err(AppError::Invalid(
+            "the build folder must be a full path to an existing empty folder".to_string(),
+        ));
+    }
+    let metadata = std::fs::symlink_metadata(dir).map_err(|_| {
+        AppError::Invalid(format!(
+            "the build folder {} does not exist; create an empty folder first",
+            dir.display()
+        ))
+    })?;
+    if !metadata.is_dir() {
+        return Err(AppError::Invalid(format!(
+            "the build folder {} is not a folder",
+            dir.display()
+        )));
+    }
+    let git = dir.join(".git");
+    if git.exists() {
+        if git.join(MANAGED_MARKER).is_file() {
+            return Ok(());
+        }
+        return Err(AppError::Invalid(
+            "the build folder is a git repository OpenPly did not create; choose an empty folder or use the default".to_string(),
+        ));
+    }
+    let mut entries = std::fs::read_dir(dir)?;
+    if entries.next().is_some() {
+        return Err(AppError::Invalid(
+            "build folder is not empty and is not an OpenPly git checkout; choose an empty folder or use the default".to_string(),
+        ));
+    }
+    Ok(())
+}
 
 /// How OpenPly is installed on this computer, used to pick the matching installer format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -746,6 +809,8 @@ struct UpdaterInner {
     logs: VecDeque<String>,
     prerequisites: Option<BranchPrerequisites>,
     active_pid: Option<u32>,
+    /// SHA-256 of the staged installer, checked again right before it is launched.
+    staged_sha256: Option<String>,
     last_emit: Instant,
     /// Snapshot of the build directory override so `status_changed` events carry the right path.
     effective_build_dir: PathBuf,
@@ -801,6 +866,7 @@ impl AppUpdater {
                 logs: VecDeque::new(),
                 prerequisites: None,
                 active_pid: None,
+                staged_sha256: None,
                 last_emit: Instant::now() - LOG_EMIT_INTERVAL,
                 effective_build_dir: effective,
             }),
@@ -937,6 +1003,7 @@ impl AppUpdater {
             .default_headers(headers)
             .redirect(policy)
             .connect_timeout(Duration::from_secs(15))
+            .read_timeout(READ_TIMEOUT)
             .build()
             .map_err(|e| AppError::Update(format!("could not create HTTP client: {e}")))
     }
@@ -1123,13 +1190,19 @@ impl AppUpdater {
         };
 
         let cmp = compare_semver(&version, &self.build.version);
-        let is_newer = match cmp {
-            Some(Ordering::Greater) => true,
-            Some(Ordering::Equal | Ordering::Less) => false,
-            None => version != self.build.version,
-        };
+        // A tag that is not a version cannot be ordered against this build: never offer it as an
+        // update (it could be older).
+        let is_newer = matches!(cmp, Some(Ordering::Greater));
 
-        let (status, summary) = if !is_newer {
+        let (status, summary) = if cmp.is_none() {
+            (
+                CheckStatus::UpToDate,
+                format!(
+                    "The latest release tag ({}) is not a version OpenPly can compare with v{}.",
+                    release.tag_name, self.build.version
+                ),
+            )
+        } else if !is_newer {
             (
                 CheckStatus::UpToDate,
                 format!(
@@ -1185,7 +1258,12 @@ impl AppUpdater {
                 commit_url: None,
             };
             // Enrich with local git metadata if commit already exists in managed checkout.
-            if let Some((msg, date, author)) = git_local_commit_info(build_dir, &info.remote_sha).await {
+            let local = if self.build_dir_usable(build_dir) {
+                git_local_commit_info(build_dir, &info.remote_sha).await
+            } else {
+                None
+            };
+            if let Some((msg, date, author)) = local {
                 info.commit_message = Some(msg);
                 info.commit_date = Some(date);
                 info.commit_author = Some(author);
@@ -1376,8 +1454,14 @@ impl AppUpdater {
             .map_err(|e| AppError::Update(e.to_string()))
     }
 
+    /// Whether git may run inside `build_dir` (see [`validate_build_dir`]).
+    fn build_dir_usable(&self, build_dir: &Path) -> bool {
+        validate_build_dir(build_dir, &self.default_repo_dir).is_ok()
+    }
+
     async fn remote_url_for(&self, build_dir: &Path) -> String {
-        if build_dir.join(".git").exists()
+        if self.build_dir_usable(build_dir)
+            && build_dir.join(".git").exists()
             && let Ok(url) = git_origin_url(build_dir).await
             && self.is_allowed_remote_url(&url)
         {
@@ -1415,6 +1499,9 @@ impl AppUpdater {
             None => validate_branch_name(settings.effective_update_branch())?,
         };
         let build_dir = self.resolve_build_dir(&settings);
+        if mode == UpdateMode::Branch {
+            validate_build_dir(&build_dir, &self.default_repo_dir)?;
+        }
 
         let initial_phase = match mode {
             UpdateMode::Releases => UpdatePhase::Checking,
@@ -1427,6 +1514,7 @@ impl AppUpdater {
             }
             inner.effective_build_dir = build_dir.clone();
             inner.logs.clear();
+            inner.staged_sha256 = None;
             inner.job = UpdateJobState {
                 phase: initial_phase,
                 mode: Some(mode),
@@ -1458,11 +1546,17 @@ impl AppUpdater {
         Ok(status)
     }
 
-    fn finish_job(&self, outcome: Result<(PathBuf, InstallKind, String), AppError>) {
+    fn finish_job(&self, outcome: Result<StagedInstaller, AppError>) {
         self.mutate_and_emit(|inner| {
             inner.active_pid = None;
             match outcome {
-                Ok((installer_path, installer_kind, target_label)) => {
+                Ok(StagedInstaller {
+                    path: installer_path,
+                    kind: installer_kind,
+                    label: target_label,
+                    sha256,
+                }) => {
+                    inner.staged_sha256 = Some(sha256);
                     inner.job.phase = UpdatePhase::ReadyToInstall;
                     inner.job.target_label = Some(target_label);
                     inner.job.step = Some("Installer ready.".to_string());
@@ -1503,7 +1597,7 @@ impl AppUpdater {
     async fn run_release_update(
         &self,
         settings: &Settings,
-    ) -> Result<(PathBuf, InstallKind, String), AppError> {
+    ) -> Result<StagedInstaller, AppError> {
         let check = self.check_releases(settings).await?;
         self.mutate_and_emit(|inner| {
             inner.last_check = Some(check.clone());
@@ -1517,10 +1611,11 @@ impl AppUpdater {
                     "no releases have been published yet".to_string(),
                 ));
             }
-            CheckStatus::AssetUnavailable => {
+            // Never stage the installed version again, or an older one.
+            CheckStatus::AssetUnavailable | CheckStatus::UpToDate => {
                 return Err(AppError::Update(check.summary));
             }
-            CheckStatus::UpToDate | CheckStatus::UpdateAvailable => check
+            CheckStatus::UpdateAvailable => check
                 .release
                 .ok_or_else(|| AppError::Update("release metadata missing".to_string()))?,
         };
@@ -1542,7 +1637,13 @@ impl AppUpdater {
             .filter(|s| !s.is_empty());
         let client = self.http_client(token)?;
 
-        let expected_sha = if let Some(checksum_url) = release.checksum_url.as_deref() {
+        let expected_sha = {
+            let checksum_url = release.checksum_url.as_deref().ok_or_else(|| {
+                AppError::Update(format!(
+                    "release {} publishes no SHA256SUMS.txt (or {safe_name}.sha256), so its installer cannot be verified; OpenPly will not install it",
+                    release.tag
+                ))
+            })?;
             validate_download_url(checksum_url, self.allow_loopback)?;
             self.mutate_and_emit(|inner| {
                 inner.job.phase = UpdatePhase::Downloading;
@@ -1567,14 +1668,11 @@ impl AppUpdater {
                 .text()
                 .await
                 .map_err(|e| AppError::Update(format!("could not read checksums: {e}")))?;
-            let hash = parse_sha256_manifest(&manifest, &safe_name).ok_or_else(|| {
+            parse_sha256_manifest(&manifest, &safe_name).ok_or_else(|| {
                 AppError::Update(format!(
                     "checksum manifest did not contain an entry for {safe_name}"
                 ))
-            })?;
-            Some(hash)
-        } else {
-            None
+            })?
         };
 
         let staged_dir = self.staged_dir();
@@ -1645,21 +1743,24 @@ impl AppUpdater {
             inner.job.step = Some("Verifying installer checksum…".to_string());
         });
 
-        if let Some(expected) = expected_sha {
-            let actual = hex(&hasher.finalize());
-            if actual != expected {
-                let _ = tokio::fs::remove_file(&partial_path).await;
-                return Err(AppError::Update(format!(
-                    "{safe_name} failed SHA-256 verification and was discarded"
-                )));
-            }
+        let actual = hex(&hasher.finalize());
+        if actual != expected_sha {
+            let _ = tokio::fs::remove_file(&partial_path).await;
+            return Err(AppError::Update(format!(
+                "{safe_name} failed SHA-256 verification and was discarded"
+            )));
         }
 
         clear_older_staged_files(&staged_dir, &partial_path).await;
         tokio::fs::rename(&partial_path, &target_path).await?;
 
         let kind = install_kind_from_asset_name(&safe_name, self.build.install_kind);
-        Ok((target_path, kind, release.tag))
+        Ok(StagedInstaller {
+            path: target_path,
+            kind,
+            label: release.tag,
+            sha256: actual,
+        })
     }
 
     async fn run_branch_update(
@@ -1667,7 +1768,7 @@ impl AppUpdater {
         _settings: &Settings,
         build_dir: &Path,
         branch: &str,
-    ) -> Result<(PathBuf, InstallKind, String), AppError> {
+    ) -> Result<StagedInstaller, AppError> {
         let prereqs = self.check_prerequisites().await;
         if !prereqs.ready {
             return Err(AppError::Update(format!(
@@ -1688,18 +1789,16 @@ impl AppUpdater {
             inner.job.step = Some(format!("Fetching branch {branch}…"));
         });
         let refspec = format!("refs/heads/{branch}");
-        self.run_logged_command(
+        self.run_git(
             &git_bin,
             &["fetch", "--depth", "1", "origin", &refspec],
             build_dir,
-            &[("GIT_TERMINAL_PROMPT", "0")],
         )
         .await?;
-        self.run_logged_command(
+        self.run_git(
             &git_bin,
             &["checkout", "--detach", "--force", "FETCH_HEAD"],
             build_dir,
-            &[("GIT_TERMINAL_PROMPT", "0")],
         )
         .await?;
 
@@ -1832,12 +1931,19 @@ impl AppUpdater {
         let staged_path = staged_dir.join(&file_name);
         clear_older_staged_files(&staged_dir, &staged_path).await;
         tokio::fs::copy(&built_installer, &staged_path).await?;
+        let sha256 = file_sha256(&staged_path).await?;
 
         let kind = install_kind_from_asset_name(&file_name, self.build.install_kind);
-        Ok((staged_path, kind, target_label))
+        Ok(StagedInstaller {
+            path: staged_path,
+            kind,
+            label: target_label,
+            sha256,
+        })
     }
 
     async fn ensure_clean_repo(&self, git_bin: &Path, build_dir: &Path) -> Result<(), AppError> {
+        validate_build_dir(build_dir, &self.default_repo_dir)?;
         if build_dir.join(".git").exists() {
             let origin = git_origin_url(build_dir).await?;
             if !self.is_allowed_remote_url(&origin) {
@@ -1868,24 +1974,32 @@ impl AppUpdater {
                 ));
             }
         } else {
+            // Only the default folder is ever created; a custom one must already exist
+            // (`validate_build_dir` above refuses a missing one).
             tokio::fs::create_dir_all(build_dir).await?;
         }
 
-        self.run_logged_command(
-            git_bin,
-            &["init"],
-            build_dir,
-            &[("GIT_TERMINAL_PROMPT", "0")],
-        )
-        .await?;
-        self.run_logged_command(
+        self.run_git(git_bin, &["init"], build_dir).await?;
+        self.run_git(
             git_bin,
             &["remote", "add", "origin", &self.git_remote_url],
             build_dir,
-            &[("GIT_TERMINAL_PROMPT", "0")],
+        )
+        .await?;
+        tokio::fs::write(
+            build_dir.join(".git").join(MANAGED_MARKER),
+            "This checkout is managed by the OpenPly updater.\n",
         )
         .await?;
         Ok(())
+    }
+
+    /// `git` with repository-configured programs (hooks, fsmonitor) turned off.
+    async fn run_git(&self, git_bin: &Path, args: &[&str], cwd: &Path) -> Result<(), AppError> {
+        let args = safe_git_args(args);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.run_logged_command(git_bin, &args, cwd, &[("GIT_TERMINAL_PROMPT", "0")])
+            .await
     }
 
     fn check_cancelled(&self) -> Result<(), AppError> {
@@ -1998,7 +2112,7 @@ impl AppUpdater {
 
     /// Validate that a staged installer is ready and mark the job as launching.
     pub fn prepare_install_launch(&self) -> Result<(PathBuf, InstallKind), AppError> {
-        let (path_str, kind) = {
+        let (path_str, kind, expected_sha) = {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if inner.job.phase != UpdatePhase::ReadyToInstall {
                 return Err(AppError::Update(
@@ -2011,7 +2125,10 @@ impl AppUpdater {
                 .clone()
                 .ok_or_else(|| AppError::Update("staged installer path is missing".to_string()))?;
             let kind = inner.job.installer_kind.unwrap_or(self.build.install_kind);
-            (path, kind)
+            let expected = inner.staged_sha256.clone().ok_or_else(|| {
+                AppError::Update("the staged installer has no recorded checksum".to_string())
+            })?;
+            (path, kind, expected)
         };
 
         let staged_root = std::fs::canonicalize(self.staged_dir())
@@ -2024,6 +2141,20 @@ impl AppUpdater {
             ));
         }
 
+        // The file may have changed since it was verified and staged: check it again now.
+        let actual = std::fs::read(&candidate)
+            .map(|bytes| hex(&Sha256::digest(&bytes)))
+            .map_err(|e| AppError::Update(format!("could not read the staged installer: {e}")))?;
+        if actual != expected_sha {
+            let error = AppError::Update(
+                "the staged installer changed after it was verified; download or build it again"
+                    .to_string(),
+            );
+            let _ = std::fs::remove_file(&candidate);
+            self.launch_failed(&error);
+            return Err(error);
+        }
+
         let launch_path = strip_windows_verbatim_prefix(&candidate);
 
         self.mutate_and_emit(|inner| {
@@ -2033,6 +2164,25 @@ impl AppUpdater {
 
         Ok((launch_path, kind))
     }
+
+    /// The installer could not be launched: leave `Launching` so the user can retry or start over.
+    pub fn launch_failed(&self, error: &AppError) {
+        self.mutate_and_emit(|inner| {
+            inner.job.phase = UpdatePhase::Failed;
+            inner.job.step = Some("Could not launch the installer.".to_string());
+            inner.job.error = Some(error.to_string());
+            inner.staged_sha256 = None;
+        });
+    }
+}
+
+/// A verified installer in the staged folder, ready to launch.
+#[derive(Debug)]
+struct StagedInstaller {
+    path: PathBuf,
+    kind: InstallKind,
+    label: String,
+    sha256: String,
 }
 
 /// Strip the `\\?\` (or `\\?\UNC\`) verbatim prefix that `std::fs::canonicalize` adds on Windows,
@@ -2251,12 +2401,19 @@ fn tauri_bin_name() -> &'static str {
 }
 
 fn configure_background_command(cmd: &mut Command) {
+    // A command abandoned by a timeout, a cancelled job or the app exiting is not left running.
+    cmd.kill_on_drop(true);
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        // Its own process group, so Cancel can stop the whole build (npm -> node -> cargo -> rustc).
+        cmd.process_group(0);
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         let _ = cmd;
     }
@@ -2277,8 +2434,10 @@ fn kill_process_tree(pid: u32) {
     }
     #[cfg(not(windows))]
     {
+        // The command runs in a process group of its own (`configure_background_command`): a
+        // negative pid signals the whole group.
         let _ = std::process::Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
+            .args(["-TERM", "--", &format!("-{pid}")])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -2403,7 +2562,7 @@ async fn git_ls_remote_heads(remote: &str) -> Result<Vec<RemoteBranch>, AppError
     let git_bin = resolve_tool("git")
         .ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
     let mut cmd = Command::new(&git_bin);
-    cmd.args(["ls-remote", "--heads", "--", remote])
+    cmd.args(safe_git_args(&["ls-remote", "--heads", "--", remote]))
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -2430,7 +2589,7 @@ async fn git_ls_remote_branch(
         .ok_or_else(|| AppError::Update("git is not installed".to_string()))?;
     let ref_name = format!("refs/heads/{branch}");
     let mut cmd = Command::new(&git_bin);
-    cmd.args(["ls-remote", "--heads", "--", remote, &ref_name])
+    cmd.args(safe_git_args(&["ls-remote", "--heads", "--", remote, &ref_name]))
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -2471,7 +2630,7 @@ async fn git_local_commit_info(repo_dir: &Path, sha: &str) -> Option<(String, St
 
 async fn git_stdout(git_bin: &Path, cwd: &Path, args: &[&str]) -> Result<String, AppError> {
     let mut cmd = Command::new(git_bin);
-    cmd.args(args)
+    cmd.args(safe_git_args(args))
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -2986,6 +3145,7 @@ mod tests {
         assert!(err.to_string().contains("not empty"), "{err}");
 
         let clean_repo = dir.path().join("managed");
+        std::fs::create_dir_all(&clean_repo).unwrap();
         updater
             .ensure_clean_repo(&git_bin, &clean_repo)
             .await
@@ -3158,6 +3318,7 @@ mod tests {
             inner.job.phase = UpdatePhase::ReadyToInstall;
             inner.job.installer_path = Some(outside.display().to_string());
             inner.job.installer_kind = Some(InstallKind::Nsis);
+            inner.staged_sha256 = Some(hex(&Sha256::digest(b"not staged")));
         }
         let err = updater.prepare_install_launch().unwrap_err();
         assert!(err.to_string().contains("outside"), "{err}");
@@ -3210,6 +3371,7 @@ mod tests {
             inner.job.phase = UpdatePhase::ReadyToInstall;
             inner.job.installer_path = Some(installer.display().to_string());
             inner.job.installer_kind = Some(InstallKind::Nsis);
+            inner.staged_sha256 = Some(hex(&Sha256::digest(b"installer")));
         }
         let (launch_path, kind) = updater.prepare_install_launch().unwrap();
         assert_eq!(kind, InstallKind::Nsis);
@@ -3219,5 +3381,215 @@ mod tests {
             launch_path.display()
         );
         assert_eq!(std::fs::read(&launch_path).unwrap(), b"installer");
+    }
+
+    /// One release with `assets` (name, served bytes), served from a loopback fixture.
+    fn release_fixture(tag: &str, assets: &[(&str, Vec<u8>)], requests: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let json_assets: Vec<serde_json::Value> = assets
+            .iter()
+            .enumerate()
+            .map(|(index, (name, bytes))| {
+                serde_json::json!({
+                    "name": name,
+                    "url": format!("{base}/asset/{index}"),
+                    "browser_download_url": format!("{base}/download/{name}"),
+                    "size": bytes.len(),
+                })
+            })
+            .collect();
+        let releases = serde_json::json!([{
+            "tag_name": tag,
+            "name": format!("OpenPly {tag}"),
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-01T18:00:00Z",
+            "html_url": format!("https://github.com/ExperiencesXP/OpenPly/releases/tag/{tag}"),
+            "assets": json_assets,
+        }])
+        .to_string();
+        let mut routes: Vec<(String, u16, Vec<u8>)> = vec![(
+            "/repos/ExperiencesXP/OpenPly/releases?per_page=10".into(),
+            200,
+            releases.into_bytes(),
+        )];
+        for (name, bytes) in assets {
+            routes.push((format!("/download/{name}"), 200, bytes.clone()));
+        }
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                let (code, body) = routes
+                    .iter()
+                    .find(|(p, _, _)| p == path)
+                    .map(|(_, c, b)| (*c, b.as_slice()))
+                    .unwrap_or((404, b"not found"));
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {code} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(body);
+            }
+        });
+        base
+    }
+
+    fn release_updater(dir: &Path, base: String) -> AppUpdater {
+        AppUpdater::with_overrides(
+            dir.to_path_buf(),
+            test_build(None, None),
+            base,
+            DEFAULT_GIT_REMOTE_URL.into(),
+            Arc::new(NullUpdaterSink),
+        )
+    }
+
+    #[tokio::test]
+    async fn releases_mode_refuses_a_release_without_checksums() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = release_fixture(
+            "v0.2.0",
+            &[("OpenPly_0.2.0_x64-setup.exe", b"installer".to_vec())],
+            3,
+        );
+        let err = release_updater(dir.path(), base)
+            .run_release_update(&Settings::default())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("cannot be verified"), "{err}");
+        assert!(!dir.path().join("staged").exists());
+    }
+
+    #[tokio::test]
+    async fn releases_mode_never_stages_the_installed_or_an_older_version() {
+        for tag in ["v0.1.0", "v0.0.9", "nightly"] {
+            let dir = tempfile::tempdir().unwrap();
+            let bytes = b"installer".to_vec();
+            let manifest = format!(
+                "{}  OpenPly_x64-setup.exe\n",
+                hex(&Sha256::digest(&bytes))
+            );
+            let base = release_fixture(
+                tag,
+                &[
+                    ("OpenPly_x64-setup.exe", bytes),
+                    ("SHA256SUMS.txt", manifest.into_bytes()),
+                ],
+                3,
+            );
+            let updater = release_updater(dir.path(), base);
+            let err = updater
+                .run_release_update(&Settings::default())
+                .await
+                .unwrap_err();
+            assert!(!dir.path().join("staged").exists(), "{tag}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_staged_installer_that_changed_after_verification_is_not_launched() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater_root = dir.path().join("updater");
+        let staged_dir = updater_root.join("staged");
+        std::fs::create_dir_all(&staged_dir).unwrap();
+        let installer = staged_dir.join("OpenPly_0.2.0_x64-setup.exe");
+        std::fs::write(&installer, b"swapped after verification").unwrap();
+        let updater = release_updater(&updater_root, "http://127.0.0.1:1".into());
+        {
+            let mut inner = updater.inner.lock().unwrap();
+            inner.job.phase = UpdatePhase::ReadyToInstall;
+            inner.job.installer_path = Some(installer.display().to_string());
+            inner.job.installer_kind = Some(InstallKind::Nsis);
+            inner.staged_sha256 = Some(hex(&Sha256::digest(b"the verified installer")));
+        }
+        let err = updater.prepare_install_launch().unwrap_err();
+        assert!(err.to_string().contains("changed"), "{err}");
+        let status = updater.status(&Settings::default());
+        assert_eq!(status.job.phase, UpdatePhase::Failed);
+        assert!(!installer.exists());
+    }
+
+    #[test]
+    fn a_failed_launch_does_not_leave_the_job_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater_root = dir.path().join("updater");
+        let staged_dir = updater_root.join("staged");
+        std::fs::create_dir_all(&staged_dir).unwrap();
+        let installer = staged_dir.join("OpenPly_0.2.0_x64-setup.exe");
+        std::fs::write(&installer, b"installer").unwrap();
+        let updater = release_updater(&updater_root, "http://127.0.0.1:1".into());
+        {
+            let mut inner = updater.inner.lock().unwrap();
+            inner.job.phase = UpdatePhase::ReadyToInstall;
+            inner.job.installer_path = Some(installer.display().to_string());
+            inner.job.installer_kind = Some(InstallKind::Nsis);
+            inner.staged_sha256 = Some(hex(&Sha256::digest(b"installer")));
+        }
+        updater.prepare_install_launch().unwrap();
+        assert!(updater.status(&Settings::default()).job.phase.is_active());
+        updater.launch_failed(&AppError::Update("no shell".into()));
+        let status = updater.status(&Settings::default());
+        assert_eq!(status.job.phase, UpdatePhase::Failed);
+        assert!(!status.job.phase.is_active());
+        assert!(status.job.error.unwrap().contains("no shell"));
+    }
+
+    #[test]
+    fn custom_build_folders_must_exist_and_be_empty_or_managed() {
+        let dir = tempfile::tempdir().unwrap();
+        let default_dir = dir.path().join("updater").join("repo");
+        // The default folder is always fine, even before it exists.
+        validate_build_dir(&default_dir, &default_dir).unwrap();
+
+        let missing = dir.path().join("missing");
+        assert!(validate_build_dir(&missing, &default_dir).is_err());
+        assert!(!missing.exists(), "validation must not create folders");
+        assert!(validate_build_dir(Path::new("relative/dir"), &default_dir).is_err());
+
+        let empty = dir.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        validate_build_dir(&empty, &default_dir).unwrap();
+
+        // Someone else's git repository (no OpenPly marker) is refused.
+        let foreign = dir.path().join("foreign");
+        std::fs::create_dir_all(foreign.join(".git")).unwrap();
+        let err = validate_build_dir(&foreign, &default_dir).unwrap_err();
+        assert!(err.to_string().contains("did not create"), "{err}");
+
+        std::fs::write(foreign.join(".git").join(MANAGED_MARKER), "").unwrap();
+        validate_build_dir(&foreign, &default_dir).unwrap();
+
+        let occupied = dir.path().join("occupied");
+        std::fs::create_dir_all(&occupied).unwrap();
+        std::fs::write(occupied.join("file.txt"), "keep").unwrap();
+        assert!(validate_build_dir(&occupied, &default_dir).is_err());
+    }
+
+    #[test]
+    fn git_runs_with_hooks_and_fsmonitor_disabled() {
+        let args = safe_git_args(&["status", "--porcelain"]);
+        assert_eq!(
+            args,
+            vec![
+                "-c".to_string(),
+                "core.fsmonitor=false".to_string(),
+                "-c".to_string(),
+                format!("core.hooksPath={NO_HOOKS}"),
+                "status".to_string(),
+                "--porcelain".to_string(),
+            ]
+        );
     }
 }

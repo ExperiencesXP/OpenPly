@@ -305,8 +305,12 @@ impl Default for OpeningExplorerClient {
 
 impl OpeningExplorerClient {
     pub fn with_base_url(base: &str) -> Self {
+        // Every request holds the explorer's request gate: a hung connection must time out, or it
+        // would block every later lookup.
         let http = reqwest::Client::builder()
             .user_agent(concat!("OpenPly/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
             .build()
             .unwrap_or_default();
         Self {

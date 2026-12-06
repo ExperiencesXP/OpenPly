@@ -19,6 +19,7 @@ pub mod cloud;
 pub mod commands;
 pub mod deeplink;
 pub mod engine;
+pub mod engine_path;
 pub mod error;
 pub mod insights;
 pub mod link_queue;
@@ -111,20 +112,30 @@ fn focus_main(app: &AppHandle) {
     }
 }
 
-/// Validate and deliver one link. Invalid links are logged and dropped, never acted on.
+/// Validate and deliver one link. Invalid links are logged and dropped, never acted on. Until the
+/// UI has subscribed, valid links wait in the [`deeplink::DeepLinkInbox`].
 fn dispatch_link(app: &AppHandle, raw: &str) {
     match deeplink::parse(raw) {
-        Ok(link) => emit_link(app, link),
-        Err(error) => tracing::warn!(url = %raw, %error, "ignored an invalid deep link"),
+        Ok(link) => {
+            tracing::info!(url = %deeplink::for_log(&link.url), "deep link");
+            let inbox = app.state::<Arc<deeplink::DeepLinkInbox>>();
+            if let Some(link) = inbox.accept(link) {
+                emit_link(app, &link);
+            }
+            focus_main(app);
+        }
+        Err(error) => tracing::warn!(
+            url = %deeplink::for_log(raw),
+            error = %deeplink::for_log(&error),
+            "ignored an invalid deep link"
+        ),
     }
 }
 
-fn emit_link(app: &AppHandle, link: DeepLink) {
-    tracing::info!(url = %link.url, "deep link");
-    if let Err(error) = app.emit(EVENT_DEEP_LINK, &link) {
+fn emit_link(app: &AppHandle, link: &DeepLink) {
+    if let Err(error) = app.emit(EVENT_DEEP_LINK, link) {
         tracing::warn!(%error, "could not emit the deep link");
     }
-    focus_main(app);
 }
 
 /// Start the shell. Blocks until the last window closes.
@@ -156,6 +167,7 @@ pub fn run() {
         )
         .setup(|app| {
             let handle = app.handle().clone();
+            app.manage(Arc::new(deeplink::DeepLinkInbox::default()));
 
             // ---- archive, settings, queue ------------------------------------------------
             let archive_path = commands::archive_path();
@@ -214,10 +226,16 @@ pub fn run() {
                 let exe_dir = std::env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(|parent| parent.to_path_buf()));
-                let explicit = discovery
-                    .get_settings()
-                    .engine_path
-                    .map(std::path::PathBuf::from);
+                // A stored path is checked again before discovery probes (runs) it: settings
+                // written before paths were checked must not start an arbitrary file.
+                let data_dir = discovery.data_dir();
+                let explicit = discovery.get_settings().engine_path.and_then(|path| {
+                    engine_path::check_engine_file(&path, &data_dir)
+                        .inspect_err(|error| {
+                            tracing::warn!(%error, "ignored the configured engine path");
+                        })
+                        .ok()
+                });
                 let candidates =
                     openply_engine::discover::discover(explicit.as_deref(), exe_dir.as_deref())
                         .await;
@@ -246,15 +264,11 @@ pub fn run() {
                 }
             });
             // A link that started this process is reported here rather than through the event.
-            // The webview subscribes during Shell.start(), so defer delivery until it has mounted.
+            // It waits in the inbox until the webview has subscribed and asks for it.
             if let Ok(Some(urls)) = app.deep_link().get_current() {
-                let startup = handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(750)).await;
-                    for url in urls {
-                        dispatch_link(&startup, url.as_str());
-                    }
-                });
+                for url in urls {
+                    dispatch_link(&handle, url.as_str());
+                }
             }
             // On Windows and Linux the scheme registration is a registry/desktop entry for a built
             // binary, so development registers the configured schemes for the running executable.
@@ -375,6 +389,7 @@ pub fn run() {
             ipc::updater_start,
             ipc::updater_cancel,
             ipc::updater_install_and_restart,
+            ipc::take_pending_deep_links,
         ])
         .run(tauri::generate_context!())
         .expect("OpenPly could not start");
