@@ -199,10 +199,11 @@ pub fn exposure(position: &Chess, victim: Color) -> Exposure {
 }
 
 /// The same position with the other side to move, for measuring exposure in a position where the
-/// side that owns the pieces still had the move. `None` only when the setup cannot be rebuilt.
+/// side that owns the pieces still had the move.
 ///
-/// A legal position has the side *not* to move out of check, so flipping it cannot produce an
-/// "impossible check" that would corrupt legal-move generation.
+/// `None` when the side to move is in check: flipping the turn would leave the side *not* to move
+/// in check, which no legal position allows (shakmaty rejects it as an opposite check). Callers
+/// must handle that case themselves rather than treat `None` as "nothing to measure".
 pub fn with_turn(position: &Chess, turn: Color) -> Option<Chess> {
     if position.turn() == turn {
         return Some(position.clone());
@@ -339,6 +340,13 @@ mod tests {
         // The same position without the bishop: c2 is safe, so the knight is not trapped.
         let position = pos("7k/8/8/8/8/r7/8/N3K3 w - - 0 1");
         assert!(!is_trapped(&position, Square::A1));
+    }
+
+    #[test]
+    fn with_turn_refuses_a_position_whose_side_to_move_is_in_check() {
+        let position = pos("4r1k1/8/8/8/8/8/8/4K3 w - - 0 1");
+        assert!(position.is_check());
+        assert!(with_turn(&position, Color::Black).is_none());
     }
 
     #[test]

@@ -22,7 +22,7 @@ use openply_core::{
     AccuracyMethod, AccuracyReport, Color, MoveClass, Phase, PlyAnalysis, SideAccuracy,
 };
 
-use crate::grade::{ep_loss, loss_band};
+use crate::grade::loss_band;
 
 /// `AccuracyPercent.fromWinPercents`: amplitude of the fitted exponential.
 pub const LICHESS_ACCURACY_A: f64 = 103.1668100711649;
@@ -191,14 +191,26 @@ fn range_samples(
         samples.push(Sample {
             color: ply.color,
             lichess: lichess_move_accuracy(before, after),
-            ep_loss: ep_loss(ply.ep_before, ply.ep_after),
-            is_engine_best: ply.class == MoveClass::Best,
+            // The stored classification loss (rules `openply-grading-8`), not the subtraction of
+            // the two Lichess display values: docs/review-spec.md section 3.3.
+            ep_loss: ply.ep_loss.max(0.0),
+            is_engine_best: scores_as_engine_move(ply.class),
             is_book: ply.class == MoveClass::Book,
             class: ply.class,
             weight: weights.get(offset).copied().unwrap_or(0.0),
         });
     }
     samples
+}
+
+/// Classes that are the engine's move or better for the chess.com-style buckets: a Brilliant or
+/// Great move is at least as good as Best, so it scores as Best rather than falling through to the
+/// loss bands (where a non-engine move tops out at Excellent).
+fn scores_as_engine_move(class: MoveClass) -> bool {
+    matches!(
+        class,
+        MoveClass::Best | MoveClass::Brilliant | MoveClass::Great
+    )
 }
 
 /// Win percentages from the mover's point of view. `white_pov_win_percents` are White's, so Black's
@@ -331,6 +343,7 @@ pub fn phase_of_ply(ply: u16, phase_starts: [Option<u16>; 2]) -> Phase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::grade::ep_loss;
     use openply_core::Score;
 
     fn approx(actual: f64, expected: f64) {
@@ -587,7 +600,7 @@ mod tests {
             MoveClass::Excellent,
             MoveClass::Best,
         ]);
-        plies[2].ep_after = 0.44; // 0.01 loss -> Excellent bucket
+        plies[2].ep_loss = 0.01; // stored class loss -> Excellent bucket
         let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
         approx(
             report.white.overall.unwrap(),
@@ -599,8 +612,8 @@ mod tests {
     fn repeated_blunders_are_discounted() {
         // One blunder counts 25; a second blunder counts 100 - 75/2 = 62.5.
         let mut plies = four_plies([MoveClass::Blunder; 4]);
-        plies[0].ep_after = 0.0; // 0.50 loss -> blunder bucket
-        plies[2].ep_after = 0.0; // 0.45 loss -> blunder bucket
+        plies[0].ep_loss = 0.50; // blunder bucket
+        plies[2].ep_loss = 0.45; // blunder bucket
         let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
         let second = CHESSCOM_BEST_SCORE - (CHESSCOM_BEST_SCORE - CHESSCOM_BLUNDER_SCORE) / 2.0;
         approx(
@@ -615,12 +628,45 @@ mod tests {
             MoveClass::Best,
             MoveClass::Best,
         ]);
-        single[0].ep_after = 0.0;
+        single[0].ep_loss = 0.50;
         let report = accuracy_report(&single, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
         approx(
             report.white.overall.unwrap(),
             (CHESSCOM_BLUNDER_SCORE + CHESSCOM_BEST_SCORE) / 2.0,
         );
+    }
+
+    /// docs/review-spec.md section 3.3: the chess.com-style buckets read the stored classification
+    /// loss (`PlyAnalysis::ep_loss`), not the subtraction of the two Lichess display values.
+    #[test]
+    fn chesscom_style_buckets_read_the_stored_classification_loss() {
+        let mut plies = four_plies([
+            MoveClass::Good,
+            MoveClass::Best,
+            MoveClass::Best,
+            MoveClass::Best,
+        ]);
+        // Display values say 0.25 lost (Blunder bucket); the class loss that graded it Good is 0.04.
+        plies[0].ep_before = 0.75;
+        plies[0].ep_after = 0.50;
+        plies[0].ep_loss = 0.04;
+        let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
+        approx(
+            report.white.overall.unwrap(),
+            (CHESSCOM_GOOD_SCORE + CHESSCOM_BEST_SCORE) / 2.0,
+        );
+    }
+
+    #[test]
+    fn brilliant_and_great_moves_score_as_best_in_the_chesscom_style() {
+        for class in [MoveClass::Brilliant, MoveClass::Great] {
+            let mut plies = four_plies([class, MoveClass::Best, MoveClass::Best, MoveClass::Best]);
+            plies[0].ep_loss = 0.0;
+            plies[2].ep_loss = 0.0;
+            let report =
+                accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
+            approx(report.white.overall.unwrap(), CHESSCOM_BEST_SCORE);
+        }
     }
 
     #[test]
