@@ -1,6 +1,6 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-10",
+  "rules_version": "openply-grading-11",
   "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {

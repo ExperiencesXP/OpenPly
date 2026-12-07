@@ -43,6 +43,21 @@
    ],
    "why": "Bf7+ (the engine's own move, +9.26 at depth 20) offers the bishop and is a decoy: after Kxf7 the queen falls on d8. But White was already completely winning (EP before 0.99 > 0.95) and the second-best move also wins (c3b5 +8.96), so chess.com's published rule refuses Brilliant and it is a plain Best. Chessigma called it brilliant; this case records the disagreement instead of forcing it. Ply 29 (15.Bxf6+) is the failed version of the same lure: it is not in the engine's top three, Nxf6 recaptures, and the h8 rook still guards d8, so it must never count as a sacrifice or a brilliant.",
    "reported": "2026-11-25"
+  },
+  {
+   "name": "brilliant-bg5-ignored-threat",
+   "ply": 34,
+   "move_number": "17...",
+   "played_san": "Bg5",
+   "chesscom": {
+    "played_label": "brilliant",
+    "note": "You ignored the danger?! That’s some next-level chess thinking!"
+   },
+   "openply_before_fix": {
+    "played_label": "best"
+   },
+   "why": "Black's 17...Bg5 is the engine's first choice and keeps the game at 0.00. Chess.com awards Brilliant for ignoring the danger to the f5 bishop. OpenPly measured no sacrificed material because its static signal only accepts a profitable capture after the move on a newly exposed square; this real case pins the pre-existing-danger mechanism.",
+   "reported": "2026-12-07"
   }
  ]
 }
