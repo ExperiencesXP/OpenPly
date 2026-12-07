@@ -177,7 +177,7 @@ into mate from a position that was not lost created the mate, so it is a Blunder
 labelled cases, so parity wins and the open question is recorded in the lane report. Accuracy is
 unchanged. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).
 
-### 3.6 The sacrifice signal and missed brilliants (rules `openply-grading-5`)
+### 3.6 The sacrifice signal and missed brilliants (rules `openply-grading-5` and `-11`)
 
 **Why the PV walk was not enough.** Until `-3`, "a sacrifice" meant material that never comes back
 along the engine's principal variation. That misses every *decoy*: in the kjsdiweh game White played
@@ -195,24 +195,33 @@ second-best move also wins (the Berkcan case). A refuted decoy is neither Great 
 `best_class` missed-opportunity field is deliberately **Brilliant only**: a counterfactual Great is
 not a chess.com label and produced noise.
 
-**The static signal.** A move sacrifices when, after it, one of the mover's pieces stands on a
-square the move newly exposed and the opponent wins material by taking it, by static exchange
-evaluation (SEE): the swap algorithm over *legal* captures, so pinned and illegal recaptures do not
-count, with x-rays recomputed after every capture. `crates/openply-analysis/src/see.rs`; the domain
-rule in `src/sacrifice.rs`. The amount given up is the largest such gain **net of what the move
-captured**: `Qxd8+` captures a queen and offers a queen back (a trade, 0), `Bxf7+` takes a pawn and
-offers a bishop (2).
+**The static signal.** A move sacrifices when, after it, one of the mover's pieces stands en prise
+and the opponent wins material by taking it, by static exchange evaluation (SEE): the swap algorithm
+over *legal* captures, so pinned and illegal recaptures do not count, with x-rays recomputed after
+every capture. The offer may be newly exposed or a danger that already existed and the move ignores.
+`crates/openply-analysis/src/see.rs`; the domain rule in `src/sacrifice.rs`. The amount given up is
+the largest such gain **net of what the move captured**: `Qxd8+` captures a queen and offers a queen
+back (a trade, 0), `Bxf7+` takes a pawn and offers a bishop (2).
+
+**Ignored danger (grading-11).** Coni35 vs ExperiencePoint, 17...Bg5: the f5 bishop is available to
+`Rxf5` before and after the move, the engine's first choice keeps the game at 0.00, and chess.com
+calls it Brilliant ("You ignored the danger?!"). A pre-existing offer therefore counts, but only for
+the engine's literal first choice. The near-best tolerance still applies to newly created offers.
+This restriction is measured against the kjsdiweh parity game: its 10.e5 ignores the attacked c3
+knight as the engine's second line, and chess.com calls it Excellent, not Brilliant. The check-evasion
+guard remains narrower: pieces left loose behind a king move or another forced evasion are not offered
+by that evasion.
 
 | Knob | Value | Source |
 | --- | --- | --- |
 | Piece value scale | P1 N3 B3 R5 Q9, king excluded | the grading scale (§3.1) |
 | A sacrifice needs | static gain ≥ the rating threshold, net of the move's capture | WintrChess `brilliant-move.ts` (`minimumMaterialLoss: 2`) |
-| The offer must be new | the piece's square must not already have been en prise before the move | WintrChess ("moving a piece to safety cannot be brilliant") |
+| Pre-existing danger | counts when the move is the engine's literal first choice; merely near-best moves get no ignored-danger upgrade | chess.com's Coni35 17...Bg5; OpenPly's conservative boundary measured against kjsdiweh 10.e5 |
 | Material en prise must not fall | sum of static gains after ≥ before | WintrChess |
 | Desperado | the moved piece was trapped where it stood → not a sacrifice | WintrChess `isPieceTrapped` |
 | Rating threshold | 2 below 2000, 3 at or above (unknown rating: 2) | chess.com's "more generous for newer players" + OpenPly's choice |
 | A sound offer must have a refutation | decoy, mate or a winning capture after the opponent accepts; without one, only the PV walk can still qualify it | chess.com: "the piece must be sacrificed in a way that the opponent cannot just take it, or if they do, you gain an advantage" |
-| Not already winning | EP before ≤ 0.95, **and** the second-best line < 0.95, **and** EP after ≥ 0.50 (or out of the losing band) | chess.com (R3 §1.1); WintrChess `important-move.ts` for the second-best test |
+| Not already winning | EP before ≤ 0.95, **and** the second-best line < 0.95, **and** EP after ≥ 0.46 | chess.com (R3 §1.1); WintrChess `important-move.ts` for the second-best test |
 | PV walk | kept as a second signal, but only on top of a static offer | research/R3 |
 
 **A lure that fails.** The same machinery explains the other half of the story in the chessigma case:
@@ -236,11 +245,11 @@ the class badge, and the summary line counts them per side ("Morphy had a brilli
 `chesscom-reference-labels.json` and measures the over-call rate of Brilliant and Great per 1000
 moves over every analysed move available: the reference games, the other real games in
 `spec/grading/`, and a scratch copy of a real archive named by `OPENPLY_TEST_ARCHIVE`. Measured at
-`openply-grading-5`, with the scratch archive copy included: **0.0 Brilliant and 64.5 Great per
-1000** over 310 graded moves (nine games: six from `spec/grading`, three analysed games from the
-archive copy), with every Brilliant the rule found listed by the test. The ceilings in the test are 20 and 120 per
-1000. Every Brilliant the rule finds outside the reference cases is printed with its FEN, so a human
-can judge it before the corpus grows.
+`openply-grading-11`, with a scratch archive copy included: **3.9 Brilliant and 25.8 Great per
+1000** over 27,663 graded moves (490 games: the seven `spec/grading` games plus 483 analysed games
+from the archive copy), with every Brilliant the rule found listed by the test. The ceilings in the
+test are 20 and 120 per 1000. Every Brilliant the rule finds outside the reference cases is printed
+with its FEN, so a human can judge it before the corpus grows.
 
 ### 3.7 The grading-6 fit against chess.com's own labels
 

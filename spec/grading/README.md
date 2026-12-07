@@ -8,6 +8,7 @@ repository imports the other.
 | --- | --- |
 | `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 44 cases, every class and every band edge. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
+| `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
 
 ## Rules the fixtures encode
 
@@ -64,9 +65,13 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-10` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-11` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-11` recognises a pre-existing threat ignored with another piece (Coni35's 17...Bg5 leaves the f5
+bishop to Rxf5) but only when the played move is the engine's literal first choice. Newly created
+sacrifices keep the near-best tolerance; kjsdiweh's second-line 10.e5 stays Excellent. The real game
+and chess.com's label are in `real-brilliant-cases.json` and `chesscom-reference-labels.json`.
 `-10` fixes four implementation bugs without changing a band or a class rule: the endgame phase
 threshold leaves pawns out of the material count (as documented); chess.com-style accuracy reads the
 stored classification loss (`PlyAnalysis::ep_loss`, docs/review-spec.md §3.3) and scores Brilliant

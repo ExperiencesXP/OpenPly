@@ -40,6 +40,7 @@ const GAMES: &str = include_str!("../../../spec/grading/chesscom-reference-games
 const LABELS: &str = include_str!("../../../spec/grading/chesscom-reference-labels.json");
 const MATE_CASES: &str = include_str!("../../../spec/grading/real-mate-cases.json");
 const NEAR_BEST: &str = include_str!("../../../spec/grading/real-near-best.json");
+const BRILLIANT_CASES: &str = include_str!("../../../spec/grading/real-brilliant-cases.json");
 const SHORT_GAME: &str = include_str!("../../../spec/grading/short-game.json");
 
 #[derive(Debug, Deserialize)]
@@ -144,7 +145,7 @@ fn grade(source: &str, game: Game, evals: GameEvals) -> Graded {
 /// The reference games, the other real games in `spec/grading` and the graded miniature.
 fn corpus() -> Vec<Graded> {
     let mut out = Vec::new();
-    for file in [GAMES, MATE_CASES, NEAR_BEST] {
+    for file in [GAMES, MATE_CASES, NEAR_BEST, BRILLIANT_CASES] {
         let parsed: GameFile = serde_json::from_str(file).expect("spec/grading/*.json parses");
         for case in parsed.cases {
             out.push(grade(&case.name, case.game, case.evals));
@@ -205,8 +206,14 @@ fn labels() -> Vec<Label> {
 }
 
 fn reference_games() -> Vec<GameCase> {
-    let parsed: GameFile = serde_json::from_str(GAMES).expect("reference games parse");
-    parsed.cases
+    [GAMES, BRILLIANT_CASES]
+        .into_iter()
+        .flat_map(|file| {
+            serde_json::from_str::<GameFile>(file)
+                .expect("reference games parse")
+                .cases
+        })
+        .collect()
 }
 
 fn ply_at(analysis: &GameAnalysis, ply: u16) -> &PlyAnalysis {

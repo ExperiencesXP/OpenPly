@@ -71,7 +71,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// chess.com-style accuracy reads the stored classification loss with Brilliant and Great scored
 /// as Best, the static sacrifice signal works for moves played in check, and a checkmated or
 /// stalemated position is scored from the board even when an eval source stored a line for it.
-pub const RULES_VERSION: &str = "openply-grading-10";
+/// `-11`: a move can ignore a threat that already existed before it (Coni35's 17...Bg5 leaves
+/// the f5 bishop to Rxf5); these pre-existing offers require the engine's literal first choice,
+/// while newly created offers keep the near-best tolerance.
+pub const RULES_VERSION: &str = "openply-grading-11";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -270,6 +273,7 @@ pub fn grade_game_with(
             played,
             unrecovered_sacrifice(&position, mover, &pv),
             &pv,
+            engine_choice,
         );
         let (refuted_sacrifice, decoy) = decoy_state(&position, played, &pv);
 
@@ -559,7 +563,7 @@ fn classification_loss(
     }
 }
 
-/// Material a move gives up, combining the two signals (rules `openply-grading-5`).
+/// Material a move gives up, combining the two signals (rules `openply-grading-5` and `-11`).
 ///
 /// The static signal is the gate: a move only sacrifices if it leaves material en prise *now*, with
 /// the opponent able to take it. That is what chess.com describes ("the piece must be sacrificed in
@@ -584,9 +588,16 @@ fn decoy_state(position: &Chess, mv: shakmaty::Move, pv: &[String]) -> (bool, bo
     (refuted, !refuted)
 }
 
-fn sacrifice_of(position: &Chess, mv: shakmaty::Move, pv_sacrifice: u32, pv: &[String]) -> u32 {
+fn sacrifice_of(
+    position: &Chess,
+    mv: shakmaty::Move,
+    pv_sacrifice: u32,
+    pv: &[String],
+    engine_choice: bool,
+) -> u32 {
     match sacrifice::offered_by(position, mv) {
         None => 0,
+        Some(offered) if offered.preexisting && !engine_choice => 0,
         Some(offered) if sacrifice::decoy_refuted(&offered, pv) => 0,
         Some(offered) if offered.idea != sacrifice::Idea::Sound => {
             pv_sacrifice.max(offered.material)
@@ -617,7 +628,7 @@ fn counterfactual_class(
     let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
     let mv = uci.to_move(position).ok()?;
     let pv_sacrifice = unrecovered_sacrifice(position, mover, &line.pv);
-    let sacrificed_material = sacrifice_of(position, mv, pv_sacrifice, &line.pv);
+    let sacrificed_material = sacrifice_of(position, mv, pv_sacrifice, &line.pv, true);
     let (refuted_sacrifice, decoy) = decoy_state(position, mv, &line.pv);
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),

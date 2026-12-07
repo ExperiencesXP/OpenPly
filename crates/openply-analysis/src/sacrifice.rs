@@ -13,6 +13,9 @@
 //!
 //! * a move that leaves *less* material en prise than was already exposed before it is moving a
 //!   piece to safety, not a sacrifice;
+//! * a threat that already existed still counts when another piece ignores it, but only the engine's
+//!   literal first choice can turn that pre-existing offer into Brilliant (rules
+//!   `openply-grading-11`);
 //! * a move of a piece that was trapped where it stood is a desperado, not a sacrifice;
 //! * captures are generated legally, so a piece "hanging" only to a pinned or illegal capture is
 //!   not hanging ([`crate::see`]).
@@ -61,6 +64,10 @@ pub struct Sacrifice {
     pub captured: i32,
     /// The piece that is offered, and the cheapest capture of it.
     pub offer: Offer,
+    /// The offer was already exposed before the move. These are only graded Brilliant when the
+    /// played move is the engine's literal first choice; a pre-existing threat is not enough to
+    /// promote a merely near-best move.
+    pub preexisting: bool,
     /// The move gave check, so the capture is (also) a check evasion.
     pub check: bool,
     /// The mechanism found behind the offer.
@@ -115,16 +122,18 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     {
         return None;
     }
-    // The offer must be one this move created. A piece that was already hanging on the same square
-    // is the position's problem, not this move's sacrifice (a quiet move that leaves an old hang
-    // untouched, or a king step next to a knight that was loose anyway).
-    let offer = *after_exposure
-        .offers
-        .iter()
-        .find(|offer| match &before_exposure {
-            Some(before_exposure) => before_exposure.on(offer.square).is_none(),
-            None => offer.square == mv.to(),
-        })?;
+    // Any piece left en prise can be the offer, including one that was already exposed before the
+    // move. Ignoring an existing danger with another piece is a sacrifice too: chess.com calls
+    // 17...Bg5 Brilliant while the f5 bishop remains available to Rxf5. The total-exposure guard
+    // above still rejects moving material to safety, and the engine's evaluation gates soundness.
+    let offer = match &before_exposure {
+        Some(_) => *after_exposure.best()?,
+        // A check evasion is different: pieces left loose behind it are not offered by the evasion.
+        None => *after_exposure
+            .offers
+            .iter()
+            .find(|offer| offer.square == mv.to())?,
+    };
     // "If the moved piece was trapped (desperado), not brilliant": it was already lost, and what it
     // does now is make the best of that, not offer anything new.
     if offer.square == mv.to()
@@ -144,6 +153,9 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
         material,
         captured,
         offer,
+        preexisting: before_exposure
+            .as_ref()
+            .is_some_and(|before| before.on(offer.square).is_some()),
         check: after.is_check(),
         idea: idea(&after, &offer),
     })
@@ -326,11 +338,45 @@ mod tests {
     }
 
     #[test]
-    fn a_move_that_does_not_create_a_new_hang_is_no_sacrifice() {
-        // The bishop on c4 is already hanging to b5 before Be3 and still after it. The move created
-        // nothing, so it is not a sacrifice whatever the engine would say about it.
+    fn ignoring_the_danger_to_an_already_exposed_piece_can_be_a_sacrifice() {
+        // Coni35 vs ExperiencePoint, before 17...Bg5. The f5 bishop is exposed to Rxf5 before
+        // the move; chess.com calls Bg5 Brilliant for ignoring that danger at an equal eval.
+        let position = pos("r4rk1/4qppp/p1p2b2/2Pp1b2/1P1P4/P1N1P3/3QB1PP/R4RK1 b - - 0 17");
+        let before =
+            see::with_turn(&position, shakmaty::Color::White).expect("White can be to move");
+        assert_eq!(
+            see::exposure(&before, shakmaty::Color::Black)
+                .on(Square::F5)
+                .map(|offer| offer.gain),
+            Some(3)
+        );
+        let after = position
+            .clone()
+            .play(mv(&position, "f6g5"))
+            .expect("Bg5 is legal");
+        assert_eq!(see::capture_gain(&after, mv(&after, "f1f5")), 3);
+        assert_eq!(
+            see::exposure(&after, shakmaty::Color::Black)
+                .on(Square::F5)
+                .map(|offer| offer.gain),
+            Some(3)
+        );
+        let sacrifice = offered_by(&position, mv(&position, "f6g5"))
+            .expect("the ignored danger to the f5 bishop is a sacrifice");
+        assert_eq!(sacrifice.material, 3);
+        assert_eq!(sacrifice.offer.square, Square::F5);
+    }
+
+    #[test]
+    fn another_piece_can_ignore_an_existing_threat() {
+        // The bishop on c4 was already hanging to b5 and remains offered after Be3. The engine's
+        // best-move and soundness gates decide whether that is Brilliant; the static signal must
+        // not discard the offer merely because it predates the move.
         let position = pos(BXF7);
-        assert_eq!(offered_by(&position, mv(&position, "c1e3")), None);
+        let sacrifice =
+            offered_by(&position, mv(&position, "c1e3")).expect("the old offer remains");
+        assert_eq!(sacrifice.offer.square, Square::C4);
+        assert_eq!(sacrifice.material, 3);
     }
 
     #[test]
