@@ -29,7 +29,7 @@ export function renderOpeningHeader(state: OpeningHeaderState): string {
   const description = openingDescription(opening);
   const meta = opening
     ? current.exact
-      ? 'Named book position'
+      ? 'In opening book'
       : `Book ended after ply ${current.ply}`
     : 'No named book position has been reached yet.';
   return `<section class="opening-card" aria-label="Opening at the current position" data-exact="${current.exact}">

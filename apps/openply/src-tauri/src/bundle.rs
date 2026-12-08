@@ -95,8 +95,8 @@ pub fn build_bundle_with_addressing(
     }
 }
 
-/// Opening at the start and after each ply. `None` is intentional outside the book; the UI keeps
-/// the last named opening visible while making the out-of-book state clear.
+/// Opening at the start and after each ply, including unnamed positions in known lines.
+/// Outside the book the UI keeps the last opening visible.
 pub fn opening_history(game: &Game) -> Vec<Option<Opening>> {
     let book = OpeningBook::bundled();
     let mut openings = Vec::with_capacity(game.moves.len() + 1);

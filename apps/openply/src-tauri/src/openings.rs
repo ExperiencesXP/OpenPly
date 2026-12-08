@@ -4,7 +4,7 @@
 //! carry empty names (not necessarily NULL). A version on each record makes the upgrade lazy:
 //! only missing or older classifications are recomputed when the desktop shell opens the archive.
 
-use openply_analysis::book::{OPENING_BOOK_VERSION, OpeningBook, normalize_fen};
+use openply_analysis::book::{BookMove, OPENING_BOOK_VERSION, OpeningBook, normalize_fen};
 use openply_core::archive::Archive;
 use openply_core::{Color, CoreError, Game, GameResult, MoveRecord, Opening, Result};
 use reqwest::header::{ACCEPT, AUTHORIZATION, RETRY_AFTER};
@@ -79,6 +79,7 @@ pub struct ArchiveMove {
 pub struct ArchiveExplorer {
     pub fen: String,
     pub opening: Option<Opening>,
+    pub book_moves: Vec<BookMove>,
     pub own_games: Vec<ExplorerGame>,
     pub moves: Vec<ArchiveMove>,
 }
@@ -206,8 +207,10 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
             .then(b.last_played.cmp(&a.last_played))
             .then(a.san.cmp(&b.san))
     });
+    let book = OpeningBook::bundled();
     Ok(ArchiveExplorer {
-        opening: OpeningBook::bundled().at(&normalized),
+        opening: book.at(&normalized),
+        book_moves: book.continuations(&normalized).to_vec(),
         fen: normalized,
         own_games,
         moves,

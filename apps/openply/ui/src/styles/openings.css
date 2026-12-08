@@ -136,6 +136,10 @@
 .ox-columns > section {
   min-width: 0;
 }
+.ox-book {
+  margin-bottom: var(--sp-3);
+}
+.ox-book h3,
 .ox-columns h3 {
   margin: 0 0 var(--sp-1);
   color: var(--text-muted);
@@ -143,6 +147,11 @@
   font-weight: var(--fw-semibold);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+.ox-book-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
 }
 .ox-own-summary,
 .ox-remote-summary {
