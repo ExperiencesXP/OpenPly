@@ -74,7 +74,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-11`: a move can ignore a threat that already existed before it (Coni35's 17...Bg5 leaves
 /// the f5 bishop to Rxf5); these pre-existing offers require the engine's literal first choice,
 /// while newly created offers keep the near-best tolerance.
-pub const RULES_VERSION: &str = "openply-grading-11";
+/// `-12`: Book grading follows every position in the bundled lines and their continuations.
+pub const RULES_VERSION: &str = "openply-grading-12";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -244,9 +245,8 @@ pub fn grade_game_with(
         let loss = classification_loss(before_eval, &record.uci, &curve, class_before, class_after);
 
         let fen_after = fen_of(&after);
-        let is_named = book.contains(&fen_after);
-        let in_book = in_book_run && is_named;
-        in_book_run &= is_named;
+        in_book_run &= book.contains(&fen_after);
+        let in_book = in_book_run;
 
         let best_line = before_eval.best();
         let best_uci = best_line.map(|line| line.uci.clone());
