@@ -312,6 +312,7 @@ export interface ArchiveMove {
 export interface ArchiveExplorer {
   fen: string;
   opening: import('./types').Opening | null;
+  book_moves?: { san: string; uci: string }[];
   own_games: ExplorerGame[];
   moves: ArchiveMove[];
 }

@@ -50,6 +50,14 @@ describe('the opening explorer', () => {
     expect(html).toContain('No games in this database.');
   });
 
+  it('lets players follow book moves without an archive match or remote data', () => {
+    const local = { ...LOCAL, own_games: [], moves: [], book_moves: [{ san: 'Nxd4', uci: 'f3d4' }] };
+    const html = renderOpeningExplorer({ local, remote: null, localError: null, remoteError: 'Offline', loading: false, database: 'masters', tokenSaved: false });
+    expect(html).toContain('Book continuations');
+    expect(html).toContain('data-action="playOpeningMove" data-uci="f3d4"');
+    expect(html).toContain('>Nxd4</button>');
+  });
+
   it('puts Lichess database access behind a token setting without leaking a saved token', () => {
     const html = renderOpeningExplorer({ local: LOCAL, remote: { ...REMOTE, database: 'lichess', requires_token: true, moves: [] }, localError: null, remoteError: null, loading: false, database: 'lichess', tokenSaved: true });
     expect(html).toContain('requires an OAuth token');

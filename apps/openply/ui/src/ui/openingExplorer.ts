@@ -42,6 +42,17 @@ function remoteMove(move: RemoteMove): string {
   return `<button class="ox-move-main ox-remote-move" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board"><b>${escapeHtml(move.san)}</b><span>${formatNumber(total)} games</span><span class="ox-wdb"><i style="--w:${pct(move.white, total)};--d:${pct(move.draws, total)};--b:${pct(move.black, total)}"></i><small>W ${pct(move.white, total)} · D ${pct(move.draws, total)} · B ${pct(move.black, total)}</small></span>${move.average_rating == null ? '' : `<small>Ø ${move.average_rating}</small>`}</button>`;
 }
 
+function bookSection(local: ArchiveExplorer | null): string {
+  const moves = local?.book_moves;
+  if (!moves) return '';
+  const list = moves.map((move) => (
+    `<button class="chip-btn" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board">${escapeHtml(move.san)}</button>`
+  )).join('');
+  return `<section class="ox-book"><h3>Book continuations</h3>${list
+    ? `<div class="ox-book-moves">${list}</div>`
+    : '<p class="ox-message">No book continuations from this position.</p>'}</section>`;
+}
+
 function ownSection(state: OpeningExplorerRenderState): string {
   if (state.localError) return `<p class="ox-message" role="alert">${escapeHtml(state.localError)}</p>`;
   if (!state.local) return `<p class="ox-message">Reading your archive…</p>`;
@@ -63,7 +74,7 @@ function remoteSection(state: OpeningExplorerRenderState): string {
 /** Pure markup for the explorer panel; the class below owns only its request lifecycle. */
 export function renderOpeningExplorer(state: OpeningExplorerRenderState): string {
   const tab = (database: ExplorerDatabase, label: string) => `<button class="ox-tab" data-action="explorerDatabase" data-database="${database}" aria-pressed="${state.database === database}">${label}</button>`;
-  return `<section class="opening-explorer" aria-label="Opening explorer"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="Explorer database">${tab('masters', 'Masters')}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="Lichess opening explorer API">Lichess data</a></header>${state.loading ? '<span class="ox-loading" role="status">Updating…</span>' : ''}<div class="ox-columns"><section><h3>Your games</h3>${ownSection(state)}</section><section><h3>${state.database === 'masters' ? 'Masters database' : 'Lichess database'}</h3>${remoteSection(state)}</section></div><p class="ox-hint">Select a move to play it on the board. Open an evidence game to inspect the exact position.</p></section>`;
+  return `<section class="opening-explorer" aria-label="Opening explorer"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="Explorer database">${tab('masters', 'Masters')}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="Lichess opening explorer API">Lichess data</a></header>${state.loading ? '<span class="ox-loading" role="status">Updating…</span>' : ''}${bookSection(state.local)}<div class="ox-columns"><section><h3>Your games</h3>${ownSection(state)}</section><section><h3>${state.database === 'masters' ? 'Masters database' : 'Lichess database'}</h3>${remoteSection(state)}</section></div><p class="ox-hint">Select a move to play it on the board. Open an evidence game to inspect the exact position.</p></section>`;
 }
 
 interface Update {
