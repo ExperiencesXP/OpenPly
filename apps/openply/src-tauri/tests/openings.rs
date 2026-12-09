@@ -157,6 +157,7 @@ fn archive_explorer_groups_transpositions_by_position_and_owner_result() {
     let fen = "rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3";
     let explorer = archive_opening_explorer(&archive, fen).unwrap();
     assert_eq!(explorer.opening.unwrap().family, "Sicilian Defense");
+    assert!(explorer.book_moves.iter().any(|mv| mv.uci == "d2d4"));
     assert_eq!(explorer.own_games.len(), 3);
     assert_eq!(explorer.moves.len(), 2);
 

@@ -139,8 +139,8 @@ fn book_depth_matches_the_opening_data() {
         .collect();
     let book = OpeningBook::bundled();
     assert_eq!(book.book_plies(&after_fens), fixture.expected.book_plies);
-    // 1.e4 e5 2.Bc4 is theory; 2...Nc6 is the first unnamed position.
-    assert_eq!(book.first_deviation(&after_fens), Some(4));
+    // The known line includes 2...Nc6 3.Qh5; 3...Nf6 allows mate and leaves the book.
+    assert_eq!(book.first_deviation(&after_fens), Some(6));
 }
 
 #[test]

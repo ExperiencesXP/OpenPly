@@ -50,7 +50,8 @@ fn a_move_the_same_search_ranks_second_is_excellent_not_best() {
     let p = ply(&analysis, 4);
     assert_eq!(p.san, "Qxd5");
     assert_ne!(p.best_uci.as_deref(), Some(p.uci.as_str()));
-    assert_eq!(p.class, MoveClass::Excellent, "{p:?}");
+    assert_eq!(p.class, MoveClass::Book, "{p:?}");
+    assert_eq!(p.overridden_band, Some(MoveClass::Excellent), "{p:?}");
     assert!(
         p.ep_loss > 0.0,
         "the loss comes from the same search: {p:?}"

@@ -11,9 +11,12 @@
   released under CC0.
 - Format: tab-separated, header `eco\tname\tpgn`, one opening per line, `pgn` in SAN with move
   numbers.
-- Use here: `openply-analysis/src/book.rs` embeds the five volumes with `include_str!` and plays
-  each line once to build an EPD → opening map (`std::sync::OnceLock`).
+- Use here: `openply-analysis/src/book.rs` indexes every position and next move in the five
+  volumes. It uses the final positions as the source of ECO codes and opening names.
 
-Do not edit these files by hand. To update, re-download the same five files from a newer upstream
-commit, update the commit hash here, and re-run the crate's tests (`book::tests` pin a handful of
-lines: King's Pawn Game, Sicilian Defense, Najdorf, Ruy Lopez and the Morphy Defense).
+Refresh the vendored files from a newer upstream commit and update the commit hash here.
+
+`continuations.pgn` contains OpenPly's selected extensions in standard algebraic notation.
+Each non-comment line starts from the initial position. These lines add positions and next moves
+while taking their opening names from the vendored data. Run `cargo test -p openply-analysis book`
+to check that the lines can be replayed and that the book indexes their moves.
