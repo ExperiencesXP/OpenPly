@@ -141,6 +141,7 @@ export class Shell {
       updateAccuracyMethod: (accuracy_method) => this.review.ctl.updateSettings({ accuracy_method }),
     });
     this.train = new TrainView(this.view('train'), {
+      getSettings: () => this.review.store.state.settings,
       source,
       go: (r) => this.navigate(r),
       toast,

@@ -57,7 +57,7 @@ function serve() {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-const SCREENS = ['library', 'insights', 'train', 'analysis', 'import', 'settings'];
+const SCREENS = ['library', 'insights', 'train', 'train/puzzles', 'analysis', 'import', 'settings'];
 const THEMES = ['dark', 'light'];
 const TAB_STOPS = 25;
 

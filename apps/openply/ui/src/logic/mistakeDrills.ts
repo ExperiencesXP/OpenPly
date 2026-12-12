@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, retryEligible, type MoveClass, type ReviewBundle, type Score } from '../data/types';
 import type { Puzzle } from '../data/puzzleTypes';
-import type { PuzzleSolveState } from './puzzles';
+import { puzzleStep, type PuzzleSolveState } from './puzzles';
 
 export const targets = {
   improve: 'Better than the original',
@@ -110,7 +110,7 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
   return {
     ...state, attempts: state.attempts + 1, index: solved ? 1 : 0,
     fen: solved ? board.fen() : state.startFen,
-    lastMove: { from: move.from, to: move.to }, played: [{ uci, san: move.san }],
+    lastMove: { from: move.from, to: move.to }, played: [puzzleStep(move, candidate)],
     status: solved ? 'solved' : 'failed', feedback: solved ? 'correct' : 'wrong', hint: null,
     message: original ? `You replayed ${ply.san} (${DEFAULT_CLASS_LABELS[ply.class]}). Try another move.`
       : `${comparison}. ${feedback}`,

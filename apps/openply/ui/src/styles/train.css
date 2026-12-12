@@ -40,3 +40,9 @@
   .train-tab { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: 7px; }
   .train-tab[aria-selected='true'] { color: var(--text); background: var(--surface-3); border: 0; }
 }
+
+@media (max-width: 460px) {
+  .train-tabs { gap: 1px; overflow-x: auto; }
+  .train-tab { flex: 1 0 auto; padding: 0 5px; font-size: var(--fs-xs); }
+  .train-tab svg { display: none; }
+}

@@ -1,9 +1,12 @@
+import { DEFAULT_POSITION } from 'chess.js';
+import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
-import { DEFAULT_CLASS_LABELS } from '../../../data/types';
+import { DEFAULT_SETTINGS } from '../../../data/types';
 import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
-import { playPuzzleMove, puzzleHint, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
-import { escapeHtml, icons } from '../../icons';
+import { parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
+import { solvePanel, themeLabel } from './solvePanel';
+import { escapeHtml } from '../../icons';
 import type { TrainSectionDeps } from '../registry';
 import { PuzzleBoard } from './board';
 import { startPoll, type Poller } from './poll';
@@ -21,9 +24,6 @@ function localDate(): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
-function themeLabel(theme: string): string {
-  return theme.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (letter) => letter.toUpperCase());
-}
 function formatClock(ms: number | null): string {
   if (ms === null) return 'Survival';
   const seconds = Math.ceil(ms / 1000);
@@ -33,10 +33,6 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
   if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} kB`;
   return `${bytes} B`;
-}
-function lastUci(played: { uci: string }[]): { from: string; to: string } | null {
-  const uci = played.at(-1)?.uci;
-  return uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null;
 }
 
 export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => void {
@@ -64,24 +60,60 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let rushSnapshot: RushSnapshot | null = null;
   let rushTicker: RushTicker | null = null;
   let rushMinutes: RushMinutes = 3;
-  let rushFeedback: 'correct' | 'wrong' | null = null;
-  let rushLastMove: { from: string; to: string } | null = null;
+  let reviewPly: number | null = null;
+  let transition: number | undefined;
+  let replying = false;
+  const settings = () => deps.getSettings?.() ?? DEFAULT_SETTINGS;
 
   host.innerHTML = `
     <div class="puzzles-app" data-mode="rated">
       <div class="puzzle-modebar" role="group" aria-label="Puzzle modes">${MODES.map((item) => `<button class="puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
       <div class="puzzle-stage">
-        <div class="puzzle-board-column"><div class="puzzle-board-box" aria-label="Puzzle board"></div><div class="puzzle-notice" role="status" aria-live="polite"></div></div>
+        <div class="puzzle-board-column"><div class="puzzle-board-box" role="group" aria-label="Puzzle board"></div><div class="puzzle-notice" role="status" aria-live="polite"></div></div>
+        <div class="sr-only puzzle-announcement" role="status" aria-atomic="true"></div>
         <aside class="puzzle-side" aria-label="Puzzle controls and details"></aside>
       </div>
     </div>`;
   const app = host.querySelector<HTMLElement>('.puzzles-app') as HTMLElement;
   const side = host.querySelector<HTMLElement>('.puzzle-side') as HTMLElement;
+  const announcement = host.querySelector<HTMLElement>('.puzzle-announcement')!;
   const noticeEl = host.querySelector<HTMLElement>('.puzzle-notice') as HTMLElement;
   const board = new PuzzleBoard(host.querySelector<HTMLElement>('.puzzle-board-box') as HTMLElement, (uci) => {
+    if (disposed || transition !== undefined) return;
     if (rush) onRushMove(uci);
-    else onSolveMove(uci);
-  });
+    else void onSolveMove(uci);
+  }, () => settings().show_class_on_board);
+
+  function cancelTransition(): void {
+    window.clearTimeout(transition);
+    transition = undefined;
+    replying = false;
+  }
+
+  function pauseBoard(ms: number, done = paint): void {
+    transition = window.setTimeout(() => {
+      cancelTransition();
+      done();
+    }, ms);
+  }
+
+  // The local store limits results in ascending rating order. Start near the player's
+  // level even with a large download, then fall back for sparse starter collections.
+  async function ratedPool(): Promise<Puzzle[]> {
+    const rating = Math.round(stats.rating.rating);
+    let list = await deps.source.listPuzzles({ limit: 200, min_rating: Math.max(0, rating - 25) });
+    if (list.length < 20) {
+      const fallback = await deps.source.listPuzzles({ limit: 1000 });
+      const nearby = new Set(list.map(puzzle => puzzle.id));
+      list.push(...fallback.filter(puzzle => !nearby.has(puzzle.id)));
+    }
+    return list.sort((a, b) => Math.abs(a.rating - rating) - Math.abs(b.rating - rating)).slice(0, 200);
+  }
+
+  async function refreshRating(): Promise<void> {
+    try { stats = await deps.source.puzzleStats(); }
+    catch { /* The trainer remains usable while stats are unavailable. */ }
+  }
 
   async function refreshStats(): Promise<void> {
     try {
@@ -96,11 +128,10 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     busy = true;
     paint();
     try {
-      await refreshStats();
-      const initial = await deps.source.listPuzzles({ limit: 200 });
+      await refreshRating();
+      const initial = await ratedPool();
       if (ticket !== version) return;
       pool = initial;
-      pool.sort((a, b) => Math.abs(a.rating - stats.rating.rating) - Math.abs(b.rating - stats.rating.rating));
       if (disposed) return;
       startNext();
     } catch (error) {
@@ -112,6 +143,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   function startPuzzleState(puzzle: Puzzle): void {
+    cancelTransition();
+    reviewPly = null;
     rush = null;
     rushSnapshot = null;
     rushTicker?.stop();
@@ -122,8 +155,13 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       recorded = false;
       notice = '';
       busy = false;
+      side.scrollTop = 0;
+      if (solve.setupMove) {
+        pauseBoard(240, () => {
+          if (solve) board.update(solve, false, 0);
+        });
+      }
       paint();
-      if (solve.setupMove) board.showSetup(solve);
     } catch (error) {
       notice = error instanceof Error ? error.message : String(error);
       solve = null;
@@ -147,11 +185,13 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   async function onSolveMove(uci: string): Promise<void> {
     if (!solve || busy || checking || solve.status !== 'active') return;
+    notice = '';
     if (mode === 'mistakes') {
       const current = solve;
       checking = true;
-      notice = '';
-      paint();
+      const pending = playUci(current.fen, uci);
+      side.innerHTML = sideMarkup();
+      if (pending) board.setPosition({ fen: pending.move.after, orientation: current.orientation, lastMove: pending.move });
       try {
         const result = await playDrill(current, uci, target, deps.source);
         if (disposed || solve !== current) return;
@@ -167,18 +207,30 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     } else solve = playPuzzleMove(solve, uci);
     if (solve.status === 'solved') void recordAttempt(true);
     else if (solve.status === 'failed') void recordAttempt(false);
+    else {
+      replying = true;
+      pauseBoard(600);
+    }
     paint();
   }
 
   async function recordAttempt(solved: boolean): Promise<void> {
     if (!solve || recorded) return;
     recorded = true;
+    const current = solve;
     try {
       await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
-      await refreshStats();
-      if (!disposed) paint();
+      await refreshRating();
+      if (!disposed && solve) {
+        const rating = side.querySelector('[data-puzzle-rating]');
+        const streak = side.querySelector('[data-puzzle-streak]');
+        if (rating) rating.textContent = String(Math.round(stats.rating.rating));
+        if (streak) streak.textContent = String(stats.current_streak);
+      }
     } catch (error) {
+      if (disposed || solve !== current) return;
       notice = `Could not save attempt stats: ${error instanceof Error ? error.message : String(error)}`;
+      paint();
     }
   }
 
@@ -231,13 +283,15 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   async function selectMode(next: Mode): Promise<void> {
-    if (mode === next && (solve || next === 'rush' || next === 'stats')) return;
+    if (mode === next && ((solve && next !== 'themes') || next === 'rush' || next === 'stats')) return;
     const ticket = ++version;
     stopDownloadPoll();
     mode = next;
     checking = false;
     pool = [];
     poolIndex = 0;
+    cancelTransition();
+    reviewPly = null;
     rush = null;
     rushSnapshot = null;
     rushTicker?.stop();
@@ -248,7 +302,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     paint();
     try {
       if (next === 'rated') {
-        const puzzles = await deps.source.listPuzzles({ limit: 200 });
+        await refreshRating();
+        const puzzles = await ratedPool();
         if (ticket !== version) return;
         pool = puzzles;
         startNext();
@@ -261,8 +316,11 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         busy = false;
         paint();
       } else if (next === 'mistakes') {
-        const puzzles = await deps.source.listPuzzles({ source: 'game', limit: 200 });
+        const [puzzles, totals] = await Promise.all([
+          deps.source.listPuzzles({ source: 'game', limit: 200 }), deps.source.puzzleCounts(),
+        ]);
         if (ticket !== version) return;
+        counts = totals;
         pool = puzzles;
         busy = false;
         if (pool.length > 0) startNext(); else paint();
@@ -281,6 +339,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         paint();
       } else {
         await refreshStats();
+        if (ticket !== version) return;
         busy = false;
         paint();
       }
@@ -339,11 +398,17 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       rush = PuzzleRushSession.start({ puzzles: pool, seed: Date.now(), now: Date.now(), minutes: rushMinutes });
       solve = null;
       rushSnapshot = rush.snapshot(Date.now());
-      rushFeedback = null;
-      rushLastMove = null;
+      rushTicker?.stop();
       rushTicker = new RushTicker(rush, () => Date.now(), (snapshot) => {
         rushSnapshot = snapshot;
-        if (!disposed) paint();
+        if (disposed || transition !== undefined) return;
+        if (snapshot.status === 'finished') paint();
+        else {
+          // A clock tick must not reset a drag, promotion picker or keyboard focus.
+          const clock = side.querySelector('[data-rush-clock]');
+          const time = formatClock(snapshot.remainingMs);
+          if (clock && clock.textContent !== time) clock.textContent = time;
+        }
       });
       rushTicker.start();
       paint();
@@ -353,16 +418,29 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     }
   }
 
+  function recordRush(puzzleId: string, solved: boolean): void {
+    void deps.source.recordPuzzleAttempt(puzzleId, solved, 'rush').catch(error => {
+      if (!disposed) deps.toast(`Could not save Rush attempt: ${String(error)}`);
+    });
+  }
+
   function onRushMove(uci: string): void {
     if (!rush || !rushSnapshot?.current) return;
-    const puzzleId = rushSnapshot.current.puzzle.id;
+    const current = rushSnapshot.current;
     try {
-      const result = rush.playMove(uci, Date.now());
-      rushFeedback = result.correct ? 'correct' : 'wrong';
-      rushLastMove = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
-      if (result.solvedPuzzle || !result.correct) void deps.source.recordPuzzleAttempt(puzzleId, result.solvedPuzzle, 'rush');
+      const now = Date.now();
+      rushSnapshot = rush.tick(now);
+      if (!rushSnapshot.current) { paint(); return; }
+      const result = rush.playMove(uci, now);
+      if (result.solvedPuzzle || !result.correct) recordRush(current.puzzle.id, result.solvedPuzzle);
       rushSnapshot = rush.snapshot(Date.now());
-      paint();
+      if (result.move) {
+        const orientation = current.fen.split(' ')[1] === 'w' ? 'white' : 'black';
+        board.setPosition({
+          fen: result.move.after, orientation, step: result.move, feedback: result.correct ? 'correct' : 'wrong',
+        });
+        pauseBoard(350);
+      } else paint();
     } catch (error) {
       notice = error instanceof Error ? error.message : String(error);
       paint();
@@ -372,9 +450,11 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   function skipRush(): void {
     if (!rush || !rushSnapshot?.current) return;
     const puzzleId = rushSnapshot.current.puzzle.id;
-    rush.skip(Date.now());
-    rushFeedback = 'wrong';
-    void deps.source.recordPuzzleAttempt(puzzleId, false, 'rush');
+    const now = Date.now();
+    rushSnapshot = rush.tick(now);
+    if (!rushSnapshot.current) { paint(); return; }
+    rush.skip(now);
+    recordRush(puzzleId, false);
     rushSnapshot = rush.snapshot(Date.now());
     paint();
   }
@@ -426,7 +506,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         return `<section class="puzzle-panel"><p class="eyebrow">Three strikes. No repeats.</p><h2>Puzzle Rush</h2><p>Score by solving as many puzzles as you can. Survival keeps the three strikes but removes the clock.</p><div class="rush-lengths">${([3, 5, null] as RushMinutes[]).map((minutes) => `<button data-action="rush-minutes" data-minutes="${minutes ?? 'survival'}" class="${rushMinutes === minutes ? 'is-active' : ''}">${minutes === null ? 'Survival' : `${minutes} min`}</button>`).join('')}</div><button class="btn-primary puzzle-main-action" data-action="rush-start">Start Puzzle Rush</button></section>`;
       }
       const current = rushSnapshot.current;
-      return `<section class="puzzle-panel rush-panel"><p class="eyebrow">Puzzle Rush</p><div class="rush-score"><strong>${rushSnapshot.score}</strong><span>points</span></div><div class="rush-grid"><div><span>Time</span><strong>${formatClock(rushSnapshot.remainingMs)}</strong></div><div><span>Strikes</span><strong>${rushSnapshot.strikes} / 3</strong></div><div><span>Solved</span><strong>${rushSnapshot.solved}</strong></div><div><span>Streak</span><strong>${rushSnapshot.streak}</strong></div></div>${rushSnapshot.status === 'finished' ? `<h2>Run complete</h2><p>${rushSnapshot.endReason === 'time' ? 'Time is up' : rushSnapshot.endReason === 'strikes' ? 'Three strikes' : 'No more puzzles'}.</p><button class="btn-primary puzzle-main-action" data-action="rush-start">Play again</button>` : `<p>${current ? `Puzzle ${rushSnapshot.puzzleIndex + 1}. Find the best move.` : ''}</p><button data-action="rush-skip">Skip puzzle (one strike)</button>`}</section>`;
+      return `<section class="puzzle-panel rush-panel"><p class="eyebrow">Puzzle Rush</p><div class="rush-score"><strong>${rushSnapshot.score}</strong><span>points</span></div><div class="rush-grid"><div><span>Time</span><strong data-rush-clock>${formatClock(rushSnapshot.remainingMs)}</strong></div><div><span>Strikes</span><strong>${rushSnapshot.strikes} / 3</strong></div><div><span>Solved</span><strong>${rushSnapshot.solved}</strong></div><div><span>Streak</span><strong>${rushSnapshot.streak}</strong></div></div>${rushSnapshot.status === 'finished' ? `<h2>Run complete</h2><p>${rushSnapshot.endReason === 'time' ? 'Time is up' : rushSnapshot.endReason === 'strikes' ? 'Three strikes' : 'No more puzzles'}.</p><button class="btn-primary puzzle-main-action" data-action="rush-start">Play again</button>` : `<p>${current ? `Puzzle ${rushSnapshot.puzzleIndex + 1} · ${current.fen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move` : ''}</p><button data-action="rush-skip">Skip puzzle (one strike)</button>`}</section>`;
     }
     if (!solve) {
       if (mode === 'themes') {
@@ -437,38 +517,65 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       }
       return `<section class="puzzle-panel"><h2>Puzzles</h2><p>${escapeHtml(notice || 'Choose a puzzle to begin.')}</p></section>`;
     }
-    const puzzle = solve.puzzle;
-    const finished = solve.status !== 'active';
-    const origin = puzzle.origin;
-    const drill = mode === 'mistakes' && origin;
-    const moveList = solve.played.length ? solve.played.map((move, index) => `<li><span>${index % 2 === 0 ? `${Math.floor(index / 2) + 1}.` : ''}</span>${escapeHtml(move.san)}</li>`).join('') : '<li class="is-empty">Your line appears here.</li>';
-    return `<section class="puzzle-panel" data-feedback="${solve.feedback ?? ''}">
-      <p class="eyebrow">${mode === 'daily' ? `Daily · ${localDate()}` : mode === 'themes' ? themeLabel(selectedTheme) : mode === 'mistakes' ? 'Your mistakes' : 'Rated puzzles'}</p>
-      ${drill ? `<p class="drill-original">Original grade · <strong>${DEFAULT_CLASS_LABELS[drill.mistake_class]}</strong></p>`
-        : `<div class="puzzle-rating"><strong>${Math.round(stats.rating.rating)}</strong><span>Your rating</span></div>`}
-      <h2>${escapeHtml(solve.message)}</h2>
-      ${origin ? `<button class="puzzle-origin" data-action="review-game" data-game-id="${escapeHtml(origin.game_id)}">From your game vs ${escapeHtml(origin.opponent)}, move ${Math.ceil(origin.ply / 2)} ${icons.chevronRight(14)}</button>` : `<p class="puzzle-small">${puzzle.source === 'lichess_starter' ? 'Lichess CC0 starter set' : 'Lichess CC0 database'} · stored locally</p>`}
-      <div class="puzzle-controls">
-        <button data-action="hint" ${finished ? 'disabled' : ''}>${icons.bulb(16)} ${solve.hint === 'piece' ? 'Show move' : 'Hint'}</button>
-        <button data-action="solution" ${finished ? 'disabled' : ''}>${icons.eye(16)} Show solution</button>
-        <button data-action="retry">${icons.retry(16)} Retry</button>
-        <button class="btn-primary" data-action="next">Next ${icons.chevronRight(16)}</button>
-      </div>
-      ${drill ? drillSettings() : ''}
-      <div class="puzzle-line"><h3>${drill && solve.status !== 'revealed' ? 'Your move' : 'Solution line'}</h3><ol>${moveList}</ol></div>
-      ${finished && !drill ? `<div class="puzzle-reveal"><strong>${puzzle.rating}</strong><span>puzzle rating</span><div>${puzzle.themes.slice(0, 6).map((theme) => `<span class="puzzle-theme-chip">${escapeHtml(themeLabel(theme))}</span>`).join('')}</div></div>` : ''}
-    </section>`;
+    return solvePanel(solve, {
+      title: mode === 'daily' ? `Daily · ${localDate()}` : mode === 'themes' ? themeLabel(selectedTheme)
+        : mode === 'mistakes' ? 'Your mistakes' : 'Rated',
+      canChangeTheme: mode === 'themes',
+      stats, settings: settings(), replying, ply: displayedPly(solve),
+      drill: mode === 'mistakes' && solve.puzzle.origin ? drillSettings() : '',
+    });
+  }
+
+  function displayedPly(state: PuzzleSolveState): number {
+    return reviewPly ?? state.played.length - Number(replying);
   }
 
   function paint(): void {
     if (disposed) return;
     app.dataset['mode'] = mode;
     host.querySelectorAll<HTMLButtonElement>('button[data-mode]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset['mode'] === mode)));
+    const focused = side.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const action = focused?.dataset['action'];
+    const typing = focused?.matches('.puzzle-entry input');
     side.innerHTML = sideMarkup();
+    if (typing && replying) {
+      // A replacement disabled input cannot take focus. Restore after the reply.
+      side.tabIndex = -1;
+      side.focus({ preventScroll: true });
+    } else if (typing || focused === side) side.querySelector<HTMLInputElement>('.puzzle-entry input')?.focus({ preventScroll: true });
+    else if (action) {
+      const match = action === 'step' ? '[data-ply][aria-current="true"]' : `[data-action="${action}"]`;
+      side.querySelector<HTMLElement>(match)?.focus({ preventScroll: true });
+    }
     noticeEl.textContent = notice;
     noticeEl.classList.toggle('is-error', Boolean(notice && !notice.startsWith('Built')));
-    if (solve) board.update(solve, checking || busy);
-    else if (rushSnapshot?.current) board.updateRush(rushSnapshot.current.fen, rushLastMove ?? lastUci(rushSnapshot.current.played), rushSnapshot.status === 'running', rushFeedback);
+    const summary = side.querySelector('.puzzle-coach')?.textContent?.trim() ?? '';
+    if (announcement.textContent !== summary) announcement.textContent = summary;
+    if (solve && transition !== undefined && !replying) board.setPosition({ fen: solve.rawFen, orientation: solve.orientation });
+    else if (solve) board.update(solve, checking || busy || replying, displayedPly(solve));
+    else if (rushSnapshot?.current) {
+      const { fen, lastMove } = rushSnapshot.current;
+      board.setPosition({ fen, orientation: fen.split(' ')[1] === 'w' ? 'white' : 'black', lastMove, active: true });
+    } else board.setPosition({ fen: DEFAULT_POSITION, orientation: 'white' });
+  }
+
+  function solveAction(action: string, ply = 0): void {
+    if (!solve || checking || busy) return;
+    if (action === 'hint' && (replying || solve.hint === 'move' || solve.status !== 'active')) return;
+    if (action === 'solution' && (solve.status === 'solved' || solve.status === 'revealed')) return;
+    if (action === 'step' && (solve.status === 'active' || !Number.isInteger(ply))) return;
+    cancelTransition();
+    reviewPly = null;
+    notice = '';
+    switch (action) {
+      case 'hint': solve = puzzleHint(solve); break;
+      case 'solution': solve = showPuzzleSolution(solve); void recordAttempt(false); break;
+      case 'retry': solve = retryPuzzle(solve); break;
+      case 'continue': solve = retryDecision(solve); break;
+      case 'step': reviewPly = Math.max(0, Math.min(solve.played.length, ply)); break;
+      case 'next': if (mode === 'daily') void selectMode('rated'); else startNext(); return;
+    }
+    paint();
   }
 
   async function onClick(event: MouseEvent): Promise<void> {
@@ -478,17 +585,16 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (selectedMode) { await selectMode(selectedMode); return; }
     if (checking || busy) return;
     switch (target.dataset['action']) {
-      case 'hint': if (solve) { solve = puzzleHint(solve); paint(); } break;
-      case 'solution': if (solve) { void recordAttempt(false); solve = showPuzzleSolution(solve); paint(); } break;
-      case 'retry': if (solve) { solve = retryPuzzle(solve); paint(); } break;
-      case 'next': if (mode === 'daily') await selectMode('rated'); else startNext(); break;
+      case 'hint': case 'solution': case 'retry': case 'continue': case 'next': case 'step':
+        solveAction(target.dataset['action'], Number(target.dataset['ply'])); break;
+      case 'themes': await selectMode('themes'); break;
       case 'theme': await chooseTheme(target.dataset['theme'] ?? selectedTheme); break;
       case 'generate': await generateMistakes(); break;
       case 'download-start': await startDownload(); break;
       case 'download-cancel': await deps.source.cancelPuzzleDownload(); downloadStatus = await deps.source.puzzleDownloadStatus(); paint(); break;
       case 'download-remove': await removeDownload(); break;
       case 'rush-start': startRush(); break;
-      case 'rush-skip': skipRush(); break;
+      case 'rush-skip': if (transition === undefined) skipRush(); break;
       case 'rush-minutes': rushMinutes = target.dataset['minutes'] === 'survival' ? null : Number(target.dataset['minutes']) as 3 | 5; paint(); break;
       case 'review-game': deps.go({ name: 'review', gameId: target.dataset['gameId'] as string }); break;
     }
@@ -497,22 +603,35 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   function onKey(event: KeyboardEvent): void {
     if (checking || busy || !solve) return;
     if ((event.target as HTMLElement).matches('input, textarea, select') || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key.toLowerCase() === 'h' && solve) solve = puzzleHint(solve);
-    else if (event.key.toLowerCase() === 'r' && solve) solve = retryPuzzle(solve);
-    else if (event.key.toLowerCase() === 's' && solve) { void recordAttempt(false); solve = showPuzzleSolution(solve); }
-    else if (event.key.toLowerCase() === 'n') {
-      if (mode === 'daily') void selectMode('rated');
-      else startNext();
-    }
-    else return;
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    const shortcuts: Record<string, string> = { h: 'hint', s: 'solution', r: 'retry', n: 'next' };
+    const action = shortcuts[event.key.toLowerCase()];
+    if (action) solveAction(action);
+    else if (solve.status !== 'active' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      solveAction('step', displayedPly(solve) + (event.key === 'ArrowLeft' ? -1 : 1));
+    } else return;
     event.preventDefault();
-    paint();
   }
 
   // Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this screen.
   const listeners = new AbortController();
   const signal = listeners.signal;
   host.addEventListener('click', (event) => { if (!disposed) void onClick(event as MouseEvent); }, { signal });
+  host.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!solve || checking || busy || replying || solve.status !== 'active') return;
+    const input = side.querySelector<HTMLInputElement>('.puzzle-entry input');
+    if (!input) return;
+    const uci = parsePuzzleInput(solve.fen, input.value);
+    if (!uci) {
+      noticeEl.textContent = 'Enter a legal move in chess notation or coordinates.';
+      noticeEl.classList.add('is-error');
+      input.select();
+      return;
+    }
+    cancelTransition();
+    void onSolveMove(uci);
+  }, { signal });
   host.addEventListener('change', (event) => {
     if (disposed) return;
     const input = event.target as HTMLSelectElement;
@@ -531,6 +650,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   return () => {
     disposed = true;
     version += 1;
+    cancelTransition();
     listeners.abort();
     stopDownloadPoll();
     rushTicker?.stop();

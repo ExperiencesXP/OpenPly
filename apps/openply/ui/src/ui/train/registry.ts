@@ -1,8 +1,10 @@
 import type { AppSource } from '../../data/appTypes';
+import type { ReviewSettings } from '../../data/types';
 import type { Route } from '../../logic/router';
 
 export interface TrainSectionDeps {
   source: AppSource;
+  getSettings?(): ReviewSettings;
   go(route: Route): void;
   toast(message: string): void;
 }

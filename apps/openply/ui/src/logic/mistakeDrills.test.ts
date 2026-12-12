@@ -45,6 +45,8 @@ describe('Your mistakes', () => {
     const backend = source();
     const failed = await playDrill(state, 'f2f3', 'improve', backend);
     expect(failed.status).toBe('failed');
+    expect(failed.played[0]?.cls).toBe('blunder');
+    expect(failed.played[0]?.after).toContain(' b ');
     const solved = await playDrill(retryPuzzle(failed), 'e2e4', 'excellent', backend);
     expect(solved.status).toBe('solved');
     expect(solved.played.map(m => m.san)).toEqual(['e4']);
@@ -63,6 +65,7 @@ describe('Your mistakes', () => {
     const backend = source();
     const result = await playDrill(state, 'a2a3', 'improve', backend);
     expect(result.message).toContain('Mistake');
+    expect(result.played[0]?.cls).toBe('mistake');
     expect(result.status).toBe('solved');
     expect((await playDrill(state, 'a2a3', 'good', backend)).status).toBe('failed');
     await expect(playDrill(state, 'a2a3', 'good', { getBundle: backend.getBundle })).rejects.toThrow('No evaluation');

@@ -19,11 +19,14 @@ describe('Puzzle Rush', () => {
     const first = a.snapshot(0).current!;
     const solved = a.playMove(first.remaining[0]!, 100);
     expect(solved.solvedPuzzle).toBe(true);
+    expect(solved.move?.cls).toBe('best');
+    expect(solved.move?.after).not.toBe(a.snapshot(100).current?.fen);
     expect(a.snapshot(100).score).toBeGreaterThan(0);
     a.playMove('a1a2', 200);
     a.playMove('a1a2', 300);
     const last = a.playMove('a1a2', 400);
     expect(last.strikes).toBe(3);
+    expect(last.move?.cls).toBe('miss');
     expect(last.finished).toBe(true);
     expect(a.snapshot(400).endReason).toBe('strikes');
   });

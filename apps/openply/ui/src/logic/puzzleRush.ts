@@ -1,5 +1,5 @@
 import type { Puzzle } from '../data/puzzleTypes';
-import { playPuzzleMove, startPuzzle, type PuzzleSolveState } from './puzzles';
+import { playPuzzleMove, startPuzzle, type PlayedPuzzleMove, type PuzzleSolveState } from './puzzles';
 
 export type RushMinutes = 3 | 5 | null;
 export type RushEndReason = 'time' | 'strikes' | 'exhausted';
@@ -16,7 +16,8 @@ export interface RushPuzzleState {
   index: number;
   fen: string;
   remaining: string[];
-  played: { uci: string; san: string }[];
+  lastMove: PuzzleSolveState['lastMove'];
+  played: PlayedPuzzleMove[];
 }
 
 export interface RushSnapshot {
@@ -34,6 +35,7 @@ export interface RushSnapshot {
 }
 
 export interface RushMoveResult {
+  move?: PlayedPuzzleMove;
   correct: boolean;
   solvedPuzzle: boolean;
   finished: boolean;
@@ -81,6 +83,7 @@ class RushFace {
       fen: this.state.fen,
       remaining: this.state.solverMoves.slice(this.state.index),
       played: this.state.played,
+      lastMove: this.state.lastMove,
     };
   }
 }
@@ -148,16 +151,17 @@ export class PuzzleRushSession {
     const face = this.face as RushFace;
     const expected = face.state.solverMoves[face.state.index] as string;
     const result = playPuzzleMove(face.state, uci);
-    if (result.status === 'failed') return this.strike(expected);
+    const move = result.played[face.state.played.length];
+    if (result.status === 'failed') return { ...this.strike(expected), move };
     face.state = result;
     if (result.status === 'active') {
-      return this.result(true, false, expected);
+      return { ...this.result(true, false, expected), move };
     }
     this.scoreValue += pointsFor(face.puzzle.rating);
     this.solvedValue += 1;
     this.streakValue += 1;
     this.advance();
-    return this.result(true, true, expected);
+    return { ...this.result(true, true, expected), move };
   }
 
   skip(now: number): RushMoveResult {

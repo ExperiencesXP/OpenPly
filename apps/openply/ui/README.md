@@ -19,6 +19,22 @@ npm run build        # tsc --noEmit && vite build -> dist/
 Desktop build (embeds `dist/`): `cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bundle`.
 Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 
+## Solving puzzles
+
+Play on the board or enter a move in SAN (`Nf3`) or coordinates (`g1f3`). Outside Puzzle Rush,
+press **H** for a tactical clue, again to highlight the piece, and once more to see the move.
+**R** restarts the puzzle, **S** reveals the solution and **N** advances. After a miss later
+in a line, **Retry this move** keeps the moves you already found. Only the first outcome
+counts toward your rating. Revealing the solution before solving counts as a miss.
+
+Use the left and right arrows or select a move to review a finished line. Standard puzzles
+show Best for a solution move or checkmate, Good for an accepted alternative and Miss for
+an incorrect move. **Your mistakes** uses the move grade from game analysis. The review
+setting **Show class on board** also controls puzzle badges.
+
+After building, run `node tools/puzzles-smoke.mjs` with Playwright Chromium installed to
+exercise all seven puzzle modes, including narrow windows and board interaction.
+
 ## Practising a reviewed game
 
 - The summary shows up to three unsolved retries, ranked by expected loss. Mark a player

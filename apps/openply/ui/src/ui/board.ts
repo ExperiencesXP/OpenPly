@@ -3,10 +3,10 @@ import type { Api } from '@lichess-org/chessground/api';
 import type { Config } from '@lichess-org/chessground/config';
 import { Chess } from 'chess.js';
 import type { Controller } from '../state/actions';
-import { boardModel, squarePercent, type BoardModel } from '../state/boardModel';
+import { boardModel, type BoardModel } from '../state/boardModel';
 import type { AppState } from '../state/store';
 import { needsPromotion } from '../logic/retry';
-import { classBadge } from './icons';
+import { badgeLayer, boardBadge } from './boardBadge';
 import { BoardOverlay } from './boardOverlay';
 import { boardAnimation } from './motion';
 
@@ -27,9 +27,7 @@ export class BoardView {
   ) {
     root.innerHTML = `<div class="cg-host"></div><div class="promo-layer"></div>`;
     const host = root.querySelector('.cg-host') as HTMLElement;
-    this.badgeEl = document.createElement('div');
-    this.badgeEl.className = 'badge-layer';
-    this.badgeEl.setAttribute('aria-hidden', 'true');
+    this.badgeEl = badgeLayer();
     this.promoEl = root.querySelector('.promo-layer') as HTMLElement;
     this.cg = Chessground(host, {
       coordinates: true,
@@ -130,20 +128,8 @@ export class BoardView {
       this.cg.cancelMove();
     }
     this.root.classList.toggle('is-interactive', interactive);
-    this.renderBadge(m);
+    this.badgeEl.innerHTML = boardBadge(m.badge, m.orientation);
     this.renderPromotion(s);
-  }
-
-  private renderBadge(m: BoardModel): void {
-    if (!m.badge) {
-      this.badgeEl.innerHTML = '';
-      return;
-    }
-    const { x, y } = squarePercent(m.badge.square, m.orientation);
-    // Anchored on the square's top-right corner; it overhangs like chess.com's badge but stays
-    // inside the board on the right and top edges (CSS handles the offsets).
-    const edges = `${x >= 87.5 ? ' edge-r' : ''}${y <= 0 ? ' edge-t' : ''}`;
-    this.badgeEl.innerHTML = `<div class="board-badge${edges}" style="left:${x + 12.5}%;top:${y}%">${classBadge(m.badge.cls, 28)}</div>`;
   }
 
   private renderPromotion(s: AppState): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Puzzle } from '../data/puzzleTypes';
-import { playPuzzleMove, puzzleDests, puzzleHint, retryPuzzle, showPuzzleSolution, startPuzzle } from './puzzles';
+import { parsePuzzleInput, playPuzzleMove, puzzleDests, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle } from './puzzles';
 
 export function puzzle(overrides: Partial<Puzzle> = {}): Puzzle {
   return {
@@ -81,12 +81,53 @@ describe('puzzle solving', () => {
     expect(promoted.fen.split(' ')[0]).toContain('Q');
   });
 
-  it('shows a piece hint then the move, and can reveal the whole solution', () => {
+  it('teaches the idea before the piece and move, and can reveal the whole solution', () => {
     const started = startPuzzle(puzzle());
-    expect(puzzleHint(started).hint).toBe('piece');
-    expect(puzzleHint(puzzleHint(started)).hint).toBe('move');
+    const idea = puzzleHint(started);
+    expect(idea.hint).toBe('idea');
+    expect(idea.message).toMatch(/mate in one/);
+    const piece = puzzleHint(idea);
+    expect(piece.hint).toBe('piece');
+    expect(piece.message).toContain('rook on a1');
+    const move = puzzleHint(piece);
+    expect(move.hint).toBe('move');
+    expect(move.message).toContain('Ra8#');
+    expect(puzzleHint(move)).toBe(move);
     const revealed = showPuzzleSolution(started);
     expect(revealed.status).toBe('revealed');
     expect(revealed.fen).toContain('R');
+  });
+
+  it('keeps the missed position for review and retries only the last decision', () => {
+    const middle = playPuzzleMove(puzzleHint(startPuzzle(multiMove)), 'e2e3');
+    expect(middle.hint).toBeNull();
+    expect(middle.played.map(step => step.cls)).toEqual(['best', null]);
+    expect(middle.played[0]?.after).toContain(' b ');
+    expect(middle.played[1]?.after).toEqual(middle.fen);
+    const failed = playPuzzleMove(puzzleHint(middle), 'e1f1');
+    expect(failed.played.at(-1)).toMatchObject({ cls: 'miss', san: 'Kf1' });
+    expect(failed.played.at(-1)?.after).not.toEqual(failed.fen);
+    expect(failed.hint).toBeNull();
+    expect(puzzleHint(failed)).toBe(failed);
+    const retry = retryDecision(failed);
+    expect(retry.fen).toBe(middle.fen);
+    expect(retry.played).toEqual(middle.played);
+    expect(retry.index).toBe(1);
+    expect(puzzleHint(puzzleHint(retry)).message).toContain('pawn on e3');
+    const solved = playPuzzleMove(retry, 'e3e4');
+    expect(solved.status).toBe('solved');
+    expect(solved.attempts).toBe(2);
+    expect(solved.played).toEqual(showPuzzleSolution(failed).played);
+  });
+
+  it('distinguishes accepted alternatives, mate and illegal submissions', () => {
+    const state = startPuzzle(puzzle({ accepted_moves: ['a1a2'] }));
+    expect(playPuzzleMove(state, 'a1a2').played[0]?.cls).toBe('good');
+    expect(playPuzzleMove(state, 'b1b8').played[0]?.cls).toBe('best');
+    expect(playPuzzleMove(state, 'a1b2').played).toHaveLength(0);
+    expect(parsePuzzleInput(state.fen, '--')).toBeNull();
+    expect(parsePuzzleInput(state.fen, 'Ra8#')).toBe('a1a8');
+    expect(parsePuzzleInput(state.fen, 'a1a8')).toBe('a1a8');
+    expect(parsePuzzleInput(state.fen, 'a1b2')).toBeNull();
   });
 });
