@@ -15,6 +15,16 @@ type Plural = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 type Message = string | Plural;
 
 export const en = {
+  'openings.search': 'Search openings, variations or ECO',
+  'openings.minimum': 'Minimum games per family',
+  'openings.any': 'Any sample size',
+  'openings.atLeast': '{count}+ games',
+  'openings.clear': 'Reset table',
+  'openings.count': 'Showing {shown} of {total} opening families',
+  'openings.none': 'No matches. Try a shorter search or a lower game minimum.',
+  'openings.compare': 'Other named openings with the same colour scored {score} across {games}.',
+  'openings.gap': 'Difference in percentage points',
+  'openings.help': 'Score counts a win as one point and a draw as half. The bar shows the 95% interval. Expand a family to see games, variations and how your score compares with other named openings of the same colour. Table filters leave that comparison unchanged.',
   'app.name': 'OpenPly',
   'nav.main': 'Main',
   'nav.home': 'OpenPly, Library',
