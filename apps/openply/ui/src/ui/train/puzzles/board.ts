@@ -12,6 +12,7 @@ export class PuzzleBoard {
   private cg: Api;
   private overlay: BoardOverlay;
   private observer: ResizeObserver;
+  private setupTimer?: number;
   private currentFen = '';
   private lastFen = '';
   private pendingPromotion: { from: string; to: string; color: 'w' | 'b' } | null = null;
@@ -74,12 +75,14 @@ export class PuzzleBoard {
 
   showSetup(state: PuzzleSolveState): void {
     this.setPosition(state.rawFen, state.orientation, null, false, null, null);
-    window.setTimeout(() => this.update(state), 240);
+    window.clearTimeout(this.setupTimer);
+    this.setupTimer = window.setTimeout(() => this.update(state), 240);
   }
 
-  update(state: PuzzleSolveState): void {
+  update(state: PuzzleSolveState, locked = false): void {
+    window.clearTimeout(this.setupTimer);
     this.currentFen = state.fen;
-    const active = state.status === 'active';
+    const active = !locked && state.status === 'active';
     const hintSquare = state.hint === 'piece' ? state.solverMoves[state.index]?.slice(0, 2) : undefined;
     const hintMove = state.hint === 'move' ? state.solverMoves[state.index] : undefined;
     this.setPosition(state.fen, state.orientation, state.lastMove, active, hintSquare ?? null, hintMove ?? null);
@@ -148,6 +151,7 @@ export class PuzzleBoard {
   }
 
   destroy(): void {
+    window.clearTimeout(this.setupTimer);
     this.overlay.destroy();
     this.observer.disconnect();
     this.cg.destroy();
