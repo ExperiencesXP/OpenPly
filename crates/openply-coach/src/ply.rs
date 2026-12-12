@@ -803,7 +803,9 @@ fn better(ctx: &PlyCtx) -> Vec<Span> {
         Score::Mate(moves) if moves > 1 => Some(vec![Span::Text {
             text: format!("It starts a forced mate in {moves}."),
         }]),
-        _ => crate::explain::alternative_idea(ctx, &uci),
+        _ => crate::lesson::alternative(ctx, &uci)
+            .map(|text| vec![Span::Text { text }])
+            .or_else(|| crate::explain::alternative_idea(ctx, &uci)),
     };
     let mut spans = vec![Span::Move { san, uci }];
     copy::push(
@@ -902,7 +904,9 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     if let Some(row) = threat_row(ctx) {
         rows.push(row);
     }
-    if !ctx.pv_text.is_empty() {
+    if let Some(text) = crate::lesson::continuation(ctx) {
+        rows.push(vec![Span::Text { text }]);
+    } else if !ctx.pv_text.is_empty() {
         rows.push(vec![Span::Text {
             text: if ctx.best_pv.first() == Some(&ctx.uci) {
                 format!(
