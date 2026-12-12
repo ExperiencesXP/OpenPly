@@ -1,6 +1,6 @@
 //! In-app updater with two sources:
 //! * **Releases**: checks GitHub Releases for `ExperiencesXP/OpenPly`, downloads the matching
-//!   platform installer, verifies its SHA-256 against `SHA256SUMS.txt` when published, and
+//!   platform installer, requires a matching published SHA-256 checksum, and
 //!   stages it ready to launch.
 //! * **Branch**: lists and checks any branch on GitHub (`main` by default) via `git ls-remote`
 //!   (working for both public and private repositories using local git credentials, with a GitHub
@@ -1214,6 +1214,14 @@ impl AppUpdater {
                 format!(
                     "Release {} is available, but it does not include an installer for {} ({}).",
                     release.tag_name, self.build.target_os, self.build.target_arch
+                ),
+            )
+        } else if release_info.checksum_url.is_none() {
+            (
+                CheckStatus::AssetUnavailable,
+                format!(
+                    "Release {} has no SHA-256 checksum for this installer. It cannot be verified. Check again after the publisher adds the checksum.",
+                    release.tag_name
                 ),
             )
         } else {
@@ -3471,10 +3479,12 @@ mod tests {
             &[("OpenPly_0.2.0_x64-setup.exe", b"installer".to_vec())],
             3,
         );
-        let err = release_updater(dir.path(), base)
-            .run_release_update(&Settings::default())
-            .await
-            .unwrap_err();
+        let updater = release_updater(dir.path(), base);
+        let settings = Settings::default();
+        let check = updater.check_releases(&settings).await.unwrap();
+        assert_eq!(check.status, CheckStatus::AssetUnavailable);
+        assert!(check.summary.contains("cannot be verified"));
+        let err = updater.run_release_update(&settings).await.unwrap_err();
         assert!(err.to_string().contains("cannot be verified"), "{err}");
         assert!(!dir.path().join("staged").exists());
     }
