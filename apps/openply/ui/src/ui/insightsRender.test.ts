@@ -216,6 +216,39 @@ describe('a full report', () => {
     expect(everything).toContain('&lt;img');
   });
 
+  it('finds a family by variation or ECO and compares only other same-colour families', () => {
+    const base = { ...r.trends.openings[0]!, color: 'w' as const, family: 'French', name: 'French',
+      variation: null, eco: 'C00', games: 10, wins: 5, draws: 2, losses: 3, score: 0.6 };
+    const openings = [
+      { ...base, name: 'French: Rubinstein', variation: 'Rubinstein', eco: 'C10' },
+      base,
+      { ...base, family: 'Réti', name: 'Réti', games: 4, wins: 1, draws: 1, losses: 2, score: 0.375 },
+      { ...base, color: 'b' as const },
+    ];
+    const data = { ...r, trends: { ...r.trends, openings } };
+    const search = (query: string, minimum = 5) => renderOpenings(data, state(data, {
+      openingFilter: { query, minimum }, expanded: new Set(['op:w:French']),
+    }));
+    for (const query of ['  RUBINstein ', 'c10']) {
+      const html = search(query);
+      expect(html).toContain('Showing 1 of 3');
+      expect(html).toContain('37.5% across 4 games');
+      expect(html).toContain('+22.5');
+      expect(html).not.toContain('data-key="b:French"');
+    }
+    expect(search('reti')).toContain('No matches');
+    expect(search('reti', 1)).toContain('data-key="w:Réti"');
+    expect(search('"><img>')).not.toContain('<img>');
+  });
+
+  it('omits comparisons without peers and leaves closed variations unrendered', () => {
+    const family = r.trends.openings.find((row) => row.variation === null)!;
+    const data = { ...r, trends: { ...r.trends, openings: [family] } };
+    const expanded = new Set([`op:${family.color}:${family.name}`]);
+    expect(renderOpenings(data, state(data, { expanded }))).not.toContain('ins-benchmark');
+    expect(renderOpenings(r, s)).not.toContain('data-variation=');
+  });
+
   it('opening rows expand to their games and the sort marks the header', () => {
     const key = `${r.trends.openings[0]?.color}:${r.trends.openings[0]?.name}`;
     const open = renderOpenings(r, state(r, { expanded: new Set([`op:${key}`]), openingSort: { key: 'score', dir: 'asc' } }));

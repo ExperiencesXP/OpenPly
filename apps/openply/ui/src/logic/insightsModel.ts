@@ -212,6 +212,51 @@ export function claimCounts(claims: Claim[]): Record<ClaimFilter, number> {
 
 /* --------------------------------------------------------------------- openings */
 
+export interface OpeningFilter {
+  query: string;
+  minimum: number;
+}
+
+export const ALL_OPENINGS: OpeningFilter = { query: '', minimum: 1 };
+
+function searchable(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+}
+
+/** Keep the comparison pool independent of table filters. Children overlap their parent. */
+export function openingResults(rows: OpeningRow[], sort: OpeningSort, colour: Color | '', filter = ALL_OPENINGS) {
+  const families: OpeningRow[] = [];
+  const children = new Map<string, OpeningRow[]>();
+  const totals = { w: { games: 0, points: 0 }, b: { games: 0, points: 0 } };
+  const key = (row: OpeningRow) => row.color + ':' + row.family;
+  for (const row of rows) {
+    if (colour && row.color !== colour) continue;
+    if (row.variation !== null) {
+      const group = children.get(key(row));
+      if (group) group.push(row);
+      else children.set(key(row), [row]);
+      continue;
+    }
+    families.push(row);
+    totals[row.color].games += row.games;
+    totals[row.color].points += row.wins + row.draws / 2;
+  }
+
+  const query = searchable(filter.query);
+  const matches = (row: OpeningRow) => searchable(row.name + ' ' + (row.eco ?? '')).includes(query);
+  const visible = families.filter((row) => row.games >= filter.minimum &&
+    (!query || matches(row) || children.get(key(row))?.some(matches)));
+  const results = sortOpenings(visible, sort, colour).map((row) => {
+    const total = totals[row.color];
+    const games = total.games - row.games;
+    const points = total.points - row.wins - row.draws / 2;
+    const comparison = games > 0 ? { games, score: points / games } : null;
+    const variations = children.get(key(row)) ?? [];
+    return { row, comparison, variations, match: query && !matches(row) ? variations.find(matches) : undefined };
+  });
+  return { results, total: families.length };
+}
+
 export type OpeningSortKey = 'name' | 'games' | 'score' | 'accuracy';
 export interface OpeningSort {
   key: OpeningSortKey;
