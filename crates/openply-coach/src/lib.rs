@@ -28,6 +28,7 @@ mod brilliant;
 mod copy;
 mod explain;
 mod helpers;
+mod lesson;
 mod mate;
 mod mate_patterns;
 mod ply;

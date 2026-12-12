@@ -237,6 +237,23 @@ fn fen_before(game: &Game, index: usize) -> String {
 }
 
 #[test]
+fn a_missed_follow_up_requires_the_original_combination() {
+    let case = reference_games()
+        .into_iter()
+        .find(|case| case.name == "missed-brilliant-bxf7")
+        .unwrap();
+    let mut evals = case.evals;
+    let graded = grade(&case.name, case.game.clone(), evals.clone());
+    assert_eq!(ply_at(&graded.analysis, 15).class.id(), "miss");
+
+    // Same scores, but the original line ends after the exchange. There
+    // is no longer evidence that the earlier opportunity carried over.
+    evals.positions[12].lines[0].pv.truncate(2);
+    let graded = grade(&case.name, case.game, evals);
+    assert_eq!(ply_at(&graded.analysis, 15).class.id(), "mistake");
+}
+
+#[test]
 fn every_reference_label_is_reproduced() {
     let cases = reference_games();
     let mut failures = Vec::new();

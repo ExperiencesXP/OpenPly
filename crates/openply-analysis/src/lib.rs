@@ -75,7 +75,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// the f5 bishop to Rxf5); these pre-existing offers require the engine's literal first choice,
 /// while newly created offers keep the near-best tolerance.
 /// `-12`: Book grading follows every position in the bundled lines and their continuations.
-pub const RULES_VERSION: &str = "openply-grading-12";
+/// `-13`: a missed opportunity can survive one best-play exchange.
+pub const RULES_VERSION: &str = "openply-grading-13";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -268,14 +269,27 @@ pub fn grade_game_with(
             forced_win_available && !is_engine_best && class_after < tuning.missed_win_ep_after;
 
         let pv = pv_of_played(before_eval, &record.uci, after_eval);
-        let sacrificed_material = sacrifice_of(
-            &position,
-            played,
-            unrecovered_sacrifice(&position, mover, &pv),
-            &pv,
-            engine_choice,
-        );
-        let (refuted_sacrifice, decoy) = decoy_state(&position, played, &pv);
+        let (sacrificed_material, refuted_sacrifice, decoy) =
+            sacrifice_facts(&position, played, &pv, engine_choice);
+
+        // A tactic can take two turns to convert. Keep the original gift for one more
+        // move only if both sides followed the engine's exchange and the same follow-up
+        // is still best. Read the actual loss, never a carried gift, so this cannot chain.
+        let mut opportunity = previous_loss;
+        if previous_loss < tuning.miss_min_opponent_loss_ep
+            && let [.., error, capture, reply] = pending.as_slice()
+            && error.class_ep_loss >= tuning.miss_min_opponent_loss_ep
+            && !error.in_book
+            && capture.engine_choice
+            && reply.engine_choice
+            && reply.recapture
+            && let [first, second, third, ..] = capture.best_pv.as_slice()
+            && first == &capture.uci
+            && second == &reply.uci
+            && Some(third) == best_uci.as_ref()
+        {
+            opportunity = error.class_ep_loss;
+        }
 
         // What the engine's own move would have been graded as, when it was not played (grading-4).
         let best_class = if engine_choice || in_book || legal_moves <= 1 {
@@ -284,7 +298,6 @@ pub fn grade_game_with(
             best_line.and_then(|line| {
                 counterfactual_class(
                     &position,
-                    mover,
                     line,
                     class_before,
                     ep_second_best,
@@ -322,7 +335,7 @@ pub fn grade_game_with(
             recapture,
             capture_gain,
             best_class,
-            opponent_prev_loss: previous_loss,
+            opponent_prev_loss: opportunity,
             missed_forced_win,
             best_uci,
             best_pv,
@@ -577,33 +590,31 @@ fn classification_loss(
 /// truncated line, and a quiet move whose line runs into a lost piece later is not a sacrifice.
 /// A declined decoy with no follow-up is refuted (kjsdiweh's Bxf7+); a decoy with a further
 /// maneuver is alive (Berkcan's Bf7+ followed by Bh4+). The second flag marks the live decoy.
-fn decoy_state(position: &Chess, mv: shakmaty::Move, pv: &[String]) -> (bool, bool) {
-    let Some(offered) = sacrifice::offered_by(position, mv) else {
-        return (false, false);
-    };
-    if !matches!(offered.idea, sacrifice::Idea::Decoy { .. }) {
-        return (false, false);
-    }
-    let refuted = sacrifice::decoy_refuted(&offered, pv);
-    (refuted, !refuted)
-}
-
-fn sacrifice_of(
+fn sacrifice_facts(
     position: &Chess,
     mv: shakmaty::Move,
-    pv_sacrifice: u32,
     pv: &[String],
     engine_choice: bool,
-) -> u32 {
-    match sacrifice::offered_by(position, mv) {
-        None => 0,
-        Some(offered) if offered.preexisting && !engine_choice => 0,
-        Some(offered) if sacrifice::decoy_refuted(&offered, pv) => 0,
-        Some(offered) if offered.idea != sacrifice::Idea::Sound => {
-            pv_sacrifice.max(offered.material)
+) -> (u32, bool, bool) {
+    // Share the legal capture scan and skip walking the PV when nothing is offered.
+    let Some(offered) = sacrifice::offered_by(position, mv) else {
+        return (0, false, false);
+    };
+    let decoy = matches!(offered.idea, sacrifice::Idea::Decoy { .. });
+    // The refutation also discounts material offers, but only a refuted
+    // decoy disqualifies an otherwise Great move.
+    let refuted = sacrifice::decoy_refuted(&offered, pv);
+    let material = if refuted || (offered.preexisting && !engine_choice) {
+        0
+    } else {
+        let lost = unrecovered_sacrifice(position, position.turn(), pv);
+        if offered.idea == sacrifice::Idea::Sound {
+            lost
+        } else {
+            lost.max(offered.material)
         }
-        Some(_) => pv_sacrifice,
-    }
+    };
+    (material, decoy && refuted, decoy && !refuted)
 }
 
 /// What the engine's first choice would have been graded as, had it been played (rules
@@ -614,10 +625,8 @@ fn sacrifice_of(
 /// line and the rating all come from the same before-position facts the played move was graded
 /// from. Only the two classes that are *missing* an opportunity are returned — anything else would
 /// add noise to every ply.
-#[allow(clippy::too_many_arguments)]
 fn counterfactual_class(
     position: &Chess,
-    mover: shakmaty::Color,
     line: &openply_core::Line,
     ep_before: f64,
     ep_second_best: Option<f64>,
@@ -627,9 +636,8 @@ fn counterfactual_class(
 ) -> Option<MoveClass> {
     let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
     let mv = uci.to_move(position).ok()?;
-    let pv_sacrifice = unrecovered_sacrifice(position, mover, &line.pv);
-    let sacrificed_material = sacrifice_of(position, mv, pv_sacrifice, &line.pv, true);
-    let (refuted_sacrifice, decoy) = decoy_state(position, mv, &line.pv);
+    let (sacrificed_material, refuted_sacrifice, decoy) =
+        sacrifice_facts(position, mv, &line.pv, true);
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),

@@ -18,7 +18,7 @@ use openply_core::{Game, GameEvals, GradingContext};
 use serde::Deserialize;
 
 /// Agreement floor over every labelled ply of the committed corpus, in percent. Ratchet.
-const MIN_AGREEMENT: f64 = 73.0;
+const MIN_AGREEMENT: f64 = 75.0;
 
 #[derive(Deserialize)]
 struct Labels {
