@@ -6,6 +6,7 @@ import {
   AnalyseQueue,
   DEFAULT_INSIGHTS_FILTERS,
   DEFAULT_OPENING_SORT,
+  ALL_OPENINGS,
   briefLabel,
   nextSort,
   viewKind,
@@ -22,7 +23,7 @@ import type { LiveModel } from '../state/live';
 import { drawLineChart, nearestPoint, speedColor, type ChartDraw, type ChartPoint } from './insightsCharts';
 import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
 import { mountInsightBoards } from './insightsBoards';
-import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, type RenderState } from './insightsRender';
+import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, renderOpeningResults, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
 import { scrollBehavior } from './motion';
@@ -65,6 +66,7 @@ export class InsightsView {
   private loadedAt = 0;
   private dirty = false;
   private active = false;
+  private openingFilter = { ...ALL_OPENINGS };
   private openingSort: OpeningSort = { ...DEFAULT_OPENING_SORT };
   private claimFilter: ClaimFilter = 'all';
   private expanded = new Set<string>();
@@ -118,6 +120,12 @@ export class InsightsView {
     this.paintAccuracyMethod();
 
     this.host.addEventListener('click', (e) => this.onClick(e));
+    this.host.addEventListener('input', (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.id === 'insOpeningSearch') {
+        this.openingFilter.query = e.target.value;
+        this.paintOpenings();
+      }
+    });
     this.host.addEventListener('change', (e) => this.onChange(e));
     this.els.body.addEventListener('pointermove', (e) => this.onChartPointer(e));
     this.els.body.addEventListener('scroll', () => this.scheduleSectionUpdate(), { passive: true });
@@ -213,6 +221,7 @@ export class InsightsView {
       refreshing: this.refreshing,
       filters: this.filters,
       openingSort: this.openingSort,
+      openingFilter: this.openingFilter,
       claimFilter: this.claimFilter,
       expanded: this.expanded,
       speedTab: this.speedTab,
@@ -424,8 +433,27 @@ export class InsightsView {
 
   /* ------------------------------------------------------------------ events */
 
+  private paintOpenings(trigger?: HTMLElement): void {
+    const host = this.els.body.querySelector<HTMLElement>('#insOpeningResults');
+    if (!host || !this.report) return;
+    const left = host.querySelector('.ins-table-wrap')?.scrollLeft ?? 0;
+    host.innerHTML = renderOpeningResults(this.report, this.state());
+    const wrap = host.querySelector('.ins-table-wrap');
+    if (wrap) wrap.scrollLeft = left;
+    if (trigger) {
+      const selector = `button[data-action="${trigger.dataset['action']}"][data-key="${CSS.escape(trigger.dataset['key'] ?? '')}"]`;
+      host.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+    }
+    this.scheduleSectionUpdate();
+  }
+
   private onChange(e: Event): void {
     const t = e.target as HTMLSelectElement;
+    if (t.id === 'insOpeningMin') {
+      this.openingFilter.minimum = Number(t.value);
+      this.paintOpenings();
+      return;
+    }
     const key = t.dataset['insFilter'];
     if (!key) return;
     this.filters = { ...this.filters, [key]: t.value } as InsightsFilters;
@@ -532,13 +560,27 @@ export class InsightsView {
         });
         break;
       }
+      case 'reset-openings': {
+        this.openingFilter = { ...ALL_OPENINGS };
+        this.openingSort = { ...DEFAULT_OPENING_SORT };
+        const search = this.els.body.querySelector<HTMLInputElement>('#insOpeningSearch');
+        const minimum = this.els.body.querySelector<HTMLSelectElement>('#insOpeningMin');
+        if (search) search.value = '';
+        if (minimum) minimum.value = String(ALL_OPENINGS.minimum);
+        this.paintOpenings();
+        search?.focus();
+        break;
+      }
       case 'sort-openings':
         this.openingSort = nextSort(this.openingSort, el.dataset['key'] as OpeningSortKey);
-        this.render();
+        this.paintOpenings(el);
         break;
-      case 'toggle-opening':
-        this.toggle(`op:${el.dataset['key']}`);
+      case 'toggle-opening': {
+        const key = `op:${el.dataset['key']}`;
+        if (!this.expanded.delete(key)) this.expanded.add(key);
+        this.paintOpenings(el);
         break;
+      }
       case 'toggle-games':
         this.toggle(`cl:${el.dataset['id']}`);
         break;
