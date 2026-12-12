@@ -80,6 +80,7 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
   const original = uci === ply.uci;
   const best = uci === ply.best_uci || board.isCheckmate();
   let candidate: MoveClass;
+  let improvesLoss = true;
   if (original) candidate = ply.class;
   else if (best) candidate = uci === ply.best_uci ? ply.best_class ?? 'best' : 'best';
   else {
@@ -98,16 +99,20 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
     // A move outside MultiPV lost at least as much as the last retained line.
     const floor = stored ? undefined : lines.at(-1)?.score;
     const loss = points(before, rating) - Math.min(points(after, rating), floor ? points(floor, rating) : 1);
+    // Miss and mate overrides can cross loss bands. A higher label alone must
+    // never reward giving up more expected points than the original move.
+    improvesLoss = loss < ply.ep_loss || loss <= 1e-9;
     candidate = stored && before.kind === after.kind && before.value === after.value ? 'best' : grade(before, after, loss);
   }
-  const solved = !original && accepts(ply.class, candidate, target);
+  const solved = !original && improvesLoss && accepts(ply.class, candidate, target);
   const comparison = `${ply.san} (${DEFAULT_CLASS_LABELS[ply.class]}) to ${move.san} (${DEFAULT_CLASS_LABELS[candidate]})`;
+  const feedback = solved ? 'Solved!' : improvesLoss ? 'Try again.' : 'Find a move that loses fewer expected points.';
   return {
     ...state, attempts: state.attempts + 1, index: solved ? 1 : 0,
     fen: solved ? board.fen() : state.startFen,
     lastMove: { from: move.from, to: move.to }, played: [{ uci, san: move.san }],
     status: solved ? 'solved' : 'failed', feedback: solved ? 'correct' : 'wrong', hint: null,
     message: original ? `You replayed ${ply.san} (${DEFAULT_CLASS_LABELS[ply.class]}). Try another move.`
-      : `${comparison}. ${solved ? 'Solved!' : 'Try again.'}`,
+      : `${comparison}. ${feedback}`,
   };
 }

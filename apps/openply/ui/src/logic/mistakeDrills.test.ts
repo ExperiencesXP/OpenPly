@@ -14,7 +14,7 @@ const cp = (value: number) => ({ kind: 'cp' as const, value });
 function source() {
   const analysis = {
     grading: { white_rating: 2300, black_rating: 800 },
-    plies: [{ ply: 1, uci: 'f2f3', san: 'f3', color: 'w', class: 'blunder', best_uci: 'e2e4', score_before: cp(0) }],
+    plies: [{ ply: 1, uci: 'f2f3', san: 'f3', color: 'w', class: 'blunder', ep_loss: 0.3, best_uci: 'e2e4', score_before: cp(0) }],
   } as GameAnalysis;
   const positions = [{
     ply: 1, fen_before: fen,
@@ -66,6 +66,13 @@ describe('Your mistakes', () => {
     expect(result.status).toBe('solved');
     expect((await playDrill(state, 'a2a3', 'good', backend)).status).toBe('failed');
     await expect(playDrill(state, 'a2a3', 'good', { getBundle: backend.getBundle })).rejects.toThrow('No evaluation');
+  });
+
+  it('rejects a nominal upgrade from Miss that actually loses more points', async () => {
+    const backend = source();
+    const bundle = await backend.getBundle();
+    Object.assign(bundle.analysis.plies[0], { class: 'miss', ep_loss: 0.09 });
+    expect((await playDrill(state, 'a2a3', 'improve', backend)).status).toBe('failed');
   });
 
   it('persists the selected threshold and defaults safely for invalid preferences', () => {
