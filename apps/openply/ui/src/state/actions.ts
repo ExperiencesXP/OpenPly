@@ -1292,6 +1292,27 @@ export class Controller {
 
   /* -------------------------------------------------------------------- retry */
 
+  /** Enter a summary drill without briefly rendering or speaking the solution. */
+  practiceMove(ply: number): void {
+    const target = { ...this.s, ply };
+    if (!canRetry(target) || !plyPosition(target)) return;
+    this.stopAutoplay();
+    this.cancelPendingNavigation();
+    this.store.set({
+      ...this.clearTransient(),
+      screen: 'review',
+      filter: null,
+      ply,
+      coachCollapsed: false,
+      deeperOpen: this.s.deeperPinned,
+      retry: this.newRetry(ply),
+    });
+  }
+
+  private newRetry(ply: number) {
+    return { ply, status: 'try' as const, attempts: 0, hintShown: false, lastWrong: null, solvedWith: null };
+  }
+
   startRetry(): void {
     if (!canRetry(this.s)) {
       this.toast('Retry is available for inaccuracies, mistakes, misses and blunders');
@@ -1304,14 +1325,7 @@ export class Controller {
       variation: null,
       explore: null,
       promotion: null,
-      retry: {
-        ply: this.s.ply,
-        status: 'try',
-        attempts: 0,
-        hintShown: false,
-        lastWrong: null,
-        solvedWith: null,
-      },
+      retry: this.newRetry(this.s.ply),
     });
   }
 

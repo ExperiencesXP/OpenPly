@@ -19,6 +19,25 @@ npm run build        # tsc --noEmit && vite build -> dist/
 Desktop build (embeds `dist/`): `cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bundle`.
 Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 
+## Practising a reviewed game
+
+- The summary shows up to three unsolved retries, ranked by expected loss. Mark a player
+  to narrow the list to that side. The count follows the current review's adjusted accuracy
+  session. Revealing an answer leaves it unsolved.
+- Choose **Retry** to start from the position before the move. The coach gives a search
+  prompt, then **Hint** highlights the origin square. After a try, a stored continuation
+  can explain the reply. Attempts outside the saved lines are identified as such.
+- **Study played and best lines** opens a separate diagram. Played begins with the game
+  move and follows engine suggestions. A distinct retry can also appear as **Your try**.
+  Material changes count captures and promotions since the diagram's start, independently
+  of the evaluation. Switch lines to compare at the same step, or use Left/Right and Home/End.
+- On **Analysis**, **Preview lines** compares up to three candidates, up to 24 half-moves
+  each. Escape closes without changing the tree. **Add through** plays the selected prefix,
+  reusing existing moves. Clicking notation directly on the engine card still plays it immediately.
+
+After building, run `node tools/study-smoke.mjs` with Playwright Chromium installed to
+exercise practice, line switching and insertion in the browser preview.
+
 ## Layout
 
 | Path | Role |

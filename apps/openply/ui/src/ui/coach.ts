@@ -1,3 +1,5 @@
+import { practicePlan, practicePrompt, retryFeedback } from '../logic/practicePlan';
+import { playUci } from '../data/chessutil';
 import { retryEligible } from '../data/types';
 import { formatScore } from '../logic/evalmath';
 import {
@@ -201,22 +203,35 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const pos = plyPosition(s, r.ply);
     if (p && pos) {
       const side = p.color === 'w' ? 'White' : 'Black';
-      const bestSan = pos.lines[0]?.pv_san[0] ?? p.best_uci ?? '';
+      const bestSan = p.best_uci ? playUci(pos.fen_before, p.best_uci)?.move.san ?? p.best_uci : '';
       let body = '';
       let actions = '';
       if (r.status === 'try') {
         body = `<p>You played <span class="sp sp-move">${escapeHtml(p.san)}</span>, ${resolveClassTokens('{a:class}', p.class, s.settings)}. Can you find a better move for ${side}? Move a piece on the board.</p>`;
-        actions = btn('endRetry', icons.close(14), 'Cancel');
+        body += `<p class="hint">${practicePrompt(p)}</p>`;
+        actions = btn('retryHint', icons.bulb(14), 'Hint') + btn('endRetry', icons.close(14), 'Cancel');
+        if (r.hintShown) {
+          body += `<p class="hint">Look at the piece on ${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}.</p>`;
+          actions = btn('retryReveal', icons.eye(14), 'Show solution') + btn('endRetry', icons.close(14), 'Cancel');
+        }
       } else if (r.status === 'wrong') {
-        body = `<p class="is-wrong">Not quite. That does not solve it, try again.</p>${r.hintShown ? `<p class="hint">Hint: look at the piece on <span class="sp sp-square">${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}</span>.</p>` : ''}`;
+        body = `<p class="is-wrong">${escapeHtml(retryFeedback(pos, r.lastWrong))}</p>${r.hintShown ? `<p class="hint">Hint: look at the piece on <span class="sp sp-square">${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}</span>.</p>` : ''}`;
         actions = `${r.hintShown ? '' : btn('retryHint', icons.bulb(14), 'Hint')}${r.attempts >= 2 || r.hintShown ? btn('retryReveal', icons.eye(14), 'Show solution') : ''}${btn('endRetry', icons.close(14), 'Cancel')}`;
       } else if (r.status === 'solved') {
         const exact = r.solvedWith === p.best_uci;
         body = `<p class="is-solved">${exact ? 'That is the best move.' : 'A good alternative, about as strong as the engine’s first choice.'} Your adjusted accuracy updates next to the original.</p>`;
         actions = `${btn('endRetry', icons.check(14), 'Continue', 'data-primary')}${btn('startExplore', icons.explore(14), 'Explore')}`;
       } else {
-        body = `<p>The best move was <span class="sp sp-move" data-hover-uci="${p.best_uci ?? ''}" tabindex="0">${escapeHtml(bestSan)}</span>.</p>`;
+        body = `<p>The best move was <span class="sp sp-move" data-hover-uci="${escapeHtml(p.best_uci ?? '')}" tabindex="0">${escapeHtml(bestSan)}</span>.</p>`;
         actions = `${btn('endRetry', icons.check(14), 'Done', 'data-primary')}${btn('startExplore', icons.explore(14), 'Explore')}`;
+      }
+      if (r.status === 'solved' || r.status === 'revealed') {
+        actions += btn('studyLines', icons.eye(14), 'Study lines');
+        const plan = practicePlan(s.bundle, s.retried);
+        const current = plan.remaining.findIndex(move => move.ply === p.ply);
+        const next = plan.remaining[current + 1];
+        if (plan.total) body += `<p class="muted small">Practice · ${plan.solved}/${plan.total} solved</p>`;
+        if (next) actions += btn('practiceMove', icons.retry(14), 'Next retry', `data-ply="${next.ply}"`);
       }
       return shell(
         s,
@@ -275,6 +290,14 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+  if (p.best_uci && p.best_uci !== p.uci && plyPosition(s)) {
+    const reply = plyPosition(s, p.ply + 1);
+    const line = reply?.lines[0];
+    const response = reply && line ? playUci(reply.fen_before, line.uci)?.move.san : null;
+    const prompt = response && retryEligible(p.class)
+      ? `<span>After ${escapeHtml(p.san)}, check the reply <b>${escapeHtml(response)}</b>.</span>` : '';
+    parts.push(`<div class="coach-study">${prompt}<button class="more-btn" data-action="studyLines">Study played and best lines</button></div>`);
+  }
   // Optional Risky layer: a dubious move that left the opponent a single good reply.
   const risky = s.settings.risky_layer ? riskyAt(s, p) : null;
   if (risky) {
