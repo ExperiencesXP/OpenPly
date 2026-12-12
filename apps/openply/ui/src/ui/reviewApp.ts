@@ -12,10 +12,12 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, activeFen, fenAtPly, isJournalBlind, isSpoilerHidden, totalPlies, visiblePreview } from '../state/selectors';
+import { accuracyFor, activeFen, fenAtPly, isJournalBlind, isSpoilerHidden, orientation, plyAnalysis, plyPosition, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
+import { reviewLines } from '../logic/lineStudy';
+import { openLineStudy } from './lineStudy';
 import { CoachCard } from './coach';
 import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
@@ -625,6 +627,18 @@ export class ReviewApp {
     const s = this.store.state;
     if (handleSettingsAction(ctl, el, this.host)) return;
     switch (d['action']) {
+      case 'practiceMove': ctl.practiceMove(Number(d['ply'])); break;
+      case 'studyLines': {
+        const p = plyAnalysis(s);
+        const pos = plyPosition(s);
+        if (!p || !pos || isJournalBlind(s) || isSpoilerHidden(s)) break;
+        ctl.stopAutoplay();
+        const attempt = s.retry?.solvedWith ?? s.retry?.lastWrong;
+        const lines = reviewLines(p, pos, plyPosition(s, p.ply + 1) ?? undefined, attempt);
+        if (lines.length) openLineStudy({ fen: pos.fen_before, orientation: orientation(s), lines });
+        else ctl.toast('No legal continuation available.');
+        break;
+      }
       case 'goto':
         if (d['review']) ctl.startReview(null, Number(d['ply']));
         else ctl.goto(Number(d['ply']));
