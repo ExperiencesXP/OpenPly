@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: bash tools/release/test-release-assets.sh
       - run: cargo fmt --all -- --check
       - name: Show formatting changes
         if: failure()
