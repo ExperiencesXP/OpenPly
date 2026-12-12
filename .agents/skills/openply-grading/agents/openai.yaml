@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenPly Grading and Coaching"
+  short_description: "Check move grades, golden fixtures and coach claims"
+  default_prompt: "Use $openply-grading to diagnose a disputed move grade and verify its coaching note."

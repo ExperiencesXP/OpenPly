@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenPly Desktop Commands"
+  short_description: "Connect a Tauri command to desktop and preview"
+  default_prompt: "Use $openply-desktop-command to trace a Library action from the UI to Rust and verify both runtimes."
