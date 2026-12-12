@@ -450,15 +450,14 @@ pub(crate) const WHY_BRILLIANT_PLAIN: &[&str] = &[
     "{m} {m:offer|offers} a piece for the initiative, and the offer holds.",
 ];
 
-/// A Miss with no mate involved: the opponent's previous move gave something away, and this move
-/// hands it back (rules `openply-grading-9`). Never used for a move that does harm of its own.
+/// The opportunity can span an exchange, so do not blame the immediately preceding move.
 pub(crate) const WHY_MISS: &[&str] = &[
-    "{op} last move left a chance here, and this lets it pass.",
-    "{o} had just gone wrong, and this hands the advantage back.",
-    "there was something to punish in {op} last move, and this misses it.",
-    "the opening {o} left is gone after this move.",
+    "this gives back part of the advantage {o} gave away.",
     "this lets {op} mistake go unpunished.",
-    "{op} slip deserved an answer, and this move does not give one.",
+    "there was a chance to take advantage of {op} slip here.",
+    "this misses a chance to punish {op} mistake.",
+    "this lets {o} recover after a mistake.",
+    "{op} slip left a chance here, but this move lets it pass.",
 ];
 
 /// A missed mate in one: {san} mated at once.

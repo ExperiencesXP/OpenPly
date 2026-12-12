@@ -1,0 +1,212 @@
+//! Compare legal replies on the two boards. Continuation moves are plain SAN:
+//! only the recommended first move is playable from the current review position.
+
+use openply_analysis::see::capture_gain;
+use shakmaty::{Position, Role};
+
+use crate::brilliant::move_in;
+use crate::helpers::{piece_name, san_of, uci_of};
+use crate::ply::PlyCtx;
+
+/// Explain *why* the recommended move works before falling back to its general features.
+pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
+    if ctx.mate_reply.is_none() && ctx.punish.is_none() && ctx.best_pv.get(2) != Some(&ctx.uci) {
+        return None;
+    }
+    let candidate = move_in(&ctx.before, best)?;
+    let position = ctx.before.clone().play(candidate).ok()?;
+
+    // Check whether the very same mating attempt now has a legal answer.
+    if let Some((_, attack)) = &ctx.mate_reply {
+        let reply = move_in(&position, attack)?;
+        let checked = position.clone().play(reply).ok()?;
+        if !checked.is_check() {
+            return None;
+        }
+        let answer = checked
+            .legal_moves()
+            .into_iter()
+            .min_by_key(|m| (m.to() != reply.to(), m.role() != Role::King))?;
+        let how = if answer.is_capture() {
+            "takes the checking piece"
+        } else if answer.role() == Role::King {
+            "moves the king out of check"
+        } else {
+            "blocks the check"
+        };
+        return Some(format!(
+            "Against {}, {} {how} and prevents immediate mate.",
+            san_of(&position, attack)?.0,
+            san_of(&checked, &uci_of(answer))?.0
+        ));
+    }
+
+    // The played capture may still be available after an intermediate check.
+    if position.is_check()
+        && let [first, reply, later, ..] = ctx.best_pv.as_slice()
+        && first == best
+        && later == &ctx.uci
+        && let Some(victim) = move_in(&ctx.before, later)?.capture()
+    {
+        let next = position.clone().play(move_in(&position, reply)?).ok()?;
+        if move_in(&next, later)?.capture() == Some(victim) {
+            return Some(format!(
+                "Give check first. After {}, {} still takes the {} on {}.",
+                san_of(&position, reply)?.0,
+                san_of(&next, later)?.0,
+                piece_name(victim),
+                ctx.to
+            ));
+        }
+    }
+
+    // A concrete recapture is more useful than merely saying a square is defended.
+    let (_, attack) = ctx.punish.as_ref()?;
+    let original = move_in(&ctx.after, attack)?;
+    let retry = move_in(&position, attack)?;
+    let victim = retry.capture()?;
+    if retry.is_en_passant()
+        || retry.promotion().is_some()
+        || original.capture() != Some(victim)
+        || capture_gain(&position, retry) > 0
+    {
+        return None;
+    }
+    let next = position.clone().play(retry).ok()?;
+    let answer = next
+        .legal_moves()
+        .into_iter()
+        .filter(|m| m.is_capture() && m.to() == retry.to())
+        .find(|m| capture_gain(&next, *m) >= openply_analysis::see::role_value(victim))?;
+    Some(format!(
+        "It protects the {} on {}. If {}, {} takes the {} in return.",
+        piece_name(victim),
+        retry.to(),
+        san_of(&position, attack)?.0,
+        san_of(&next, &uci_of(answer))?.0,
+        piece_name(retry.role())
+    ))
+}
+
+/// Give a reason to remember a line, without assuming the opponent must follow it.
+pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
+    let [first, reply, follow, ..] = ctx.best_pv.as_slice() else {
+        return None;
+    };
+    let (san, best) = ctx.best.as_ref()?;
+    if first != best || (first != &ctx.uci && follow == &ctx.uci) {
+        return None;
+    }
+    // san_line already stopped at the first illegal move. Reuse its SAN and
+    // only reconstruct a position when we need to price a capture.
+    let mut line = ctx.pv_text.split_whitespace();
+    let reply_san = line.nth(1)?;
+    let follow_san = line.next()?;
+    let purpose = if follow_san.ends_with('#') {
+        "delivers checkmate".to_owned()
+    } else if follow_san.contains(['x', '=']) {
+        let pos = ctx.before.clone().play(move_in(&ctx.before, first)?).ok()?;
+        let response = move_in(&pos, reply)?;
+        let next = pos.play(response).ok()?;
+        let finish = move_in(&next, follow)?;
+        if let Some(role) = finish.promotion() {
+            format!("promotes the pawn to a {}", piece_name(role))
+        } else {
+            let role = finish.capture()?;
+            if role == Role::Pawn || capture_gain(&next, finish) <= 0 {
+                return None;
+            }
+            format!("takes the {} on {}", piece_name(role), finish.to())
+        }
+    } else {
+        return None;
+    };
+    Some(format!(
+        "after {san}, if the reply is {reply_san}, {follow_san} {purpose}."
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        coach_notes,
+        testkit::{Script, analysis_for, game_from_fen_san, plain},
+    };
+    use openply_core::MoveClass::{Best, Blunder, Miss};
+
+    #[test]
+    fn intermediate_check_preserves_the_capture_only_in_a_legal_line() {
+        let game = game_from_fen_san(
+            "test:order",
+            "r1bqkb1r/2p2ppp/p1p2n2/1p6/2B1P3/2N5/PPP2PPP/R1BQK2R w KQkq - 0 8",
+            &["Qxd8+"],
+        );
+        for (reply, expected) in [("e8e7", true), ("e8a1", false)] {
+            let mut analysis = analysis_for(
+                &game,
+                &[Script::new(1, Miss, 0.75, 0.6).best("c4f7", &["c4f7", "e8e7", "d1d8"])],
+            );
+            analysis.plies[0].best_pv[1] = reply.into();
+            let better = plain(&coach_notes(&game, &analysis)[0].better);
+            assert_eq!(
+                better.contains("After Ke7, Qxd8+ still takes the queen on d8"),
+                expected,
+                "{better}"
+            );
+        }
+    }
+
+    #[test]
+    fn explains_the_defence_against_the_same_mating_attempt() {
+        let game = game_from_fen_san(
+            "test:back-rank",
+            "4r1k1/5ppp/8/8/8/8/P4PPP/6K1 w - - 0 1",
+            &["a3"],
+        );
+        let analysis = analysis_for(
+            &game,
+            &[Script::new(1, Blunder, 0.5, 0.0).best("h2h3", &["h2h3"])],
+        );
+        let better = plain(&coach_notes(&game, &analysis)[0].better);
+        assert!(
+            better.contains("Against Re1+, Kh2 moves the king out of check"),
+            "{better}"
+        );
+    }
+
+    #[test]
+    fn shows_the_recapture_that_makes_the_defence_work() {
+        let game = game_from_fen_san(
+            "test:guard",
+            "3r2k1/8/8/8/3B4/8/P4PPP/4R1K1 w - - 0 1",
+            &["a3", "Rxd4"],
+        );
+        let analysis = analysis_for(
+            &game,
+            &[
+                Script::new(1, Blunder, 0.5, 0.1).best("e1d1", &["e1d1"]),
+                Script::new(2, Best, 0.9, 0.9).best("d8d4", &["d8d4"]),
+            ],
+        );
+        let better = plain(&coach_notes(&game, &analysis)[0].better);
+        assert!(
+            better.contains("protects the bishop on d4. If Rxd4, Rxd4 takes the rook in return"),
+            "{better}"
+        );
+    }
+
+    #[test]
+    fn a_successful_fork_has_a_concrete_payoff() {
+        let game = game_from_fen_san("test:fork", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", &["Nc7+"]);
+        let analysis = analysis_for(
+            &game,
+            &[Script::new(1, Best, 0.5, 0.5).best("d5c7", &["d5c7", "e8d7", "c7a8"])],
+        );
+        assert!(
+            coach_notes(&game, &analysis)[0]
+                .deeper
+                .iter()
+                .any(|row| plain(row).contains("if the reply is Kd7, Nxa8 takes the rook on a8"))
+        );
+    }
+}
