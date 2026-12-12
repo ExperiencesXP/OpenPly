@@ -332,6 +332,8 @@ pub fn run() {
             ipc::analysis_queue,
             ipc::analyse_position,
             ipc::analyse_position_exact,
+            ipc::analyse_infinite,
+            ipc::stop_infinite,
             ipc::validate_position,
             ipc::review_cloud_eval,
             ipc::cloud_eval_fen,
