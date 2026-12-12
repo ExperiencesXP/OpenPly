@@ -1,3 +1,5 @@
+import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
+import { DEFAULT_CLASS_LABELS } from '../../../data/types';
 import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
 import { playPuzzleMove, puzzleHint, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
@@ -44,6 +46,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let pool: Puzzle[] = [];
   let poolIndex = 0;
   let selectedTheme = 'fork';
+  let target = readTarget();
+  let checking = false;
   let includeOpponent = false;
   let recorded = false;
   let notice = '';
@@ -88,15 +92,19 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   async function initialize(): Promise<void> {
+    const ticket = ++version;
     busy = true;
     paint();
     try {
       await refreshStats();
-      pool = await deps.source.listPuzzles({ limit: 200 });
+      const initial = await deps.source.listPuzzles({ limit: 200 });
+      if (ticket !== version) return;
+      pool = initial;
       pool.sort((a, b) => Math.abs(a.rating - stats.rating.rating) - Math.abs(b.rating - stats.rating.rating));
       if (disposed) return;
       startNext();
     } catch (error) {
+      if (ticket !== version) return;
       notice = error instanceof Error ? error.message : String(error);
       busy = false;
       paint();
@@ -109,12 +117,13 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     rushTicker?.stop();
     rushTicker = null;
     try {
-      solve = startPuzzle(puzzle);
+      solve = startPuzzle(mode === 'mistakes' ? asDrill(puzzle) : puzzle);
+      if (mode === 'mistakes') solve.message = `Improve on the original move as ${solve.orientation === 'white' ? 'White' : 'Black'}.`;
       recorded = false;
       notice = '';
       busy = false;
       paint();
-      board.showSetup(solve);
+      if (solve.setupMove) board.showSetup(solve);
     } catch (error) {
       notice = error instanceof Error ? error.message : String(error);
       solve = null;
@@ -136,9 +145,26 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     startPuzzleState(puzzle);
   }
 
-  function onSolveMove(uci: string): void {
-    if (!solve || solve.status !== 'active') return;
-    solve = playPuzzleMove(solve, uci);
+  async function onSolveMove(uci: string): Promise<void> {
+    if (!solve || busy || checking || solve.status !== 'active') return;
+    if (mode === 'mistakes') {
+      const current = solve;
+      checking = true;
+      notice = '';
+      paint();
+      try {
+        const result = await playDrill(current, uci, target, deps.source);
+        if (disposed || solve !== current) return;
+        solve = result;
+        checking = false;
+      } catch (error) {
+        if (disposed || solve !== current) return;
+        checking = false;
+        notice = error instanceof Error ? error.message : String(error);
+        paint();
+        return;
+      }
+    } else solve = playPuzzleMove(solve, uci);
     if (solve.status === 'solved') void recordAttempt(true);
     else if (solve.status === 'failed') void recordAttempt(false);
     paint();
@@ -209,6 +235,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     const ticket = ++version;
     stopDownloadPoll();
     mode = next;
+    checking = false;
+    pool = [];
+    poolIndex = 0;
     rush = null;
     rushSnapshot = null;
     rushTicker?.stop();
@@ -219,8 +248,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     paint();
     try {
       if (next === 'rated') {
-        pool = await deps.source.listPuzzles({ limit: 200 });
+        const puzzles = await deps.source.listPuzzles({ limit: 200 });
         if (ticket !== version) return;
+        pool = puzzles;
         startNext();
       } else if (next === 'daily') {
         const puzzle = await deps.source.dailyPuzzle(localDate());
@@ -231,13 +261,15 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         busy = false;
         paint();
       } else if (next === 'mistakes') {
-        pool = await deps.source.listPuzzles({ source: 'game', limit: 200 });
+        const puzzles = await deps.source.listPuzzles({ source: 'game', limit: 200 });
         if (ticket !== version) return;
+        pool = puzzles;
         busy = false;
         if (pool.length > 0) startNext(); else paint();
       } else if (next === 'rush') {
-        pool = await deps.source.listPuzzles({ limit: 200 });
+        const puzzles = await deps.source.listPuzzles({ limit: 200 });
         if (ticket !== version) return;
+        pool = puzzles;
         busy = false;
         paint();
       } else if (next === 'database') {
@@ -261,13 +293,18 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   async function chooseTheme(theme: string): Promise<void> {
+    const ticket = ++version;
     selectedTheme = theme;
     busy = true;
     paint();
     try {
-      pool = await deps.source.listPuzzles({ theme, limit: 200 });
+      const puzzles = await deps.source.listPuzzles({ theme, limit: 200 });
+      if (ticket !== version) return;
+      pool = puzzles;
+      poolIndex = 0;
       startNext();
     } catch (error) {
+      if (ticket !== version) return;
       notice = error instanceof Error ? error.message : String(error);
       busy = false;
       paint();
@@ -275,16 +312,22 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   async function generateMistakes(): Promise<void> {
+    const ticket = ++version;
     busy = true;
     paint();
     try {
       const generated = await deps.source.generatePuzzles(includeOpponent);
-      pool = await deps.source.listPuzzles({ source: 'game', limit: 200 });
-      notice = generated.generated > 0 ? `Built ${generated.generated} puzzles from ${generated.games} analysed games; ${generated.inserted} are new.` : 'No clear missed wins were found in the stored analysis.';
-      busy = false;
-      if (pool.length > 0) startNext(); else paint();
+      const puzzles = await deps.source.listPuzzles({ source: 'game', limit: 200 });
       await refreshStats();
+      if (ticket !== version) return;
+      pool = puzzles;
+      poolIndex = 0;
+      busy = false;
+      if (pool.length) startNext();
+      notice = generated.generated > 0 ? `Built ${generated.generated} puzzles from ${generated.games} analysed games. ${generated.inserted} new.` : 'No trainable errors found. Analyse a game first.';
+      paint();
     } catch (error) {
+      if (ticket !== version) return;
       notice = error instanceof Error ? error.message : String(error);
       busy = false;
       paint();
@@ -353,7 +396,23 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     </section>`;
   }
 
+  function drillSettings(): string {
+    return `<div class="drill-settings">
+      <label>Accept moves rated
+        <select data-action="target">${Object.entries(targets).map(([key, label]) =>
+          `<option value="${key}" ${target === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
+      </label>
+      <details ${solve ? '' : 'open'}><summary>Build from analysed games</summary>
+        <p>Train inaccuracies, mistakes, misses and blunders, including defensive positions.</p>
+        <label class="puzzle-check"><input type="checkbox" data-action="include-opponent" ${includeOpponent ? 'checked' : ''}> Include opponent mistakes when building</label>
+        <button class="btn-primary puzzle-main-action" data-action="generate">Build puzzles</button>
+        <p class="puzzle-small">${counts.game} game puzzles stored</p>
+      </details>
+    </div>`;
+  }
+
   function sideMarkup(): string {
+    if (checking) return '<div class="puzzle-panel" role="status">Checking your move…</div>';
     if (busy) return '<div class="puzzle-panel"><span class="an-spin"></span><p>Loading local puzzles…</p></div>';
     if (mode === 'stats') return statsMarkup();
     if (mode === 'database') {
@@ -374,17 +433,19 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         return `<section class="puzzle-panel"><p class="eyebrow">Train one pattern</p><h2>Themes</h2><p>Choose a theme from the local database.</p><div class="puzzle-theme-grid">${THEMES.map((theme) => `<button data-action="theme" data-theme="${theme}" class="${selectedTheme === theme ? 'is-active' : ''}">${themeLabel(theme)}</button>`).join('')}</div></section>`;
       }
       if (mode === 'mistakes') {
-        return `<section class="puzzle-panel"><p class="eyebrow">Learn from your own games</p><h2>Your mistakes</h2><p>Build tactics from Mistake, Blunder and Miss plies in stored analysis. Missed puzzles return after 1, 3, 7 and 21 days.</p><label class="puzzle-check"><input type="checkbox" data-action="include-opponent" ${includeOpponent ? 'checked' : ''}> Include opponent mistakes</label><button class="btn-primary puzzle-main-action" data-action="generate">Build from analysed games</button><p class="puzzle-small">${counts.game} game puzzles currently stored.</p></section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">Learn from your own games</p><h2>Your mistakes</h2><p>Find a stronger move in a position you played.</p>${drillSettings()}</section>`;
       }
       return `<section class="puzzle-panel"><h2>Puzzles</h2><p>${escapeHtml(notice || 'Choose a puzzle to begin.')}</p></section>`;
     }
     const puzzle = solve.puzzle;
     const finished = solve.status !== 'active';
     const origin = puzzle.origin;
+    const drill = mode === 'mistakes' && origin;
     const moveList = solve.played.length ? solve.played.map((move, index) => `<li><span>${index % 2 === 0 ? `${Math.floor(index / 2) + 1}.` : ''}</span>${escapeHtml(move.san)}</li>`).join('') : '<li class="is-empty">Your line appears here.</li>';
     return `<section class="puzzle-panel" data-feedback="${solve.feedback ?? ''}">
       <p class="eyebrow">${mode === 'daily' ? `Daily · ${localDate()}` : mode === 'themes' ? themeLabel(selectedTheme) : mode === 'mistakes' ? 'Your mistakes' : 'Rated puzzles'}</p>
-      <div class="puzzle-rating"><strong>${Math.round(stats.rating.rating)}</strong><span>Your rating</span></div>
+      ${drill ? `<p class="drill-original">Original grade · <strong>${DEFAULT_CLASS_LABELS[drill.mistake_class]}</strong></p>`
+        : `<div class="puzzle-rating"><strong>${Math.round(stats.rating.rating)}</strong><span>Your rating</span></div>`}
       <h2>${escapeHtml(solve.message)}</h2>
       ${origin ? `<button class="puzzle-origin" data-action="review-game" data-game-id="${escapeHtml(origin.game_id)}">From your game vs ${escapeHtml(origin.opponent)}, move ${Math.ceil(origin.ply / 2)} ${icons.chevronRight(14)}</button>` : `<p class="puzzle-small">${puzzle.source === 'lichess_starter' ? 'Lichess CC0 starter set' : 'Lichess CC0 database'} · stored locally</p>`}
       <div class="puzzle-controls">
@@ -393,8 +454,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         <button data-action="retry">${icons.retry(16)} Retry</button>
         <button class="btn-primary" data-action="next">Next ${icons.chevronRight(16)}</button>
       </div>
-      <div class="puzzle-line"><h3>Solution line</h3><ol>${moveList}</ol></div>
-      ${finished ? `<div class="puzzle-reveal"><strong>${puzzle.rating}</strong><span>puzzle rating</span><div>${puzzle.themes.slice(0, 6).map((theme) => `<span class="puzzle-theme-chip">${escapeHtml(themeLabel(theme))}</span>`).join('')}</div></div>` : ''}
+      ${drill ? drillSettings() : ''}
+      <div class="puzzle-line"><h3>${drill && solve.status !== 'revealed' ? 'Your move' : 'Solution line'}</h3><ol>${moveList}</ol></div>
+      ${finished && !drill ? `<div class="puzzle-reveal"><strong>${puzzle.rating}</strong><span>puzzle rating</span><div>${puzzle.themes.slice(0, 6).map((theme) => `<span class="puzzle-theme-chip">${escapeHtml(themeLabel(theme))}</span>`).join('')}</div></div>` : ''}
     </section>`;
   }
 
@@ -405,7 +467,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     side.innerHTML = sideMarkup();
     noticeEl.textContent = notice;
     noticeEl.classList.toggle('is-error', Boolean(notice && !notice.startsWith('Built')));
-    if (solve) board.update(solve);
+    if (solve) board.update(solve, checking || busy);
     else if (rushSnapshot?.current) board.updateRush(rushSnapshot.current.fen, rushLastMove ?? lastUci(rushSnapshot.current.played), rushSnapshot.status === 'running', rushFeedback);
   }
 
@@ -414,11 +476,12 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (!target) return;
     const selectedMode = target.dataset['mode'] as Mode | undefined;
     if (selectedMode) { await selectMode(selectedMode); return; }
+    if (checking || busy) return;
     switch (target.dataset['action']) {
       case 'hint': if (solve) { solve = puzzleHint(solve); paint(); } break;
       case 'solution': if (solve) { void recordAttempt(false); solve = showPuzzleSolution(solve); paint(); } break;
       case 'retry': if (solve) { solve = retryPuzzle(solve); paint(); } break;
-      case 'next': if (mode === 'daily') mode = 'rated'; startNext(); break;
+      case 'next': if (mode === 'daily') await selectMode('rated'); else startNext(); break;
       case 'theme': await chooseTheme(target.dataset['theme'] ?? selectedTheme); break;
       case 'generate': await generateMistakes(); break;
       case 'download-start': await startDownload(); break;
@@ -432,11 +495,15 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   function onKey(event: KeyboardEvent): void {
+    if (checking || busy || !solve) return;
     if ((event.target as HTMLElement).matches('input, textarea, select') || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key.toLowerCase() === 'h' && solve) solve = puzzleHint(solve);
     else if (event.key.toLowerCase() === 'r' && solve) solve = retryPuzzle(solve);
     else if (event.key.toLowerCase() === 's' && solve) { void recordAttempt(false); solve = showPuzzleSolution(solve); }
-    else if (event.key.toLowerCase() === 'n') startNext();
+    else if (event.key.toLowerCase() === 'n') {
+      if (mode === 'daily') void selectMode('rated');
+      else startNext();
+    }
     else return;
     event.preventDefault();
     paint();
@@ -448,6 +515,14 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   host.addEventListener('click', (event) => { if (!disposed) void onClick(event as MouseEvent); }, { signal });
   host.addEventListener('change', (event) => {
     if (disposed) return;
+    const input = event.target as HTMLSelectElement;
+    if (input.dataset['action'] === 'target') {
+      const value = input.value;
+      if (value === 'good' || value === 'excellent' || value === 'improve') {
+        target = value;
+        saveTarget(target);
+      }
+    }
     if ((event.target as HTMLElement).dataset['action'] === 'include-opponent') includeOpponent = (event.target as HTMLInputElement).checked;
   }, { signal });
   window.addEventListener('keydown', onKey, { signal });
