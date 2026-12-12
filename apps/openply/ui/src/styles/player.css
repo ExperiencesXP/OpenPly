@@ -152,6 +152,7 @@
   margin: 0;
 }
 .lr-player-link {
+  min-height: 24px;
   position: relative;
   z-index: 2;
   min-width: 0;
