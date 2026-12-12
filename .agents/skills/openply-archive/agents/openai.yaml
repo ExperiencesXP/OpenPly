@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenPly Archive"
+  short_description: "Preserve game data and invalidate stale results"
+  default_prompt: "Use $openply-archive to plan an archive change and test upgrades and cache invalidation."
