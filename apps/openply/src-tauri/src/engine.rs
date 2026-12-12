@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
 use openply_engine::analyze::{
-    GameEngine, Progress, SearchFuture, analyse_game_with, recheck_positions,
+    GameEngine, Progress, SearchFuture, analyse_game_with, recheck_positions_parallel,
 };
 use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
@@ -1119,13 +1119,13 @@ impl Runner for EngineRunner {
                     "no engine is configured and none was discovered".to_string(),
                 ));
             };
-            let mut leases = self
+            let workers = request.max_engines.min(request.fens.len());
+            let leases = self
                 .pool
-                .lease_slots(1, path.to_path_buf(), &mut cancel)
+                .lease_slots(workers, path.to_path_buf(), &mut cancel)
                 .await?;
-            leases[0].ensure_started().await?;
-            recheck_positions(
-                &mut leases[0],
+            recheck_positions_parallel(
+                leases,
                 request.fens,
                 request.depth,
                 request.multipv,

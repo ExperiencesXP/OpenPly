@@ -229,7 +229,7 @@ impl Engine {
                 result => result?,
             };
             match message {
-                EngineMessage::Info(info) => record_line(&mut best, &info),
+                EngineMessage::Info(info) => record_line(&mut best, info),
                 EngineMessage::BestMove { uci, .. } => bestmove = Some(uci),
                 _ => {}
             }
@@ -438,7 +438,7 @@ fn search_timeout(limit: SearchLimit) -> Duration {
 
 /// Keep the deepest final (non-bound) line per multi-PV index; ties replace, so the last report at
 /// a given depth wins.
-fn record_line(best: &mut [Option<Line>], info: &InfoLine) {
+fn record_line(best: &mut [Option<Line>], info: InfoLine) {
     if info.bound.is_some() || !info.is_final_score() {
         return;
     }
@@ -456,7 +456,7 @@ fn record_line(best: &mut [Option<Line>], info: &InfoLine) {
     *slot = Some(Line {
         uci: first.clone(),
         score,
-        pv: info.pv.clone(),
+        pv: info.pv,
         depth,
         nodes: info.nodes,
     });
@@ -693,25 +693,25 @@ mod tests {
         let mut best: Vec<Option<Line>> = vec![None; 3];
         record_line(
             &mut best,
-            &info("info depth 5 multipv 1 score cp 10 pv e2e4 e7e5"),
+            info("info depth 5 multipv 1 score cp 10 pv e2e4 e7e5"),
         );
         record_line(
             &mut best,
-            &info("info depth 9 multipv 1 score cp 30 pv d2d4 d7d5 nodes 500"),
+            info("info depth 9 multipv 1 score cp 30 pv d2d4 d7d5 nodes 500"),
         );
         // A shallower report must not overwrite the deeper one.
         record_line(
             &mut best,
-            &info("info depth 7 multipv 1 score cp 20 pv c2c4"),
+            info("info depth 7 multipv 1 score cp 20 pv c2c4"),
         );
         // An equal-depth report replaces (last word at that depth wins).
         record_line(
             &mut best,
-            &info("info depth 9 multipv 1 score cp 35 pv g1f3"),
+            info("info depth 9 multipv 1 score cp 35 pv g1f3"),
         );
         record_line(
             &mut best,
-            &info("info depth 8 multipv 2 score cp 12 pv c2c4 e7e5"),
+            info("info depth 8 multipv 2 score cp 12 pv c2c4 e7e5"),
         );
 
         let line = best[0].as_ref().unwrap();
@@ -730,12 +730,12 @@ mod tests {
         let mut best: Vec<Option<Line>> = vec![None; 2];
         record_line(
             &mut best,
-            &info("info depth 20 multipv 1 score cp 25 lowerbound pv e2e4"),
+            info("info depth 20 multipv 1 score cp 25 lowerbound pv e2e4"),
         );
-        record_line(&mut best, &info("info depth 20 multipv 1 nodes 1000"));
+        record_line(&mut best, info("info depth 20 multipv 1 nodes 1000"));
         record_line(
             &mut best,
-            &info("info depth 20 multipv 1 score cp 25 nodes 1000"),
+            info("info depth 20 multipv 1 score cp 25 nodes 1000"),
         );
         assert!(best.iter().all(|slot| slot.is_none()));
     }
@@ -743,15 +743,9 @@ mod tests {
     #[test]
     fn ignores_multipv_indices_out_of_range() {
         let mut best: Vec<Option<Line>> = vec![None; 1];
-        record_line(
-            &mut best,
-            &info("info depth 8 multipv 4 score cp 5 pv e2e4"),
-        );
+        record_line(&mut best, info("info depth 8 multipv 4 score cp 5 pv e2e4"));
         assert!(best[0].is_none());
-        record_line(
-            &mut best,
-            &info("info depth 8 multipv 1 score cp 5 pv e2e4"),
-        );
+        record_line(&mut best, info("info depth 8 multipv 1 score cp 5 pv e2e4"));
         assert!(best[0].is_some());
     }
 
