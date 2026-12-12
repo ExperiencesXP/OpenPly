@@ -1,0 +1,69 @@
+.line-study {
+  width: min(94vw, 780px);
+  max-height: 92vh;
+  overflow: auto;
+  margin: auto;
+  padding: var(--sp-5);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
+}
+.line-study::backdrop { background: color-mix(in srgb, black 62%, transparent); }
+.line-study header, .ls-controls, .ls-moves, .ls-choices, .coach-study {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.line-study header { justify-content: space-between; }
+.line-study h2 { font-size: var(--fs-xl); }
+.line-study h3 { font-size: var(--fs-lg); }
+.ls-choices { margin-block: var(--sp-3); }
+.ls-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-4);
+}
+.line-study .ls-board { width: 100%; height: auto; }
+.ls-text { display: grid; gap: var(--sp-3); }
+.ls-text p { margin: 0; }
+.ls-text .muted { font-size: var(--fs-sm); color: var(--text-muted); }
+.ls-moves { gap: var(--sp-1); }
+.ls-moves button {
+  background: var(--surface-3);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: var(--fs-sm) var(--font-num);
+}
+.ls-moves button:hover, .practice-row:hover { background: var(--surface-hover); }
+.ls-moves [aria-current="step"], .ls-choices [aria-pressed="true"] {
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.ls-controls [aria-disabled="true"] { opacity: .55; cursor: default; }
+.coach-study { font-size: var(--fs-sm); }
+.practice-list { margin: var(--sp-2) 0 0; list-style: none; padding: 0; }
+.practice-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: left;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.practice-row > span > span { display: block; color: var(--text-muted); }
+.practice-row strong { color: var(--primary); }
+@media (max-width: 640px) {
+  .ls-grid { grid-template-columns: minmax(0, 1fr); }
+  .line-study .ls-board { max-width: 38vh; margin-inline: auto; }
+  .line-study { padding: var(--sp-3); }
+}

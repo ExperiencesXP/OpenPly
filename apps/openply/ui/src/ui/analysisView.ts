@@ -8,6 +8,8 @@ import { makeBranchFeedback } from '../logic/branch';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import { formatRoute, type Route } from '../logic/router';
 import { checkTablebaseEligibility } from '../logic/tablebase';
+import { candidateMoves, traceLine } from '../logic/lineStudy';
+import { openLineStudy } from './lineStudy';
 import { AnalysisBoard } from './analysisBoard';
 import { DepthStabilityPanel } from './depthStability';
 import { BoardEditor } from './boardEditor';
@@ -348,6 +350,28 @@ export class AnalysisView {
     if (node) {
       this.tree.goTo(node.dataset['node'] as string);
       this.render();
+      return;
+    }
+    if (target.closest('[data-study-lines]')) {
+      const node = this.tree.current;
+      const ev = this.evals.get(node.fen);
+      if (!ev) return;
+      const turn = node.fen.split(' ')[1] === 'w' ? 'w' : 'b';
+      const lines = ev.evaluation.lines.slice(0, 3).map(line => ({
+        name: ev.source === 'tablebase' ? this.tablebaseLabel(node.fen) : formatScore(toWhitePov(line.score, turn)),
+        steps: traceLine(node.fen, candidateMoves(line.uci, line.pv)),
+      })).filter(line => line.steps.length);
+      if (!lines.length) return this.deps.toast('No legal continuation available.');
+      openLineStudy({
+        fen: node.fen, orientation: this.orientation, lines,
+        insert: moves => {
+          if (!this.active || this.tree.current !== node) return;
+          for (const move of moves) {
+            if (!this.tree.play(move)) break;
+          }
+          this.render();
+        },
+      });
       return;
     }
     const pv = target.closest<HTMLElement>('[data-pv]');
@@ -853,8 +877,9 @@ export class AnalysisView {
     const lines = ev
       ? ev.evaluation.lines.slice(0, 3).map((line) => {
           const white = toWhitePov(line.score, node.fen.split(' ')[1] === 'b' ? 'b' : 'w');
-          const sans = sanLine(node.fen, line.pv);
-          const pv = escapeHtml(line.pv.join(' '));
+          const movesUci = candidateMoves(line.uci, line.pv);
+          const sans = sanLine(node.fen, movesUci);
+          const pv = escapeHtml(movesUci.slice(0, sans.length).join(' '));
           const moves = sans.map((san, i) => `<button class="an-pv-move" data-pv="${pv}" data-upto="${i + 1}">${escapeHtml(san)}</button>`).join('');
           return `<li><b class="an-score">${ev.source === 'tablebase' ? escapeHtml(this.tablebaseLabel(node.fen)) : formatScore(white)}</b><span class="an-pv">${moves || '<i>No moves</i>'}</span></li>`;
         }).join('')
@@ -867,7 +892,7 @@ export class AnalysisView {
           ? '<p class="an-muted">Turn on the engine, or cloud evaluations in Settings, to evaluate positions.</p>'
           : '';
     const canDeeper = !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
-    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : 'Evaluation'}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="Analyse with the local engine to depth ${DEEP_DEPTH}">${icons.deepen(14)}<span>Deeper</span></button>` : ''}</header>${lines ? `<ol class="an-lines">${lines}</ol>` : ''}${status}`;
+    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : 'Evaluation'}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="Analyse with the local engine to depth ${DEEP_DEPTH}">${icons.deepen(14)}<span>Deeper</span></button>` : ''}</header>${lines ? `<ol class="an-lines">${lines}</ol><button class="chip-btn" data-study-lines>Preview lines</button>` : ''}${status}`;
   }
 
   private tablebaseLabel(fen: string): string {

@@ -16,6 +16,7 @@ import {
   phaseOfSide,
   tactics,
 } from '../logic/insights';
+import { practicePlan, practicePrompt } from '../logic/practicePlan';
 import { accuracyFor } from '../state/selectors';
 import type { AppState } from '../state/store';
 import type { Controller } from '../state/actions';
@@ -213,6 +214,25 @@ function reviewProgressBlock(s: AppState): string {
   </section>`;
 }
 
+function practiceBlock(s: AppState): string {
+  const bundle = s.bundle!;
+  const plan = practicePlan(bundle, s.retried);
+  if (!plan.total) return '';
+  const owner = bundle.game.user_color;
+  const scope = owner ? (owner === 'w' ? 'White' : 'Black') : 'Both sides';
+  const heading = `Practice · ${plan.solved}/${plan.total} solved`;
+  if (!plan.remaining.length) return section(heading, `<p>${scope} · All retry positions solved.</p>`);
+  const rows = plan.remaining.slice(0, 3).map(p => {
+    const number = bundle.positions[p.ply - 1].fen_before.split(' ')[5];
+    const label = `${number}${p.color === 'w' ? '.' : '…'} ${p.san}`;
+    return `<li><button class="practice-row" data-action="practiceMove" data-ply="${p.ply}">
+      ${classBadge(p.class, 20)}<span><b>${escapeHtml(label)} · ${escapeHtml(classLabel(s.settings, p.class))}</b>
+      <span>${practicePrompt(p)}</span></span><strong>Retry</strong></button></li>`;
+  }).join('');
+  return section(heading, `<p class="muted small">${scope} · Up to three unsolved moves, largest expected loss first.</p>
+    <ol class="practice-list">${rows}</ol>`);
+}
+
 function keyMomentsBlock(s: AppState): string {
   const km = keyMoments(s.bundle!.analysis);
   if (km.length === 0) return section('Key moments', '<p class="muted">No key moves in this game.</p>');
@@ -330,6 +350,7 @@ export class SummaryView {
       s.expanded,
       s.clockOverlay,
       s.retried,
+      s.bundle.game.user_color,
       s.settings.theme,
       analysisRev(s.bundle.analysis),
       s.bundle.game.origin,
@@ -371,6 +392,7 @@ export class SummaryView {
           : '',
       )}
       ${playersAccuracy(s)}
+      ${practiceBlock(s)}
       ${classTable(s)}
       ${ratingBlock(s)}
       ${phaseGrades(s)}
