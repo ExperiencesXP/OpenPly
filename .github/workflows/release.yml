@@ -321,17 +321,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: tools/release
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
+          pattern: installers-*
           merge-multiple: true
-      - name: Generate SHA256SUMS.txt
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd release-assets
-          sha256sum -- * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+      - name: Check installer set and generate SHA256SUMS.txt
+        working-directory: release-assets
+        env:
+          MAC_RESULT: ${{ needs.build-macos.result }}
+        run: bash ../tools/release/release-assets.sh "$MAC_RESULT"
       - name: Publish GitHub Release
         shell: bash
         env:
@@ -356,6 +360,14 @@ jobs:
               echo "::error::Release $TAG is already published; refusing to replace its assets. Bump the version, or delete the release first."
               exit 1
             fi
+            # --clobber replaces names in this run but leaves obsolete installers behind.
+            gh release view "$TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/draft-assets"
+            while IFS= read -r asset; do
+              if [[ "$asset" == */* || ! -f "release-assets/$asset" ]]; then
+                echo "::error::Draft contains an extra asset. Review and remove obsolete files before retrying."
+                exit 1
+              fi
+            done < "$RUNNER_TEMP/draft-assets"
             gh release upload "$TAG" release-assets/* --clobber
           else
             ARGS=(--verify-tag --title "OpenPly $TAG" --generate-notes)
