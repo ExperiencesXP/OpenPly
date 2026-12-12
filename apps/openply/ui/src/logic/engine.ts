@@ -53,3 +53,22 @@ export function engineHealth(e: EngineStatus | null): EngineHealth {
 export function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
+
+/** Windows Explorer's Copy as path wraps the whole file name in quotes. */
+export function pastedEnginePath(raw: string): string {
+  const path = raw.trim();
+  return path.length >= 2 && path.startsWith('"') && path.endsWith('"') ? path.slice(1, -1) : path;
+}
+
+export function stockfishSetup(platform: string): string {
+  if (/^Win/i.test(platform)) {
+    return 'Download Stockfish for Windows from stockfishchess.org/download, extract the ZIP to a permanent folder, then use Copy as path on the Stockfish .exe.';
+  }
+  if (/^Mac/i.test(platform)) {
+    return 'If you use Homebrew, run brew install stockfish in Terminal. Run which stockfish to find the executable.';
+  }
+  if (/Linux/i.test(platform)) {
+    return 'Install Stockfish with your package manager. On Debian or Ubuntu, run sudo apt install stockfish and use /usr/games/stockfish.';
+  }
+  return 'Get Stockfish for your system from stockfishchess.org/download and extract the executable to a permanent folder.';
+}
