@@ -342,38 +342,7 @@ impl<'a> PositionChange<'a> {
     }
 }
 
-/// Lead with one concrete idea of the played move when the position supports it.
-pub(crate) fn move_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
-    describe_change(&PositionChange::played(ctx)?)
-}
-
-pub(crate) fn alternative_idea(ctx: &PlyCtx, uci: &str) -> Option<Vec<Span>> {
-    let played = crate::brilliant::move_in(&ctx.before, uci)?;
-    let after = ctx.before.clone().play(played).ok()?;
-    crate::ply::tactic_idea(&after, &ctx.best_motifs).or_else(|| {
-        describe_change(&PositionChange::new(
-            &ctx.before,
-            &after,
-            played,
-            ctx.phase,
-            &ctx.perspective,
-        )?)
-    })
-}
-
-fn describe_change(change: &PositionChange<'_>) -> Option<Vec<Span>> {
-    promotion_idea(change)
-        .or_else(|| castling_idea(change))
-        .or_else(|| check_evasion_idea(change))
-        .or_else(|| check_row(change))
-        .or_else(|| escape_idea(change))
-        .or_else(|| attack_idea(change))
-        .or_else(|| capture_row(change))
-        .or_else(|| fianchetto_idea(change))
-        .or_else(|| pawn_structure(change.after.board(), change.to))
-        .or_else(|| development_idea(change))
-        .or_else(|| center_pawn_idea(change))
-}
+pub(crate) mod ideas;
 
 fn castling_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     let side = ctx.played.castling_side()?;

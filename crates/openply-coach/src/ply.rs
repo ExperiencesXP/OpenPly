@@ -6,6 +6,7 @@ use shakmaty::{Chess, Piece, Position, Role, Square};
 
 use crate::actor::{Actor, Perspective};
 use crate::copy::{self, Slots, Varier};
+use crate::explain::ideas::{self, Candidate};
 use crate::helpers::{self, piece_name};
 use crate::motifs::{self, Motif};
 use crate::{Arrow, ArrowColor, CoachNote, Span, VisualAction, VisualButton};
@@ -44,8 +45,8 @@ pub(crate) struct PlyCtx {
     /// Why the final position is mate (named pattern, how the move delivered it, guard, pins,
     /// covered squares), when it explains itself.
     pub mate: Option<crate::mate::Mate>,
-    /// A piece the played line gives up, found by walking the PV.
-    pub sacrifice: Option<(Role, Square)>,
+    /// Validated continuation after the played move, from the next search.
+    pub reply_line: Vec<String>,
     pub played_motifs: Vec<Motif>,
     pub best_motifs: Vec<Motif>,
     /// What the opponent threatens in the position after the move.
@@ -151,16 +152,17 @@ pub(crate) fn context(
         .map(|uci| motifs::detect(&fen_before, std::slice::from_ref(uci), 1))
         .unwrap_or_default();
     let threats = motifs::detect_threats(&fen_after);
-    let mut own_loose = helpers::loose_piece(&after, ply.color);
+    let mut own_loose = ply
+        .class
+        .retry_eligible()
+        .then(|| helpers::loose_piece(&after, ply.color))
+        .flatten();
     // A piece that was just traded for something at least as valuable is not "lost", and a move
     // the engine calls best does not leave a piece hanging either: it is a sacrifice or a threat.
-    if let (Some((role, _, _)), Some(taken)) = (own_loose, captured)
+    if let (Some((role, victim, _)), Some(taken)) = (own_loose, captured)
+        && victim == to
         && helpers::value(taken) >= helpers::value(role)
     {
-        own_loose = None;
-    }
-    let can_lose_material = ply.class.retry_eligible() || ply.class == MoveClass::Brilliant;
-    if !can_lose_material {
         own_loose = None;
     }
     // An immediate recapture on the square the move landed on is a trade only when the played move
@@ -192,11 +194,12 @@ pub(crate) fn context(
         })
         .next();
     let best = best_uci.and_then(|uci| helpers::san_of(&before, uci));
-    let pv_san = san_line(&before, &ply.best_pv, 3);
-    let played_line = ply.best_pv.first() == Some(&ply.uci);
-    let sacrifice = played_line
-        .then(|| sacrifice_in_line(&before, &ply.best_pv))
-        .flatten();
+    let best_pv = checked_pv(&before, best_uci, &ply.best_pv);
+    let pv_san = san_line(&before, &best_pv, 3);
+    let reply_line = next
+        .filter(|_| ply.class.retry_eligible())
+        .map(|n| checked_pv(&after, n.best_uci.as_ref(), &n.best_pv))
+        .unwrap_or_default();
     // A move that mates leaves no reply to look for.
     let mate_reply = if is_mate {
         None
@@ -235,13 +238,13 @@ pub(crate) fn context(
         best_class: ply.best_class,
         is_mate,
         mate,
-        sacrifice,
+        reply_line,
         played_motifs,
         best_motifs,
         threat_motifs: threats,
         own_loose,
         best,
-        best_pv: ply.best_pv.clone(),
+        best_pv,
         pv_text: pv_san.join(" "),
         pv_after,
         punish,
@@ -253,10 +256,10 @@ pub(crate) fn context(
         score_after: ply.score_after,
         mate_reply,
         mate_available: matches!(ply.score_before, Score::Mate(m) if m > 0),
-        opening: game
-            .opening
-            .as_ref()
-            .map(|o| o.name.clone())
+        opening: (ply.class == MoveClass::Book)
+            .then(|| openply_analysis::book::OpeningBook::bundled().at(&fen_after))
+            .flatten()
+            .map(|o| o.name)
             .unwrap_or_default(),
         think_ms: record.and_then(|m| m.think_ms).or(ply.think_ms),
         clock_ms: record.and_then(|m| m.clock_ms),
@@ -270,7 +273,24 @@ fn square_of(uci: &str, offset: usize) -> Option<Square> {
     Square::from_ascii(text.as_bytes()).ok()
 }
 
-/// SAN of the first `limit` moves of a UCI line, stopping at the first illegal move.
+/// Never attach a stale continuation from a different engine candidate.
+fn checked_pv(pos: &Chess, first: Option<&String>, line: &[String]) -> Vec<String> {
+    if first.is_none() || first != line.first() {
+        return Vec::new();
+    }
+    let mut at = pos.clone();
+    line.iter()
+        .take(8)
+        .map_while(|uci| {
+            if at.is_game_over() {
+                return None;
+            }
+            at = motifs::play_uci(&at, uci)?;
+            Some(uci.clone())
+        })
+        .collect()
+}
+
 fn san_line(pos: &Chess, line: &[String], limit: usize) -> Vec<String> {
     let mut san = Vec::new();
     let mut current = pos.clone();
@@ -285,27 +305,6 @@ fn san_line(pos: &Chess, line: &[String], limit: usize) -> Vec<String> {
         current = next;
     }
     san
-}
-
-/// The first mover piece the opponent takes inside `line`: the material a Brilliant move gives up.
-///
-/// Only the reply to the move itself and the next two opponent moves are considered, which is where
-/// a sacrifice has to be accepted for the class to be sound.
-fn sacrifice_in_line(pos: &Chess, line: &[String]) -> Option<(Role, Square)> {
-    let mut current = pos.clone();
-    for (index, uci) in line.iter().take(6).enumerate() {
-        let to = square_of(uci, 2)?;
-        let captured = current.board().role_at(to);
-        let next = motifs::play_uci(&current, uci)?;
-        if index % 2 == 1
-            && let Some(taken) = captured
-            && helpers::value(taken) >= 3
-        {
-            return Some((taken, to));
-        }
-        current = next;
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -446,22 +445,92 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         },
     ];
 
-    let (why, idea) = why(ctx, situation, varier);
-    // A missed brilliant says what the engine's move would have achieved; the generic "better"
-    // clause would repeat the move and the score, so only one of the two is shown.
+    let mut candidates = ideas::played(ctx, varier.last_concept);
+    if !ctx.after.is_game_over()
+        && (matches!(situation, Situation::Error(Cause::Mate))
+            || ctx.mate_available && ctx.class.retry_eligible())
+    {
+        candidates.clear();
+    }
+    let (why, idea) = why(ctx, situation, varier, candidates.first());
+    let lead = candidates
+        .first()
+        .filter(|v| Some(&v.spans) == idea.as_ref());
+    varier.last_concept = lead.map(|v| v.concept);
+    // A legacy missed-great note already names the alternative and its score.
     let missed = missed_clause(ctx);
+    let alternative = ctx
+        .best
+        .as_ref()
+        .filter(|_| {
+            missed.is_empty()
+                && should_share_best_move(ctx.class)
+                && ctx.has_better_move()
+                && !ctx.mate_available
+        })
+        .and_then(|(_, u)| ideas::alternative(ctx, u));
     let better = if missed.is_empty() {
-        better(ctx)
+        better(ctx, alternative.as_ref())
     } else {
         Vec::new()
     };
     let time = time_clause(ctx, varier);
     let mut deeper = deeper(ctx, !time.is_empty());
-    if let Some(idea) = idea {
-        deeper.retain(|row| row != &idea);
+    if let Some(idea) = &idea {
+        deeper.retain(|row| row != idea);
     }
-    let arrows = arrows(ctx);
-    let buttons = buttons(ctx);
+    for extra in candidates
+        .iter()
+        .filter(|v| Some(&v.spans) != idea.as_ref())
+        .take(2)
+    {
+        if !deeper.contains(&extra.spans) {
+            deeper.push(extra.spans.clone())
+        }
+    }
+    let mut arrows = lead.map(|v| v.arrows.clone()).unwrap_or_default();
+    arrows.extend(self::arrows(ctx));
+    let arrows = dedupe_arrows(arrows);
+    let mut buttons = buttons(ctx);
+    if let Some(v) = lead
+        && (!v.arrows.is_empty() || v.line.len() > 1)
+    {
+        let line = if v.line.is_empty() {
+            vec![ctx.uci.clone()]
+        } else {
+            v.line.clone()
+        };
+        let label = match v.concept {
+            "sacrifice" => "Show sacrifice",
+            "continuation" | "king exposure" => "Show reply",
+            "discovery" => "Show discovery",
+            "overload" => "Show defender",
+            "mate defence" | "fork defence" | "entry defence" => "Show defence",
+            _ => "Show move",
+        };
+        buttons.insert(
+            0,
+            VisualButton {
+                action: VisualAction::ShowIdea,
+                label: label.into(),
+                line,
+                from_before: true,
+                arrows: v.arrows.clone(),
+            },
+        );
+    }
+    if let Some(v) = alternative
+        && let Some(b) = buttons
+            .iter_mut()
+            .find(|b| b.action == VisualAction::ShowIdea && b.line.first() != Some(&ctx.uci))
+    {
+        if !v.line.is_empty() {
+            b.line = v.line
+        }
+        if !v.arrows.is_empty() {
+            b.arrows = v.arrows
+        }
+    }
 
     CoachNote {
         ply: ctx.ply,
@@ -482,28 +551,24 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
 // Why
 // ---------------------------------------------------------------------------------------------
 
-fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, Option<Vec<Span>>) {
+fn why(
+    ctx: &PlyCtx,
+    situation: Situation,
+    varier: &mut Varier,
+    candidate: Option<&Candidate>,
+) -> (Vec<Span>, Option<Vec<Span>>) {
     let (key, pool, slots) = why_pool(ctx, situation);
-    let idea = matches!(
-        key,
-        "why_best"
-            | "why_best_check"
-            | "why_excellent"
-            | "why_good"
-            | "why_great"
-            | "why_book"
-            | "why_castled"
-    )
-    .then(|| tactic_idea(&ctx.after, &ctx.played_motifs).or_else(|| crate::explain::move_idea(ctx)))
-    .flatten()
-    .or_else(|| {
-        if matches!(situation, Situation::Error(Cause::Light | Cause::Other)) {
-            crate::explain::answered_attack(ctx)
-                .or_else(|| crate::explain::structural_error_idea(ctx))
-        } else {
-            None
-        }
-    });
+    let idea = candidate
+        .filter(|v| key != "why_mate_threat" || v.concept == "sacrifice")
+        .map(|v| v.spans.clone())
+        .or_else(|| {
+            if matches!(situation, Situation::Error(Cause::Light | Cause::Other)) {
+                crate::explain::answered_attack(ctx)
+                    .or_else(|| crate::explain::structural_error_idea(ctx))
+            } else {
+                None
+            }
+        });
     let mut spans = if let Some(idea) = &idea {
         idea.clone()
     } else {
@@ -533,7 +598,7 @@ fn why(ctx: &PlyCtx, situation: Situation, varier: &mut Varier) -> (Vec<Span>, O
     }
     // An error that looked like a sacrifice gets one concrete sentence about why it is not one:
     // which piece recaptures, and which defender is still there.
-    if matches!(situation, Situation::Error(_)) {
+    if matches!(situation, Situation::Error(_)) && candidate.is_none() {
         spans.extend(failed_lure_clause(ctx));
     }
     for span in crate::explain::follow_up(ctx, key, varier) {
@@ -658,10 +723,6 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
         Situation::Forced => ("why_forced", copy::WHY_FORCED, slots),
         Situation::Great => ("why_great", copy::WHY_GREAT, slots),
         Situation::Brilliant => {
-            if let Some((role, square)) = ctx.sacrifice.or(ctx.own_loose.map(|(r, s, _)| (r, s))) {
-                slots.piece = piece_name(role);
-                slots.sq = square.to_string();
-            }
             // The line only reads well starting after the move itself.
             slots.pv = ctx.pv_after.clone();
             if slots.pv.is_empty() {
@@ -788,7 +849,7 @@ fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
     )
 }
 
-fn better(ctx: &PlyCtx) -> Vec<Span> {
+fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
     if !should_share_best_move(ctx.class) || !ctx.has_better_move() {
         return Vec::new();
     }
@@ -803,9 +864,7 @@ fn better(ctx: &PlyCtx) -> Vec<Span> {
         Score::Mate(moves) if moves > 1 => Some(vec![Span::Text {
             text: format!("It starts a forced mate in {moves}."),
         }]),
-        _ => crate::lesson::alternative(ctx, &uci)
-            .map(|text| vec![Span::Text { text }])
-            .or_else(|| crate::explain::alternative_idea(ctx, &uci)),
+        _ => candidate.map(|v| v.spans.clone()),
     };
     let mut spans = vec![Span::Move { san, uci }];
     copy::push(
@@ -936,15 +995,8 @@ fn is_pin_or_fork(id: &str) -> bool {
     matches!(id, "fork" | "pin_absolute" | "pin_relative")
 }
 
-pub(crate) fn tactic_idea(after: &Chess, motifs: &[Motif]) -> Option<Vec<Span>> {
-    describe_motif(after, motifs.iter().find(|m| is_pin_or_fork(m.id))?)
-}
-
 fn is_tactical(id: &str) -> bool {
-    matches!(
-        id,
-        "skewer" | "discovered_attack" | "trapped_piece" | "overloaded_defender"
-    )
+    matches!(id, "skewer" | "trapped_piece")
 }
 
 fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
@@ -1002,7 +1054,7 @@ fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     ])
 }
 
-fn describe_motif(after: &Chess, motif: &Motif) -> Option<Vec<Span>> {
+pub(crate) fn describe_motif(after: &Chess, motif: &Motif) -> Option<Vec<Span>> {
     let square = |index: usize| motif.squares.get(index).cloned();
     let role_at = |text: &str| {
         square_of(text, 0)
@@ -1371,7 +1423,7 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
         buttons.push(VisualButton {
             action: VisualAction::ShowMate,
             label: "Show mate".to_string(),
-            line: vec![format!("{}{}", motif.squares[0], motif.squares[1])],
+            line: ctx.mate_reply.iter().map(|(_, uci)| uci.clone()).collect(),
             from_before: false,
             arrows: vec![arrow(&motif.squares[0], &motif.squares[1], ArrowColor::Red)],
         });
@@ -1415,7 +1467,7 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
 /// The better line to replay: the PV when it exists, otherwise the single best move.
 fn best_line(ctx: &PlyCtx) -> Vec<String> {
     if !ctx.best_pv.is_empty() {
-        return ctx.best_pv.iter().take(6).cloned().collect();
+        return ctx.best_pv.iter().take(8).cloned().collect();
     }
     ctx.best
         .as_ref()

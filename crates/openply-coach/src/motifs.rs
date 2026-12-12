@@ -138,6 +138,9 @@ fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut 
 /// way a check actually plays: it counts only when it survives every legal answer to the check.
 /// Checkmate and stalemate threaten nothing.
 fn threats(pos: &Chess, attacker: Color, out: &mut Vec<Motif>) {
+    if pos.is_game_over() {
+        return;
+    }
     if pos.turn() != attacker && pos.is_check() {
         let mut common: Option<Vec<Motif>> = None;
         for reply in pos.legal_moves() {
@@ -150,7 +153,7 @@ fn threats(pos: &Chess, attacker: Color, out: &mut Vec<Motif>) {
                 None => found,
                 Some(previous) => previous
                     .into_iter()
-                    .filter(|motif| found.iter().any(|f| f.id == motif.id))
+                    .filter(|motif| found.contains(motif))
                     .collect(),
             };
             let empty = kept.is_empty();
@@ -664,9 +667,6 @@ fn sq(square: Square) -> String {
 /// [`MOTIF_IDS`] so the most forcing one is always first.
 fn add(acc: &mut Vec<Motif>, incoming: Vec<Motif>) {
     for motif in incoming {
-        if acc.len() >= 8 {
-            break;
-        }
         if acc
             .iter()
             .any(|m| m.id == motif.id && m.squares == motif.squares)
@@ -681,6 +681,7 @@ fn add(acc: &mut Vec<Motif>, incoming: Vec<Motif>) {
             .position(|id| *id == m.id)
             .unwrap_or(MOTIF_IDS.len())
     });
+    acc.truncate(8);
 }
 
 #[cfg(test)]

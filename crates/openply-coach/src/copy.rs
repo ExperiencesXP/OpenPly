@@ -278,6 +278,7 @@ pub(crate) fn push(spans: &mut Vec<Span>, span: Span) {
 /// in a row.
 #[derive(Debug, Default)]
 pub(crate) struct Varier {
+    pub(crate) last_concept: Option<&'static str>,
     last: HashMap<&'static str, &'static str>,
 }
 
@@ -433,21 +434,21 @@ pub(crate) const WHY_GREAT: &[&str] = &[
 ];
 
 pub(crate) const WHY_BRILLIANT: &[&str] = &[
-    "{m} {m:give|gives} up the {piece} on {sq}, and the attack is worth more than the material: {pv}.",
-    "the {piece} on {sq} can be taken, but the line {pv} wins it back with interest.",
-    "a sound sacrifice: the {piece} on {sq} is bait, and after {pv} the attack is decisive.",
-    "the {piece} on {sq} is offered deliberately, and taking it runs into {pv}.",
-    "{m} {m:hand|hands} over the {piece} on {sq} and {m:keep|keeps} the initiative: {pv}.",
-    "giving the {piece} on {sq} is the point of the move, and the line {pv} holds.",
+    "the engine backs the offer. One continuation is {pv}.",
+    "the sacrifice holds up in the line {pv}.",
+    "the offer works even after the reply in {pv}.",
+    "the engine follows the sacrifice with {pv}.",
+    "the compensation shows up in the continuation {pv}.",
+    "the engine gives {pv} after the sacrifice.",
 ];
 
 pub(crate) const WHY_BRILLIANT_PLAIN: &[&str] = &[
-    "a sound sacrifice: the material {m} {m:give|gives} up comes back with interest.",
-    "the piece is offered on purpose, and the attack is worth more than it.",
-    "this gives up material, and the position that follows justifies it.",
-    "a sacrifice that works, because the follow-up wins the material back.",
-    "the material given is the price of the attack, and it is worth paying.",
-    "{m} {m:offer|offers} a piece for the initiative, and the offer holds.",
+    "the engine supports this material sacrifice.",
+    "the position justifies the material investment.",
+    "the engine finds enough compensation for the material.",
+    "the offer holds up in the analysis.",
+    "the sacrifice keeps the position playable.",
+    "giving up material here works according to the analysis.",
 ];
 
 /// The opportunity can span an exchange, so do not blame the immediately preceding move.
@@ -493,13 +494,12 @@ pub(crate) const WHY_MISS_MATE: &[&str] = &[
 pub(crate) const WHY_MATERIAL: &[&str] = &["this loses the {piece} on {sq} to {san2}."];
 
 pub(crate) const WHY_HUNG: &[&str] = &[
-    "the {piece} on {sq} is left with no defender, and {o} can take it.",
-    "nothing defends the {piece} on {sq} after this move.",
+    "the {piece} on {sq} is vulnerable to a profitable capture.",
+    "taking the {piece} on {sq} gains material.",
     "this leaves the {piece} on {sq} hanging.",
-    "the {piece} on {sq} is loose, which is a piece for {o}.",
-    "{m} {m:move|moves} away from the {piece} on {sq} without protecting it.",
-    "{san2} simply takes the {piece} on {sq}.",
-    "the {piece} on {sq} was the one to look after, and it is left undefended.",
+    "the {piece} on {sq} is exposed to a material gain.",
+    "the {piece} on {sq} can be taken at a profit.",
+    "taking on {sq} wins material at the expense of the {piece}.",
 ];
 
 pub(crate) const WHY_TACTIC: &[&str] = &[

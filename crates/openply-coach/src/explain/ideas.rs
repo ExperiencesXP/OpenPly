@@ -1,0 +1,401 @@
+//! Candidate explanations share one legal board transition. Scores order evidence,
+//! never alter the move grade. A replay always starts on the pre-move diagram.
+use super::*;
+use crate::{Arrow, ArrowColor, brilliant::move_in, motifs::Motif};
+use helpers::{san_of, uci_of};
+use openply_analysis::sacrifice::{self, Idea};
+
+mod comparison;
+mod endings;
+mod plans;
+
+pub(crate) struct Candidate {
+    pub concept: &'static str,
+    rank: u8,
+    pub spans: Vec<Span>,
+    pub arrows: Vec<Arrow>,
+    pub line: Vec<String>,
+}
+
+impl Candidate {
+    fn new(concept: &'static str, rank: u8, spans: Vec<Span>) -> Self {
+        Self {
+            concept,
+            rank,
+            spans,
+            arrows: vec![],
+            line: vec![],
+        }
+    }
+    fn mark(mut self, from: Square, to: Square) -> Self {
+        if from != to {
+            self.arrows.push(Arrow {
+                from: from.to_string(),
+                to: to.to_string(),
+                color: ArrowColor::Orange,
+            });
+        }
+        self
+    }
+    fn replay(mut self, line: Vec<String>) -> Self {
+        self.line = line;
+        self
+    }
+}
+
+pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
+    let Some(c) = PositionChange::played(ctx) else {
+        return vec![];
+    };
+    if ctx.is_mate || ctx.class == MoveClass::Forced && !ctx.after.is_stalemate() {
+        return vec![];
+    }
+    let mut list = Vec::new();
+    if ctx.after.is_stalemate() {
+        let reason = "this is stalemate. The king is not in check and there are no legal moves, so the game is drawn.";
+        list.push(Candidate::new("stalemate", 110, vec![text(reason)]));
+    } else if ctx.after.is_insufficient_material() {
+        list.push(Candidate::new(
+            "dead position",
+            110,
+            vec![text(
+                "the game is drawn by insufficient material. Neither side can checkmate.",
+            )],
+        ));
+    } else if ctx.class.retry_eligible() {
+        list.extend(comparison::punishment(ctx));
+        if ctx.punish.is_none() {
+            list.extend(plans::danger(&c, ctx));
+        }
+        list.extend(endings::error(&c, ctx));
+        if ctx.own_loose.is_some()
+            && (ctx.cause == Some(BlunderCause::HungPiece)
+                || (ctx.ep_loss > 0.15 && ctx.punish.is_none() && ctx.class != MoveClass::Miss))
+        {
+            list.extend(comparison::loose(ctx));
+        }
+    } else if !ctx.after.is_game_over() {
+        list = collect(&c, &ctx.played_motifs, ctx.class == MoveClass::Brilliant);
+        if ctx.class == MoveClass::Brilliant {
+            list.retain(|v| v.concept == "sacrifice" || v.rank >= 95);
+        }
+    }
+    // Avoid re-teaching an incidental theme on consecutive moves.
+    list.sort_by_key(|v| {
+        std::cmp::Reverse(
+            v.rank
+                .saturating_sub(if Some(v.concept) == recent && v.rank < 70 {
+                    10
+                } else {
+                    0
+                }),
+        )
+    });
+    list
+}
+
+pub(crate) fn alternative(ctx: &PlyCtx, uci: &str) -> Option<Candidate> {
+    let mv = move_in(&ctx.before, uci)?;
+    let after = ctx.before.clone().play(mv).ok()?;
+    let c = PositionChange::new(&ctx.before, &after, mv, ctx.phase, &ctx.perspective)?;
+    if after.is_stalemate() {
+        return Some(Candidate::new(
+            "stalemate",
+            110,
+            vec![text("it secures a draw by stalemate.")],
+        ));
+    }
+    let mut list = collect(
+        &c,
+        &ctx.best_motifs,
+        ctx.best_class == Some(MoveClass::Brilliant),
+    );
+    if let Some(lesson) = crate::lesson::alternative(ctx, uci) {
+        list.push(Candidate::new("defensive line", 106, vec![text(lesson)]));
+    }
+    list.extend(comparison::contrast(ctx, &c));
+    list.into_iter().max_by_key(|v| v.rank)
+}
+
+fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Candidate> {
+    let mut list = Vec::new();
+    if brilliant || c.after.is_check() || c.played.is_capture() {
+        list.extend(offer(c, brilliant));
+    }
+    for m in motifs {
+        match m.id {
+            "discovered_attack" => list.extend(discovered(c, m)),
+            "overloaded_defender" => list.extend(overload(c, m)),
+            "fork" | "pin_absolute" | "pin_relative" => {
+                if let Some(spans) = crate::ply::describe_motif(c.after, m) {
+                    list.push(Candidate::new(
+                        m.id,
+                        if m.id == "fork" { 92 } else { 75 },
+                        spans,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    list.extend(endings::recognize(c));
+    list.extend(plans::rook(c));
+    list.extend(plans::outpost(c));
+    list.extend(plans::pawn_break(c));
+    list.extend(plans::prevent(c));
+    let mut add = |name, rank, spans: Option<Vec<Span>>| {
+        if let Some(spans) = spans {
+            list.push(Candidate::new(name, rank, spans))
+        }
+    };
+    add("promotion", 80, promotion_idea(c));
+    add("castle", 28, castling_idea(c));
+    add("evasion", 82, check_evasion_idea(c));
+    add("check", 65, check_row(c));
+    add("escape", 62, escape_idea(c));
+    add("attack", 58, attack_idea(c));
+    add(
+        "capture",
+        if capture_gain(c.before, c.played) >= 3 {
+            79
+        } else {
+            54
+        },
+        capture_row(c),
+    );
+    add("fianchetto", 46, fianchetto_idea(c));
+    add("structure", 42, pawn_structure(c.after.board(), c.to));
+    add("development", 30, development_idea(c));
+    add("centre", 25, center_pawn_idea(c));
+    list
+}
+
+fn sq(m: &Motif, i: usize) -> Option<Square> {
+    m.squares.get(i)?.parse().ok()
+}
+
+fn discovered(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
+    let (from, to) = (sq(m, 0)?, sq(m, 1)?);
+    let b = c.after.board();
+    let role = b.role_at(to)?;
+    if role != Role::King && c.after.is_check() {
+        return None;
+    }
+    let both = if role == Role::King {
+        c.after.checkers().contains(c.to)
+    } else {
+        let turn = c.after.clone().swap_turn().ok()?;
+        let caps = turn.capture_moves();
+        if !caps
+            .iter()
+            .any(|mv| mv.from() == Some(from) && mv.to() == to)
+        {
+            return None;
+        }
+        caps.iter()
+            .any(|mv| mv.from() == Some(c.to) && mv.to() == to)
+    };
+    let mut spans = vec![
+        text(format!(
+            "the move uncovers the {} on ",
+            piece_name(b.role_at(from)?)
+        )),
+        square(from),
+        text(if role == Role::King {
+            " giving discovered check to the king on ".to_string()
+        } else {
+            format!(", which now attacks the {} on ", piece_name(role))
+        }),
+        square(to),
+    ];
+    if both {
+        spans.extend([
+            text(format!(". The {} on ", piece_name(b.role_at(c.to)?))),
+            square(c.to),
+            text(if role == Role::King {
+                " makes it a double check"
+            } else {
+                " attacks the same target"
+            }),
+        ]);
+    }
+    spans.push(text("."));
+    let mut result = Candidate::new(
+        "discovery",
+        if both || role == Role::King { 90 } else { 72 },
+        spans,
+    )
+    .mark(from, to);
+    if both {
+        result = result.mark(c.to, to)
+    }
+    Some(result)
+}
+
+// Verify a concrete removal of the sole defender. A hypothetical sequence
+// illustrates the threat only if the opponent lets us start it.
+fn overload(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
+    if has_sound_capture_on(c.after, c.to) {
+        return None;
+    }
+    let (guard, a, b) = (sq(m, 0)?, sq(m, 1)?, sq(m, 2)?);
+    let pos = c.after.clone().swap_turn().ok()?;
+    let board = pos.board();
+    let old = c.before.board();
+    let us = c.before.turn();
+    if [a, b].iter().all(|&s| {
+        old.piece_at(s) == board.piece_at(s)
+            && old.attacks_to(s, us, old.occupied()).any()
+            && old.attacks_to(s, !us, old.occupied()) == Bitboard::from(guard)
+    }) {
+        return None;
+    }
+    for (first, second) in [(a, b), (b, a)] {
+        for take in pos
+            .capture_moves()
+            .into_iter()
+            .filter(|mv| mv.to() == first)
+        {
+            let next = pos.clone().play(take).ok()?;
+            let Some(answer) = next
+                .capture_moves()
+                .into_iter()
+                .find(|mv| mv.from() == Some(guard) && mv.to() == first)
+            else {
+                continue;
+            };
+            let last = next.clone().play(answer).ok()?;
+            let Some(finish) = last.capture_moves().into_iter().find(|mv| {
+                mv.to() == second
+                    && capture_gain(&last, *mv) > 0
+                    && capture_gain(&last, *mv)
+                        + helpers::value(take.capture().unwrap_or(Role::Pawn))
+                        > helpers::value(take.role())
+            }) else {
+                continue;
+            };
+            let spans = vec![
+                text(format!("the {} on ", piece_name(board.role_at(guard)?))),
+                square(guard),
+                text(" is the only defender of both "),
+                square(first),
+                text(" and "),
+                square(second),
+                text(format!(
+                    ". If the threat is ignored, {} followed by {} draws it away and allows {}.",
+                    san_of(&pos, &uci_of(take))?.0,
+                    san_of(&next, &uci_of(answer))?.0,
+                    san_of(&last, &uci_of(finish))?.0
+                )),
+            ];
+            return Some(
+                Candidate::new("overload", 81, spans)
+                    .mark(guard, first)
+                    .mark(guard, second),
+            );
+        }
+    }
+    None
+}
+
+fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
+    let s = sacrifice::offered_by(c.before, c.played)?;
+    if s.preexisting && !brilliant {
+        return None;
+    }
+    let accept = c
+        .after
+        .capture_moves()
+        .into_iter()
+        .find(|mv| mv.from() == Some(s.offer.from) && mv.to() == s.offer.square)?;
+    let after = c.after.clone().play(accept).ok()?;
+    let mut spans = vec![
+        text(format!("the {} on ", piece_name(s.offer.role))),
+        square(s.offer.square),
+        text(" is offered"),
+    ];
+    let mut line = vec![uci_of(c.played)];
+    let (capture, target) = match s.idea {
+        Idea::Decoy {
+            capture,
+            target,
+            taker,
+            ..
+        } => {
+            // On a recapture the taker lands on the target. It hasn't
+            // abandoned that square, even if it used to defend it.
+            if target == s.offer.square {
+                if !brilliant {
+                    return None;
+                }
+            } else {
+                spans.extend([
+                    text(format!(" to draw the {} away from ", piece_name(taker))),
+                    square(target),
+                ]);
+            }
+            (capture, Some(target))
+        }
+        Idea::Mate { capture } => (capture, None),
+        Idea::Material {
+            capture, target, ..
+        } if brilliant => (capture, Some(target)),
+        _ => return None,
+    };
+    let follow = move_in(&after, &capture)?;
+    let is_mate = after.clone().play(follow).ok()?.is_checkmate();
+    if !is_mate && (target.is_none() || capture_gain(&after, follow) <= 0) {
+        return None;
+    }
+    let reply = uci_of(accept);
+    let forced = c.after.legal_moves().len() == 1;
+    let san = san_of(c.after, &reply)?.0;
+    let finish = san_of(&after, &capture)?.0;
+    let opens = shakmaty::attacks::between(follow.from()?, follow.to()).contains(s.offer.from);
+    if opens && forced {
+        spans.extend([
+            text(format!(". The only reply, {san}, clears ")),
+            square(s.offer.from),
+            text(format!(" for the {}. ", piece_name(follow.role()))),
+        ]);
+    } else {
+        spans.push(text(if forced {
+            format!(". After the only reply, {san}, ")
+        } else {
+            format!(". If {san}, ")
+        }));
+        if opens {
+            spans.extend([square(s.offer.from), text(" is vacated and ")])
+        }
+    }
+    if is_mate {
+        spans.push(text(format!("{finish} delivers checkmate.")))
+    } else if follow.to() == s.offer.square {
+        spans.push(text(format!(
+            "{finish} recaptures{}",
+            if after.clone().play(follow).ok()?.is_check() {
+                " with check."
+            } else {
+                "."
+            }
+        )));
+    } else {
+        spans.extend([
+            text(format!(
+                "{finish} takes the {} on ",
+                piece_name(follow.capture()?)
+            )),
+            square(follow.to()),
+            text("."),
+        ])
+    }
+    line.extend([reply, capture]);
+    Some(
+        Candidate::new("sacrifice", if is_mate { 105 } else { 94 }, spans)
+            .mark(s.offer.from, s.offer.square)
+            .replay(line),
+    )
+}
+
+#[cfg(test)]
+mod tests;

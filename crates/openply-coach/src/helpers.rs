@@ -100,7 +100,10 @@ pub(crate) fn mating_reply(pos: &Chess) -> Option<(String, String)> {
 /// sentence just called loose.
 pub(crate) fn capture_on(pos: &Chess, square: Square) -> Option<(String, String)> {
     for mv in pos.legal_moves() {
-        if mv.to() != square || !mv.is_capture() {
+        if mv.to() != square
+            || !mv.is_capture()
+            || openply_analysis::see::capture_gain(pos, mv) <= 0
+        {
             continue;
         }
         let uci = uci_of(mv);
@@ -110,44 +113,18 @@ pub(crate) fn capture_on(pos: &Chess, square: Square) -> Option<(String, String)
 }
 
 /// A piece of `owner` that the other side wins material by taking (static exchange) after the
-/// move: the piece the player just left hanging. Returns the piece, its square and the square of the cheapest attacker.
+/// move: the piece the player just left hanging. Returns the piece, its square and the square of a legal, profitable attacker.
 pub(crate) fn loose_piece(
     pos: &Chess,
     owner: openply_core::Color,
 ) -> Option<(Role, Square, Square)> {
     let owner = shakmaty_color(owner);
-    let board = pos.board();
-    let occupied = board.occupied();
-    let mut worst: Option<(i32, Role, Square, Square)> = None;
-    for (square, piece) in board.iter() {
-        if piece.color != owner || value(piece.role) < 3 {
-            continue;
-        }
-        let attackers = board.attacks_to(square, owner.other(), occupied);
-        if attackers.is_empty() {
-            continue;
-        }
-        let Some((attacker_square, attacker_role)) = attackers
-            .into_iter()
-            .map(|s| (s, board.role_at(s)))
-            .min_by_key(|(_, role)| role.map(value).unwrap_or(100))
-        else {
-            continue;
-        };
-        if attacker_role.is_none() {
-            continue;
-        }
-        // Static exchange decides "lost": an undefended piece, and a defended one attacked by
-        // something cheaper (a rook hit by a pawn), both lose material.
-        if !crate::motifs::en_prise(pos, owner.other(), square) {
-            continue;
-        }
-        let weight = value(piece.role);
-        if worst.is_none_or(|(w, ..)| weight > w) {
-            worst = Some((weight, piece.role, square, attacker_square));
-        }
-    }
-    worst.map(|(_, role, square, attacker)| (role, square, attacker))
+    let attack = openply_analysis::see::with_turn(pos, !owner)?;
+    openply_analysis::see::exposure(&attack, owner)
+        .offers
+        .into_iter()
+        .find(|offer| value(offer.role) >= 3)
+        .map(|offer| (offer.role, offer.square, offer.from))
 }
 
 #[cfg(test)]
