@@ -8,7 +8,7 @@ import type {
 } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { escapeHtml as esc, icons } from './icons';
-import { formatMediumDate } from '../i18n';
+import { formatDateTime, formatMediumDate } from '../i18n';
 
 export interface UpdateSectionState {
   status: UpdaterStatus | null;
@@ -101,26 +101,53 @@ function checkMatchesSelection(check: UpdateCheckResult | null, mode: UpdateMode
   return true;
 }
 
+// Active jobs must remain visible and cancellable even if the selection changes.
+function selectedJob(status: UpdaterStatus | null, mode: UpdateMode, branch: string): UpdaterStatus['job'] | null {
+  if (!status) return null;
+  const { job, last_check: check } = status;
+  if (isUpdateJobActive(job.phase)) return job;
+  if (job.mode !== mode) return null;
+  const target = job.target_label;
+  if (mode === 'branch' && target && target !== branch && !target.startsWith(`${branch} @ `)) return null;
+  if (mode === 'releases' && job.phase === 'ready_to_install' && check?.mode === mode &&
+      check.status === 'update_available' && check.release?.tag !== target) return null;
+  return job;
+}
+
+const phaseLabels: Partial<Record<UpdatePhase, string>> = {
+  checking: 'Checking',
+  downloading: 'Downloading',
+  verifying: 'Verifying',
+  fetching: 'Fetching branch',
+  installing_deps: 'Installing dependencies',
+  building_ui: 'Building UI',
+  building_app: 'Building app',
+  launching: 'Launching',
+};
+
 function buildCardHtml(status: UpdaterStatus | null, checking: boolean, mode: UpdateMode, branch: string, error: string | null): string {
   if (!status) {
     return `<p class="muted" role="status">Reading installed version…</p>`;
   }
   const b = status.build;
-  const job = status.job;
-  const active = checking || isUpdateJobActive(job.phase);
+  const phase = selectedJob(status, mode, branch)?.phase;
+  const active = checking || isUpdateJobActive(phase);
   const check = checkMatchesSelection(status.last_check, mode, branch) ? status.last_check : null;
 
   let health = 'ready';
   let badge = 'Installed';
   if (active) {
     health = 'busy';
-    badge = checking ? 'Checking' : job.phase === 'downloading' ? 'Downloading' : job.phase === 'launching' ? 'Launching' : 'Updating';
-  } else if (job.phase === 'ready_to_install') {
+    badge = checking ? 'Checking' : phaseLabels[phase ?? 'idle'] ?? 'Updating';
+  } else if (phase === 'ready_to_install') {
     health = 'ready';
     badge = 'Ready to install';
-  } else if (error || job.phase === 'failed') {
+  } else if (error || phase === 'failed') {
     health = 'missing';
     badge = 'Failed';
+  } else if (check?.status === 'asset_unavailable') {
+    health = 'missing';
+    badge = 'Installer unavailable';
   } else if (check?.status === 'update_available') {
     health = 'available';
     badge = 'Update available';
@@ -178,7 +205,7 @@ function checkSummaryHtml(check: UpdateCheckResult | null, mode: UpdateMode, bra
       r.tag,
       formatDate(r.published_at),
       r.asset_name ? `${r.asset_name}${r.asset_size ? ` (${formatBytes(r.asset_size)})` : ''}` : null,
-      r.checksum_url ? 'SHA-256 verified' : null,
+      r.checksum_url ? 'SHA-256 checksum available' : null,
     ].filter(Boolean);
     if (meta.length > 0) details.push(meta.join(' · '));
   }
@@ -192,14 +219,15 @@ function checkSummaryHtml(check: UpdateCheckResult | null, mode: UpdateMode, bra
     if (meta.length > 0) details.push(meta.join(' · '));
     if (bi.commit_message) details.push(bi.commit_message);
   }
+  const notes = check.release?.body?.trim();
   return `<div class="set-msg ${cls} upd-msg" role="status">${icon}<div class="upd-msg-body">
     <span>${esc(check.summary)}</span>
     ${details.map((line) => `<span class="upd-sub">${esc(line)}</span>`).join('')}
+    ${notes ? `<details><summary>Release notes</summary><div class="upd-sub">${esc(notes).replace(/\r?\n/g, '<br>')}</div></details>` : ''}
   </div></div>`;
 }
 
-function jobHtml(status: UpdaterStatus | null): string {
-  const job = status?.job;
+function jobHtml(job: UpdaterStatus['job'] | null): string {
   if (!job || job.phase === 'idle') return '';
   const active = isUpdateJobActive(job.phase);
   const pct = job.phase === 'downloading' && job.total_bytes > 0
@@ -211,7 +239,9 @@ function jobHtml(status: UpdaterStatus | null): string {
 
   if (active) {
     const stepText = job.step || 'Working…';
-    const progressText = pct != null ? `${formatBytes(job.downloaded_bytes)} of ${formatBytes(job.total_bytes)} (${pct}%)` : '';
+    const progressText = pct != null
+      ? `${formatBytes(job.downloaded_bytes)} of ${formatBytes(job.total_bytes)} (${pct}%)`
+      : job.phase === 'downloading' ? `${formatBytes(job.downloaded_bytes)} downloaded` : '';
     const track = pct != null
       ? `<div class="ap-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Update progress"><i style="width:${pct}%"></i></div>`
       : `<div class="ap-track is-indeterminate" role="progressbar" aria-label="Update progress"><i></i></div>`;
@@ -224,7 +254,7 @@ function jobHtml(status: UpdaterStatus | null): string {
 
   if (job.phase === 'ready_to_install') {
     return `<div class="set-msg is-ok upd-msg" role="status">${icons.check(15)}<div class="upd-msg-body">
-      <span><strong>Update ready${job.target_label ? ` (${esc(job.target_label)})` : ''}.</strong> OpenPly will close so the installer can apply the update.</span>
+      <span><strong>Update ready${job.target_label ? ` (${esc(job.target_label)})` : ''}.</strong> ${job.mode === 'releases' ? 'SHA-256 verified. ' : ''}OpenPly will close so the installer can apply the update.</span>
       ${job.installer_path ? `<span class="upd-sub"><code>${esc(job.installer_path)}</code></span>` : ''}
     </div></div>`;
   }
@@ -247,7 +277,8 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
   const mode = effectiveMode(settings);
   const branch = effectiveBranch(settings);
   const status = view.status;
-  const jobPhase = status?.job.phase ?? 'idle';
+  const job = selectedJob(status, mode, branch);
+  const jobPhase = job?.phase ?? 'idle';
   const active = view.checking || isUpdateJobActive(jobPhase);
   const check = status?.last_check ?? null;
   const matchedCheck = checkMatchesSelection(check, mode, branch) ? check : null;
@@ -261,7 +292,7 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
 
   const modeHint = mode === 'releases'
     ? 'Follows published GitHub Releases. Downloads the installer for this platform and checks its SHA-256 checksum.'
-    : 'Follows any branch on GitHub (main by default). Fetches the branch, builds OpenPly locally, and launches the updated installer.';
+    : 'Follows any branch on GitHub (main by default). Fetches the branch, builds OpenPly locally, and prepares an installer for your approval.';
 
   const knownBranches = new Map<string, RemoteBranch>();
   for (const b of view.branches) knownBranches.set(b.name, b);
@@ -291,7 +322,7 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
     : '';
 
   let primaryBtn = '';
-  if (jobPhase === 'ready_to_install') {
+  if (!active && jobPhase === 'ready_to_install') {
     primaryBtn = `<button class="chip-btn" type="button" data-action="installUpdate" data-primary>${icons.download(14)}<span>Install &amp; close OpenPly</span></button>`;
   } else if (!active) {
     if (mode === 'releases') {
@@ -323,15 +354,17 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
 
   return `<section>
     <h3>Updates</h3>
-    <p class="set-hint pad">Update OpenPly without manually reinstalling. Choose published releases (once available) or build directly from any git branch.</p>
+    <p class="set-hint pad">Update OpenPly without manually reinstalling. Choose a release or build from a branch. You decide when to install and close OpenPly.</p>
     ${buildCardHtml(status, view.checking, mode, branch, view.error)}
     <div class="set-row is-stack">
       <div class="set-text"><span class="set-label">Update source</span><span class="set-hint">${esc(modeHint)}</span></div>
       ${modeSeg}
     </div>
     ${branchControls}
-    ${checkSummaryHtml(check, mode, branch)}
-    ${jobHtml(status)}
+    ${matchedCheck ? `<p class="set-hint pad">Last checked ${esc(formatDateTime(matchedCheck.checked_at_ms))}</p>` : ''}
+    ${!active && jobPhase !== 'ready_to_install' ? checkSummaryHtml(check, mode, branch) : ''}
+    ${!job && status?.job.phase === 'ready_to_install' ? `<p class="set-hint pad">A different installer is ready (${esc(status.job.target_label ?? 'previous update')}). Starting another update will replace it.</p>` : ''}
+    ${jobHtml(job)}
     ${errHtml}
     ${msgHtml}
     <div class="btn-row upd-actions">${checkBtn}${primaryBtn}${cancelBtn}</div>

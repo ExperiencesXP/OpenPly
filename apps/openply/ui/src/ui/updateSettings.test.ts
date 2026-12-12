@@ -111,7 +111,7 @@ describe('updateSettings', () => {
           name: 'OpenPly v0.2.0',
           published_at: '2026-12-01T18:00:00Z',
           html_url: 'https://github.com/ExperiencesXP/OpenPly/releases/tag/v0.2.0',
-          body: 'First release',
+          body: 'First release\n<fix>',
           prerelease: false,
           asset_name: 'OpenPly_0.2.0_x64-setup.exe',
           asset_url: 'https://github.com/ExperiencesXP/OpenPly/releases/download/v0.2.0/OpenPly_0.2.0_x64-setup.exe',
@@ -124,8 +124,30 @@ describe('updateSettings', () => {
     const html = updaterSection(settings({ update_mode: 'releases' }), baseState({ status }));
     expect(html).toContain('Update available');
     expect(html).toContain('OpenPly_0.2.0_x64-setup.exe (42.0 MB)');
-    expect(html).toContain('SHA-256 verified');
+    expect(html).toContain('Last checked');
+    expect(html).toContain('Release notes');
+    expect(html).toContain('First release<br>&lt;fix&gt;');
+    expect(html).toContain('SHA-256 checksum available');
+    expect(html).not.toContain('SHA-256 verified');
     expect(html).toContain('Download v0.2.0');
+
+    status.job = { ...status.job, phase: 'ready_to_install', mode: 'releases', target_label: 'v0.1.5' };
+    const newer = updaterSection(settings({ update_mode: 'releases' }), baseState({ status }));
+    expect(newer).toContain('Download v0.2.0');
+    expect(newer).not.toContain('data-action="installUpdate"');
+  });
+
+  it('explains unavailable installers without offering a download', () => {
+    const status = baseStatus({
+      last_check: {
+        mode: 'releases', checked_at_ms: 1700000000000, status: 'asset_unavailable',
+        summary: 'Missing checksum.', release: null, branch_info: null,
+      },
+    });
+    const html = updaterSection(settings({ update_mode: 'releases' }), baseState({ status }));
+    expect(html).toContain('Installer unavailable');
+    expect(html).toContain('Missing checksum.');
+    expect(html).not.toContain('data-action="startUpdate"');
   });
 
   it('lists remote branches and warns when build prerequisites are missing in Branch mode', () => {
@@ -175,6 +197,12 @@ describe('updateSettings', () => {
     expect(dlHtml).toContain('5.0 MB of 20.0 MB (25%)');
     expect(dlHtml).toContain('data-action="cancelUpdate"');
 
+    dlStatus.job.total_bytes = 0;
+    const unknown = updaterSection(settings(), baseState({ status: dlStatus }));
+    expect(unknown).toContain('5.0 MB downloaded');
+    expect(unknown).toContain('is-indeterminate');
+    expect(unknown).toContain('data-action="cancelUpdate"');
+
     const buildStatus = baseStatus({
       job: {
         phase: 'building_app',
@@ -190,6 +218,7 @@ describe('updateSettings', () => {
       },
     });
     const buildHtml = updaterSection(settings(), baseState({ status: buildStatus }));
+    expect(buildHtml).toContain('Building app');
     expect(buildHtml).toContain('is-indeterminate');
     expect(buildHtml).toContain('Compiling openply-app v0.1.0');
     expect(buildHtml).toContain('data-action="cancelUpdate"');
@@ -214,6 +243,20 @@ describe('updateSettings', () => {
     expect(html).toContain('Ready to install');
     expect(html).toContain('data-action="installUpdate" data-primary');
     expect(html).toContain('OpenPly_0.1.0_x64-setup.exe');
+  });
+
+  it('only offers the staged installer for the selected source and branch', () => {
+    const status = baseStatus();
+    status.job = { ...status.job, phase: 'ready_to_install', mode: 'branch', target_label: 'main @ abc1234' };
+    const view = baseState({ status });
+    const other = updaterSection(settings({ update_branch: 'dev' }), view);
+    expect(other).not.toContain('data-action="installUpdate"');
+    expect(other).toContain('Build dev');
+    const releases = settings({ update_mode: 'releases' });
+    expect(updaterSection(releases, view)).not.toContain('data-action="installUpdate"');
+    status.job = { ...status.job, mode: 'releases', target_label: 'v0.2.0' };
+    expect(updaterSection(releases, view)).toContain('SHA-256 verified');
+    expect(updaterSection(releases, { ...view, checking: true })).not.toContain('data-action="installUpdate"');
   });
 
   it('validates git branch names safely', () => {
