@@ -481,7 +481,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       case 'hint': if (solve) { solve = puzzleHint(solve); paint(); } break;
       case 'solution': if (solve) { void recordAttempt(false); solve = showPuzzleSolution(solve); paint(); } break;
       case 'retry': if (solve) { solve = retryPuzzle(solve); paint(); } break;
-      case 'next': if (mode === 'daily') mode = 'rated'; startNext(); break;
+      case 'next': if (mode === 'daily') await selectMode('rated'); else startNext(); break;
       case 'theme': await chooseTheme(target.dataset['theme'] ?? selectedTheme); break;
       case 'generate': await generateMistakes(); break;
       case 'download-start': await startDownload(); break;
@@ -500,7 +500,10 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (event.key.toLowerCase() === 'h' && solve) solve = puzzleHint(solve);
     else if (event.key.toLowerCase() === 'r' && solve) solve = retryPuzzle(solve);
     else if (event.key.toLowerCase() === 's' && solve) { void recordAttempt(false); solve = showPuzzleSolution(solve); }
-    else if (event.key.toLowerCase() === 'n') startNext();
+    else if (event.key.toLowerCase() === 'n') {
+      if (mode === 'daily') void selectMode('rated');
+      else startNext();
+    }
     else return;
     event.preventDefault();
     paint();
