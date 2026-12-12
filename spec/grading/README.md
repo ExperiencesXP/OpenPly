@@ -65,9 +65,11 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-12` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-13` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+`-13` keeps a missed opportunity alive through one engine-confirmed capture and recapture
+when the original continuation still applies. The opportunity expires after that turn.
 `-11` recognises a pre-existing threat ignored with another piece (Coni35's 17...Bg5 leaves the f5
 bishop to Rxf5) but only when the played move is the engine's literal first choice. Newly created
 sacrifices keep the near-best tolerance; kjsdiweh's second-line 10.e5 stays Excellent. The real game
