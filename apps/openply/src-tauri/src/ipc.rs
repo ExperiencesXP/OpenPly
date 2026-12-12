@@ -551,6 +551,23 @@ pub async fn analyse_position(
     state.analyse_position(&fen, depth).await
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn analyse_infinite(
+    state: Shared<'_>,
+    id: u32,
+    fen: String,
+    updates: tauri::ipc::Channel<Option<PositionEval>>,
+) -> Result<(), AppError> {
+    state
+        .analyse_infinite(id, &fen, |ev| updates.send(ev).is_ok())
+        .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn stop_infinite(state: Shared<'_>, id: u32) {
+    state.stop_infinite(id);
+}
+
 /// Exact-depth (1..=40) Multi-PV 3 analysis of one position for the depth-stability study.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn analyse_position_exact(

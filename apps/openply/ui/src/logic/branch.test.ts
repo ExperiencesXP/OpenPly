@@ -7,10 +7,15 @@ import { START_FEN } from '../state/selectors';
 describe('branch feedback from cached engine lines', () => {
   it('classifies a tried move immediately without changing the mainline', async () => {
     const bundle = await new FixtureSource().getBundle('game-1');
+    bundle.positions[0]!.depth = 17;
+    bundle.analysis.depth = 24;
     const before = positionEvaluationAt(bundle, START_FEN)!;
     const line = before.lines[0]!;
     const played = playUci(START_FEN, line.uci)!;
     const after = positionEvaluationAfterLine(played.chess.fen(), line, before.depth);
+    expect(before.depth).toBe(17);
+    expect(line.depth).toBe(17);
+    expect(after.depth).toBe(0);
     const feedback = makeBranchFeedback({
       game: bundle.game,
       ply: 1,

@@ -35,6 +35,8 @@ export interface ReviewSource {
   getSummaryLine(id: string): Promise<Span[]>;
   /** The review bundle in one round trip (game + analysis + coach + positions). */
   getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle>;
+  /** Stream local PVs until cancelled, the position is terminal, or the engine exits. */
+  analyseInfinite?(fen: string, update: (ev: PositionEvaluation) => void, signal: AbortSignal): Promise<void>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
   /** Unclamped (1..40) local-engine analysis for depth studies. Desktop: `analyse_position_exact`. */

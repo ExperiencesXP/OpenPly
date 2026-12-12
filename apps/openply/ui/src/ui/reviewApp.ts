@@ -4,6 +4,8 @@ import { isKeyClass, MOVE_CLASSES } from '../data/types';
 import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout } from '../logic/layout';
+import { LiveSearch } from '../logic/liveSearch';
+import { formatScore, toWhitePov } from '../logic/evalmath';
 import { targetDepth } from '../logic/queue';
 import type { ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis } from '../logic/unanalysed';
@@ -129,6 +131,8 @@ export class ReviewApp {
   private lastSettingsKey = '';
   private lastBoardSize = 0;
   private active = false;
+  private infinite = false;
+  private readonly live = new LiveSearch();
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(
@@ -226,6 +230,8 @@ export class ReviewApp {
       this.onResize();
       requestAnimationFrame(() => this.board?.redraw());
     } else {
+      this.infinite = false;
+      this.live.stop();
       this.bookmarks?.dialog.close();
       this.exportDialog?.dialog.close();
       this.ctl.stopAll();
@@ -301,6 +307,11 @@ export class ReviewApp {
     this.$('boardwrap').dataset['eb'] = eb;
     root.dataset['eb'] = eb;
 
+    if (!s.explore || s.screen !== 'review' || spoilerHidden) this.infinite = false;
+    this.live.follow(this.source, this.active && this.infinite ? s.explore?.fen ?? null : null, () => {
+      this.renderTop(this.store.state);
+      this.updateEvalBar(this.store.state);
+    });
     this.renderTop(s);
     this.renderPanel(s);
     this.renderPendingBar(s);
@@ -330,7 +341,7 @@ export class ReviewApp {
       this.lastBoardSize = L.board;
       requestAnimationFrame(() => this.board.redraw());
     }
-    this.evalbar.update(s);
+    this.updateEvalBar(s);
     this.bars.update(s);
     this.graph.update(s);
     this.strip.update(s);
@@ -445,7 +456,26 @@ export class ReviewApp {
     this.$('analysisPending').innerHTML = html;
   }
 
+  private updateEvalBar(s: AppState): void {
+    const evaluation = this.live.evaluation;
+    // Keep the live score separate from the saved branch grade and history.
+    this.evalbar.update(evaluation && s.explore?.fen === evaluation.fen
+      ? { ...s, explore: { ...s.explore, evaluation, feedback: null } }
+      : s);
+  }
+
   private analysisChip(s: AppState): string {
+    if (s.explore && s.screen === 'review' && this.source.analyseInfinite) {
+      const ev = this.infinite ? this.live.evaluation : s.explore.evaluation;
+      const best = ev?.lines[0];
+      const score = best ? formatScore(toWhitePov(best.score, s.explore.fen.split(' ')[1] === 'w' ? 'w' : 'b')) : '';
+      const depth = ev?.depth ? `Depth ${ev.depth}` : this.live.running ? 'Searching…' : this.infinite ? 'Finished' : '';
+      const status = this.live.error ? 'Engine unavailable' : [score, depth].filter(Boolean).join(' · ');
+      return `<span class="an-chip" title="${escapeHtml(this.live.error || 'Local analysis of the current position')}">
+        <span>${escapeHtml(status)}</span>
+        <button class="an-deepen" data-action="toggleInfinite" aria-pressed="${this.infinite}">${this.infinite ? 'Stop' : '∞ Infinite'}</button>
+      </span>`;
+    }
     const preview = visiblePreview(s);
     if (s.guess) return '';
     if (preview) {
@@ -488,7 +518,7 @@ export class ReviewApp {
       const o = acc?.report[c].overall;
       return a != null && o != null && Math.abs(a - o) >= 0.05 ? `<small class="acc-adj-chip" title="Adjusted after your retried moves">\u2192 ${fmtAcc(a)}</small>` : '';
     };
-    const accChip = acc
+    const accChip = acc && !s.explore
       ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(`Accuracy (${s.settings.accuracy_method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate'}). Open the summary.`)}" aria-label="Accuracy: White ${fmtAcc(acc.report.white.overall)}, Black ${fmtAcc(acc.report.black.overall)}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b>${adj('white')}<i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b>${adj('black')}</button>`
       : '';
     const html = `
@@ -699,6 +729,10 @@ export class ReviewApp {
       case 'retryHint': ctl.retryHint(); break;
       case 'retryReveal': ctl.retryReveal(); break;
       case 'endRetry': ctl.endRetry(); break;
+      case 'toggleInfinite':
+        this.infinite = !this.infinite;
+        this.render(s);
+        break;
       case 'startExplore': ctl.startExplore(); break;
       case 'toggleOpeningExplorer':
         this.store.set({ expanded: { ...s.expanded, openingExplorer: s.expanded['openingExplorer'] !== true } });
