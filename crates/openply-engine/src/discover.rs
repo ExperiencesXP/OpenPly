@@ -20,10 +20,10 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 /// Local development install (see docs/LANES.md). Scanned in debug builds only: in a release
 /// build any local user who can create `C:\\Chess` (the default ACL of `C:\\` allows it) could plant
 /// a binary there that every other user's OpenPly would then run.
-#[cfg(debug_assertions)]
+#[cfg(all(windows, debug_assertions))]
 const LOCAL_DEV_ROOT: &str = "C:/Chess/stockfish";
 /// How deep the scan of [`LOCAL_DEV_ROOT`] goes before giving up.
-#[cfg(debug_assertions)]
+#[cfg(all(windows, debug_assertions))]
 const MAX_SCAN_DEPTH: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +60,7 @@ fn candidate_paths(explicit: Option<&Path>, exe_dir: Option<&Path>) -> Vec<PathB
     }
 
     // The developer install, debug builds only (see [`LOCAL_DEV_ROOT`]).
-    #[cfg(debug_assertions)]
+    #[cfg(all(windows, debug_assertions))]
     {
         let mut local = Vec::new();
         scan_dir(Path::new(LOCAL_DEV_ROOT), MAX_SCAN_DEPTH, &mut local);
@@ -68,33 +68,50 @@ fn candidate_paths(explicit: Option<&Path>, exe_dir: Option<&Path>) -> Vec<PathB
     }
 
     // Common install locations.
-    let mut program_files = Vec::new();
-    for root in program_files_roots() {
-        scan_dir(&root, 2, &mut program_files);
-    }
-    raw.extend(program_files);
-
-    // PATH.
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            for name in ["stockfish", "stockfish.exe"] {
-                let candidate = dir.join(name);
-                if candidate.is_file() {
-                    raw.push(candidate);
-                }
-            }
+    #[cfg(windows)]
+    {
+        for root in program_files_roots() {
+            scan_dir(&root, 2, &mut raw);
         }
     }
+
+    // GUI launchers often omit games directories and Homebrew from PATH.
+    if let Some(path) = std::env::var_os("PATH") {
+        add_search_dirs(&mut raw, std::env::split_paths(&path));
+    }
+    #[cfg(target_os = "linux")]
+    add_search_dirs(&mut raw, ["/usr/games", "/usr/local/bin", "/usr/bin"]);
+    #[cfg(target_os = "macos")]
+    add_search_dirs(&mut raw, ["/opt/homebrew/bin", "/usr/local/bin"]);
 
     dedupe(raw)
 }
 
+fn add_search_dirs(out: &mut Vec<PathBuf>, dirs: impl IntoIterator<Item = impl AsRef<Path>>) {
+    for dir in dirs {
+        // Empty and relative entries would probe programs in the working directory.
+        let dir = dir.as_ref();
+        if !dir.is_absolute() {
+            continue;
+        }
+        let candidate = dir.join(if cfg!(windows) {
+            "stockfish.exe"
+        } else {
+            "stockfish"
+        });
+        if candidate.is_file() {
+            out.push(candidate);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn program_files_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for key in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
         if let Some(value) = std::env::var_os(key) {
             let path = PathBuf::from(value);
-            if path.is_dir() {
+            if path.is_absolute() && path.is_dir() {
                 roots.push(path);
             }
         }
@@ -279,6 +296,24 @@ mod tests {
     }
 
     #[test]
+    fn search_dirs_skip_relative_entries_and_keep_priority() {
+        let dir = temp_dir();
+        let name = if cfg!(windows) {
+            "stockfish.exe"
+        } else {
+            "stockfish"
+        };
+        let engine = dir.path().join(name);
+        std::fs::write(&engine, b"").unwrap();
+        let mut paths = Vec::new();
+        add_search_dirs(
+            &mut paths,
+            [Path::new(""), Path::new("."), dir.path(), dir.path()],
+        );
+        assert_eq!(dedupe(paths), vec![engine]);
+    }
+
+    #[test]
     fn dedupe_keeps_the_first_occurrence() {
         let dir = temp_dir();
         let file = dir.path().join("stockfish.exe");
@@ -369,7 +404,7 @@ mod tests {
 
         // A development install under C:/Chess/stockfish is found without any explicit setting
         // (debug builds only; release builds never scan it).
-        #[cfg(debug_assertions)]
+        #[cfg(all(windows, debug_assertions))]
         {
             let canonical = std::fs::canonicalize(&path).unwrap();
             if canonical
