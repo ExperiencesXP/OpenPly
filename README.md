@@ -2,6 +2,18 @@
 
 OpenPly is a local-first chess review desktop app. Import finished games, run Stockfish analysis, and review move grades and coaching notes. The Rust workspace contains the analysis engine, archive, importers, and Tauri shell. The TypeScript UI lives in `apps/openply/ui`.
 
+## First review
+
+Choose the installer for your system from [Releases](https://github.com/ExperiencesXP/OpenPly/releases) when available. Windows users can use the setup EXE or MSI. On Linux choose the Debian package or make the AppImage executable before opening it. For a macOS release choose the DMG for your processor.
+
+**Install a UCI engine separately.** OpenPly can import games without one. For local analysis, install [Stockfish](https://stockfishchess.org/download/) before starting OpenPly.
+
+- Windows — extract the ZIP to a permanent folder and use **Copy as path** on the Stockfish executable.
+- Debian or Ubuntu — run `sudo apt install stockfish`. The usual path is `/usr/games/stockfish`.
+- macOS with Homebrew — run `brew install stockfish`. Find the path with `which stockfish`.
+
+Open **Settings → Engine**. If no engine appears, paste the full executable path and choose **Use this file**. Only select a trusted binary. OpenPly starts it to verify the UCI handshake. Once the engine is ready, import a finished PGN, start analysis from the Library and open the game to review its moves.
+
 ## Build and test
 
 Install Rust through rustup so Cargo picks up `rust-toolchain.toml`. Use Node.js 24 and the desktop prerequisites for your platform. From the repository root, build the frontend before compiling the shell, which embeds the generated assets.

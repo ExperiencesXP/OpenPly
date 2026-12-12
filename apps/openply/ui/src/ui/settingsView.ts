@@ -1,6 +1,6 @@
 import type { AppSource, EngineStatus, LinkHostReport, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
-import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, validateBoundaryMargin, validateDepths } from '../logic/engine';
+import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
@@ -253,8 +253,13 @@ export class SettingsView {
       <h3>Engine</h3>
       <p class="set-hint pad">OpenPly analyses games with a UCI engine running on this computer. Nothing is sent anywhere unless you turn on cloud evaluations in the next section.</p>
       ${status}
+      ${e && !this.engineError && health === 'missing' ? `<div class="set-row is-stack"><div class="set-text">
+        <span class="set-label">Set up Stockfish</span>
+        <span class="set-hint">OpenPly needs a separate engine for analysis. ${escapeHtml(stockfishSetup(navigator.platform))}</span>
+        <span class="set-hint">Paste the full path below and choose Use this file, or restart OpenPly to search again. Only choose a program you trust. OpenPly runs it to check that it speaks UCI.</span>
+      </div></div>` : ''}
       ${candidates}
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Point OpenPly at a different executable, or leave empty to search automatically.</span></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Choose a UCI executable or select Search automatically to clear a saved path.</span></div>
         <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Comparison engine</span><span class="set-hint">A second UCI engine for side-by-side comparison on the Analysis board. It uses the same depth as the primary engine.</span></div>
         <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">Comparison engine path</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\\Chess\\lc0\\lc0.exe" spellcheck="false" autocomplete="off" aria-label="Comparison engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>Clear</button></form></div>
@@ -454,7 +459,9 @@ export class SettingsView {
       const form = e.target as HTMLFormElement;
       const data = new FormData(form);
       if (form.dataset['form'] === 'enginePath') {
-        const path = String(data.get('path') ?? '').trim();
+        const path = pastedEnginePath(String(data.get('path') ?? ''));
+        // Enter leaves the input focused, which otherwise suppresses the result render.
+        form.querySelector<HTMLInputElement>('input')?.blur();
         if (!path) {
           this.engineMsg = { ok: false, text: 'Enter the path of the engine file, or choose Search automatically.' };
           this.keys.delete('engine');
@@ -463,7 +470,9 @@ export class SettingsView {
         }
         void this.saveEngine({ engine_path: path }, `Using ${baseName(path)}.`);
       } else if (form.dataset['form'] === 'compareEnginePath') {
-        const path = String(data.get('comparePath') ?? '').trim();
+        const path = pastedEnginePath(String(data.get('comparePath') ?? ''));
+        // Enter leaves the input focused, which otherwise suppresses the result render.
+        form.querySelector<HTMLInputElement>('input')?.blur();
         if (!path) {
           this.engineMsg = { ok: false, text: 'Enter the path of the comparison engine file, or click Clear to remove it.' };
           this.keys.delete('engine');
