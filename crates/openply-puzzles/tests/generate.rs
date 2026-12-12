@@ -90,11 +90,19 @@ fn generates_the_forced_line_theme_and_game_origin_from_stored_analysis() {
 }
 
 #[test]
-fn only_clear_wins_for_the_selected_side_become_puzzles() {
+fn errors_for_the_selected_side_become_puzzles_even_without_a_clear_win() {
     let fen = fen_after(SAMPLE, "e8d7");
     let game = game(&fen, "a2b3");
     let quiet = analysis(json!({"kind":"cp","value":80}), vec!["a2e6"]);
-    assert!(generate_from_analysis(&game, &quiet, None, false).is_empty());
+    assert_eq!(generate_from_analysis(&game, &quiet, None, false).len(), 1);
+    let mut defensive = analysis(json!({"kind":"cp","value":-90}), vec!["a2e6"]);
+    defensive.plies[0].class = openply_core::MoveClass::Inaccuracy;
+    assert_eq!(
+        generate_from_analysis(&game, &defensive, None, false).len(),
+        1
+    );
+    defensive.plies[0].class = openply_core::MoveClass::Good;
+    assert!(generate_from_analysis(&game, &defensive, None, false).is_empty());
 
     let mut opponent_game = game.clone();
     opponent_game.user_color = Some(openply_core::Color::Black);
@@ -130,12 +138,14 @@ fn a_back_rank_mate_is_tagged_from_the_existing_motif_detector() {
 fn a_picked_error_from_a_level_position_is_a_single_move_drill() {
     let fen = fen_after(SAMPLE, "e8d7");
     let game = game(&fen, "a2b3");
-    // Not a clear win, so the automatic generator skips it, but the user can still train it.
     let level = analysis(
         json!({"kind":"cp","value":80}),
         vec!["a2e6", "d7d8", "f7f8"],
     );
-    assert!(generate_from_analysis(&game, &level, None, false).is_empty());
+    assert_eq!(
+        generate_from_analysis(&game, &level, None, false)[0].moves,
+        ["a2e6"]
+    );
     let evals = evals(
         &fen,
         vec![

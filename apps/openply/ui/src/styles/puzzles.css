@@ -203,3 +203,20 @@
   .puzzle-line ol { max-height: none; }
   .puzzle-notice { min-height: 20px; }
 }
+
+.drill-settings { display: grid; gap: 12px; }
+.drill-settings label, .drill-settings summary { font-size: 13px; font-weight: 650; }
+.drill-settings select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px;
+  border: 1px solid #736f69;
+  border-radius: 6px;
+  background: #383532;
+  color: #fff;
+  font: inherit;
+}
+.drill-settings summary { cursor: pointer; color: #c8c4bf; }
+.drill-settings details[open] summary { margin-bottom: 10px; }
+.drill-original strong { color: #ffbf78; }
