@@ -26,7 +26,8 @@ pub fn generate_from_analysis(
         .plies
         .iter()
         .filter(|ply| selected_side(game, ply.color, include_opponent))
-        .filter_map(|ply| puzzle_for_ply(game, analysis, evals, ply, Rule::Automatic))
+        .filter(|ply| ply.class.retry_eligible())
+        .filter_map(|ply| puzzle_for_ply(game, analysis, evals, ply))
         .collect()
 }
 
@@ -43,7 +44,7 @@ pub enum NotAPuzzle {
 
 /// The puzzle for one move the user chose to train ("Add to training" in the review).
 ///
-/// Looser than the automatic generator: any inaccuracy, mistake, miss or blunder qualifies, not
+/// As in automatic training, any inaccuracy, mistake, miss or blunder qualifies, not
 /// only those made from a clearly winning position. When the position was not a clear win, the
 /// follow-up is not forcing, so the drill is the single better move, and any stored engine line
 /// within 50cp of the best is accepted too.
@@ -58,21 +59,10 @@ pub fn puzzle_for_move(
         .iter()
         .find(|p| p.ply == ply)
         .ok_or(NotAPuzzle::NoSuchMove)?;
-    if !matches!(
-        entry.class,
-        MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder | MoveClass::Miss
-    ) {
+    if !entry.class.retry_eligible() {
         return Err(NotAPuzzle::NotAnError);
     }
-    puzzle_for_ply(game, analysis, evals, entry, Rule::Manual).ok_or(NotAPuzzle::NoSolution)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Rule {
-    /// Mistakes, misses and blunders from a clearly winning position, with the forcing line.
-    Automatic,
-    /// Any error the user picked; a single-move drill unless the position was a clear win.
-    Manual,
+    puzzle_for_ply(game, analysis, evals, entry).ok_or(NotAPuzzle::NoSolution)
 }
 
 fn puzzle_for_ply(
@@ -80,18 +70,9 @@ fn puzzle_for_ply(
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
     ply: &openply_core::PlyAnalysis,
-    rule: Rule,
 ) -> Option<Puzzle> {
     let winning = clear_win(ply.score_before);
-    if rule == Rule::Automatic
-        && (!matches!(
-            ply.class,
-            MoveClass::Mistake | MoveClass::Blunder | MoveClass::Miss
-        ) || !winning)
-    {
-        return None;
-    }
-    if ply.best_pv.is_empty() {
+    if ply.best_pv.first().is_none_or(|best| best == &ply.uci) {
         return None;
     }
     let fen = fen_before(game, ply.ply)?;
@@ -128,6 +109,7 @@ fn puzzle_for_ply(
                 .iter()
                 .filter(|candidate| {
                     candidate.uci != best_uci
+                        && candidate.uci != ply.uci
                         && if winning {
                             equivalent_win(ply.score_before, candidate.score)
                         } else {
