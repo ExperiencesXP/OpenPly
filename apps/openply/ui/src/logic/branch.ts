@@ -40,9 +40,9 @@ function fromPlyLines(fen: string, depth: number, lines: PlyPosition['lines']): 
 /** Existing analysis of a mainline FEN, including the terminal position when it has no lines. */
 export function positionEvaluationAt(bundle: ReviewBundle, fen: string): PositionEvaluation | null {
   for (const [i, pos] of bundle.positions.entries()) {
-    if (pos.fen_before === fen) return fromPlyLines(fen, bundle.analysis.depth, pos.lines);
+    if (pos.fen_before === fen) return fromPlyLines(fen, pos.depth, pos.lines);
     if (pos.fen_after === fen && i === bundle.positions.length - 1) {
-      return { fen, depth: bundle.analysis.depth, lines: [] };
+      return { fen, depth: 0, lines: [] };
     }
   }
   return null;
@@ -52,13 +52,14 @@ export function positionEvaluationAt(bundle: ReviewBundle, fen: string): Positio
 export function positionEvaluationAfterLine(
   fen: string,
   line: PositionEvaluation['lines'][number],
-  depth: number,
+  _depth: number,
 ): PositionEvaluation {
   const pv = line.pv.slice(1);
   return {
     fen,
-    depth,
-    lines: [{ uci: pv[0] ?? '', score: negate(line.score), pv, depth: line.depth, nodes: null }],
+    // A continuation is a preview, not a search rooted at this FEN.
+    depth: 0,
+    lines: [{ uci: pv[0] ?? '', score: negate(line.score), pv, depth: 0, nodes: null }],
   };
 }
 

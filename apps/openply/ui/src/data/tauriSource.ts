@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LibraryFilters } from '../logic/library';
 import type {
@@ -213,6 +213,27 @@ export class TauriSource implements AppSource {
 
   cloudEvalFen(fen: string): Promise<PositionEvaluation | null> {
     return call<PositionEvaluation | null>('cloud_eval_fen', { fen });
+  }
+
+  private searchId = 0;
+
+  async analyseInfinite(fen: string, update: (ev: PositionEvaluation) => void, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    const id = ++this.searchId;
+    const updates = new Channel<PositionEvaluation | null>();
+    const stop = () => { void call<void>('stop_infinite', { id }).catch(() => {}); };
+    updates.onmessage = (ev) => {
+      // Registration can race a quick move or route change.
+      if (ev === null) {
+        if (signal.aborted) stop();
+        else signal.addEventListener('abort', stop, { once: true });
+      } else if (!signal.aborted) update(ev);
+    };
+    try {
+      await call<void>('analyse_infinite', { fen, id, updates });
+    } finally {
+      signal.removeEventListener('abort', stop);
+    }
   }
 
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
