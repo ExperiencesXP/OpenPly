@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineStatus } from '../data/appTypes';
-import { baseName, engineHealth, validateBoundaryMargin, validateDepths } from './engine';
+import { pastedEnginePath, stockfishSetup, baseName, engineHealth, validateBoundaryMargin, validateDepths } from './engine';
 
 const status = (over: Partial<EngineStatus> = {}): EngineStatus => ({
   path: 'C:\\sf\\stockfish.exe',
@@ -53,5 +53,21 @@ describe('validateBoundaryMargin', () => {
     expect(validateBoundaryMargin('-1').ok).toBe(false);
     expect(validateBoundaryMargin('abc').ok).toBe(false);
     expect(validateBoundaryMargin('').ok).toBe(false);
+  });
+});
+
+describe('engine setup', () => {
+  it('accepts Explorer paths and keeps spaces inside filenames', () => {
+    expect(pastedEnginePath('  "C:\\Chess Tools\\sf.exe"  ')).toBe('C:\\Chess Tools\\sf.exe');
+    expect(pastedEnginePath('/games/my engine')).toBe('/games/my engine');
+    expect(pastedEnginePath('""')).toBe('');
+    expect(pastedEnginePath('"unfinished')).toBe('"unfinished');
+  });
+
+  it('gives platform-specific installation steps and an upstream fallback', () => {
+    expect(stockfishSetup('Win32')).toContain('Copy as path');
+    expect(stockfishSetup('MacIntel')).toContain('brew install stockfish');
+    expect(stockfishSetup('Linux x86_64')).toContain('/usr/games/stockfish');
+    expect(stockfishSetup('')).toContain('stockfishchess.org/download');
   });
 });
