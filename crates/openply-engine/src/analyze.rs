@@ -301,7 +301,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
             to_search.push(index);
         }
 
-        if to_search.len() <= 2 {
+        if to_search.len() <= 1 {
             for index in to_search.into_iter().rev() {
                 if *cancel.borrow() {
                     return Err(EngineError::Cancelled);
@@ -759,6 +759,79 @@ pub async fn recheck_positions<E: GameEngine>(
         on_done(index);
     }
     Ok(out)
+}
+
+/// Run independent cold searches on the game's existing worker budget. Refill the
+/// first free slot and restore input order before handing results to the grader.
+pub async fn recheck_positions_parallel<E: GameEngine + 'static>(
+    mut engines: Vec<E>,
+    fens: &[String],
+    depth: u16,
+    multipv: u16,
+    cancel: watch::Receiver<bool>,
+    mut on_done: impl FnMut(usize),
+) -> Result<Vec<PositionEval>> {
+    if fens.is_empty() {
+        return Ok(Vec::new());
+    }
+    if engines.is_empty() {
+        return Err(EngineError::NotFound("no recheck worker".into()));
+    }
+    if engines.len() == 1 {
+        return recheck_positions(&mut engines[0], fens, depth, multipv, cancel, on_done).await;
+    }
+
+    let mut pending = fens.iter().enumerate();
+    let mut running = tokio::task::JoinSet::new();
+    let mut results = Vec::with_capacity(fens.len());
+    let mut failure = None;
+    loop {
+        while failure.is_none() && !engines.is_empty() {
+            let Some((index, fen)) = pending.next() else {
+                break;
+            };
+            if *cancel.borrow() {
+                failure = Some(EngineError::Cancelled);
+                break;
+            }
+            let mut engine = engines.pop().expect("idle worker");
+            let fen = fen.clone();
+            let mut cancelled = cancel.clone();
+            running.spawn(async move {
+                engine.new_game().await?;
+                let eval = search_with_retry(
+                    &mut engine,
+                    &fen,
+                    SearchLimit::Depth(depth),
+                    multipv,
+                    &mut cancelled,
+                )
+                .await?;
+                Ok((engine, index, eval))
+            });
+        }
+        // Drain in-flight searches even on failure. Dropping a live UCI read
+        // could leave a late bestmove for the next borrower of that process.
+        match running.join_next().await {
+            None => break,
+            Some(Ok(Ok((engine, index, eval)))) => {
+                engines.push(engine);
+                on_done(results.len());
+                results.push((index, eval));
+            }
+            Some(err) => {
+                failure.get_or_insert(match err {
+                    Ok(Err(error)) => error,
+                    _ => EngineError::Crashed,
+                });
+            }
+        }
+    }
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    results.sort_unstable_by_key(|(index, _)| *index);
+    Ok(results.into_iter().map(|(_, eval)| eval).collect())
 }
 
 /// FENs of every position of a game: index 0 = start, index i = after ply i.
@@ -1359,6 +1432,55 @@ mod tests {
         }
         assert_eq!(pos_events, 11);
         assert_eq!(pass_events, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cold_rechecks_refill_idle_workers_and_preserve_order() {
+        let slow = CountingEngine::new(100, 10);
+        let fast = CountingEngine::new(10, 20);
+        let fens = three_positions();
+        let (_tx, cancel) = watch::channel(false);
+        let mut done = Vec::new();
+        let results = recheck_positions_parallel(
+            vec![fast.clone(), slow.clone()],
+            &fens,
+            24,
+            3,
+            cancel,
+            |i| done.push(i),
+        )
+        .await
+        .unwrap();
+        assert_eq!(done, vec![0, 1, 2]);
+        assert_eq!(slow.new_game_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(fast.new_game_calls.load(Ordering::SeqCst), 2);
+        for (eval, fen) in results.iter().zip(&fens) {
+            assert_eq!(&eval.fen, fen);
+            assert_eq!(eval.depth, 24);
+            assert_eq!(eval.lines.len(), 3);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelling_cold_rechecks_stops_in_flight_work() {
+        let engine = CountingEngine::new(100, 10);
+        let (tx, cancel) = watch::channel(false);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tx.send(true).unwrap();
+        });
+        let result = recheck_positions_parallel(
+            vec![engine.clone(); 2],
+            &three_positions(),
+            24,
+            3,
+            cancel,
+            |_| panic!(),
+        )
+        .await;
+        assert!(matches!(result, Err(EngineError::Cancelled)));
+        assert_eq!(engine.new_game_calls.load(Ordering::SeqCst), 2);
+        assert!(engine.calls.lock().unwrap().is_empty());
     }
 
     #[test]

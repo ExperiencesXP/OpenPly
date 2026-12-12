@@ -193,6 +193,7 @@ pub struct RecheckRequest<'a> {
     pub fens: &'a [String],
     pub depth: u16,
     pub multipv: u16,
+    pub max_engines: usize,
     pub engine_path: Option<&'a Path>,
 }
 
@@ -1001,6 +1002,8 @@ struct Run<'a> {
     plan_len: usize,
     total: usize,
     target: AnalysisDepth,
+    max_engines: usize,
+    check_turning_point: bool,
 }
 
 impl Run<'_> {
@@ -1195,6 +1198,9 @@ async fn handle_job(
         ladder: &ladder,
         offset,
         plan_len: plan.len(),
+        max_engines,
+        check_turning_point: progressive
+            && matches!(target, AnalysisDepth::Deep | AnalysisDepth::Maximum),
         total,
         target,
     };
@@ -1329,13 +1335,30 @@ async fn on_progress(context: &Context, run: &Run<'_>, pace: &mut Pace, progress
     }
 }
 
-/// Positions (indices into the game's evals) behind grades that sit on a loss-band boundary and are
-/// not yet evaluated at `depth`: the position before and the position after each such move. An
-/// eval already that deep (a cloud eval, an earlier re-check) is left alone, and so is a closing
-/// position, which has no lines to search.
-fn boundary_positions(analysis: &GameAnalysis, evals: &GameEvals, depth: u16) -> Vec<usize> {
+/// Check both sides of borderline grades. Interactive deeper reviews also
+/// verify the largest turning point, adding at most two nonterminal searches.
+fn recheck_indices(
+    analysis: &GameAnalysis,
+    evals: &GameEvals,
+    depth: u16,
+    check_turning_point: bool,
+) -> Vec<usize> {
+    let turning_point = if check_turning_point {
+        analysis
+            .plies
+            .iter()
+            .filter(|ply| ply.turning_point)
+            .max_by(|a, b| a.ep_loss.total_cmp(&b.ep_loss))
+    } else {
+        None
+    };
     let mut out = std::collections::BTreeSet::new();
-    for ply in analysis.plies.iter().filter(|ply| ply.boundary.is_some()) {
+    for ply in analysis
+        .plies
+        .iter()
+        .filter(|ply| ply.boundary.is_some())
+        .chain(turning_point)
+    {
         let ply = usize::from(ply.ply);
         for index in [ply.saturating_sub(1), ply] {
             if let Some(eval) = evals.positions.get(index)
@@ -1376,7 +1399,7 @@ async fn recheck_boundaries(
     let Some(analysis) = analysis else {
         return;
     };
-    let indices = boundary_positions(&analysis, &evals, depth);
+    let indices = recheck_indices(&analysis, &evals, depth, run.check_turning_point);
     if indices.is_empty() {
         return;
     }
@@ -1393,6 +1416,7 @@ async fn recheck_boundaries(
     let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<usize>();
     let request = RecheckRequest {
         fens: &fens,
+        max_engines: run.max_engines,
         depth,
         multipv,
         engine_path,
@@ -1853,12 +1877,32 @@ mod tests {
         }
         analysis.plies[1].boundary = Some(on_edge);
         // Ply 2 reads position 1 (before) and position 2 (after).
-        assert_eq!(boundary_positions(&analysis, &evals, 24), vec![1, 2]);
+        assert_eq!(recheck_indices(&analysis, &evals, 24, false), vec![1, 2]);
         // A cloud eval already past the re-check depth is not searched again.
         evals.positions[1].depth = 27;
-        assert_eq!(boundary_positions(&analysis, &evals, 24), vec![2]);
+        assert_eq!(recheck_indices(&analysis, &evals, 24, false), vec![2]);
         analysis.plies[1].boundary = None;
-        assert!(boundary_positions(&analysis, &evals, 24).is_empty());
+        assert!(recheck_indices(&analysis, &evals, 24, false).is_empty());
+    }
+
+    #[test]
+    fn only_the_largest_turning_point_gets_extra_work() {
+        let game = testing::game();
+        let mut evals = deep_evals(&game, 18);
+        let mut analysis = testing::grade(&game, &evals);
+        for ply in &mut analysis.plies {
+            ply.boundary = None;
+            ply.turning_point = false;
+        }
+        analysis.plies[0].turning_point = true;
+        analysis.plies[0].ep_loss = 0.3;
+        analysis.plies[1].turning_point = true;
+        analysis.plies[1].ep_loss = 0.6;
+        assert!(recheck_indices(&analysis, &evals, 24, false).is_empty());
+        assert_eq!(recheck_indices(&analysis, &evals, 24, true), vec![1, 2]);
+        evals.positions[1].depth = 24;
+        evals.positions[2].lines.clear();
+        assert!(recheck_indices(&analysis, &evals, 24, true).is_empty());
     }
 
     fn harness(settings: Settings, delay: Option<Duration>) -> Harness {
