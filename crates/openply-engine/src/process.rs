@@ -172,6 +172,54 @@ impl Engine {
         }
     }
 
+    /// Stream exact, same-depth PVs from a dedicated search. Consuming the engine
+    /// makes cancellation by dropping this future safe even mid-search.
+    pub async fn analyse_infinite(
+        mut self,
+        fen: &str,
+        mut publish: impl FnMut(PositionEval) -> bool,
+    ) -> Result<()> {
+        let position = board::parse(fen).map_err(EngineError::InvalidPosition)?;
+        if board::is_terminal(&position) {
+            return Ok(());
+        }
+        self.send("setoption name MultiPV value 3")?;
+        self.send(format!("position fen {}", fen.trim()))?;
+        self.send("go infinite")?;
+
+        let mut best = [None, None, None];
+        loop {
+            match self.rx.recv().await.ok_or(EngineError::Crashed)? {
+                EngineMessage::Info(info) => {
+                    let Some(depth) = info.depth.filter(|d| *d > 0) else {
+                        continue;
+                    };
+                    if !record_line(&mut best, info)
+                        || best[0].as_ref().is_none_or(|line| line.depth != depth)
+                    {
+                        continue;
+                    }
+                    let lines = best
+                        .iter()
+                        .flatten()
+                        .filter(|line| line.depth == depth)
+                        .cloned()
+                        .collect();
+                    if !publish(PositionEval {
+                        fen: fen.to_string(),
+                        depth,
+                        lines,
+                        source: Some(openply_core::Backend::Desktop),
+                    }) {
+                        return Ok(());
+                    }
+                }
+                EngineMessage::BestMove { .. } => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+
     /// Analyse one position (FEN) to the limit with `multipv` lines. Scores are from the side to
     /// move. Bound-only scores are never returned as final. `ucinewgame` is NOT sent between
     /// positions of the same game, so the hash carries over (faster game analysis).
@@ -229,7 +277,9 @@ impl Engine {
                 result => result?,
             };
             match message {
-                EngineMessage::Info(info) => record_line(&mut best, info),
+                EngineMessage::Info(info) => {
+                    record_line(&mut best, info);
+                }
                 EngineMessage::BestMove { uci, .. } => bestmove = Some(uci),
                 _ => {}
             }
@@ -438,20 +488,20 @@ fn search_timeout(limit: SearchLimit) -> Duration {
 
 /// Keep the deepest final (non-bound) line per multi-PV index; ties replace, so the last report at
 /// a given depth wins.
-fn record_line(best: &mut [Option<Line>], info: InfoLine) {
+fn record_line(best: &mut [Option<Line>], info: InfoLine) -> bool {
     if info.bound.is_some() || !info.is_final_score() {
-        return;
+        return false;
     }
     let index = usize::from(info.multipv.max(1)) - 1;
     let Some(slot) = best.get_mut(index) else {
-        return;
+        return false;
     };
     let depth = info.depth.unwrap_or(0);
     if slot.as_ref().is_some_and(|existing| existing.depth > depth) {
-        return;
+        return false;
     }
     let (Some(score), Some(first)) = (info.score, info.pv.first()) else {
-        return;
+        return false;
     };
     *slot = Some(Line {
         uci: first.clone(),
@@ -460,6 +510,7 @@ fn record_line(best: &mut [Option<Line>], info: InfoLine) {
         depth,
         nodes: info.nodes,
     });
+    true
 }
 
 async fn writer_loop(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<String>) {
@@ -887,6 +938,37 @@ mod tests {
             poisoned: false,
         };
         (engine, writer_rx, read_tx)
+    }
+
+    #[tokio::test]
+    async fn infinite_stream_tracks_the_principal_line_before_bestmove() {
+        let (engine, mut commands, responses) = channel_engine();
+        let mut updates = Vec::new();
+        for line in [
+            "info depth 6 seldepth 18 score cp 10 pv e2e4",
+            "info depth 8 score cp 30 lowerbound pv e2e4",
+            "info depth 7 multipv 2 score cp 5 pv d2d4",
+            "info depth 5 score cp 5 pv a2a3",
+            "info depth 7 score cp 15 pv e2e4",
+            "info depth 8 score cp 20 pv g1f3",
+        ] {
+            responses.send(EngineMessage::Info(info(line))).unwrap();
+        }
+        drop(responses);
+        engine
+            .analyse_infinite(openply_core::START_FEN, |eval| {
+                updates.push((eval.depth, eval.lines.len()));
+                eval.depth < 8
+            })
+            .await
+            .unwrap();
+        assert_eq!(updates, [(6, 1), (7, 2), (8, 1)]);
+        assert_eq!(
+            commands.try_recv().unwrap(),
+            "setoption name MultiPV value 3"
+        );
+        assert!(commands.try_recv().unwrap().starts_with("position fen "));
+        assert_eq!(commands.try_recv().unwrap(), "go infinite");
     }
 
     #[tokio::test]

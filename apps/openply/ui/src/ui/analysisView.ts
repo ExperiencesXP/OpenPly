@@ -4,6 +4,7 @@ import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, ReviewSettings, Score } from '../data/types';
 import { AnalysisTree, normaliseFen, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
+import { LiveSearch } from '../logic/liveSearch';
 import { makeBranchFeedback } from '../logic/branch';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import { formatRoute, type Route } from '../logic/router';
@@ -113,6 +114,8 @@ export class AnalysisView {
   private orientation: Color = 'w';
   private reviewMode = false;
   private engineOn = true;
+  private infinite = false;
+  private readonly live = new LiveSearch();
   private active = false;
   private built = false;
   private evals = new Map<string, NodeEval>();
@@ -151,6 +154,9 @@ export class AnalysisView {
             <label class="an-switch" title="Use the local engine when the cloud and tablebases have no answer">
               <input type="checkbox" id="anEngine" checked><span class="an-switch-track" aria-hidden="true"></span><span>Engine</span>
             </label>
+            ${this.deps.source.analyseInfinite ? `<label class="an-switch" title="Keep analysing the current position locally until stopped">
+              <input type="checkbox" id="anInfinite"><span class="an-switch-track" aria-hidden="true"></span><span>Infinite</span>
+            </label>` : ''}
             <button class="icon-btn" data-an="compare" aria-label="Compare engines" title="Compare engines">${icons.columns(20)}</button>
             <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
             <button class="icon-btn" data-an="editBoard" aria-label="Edit board" title="Edit board">${icons.edit(20)}</button>
@@ -263,7 +269,10 @@ export class AnalysisView {
   setActive(active: boolean, route?: Extract<Route, { name: 'analysis' }>): void {
     const entered = active && !this.active;
     this.active = active;
-    if (!active) return;
+    if (!active) {
+      this.live.stop();
+      return;
+    }
     if (!this.built) this.build();
     if (route?.fen) {
       const tree = treeFromText(route.fen);
@@ -354,7 +363,7 @@ export class AnalysisView {
     }
     if (target.closest('[data-study-lines]')) {
       const node = this.tree.current;
-      const ev = this.evals.get(node.fen);
+      const ev = this.displayedEval(node.fen);
       if (!ev) return;
       const turn = node.fen.split(' ')[1] === 'w' ? 'w' : 'b';
       const lines = ev.evaluation.lines.slice(0, 3).map(line => ({
@@ -484,8 +493,14 @@ export class AnalysisView {
     if (t.id === 'anReview') {
       this.reviewMode = t.checked;
       this.render();
+    } else if (t.id === 'anInfinite') {
+      this.infinite = t.checked;
+      if (this.infinite) this.engineOn = true;
+      this.render();
     } else if (t.id === 'anEngine') {
       this.engineOn = t.checked;
+      if (!this.engineOn) this.infinite = false;
+      else this.failed.clear();
       if (!this.engineOn) this.queue = this.queue.filter((j) => !this.needsLocal(j.fen));
       this.render();
     } else if (t.id === 'anFen') {
@@ -714,7 +729,7 @@ export class AnalysisView {
       for (const n of [...line.slice(at + 1, at + 1 + REVIEW_LOOKAHEAD), ...line.slice(0, at).reverse()]) wanted.push(n.fen);
     }
     const jobs = [...new Set(wanted)]
-      .filter((fen) => !this.evals.has(fen) && !this.failed.has(fen))
+      .filter((fen) => !(this.infinite && fen === current.fen) && !this.evals.has(fen) && !this.failed.has(fen))
       .map((fen) => ({ fen, depth: LOCAL_DEPTH }));
     const deep = this.queue.filter((j) => j.depth > LOCAL_DEPTH);
     this.queue = [...deep.filter((j) => j.fen === current.fen), ...jobs, ...deep.filter((j) => j.fen !== current.fen)];
@@ -737,7 +752,10 @@ export class AnalysisView {
     try {
       const result = await this.evaluate(job.fen, job.depth);
       if (result) {
-        this.evals.set(job.fen, result);
+        const previous = this.evals.get(job.fen);
+        if (!previous || result.source === 'tablebase' || result.evaluation.depth >= previous.evaluation.depth) {
+          this.evals.set(job.fen, result);
+        }
         this.grades.clear();
       } else {
         this.failed.add(job.fen);
@@ -756,7 +774,10 @@ export class AnalysisView {
   private async evaluate(fen: string, depth: number): Promise<NodeEval | null> {
     const src = this.deps.source;
     if (depth > LOCAL_DEPTH && src.analysePosition) {
-      return { evaluation: await src.analysePosition(fen, depth), source: 'local' };
+      const evaluation = src.analysePositionExact
+        ? await src.analysePositionExact(fen, depth)
+        : await src.analysePosition(fen, depth);
+      return { evaluation, source: 'local' };
     }
     if (this.tablebaseEligible(fen)) {
       const report = await this.readTablebase(fen);
@@ -827,9 +848,37 @@ export class AnalysisView {
 
   /* ----------------------------------------------------------------- render */
 
+  private displayedEval(fen: string): NodeEval | undefined {
+    const evaluation = this.live.evaluation;
+    if (evaluation?.fen === fen) return { evaluation, source: 'local' };
+    // Never label a cached result as the depth of a newly started search.
+    return this.live.running ? undefined : this.evals.get(fen);
+  }
+
+  private refreshLive(): void {
+    const ev = this.live.evaluation;
+    if (ev) {
+      const previous = this.evals.get(ev.fen);
+      if (!previous || (previous.source !== 'tablebase' && previous.evaluation.depth <= ev.depth)) {
+        this.evals.set(ev.fen, { evaluation: ev, source: 'local' });
+        this.grades.clear();
+      }
+      this.board.arrows(ev.lines.slice(0, 2).map((line) => line.uci));
+      this.renderEvalBar(this.displayedEval(ev.fen));
+      if (this.reviewMode) {
+        this.renderCoach();
+        this.renderMoves();
+      }
+    }
+    this.renderEngine();
+  }
+
   private render(schedule = true): void {
     if (!this.built || !this.active) return;
     const node = this.tree.current;
+    const toggle = this.host.querySelector<HTMLInputElement>('#anInfinite');
+    if (toggle) toggle.checked = this.infinite;
+    this.live.follow(this.deps.source, this.infinite ? node.fen : null, () => this.refreshLive());
     this.comparePanel.setFen(node.fen);
     const root = this.$('analysisRoot');
     root.dataset['review'] = this.reviewMode ? 'on' : 'off';
@@ -838,7 +887,7 @@ export class AnalysisView {
     const fenInput = this.$('anFen') as HTMLInputElement;
     if (document.activeElement !== fenInput) fenInput.value = node.fen;
     this.board.set(node.fen, this.orientation, node.uci ? [node.uci.slice(0, 2), node.uci.slice(2, 4)] : null);
-    const ev = this.evals.get(node.fen);
+    const ev = this.displayedEval(node.fen);
     this.board.arrows(ev ? ev.evaluation.lines.slice(0, 2).map((l) => l.uci) : []);
     this.renderEvalBar(ev);
     this.renderEngine();
@@ -869,7 +918,7 @@ export class AnalysisView {
   private renderEngine(): void {
     const el = this.$('anEngineCard');
     const node = this.tree.current;
-    const ev = this.evals.get(node.fen);
+    const ev = this.displayedEval(node.fen);
     const busy = this.inFlight === node.fen;
     const score = this.whiteScore(ev);
     const depth = ev && ev.source !== 'tablebase' && ev.evaluation.depth > 0 ? ` · depth ${ev.evaluation.depth}` : '';
@@ -884,14 +933,16 @@ export class AnalysisView {
           return `<li><b class="an-score">${ev.source === 'tablebase' ? escapeHtml(this.tablebaseLabel(node.fen)) : formatScore(white)}</b><span class="an-pv">${moves || '<i>No moves</i>'}</span></li>`;
         }).join('')
       : '';
-    const status = busy
-      ? '<p class="an-muted">Evaluating…</p>'
-      : !ev && this.failed.has(node.fen)
-        ? `<p class="an-muted">${this.engineOn ? 'No evaluation available for this position.' : 'Not in the cloud. Turn the engine on to analyse it here.'}</p>`
-        : !ev && !this.engineOn && !this.settings().cloud_evals
-          ? '<p class="an-muted">Turn on the engine, or cloud evaluations in Settings, to evaluate positions.</p>'
-          : '';
-    const canDeeper = !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
+    const status = this.infinite
+      ? `<p class="an-muted">${this.live.running ? 'Analysing continuously…' : escapeHtml(this.live.error || 'Search finished.')}</p>`
+      : busy
+        ? '<p class="an-muted">Evaluating…</p>'
+        : !ev && this.failed.has(node.fen)
+          ? `<p class="an-muted">${this.engineOn ? 'No evaluation available for this position.' : 'Not in the cloud. Turn the engine on to analyse it here.'}</p>`
+          : !ev && !this.engineOn && !this.settings().cloud_evals
+            ? '<p class="an-muted">Turn on the engine, or cloud evaluations in Settings, to evaluate positions.</p>'
+            : '';
+    const canDeeper = !this.infinite && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
     el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : 'Evaluation'}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="Analyse with the local engine to depth ${DEEP_DEPTH}">${icons.deepen(14)}<span>Deeper</span></button>` : ''}</header>${lines ? `<ol class="an-lines">${lines}</ol><button class="chip-btn" data-study-lines>Preview lines</button>` : ''}${status}`;
   }
 

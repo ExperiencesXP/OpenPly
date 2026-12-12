@@ -413,6 +413,8 @@ pub struct Backend {
     insights_cache: openply_insights::InsightsCache,
     /// One engine comparison at a time: each one starts two engine processes with their own hash.
     compare_gate: tokio::sync::Semaphore,
+    /// Only the visible board owns an unbounded search.
+    live_search: tokio::sync::watch::Sender<Option<u32>>,
 }
 
 impl Backend {
@@ -479,6 +481,7 @@ impl Backend {
             hash_mb,
             insights_cache: openply_insights::InsightsCache::new(),
             compare_gate: tokio::sync::Semaphore::new(1),
+            live_search: tokio::sync::watch::Sender::new(None),
         })
     }
 
@@ -1118,6 +1121,51 @@ impl Backend {
             .as_ref()
             .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
+    pub fn stop_infinite(&self, id: u32) {
+        self.live_search.send_if_modified(|active| {
+            if *active != Some(id) {
+                return false;
+            }
+            *active = None;
+            true
+        });
+    }
+
+    /// Keep long-running searches off the shared pool so they cannot starve grading.
+    /// A None update acknowledges registration, even if engine startup is slow.
+    pub async fn analyse_infinite(
+        &self,
+        id: u32,
+        fen: &str,
+        publish: impl Fn(Option<PositionEval>) -> bool,
+    ) -> Result<(), AppError> {
+        let path = self.engine.chosen().ok_or_else(|| {
+            AppError::Engine("Choose a local engine in Settings first.".to_string())
+        })?;
+        self.live_search.send_replace(Some(id));
+        let mut active = self.live_search.subscribe();
+        if !publish(None) {
+            self.stop_infinite(id);
+            return Ok(());
+        }
+        let search = async {
+            let engine = Engine::start(EngineConfig {
+                path,
+                threads: resolve_threads(self.settings.get().engine_threads, max_threads()),
+                hash_mb: self.hash_mb,
+                options: Vec::new(),
+            })
+            .await?;
+            engine.analyse_infinite(fen, |ev| publish(Some(ev))).await
+        };
+        let result = tokio::select! {
+            _ = active.wait_for(|current| *current != Some(id)) => Ok(()),
+            result = search => result,
+        };
+        self.stop_infinite(id);
+        result.map_err(AppError::from)
     }
 
     /// Exact-depth variant of [`Self::analyse_position`] for depth studies: the requested depth
