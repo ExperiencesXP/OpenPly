@@ -499,7 +499,7 @@ export class Shell {
     if (!this.source.updaterCheck) return;
     try {
       const st = this.review.store.state.settings;
-      const mode = st.update_mode === 'releases' ? 'releases' : 'branch';
+      const mode = st.update_mode === 'branch' ? 'branch' : 'releases';
       const branch = st.update_branch?.trim() || 'main';
       const check = await this.source.updaterCheck(mode, branch);
       if (check.status === 'update_available') {

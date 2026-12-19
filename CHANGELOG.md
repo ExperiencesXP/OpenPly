@@ -18,6 +18,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Optional local neural read-aloud TTS (verified Hugging Face voice models served via the
   `openply-voice:` protocol) and optional Ply Link native messaging host (`openply-link`).
 - Signed/checksum-verified in-app updater defaulting to public GitHub Releases (`SHA256SUMS.txt`
-  verification before installer staging and launch).
+  verification before installer staging and launch) with graceful GitHub API rate-limit handling.
 - Cross-platform desktop installers (Windows NSIS/MSI, Linux `.deb`/AppImage, macOS `.dmg`) with
   full icon sets, `LICENSE` (`AGPL-3.0-or-later`), and `THIRD_PARTY_NOTICES.md`.

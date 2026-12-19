@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+repository.workspace = true
 [dependencies]
 openply-core = { workspace = true }
 openply-analysis = { workspace = true }

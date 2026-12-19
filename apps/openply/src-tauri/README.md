@@ -213,11 +213,11 @@ Every directive in `app.security.csp` (`tauri.conf.json`) is scoped to a concret
 | --- | --- |
 | `default-src 'self'` | Baseline: only assets embedded in the app origin are allowed unless widened below. |
 | `script-src 'self' 'wasm-unsafe-eval'` | Bundled ES modules (`'self'`) plus WebAssembly compilation (`'wasm-unsafe-eval'`, not `'unsafe-eval'`) required by `onnxruntime-web` and `phonemizer` (eSpeak NG) for local neural read-aloud TTS. |
-| `worker-src 'self' blob:` | The UI's module Web Worker (`ui/src/tts/worker.ts`) and `blob:` workers spawned internally by `onnxruntime-web` multi-threaded WASM and `phonemizer`. |
+| `worker-src 'self' blob:` | The UI's module Web Workers (`ui/src/tts/worker.ts` and `ui/src/maia/worker.ts`) and `blob:` workers spawned internally by `onnxruntime-web` multi-threaded WASM and `phonemizer`. |
 | `img-src 'self' data:` | Bundled chess pieces and UI artwork (`'self'`), inline SVG board pattern (`styles/board.css`), and `data:image/svg+xml` rendering in `ui/src/ui/shareImage.ts`. |
 | `style-src 'self' 'unsafe-inline'` | Bundled stylesheets (`'self'`) plus dynamic inline `style="..."` attributes used by Chessground piece transforms, eval bars, and progress tracks. |
 | `font-src 'self' data:` | Bundled/system fonts (`'self'`) and inlined `data:` font assets if produced by Vite. |
-| `connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost` | `'self'` lets the speech worker `fetch()` bundled `.wasm`/`.data` files; `ipc:` / `http://ipc.localhost` is Tauri 2's IPC transport across macOS/Linux/Windows; `openply-voice:` / `http://openply-voice.localhost` is the read-only custom protocol (`src/voice_models.rs`) serving verified local voice models from `<data dir>/voices/`. |
+| `connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost openply-maia: http://openply-maia.localhost` | `'self'` lets the speech and Maia workers `fetch()` bundled `.wasm`/`.data` files; `ipc:` / `http://ipc.localhost` is Tauri 2's IPC transport across macOS/Linux/Windows; `openply-voice:` / `http://openply-voice.localhost` is the read-only custom protocol (`src/voice_models.rs`) serving verified local voice models from `<data dir>/voices/`; `openply-maia:` / `http://openply-maia.localhost` serves verified local Maia models. |
 | `frame-src 'none'` | Blocks nested `<iframe>` creation. |
 | `object-src 'none'` | Blocks `<object>`, `<embed>`, and `<applet>` plugin sinks. |
 | `base-uri 'self'` | Prevents `<base href>` hijacking of relative URLs. |

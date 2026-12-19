@@ -53,7 +53,7 @@ pub const KEY_BOUNDARY_MARGIN: &str = "grading.boundary_margin_pct";
 pub const MAX_BOUNDARY_MARGIN_PCT: f64 = 5.0;
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
-/// In-app updater mode (`releases` or `branch`). Default `branch`.
+/// In-app updater mode (`releases` or `branch`). Default `releases`.
 pub const KEY_UPDATE_MODE: &str = "updater.mode";
 /// Git branch tracked in `branch` update mode. Default `"main"`.
 pub const KEY_UPDATE_BRANCH: &str = "updater.branch";
@@ -735,7 +735,7 @@ impl Settings {
         self.cloud_import_evals.unwrap_or(false)
     }
 
-    /// Effective updater source (`releases` or `branch`). Defaults to `branch`.
+    /// Effective updater source (`releases` or `branch`). Defaults to `releases`.
     pub fn effective_update_mode(&self) -> UpdateMode {
         self.update_mode.unwrap_or_default()
     }

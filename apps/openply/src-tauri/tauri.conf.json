@@ -43,12 +43,13 @@
     "active": true,
     "targets": "all",
     "publisher": "OpenPly Contributors",
+    "category": "Education",
     "homepage": "https://github.com/ExperiencesXP/OpenPly",
     "license": "AGPL-3.0-or-later",
+    "licenseFile": "../../../LICENSE",
     "copyright": "Copyright © OpenPly Contributors",
-    "category": "BoardGame",
     "shortDescription": "Local-first chess game review and training",
-    "longDescription": "OpenPly reviews your finished chess games on your own machine: archive, local UCI engine analysis, coach notes, puzzles and practice, without sending anything to a server.",
+    "longDescription": "OpenPly reviews your finished chess games on your own machine: archive, local UCI engine analysis, coach notes, insights, puzzles and practice, without sending anything to a server.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -66,7 +67,7 @@
     },
     "linux": {
       "deb": {
-        "section": "games",
+        "section": "education",
         "priority": "optional"
       }
     },
