@@ -31,6 +31,7 @@ jobs:
   # tagged source (also on a manual run started from a branch).
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       sha: ${{ steps.meta.outputs.sha }}
@@ -89,12 +90,16 @@ jobs:
   build-windows:
     needs: verify
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.verify.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -125,6 +130,7 @@ jobs:
   build-linux:
     needs: verify
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -135,6 +141,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -176,6 +185,7 @@ jobs:
     needs: verify
     if: ${{ vars.OPENPLY_MACOS == 'true' }}
     runs-on: macos-latest
+    timeout-minutes: 105
     strategy:
       fail-fast: true
       matrix:
@@ -212,6 +222,9 @@ jobs:
           ref: ${{ needs.verify.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -318,6 +331,7 @@ jobs:
     # build-macos is skipped unless OPENPLY_MACOS is on; a skipped job must not hold back a release.
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
