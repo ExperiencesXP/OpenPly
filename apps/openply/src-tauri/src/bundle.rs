@@ -390,13 +390,9 @@ mod tests {
         assert_eq!(first.eco.as_deref(), Some("A00"));
         assert_eq!(first.name, "Barnes Opening");
         assert_eq!(first.family, "Barnes Opening");
-        // Unnamed book positions inherit the last named opening until the mate.
+        // 1...e5 continues the Barnes Opening. The book excludes lines ending in mate.
         assert_eq!(bundle.openings[2].as_ref(), Some(first));
-        assert_eq!(bundle.openings[3].as_ref(), Some(first));
-        assert_eq!(
-            bundle.openings[4].as_ref().unwrap().name,
-            "Barnes Opening: Fool's Mate"
-        );
+        assert!(bundle.openings[3..].iter().all(Option::is_none));
     }
 
     #[test]
