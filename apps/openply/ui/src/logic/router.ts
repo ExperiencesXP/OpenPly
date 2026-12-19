@@ -5,6 +5,7 @@ import { isPlayerPlatform, type PlayerIdentity } from './player';
 export type Route =
   | { name: 'library'; player?: string }
   | ({ name: 'player' } & PlayerIdentity)
+  | { name: 'opening'; opening: string }
   | { name: 'review'; gameId: string; ply?: number }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
@@ -12,7 +13,7 @@ export type Route =
   | { name: 'train'; section?: string; repertoireId?: string }
   | { name: 'settings'; section?: string };
 
-export const ROUTE_NAMES = ['library', 'player', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
+export const ROUTE_NAMES = ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
 export type RouteName = (typeof ROUTE_NAMES)[number];
 
 export const DEFAULT_ROUTE: Route = { name: 'library' };
@@ -29,6 +30,11 @@ export function parseRoute(hash: string): Route {
       if (parts.length !== 3 || !platform || !isPlayerPlatform(platform) || !rawUsername) return DEFAULT_ROUTE;
       const username = safeDecode(rawUsername).trim();
       return username ? { name: 'player', platform, username } : DEFAULT_ROUTE;
+    }
+    case 'opening': {
+      // The name is one encoded segment; a stray `/` in an unencoded link still belongs to it.
+      const opening = safeDecode(parts.slice(1).join('/')).trim();
+      return opening ? { name: 'opening', opening } : DEFAULT_ROUTE;
     }
     case 'review': {
       const id = parts.slice(1).join('/');
@@ -84,6 +90,8 @@ export function formatRoute(route: Route): string {
   switch (route.name) {
     case 'player':
       return `#/player/${route.platform}/${encodeURIComponent(route.username)}`;
+    case 'opening':
+      return `#/opening/${encodeURIComponent(route.opening)}`;
     case 'review':
       return `#/review/${encodeURIComponent(route.gameId)}${route.ply != null ? `?ply=${route.ply}` : ''}`;
     case 'import': {

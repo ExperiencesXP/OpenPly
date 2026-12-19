@@ -650,13 +650,13 @@ export class LibraryView {
     for (const node of this.nodes.values()) {
       const isStop = Number(node.dataset['index']) === this.focusIndex;
       hasStop ||= isStop;
-      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link').forEach((el) => {
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => {
         el.tabIndex = isStop ? 0 : -1;
       });
     }
     if (!hasStop) {
       const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link').forEach((el) => (el.tabIndex = 0));
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -834,7 +834,9 @@ export class LibraryView {
     const statusHtml = `<span class="lr-status">${this.reviewChip(row)}${this.statusChip(a, row)}</span>`;
     const openInner = origin
       ? `${origin.ply > 0 ? `Ply ${origin.ply} from ` : 'Start position of '}<button class="lr-origin-link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="Open the game this practice started from"><span class="lr-origin-full">${escapeHtml(originFull)}</span><span class="lr-origin-short">${escapeHtml(originShort)}</span></button>`
-      : escapeHtml(opening ?? 'Opening unknown');
+      : opening
+        ? `<a class="lr-opening-link" href="${formatRoute({ name: 'opening', opening })}" aria-label="Opening profile for ${escapeHtml(opening)}">${escapeHtml(opening)}</a>`
+        : 'Opening unknown';
     const openTitle = originText ?? opening ?? '';
     node.innerHTML = this.compact
       ? `${link}${selBox}${resHtml}${whoHtml}${accHtml}${actions}

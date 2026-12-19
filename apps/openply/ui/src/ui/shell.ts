@@ -12,6 +12,7 @@ import { InsightsView } from './insightsView';
 import { insightsIcon } from './insightsIcon';
 import { LibraryView } from './library';
 import { PlayerView } from './playerView';
+import { OpeningView } from './openingView';
 import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
 import { TrainView } from './train';
@@ -22,6 +23,7 @@ const NAV_BAR_BELOW = 720;
 const TITLES: Record<RouteName, MessageKey> = {
   library: 'nav.library',
   player: 'nav.player',
+  opening: 'nav.opening',
   insights: 'nav.insights',
   train: 'nav.train',
   analysis: 'nav.analysis',
@@ -41,6 +43,7 @@ export class Shell {
   readonly review: ReviewApp;
   private library!: LibraryView;
   private player!: PlayerView;
+  private opening!: OpeningView;
   private importView!: ImportView;
   private insights!: InsightsView;
   private train!: TrainView;
@@ -82,6 +85,7 @@ export class Shell {
         <div class="views" id="views">
           <section class="view" id="view-library" data-view="library" hidden></section>
           <section class="view" id="view-player" data-view="player" hidden></section>
+          <section class="view" id="view-opening" data-view="opening" hidden></section>
           <section class="view" id="view-insights" data-view="insights" hidden></section>
           <section class="view" id="view-train" data-view="train" hidden></section>
           <section class="view" id="view-analysis" data-view="analysis" hidden aria-label="${t('nav.analysisBoard')}"></section>
@@ -90,7 +94,7 @@ export class Shell {
           <section class="view" id="view-settings" data-view="settings" hidden></section>
         </div>
       </div>`;
-    for (const name of ['library', 'player', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
+    for (const name of ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
     }
     const nav = {
@@ -100,6 +104,7 @@ export class Shell {
         this.library.reload();
         this.insights.invalidate();
         this.player.refresh();
+        this.opening.refresh();
       },
     };
     this.review = new ReviewApp(this.view('review'), source, this.live, nav);
@@ -120,6 +125,7 @@ export class Shell {
       getSettings: () => this.review.store.state.settings,
     });
     this.player = new PlayerView(this.view('player'), source, this.accounts, (route) => this.navigate(route), () => this.insights.invalidate());
+    this.opening = new OpeningView(this.view('opening'), source, this.accounts, (route) => this.navigate(route));
     this.importView = new ImportView(this.view('import'), {
       source,
       accounts: this.accounts,
@@ -128,6 +134,7 @@ export class Shell {
         this.library.reload();
         this.insights.invalidate();
         this.player.refresh();
+        this.opening.refresh();
       },
       toast,
     });
@@ -259,6 +266,7 @@ export class Shell {
     if (route.name === 'review') this.review.open(route.gameId, route.ply);
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);
+    this.opening.setActive(route.name === 'opening' ? route.opening : null);
     this.insights.setActive(route.name === 'insights');
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
     if (route.name === 'train' && route.section === 'practice' && route.repertoireId) {
@@ -273,6 +281,7 @@ export class Shell {
       // Keyboard and screen-reader users land on the new screen's heading.
       if (route.name === 'library') this.library.focusTitle();
       else if (route.name === 'player') this.player.focusTitle();
+      else if (route.name === 'opening') this.opening.focusTitle();
       else if (route.name === 'import') this.importView.focusTitle();
       else if (route.name === 'insights') this.insights.focusTitle();
       else if (route.name === 'train') this.train.focusTitle();

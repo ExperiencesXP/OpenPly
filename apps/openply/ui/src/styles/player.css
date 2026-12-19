@@ -159,12 +159,72 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A block box keeps the cell's ellipsis; the padding gives a 24px touch target and the
+   negative margin keeps the row's layout as it was. */
+.lr-opening-link {
+  position: relative;
+  z-index: 2;
+  display: block;
+  line-height: 16px;
+  padding-block: 4px;
+  margin-block: -4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+}
 .lr-player-link:hover,
-.lr-player-link:focus-visible {
+.lr-player-link:focus-visible,
+.lr-opening-link:hover,
+.lr-opening-link:focus-visible {
   color: var(--primary);
   text-decoration: underline;
 }
 
 .player-sync p:empty {
   margin: 0;
+}
+
+.opening-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.opening-crumbs li + li::before {
+  content: "›";
+  margin-right: var(--sp-1);
+  color: var(--text-muted);
+}
+.opening-crumbs a {
+  color: var(--text-muted);
+}
+.opening-crumbs a:hover,
+.opening-crumbs a:focus-visible,
+.opening-card-title h2 a:hover,
+.opening-card-title h2 a:focus-visible {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.opening-score {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.opening-score b {
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
+}
+.opening-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.opening-card-title h2 a {
+  color: inherit;
 }
