@@ -1,5 +1,5 @@
 import type { AppSource } from '../../data/appTypes';
-import type { ReviewSettings } from '../../data/types';
+import type { CoachNote, ReviewSettings } from '../../data/types';
 import type { Route } from '../../logic/router';
 
 export interface TrainSectionDeps {
@@ -7,6 +7,12 @@ export interface TrainSectionDeps {
   getSettings?(): ReviewSettings;
   go(route: Route): void;
   toast(message: string): void;
+  /** Speak plain text through OpenPly's local neural/system TTS, when available. */
+  speakText?(text: string): void;
+  /** Speak a grounded openply-coach note through OpenPly's local neural/system TTS. */
+  speakNote?(note: CoachNote): void;
+  /** Cancel any in-progress TTS speech. */
+  stopSpeech?(): void;
 }
 
 export type TrainSectionIcon = string | ((size?: number) => string);

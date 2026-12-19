@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "maia2-rapid-fp16",
+      "family": "Maia-2 Rapid",
+      "label": "Maia-2 Rapid (FP16)",
+      "blurb": "Human-like chess move predictor across 800–2200 Elo (Tang et al., NeurIPS 2024). Runs locally via ONNX Runtime.",
+      "minElo": 800,
+      "maxElo": 2200,
+      "license": "MIT",
+      "source": "https://huggingface.co/xynokio/maia2-rapid-onnx",
+      "files": [
+        {
+          "path": "maia2-rapid/maia2-rapid.fp16.onnx",
+          "url": "https://huggingface.co/xynokio/maia2-rapid-onnx/resolve/main/maia2-rapid.fp16.onnx",
+          "size": 42524714,
+          "sha256": "1b9dd219513b059e27ecabe9054009eae55a94546d91cfd8eee86f87ac7c1d5f"
+        }
+      ]
+    }
+  ]
+}

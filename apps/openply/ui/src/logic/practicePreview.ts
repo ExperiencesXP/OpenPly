@@ -1,8 +1,12 @@
 import { Chess } from 'chess.js';
 import type {
+  ConversionChallenge,
+  HumanMovePrediction,
   LessonProgress,
   OpeningRepertoire,
   PracticeCategoryMastery,
+  PracticeCoachFeedback,
+  PracticeCoachMoveInput,
   PracticeGameInput,
   PracticeLesson,
   PracticeMiniReview,
@@ -16,8 +20,10 @@ import type {
   TablebaseResponse,
 } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import type { Color, Game, GameResult, MoveRecord } from '../data/types';
+import type { Color, Game, GameAnalysis, GameResult, MoveRecord } from '../data/types';
+import { extractConversionChallenges } from './conversionChallenge';
 import { repertoireKey } from './practiceRepertoire';
+import { createMockMaiaPolicy, decodeLegalMoves, eloCategory, encodePosition } from '../maia/codec';
 
 const lesson = (id: string, category: string, title: string, fen: string, goal: PracticeLesson['goal'], text: string): PracticeLesson => ({
   id,
@@ -90,7 +96,10 @@ export class PracticePreviewStore {
   private readonly reviews = new Map<string, ReviewSchedule>();
   private readonly tablebaseCache = new Map(FIXTURES);
 
-  constructor(private readonly games: () => Promise<Game[]>) {}
+  constructor(
+    private readonly games: () => Promise<Game[]>,
+    private readonly analysedGames?: () => Promise<Array<{ game: Game; analysis: GameAnalysis | null }>>,
+  ) {}
 
   async practiceLessons(): Promise<PracticeLesson[]> {
     return PREVIEW_LESSONS;
@@ -312,5 +321,84 @@ export class PracticePreviewStore {
 
   async practiceFinish(input: PracticeGameInput, _evaluations: unknown): Promise<PracticeMiniReview> {
     return { game_id: `practice:preview:${input.started_at}`, accuracy: 90, mistakes: [], analysis: null as never };
+  }
+
+  async practicePredictHumanMoves(fen: string, targetElo: number): Promise<HumanMovePrediction> {
+    const policy = createMockMaiaPolicy();
+    const encoded = encodePosition(fen);
+    const { logits, value } = policy.evaluate(encoded, eloCategory(targetElo), eloCategory(targetElo));
+    return decodeLegalMoves(logits, value, fen, targetElo, 'engine_fallback');
+  }
+
+  async practiceCoachMove(input: PracticeCoachMoveInput): Promise<PracticeCoachFeedback> {
+    const played = playUci(input.fenBefore, input.uci);
+    if (!played) throw new Error(`Illegal move: ${input.uci}`);
+    const chessBefore = new Chess(input.fenBefore);
+    const legal = chessBefore.moves({ verbose: true });
+    const best = legal.find((m) => m.captured) ?? legal[0];
+    const bestUci = best ? `${best.from}${best.to}${best.promotion ?? ''}` : null;
+    const bestSan = best?.san ?? null;
+    const firstScore = input.beforeEval?.lines[0]?.score;
+    const beforeCp = firstScore && firstScore.kind === 'cp' ? firstScore.value : 20;
+    // Detect obvious hanging-piece/material drops in preview mode so Play Coach nudges work offline.
+    const pieceVal: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+    const matScore = (c: Chess, side: Color) =>
+      c.board().flat().reduce((sum, sq) => sum + (sq ? (sq.color === side ? 1 : -1) * (pieceVal[sq.type] ?? 0) : 0), 0);
+    const oppReplies = played.chess.moves({ verbose: true });
+    const worstOppCapture = oppReplies.reduce((max, r) => Math.max(max, r.captured ? (pieceVal[r.captured] ?? 0) : 0), 0);
+    const deltaCp = (matScore(played.chess, input.userColor) - matScore(chessBefore, input.userColor)) - worstOppCapture;
+    const isBlunder = deltaCp <= -250;
+    const isMistake = !isBlunder && deltaCp <= -120;
+    const cls = isBlunder ? 'blunder' : isMistake ? 'mistake' : bestUci === input.uci ? 'best' : 'good';
+    const epLoss = isBlunder ? 0.28 : isMistake ? 0.14 : 0.02;
+    const afterCp = beforeCp + deltaCp;
+    return {
+      class: cls,
+      is_nudge: isBlunder || isMistake,
+      ep_loss: epLoss,
+      best_uci: bestUci,
+      best_san: bestSan,
+      note: isBlunder || isMistake
+        ? {
+            ply: 1,
+            class: cls,
+            headline: [{ kind: 'text', text: `${played.move.san} is a ${cls}.` }],
+            why: [{ kind: 'text', text: worstOppCapture >= 300 ? `It leaves material en prise to your opponent's capture.` : `It drops significant advantage compared to the strongest continuation.` }],
+            better: bestSan && bestUci ? [{ kind: 'text', text: 'Consider ' }, { kind: 'move', san: bestSan, uci: bestUci }, { kind: 'text', text: ' instead.' }] : [],
+            time: [],
+            deeper: [],
+            arrows: bestUci ? [{ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), color: 'green' }] : [],
+            buttons: [],
+            retry_available: true,
+          }
+        : null,
+      before_eval: input.beforeEval ?? {
+        fen: input.fenBefore,
+        depth: 12,
+        lines: bestUci ? [{ uci: bestUci, score: { kind: 'cp', value: beforeCp }, pv: [bestUci], depth: 12, nodes: null }] : [],
+      },
+      after_eval: {
+        fen: played.chess.fen(),
+        depth: 12,
+        lines: oppReplies[0]
+          ? [{ uci: `${oppReplies[0].from}${oppReplies[0].to}${oppReplies[0].promotion ?? ''}`, score: { kind: 'cp', value: -afterCp }, pv: [], depth: 12, nodes: null }]
+          : [],
+      },
+    };
+  }
+
+  async practiceConversionChallenges(limit = 100): Promise<ConversionChallenge[]> {
+    const out: ConversionChallenge[] = [];
+    if (this.analysedGames) {
+      const pairs = await this.analysedGames();
+      for (const { game, analysis } of pairs) {
+        if (!analysis || (game.tags ?? []).some((t) => t.toLowerCase() === 'practice')) continue;
+        for (const ch of extractConversionChallenges(game, analysis, true)) {
+          out.push(ch);
+          if (out.length >= limit) return out;
+        }
+      }
+    }
+    return out;
   }
 }

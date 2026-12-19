@@ -43,6 +43,10 @@ import type {
   PracticeMoveChoice,
   PracticeGameInput,
   PracticeMiniReview,
+  HumanMovePrediction,
+  PracticeCoachMoveInput,
+  PracticeCoachFeedback,
+  ConversionChallenge,
   ThreatReport,
   ReviewTablebaseReport,
   PositionLookupResult,
@@ -567,6 +571,23 @@ export class TauriSource implements AppSource {
 
   async practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview> {
     return call<PracticeMiniReview>('practice_finish', { input, evaluations });
+  }
+
+  async practicePredictHumanMoves(fen: string, targetElo: number): Promise<HumanMovePrediction> {
+    return call<HumanMovePrediction>('practice_predict_human_moves', { fen, target_elo: targetElo });
+  }
+
+  async practiceCoachMove(input: PracticeCoachMoveInput): Promise<PracticeCoachFeedback> {
+    return call<PracticeCoachFeedback>('practice_coach_move', {
+      fen_before: input.fenBefore,
+      uci: input.uci,
+      user_color: input.userColor,
+      before_eval: input.beforeEval ?? null,
+    });
+  }
+
+  async practiceConversionChallenges(limit?: number): Promise<ConversionChallenge[]> {
+    return call<ConversionChallenge[]>('practice_conversion_challenges', { limit: limit ?? null });
   }
 
   async reviewThreat(input: {

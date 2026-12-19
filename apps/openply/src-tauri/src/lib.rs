@@ -26,6 +26,7 @@ pub mod ipc;
 mod library_organization;
 pub mod link_queue;
 pub mod local_cache;
+pub mod maia_models;
 pub mod openings;
 mod pgn_stream;
 pub mod practice;
@@ -165,6 +166,18 @@ pub fn run() {
                 });
             },
         )
+        // Optional Maia-2 ONNX weights for human-like practice play, read by the Maia worker.
+        .register_asynchronous_uri_scheme_protocol(
+            maia_models::MAIA_SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                let path = request.uri().path().to_string();
+                std::thread::spawn(move || {
+                    let maia = app.state::<Arc<maia_models::MaiaModels>>();
+                    responder.respond(maia_models::serve(&maia, &path));
+                });
+            },
+        )
         .setup(|app| {
             let handle = app.handle().clone();
             app.manage(Arc::new(deeplink::DeepLinkInbox::default()));
@@ -209,6 +222,9 @@ pub fn run() {
             }));
             app.manage(Arc::new(voice_models::VoiceModels::new(
                 voice_models::VoiceModels::default_root(&archive_path),
+            )));
+            app.manage(Arc::new(maia_models::MaiaModels::new(
+                maia_models::MaiaModels::default_root(&archive_path),
             )));
             app.manage(Arc::new(updater::AppUpdater::new(
                 updater::AppUpdater::default_root(&archive_path),
@@ -366,6 +382,9 @@ pub fn run() {
             ipc::practice_choose_move,
             ipc::practice_from_game,
             ipc::practice_finish,
+            ipc::practice_predict_human_moves,
+            ipc::practice_coach_move,
+            ipc::practice_conversion_challenges,
             ipc::puzzle_counts,
             ipc::list_puzzles,
             ipc::daily_puzzle,
@@ -384,6 +403,10 @@ pub fn run() {
             ipc::download_voice_model,
             ipc::cancel_voice_download,
             ipc::delete_voice_model,
+            ipc::maia_models_status,
+            ipc::download_maia_model,
+            ipc::cancel_maia_download,
+            ipc::delete_maia_model,
             ipc::updater_status,
             ipc::updater_check_prerequisites,
             ipc::updater_list_branches,

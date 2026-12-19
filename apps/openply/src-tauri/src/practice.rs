@@ -5,9 +5,20 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
+use openply_coach::{CoachNote, coach_notes_with_addressing};
 use openply_core::archive::{Archive, GameQuery, GameSort};
-use openply_core::{Color, Game, GameId, GameOrigin, PositionEval};
+use openply_core::{
+    Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId,
+    GameOrigin, GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval,
+    Source, SpeedOrigin, TimeControl,
+};
+use openply_practice::conversion::{ConversionChallenge, extract_conversion_challenges};
 use openply_practice::lessons::{Lesson, lessons};
+use openply_practice::maia::{
+    HumanMovePrediction, MaiaPolicy, predict_human_moves_from_eval,
+    predict_human_moves_with_policy,
+};
 use openply_practice::repertoire::{
     MoveStat, Repertoire, ReviewSchedule, position_stats, repertoire_from_pgn,
 };
@@ -21,9 +32,29 @@ use openply_practice::store::{
 use openply_practice::strength::{MoveChoice, choose_engine_move};
 use openply_practice::tablebase::{TablebaseClient, TablebaseResponse};
 use openply_practice::{PracticeError, repertoire};
+use serde::{Deserialize, Serialize};
+use shakmaty::fen::Fen;
+use shakmaty::san::SanPlus;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position};
 
 use crate::commands::Backend;
 use crate::error::AppError;
+use crate::settings::Settings;
+
+/// Live Play Coach evaluation for a single user move in Practice.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PracticeCoachFeedback {
+    pub class: MoveClass,
+    /// `true` when the user made a mistake, miss, or blunder that merits a live coach nudge.
+    pub is_nudge: bool,
+    pub ep_loss: f64,
+    pub best_uci: Option<String>,
+    pub best_san: Option<String>,
+    pub note: Option<CoachNote>,
+    pub before_eval: PositionEval,
+    pub after_eval: PositionEval,
+}
 
 pub struct PracticeBackend {
     archive_path: PathBuf,
@@ -287,6 +318,117 @@ impl PracticeBackend {
         })
     }
 
+    /// Expose a human move-probability distribution `predict_human_moves(fen, target_elo)`.
+    ///
+    /// Uses Stockfish's Multi-PV 3 softmax fallback when called from the Rust shell directly;
+    /// local Maia-2 ONNX weights run in the webview's ONNX Runtime worker when downloaded, or via
+    /// [`Self::predict_human_moves_with_policy`] when a native policy backend is supplied.
+    pub async fn predict_human_moves(
+        &self,
+        backend: &Backend,
+        fen: &str,
+        target_elo: u16,
+    ) -> Result<HumanMovePrediction, AppError> {
+        let depth = match target_elo {
+            0..=1_200 => 12,
+            1_201..=2_000 => 16,
+            _ => 18,
+        };
+        let evaluation = backend.analyse_position(fen, depth).await?;
+        Ok(predict_human_moves_from_eval(&evaluation, target_elo)?)
+    }
+
+    /// Predict human move probabilities with an explicit [`MaiaPolicy`] (e.g. local weights or a
+    /// deterministic mock policy fixture in offline tests).
+    pub fn predict_human_moves_with_policy(
+        &self,
+        fen: &str,
+        target_elo: u16,
+        policy: &dyn MaiaPolicy,
+    ) -> Result<HumanMovePrediction, AppError> {
+        Ok(predict_human_moves_with_policy(
+            fen, target_elo, None, policy,
+        )?)
+    }
+
+    /// Evaluate a single user move in Play Coach mode using Stockfish + `openply-coach` motifs and
+    /// hints, without writing anything to the archive.
+    pub async fn evaluate_coach_move(
+        &self,
+        backend: &Backend,
+        fen_before: &str,
+        uci: &str,
+        user_color: Color,
+        before_eval: Option<PositionEval>,
+    ) -> Result<PracticeCoachFeedback, AppError> {
+        let (san, fen_after) = apply_uci(fen_before, uci)?;
+        let before = match before_eval {
+            Some(eval) if fen_key(&eval.fen) == fen_key(fen_before) && !eval.lines.is_empty() => {
+                eval
+            }
+            _ => backend.analyse_position(fen_before, 12).await?,
+        };
+        let after = backend.analyse_position(&fen_after, 12).await?;
+        let settings = backend.get_settings();
+        grade_coach_move(
+            fen_before,
+            uci,
+            &san,
+            user_color,
+            before,
+            after,
+            &settings,
+            crate::now_ms(),
+        )
+    }
+
+    /// Pull every missed win (`+3.0` or higher thrown away) from analysed owner games in the
+    /// archive, restoring exact pre-ply clocks and increments for clock-pressure conversion play.
+    pub fn conversion_challenges(
+        &self,
+        limit: Option<usize>,
+    ) -> Result<Vec<ConversionChallenge>, AppError> {
+        let cap = limit.unwrap_or(100).clamp(1, 500);
+        let archive = Archive::open(&self.archive_path)?;
+        let summaries = archive.list_games(&GameQuery {
+            sort: Some(GameSort::NewestFirst),
+            limit: Some(2_000),
+            ..GameQuery::default()
+        })?;
+        let mut challenges = Vec::new();
+        for summary in summaries {
+            if challenges.len() >= cap {
+                break;
+            }
+            let Some(game) = archive.get_game(&summary.id)? else {
+                continue;
+            };
+            if game
+                .tags
+                .iter()
+                .any(|tag| tag.eq_ignore_ascii_case("practice"))
+            {
+                continue;
+            }
+            if game.user_color.is_none() {
+                continue;
+            }
+            let Some(analysis) = archive.get_analysis(&game.id, None)? else {
+                continue;
+            };
+            let Ok(found) = extract_conversion_challenges(&game, &analysis, true) else {
+                continue;
+            };
+            for item in found {
+                challenges.push(item);
+                if challenges.len() >= cap {
+                    break;
+                }
+            }
+        }
+        Ok(challenges)
+    }
+
     fn origin_short_label(game: &Game) -> Option<String> {
         match game.user_color {
             Some(Color::White) => Some(game.black.name.clone()),
@@ -314,6 +456,10 @@ impl PracticeBackend {
                 Color::White
             }
         });
+        let opponent_rating = match user_color {
+            Color::White => game.black.rating,
+            Color::Black => game.white.rating,
+        };
         Ok(PracticeGameInput {
             initial_fen,
             user_color,
@@ -326,6 +472,11 @@ impl PracticeBackend {
                 label: format!("{} vs {}", game.white.name, game.black.name),
                 short_label: Self::origin_short_label(&game),
             }),
+            time_control: (game.time_control.initial_ms > 0
+                && !game.time_control.is_correspondence())
+            .then(|| game.time_control.clone()),
+            opponent_name: None,
+            opponent_rating,
         })
     }
 
@@ -366,6 +517,166 @@ impl PracticeBackend {
         }
         Ok(mini_review(&game, &analysis))
     }
+}
+
+fn apply_uci(fen_before: &str, uci: &str) -> Result<(String, String), AppError> {
+    let parsed_fen = Fen::from_ascii(fen_before.trim().as_bytes())
+        .map_err(|error| AppError::Invalid(format!("invalid FEN: {error}")))?;
+    let position = Chess::from_setup(parsed_fen.into_setup(), CastlingMode::Standard)
+        .map_err(|error| AppError::Invalid(format!("illegal position: {error}")))?;
+    let uci_move = UciMove::from_ascii(uci.trim().as_bytes())
+        .map_err(|_| AppError::Invalid(format!("invalid UCI move: {uci}")))?;
+    let played = uci_move
+        .to_move(&position)
+        .map_err(|_| AppError::Invalid(format!("illegal move {uci} in position")))?;
+    let san = SanPlus::from_move(position.clone(), played).to_string();
+    let after = position
+        .play(played)
+        .map_err(|error| AppError::Invalid(format!("could not play move {uci}: {error}")))?;
+    let fen_after = Fen::from_position(&after, EnPassantMode::Legal).to_string();
+    Ok((san, fen_after))
+}
+
+fn uci_to_san(fen: &str, uci: &str) -> Option<String> {
+    let parsed_fen = Fen::from_ascii(fen.trim().as_bytes()).ok()?;
+    let position = Chess::from_setup(parsed_fen.into_setup(), CastlingMode::Standard).ok()?;
+    let uci_move = UciMove::from_ascii(uci.trim().as_bytes()).ok()?;
+    let played = uci_move.to_move(&position).ok()?;
+    Some(SanPlus::from_move(position, played).to_string())
+}
+
+/// Pure Play Coach grader: grades one practice move through `openply-analysis` and produces a
+/// grounded `openply-coach` note (motifs, arrows, better move) without touching the archive.
+#[allow(clippy::too_many_arguments)]
+pub fn grade_coach_move(
+    fen_before: &str,
+    uci: &str,
+    san: &str,
+    user_color: Color,
+    before: PositionEval,
+    after: PositionEval,
+    settings: &Settings,
+    now_ms: i64,
+) -> Result<PracticeCoachFeedback, AppError> {
+    let user = Player {
+        name: "You".to_string(),
+        rating: None,
+        title: None,
+    };
+    let opponent = Player {
+        name: "Practice Opponent".to_string(),
+        rating: None,
+        title: None,
+    };
+    let game = Game {
+        id: GameId("practice:coach-probe".to_string()),
+        alternate_ids: Vec::new(),
+        source: Source::Pgn,
+        platform: Platform::Practice,
+        external_id: None,
+        url: None,
+        white: if user_color == Color::White {
+            user.clone()
+        } else {
+            opponent.clone()
+        },
+        black: if user_color == Color::Black {
+            user
+        } else {
+            opponent
+        },
+        user_color: Some(user_color),
+        result: GameResult::Unknown,
+        termination: None,
+        time_control: TimeControl {
+            raw: "-".to_string(),
+            initial_ms: 0,
+            increment_ms: 0,
+            delay_ms: 0,
+            delay_kind: DelayKind::None,
+            periods: Vec::new(),
+            daily_seconds_per_move: None,
+            speed: None,
+            speed_origin: SpeedOrigin::Derived,
+        },
+        rated: Some(false),
+        started_at: Some(now_ms),
+        initial_fen: fen_before.to_string(),
+        moves: vec![MoveRecord {
+            ply: 1,
+            san: san.to_string(),
+            uci: uci.to_string(),
+            fen_after: after.fen.clone(),
+            clock_ms: None,
+            think_ms: None,
+        }],
+        opening: None,
+        origin: None,
+        pgn: String::new(),
+        tags: vec!["practice".to_string()],
+        favourite: false,
+        imported_at: now_ms,
+        updated_at: now_ms,
+    };
+    let evals = GameEvals {
+        game_id: game.id.clone(),
+        profile: EngineProfile {
+            id: "practice-coach".to_string(),
+            version: "local".to_string(),
+            weights_hash: String::new(),
+            backend: EngineBackend::Desktop,
+            threads: 2,
+            hash_mb: 512,
+            skill_limit: None,
+            ep_curve_version: "1".to_string(),
+            protocol_version: 2,
+        },
+        positions: vec![before.clone(), after.clone()],
+    };
+    let options = GradeOptions {
+        accuracy_method: settings.accuracy_method,
+        turning_points: settings.turning_point_layer,
+        boundary_margin_ep: settings.boundary_margin_ep(),
+    };
+    let analysis = grade_game(
+        &game,
+        &evals,
+        &GradingContext {
+            white_rating: None,
+            black_rating: None,
+            rules_version: RULES_VERSION.to_string(),
+        },
+        &options,
+        now_ms,
+    )
+    .map_err(|error| AppError::Grading(format!("could not grade practice coach move: {error}")))?;
+    let ply = analysis
+        .plies
+        .first()
+        .cloned()
+        .ok_or_else(|| AppError::Grading("practice coach grading returned no ply".to_string()))?;
+    let note = coach_notes_with_addressing(&game, &analysis, settings.coach_addressing)
+        .into_iter()
+        .next();
+    let best_uci = ply
+        .best_uci
+        .clone()
+        .or_else(|| before.lines.first().map(|line| line.uci.clone()));
+    let best_san = best_uci.as_deref().and_then(|m| uci_to_san(fen_before, m));
+    let is_nudge = matches!(
+        ply.class,
+        MoveClass::Mistake | MoveClass::Blunder | MoveClass::Miss
+    );
+    Ok(PracticeCoachFeedback {
+        class: ply.class,
+        is_nudge,
+        ep_loss: ply.ep_loss,
+        best_uci,
+        best_san,
+        note,
+        before_eval: before,
+        after_eval: after,
+    })
 }
 
 impl From<PracticeError> for AppError {
@@ -550,6 +861,9 @@ mod tests {
                 started_at: 1_700_000_900_000,
                 moves: Vec::new(),
                 origin: None,
+                time_control: None,
+                opponent_name: None,
+                opponent_rating: None,
             };
             let practice = build_practice_game(&input, 1_700_000_900_000).unwrap();
             archive.upsert_game(&practice).unwrap();
@@ -583,6 +897,9 @@ mod tests {
             started_at: 1_700_000_000_000,
             moves: game.moves.clone(),
             origin: None,
+            time_control: None,
+            opponent_name: None,
+            opponent_rating: None,
         };
         let review = practice
             .finish_practice(&backend, input, evals.positions)
@@ -601,5 +918,154 @@ mod tests {
         let archive = archive.lock().unwrap();
         assert!(archive.get_evals(&stored.id, None).unwrap().is_some());
         assert!(archive.get_analysis(&stored.id, None).unwrap().is_some());
+    }
+
+    #[test]
+    fn play_coach_grading_nudges_on_blunder_with_coach_note_and_best_move() {
+        // Out-of-book middlegame position where Black blunders a rook (Re8?? -> Qxe8).
+        let fen_before = "4r1k1/5ppp/8/8/8/8/5PPP/3QR1K1 b - - 0 30";
+        let (san, fen_after) = super::apply_uci(fen_before, "e8e2").unwrap();
+        assert_eq!(san, "Re2");
+        let before = openply_core::PositionEval {
+            fen: fen_before.into(),
+            depth: 12,
+            source: None,
+            lines: vec![openply_core::Line {
+                uci: "e8e1".into(),
+                score: openply_core::Score::Cp(0),
+                pv: vec!["e8e1".into(), "d1e1".into()],
+                depth: 12,
+                nodes: None,
+            }],
+        };
+        let after = openply_core::PositionEval {
+            fen: fen_after,
+            depth: 12,
+            source: None,
+            lines: vec![openply_core::Line {
+                uci: "d1e2".into(),
+                score: openply_core::Score::Cp(550),
+                pv: vec!["d1e2".into()],
+                depth: 12,
+                nodes: None,
+            }],
+        };
+        let settings = crate::settings::Settings::default();
+        let feedback = super::grade_coach_move(
+            fen_before,
+            "e8e2",
+            &san,
+            Color::Black,
+            before,
+            after,
+            &settings,
+            1_700_000_000_000,
+        )
+        .unwrap();
+        assert!(feedback.is_nudge, "got class {:?}", feedback.class);
+        assert_eq!(feedback.best_uci.as_deref(), Some("e8e1"));
+        assert_eq!(feedback.best_san.as_deref(), Some("Rxe1+"));
+        assert!(feedback.note.is_some());
+    }
+
+    #[test]
+    fn maia_mock_policy_predicts_human_moves_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let practice = PracticeBackend::open(&archive_in(dir.path())).unwrap();
+        let policy = openply_practice::maia::MockMaiaPolicy::new().with_override("e2e4", 5.0);
+        let pred = practice
+            .predict_human_moves_with_policy(openply_core::START_FEN, 1400, &policy)
+            .unwrap();
+        assert_eq!(pred.target_elo, 1400);
+        assert_eq!(pred.moves[0].uci, "e2e4");
+        assert_eq!(pred.moves[0].san, "e4");
+    }
+
+    #[test]
+    fn archive_conversion_challenges_restore_clocks_for_thrown_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        // Out-of-book game from custom FEN where White throws away a +4.2 winning advantage on ply 5.
+        let mut game = openply_import::pgn::parse_pgn(
+            "[Event \"Blitz\"]\n[White \"Me\"]\n[Black \"Opp\"]\n[WhiteElo \"1550\"]\n[BlackElo \"1520\"]\n[TimeControl \"180+2\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"5k2/8/8/8/8/8/3Q1PPP/4R1K1 w - - 0 30\"]\n\n30. h3 Kg8 31. g3 Kh8 32. Rd1 1/2-1/2",
+            None,
+            1_700_000_000_000,
+        )
+        .remove(0)
+        .unwrap();
+        game.platform = Platform::ChessCom;
+        game.user_color = Some(Color::White);
+        game.time_control.initial_ms = 180_000;
+        game.time_control.increment_ms = 2_000;
+        let clocks = [175_000, 170_000, 31_000, 58_000, 26_000];
+        for (mv, clk) in game.moves.iter_mut().zip(clocks) {
+            mv.clock_ms = Some(clk);
+        }
+        let fens = game_fens(&game).unwrap();
+        let positions: Vec<openply_core::PositionEval> = fens
+            .iter()
+            .enumerate()
+            .map(|(idx, fen)| {
+                let score = match idx {
+                    4 => openply_core::Score::Cp(420), // White is +4.2 before ply 5
+                    5 => openply_core::Score::Cp(50),  // Throws it away (Black +0.5 -> White ep_after < 0.50)
+                    _ => openply_core::Score::Cp(20),
+                };
+                openply_core::PositionEval {
+                    fen: fen.clone(),
+                    depth: 12,
+                    source: None,
+                    lines: if idx + 1 == fens.len() {
+                        vec![openply_core::Line {
+                            uci: "h8g8".into(),
+                            score,
+                            pv: vec!["h8g8".into()],
+                            depth: 12,
+                            nodes: None,
+                        }]
+                    } else {
+                        let uci = if idx == 4 {
+                            "d2d8".to_string()
+                        } else {
+                            game.moves[idx].uci.clone()
+                        };
+                        vec![openply_core::Line {
+                            uci: uci.clone(),
+                            score,
+                            pv: vec![uci],
+                            depth: 12,
+                            nodes: None,
+                        }]
+                    },
+                }
+            })
+            .collect();
+        let evals = openply_practice::session::practice_evals(&game, positions).unwrap();
+        let analysis =
+            openply_practice::session::grade_practice(&game, &evals, 1_700_000_000_000).unwrap();
+        {
+            let archive = Archive::open(&path).unwrap();
+            archive
+                .upsert_account(&LinkedAccount {
+                    platform: Platform::ChessCom,
+                    username: "Me".into(),
+                    synced_until: None,
+                    last_sync_at: None,
+                    enabled: true,
+                    is_owner: true,
+                })
+                .unwrap();
+            archive.upsert_game(&game).unwrap();
+            archive.put_evals(&evals).unwrap();
+            archive.put_analysis(&analysis).unwrap();
+        }
+        let practice = PracticeBackend::open(&path).unwrap();
+        let challenges = practice.conversion_challenges(Some(20)).unwrap();
+        assert_eq!(challenges.len(), 1);
+        assert_eq!(challenges[0].ply, 5);
+        assert_eq!(challenges[0].white_clock_ms, Some(31_000));
+        assert_eq!(challenges[0].black_clock_ms, Some(58_000));
+        assert_eq!(challenges[0].increment_ms, 2_000);
+        assert_eq!(challenges[0].opponent_rating, Some(1520));
     }
 }

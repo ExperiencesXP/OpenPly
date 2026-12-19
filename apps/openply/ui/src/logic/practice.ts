@@ -1,6 +1,9 @@
 import { Chess } from 'chess.js';
 import type {
   AppSource,
+  ConversionChallenge,
+  HumanPolicySource,
+  PracticeCoachFeedback,
   PracticeGameInput,
   PracticeLesson,
   PracticeMiniReview,
@@ -8,7 +11,30 @@ import type {
   TablebaseResponse,
 } from '../data/appTypes';
 import { legalDests, playUci } from '../data/chessutil';
-import type { Color, GameOrigin, GameResult, MoveRecord, PositionEvaluation } from '../data/types';
+import type { CoachNote, Color, GameOrigin, GameResult, MoveClass, MoveRecord, PositionEvaluation, Span } from '../data/types';
+import type { MaiaClient } from '../maia/client';
+import {
+  DEFAULT_FALLBACK_CLOCK_MS,
+  gradeConversionAttempt,
+  type ConversionGrade,
+} from './conversionChallenge';
+import { PracticeClock, type PracticeClockSnapshot } from './practiceClock';
+
+export interface PlayCoachNudge {
+  ply: number;
+  fenBefore: string;
+  uci: string;
+  san: string;
+  class: MoveClass;
+  epLoss: number;
+  bestUci: string | null;
+  bestSan: string | null;
+  note: CoachNote | null;
+  headlineText: string;
+  whyText: string;
+  hintText: string;
+  hintShown: boolean;
+}
 
 export interface PracticeSessionOptions {
   lesson?: PracticeLesson;
@@ -20,6 +46,29 @@ export interface PracticeSessionOptions {
   seed?: number;
   /** Set when the session begins from a position inside an archived game. */
   origin?: GameOrigin | null;
+  /** Optional local Maia-2 ONNX client (falls back to Stockfish softmax when absent/uninstalled). */
+  maia?: MaiaClient | null;
+  /** Prefer local Maia ONNX when installed (default true for rated play). */
+  useMaia?: boolean;
+  /** Enable live Play Coach mode (async Stockfish + openply-coach mistake nudges). */
+  coachMode?: boolean;
+  /** Enable local TTS voice commentary for Play Coach nudges. */
+  coachVoice?: boolean;
+  /** Clock-restored conversion challenge metadata. */
+  conversionChallenge?: ConversionChallenge | null;
+  /** Injectable monotonic clock in ms for deterministic clock tests. */
+  clockNow?: () => number;
+}
+
+function spansPlainText(spans: readonly Span[] | undefined): string {
+  if (!spans || spans.length === 0) return '';
+  return spans
+    .map((s) => {
+      if (s.kind === 'move') return s.san;
+      return s.text;
+    })
+    .join('')
+    .trim();
 }
 
 /** Interactive play state. The view only renders this object and forwards board/actions to it. */
@@ -28,6 +77,8 @@ export class PracticeSession {
   readonly lesson: PracticeLesson | null;
   readonly rating: number | null;
   readonly origin: GameOrigin | null;
+  readonly conversionChallenge: ConversionChallenge | null;
+  readonly clock: PracticeClock | null;
   judging: 'exact' | 'approximate' = 'approximate';
   feedback = '';
   moves: MoveRecord[] = [];
@@ -37,11 +88,22 @@ export class PracticeSession {
   hintArrow: { orig: string; dest: string } | null = null;
   orientation: Color;
   review: PracticeMiniReview | null = null;
+  conversionGrade: ConversionGrade | null = null;
+  flaggedColor: Color | null = null;
+  lastOpponentSource: HumanPolicySource | 'tablebase' | null = null;
+
+  coachMode: boolean;
+  coachVoice: boolean;
+  coachChecking = false;
+  coachNudge: PlayCoachNudge | null = null;
+  lastCoachStatus: string | null = null;
 
   private chess: Chess;
   private readonly initialFen: string;
   private readonly startedAt: number;
   private readonly exactRequested: boolean;
+  private readonly maia: MaiaClient | null;
+  private readonly useMaia: boolean;
   private readonly tablebase = new Map<string, TablebaseResponse>();
   private readonly evaluations = new Map<string, PositionEvaluation>();
   private keptHistory: boolean[] = [];
@@ -52,19 +114,45 @@ export class PracticeSession {
     options: PracticeSessionOptions,
   ) {
     this.lesson = options.lesson ?? null;
-    this.initialFen = options.fen ?? options.lesson?.fen ?? new Chess().fen();
+    this.conversionChallenge = options.conversionChallenge ?? null;
+    this.initialFen = options.fen ?? this.conversionChallenge?.fen ?? options.lesson?.fen ?? new Chess().fen();
     this.chess = new Chess(this.initialFen);
-    this.userColor = options.userColor ?? (this.chess.turn() === 'w' ? 'w' : 'b');
-    this.rating = options.rating ?? null;
-    this.origin = options.origin ?? null;
+    this.userColor = options.userColor ?? this.conversionChallenge?.user_color ?? (this.chess.turn() === 'w' ? 'w' : 'b');
+    this.rating = options.rating !== undefined
+      ? options.rating
+      : this.conversionChallenge
+        ? Math.max(800, Math.min(2200, this.conversionChallenge.opponent_rating ?? 1500))
+        : null;
+    this.origin = options.origin ?? this.conversionChallenge?.origin ?? null;
     this.exactRequested = options.exact === true && this.lesson != null;
     this.startedAt = options.startedAt ?? Date.now();
     this.seed = options.seed ?? 1;
     this.orientation = this.userColor;
+    this.maia = options.maia ?? null;
+    this.useMaia = options.useMaia !== false;
+    this.coachMode = options.coachMode === true && !this.lesson && !this.conversionChallenge;
+    this.coachVoice = options.coachVoice === true;
+
+    if (this.conversionChallenge) {
+      const whiteMs = this.conversionChallenge.white_clock_ms ?? DEFAULT_FALLBACK_CLOCK_MS;
+      const blackMs = this.conversionChallenge.black_clock_ms ?? DEFAULT_FALLBACK_CLOCK_MS;
+      this.clock = new PracticeClock({
+        whiteMs,
+        blackMs,
+        incrementMs: this.conversionChallenge.increment_ms,
+        active: this.chess.turn() === 'b' ? 'b' : 'w',
+        now: options.clockNow,
+      });
+    } else {
+      this.clock = null;
+    }
   }
 
   async start(): Promise<void> {
     this.awaitingOpponent = this.chess.turn() !== this.userColor;
+    if (this.clock) {
+      this.clock.start(this.chess.turn() === 'b' ? 'b' : 'w');
+    }
     if (this.exactRequested) {
       try {
         await this.tablebaseAt(this.fen);
@@ -74,6 +162,10 @@ export class PracticeSession {
         this.judging = 'approximate';
         this.feedback = 'Tablebase unavailable. Engine judging is approximate; no result is presented as exact.';
       }
+    } else if (this.conversionChallenge) {
+      this.feedback = `Convert this ${this.conversionChallenge.eval_before} position under your original clock.`;
+    } else if (this.coachMode) {
+      this.feedback = 'Play Coach active: Stockfish checks each move and nudges you if you slip.';
     } else {
       this.feedback = 'Engine judging is approximate. Use the goal and post-game review to guide your play.';
     }
@@ -83,8 +175,12 @@ export class PracticeSession {
     return this.chess.fen();
   }
 
+  get turn(): Color {
+    return this.chess.turn() === 'b' ? 'b' : 'w';
+  }
+
   get isGameOver(): boolean {
-    return this.chess.isGameOver();
+    return this.flaggedColor != null || this.chess.isGameOver();
   }
 
   get lastMove(): string | null {
@@ -96,6 +192,8 @@ export class PracticeSession {
   }
 
   get result(): GameResult {
+    if (this.flaggedColor === 'w') return '0-1';
+    if (this.flaggedColor === 'b') return '1-0';
     if (this.chess.isCheckmate()) return this.chess.turn() === 'w' ? '0-1' : '1-0';
     if (this.chess.isDraw()) return '1/2-1/2';
     return '*';
@@ -109,6 +207,20 @@ export class PracticeSession {
     if (goal.kind === 'draw') return this.result === '1/2-1/2';
     if ('moves' in goal) return userWon && this.moves.length <= goal.moves * 2;
     return false;
+  }
+
+  /** Tick the active conversion clock; sets `flaggedColor` if a player reaches 0 ms. */
+  tickClock(): PracticeClockSnapshot | null {
+    if (!this.clock || this.review || this.isGameOver) return this.clock?.snapshot() ?? null;
+    const snap = this.clock.tick();
+    if (snap.flagged && !this.flaggedColor) {
+      this.flaggedColor = snap.flagged;
+      this.awaitingOpponent = false;
+      this.feedback = snap.flagged === this.userColor
+        ? 'Time expired! Your clock hit 0:00.'
+        : 'Opponent flagged on time — you win!';
+    }
+    return snap;
   }
 
   private markApproximate(): void {
@@ -133,20 +245,26 @@ export class PracticeSession {
     return evaluation;
   }
 
-  private record(uci: string, san: string, kept: boolean): void {
+  private record(
+    uci: string,
+    san: string,
+    kept: boolean,
+    clockMs: number | null = null,
+    thinkMs: number | null = null,
+  ): void {
     this.moves.push({
       ply: this.moves.length + 1,
       san,
       uci,
       fen_after: this.fen,
-      clock_ms: null,
-      think_ms: null,
+      clock_ms: clockMs,
+      think_ms: thinkMs,
     });
     this.keptHistory.push(kept);
   }
 
   async play(uci: string): Promise<PracticeMoveJudgement | null> {
-    if (this.awaitingOpponent || this.review) return null;
+    if (this.awaitingOpponent || this.review || this.coachNudge || this.isGameOver) return null;
     const beforeFen = this.fen;
     const played = playUci(beforeFen, uci);
     if (!played) {
@@ -154,6 +272,22 @@ export class PracticeSession {
       return null;
     }
     this.hintArrow = null;
+    this.lastCoachStatus = null;
+
+    let clockMs: number | null = null;
+    let thinkMs: number | null = null;
+    if (this.clock) {
+      const committed = this.clock.commitMove(this.userColor);
+      clockMs = committed.remainingMs;
+      thinkMs = committed.thinkMs;
+      if (committed.flagged) {
+        this.flaggedColor = this.userColor;
+        this.awaitingOpponent = false;
+        this.feedback = 'Time expired! Your clock hit 0:00.';
+        return null;
+      }
+    }
+
     let judgement: PracticeMoveJudgement | null = null;
     if (this.judging === 'exact' && this.lesson) {
       try {
@@ -166,18 +300,157 @@ export class PracticeSession {
         this.markApproximate();
       }
     }
-    if (this.judging === 'approximate') {
+
+    if (this.judging === 'approximate' && !this.coachMode) {
       await this.analyse(beforeFen);
       this.feedback = `Approximate engine judging: ${played.move.san} played.`;
     }
+
     this.chess = played.chess;
-    this.record(uci, played.move.san, judgement?.keeps_result ?? true);
+    this.record(uci, played.move.san, judgement?.keeps_result ?? true, clockMs, thinkMs);
+
+    if (this.coachMode && !this.isGameOver) {
+      this.coachChecking = true;
+      this.feedback = `Coach is checking ${played.move.san}…`;
+      try {
+        const coachFeedback = await this.evaluateCoachMove(beforeFen, uci);
+        if (coachFeedback) {
+          this.evaluations.set(coachFeedback.before_eval.fen, coachFeedback.before_eval);
+          this.evaluations.set(coachFeedback.after_eval.fen, coachFeedback.after_eval);
+          if (coachFeedback.is_nudge) {
+            this.coachNudge = this.buildCoachNudge(beforeFen, uci, played.move.san, coachFeedback);
+            this.feedback = this.coachNudge.headlineText;
+            this.awaitingOpponent = false;
+            return judgement;
+          }
+          const headline = spansPlainText(coachFeedback.note?.headline);
+          this.lastCoachStatus = headline || `${played.move.san} looks solid (${coachFeedback.class}).`;
+          this.feedback = this.lastCoachStatus;
+        }
+      } catch {
+        // Never block play if coach evaluation fails; continue smoothly.
+        this.feedback = `${played.move.san} played.`;
+      } finally {
+        this.coachChecking = false;
+      }
+    }
+
+    if (this.isGameOver && this.clock) {
+      this.clock.pause();
+    }
     this.awaitingOpponent = !this.isGameOver;
     return judgement;
   }
 
+  private async evaluateCoachMove(
+    beforeFen: string,
+    uci: string,
+  ): Promise<PracticeCoachFeedback | null> {
+    const cachedBefore = this.evaluations.get(beforeFen) ?? null;
+    if (this.source.practiceCoachMove) {
+      return this.source.practiceCoachMove({
+        fenBefore: beforeFen,
+        uci,
+        userColor: this.userColor,
+        beforeEval: cachedBefore,
+      });
+    }
+    // Lightweight fallback if source only exposes `analysePosition`.
+    const before = cachedBefore ?? (await this.analyse(beforeFen));
+    const after = await this.analyse(this.fen);
+    if (!before || !after) return null;
+    const scoreCp = (ev: PositionEvaluation) => {
+      const s = ev.lines[0]?.score;
+      if (!s) return 0;
+      if (s.kind === 'mate') return s.value > 0 ? 10_000 : -10_000;
+      return s.value;
+    };
+    const cpBefore = scoreCp(before);
+    const cpAfter = -scoreCp(after); // after is opponent to move
+    const drop = Math.max(0, cpBefore - cpAfter);
+    const cls: MoveClass = drop >= 250 ? 'blunder' : drop >= 120 ? 'mistake' : 'good';
+    const bestUci = before.lines[0]?.uci ?? null;
+    const bestMove = bestUci ? playUci(beforeFen, bestUci) : null;
+    return {
+      class: cls,
+      is_nudge: cls === 'mistake' || cls === 'blunder',
+      ep_loss: Math.min(1, drop / 500),
+      best_uci: bestUci,
+      best_san: bestMove?.move.san ?? null,
+      note: null,
+      before_eval: before,
+      after_eval: after,
+    };
+  }
+
+  private buildCoachNudge(
+    fenBefore: string,
+    uci: string,
+    san: string,
+    feedback: PracticeCoachFeedback,
+  ): PlayCoachNudge {
+    const note = feedback.note;
+    const label = feedback.class === 'blunder' ? 'a blunder' : feedback.class === 'miss' ? 'a missed chance' : 'a mistake';
+    const headlineText = spansPlainText(note?.headline) || `${san} is ${label}.`;
+    const whyText = spansPlainText(note?.why) || 'That move concedes a substantial advantage to your opponent.';
+    const missedText = spansPlainText(note?.missed);
+    const betterText = spansPlainText(note?.better);
+    const hintText = missedText || betterText || (feedback.best_san ? `Try ${feedback.best_san} instead.` : 'Look for a stronger move that defends your weaknesses or improves piece activity.');
+    return {
+      ply: this.moves.length,
+      fenBefore,
+      uci,
+      san,
+      class: feedback.class,
+      epLoss: feedback.ep_loss,
+      bestUci: feedback.best_uci,
+      bestSan: feedback.best_san,
+      note,
+      headlineText,
+      whyText,
+      hintText,
+      hintShown: false,
+    };
+  }
+
+  /** Play Coach action: undo the mistake and let the user try a different move. */
+  retryCoachMove(): void {
+    if (!this.coachNudge) return;
+    if (this.moves.length > 0) {
+      this.moves.pop();
+      this.keptHistory.pop();
+    }
+    this.chess = new Chess(this.coachNudge.fenBefore);
+    this.coachNudge = null;
+    this.hintArrow = null;
+    this.awaitingOpponent = false;
+    this.feedback = 'Take another look and try a stronger move.';
+  }
+
+  /** Play Coach action: reveal the openply-coach hint/motif and draw the best-move arrow. */
+  revealCoachHint(): void {
+    if (!this.coachNudge) return;
+    this.coachNudge = { ...this.coachNudge, hintShown: true };
+    const uci = this.coachNudge.bestUci;
+    const arrow = this.coachNudge.note?.arrows[0];
+    if (uci && uci.length >= 4) {
+      this.hintArrow = { orig: uci.slice(0, 2), dest: uci.slice(2, 4) };
+    } else if (arrow) {
+      this.hintArrow = { orig: arrow.from, dest: arrow.to };
+    }
+  }
+
+  /** Play Coach action: accept the move and let the opponent respond. */
+  dismissCoachNudge(): void {
+    if (!this.coachNudge) return;
+    this.coachNudge = null;
+    this.hintArrow = null;
+    this.awaitingOpponent = !this.isGameOver;
+    this.feedback = 'Continuing from your move…';
+  }
+
   async respond(): Promise<string | null> {
-    if (this.isGameOver || this.review) {
+    if (this.isGameOver || this.review || this.coachNudge) {
       this.awaitingOpponent = false;
       return null;
     }
@@ -186,28 +459,64 @@ export class PracticeSession {
       try {
         const tablebase = await this.tablebaseAt(this.fen);
         uci = (await this.source.practiceBestDefence(tablebase))?.uci ?? null;
+        if (uci) this.lastOpponentSource = 'tablebase';
       } catch {
         this.markApproximate();
       }
     }
     if (this.judging === 'approximate') {
-      uci = (await this.source.practiceChooseMove(this.fen, this.rating, this.seed++)).uci;
+      if (this.useMaia && this.maia && this.rating != null && this.rating >= 800 && this.rating <= 2200) {
+        const chosen = await this.maia.chooseMove(this.fen, this.rating, this.seed++, {
+          fallbackSource: this.source,
+        });
+        uci = chosen.uci;
+        this.lastOpponentSource = chosen.source;
+      } else {
+        uci = (await this.source.practiceChooseMove(this.fen, this.rating, this.seed++)).uci;
+        this.lastOpponentSource = 'engine_fallback';
+      }
     }
     if (!uci) {
       this.awaitingOpponent = false;
       return null;
     }
+    const opponentColor: Color = this.userColor === 'w' ? 'b' : 'w';
+    let clockMs: number | null = null;
+    let thinkMs: number | null = null;
+    if (this.clock) {
+      const committed = this.clock.commitMove(opponentColor);
+      clockMs = committed.remainingMs;
+      thinkMs = committed.thinkMs;
+      if (committed.flagged) {
+        this.flaggedColor = opponentColor;
+        this.awaitingOpponent = false;
+        this.feedback = 'Opponent flagged on time — you win!';
+        return null;
+      }
+    }
     const played = playUci(this.fen, uci);
     if (!played) throw new Error(`The opponent returned an illegal move: ${uci}`);
     this.chess = played.chess;
-    this.record(uci, played.move.san, true);
+    this.record(uci, played.move.san, true, clockMs, thinkMs);
+    if (this.isGameOver && this.clock) {
+      this.clock.pause();
+    }
     this.awaitingOpponent = false;
-    this.feedback = `${this.judging === 'exact' ? 'Longest tablebase defence' : 'Engine reply (approximate judging)'}: ${played.move.san}.`;
+    const actor = this.judging === 'exact'
+      ? 'Longest tablebase defence'
+      : this.lastOpponentSource === 'maia_onnx' || this.lastOpponentSource === 'mock_policy'
+        ? `Maia-2 (${this.rating ?? 1500})`
+        : 'Engine reply (approximate judging)';
+    this.feedback = `${actor}: ${played.move.san}.`;
     return uci;
   }
 
   takeback(): void {
     if (this.moves.length === 0) return;
+    if (this.coachNudge) {
+      this.retryCoachMove();
+      return;
+    }
     const remove = this.chess.turn() === this.userColor && this.moves.length > 1 ? 2 : 1;
     for (let index = 0; index < remove; index += 1) {
       this.moves.pop();
@@ -223,11 +532,17 @@ export class PracticeSession {
     this.awaitingOpponent = false;
     this.lastJudgement = null;
     this.hintArrow = null;
+    this.coachNudge = null;
     this.review = null;
+    this.conversionGrade = null;
     this.feedback = 'Takeback complete. Try a different move.';
   }
 
   async hint(): Promise<void> {
+    if (this.coachNudge) {
+      this.revealCoachHint();
+      return;
+    }
     let uci: string | null = null;
     if (this.judging === 'exact') {
       try {
@@ -253,7 +568,16 @@ export class PracticeSession {
 
   async finish(): Promise<PracticeMiniReview> {
     if (this.review) return this.review;
-    if (this.moves.length === 0) throw new Error('Play at least one move before requesting a review.');
+    this.clock?.pause();
+    if (this.moves.length === 0 && !this.flaggedColor) {
+      throw new Error('Play at least one move before requesting a review.');
+    }
+    const opponentName = this.lastOpponentSource === 'maia_onnx' || this.lastOpponentSource === 'mock_policy'
+      ? `Maia-2 ${this.rating ?? 1500}`
+      : this.rating != null
+        ? `Stockfish ${this.rating}`
+        : 'OpenPly Engine';
+
     const input: PracticeGameInput = {
       initial_fen: this.initialFen,
       user_color: this.userColor,
@@ -261,6 +585,24 @@ export class PracticeSession {
       started_at: this.startedAt,
       moves: this.moves,
       origin: this.origin,
+      opponent_name: opponentName,
+      opponent_rating: this.rating,
+      time_control: this.conversionChallenge
+        ? {
+            raw: this.conversionChallenge.time_control_raw || '-',
+            initial_ms: Math.max(
+              this.conversionChallenge.white_clock_ms ?? 0,
+              this.conversionChallenge.black_clock_ms ?? 0,
+            ),
+            increment_ms: this.conversionChallenge.increment_ms,
+            delay_ms: 0,
+            delay_kind: 'none',
+            periods: [],
+            daily_seconds_per_move: null,
+            speed: null,
+            speed_origin: 'derived',
+          }
+        : null,
     };
     const review = await this.source.practiceFinish(input, [...this.evaluations.values()]);
     if (this.lesson) {
@@ -268,11 +610,30 @@ export class PracticeSession {
     }
     this.review = review;
     this.awaitingOpponent = false;
-    this.feedback = this.lesson
-      ? this.succeeded
-        ? 'Lesson complete. Your practice game and mini review are saved.'
-        : 'Goal not met yet. Your practice game and mini review are saved.'
-      : 'Practice game saved. Your mini review is ready.';
+    this.coachNudge = null;
+
+    if (this.conversionChallenge) {
+      const userMovesPlayed = this.moves.filter((_, idx) => {
+        const startTurn = this.initialFen.split(' ')[1] === 'b' ? 'b' : 'w';
+        const mover: Color = idx % 2 === 0 ? startTurn : (startTurn === 'w' ? 'b' : 'w');
+        return mover === this.userColor;
+      }).length;
+      this.conversionGrade = gradeConversionAttempt({
+        userColor: this.userColor,
+        result: this.result,
+        flaggedColor: this.flaggedColor,
+        finalUserClockMs: this.clock ? this.clock.remainingFor(this.userColor) : null,
+        miniReview: review,
+        userMovesPlayed,
+      });
+      this.feedback = this.conversionGrade.summary;
+    } else {
+      this.feedback = this.lesson
+        ? this.succeeded
+          ? 'Lesson complete. Your practice game and mini review are saved.'
+          : 'Goal not met yet. Your practice game and mini review are saved.'
+        : 'Practice game saved. Your mini review is ready.';
+    }
     return review;
   }
 }
