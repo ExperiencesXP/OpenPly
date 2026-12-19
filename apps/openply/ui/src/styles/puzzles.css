@@ -57,7 +57,6 @@
   box-shadow: 0 5px 18px rgb(0 0 0 / 22%);
 }
 .puzzle-cg { width: 100%; height: 100%; --board: 100cqw; }
-.puzzle-cg cg-container { inset: 0; margin: auto; }
 .puzzle-board-box.is-correct { animation: puzzle-correct 550ms ease-out; }
 .puzzle-board-box.is-wrong { animation: puzzle-wrong 450ms ease-out; }
 @keyframes puzzle-correct { 35% { box-shadow: 0 0 0 5px var(--primary), 0 5px 22px rgb(129 182 76 / 32%); } }

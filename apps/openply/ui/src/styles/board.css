@@ -4,8 +4,10 @@
   height: 100%;
 }
 
-/* Chessground rounds its container to whole device pixels per square. */
-.board-sq > .cg-host > cg-container {
+/* Chessground shrinks cg-container to a whole number of device pixels per square and leaves it at
+   the wrapper's top-left, so every board would sit up to 8 device pixels left of and above its frame.
+   Centre it in every Chessground wrapper (review, analysis, puzzles, practice, drills, editor). */
+.cg-wrap > cg-container {
   inset: 0;
   margin: auto;
 }
