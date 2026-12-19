@@ -63,6 +63,16 @@ export function reviewTools(s: AppState, caps: ToolCapabilities = { training: fa
       disabled: spoiler,
     },
     {
+      id: 'whyNot',
+      action: 'openWhyNot',
+      icon: icons.info(14),
+      label: 'Ask why not…',
+      hint: 'Pick any move: the engine shows why it is worse (offline)',
+      tier: 'more',
+      pressed: !!s.whyNot,
+      disabled: spoiler,
+    },
+    {
       id: 'tablebase',
       action: 'toggleTablebase',
       icon: icons.tablebase(14),

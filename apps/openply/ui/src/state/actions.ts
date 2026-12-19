@@ -59,7 +59,26 @@ import {
   reviewTargets,
   trickyAt,
 } from './selectors';
-import type { InsightsReport } from '../data/insightsTypes';
+import type { InsightsFilterWire, InsightsReport } from '../data/insightsTypes';
+import {
+  applyExplanation,
+  chooseCandidate,
+  failWhyNot,
+  fallbackCandidateExplanation,
+  jumpWhyNotState,
+  resetWhyNot,
+  showRefutation,
+  startWhyNot,
+  stepWhyNotState,
+} from '../logic/whyNot';
+import {
+  chatHistory,
+  coachAiConfigured,
+  failCoachTurn,
+  pushAssistantTurn,
+  pushUserTurn,
+  resetCoachChatMessages,
+} from '../logic/coachChat';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import {
   KIND_LABEL,
@@ -142,6 +161,8 @@ export class Controller {
   private branchQueued: { fen: string; generation: number } | null = null;
   private branchCache = new Map<string, PositionEvaluation>();
   private threatToken = 0;
+  private whyNotToken = 0;
+  private coachChatToken = 0;
   private tablebaseToken = 0;
   private positionLookupToken = 0;
   private playoutSession: PracticeSession | null = null;
@@ -395,6 +416,8 @@ export class Controller {
       hover: null,
       compare: null,
       threat: null,
+      whyNot: null,
+      coachChat: resetCoachChatMessages(this.s.coachChat),
       playout: null,
       spoilerFree: null,
       tablebase: { open: false, loading: false, fen: '', report: null, error: null },
@@ -455,6 +478,8 @@ export class Controller {
       hover: null,
       compare: null,
       threat: null,
+      whyNot: null,
+      coachChat: resetCoachChatMessages(this.s.coachChat),
       playout: null,
       spoilerFree: null,
       pinnedBoard: null,
@@ -1036,6 +1061,7 @@ export class Controller {
     this.cancelBranchAnalysis();
     this.clearVariationTimer();
     this.threatToken++;
+    this.whyNotToken++;
     this.playoutToken++;
     this.playoutSession = null;
     return {
@@ -1047,6 +1073,7 @@ export class Controller {
       guess: null,
       compare: null,
       threat: null,
+      whyNot: null,
       playout: null,
     };
   }
@@ -1664,7 +1691,7 @@ export class Controller {
 
   /* ---------------------------------------------------------------- promotion */
 
-  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal'): void {
+  requestPromotion(from: string, to: string, color: 'w' | 'b', context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal' | 'whynot'): void {
     this.store.set({ promotion: { from, to, color, context } });
   }
 
@@ -1677,6 +1704,7 @@ export class Controller {
     else if (pr.context === 'playout') void this.playoutMove(uci);
     else if (pr.context === 'spoiler') this.spoilerMove(uci);
     else if (pr.context === 'journal') this.journalPickMove(uci);
+    else if (pr.context === 'whynot') void this.whyNotMove(uci);
     else this.exploreMove(uci);
   }
 
@@ -1814,6 +1842,178 @@ export class Controller {
   jumpThreat(idx: number): void {
     if (!this.s.threat) return;
     this.store.set({ threat: jumpThreatState(this.s.threat, idx) });
+  }
+
+  /* ----------------------------------------------------------- "Ask why not…" */
+
+  /** Open (or close) the "why not" picker for the current move. Never edits the game. */
+  openWhyNot(): void {
+    const bundle = this.s.bundle;
+    if (!bundle) return;
+    if (this.s.whyNot) {
+      this.closeWhyNot();
+      return;
+    }
+    const state = startWhyNot(bundle, this.s.ply);
+    if (!state) {
+      this.toast('No move to ask about here');
+      return;
+    }
+    this.stopAll();
+    this.noteExaminedVariation(state.ply, 'whynot');
+    this.store.set({ ...this.clearTransient(), screen: 'review', whyNot: state });
+  }
+
+  closeWhyNot(): void {
+    this.whyNotToken++;
+    if (this.s.whyNot) this.store.set({ whyNot: null, promotion: null });
+  }
+
+  /** A move played on the board while picking. */
+  async whyNotMove(uci: string): Promise<void> {
+    this.store.set({ promotion: null });
+    await this.askWhyNot(uci);
+  }
+
+  /** Ask about a typed SAN or UCI move (or a board move). */
+  async askWhyNot(input: string): Promise<void> {
+    const current = this.s.whyNot;
+    const bundle = this.s.bundle;
+    if (!current || !bundle) return;
+    const chosen = chooseCandidate(current, input);
+    this.store.set({ whyNot: chosen });
+    if (chosen.phase !== 'loading' || !chosen.candidateUci) return;
+    const token = ++this.whyNotToken;
+    const candidateUci = chosen.candidateUci;
+    const stale = () => token !== this.whyNotToken || this.s.whyNot?.candidateUci !== candidateUci;
+    try {
+      const report = this.source.explainCandidateMove
+        ? await this.source.explainCandidateMove({
+            fen: chosen.fen,
+            playedUci: chosen.playedUci,
+            candidateUci,
+            gameId: bundle.game.id,
+            ply: chosen.ply,
+          })
+        : fallbackCandidateExplanation(bundle, chosen.ply, candidateUci);
+      if (stale() || !this.s.whyNot) return;
+      this.store.set({
+        whyNot: report
+          ? applyExplanation(this.s.whyNot, report)
+          : failWhyNot(this.s.whyNot, 'This move is not among the stored engine lines, and no local engine is available to check it.'),
+      });
+    } catch (e) {
+      if (stale() || !this.s.whyNot) return;
+      const fallback = fallbackCandidateExplanation(bundle, chosen.ply, candidateUci);
+      this.store.set({
+        whyNot: fallback ? applyExplanation(this.s.whyNot, fallback) : failWhyNot(this.s.whyNot, errorText(e)),
+      });
+    }
+  }
+
+  /** Ask about another move in the same position. */
+  whyNotAgain(): void {
+    this.whyNotToken++;
+    if (this.s.whyNot) this.store.set({ whyNot: resetWhyNot(this.s.whyNot) });
+  }
+
+  stepWhyNot(delta: number): void {
+    if (this.s.whyNot) this.store.set({ whyNot: stepWhyNotState(this.s.whyNot, delta) });
+  }
+
+  jumpWhyNot(idx: number): void {
+    if (this.s.whyNot) this.store.set({ whyNot: jumpWhyNotState(this.s.whyNot, idx) });
+  }
+
+  showWhyNotRefutation(): void {
+    if (this.s.whyNot) this.store.set({ whyNot: showRefutation(this.s.whyNot) });
+  }
+
+  /* ----------------------------------------------------------- "Ask Coach" (opt-in) */
+
+  toggleCoachChat(open?: boolean): void {
+    const chat = this.s.coachChat;
+    this.store.set({ coachChat: { ...chat, open: open ?? !chat.open } });
+  }
+
+  setCoachChatDraft(draft: string): void {
+    this.store.set({ coachChat: { ...this.s.coachChat, draft } });
+  }
+
+  clearCoachChat(): void {
+    this.coachChatToken++;
+    this.store.set({ coachChat: resetCoachChatMessages(this.s.coachChat) });
+  }
+
+  /**
+   * Ask the configured model about the position on screen. The question, the history and which
+   * ply/FEN it is about go to the desktop shell, which gathers the verified facts itself.
+   */
+  async askCoach(question: string, scope: 'position' | 'archive' = 'position', insightsFilter: InsightsFilterWire | null = null): Promise<void> {
+    const text = question.trim();
+    const chat = this.s.coachChat;
+    if (!text || chat.busy) return;
+    if (!this.source.coachChat || !coachAiConfigured(this.s.settings)) {
+      this.store.set({ coachChat: { ...chat, error: 'Coach AI is off. Configure it in Settings → Coach AI.' } });
+      return;
+    }
+    const request = scope === 'archive'
+      ? { scope, insightsFilter, history: chatHistory(chat), question: text }
+      : { scope, ...this.coachPositionTarget(), history: chatHistory(chat), question: text };
+    const token = ++this.coachChatToken;
+    this.store.set({ coachChat: pushUserTurn(chat, text) });
+    try {
+      const reply = await this.source.coachChat(request);
+      if (token !== this.coachChatToken) return;
+      this.store.set({ coachChat: pushAssistantTurn(this.s.coachChat, reply) });
+    } catch (e) {
+      if (token !== this.coachChatToken) return;
+      this.store.set({ coachChat: failCoachTurn(this.s.coachChat, errorText(e)) });
+    }
+  }
+
+  /** Which position a Review chat is about: the move on screen, from the position before it. */
+  private coachPositionTarget(): { gameId: string | null; ply: number | null; fen: string } {
+    const s = this.s;
+    if (s.bundle && !s.explore && !s.variation && !s.compare && !s.threat && !s.playout && s.ply >= 1) {
+      const pos = s.bundle.positions[s.ply - 1];
+      if (pos) return { gameId: s.bundle.game.id, ply: s.ply, fen: pos.fen_before };
+    }
+    if (s.whyNot) return { gameId: s.bundle?.game.id ?? null, ply: s.whyNot.ply, fen: s.whyNot.fen };
+    return { gameId: s.bundle?.game.id ?? null, ply: null, fen: activeFen(s) };
+  }
+
+  /** Play a verified chip's line on the board, from the position it was checked in. */
+  playCoachLine(fen: string, ucis: string[], label: string): void {
+    if (!this.s.bundle || ucis.length === 0) return;
+    const fens = [fen];
+    const sans: string[] = [];
+    const played: string[] = [];
+    let current = fen;
+    for (const uci of ucis) {
+      const r = playUci(current, uci);
+      if (!r) break;
+      current = r.chess.fen();
+      fens.push(current);
+      sans.push(r.move.san);
+      played.push(uci);
+    }
+    if (played.length === 0) return;
+    this.stopAll();
+    this.store.set({
+      ...this.clearTransient(),
+      screen: 'review',
+      variation: {
+        kind: 'preview',
+        fens,
+        ucis: played,
+        sans,
+        idx: 1,
+        label,
+        note: [{ kind: 'text', text: `Engine-verified line from the coach chat: ${sans.join(' ')}` }],
+        arrows: [],
+      },
+    });
   }
 
   /* ----------------------------------------------------------- playout vs SF */
@@ -2446,7 +2646,7 @@ export class Controller {
   pinCurrentBoard(): void {
     if (!this.s.bundle) return;
     const fen = activeFen(this.s);
-    const isBranch = Boolean(this.s.explore || this.s.compare || this.s.threat || this.s.playout || this.s.variation);
+    const isBranch = Boolean(this.s.explore || this.s.compare || this.s.threat || this.s.whyNot || this.s.playout || this.s.variation);
     let label = this.s.ply === 0 ? 'Start position' : `Ply ${this.s.ply} · ${this.s.bundle.game.moves[this.s.ply - 1]?.san ?? ''}`;
     let lastMove: [string, string] | null = null;
     if (this.s.explore) {
@@ -2632,6 +2832,7 @@ export class Controller {
       else if (s.playout) this.closePlayout();
       else if (s.compare) this.closeCompare();
       else if (s.threat) this.closeThreat();
+      else if (s.whyNot) this.closeWhyNot();
       else if (s.guess) this.endGuess();
       else if (s.explore) this.exitExplore();
       else if (s.retry) this.endRetry();
@@ -2652,6 +2853,10 @@ export class Controller {
     }
     if (s.threat && (a === 'prev' || a === 'next')) {
       this.stepThreat(a === 'next' ? 1 : -1);
+      return;
+    }
+    if (s.whyNot && (a === 'prev' || a === 'next')) {
+      this.stepWhyNot(a === 'next' ? 1 : -1);
       return;
     }
     switch (a) {

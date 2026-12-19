@@ -373,6 +373,23 @@ export interface ReviewSettings {
   has_update_github_token?: boolean;
   /** Desktop shell only, read-only: whether a Lichess explorer token is saved. */
   has_lichess_explorer_token?: boolean;
+  /**
+   * Desktop shell only, off by default: the optional conversational coach. `off` never contacts
+   * a model; `ollama` uses a local Ollama server; `openai` a user-supplied compatible endpoint.
+   */
+  coach_ai_provider?: 'off' | 'ollama' | 'openai' | null;
+  /** Ollama base URL; default `http://localhost:11434`. */
+  coach_ai_ollama_url?: string | null;
+  /** Ollama model name; default `llama3.1`. */
+  coach_ai_ollama_model?: string | null;
+  /** Base URL of an OpenAI-compatible endpoint (for example `https://host/v1`). */
+  coach_ai_base_url?: string | null;
+  /** Model name for the OpenAI-compatible endpoint. */
+  coach_ai_model?: string | null;
+  /** API key for the OpenAI-compatible endpoint; write-only (the shell never sends it back). */
+  coach_ai_api_key?: string | null;
+  /** Desktop shell only, read-only: whether a Coach AI API key is saved. */
+  has_coach_ai_api_key?: boolean;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */

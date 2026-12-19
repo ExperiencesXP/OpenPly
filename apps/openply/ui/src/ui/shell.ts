@@ -149,6 +149,7 @@ export class Shell {
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
       getClassLabels: () => this.review.store.state.settings.class_labels,
       updateAccuracyMethod: (accuracy_method) => this.review.ctl.updateSettings({ accuracy_method }),
+      getSettings: () => this.review.store.state.settings,
     });
     this.train = new TrainView(this.view('train'), {
       getSettings: () => this.review.store.state.settings,

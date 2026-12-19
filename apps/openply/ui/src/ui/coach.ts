@@ -395,6 +395,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   }
   // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
+  acts.push(btn('openWhyNot', icons.info(14), 'Why not…', `aria-pressed="${!!s.whyNot}"`, 'Ask why another move is worse'));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);

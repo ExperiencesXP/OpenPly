@@ -1,0 +1,105 @@
+import type { CoachChatReply, CoachChatTurn, ReplySegment } from '../data/appTypes';
+import type { ReviewSettings } from '../data/types';
+
+/**
+ * The opt-in "Ask Coach" drawer. The model never sees anything but the facts the desktop shell
+ * gathers; this module only keeps the conversation and decides when the drawer may show.
+ */
+export interface CoachChatMessage {
+  role: 'user' | 'assistant';
+  /** The user's question, or the assistant reply as plain text (sent back as history). */
+  text: string;
+  /** Validated reply segments (assistant only). */
+  segments?: ReplySegment[];
+  /** Moves the model wrote that are not legal anywhere under discussion. */
+  illegal?: string[];
+  model?: string;
+}
+
+export interface CoachChatState {
+  open: boolean;
+  busy: boolean;
+  draft: string;
+  error: string | null;
+  messages: CoachChatMessage[];
+}
+
+/** Turns kept in the conversation shown (older ones scroll away). */
+export const MAX_CHAT_MESSAGES = 30;
+
+export function emptyCoachChat(): CoachChatState {
+  return { open: false, busy: false, draft: '', error: null, messages: [] };
+}
+
+/** A new game or view: keep whether the drawer is open, drop the conversation. */
+export function resetCoachChatMessages(state: CoachChatState): CoachChatState {
+  return { ...emptyCoachChat(), open: state.open };
+}
+
+/**
+ * Whether Coach AI is set up enough to ask: a provider other than `off`, and for an
+ * OpenAI-compatible endpoint a base URL and a model. The drawer is hidden otherwise.
+ */
+export function coachAiConfigured(settings: ReviewSettings): boolean {
+  const provider = settings.coach_ai_provider ?? 'off';
+  if (provider === 'ollama') return true;
+  if (provider === 'openai') {
+    return Boolean(settings.coach_ai_base_url?.trim()) && Boolean(settings.coach_ai_model?.trim());
+  }
+  return false;
+}
+
+export function coachAiProviderLabel(settings: ReviewSettings): string {
+  const provider = settings.coach_ai_provider ?? 'off';
+  if (provider === 'ollama') return `Ollama · ${settings.coach_ai_ollama_model?.trim() || 'llama3.1'}`;
+  if (provider === 'openai') return settings.coach_ai_model?.trim() || 'OpenAI-compatible';
+  return 'Off';
+}
+
+/** The conversation as the shell's `history` (plain text, oldest first). */
+export function chatHistory(state: CoachChatState): CoachChatTurn[] {
+  return state.messages.map((m) => ({ role: m.role, content: m.text }));
+}
+
+function capped(messages: CoachChatMessage[]): CoachChatMessage[] {
+  return messages.length > MAX_CHAT_MESSAGES ? messages.slice(messages.length - MAX_CHAT_MESSAGES) : messages;
+}
+
+export function pushUserTurn(state: CoachChatState, question: string): CoachChatState {
+  return {
+    ...state,
+    busy: true,
+    draft: '',
+    error: null,
+    messages: capped([...state.messages, { role: 'user', text: question }]),
+  };
+}
+
+export function replyText(segments: ReplySegment[]): string {
+  return segments.map((s) => s.text).join('');
+}
+
+export function pushAssistantTurn(state: CoachChatState, reply: CoachChatReply): CoachChatState {
+  return {
+    ...state,
+    busy: false,
+    error: null,
+    messages: capped([
+      ...state.messages,
+      {
+        role: 'assistant',
+        text: replyText(reply.reply.segments),
+        segments: reply.reply.segments,
+        illegal: reply.reply.illegal_moves,
+        model: reply.model,
+      },
+    ]),
+  };
+}
+
+/** A failed request: the question stays in the box so it can be sent again. */
+export function failCoachTurn(state: CoachChatState, error: string): CoachChatState {
+  const last = state.messages[state.messages.length - 1];
+  const messages = last?.role === 'user' ? state.messages.slice(0, -1) : state.messages;
+  return { ...state, busy: false, error, draft: last?.role === 'user' ? last.text : state.draft, messages };
+}

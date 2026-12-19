@@ -63,6 +63,20 @@ pub const KEY_UPDATE_CHECK_ON_STARTUP: &str = "updater.check_on_startup";
 pub const KEY_UPDATE_BUILD_DIR: &str = "updater.build_dir";
 /// Optional GitHub token for private Releases or authenticated GitHub API metadata.
 pub const KEY_UPDATE_GITHUB_TOKEN: &str = "updater.github_token";
+/// Optional conversational coach (`off`, `ollama` or `openai`). Off by default.
+pub const KEY_COACH_AI_PROVIDER: &str = "coach_ai.provider";
+/// Base URL of the local Ollama server. Default [`DEFAULT_OLLAMA_URL`].
+pub const KEY_COACH_AI_OLLAMA_URL: &str = "coach_ai.ollama_url";
+/// Ollama model name. Default [`DEFAULT_OLLAMA_MODEL`].
+pub const KEY_COACH_AI_OLLAMA_MODEL: &str = "coach_ai.ollama_model";
+/// Base URL of a user-supplied OpenAI-compatible endpoint (for example `https://host/v1`).
+pub const KEY_COACH_AI_BASE_URL: &str = "coach_ai.base_url";
+/// Model name for the OpenAI-compatible endpoint.
+pub const KEY_COACH_AI_MODEL: &str = "coach_ai.model";
+/// API key for the OpenAI-compatible endpoint. Never logged and never sent to the webview.
+pub const KEY_COACH_AI_API_KEY: &str = "coach_ai.api_key";
+pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
+pub const DEFAULT_OLLAMA_MODEL: &str = "llama3.1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -142,6 +156,19 @@ pub enum EvalBarLocation {
 pub enum ThemeName {
     Dark,
     Light,
+}
+
+/// Where the optional conversational coach sends its grounded prompts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CoachAiProvider {
+    /// No language model is ever contacted (the default).
+    #[default]
+    Off,
+    /// A local Ollama server.
+    Ollama,
+    /// A user-supplied OpenAI-compatible endpoint.
+    Openai,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -295,6 +322,22 @@ pub struct Settings {
     /// `None` in an incoming payload means "leave the stored token alone"; an empty string clears it.
     #[serde(default)]
     pub update_github_token: Option<String>,
+    /// Optional conversational coach. `None` in an incoming payload means "unchanged"; the stored
+    /// default is `off`.
+    #[serde(default)]
+    pub coach_ai_provider: Option<CoachAiProvider>,
+    #[serde(default)]
+    pub coach_ai_ollama_url: Option<String>,
+    #[serde(default)]
+    pub coach_ai_ollama_model: Option<String>,
+    #[serde(default)]
+    pub coach_ai_base_url: Option<String>,
+    #[serde(default)]
+    pub coach_ai_model: Option<String>,
+    /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
+    /// stored key alone"; an empty string clears it.
+    #[serde(default)]
+    pub coach_ai_api_key: Option<String>,
 }
 
 impl Default for Settings {
@@ -333,6 +376,12 @@ impl Default for Settings {
             update_check_on_startup: Some(false),
             update_build_dir: None,
             update_github_token: None,
+            coach_ai_provider: Some(CoachAiProvider::Off),
+            coach_ai_ollama_url: Some(DEFAULT_OLLAMA_URL.to_string()),
+            coach_ai_ollama_model: Some(DEFAULT_OLLAMA_MODEL.to_string()),
+            coach_ai_base_url: None,
+            coach_ai_model: None,
+            coach_ai_api_key: None,
         }
     }
 }
@@ -377,6 +426,15 @@ impl std::fmt::Debug for Settings {
             .field(
                 "update_github_token",
                 &self.update_github_token.as_ref().map(|_| "[redacted]"),
+            )
+            .field("coach_ai_provider", &self.coach_ai_provider)
+            .field("coach_ai_ollama_url", &self.coach_ai_ollama_url)
+            .field("coach_ai_ollama_model", &self.coach_ai_ollama_model)
+            .field("coach_ai_base_url", &self.coach_ai_base_url)
+            .field("coach_ai_model", &self.coach_ai_model)
+            .field(
+                "coach_ai_api_key",
+                &self.coach_ai_api_key.as_ref().map(|_| "[redacted]"),
             )
             .finish()
     }
@@ -458,6 +516,18 @@ impl Settings {
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty());
         settings.update_github_token = read(archive, KEY_UPDATE_GITHUB_TOKEN);
+        settings.coach_ai_provider = Some(read(archive, KEY_COACH_AI_PROVIDER).unwrap_or_default());
+        settings.coach_ai_ollama_url = Some(
+            non_empty(read(archive, KEY_COACH_AI_OLLAMA_URL))
+                .unwrap_or_else(|| DEFAULT_OLLAMA_URL.to_string()),
+        );
+        settings.coach_ai_ollama_model = Some(
+            non_empty(read(archive, KEY_COACH_AI_OLLAMA_MODEL))
+                .unwrap_or_else(|| DEFAULT_OLLAMA_MODEL.to_string()),
+        );
+        settings.coach_ai_base_url = non_empty(read(archive, KEY_COACH_AI_BASE_URL));
+        settings.coach_ai_model = non_empty(read(archive, KEY_COACH_AI_MODEL));
+        settings.coach_ai_api_key = non_empty(read(archive, KEY_COACH_AI_API_KEY));
         settings
     }
 
@@ -576,6 +646,30 @@ impl Settings {
                 KEY_UPDATE_GITHUB_TOKEN,
                 serde_json::to_value(&self.update_github_token)?,
             ),
+            (
+                KEY_COACH_AI_PROVIDER,
+                serde_json::to_value(self.coach_ai_provider.unwrap_or_default())?,
+            ),
+            (
+                KEY_COACH_AI_OLLAMA_URL,
+                serde_json::to_value(&self.coach_ai_ollama_url)?,
+            ),
+            (
+                KEY_COACH_AI_OLLAMA_MODEL,
+                serde_json::to_value(&self.coach_ai_ollama_model)?,
+            ),
+            (
+                KEY_COACH_AI_BASE_URL,
+                serde_json::to_value(&self.coach_ai_base_url)?,
+            ),
+            (
+                KEY_COACH_AI_MODEL,
+                serde_json::to_value(&self.coach_ai_model)?,
+            ),
+            (
+                KEY_COACH_AI_API_KEY,
+                serde_json::to_value(&self.coach_ai_api_key)?,
+            ),
         ])
     }
 
@@ -668,9 +762,57 @@ fn read<T: DeserializeOwned>(archive: &Archive, key: &str) -> Option<T> {
     }
 }
 
+fn non_empty(value: Option<String>) -> Option<String> {
+    value
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+impl Settings {
+    /// Whether the optional conversational coach is configured to contact a model (default off).
+    pub fn coach_ai_provider(&self) -> CoachAiProvider {
+        self.coach_ai_provider.unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coach_ai_is_off_by_default_and_its_key_is_redacted() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("a.sqlite")).unwrap();
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.coach_ai_provider(), CoachAiProvider::Off);
+        assert_eq!(
+            loaded.coach_ai_ollama_url.as_deref(),
+            Some(DEFAULT_OLLAMA_URL)
+        );
+        assert_eq!(loaded.coach_ai_api_key, None);
+
+        let custom = Settings {
+            coach_ai_provider: Some(CoachAiProvider::Openai),
+            coach_ai_base_url: Some("https://llm.example/v1".into()),
+            coach_ai_model: Some("my-model".into()),
+            coach_ai_api_key: Some("sk-very-secret".into()),
+            ..Settings::default()
+        };
+        custom.save(&archive).unwrap();
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.coach_ai_provider(), CoachAiProvider::Openai);
+        assert_eq!(
+            loaded.coach_ai_base_url.as_deref(),
+            Some("https://llm.example/v1")
+        );
+        assert_eq!(loaded.coach_ai_api_key.as_deref(), Some("sk-very-secret"));
+        let debug = format!("{loaded:?}");
+        assert!(!debug.contains("sk-very-secret"), "{debug}");
+        assert!(
+            debug.contains("coach_ai_api_key: Some(\"[redacted]\")"),
+            "{debug}"
+        );
+    }
 
     fn archive() -> (tempfile::TempDir, Archive) {
         let dir = tempfile::tempdir().unwrap();

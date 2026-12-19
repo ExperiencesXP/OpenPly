@@ -46,3 +46,19 @@ it('sends the opponent move and chosen reply to Practice using the desktop argum
   await new TauriSource().practiceAddRepertoireReply(input);
   expect(invoke).toHaveBeenCalledWith('practice_add_repertoire_reply', input);
 });
+
+describe('the Coach AI key between the shell and the page', () => {
+  it('shows a saved key only as the placeholder and never sends it back', () => {
+    const fromShell = settingsFromShell({
+      ...DEFAULT_SETTINGS,
+      coach_ai_provider: 'openai',
+      coach_ai_api_key: null,
+      has_coach_ai_api_key: true,
+    });
+    expect(fromShell.coach_ai_api_key).toBe(SAVED_TOKEN);
+    expect('has_coach_ai_api_key' in fromShell).toBe(false);
+    expect(settingsForShell(fromShell).coach_ai_api_key).toBeNull();
+    expect(settingsForShell({ ...fromShell, coach_ai_api_key: '' }).coach_ai_api_key).toBe('');
+    expect(settingsForShell({ ...fromShell, coach_ai_api_key: 'sk-new' }).coach_ai_api_key).toBe('sk-new');
+  });
+});

@@ -517,6 +517,10 @@ export interface AppSource extends ReviewSource {
     playedUci?: string | null;
     depth?: number;
   }): Promise<ThreatReport>;
+  /** "Why not <move>?" with the local engine. Desktop command: `explain_candidate_move`. */
+  explainCandidateMove?(input: ExplainCandidateInput): Promise<CandidateExplanation>;
+  /** Opt-in grounded chat. Desktop command: `coach_ai_chat`; refused while Coach AI is off. */
+  coachChat?(request: CoachChatRequest): Promise<CoachChatReply>;
   reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
@@ -655,6 +659,99 @@ export interface ThreatReport {
   defence: ThreatLine | null;
   defence_supported: boolean;
   defence_note: string;
+}
+
+/** One move in a "Why not…?" card, scored from the mover's side (`review_tools::CandidateMoveFacts`). */
+export interface CandidateMoveFacts {
+  uci: string;
+  san: string;
+  score: Score | null;
+  ep: number | null;
+}
+
+/**
+ * Mirrors `review_tools::CandidateExplanation`: the local engine's verdict on any legal candidate,
+ * built deterministically from engine lines and motifs. Never written by a language model.
+ */
+export interface CandidateExplanation {
+  fen: string;
+  fen_after: string;
+  candidate: CandidateMoveFacts;
+  best: CandidateMoveFacts | null;
+  played: CandidateMoveFacts | null;
+  is_best: boolean;
+  is_played: boolean;
+  ep_loss_vs_best: number | null;
+  ep_delta_vs_played: number | null;
+  class: MoveClass;
+  motifs_created: string[];
+  opponent_threats: string[];
+  refutation_motifs: string[];
+  /** The candidate followed by the engine's best play, from `fen`. */
+  refutation: ThreatLine | null;
+  note: CoachNote;
+  depth: number;
+  source: 'engine' | 'cache' | 'preview';
+}
+
+export interface ExplainCandidateInput {
+  fen: string;
+  playedUci?: string | null;
+  candidateUci: string;
+  depth?: number | null;
+  gameId?: string | null;
+  ply?: number | null;
+}
+
+/* ------------------------------------------------------------- Coach AI (opt-in) */
+
+export type CoachAiProvider = 'off' | 'ollama' | 'openai';
+export type CoachChatRole = 'user' | 'assistant';
+export type MoveCheck = 'engine' | 'legal' | 'illegal' | 'unverifiable';
+
+export interface CoachChatTurn {
+  role: CoachChatRole;
+  content: string;
+}
+
+/** Mirrors `openply_coach::grounding::ReplySegment`. */
+export type ReplySegment =
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'move';
+      text: string;
+      check: MoveCheck;
+      san: string | null;
+      uci: string | null;
+      fen: string | null;
+      line: string[];
+      line_san: string[];
+    };
+
+export interface ValidatedReply {
+  segments: ReplySegment[];
+  engine_moves: number;
+  legal_moves: number;
+  illegal_moves: string[];
+  unverifiable_moves: number;
+}
+
+export interface CoachChatRequest {
+  scope: 'position' | 'archive';
+  gameId?: string | null;
+  ply?: number | null;
+  fen?: string | null;
+  insightsFilter?: InsightsFilterWire | null;
+  history: CoachChatTurn[];
+  question: string;
+}
+
+export interface CoachChatReply {
+  reply: ValidatedReply;
+  /** The grounded facts the model was given (`openply_coach::grounding::GroundingContext`). */
+  context: { scope: 'position' | 'archive' } & Record<string, unknown>;
+  provider: CoachAiProvider;
+  model: string;
 }
 
 export interface ReviewTablebaseMove {

@@ -25,6 +25,7 @@ import {
   voiceSection,
 } from './settings';
 import { updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
+import { coachAiPatch, coachAiSection } from './coachAiSettings';
 import { voicePanelKey } from './voiceSettings';
 import { scrollBehavior } from './motion';
 
@@ -51,6 +52,7 @@ interface Section {
 const SECTIONS: [string, string][] = [
   ['engine', 'Engine'],
   ['cloud', 'Cloud'],
+  ['coachai', 'Coach AI'],
   ['analysis', 'Analysis'],
   ['review', 'Review'],
   ['voice', 'Voice'],
@@ -69,6 +71,7 @@ export class SettingsView {
   private engineMsg: { ok: boolean; text: string } | null = null;
   private link: LinkSectionState = emptyLinkState();
   private liveBusy = false;
+  private coachAiMsg: { ok: boolean; text: string } | null = null;
   private liveError: string | null = null;
   private update: UpdateSectionState = {
     status: null,
@@ -109,6 +112,7 @@ export class SettingsView {
     this.sections = [
       { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
+      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, Boolean(st().coach_ai_api_key?.trim()), this.coachAiMsg]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachChat) },
       { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'voice', title: 'Voice', el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
@@ -434,6 +438,9 @@ export class SettingsView {
         case 'clearUpdateBuildDir':
           void this.saveUpdateSetting({ update_build_dir: null }, 'Using OpenPly’s default build folder.');
           break;
+        case 'clearCoachAiKey':
+          void this.saveCoachAi({ coach_ai_api_key: '' }, 'API key cleared.');
+          break;
         case 'clearUpdateToken':
           void this.saveUpdateSetting({ update_github_token: '' }, 'GitHub token cleared.');
           break;
@@ -522,6 +529,24 @@ export class SettingsView {
           { boundary_margin_pct: check.pct },
           check.pct === 0 ? 'Boundary re-check off. It applies from the next analysis.' : `Boundary margin ${check.pct}%. It applies from the next analysis.`,
         );
+      } else if (form.dataset['form'] === 'coachAi') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const provider = String(data.get('provider') ?? 'off');
+        const check = coachAiPatch({
+          provider: provider === 'ollama' || provider === 'openai' ? provider : 'off',
+          ollamaUrl: String(data.get('ollama_url') ?? ''),
+          ollamaModel: String(data.get('ollama_model') ?? ''),
+          baseUrl: String(data.get('base_url') ?? ''),
+          model: String(data.get('model') ?? ''),
+          apiKey: String(data.get('api_key') ?? ''),
+        });
+        if (!check.ok) {
+          this.coachAiMsg = { ok: false, text: check.message };
+          this.keys.delete('coachai');
+          this.render();
+          return;
+        }
+        void this.saveCoachAi(check.patch, 'Coach AI settings saved.');
       } else if (form.dataset['form'] === 'updateBranch') {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         const check = validateBranchName(String(data.get('branch') ?? ''));
@@ -601,6 +626,16 @@ export class SettingsView {
         : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'Could not save branch.' },
     };
     this.keys.delete('updates');
+    this.render();
+  }
+
+  private async saveCoachAi(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
+    this.coachAiMsg = null;
+    const ok = await this.deps.ctl.updateSettings(patch);
+    this.coachAiMsg = ok
+      ? { ok: true, text: okText }
+      : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' };
+    this.keys.delete('coachai');
     this.render();
   }
 
