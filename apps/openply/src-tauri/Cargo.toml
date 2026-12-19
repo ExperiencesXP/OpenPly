@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { workspace = true }
+embed-resource = { workspace = true }
 
 [dependencies]
 openply-core = { workspace = true }

@@ -3,7 +3,15 @@ use std::process::Command;
 
 fn main() {
     emit_build_metadata();
-    tauri_build::build()
+    // Tauri links its default manifest only into application binaries. Supply the same manifest
+    // to tests as well, or Common Controls v6 makes them fail before the test harness starts.
+    let attributes = tauri_build::Attributes::new()
+        .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
+    #[cfg(target_os = "windows")]
+    embed_resource::compile_for_everything("windows-app-manifest.rc", embed_resource::NONE)
+        .manifest_required()
+        .unwrap();
 }
 
 fn emit_build_metadata() {

@@ -2821,6 +2821,7 @@ dependencies = [
 name = "openply-app"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "openply-analysis",
  "openply-cloud",
  "openply-coach",
