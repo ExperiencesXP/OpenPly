@@ -1,0 +1,92 @@
+name: Bug report
+description: Report a bug, crash, grading mismatch, or unexpected behaviour in OpenPly
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve OpenPly! Please do **not** report security vulnerabilities here — use [GitHub Security Advisories](https://github.com/ExperiencesXP/OpenPly/security/advisories/new) instead.
+        Never paste API keys, tokens, or private PGNs you do not want made public.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the bug and how it affects you.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenPly version or commit
+      description: From Settings → About / Updates, installer filename, or `git rev-parse --short HEAD`.
+      placeholder: "e.g. v0.1.0 or 75faad1"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating system
+      options:
+        - Windows (x86-64)
+        - Linux (.deb / AppImage)
+        - macOS (Apple silicon / aarch64)
+        - macOS (Intel / x64)
+        - Browser preview (npm run dev)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Library / Import / Account sync
+        - Game Review / Coach / Grading
+        - Insights / Principles / Recap card
+        - Train (Today / Puzzles / Woodpecker / Blunder Shield / Practice / Calculation / Clock)
+        - Analysis Board / Multi-Engine Compare / Depth Stability
+        - Board screenshot importer
+        - Offline Neural Voice (TTS)
+        - Ask Coach (optional AI)
+        - Opponent Prep / Deep links / Ply Link (WIP)
+        - Engine installer / Updater / Packaging
+        - Localization / Accessibility / Theme
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine setup (if relevant)
+      placeholder: "e.g. Managed Stockfish 18 AVX2, /usr/games/stockfish, or none"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or error output
+      description: Tip — run OpenPly with `OPENPLY_LOG=debug` to print detailed shell logs to stderr.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed any API keys, tokens, personal paths, or private data from my report.
+          required: true

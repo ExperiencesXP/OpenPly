@@ -1,40 +1,129 @@
-# OpenPly
-
-OpenPly is a local-first chess review desktop app. Import finished games, run Stockfish analysis, and review move grades and coaching notes. The Rust workspace contains the analysis engine, archive, importers, and Tauri shell. The TypeScript UI lives in `apps/openply/ui`.
-
-[Move classification benchmark](docs/grading-parity.md) · [Download the JSON data](docs/grading-parity.json) · [Reproduce the scores](spec/grading/README.md#public-move-class-benchmark)
-
-Choose English, Spanish or German in **Settings → Appearance → Language**. [Contribute a translation or Coach template](docs/localization.md).
-
 <p align="center">
-  <img src="docs/images/review.png" alt="Game review: the board, the coach's summary and the evaluation graph" width="720">
+  <img src="apps/openply/ui/public/favicon.svg" alt="OpenPly logo" width="92" height="92">
 </p>
 
-| Library (dark) | Library (light) | Insights |
+<h1 align="center">OpenPly</h1>
+
+<p align="center">
+  Local-first chess review, statistically grounded Insights, and focused training.<br>
+  Unlimited Stockfish analysis on your own machine — zero paywalls, zero telemetry.
+</p>
+
+<p align="center">
+  <a href="https://github.com/ExperiencesXP/OpenPly/actions/workflows/checks.yml"><img src="https://github.com/ExperiencesXP/OpenPly/actions/workflows/checks.yml/badge.svg" alt="Checks workflow status"></a>
+  <a href="https://github.com/ExperiencesXP/OpenPly/releases"><img src="https://img.shields.io/github/v/release/ExperiencesXP/OpenPly?include_prereleases&style=flat-square" alt="Latest GitHub Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-81B64C?style=flat-square" alt="License: AGPL-3.0-or-later"></a>
+  <a href="#download--quickstart"><img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-4B5563?style=flat-square" alt="Platforms: Windows, Linux, macOS"></a>
+  <a href="#build--test"><img src="https://img.shields.io/badge/stack-Rust%20%C2%B7%20Tauri%202%20%C2%B7%20TypeScript-334155?style=flat-square" alt="Stack: Rust, Tauri 2, TypeScript"></a>
+  <a href="SECURITY.md#security-boundaries"><img src="https://img.shields.io/badge/telemetry-none%20%C2%B7%20local--first-2563EB?style=flat-square" alt="Zero telemetry, local-first"></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#download--quickstart">Download</a> ·
+  <a href="#fair-play">Fair Play</a> ·
+  <a href="#build--test">Build &amp; Test</a> ·
+  <a href="docs/grading-parity.md">Move-Class Benchmark</a> ·
+  <a href="docs/localization.md">Localization</a>
+</p>
+
+---
+
+OpenPly is an open-source desktop chess review and training app licensed under **AGPL-3.0-or-later**. Import finished games from PGN files, Chess.com, or Lichess into a local SQLite archive, analyse them with Stockfish or any trusted UCI engine, study move grades and grounded coaching explanations, explore statistically screened Insights, and drill your own mistakes offline.
+
+- **Local-first by design:** your archive, evaluations, bookmarks, studies, puzzles, and training history live in `openply.sqlite` on your machine.
+- **No accounts, subscriptions, or telemetry:** no analytics, no tracking beacons, and no remote paywalls on analysis depth or game count.
+- **Multilingual UI:** choose English, Spanish, or German in **Settings → Appearance → Language**. Regional number and date formatting follows your system locale independently. ([Contribute a translation](docs/localization.md))
+
+<p align="center">
+  <img src="docs/images/review.png" alt="OpenPly Game Review showing the board, opening card, coach summary, and evaluation and clock graph" width="760">
+</p>
+
+| Insights | Library (dark) | Library (light) |
 | --- | --- | --- |
-| ![Library in the dark theme](docs/images/library-dark.png) | ![Library in the light theme](docs/images/library-light.png) | ![Insights overview with focus areas](docs/images/insights.png) |
+| ![Insights overview with score summary, top priority, strength, and focus cards](docs/images/insights.png) | ![Library view in the dark theme showing imported games and analysis depths](docs/images/library-dark.png) | ![Library view in the light theme showing imported games and analysis depths](docs/images/library-light.png) |
 
-Screenshots come from the browser preview (`npm --prefix apps/openply/ui run dev`), which uses synthetic players and games. Keep local captures out of the repository: `apps/openply/ui/screenshots/` and `*.capture.png` are ignored, and only the curated images in `docs/images/` are committed.
+<sub>Screenshots come from the browser preview (<code>npm --prefix apps/openply/ui run dev</code>), which uses synthetic players and games. Local captures stay out of git (<code>apps/openply/ui/screenshots/</code> and <code>*.capture.png</code> are ignored).</sub>
 
-## First review
+## Features
 
-Choose the installer for your system from [Releases](https://github.com/ExperiencesXP/OpenPly/releases) when available. Windows users can use the setup EXE or MSI. On Linux choose the Debian package or make the AppImage executable before opening it. For a macOS release choose the DMG for your processor.
+### Game Review
+- **Progressive multi-pass engine analysis** (default depths 12 / 18 / 24, configurable in settings) that opens the review after the fast pass and refines grades, accuracy, and graphs in place.
+- **Expected-point move grading** with both **Lichess** and **chess.com-style** accuracy formulas, plus published [move classification benchmark results](docs/grading-parity.md) ([JSON data](docs/grading-parity.json) · [reproduce](spec/grading/README.md#public-move-class-benchmark)).
+- **Deterministic coaching (`openply-coach`)** grounded in engine lines and board facts, **8 practical chess principles** (`openply-principles`), opening classification and repertoire deviation tracking, decision journal, replay without spoilers, **Review across games**, saved bookmarks/notes/named branches, and annotated PGN export.
+- **Optional Ask Coach (off by default):** connect a local Ollama server or an OpenAI-compatible endpoint in **Settings → Coach AI** to ask questions about a position, full game, or archive report. Every move in a reply is re-verified with `shakmaty` before display.
 
-If no engine is configured, choose **Install Stockfish automatically** in the Library, **Settings → Engine**, or the sidebar engine menu. OpenPly downloads [Stockfish 18](https://github.com/official-stockfish/Stockfish/releases/tag/sf_18) directly from the official GitHub release. It checks SHA-256 for both the archive and the executable, verifies that the engine speaks UCI, then selects it for local analysis. No restart is needed.
+### Insights
+- **Benjamini–Hochberg FDR screening (`q = 0.05`):** findings stay labelled *emerging* with exact sample counts needed until observation gates are met, avoiding noisy advice from small samples.
+- **Full archive reporting:** Focus next (ranked by estimated rating impact), recurring principle patterns, 5-axis skill profile and cohort benchmarks, motif index, ladders, game bands, coach brief, opening explorer, move classifications, error patterns, time and conversion analysis, and colour/speed/hour splits.
+- **Shareable recap cards:** export a local 2400 × 1600 PNG recap for any period, speed, and colour with no account names included.
 
-Automatic installation supports x86-64 Windows and Linux, plus Intel and Apple silicon Macs. OpenPly prefers the AVX2 build on compatible Windows and Linux computers. You can import games without an engine.
+### Train Hub
+Seven integrated training sections under **Train**:
+- **Today** — daily exercises curated from your archive and active training tools.
+- **Puzzles** — Rated, **Puzzle Rush**, Themes, Daily, **Your mistakes**, Stats, and Database (ships with a 300-puzzle CC0 starter set plus optional full Lichess puzzle database import).
+- **Woodpecker Method** — fixed cycle repetition sets persisted locally.
+- **Blunder Shield** — timed decision drills built from your own mistake positions.
+- **Practice** — curated endgames (with optional Lichess Syzygy tablebase judging), spaced-repetition opening repertoire drills, clock-restored conversion challenges, **Maia-2** ONNX human-like opponent (downloaded on request, SHA-256 verified), and Play Coach mode.
+- **Calculation** — tactical and strategic variation drills mined from games, puzzles, and curated sets.
+- **Clock** — time-management decision drills from real game clock data and curated positions.
 
-For manual setup, install a trusted UCI engine such as [Stockfish](https://stockfishchess.org/download/) outside the OpenPly data and temporary folders.
+### Analysis Board
+- Branching variation tree, multi-line preview (up to three candidate lines), infinite position analysis, and local saved studies.
+- **Multi-Engine Compare** to evaluate the same position side by side with two UCI engines.
+- **Depth Stability** to track how evaluation, best move, and grade evolve across configured passes.
+- **Board editor with screenshot / paste-image recognition** using the bundled `board.onnx` model via ONNX Runtime Web (with local piece-template fallback; image pixels never leave memory).
+- **Ask Coach** drawer when Coach AI is configured.
 
-- Windows — extract the ZIP to a permanent folder and use **Copy as path** on the Stockfish executable.
-- Debian or Ubuntu — run `sudo apt install stockfish`. The usual path is `/usr/games/stockfish`.
-- macOS with Homebrew — run `brew install stockfish`. Find the path with `which stockfish`.
+### Offline Neural Voice
+- Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + `phonemizer`/eSpeak NG WASM).
+- 16 pinned, SHA-256-verified English voice downloads fetched on demand from Hugging Face and served via the read-only `openply-voice:` protocol: **Kokoro 82M** (full precision and 8-bit), **Kitten TTS 0.8** (nano, micro, mini), and 10 **Piper** voices.
 
-In **Settings → Engine**, choose **Browse…** or paste the full executable path, then choose **Use this file**. Only select a trusted binary. OpenPly starts it to verify the UCI handshake. Once the engine is ready, import a finished PGN, start analysis from the Library and open the game to review its moves.
+### Library & Opponent Prep
+- **Virtualized SQLite library** supporting PGN import (file, paste, drag-and-drop), watched PGN folders, Chess.com and Lichess public account sync, tags, collections, favourites, inline PGN editing, and saved filters.
+- **Opponent Prep** (`#/player/<platform>/<username>`) summarizing head-to-head results, recurring positions, and common opening lines by colour.
+- **Deep links & Ply Link (WIP):** validated `openply://` deep links are supported today. The `openply-link` native-messaging bridge is a **work in progress** and is currently disabled in Settings while browser extension support is under development.
+- **In-app updater** defaulting to public GitHub Releases with mandatory `SHA256SUMS.txt` verification before staging any installer.
 
-## Build and test
+## Download & Quickstart
 
-Install Rust through rustup so Cargo picks up `rust-toolchain.toml`. Use Node.js 24 and the desktop prerequisites for your platform. From the repository root, build the frontend before compiling the shell, which embeds the generated assets.
+Installers are published on [GitHub Releases](https://github.com/ExperiencesXP/OpenPly/releases) for tagged `v*` releases alongside `SHA256SUMS.txt`.
+
+| Platform | Architecture | Packages | Notes |
+| --- | --- | --- | --- |
+| **Windows** | x86-64 | `.exe` (NSIS setup), `.msi` | Built by `.github/workflows/release.yml` on `windows-latest` |
+| **Linux** | x86-64 | `.deb`, `.AppImage` | Built on `ubuntu-24.04`; `chmod +x` the AppImage before launching |
+| **macOS** | Apple silicon (`aarch64`), Intel (`x64`) | `.dmg` | Built, signed, notarized, and stapled when `OPENPLY_MACOS=true` and Apple signing secrets are configured |
+
+### Engine setup (Stockfish / UCI)
+
+You can import and browse games without an engine. To analyse positions and games:
+
+- **Automatic setup (recommended):** open the Library, **Settings → Engine**, or the sidebar engine menu and choose **Install Stockfish automatically**. OpenPly downloads [Stockfish 18](https://github.com/official-stockfish/Stockfish/releases/tag/sf_18) from the official GitHub release, verifies SHA-256 checksums for both the archive and the executable, probes the UCI handshake, and enables it immediately (no restart required). Supports x86-64 Windows and Linux (preferring AVX2 when compatible), plus Intel and Apple silicon macOS.
+- **Manual setup:** install a trusted UCI engine such as [Stockfish](https://stockfishchess.org/download/) outside OpenPly's data and temporary folders:
+  - **Windows** — extract the ZIP to a permanent folder and copy the full path to the `.exe`.
+  - **Debian / Ubuntu** — `sudo apt install stockfish` (usually `/usr/games/stockfish`).
+  - **macOS (Homebrew)** — `brew install stockfish` (locate with `which stockfish`).
+
+  Then open **Settings → Engine**, select **Browse…** or paste the absolute executable path, and choose **Use this file**. OpenPly checks path safety and runs a UCI handshake before saving it.
+
+## Fair Play
+
+OpenPly is designed for reviewing **finished** games and offline study.
+
+Sealed during-game analysis (`link.sealed_live`) is **off by default**. Even when enabled, it never shows live evaluations, best moves, arrows, move classifications, or sounds while a game is still running — the review opens only after the game ends. Turning it on requires an explicit acknowledgement citing chess.com's Fair Play Policy verbatim, noting that while games against chess.com bots are explicitly exempt, using engines or automated analysis during live human games violates platform rules and can lead to account closure. Enabling it is solely the user's responsibility.
+
+## Build & Test
+
+### Prerequisites
+- **Rust** installed via [rustup](https://rustup.rs/) (picks up `rust-toolchain.toml`, currently `1.99.1` with `rustfmt` and `clippy`)
+- **Node.js 24+**
+- **Linux desktop libraries** (Debian/Ubuntu 24.04): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf`
+- **Python 3.12** (optional for local checks; required to run the five Python suites)
+
+### Run from source
+
+From the repository root (build the UI first because the Tauri shell embeds `apps/openply/ui/dist`):
 
 ```sh
 npm --prefix apps/openply/ui ci
@@ -45,25 +134,39 @@ cargo build --locked -p openply-app
 cargo run --locked -p openply-app
 ```
 
-### Verify a pull request locally
+To develop only the frontend with synthetic fixtures in your browser, run `npm --prefix apps/openply/ui run dev`.
 
-Run `bash tools/ci/verify-local.sh` or `.\tools\ci\verify-local.ps1` in PowerShell. Both use Bash (Git for Windows on Windows) and GNU `sha256sum`. The script checks formatting and release assets, installs UI dependencies from the lockfile, tests and builds the UI, then runs Clippy, workspace tests and the Python suites. It stops at the first failure. Platform packaging stays in GitHub Actions.
+### Full local verification
 
-Add `--a11y` to install Playwright's headless Chromium and audit the built UI. On Linux, install the browser's system dependencies first with `npx --prefix apps/openply/ui playwright install-deps chromium` after `npm ci`.
-
-The local script reports a skip if Python or its dependencies are missing. To include all five suites, activate a Python 3.12 virtual environment and install the CI requirements. You can also run each suite independently.
+Run `bash tools/ci/verify-local.sh` (or `.\tools\ci\verify-local.ps1` in PowerShell; both require Bash and GNU `sha256sum`). The script checks formatting, release-asset manifest tests, UI tests/build, Clippy, workspace tests, and (when dependencies are installed) the Python suites. Pass `--a11y` to run the headless Chromium WCAG 2.2 A/AA audit (on Linux, run `npx --prefix apps/openply/ui playwright install-deps chromium` once after `npm ci`).
 
 ```sh
-python -m pip install -r tools/ci/requirements.txt
-python -m unittest discover -s tools/openply-accuracy/tests
-python -m unittest discover -s tools/data/tests
-python -m unittest discover -s tools/openply-ml/tests
-python -m unittest discover -s tools/openply-parity/tools
-python -m unittest discover -s crates/openply-analysis/tools
+python3 -m pip install -r tools/ci/requirements.txt
+bash tools/ci/test-python.sh python3
 ```
 
-See the [desktop setup and engine discovery guide](apps/openply/src-tauri/README.md), [UI guide](apps/openply/ui/README.md), and [accuracy corpus guide](tools/openply-accuracy/README.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workspace map, frozen crate contracts, commit conventions, and PR expectations.
+
+## Documentation & Community
+
+| Resource | Purpose |
+| --- | --- |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Workspace layout, dev setup, local checks, conventions, and PR workflow |
+| [SECURITY.md](SECURITY.md) | Supported versions, private vulnerability reporting, and security boundaries |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Contributor Covenant v2.1 community standards |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes following Keep a Changelog |
+| [apps/openply/src-tauri/README.md](apps/openply/src-tauri/README.md) | Desktop shell, IPC commands, deep links, updater, CSP, and capabilities |
+| [apps/openply/ui/README.md](apps/openply/ui/README.md) | Frontend architecture, puzzle/practice flows, TTS, board importer, and a11y |
+| [docs/grading-parity.md](docs/grading-parity.md) | Move classification calibration benchmark and confusion matrix |
+| [docs/principles.md](docs/principles.md) | Eight practical chess principles specification |
+| [docs/review-spec.md](docs/review-spec.md) | Review pipeline, grading, coaching, and sealed-live specification |
+| [docs/localization.md](docs/localization.md) | Translation guide (English, Spanish, German) and Coach template rules |
+| [spec/grading/README.md](spec/grading/README.md) | Grading fixtures and public benchmark reproduction |
+| [spec/link/README.md](spec/link/README.md) | Ply Link native-messaging protocol schemas and transcripts (WIP) |
+| [spec/parity/README.md](spec/parity/README.md) | Parity corpus details |
+| [tools/openply-accuracy/README.md](tools/openply-accuracy/README.md) | Accuracy research tools and API etiquette |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Bundled and on-demand third-party licences and attributions |
 
 ## License
 
-OpenPly is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Bundled third-party code, artwork and data keep their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+OpenPly is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Bundled third-party code, artwork, and data remain under their respective licences — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
