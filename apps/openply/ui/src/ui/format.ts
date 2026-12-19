@@ -1,13 +1,15 @@
+import { localizeCoachText } from '../i18n/coach';
 import { documentLanguage, t } from '../i18n';
 import {
   DEFAULT_CLASS_LABELS,
   type MoveClass,
+  type ReviewBundle,
   type ReviewSettings,
   type Span,
 } from '../data/types';
 import { escapeHtml } from './icons';
 
-/** The user's label for a class (custom text as typed, otherwise chess.com's default). */
+/** The user's label for a class (custom text as typed, otherwise the localized default). */
 export function classLabel(settings: Pick<ReviewSettings, 'class_labels'>, cls: MoveClass): string {
   const custom = settings.class_labels[cls]?.trim();
   return custom || t(`class.${cls}`);
@@ -33,7 +35,7 @@ export function resolveClassTokens(
   }
   if (documentLanguage() !== 'en' && /^\{(?:a:)?class\}$/.test(text)) return classLabel(settings, cls);
   const word = custom ? custom : DEFAULT_CLASS_LABELS[cls].toLowerCase();
-  return text
+  return localizeCoachText(text)
     .replace(/\{a:class\}/g, `${indefinite(word)} ${word}`)
     .replace(/\{class\}/g, word);
 }
@@ -68,4 +70,27 @@ export function spansToPlain(spans: Span[], cls: MoveClass, settings: ReviewSett
 
 export function fmtAcc(n: number | null | undefined): string {
   return n == null ? '\u2013' : n.toFixed(1);
+}
+
+/** Keep the original coach analysis available alongside a localized result and its move links. */
+export function coachSummaryHtml(bundle: Pick<ReviewBundle, 'summaryLine' | 'game'>, settings: ReviewSettings): string {
+  const { summaryLine, game } = bundle;
+  const original = spansToHtml(summaryLine, 'best', settings);
+  if (documentLanguage() === 'en') return `<p>${original}</p>`;
+  if (game.moves.length < 4) return `<p>${t('coach.shortGame')}</p>`;
+  const winner = game.result === '1-0' ? 'w' : game.result === '0-1' ? 'b' : null;
+  let result: string;
+  if (!winner) {
+    result = t(game.result === '*' ? 'coach.summary.unfinished' : 'coach.summary.draw');
+  } else if (settings.coach_addressing === 'you' && game.user_color) {
+    result = t(winner === game.user_color ? 'coach.summary.youWon' : 'coach.summary.youLost');
+  } else {
+    const name = winner === 'w' ? game.white.name : game.black.name;
+    const colour = t(winner === 'w' ? 'summary.white' : 'summary.black');
+    result = t('coach.summary.win', { winner: settings.coach_addressing === 'names' ? name : colour });
+  }
+  const moves = summaryLine.filter(span => span.kind === 'move')
+    .map(span => spansToHtml([span], 'best', settings)).join(', ');
+  const highlights = moves ? t('coach.summary.moves', { moves }) : '';
+  return `<p>${escapeHtml(result)} ${highlights}</p><details><summary>${t('coach.summary.original')}</summary><p lang="en">${original}</p></details>`;
 }

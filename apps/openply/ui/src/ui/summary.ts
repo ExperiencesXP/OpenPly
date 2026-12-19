@@ -22,7 +22,7 @@ import { accuracyFor } from '../state/selectors';
 import type { AppState } from '../state/store';
 import type { Controller } from '../state/actions';
 import { ClockStrip, EvalGraph } from './charts';
-import { classLabel, fmtAcc, spansToHtml } from './format';
+import { classLabel, coachSummaryHtml, fmtAcc } from './format';
 import { analysisRev } from '../logic/refine';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { classBadge, escapeHtml, icons } from './icons';
@@ -383,7 +383,7 @@ export class SummaryView {
     }
     const clockOk = hasClockData(b.game);
     const html = `
-      <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<p>${spansToHtml(b.summaryLine, 'best', s.settings)}</p></section>
+      <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}${coachSummaryHtml(b, s.settings)}</section>
       ${reviewProgressBlock(s)}
       ${sumActions}
       ${section(

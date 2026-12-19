@@ -140,10 +140,9 @@ exercise practice, line switching and insertion in the browser preview.
 - **Reduced motion.** CSS handles transitions in `@media (prefers-reduced-motion: reduce)` blocks. Movement started
   from script goes through `src/ui/motion.ts`: `scrollBehavior()` for scrolls and `boardAnimation(ms)` for
   Chessground, so pieces jump instead of gliding.
-- **Strings.** Interface text lives in the catalog in `src/i18n/messages.ts` and is read with `t(key, params)` or,
-  for counts, `tn(key, count)`, which picks the plural form with `Intl.PluralRules`. The navigation, page titles,
-  engine panel and update notices use it; other screens still have inline English and move over as they are
-  touched. A translation is another catalog registered for its language; missing keys fall back to English.
+- **Strings.** Use `t(key, params)` or `tn(key, count)` from `src/i18n`. The English catalog defines the
+  keys. Settings → Appearance selects the UI language independently of regional formatting.
+  See the [translation and Coach guide](../../../docs/localization.md) for catalog registration and checks.
 - **Numbers and dates** follow the system locale (`navigator.languages`), not the interface language: use
   `formatNumber`, `formatPercent`, `formatShortDate`, `formatMediumDate` and friends from `src/i18n`, never
   `toLocaleString('en-US')`. The preview takes `?locale=de-DE` to try another locale. Tests run in `en-GB`

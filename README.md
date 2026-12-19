@@ -4,6 +4,8 @@ OpenPly is a local-first chess review desktop app. Import finished games, run St
 
 [Move classification benchmark](docs/grading-parity.md) · [Download the JSON data](docs/grading-parity.json) · [Reproduce the scores](spec/grading/README.md#public-move-class-benchmark)
 
+Choose English, Spanish or German in **Settings → Appearance → Language**. [Contribute a translation or Coach template](docs/localization.md).
+
 <p align="center">
   <img src="docs/images/review.png" alt="Game review: the board, the coach's summary and the evaluation graph" width="720">
 </p>

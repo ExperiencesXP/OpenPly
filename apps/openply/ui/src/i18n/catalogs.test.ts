@@ -76,5 +76,8 @@ describe('bundled catalogs', () => {
     const html = spansToHtml([...spans], 'mistake', custom);
     expect(html).toContain('data-hover-uci="e2e4"');
     expect(html).toContain('&lt;error&gt;');
+    const stored = [{ kind: 'text' as const, text: en['coach.copy.mateNext'] }];
+    expect(spansToPlain(stored, 'blunder', custom)).toBe('Hay mate en la siguiente jugada.');
+    expect(spansToHtml([{ kind: 'text', text: 'Original <note>' }], 'good', custom)).toBe('Original &lt;note&gt;');
   });
 });

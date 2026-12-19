@@ -16,7 +16,7 @@ import {
   fenAtPly,
 } from '../state/selectors';
 import type { AppState } from '../state/store';
-import { classLabel, resolveClassTokens, spansToHtml } from './format';
+import { classLabel, coachSummaryHtml, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
@@ -256,7 +256,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       s,
       'intro',
       `<h2>${tr('coach.readyWhenYouAre')}</h2>`,
-      `<p>${spansToHtml(s.bundle.summaryLine, 'best', s.settings)}</p><p class="muted">${tn('coach.keyMomentToLookAt', targets.length)} <kbd>→</kbd> ${tr('coach.toStepThroughOrJump')}</p>`,
+      `${coachSummaryHtml(s.bundle, s.settings)}<p class="muted">${tn('coach.keyMomentToLookAt', targets.length)} <kbd>→</kbd> ${tr('coach.toStepThroughOrJump')}</p>`,
       btn('nextKey', icons.keyNext(14), tr('coach.firstKeyMove'), 'data-primary'),
       '',
       'intro',
