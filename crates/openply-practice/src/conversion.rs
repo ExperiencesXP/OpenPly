@@ -251,9 +251,9 @@ mod tests {
         uci: &str,
         score_before: Score,
         score_after: Score,
-        ep_before: f64,
-        ep_after: f64,
+        expected_points: [f64; 2],
     ) -> PlyAnalysis {
+        let [ep_before, ep_after] = expected_points;
         PlyAnalysis {
             ply,
             color,
@@ -309,8 +309,7 @@ mod tests {
                     "g1f3",
                     Score::Cp(250),
                     Score::Cp(0),
-                    0.78,
-                    0.48,
+                    [0.78, 0.48],
                 ),
                 // Ply 5: +3.8 thrown away -> included! Pre-ply clocks are after ply 4: White 42_000, Black 75_000.
                 ply_analysis(
@@ -320,8 +319,7 @@ mod tests {
                     "f1c4",
                     Score::Cp(380),
                     Score::Cp(-20),
-                    0.88,
-                    0.45,
+                    [0.88, 0.45],
                 ),
             ],
             accuracy,
