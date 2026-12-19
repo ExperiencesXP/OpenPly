@@ -30,6 +30,7 @@ describe('keyToAction', () => {
     }
   });
   it('still works when a checkbox or button has focus', () => {
+    expect(keyToAction({ key: ' ', target: { tagName: 'INPUT', type: 'checkbox' } })).toBeNull();
     expect(keyToAction({ key: 'ArrowRight', target: { tagName: 'INPUT', type: 'checkbox' } })).toBe(
       'next',
     );

@@ -212,9 +212,11 @@ export class SettingsView {
       const key = sec.key();
       if (this.keys.get(sec.id) === key) continue;
       // Do not rebuild a section the user is typing in.
-      if (sec.el.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === 'INPUT') continue;
+      if (sec.el.contains(document.activeElement) && document.activeElement?.matches('input:not([type="checkbox"])')) continue;
       this.keys.set(sec.id, key);
+      const focused = sec.el.querySelector<HTMLInputElement>('[data-action="pauseType"]:focus')?.value;
       sec.el.innerHTML = sec.html();
+      if (focused) sec.el.querySelector<HTMLElement>(`[data-action="pauseType"][value="${focused}"]`)?.focus({ preventScroll: true });
       sec.after?.();
     }
   }

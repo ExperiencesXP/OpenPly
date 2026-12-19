@@ -1039,6 +1039,22 @@
   color: var(--text-muted);
   line-height: 1.4;
 }
+.pause-types {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 4px 8px;
+}
+.pause-types label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.pause-types input {
+  accent-color: var(--primary);
+}
 .lbl-grid {
   display: grid;
   gap: 6px;
@@ -1401,22 +1417,28 @@
   font-weight: var(--fw-semibold);
 }
 
-/* ---- Optional Risky layer (logic/risky.ts) ---- */
-.ml-risky {
+/* Tricky is a second marker alongside the move's grade. */
+.tricky-badge {
+  display: inline-grid;
   flex: none;
-  font-size: var(--fs-2xs);
+  place-items: center;
+  min-width: 1.55em;
+  height: 1.45em;
+  border-radius: 0.45em;
+  background: var(--c-tricky);
+  color: white;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   line-height: 1;
-  padding: 1px 3px;
-  border-radius: 3px;
-  color: var(--c-inaccuracy);
-  background: color-mix(in srgb, var(--c-inaccuracy) 16%, transparent);
 }
-.ml-risky.is-refuted {
-  color: var(--text-faint);
-  background: var(--surface-3);
+.board-badge .tricky-badge {
+  position: absolute;
+  right: 88%;
+  top: 0;
+  font-size: clamp(10px, calc(var(--board) / 42), 16px);
+  box-shadow: 0 0 0 1px white;
 }
-.risky-line {
+.tricky-line {
   display: flex;
   gap: 6px;
   align-items: flex-start;
@@ -1432,14 +1454,7 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
 }
-.risky-line b {
+.tricky-line b {
   color: var(--text);
   font-weight: var(--fw-semibold);
-}
-.risky-glyph {
-  flex: none;
-  margin-top: 1px;
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-bold);
-  color: var(--c-inaccuracy);
 }

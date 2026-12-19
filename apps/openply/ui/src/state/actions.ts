@@ -1,6 +1,6 @@
 import { writeDeeperPinned } from '../data/coachPrefs';
 import { Chess } from 'chess.js';
-import type { AnalysisProgress, AppSource, QueueSnapshot } from '../data/appTypes';
+import type { AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
 import { readDecisionEntries, removeDecisionEntry, writeDecisionEntry } from '../data/decisionJournal';
@@ -26,8 +26,9 @@ import { retryEligible, type Arrow, type Color, type OwnerSide, type PositionEva
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
+import { replySamples } from '../logic/risky';
 import type { KeyAction } from '../logic/keyboard';
-import { clampPly, navTargets, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
+import { clampPly, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
 import { buildPlayoutComparison } from '../logic/playout';
 import { PracticeSession } from '../logic/practice';
@@ -53,7 +54,8 @@ import {
   totalPlies,
   trainingKey,
   turnOf,
-  userColor,
+  reviewTargets,
+  trickyAt,
 } from './selectors';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { TrainingStatus } from '../data/puzzleTypes';
@@ -152,6 +154,7 @@ export class Controller {
     this.stopCloudPreview = store.subscribe(() => {
       void this.previewCloudPosition();
       this.maybeGradeCloudOpening();
+      void this.loadTrickySamples();
       this.syncActivePanels();
     });
     this.unlive = live.on((p) => this.onProgress(p));
@@ -161,6 +164,37 @@ export class Controller {
       });
     }
     void this.refreshAnalysisQueue();
+  }
+
+  /** Only the visible Tricky card needs historical replies. Explorer can also supply fresh results. */
+  async loadTrickySamples(loaded?: { fen: string; data: ArchiveExplorer }): Promise<void> {
+    const s = this.s;
+    if (s.screen !== 'review' || !s.settings.risky_layer || !s.bundle ||
+        s.explore || s.variation || s.retry || s.guess) return;
+    const p = plyAnalysis(s);
+    const tricky = p && trickyAt(s, p);
+    if (!tricky) return;
+    const fen = fenAtPly(s, s.ply);
+    const key = `${fen}|${tricky.refutationUci}`;
+    const gameId = s.bundle.game.id;
+    const save = (data: ArchiveExplorer) => {
+      const samples = replySamples(data, gameId, tricky.refutationUci);
+      this.store.set({ trickySamples: { ...this.s.trickySamples, [key]: samples } });
+    };
+    if (loaded) {
+      if (loaded.fen === fen) save(loaded.data);
+      return;
+    }
+    if (!this.source.archiveOpeningExplorer || Object.hasOwn(s.trickySamples, key)) return;
+    const token = this.loadToken;
+    // Null reserves this lookup until a response arrives. A newer Explorer result takes priority.
+    this.store.set({ trickySamples: { ...s.trickySamples, [key]: null } });
+    try {
+      const data = await this.source.archiveOpeningExplorer(fen);
+      if (this.stopCloudPreview && token === this.loadToken && this.s.trickySamples[key] === null) save(data);
+    } catch {
+      // The engine explanation stands on its own if the archive is unavailable.
+    }
   }
 
   private async previewCloudPosition(): Promise<void> {
@@ -338,6 +372,7 @@ export class Controller {
     this.store.set({
       gameId: id,
       bundle: null,
+      trickySamples: {},
       cloudPreview: {},
       cloudGrades: {},
       positionPreviews: {},
@@ -999,13 +1034,12 @@ export class Controller {
   }
 
   private firstTarget(filter: NavFilter | null): number {
-    const targets = this.targets(filter);
+    const targets = reviewTargets(this.s, filter);
     return targets[0] ?? 0;
   }
 
-  private targets(filter: NavFilter | null = this.s.filter): number[] {
-    if (!this.s.bundle) return [];
-    return navTargets(this.s.bundle.analysis, filter, this.s.settings.highlight_key_moves_for, userColor(this.s));
+  startTour(): void {
+    this.startReview(null, this.firstTarget(null));
   }
 
   backToSummary(): void {
@@ -1078,13 +1112,13 @@ export class Controller {
   }
 
   nextKey(): void {
-    const tgt = nextTarget(this.targets(), this.navigationPly());
+    const tgt = nextTarget(reviewTargets(this.s), this.navigationPly());
     if (tgt != null) this.goto(tgt);
     else this.toast(this.s.filter ? 'That was the last one' : 'No more key moves');
   }
 
   prevKey(): void {
-    const tgt = prevTarget(this.targets(), this.navigationPly());
+    const tgt = prevTarget(reviewTargets(this.s), this.navigationPly());
     if (tgt != null) this.goto(tgt);
     else this.toast('No earlier key move');
   }
@@ -1114,48 +1148,32 @@ export class Controller {
   private scheduleAutoplay(): void {
     this.clearAutoplayTimer();
     if (!this.s.autoplay) return;
-    if (this.s.settings.voice && this.voice.supported) {
-      // Narrated auto-advance: wait for the current card to finish being read, advance one ply,
-      // and only arm the next onIdle listener *after* goto's animation frame has applied the move
-      // and started speaking its card. Otherwise voice.onIdle fires synchronously before speakCard
-      // runs and skips every other move.
-      const narrateThenStep = () => {
-        if (!this.s.autoplay) return;
-        this.voice.onIdle(() => {
+    const narrated = this.s.settings.voice && this.voice.supported;
+    const step = () => {
+      if (!this.s.autoplay) return;
+      if (this.navigationPly() >= totalPlies(this.s)) {
+        this.stopAutoplay();
+        return;
+      }
+      this.goto(this.navigationPly() + 1, {
+        keepAutoplay: true,
+        // Wait for the board and narration to reach this ply before arming another step.
+        onApplied: () => {
           if (!this.s.autoplay) return;
-          if (this.navigationPly() >= totalPlies(this.s)) {
-            this.stopAutoplay();
-            return;
+          if (this.s.ply >= totalPlies(this.s) || reviewTargets(this.s).includes(this.s.ply)) {
+            // Let the landing card finish speaking. Manual stop also cancels speech.
+            this.store.set({ autoplay: false });
+          } else {
+            this.scheduleAutoplay();
           }
-          this.autoplayTimer = window.setTimeout(() => {
-            if (!this.s.autoplay) return;
-            if (this.navigationPly() >= totalPlies(this.s)) {
-              this.stopAutoplay();
-              return;
-            }
-            this.goto(this.navigationPly() + 1, {
-              keepAutoplay: true,
-              onApplied: () => {
-                if (this.s.autoplay) narrateThenStep();
-              },
-            });
-          }, 350);
-        });
-      };
-      narrateThenStep();
-    } else {
-      const step = () => {
-        if (!this.s.autoplay) return;
-        if (this.navigationPly() >= totalPlies(this.s)) {
-          this.stopAutoplay();
-          return;
-        }
-        this.goto(this.navigationPly() + 1, { keepAutoplay: true });
-        if (this.navigationPly() >= totalPlies(this.s)) this.stopAutoplay();
-        else this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
-      };
-      this.autoplayTimer = window.setTimeout(step, AUTOPLAY_MS);
-    }
+        },
+      });
+    };
+    const arm = () => {
+      if (this.s.autoplay) this.autoplayTimer = window.setTimeout(step, narrated ? 350 : AUTOPLAY_MS);
+    };
+    if (narrated) this.voice.onIdle(arm);
+    else arm();
   }
 
   stopAutoplay(): void {
@@ -2589,7 +2607,8 @@ export class Controller {
     if (s.settingsOpen || s.promotion || s.guess || s.exportOpen) return;
     if (s.screen === 'summary') {
       if (a === 'flip') this.flip();
-      else if (a === 'next' || a === 'nextKey') this.startReview();
+      else if (a === 'nextKey') this.startTour();
+      else if (a === 'next') this.startReview();
       return;
     }
     if (s.compare && (a === 'prev' || a === 'next')) {

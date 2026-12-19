@@ -49,6 +49,8 @@ export function isTextEntry(target: KeyLike['target']): boolean {
 
 export function keyToAction(e: KeyLike): KeyAction | null {
   if (isTextEntry(e.target)) return null;
+  // Space toggles a focused pause checkbox even when the Review shortcuts are active.
+  if (e.target?.type === 'checkbox' && (e.key === ' ' || e.key === 'Spacebar')) return null;
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   switch (e.key) {
     case 'ArrowLeft':

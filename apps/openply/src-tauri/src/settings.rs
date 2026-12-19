@@ -20,6 +20,7 @@ pub const KEY_ANALYSIS_DEPTH: &str = "analysis_depth";
 pub const KEY_ARROWS: &str = "arrows";
 pub const KEY_SHOW_CLASS_ON_BOARD: &str = "show_class_on_board";
 pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
+pub const KEY_PAUSE_ON_MOVE_TYPES: &str = "pause_on_move_types";
 pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
@@ -97,6 +98,24 @@ pub enum KeyMoveFor {
     Both,
     Me,
     Opponent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PauseType {
+    Brilliant,
+    Great,
+    Mistake,
+    Miss,
+    Blunder,
+    Tricky,
+    Inaccuracy,
+    BookEnd,
+}
+
+fn default_pause_types() -> Vec<PauseType> {
+    use PauseType::*;
+    vec![Brilliant, Great, Mistake, Miss, Blunder]
 }
 
 /// Where marking White or Black as yourself in a game is stored.
@@ -198,6 +217,8 @@ pub struct Settings {
     pub arrows: ArrowMode,
     pub show_class_on_board: bool,
     pub highlight_key_moves_for: KeyMoveFor,
+    #[serde(default = "default_pause_types")]
+    pub pause_on_move_types: Vec<PauseType>,
     pub show_time_per_move: bool,
     pub eval_bar_location: EvalBarLocation,
     pub coach_avatar: bool,
@@ -216,7 +237,7 @@ pub struct Settings {
     pub theme: ThemeName,
     pub accuracy_method: AccuracyMethod,
     pub turning_point_layer: bool,
-    /// Optional "Risky" layer; `None` from older clients means off.
+    /// Optional Tricky layer (original wire name); `None` from older clients means off.
     #[serde(default)]
     pub risky_layer: Option<bool>,
     /// User labels per canonical class id; a missing entry means chess.com's default name.
@@ -283,6 +304,7 @@ impl Default for Settings {
             arrows: ArrowMode::Both,
             show_class_on_board: true,
             highlight_key_moves_for: KeyMoveFor::Both,
+            pause_on_move_types: default_pause_types(),
             show_time_per_move: true,
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
@@ -322,6 +344,7 @@ impl std::fmt::Debug for Settings {
             .field("arrows", &self.arrows)
             .field("show_class_on_board", &self.show_class_on_board)
             .field("highlight_key_moves_for", &self.highlight_key_moves_for)
+            .field("pause_on_move_types", &self.pause_on_move_types)
             .field("show_time_per_move", &self.show_time_per_move)
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
@@ -375,6 +398,9 @@ impl Settings {
         }
         if let Some(value) = read(archive, KEY_HIGHLIGHT_KEY_MOVES_FOR) {
             settings.highlight_key_moves_for = value;
+        }
+        if let Some(value) = read(archive, KEY_PAUSE_ON_MOVE_TYPES) {
+            settings.pause_on_move_types = value;
         }
         if let Some(value) = read(archive, KEY_SHOW_TIME_PER_MOVE) {
             settings.show_time_per_move = value;
@@ -451,6 +477,10 @@ impl Settings {
             (
                 KEY_HIGHLIGHT_KEY_MOVES_FOR,
                 serde_json::to_value(self.highlight_key_moves_for)?,
+            ),
+            (
+                KEY_PAUSE_ON_MOVE_TYPES,
+                serde_json::to_value(&self.pause_on_move_types)?,
             ),
             (
                 KEY_SHOW_TIME_PER_MOVE,
@@ -779,6 +809,7 @@ mod tests {
             "arrows",
             "show_class_on_board",
             "highlight_key_moves_for",
+            "pause_on_move_types",
             "show_time_per_move",
             "eval_bar_location",
             "coach_avatar",
@@ -798,6 +829,22 @@ mod tests {
         assert_eq!(json["coach_addressing"], "you");
         assert_eq!(json["game_owner_scope"], "archive");
         assert_eq!(json["class_labels"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn legacy_clients_keep_default_stops_and_empty_selection_plays_through() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(
+            json["pause_on_move_types"],
+            serde_json::json!(["brilliant", "great", "mistake", "miss", "blunder"])
+        );
+        json.as_object_mut().unwrap().remove("pause_on_move_types");
+        let mut settings: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(settings.pause_on_move_types, default_pause_types());
+        settings.pause_on_move_types.clear();
+        let (_dir, archive) = archive();
+        settings.save(&archive).unwrap();
+        assert!(Settings::load(&archive).pause_on_move_types.is_empty());
     }
 
     #[test]
@@ -821,6 +868,7 @@ mod tests {
             arrows: ArrowMode::Off,
             show_class_on_board: false,
             highlight_key_moves_for: KeyMoveFor::Me,
+            pause_on_move_types: vec![PauseType::Tricky, PauseType::BookEnd],
             show_time_per_move: false,
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,

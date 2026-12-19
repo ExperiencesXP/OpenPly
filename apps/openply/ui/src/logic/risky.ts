@@ -1,60 +1,89 @@
+import type { ArchiveExplorer } from '../data/appTypes';
 import type { PlyAnalysis, PlyPosition } from '../data/types';
 import { scoreToEp } from './evalmath';
 
-/**
- * The optional "Risky" layer (review spec 3.2): a move the engine dislikes that still sets the
- * opponent a real problem. The spec's eventual source is a human reference database; until one
- * exists, OpenPly uses what the stored analysis already knows: after the move, the opponent had
- * exactly one good reply, and every other stored reply gave a clear part of it back.
- *
- * It is a practical-chances marker, never a grade: the class and accuracy are unchanged.
- */
-export interface RiskyMove {
+/** Tricky is a practical-chances annotation. It never replaces a grade or affects accuracy. */
+export interface TrickyMove {
   ply: number;
-  /** The one reply that kept the opponent's advantage. */
   refutationSan: string;
   refutationUci: string;
-  /** Expected points the opponent lost with their next-best stored reply. */
+  /** Opponent's expected points with best play, and the cost of the next-best reply. */
+  bestEp: number;
   trapGap: number;
-  /** Whether the opponent actually played the refutation. */
-  found: boolean;
+  /** A game that stopped here has no reply to judge. */
+  found: boolean | null;
 }
 
-/** A reply within this many expected points of the opponent's best counts as good. */
 const GOOD_REPLY_EP = 0.05;
-/** The next-best reply must give back at least this much for the move to set a problem. */
-const MIN_TRAP_GAP = 0.1;
-const DUBIOUS = new Set(['inaccuracy', 'mistake']);
+const MIN_TRAP_GAP = 0.10;
+const DECIDED_EP = 0.95;
+const ELIGIBLE = new Set(['good', 'inaccuracy', 'mistake']);
 
-/**
- * `p` is the move; `reply` is the position after it (the opponent's move `p.ply + 1`) and
- * `replyPly` that move's analysis, when the game continued.
- */
-export function riskyMove(p: PlyAnalysis, reply: PlyPosition | null, replyPly: PlyAnalysis | null): RiskyMove | null {
-  if (!DUBIOUS.has(p.class) || !reply || reply.lines.length < 2) return null;
-  const eps = reply.lines.map((l) => scoreToEp(l.score));
-  const best = eps[0]!;
-  const good = eps.filter((ep) => best - ep <= GOOD_REPLY_EP).length;
-  if (good !== 1) return null;
-  const trapGap = best - eps[1]!;
-  if (trapGap < MIN_TRAP_GAP) return null;
-  const top = reply.lines[0]!;
+/** Use display EP throughout. The next position's engine scores are already opponent POV. */
+export function trickyMove(p: PlyAnalysis, reply: PlyPosition | null, replyPly: PlyAnalysis | null): TrickyMove | null {
+  if (!ELIGIBLE.has(p.class) || !reply || reply.ply !== p.ply + 1 || reply.lines.length < 2) return null;
+  // Exclude positions already decided before the try, and hopeless positions after it.
+  if (p.ep_before <= 0.05 || p.ep_before >= DECIDED_EP) return null;
+
+  // MultiPV may arrive out of order. Count distinct replies, not alternate continuations.
+  const lines = reply.lines.map((line) => ({ line, ep: scoreToEp(line.score) })).sort((a, b) => b.ep - a.ep);
+  const { line: top, ep: bestEp } = lines[0]!;
+  const second = lines.find(({ line }) => line.uci !== top.uci);
+  if (!second || bestEp >= DECIDED_EP) return null;
+  const trapGap = bestEp - second.ep;
+  // If the runner-up is outside the good band, every lower reply is too.
+  if (!Number.isFinite(trapGap) || trapGap <= GOOD_REPLY_EP || trapGap + Number.EPSILON < MIN_TRAP_GAP) return null;
   return {
     ply: p.ply,
     refutationSan: top.pv_san[0] ?? top.uci,
     refutationUci: top.uci,
+    bestEp,
     trapGap,
-    found: !!replyPly && replyPly.uci === top.uci,
+    found: replyPly?.ply === reply.ply ? replyPly.uci === top.uci : null,
   };
 }
 
-/** Every risky move in the game, by ply. */
-export function riskyMoves(plies: PlyAnalysis[], positions: PlyPosition[]): Map<number, RiskyMove> {
+export function trickyMoves(plies: PlyAnalysis[], positions: PlyPosition[]): Map<number, TrickyMove> {
   const byPly = new Map(positions.map((pos) => [pos.ply, pos]));
-  const out = new Map<number, RiskyMove>();
+  const out = new Map<number, TrickyMove>();
   for (const p of plies) {
-    const r = riskyMove(p, byPly.get(p.ply + 1) ?? null, plies[p.ply] ?? null);
-    if (r) out.set(p.ply, r);
+    const move = trickyMove(p, byPly.get(p.ply + 1) ?? null, plies[p.ply] ?? null);
+    if (move) out.set(p.ply, move);
   }
   return out;
+}
+
+// Preserve the original helpers for existing callers.
+export { trickyMove as riskyMove, trickyMoves as riskyMoves };
+
+export interface ReplySample {
+  source: 'Archive' | 'Lichess';
+  missed: number;
+  total: number;
+}
+
+/** Count replies, not outcomes. Exclude the reviewed game and positions with no next move. */
+export function replySamples(data: ArchiveExplorer, gameId: string, refutation: string): ReplySample[] {
+  const samples: ReplySample[] = [];
+  let total = 0;
+  let missed = 0;
+  for (const move of data.moves) {
+    const n = move.games - Number(move.game_ids.includes(gameId));
+    total += n;
+    if (move.uci !== refutation) missed += n;
+  }
+  if (total) samples.push({ source: 'Archive', missed, total });
+
+  const remote = data.cached_lichess;
+  if (remote) {
+    const games = remote.white + remote.draws + remote.black;
+    const best = remote.moves.find((m) => m.uci === refutation);
+    const listed = remote.moves.reduce((sum, m) => sum + m.white + m.draws + m.black, 0);
+    // Explorer can truncate the list. An omitted reply may have been played.
+    if (games > 0 && (best || listed === games)) {
+      const found = best ? best.white + best.draws + best.black : 0;
+      samples.push({ source: 'Lichess', missed: games - found, total: games });
+    }
+  }
+  return samples;
 }

@@ -801,10 +801,9 @@ impl Backend {
         &self,
         fen: &str,
     ) -> Result<crate::openings::ArchiveExplorer, AppError> {
-        Ok(crate::openings::archive_opening_explorer(
-            &lock(&self.archive),
-            fen,
-        )?)
+        let mut result = crate::openings::archive_opening_explorer(&lock(&self.archive), fen)?;
+        result.cached_lichess = self.explorer.cached_lichess(&result.fen);
+        Ok(result)
     }
 
     pub async fn review_threat(

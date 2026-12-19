@@ -17,11 +17,10 @@ import {
 import type { AppState } from '../state/store';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
-import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
-import { cloudGradeAt, riskyAt, userColor } from '../state/selectors';
+import { cloudGradeAt, trickyAt, reviewTargets } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
 import { habitLine } from '../logic/personal';
@@ -250,13 +249,13 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
 
   if (!p || !note) {
     // Start of the game, step-through not begun.
-    const targets = navTargets(s.bundle.analysis, s.filter, s.settings.highlight_key_moves_for, userColor(s));
+    const targets = reviewTargets(s);
     return shell(
       s,
       'intro',
       `<h2>Ready when you are</h2>`,
-      `<p>${spansToHtml(s.bundle.summaryLine, 'best', s.settings)}</p><p class="muted">${targets.length} key moment${targets.length === 1 ? '' : 's'} to look at. Press <kbd>→</kbd> to step through, or jump to the first one.</p>`,
-      btn('nextKey', icons.keyNext(14), 'First key move', 'data-primary'),
+      `<p>${spansToHtml(s.bundle.summaryLine, 'best', s.settings)}</p><p class="muted">${targets.length ? `${targets.length} stop${targets.length === 1 ? '' : 's'} selected. Press <kbd>↓</kbd> to jump to the first.` : 'No stops selected for this game.'} Press <kbd>→</kbd> to step through.</p>`,
+      targets.length ? btn('nextKey', icons.keyNext(14), 'First key move', 'data-primary') : '',
       '',
       'intro',
     );
@@ -282,6 +281,18 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
 
   const parts: string[] = [];
+  const tricky = trickyAt(s, p);
+  if (tricky) {
+    const opp = p.color === 'w' ? 'Black' : 'White';
+    const san = (p.color === 'w' ? '…' : '') + tricky.refutationSan;
+    const held = tricky.bestEp > 0.55 ? `kept ${opp}’s edge`
+      : tricky.bestEp < 0.45 ? `gave ${opp} a fighting chance` : `held for ${opp}`;
+    const outcome = tricky.found == null ? '' : ` ${opp} ${tricky.found ? 'found' : 'missed'} it.`;
+    const samples = s.trickySamples[`${fenAtPly(s, p.ply)}|${tricky.refutationUci}`] ?? [];
+    const evidence = samples.map(({ source, missed, total }) =>
+      ` ${source} players missed it ${Math.round(100 * missed / total)}% of the time (${missed}/${total}).`).join('');
+    parts.push(`<p class="tricky-line"><span class="tricky-badge" aria-hidden="true">!?</span><span><b>Tricky</b> — only <span class="sp sp-move" data-hover-uci="${escapeHtml(tricky.refutationUci)}" tabindex="0">${escapeHtml(san)}</span> ${held}.${outcome} The next-best reply cost ${Math.round(tricky.trapGap * 100)} percentage points of expected score.${evidence}</span></p>`);
+  }
   if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
   if (note.missed?.length && p.best_class === 'great') {
     const label = classLabel(s.settings, 'great');
@@ -294,16 +305,9 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const reply = plyPosition(s, p.ply + 1);
     const line = reply?.lines[0];
     const response = reply && line ? playUci(reply.fen_before, line.uci)?.move.san : null;
-    const prompt = response && retryEligible(p.class)
+    const prompt = response && !tricky && retryEligible(p.class)
       ? `<span>After ${escapeHtml(p.san)}, check the reply <b>${escapeHtml(response)}</b>.</span>` : '';
     parts.push(`<div class="coach-study">${prompt}<button class="more-btn" data-action="studyLines">Study played and best lines</button></div>`);
-  }
-  // Optional Risky layer: a dubious move that left the opponent a single good reply.
-  const risky = s.settings.risky_layer ? riskyAt(s, p) : null;
-  if (risky) {
-    const opp = p.color === 'w' ? 'Black' : 'White';
-    const outcome = risky.found ? `${opp} found it.` : `${opp} missed it.`;
-    parts.push(`<p class="risky-line"><span class="risky-glyph" aria-hidden="true">!?</span><span><b>Risky.</b> Only <span class="sp sp-move" data-hover-uci="${escapeHtml(risky.refutationUci)}" tabindex="0">${escapeHtml(risky.refutationSan)}</span> held for ${opp}; every other reply cost at least ${Math.round(risky.trapGap * 100)}% of the expected score. ${outcome}</span></p>`);
   }
   const fact = thinkFact(s.bundle.analysis.plies, p.ply);
   if (note.time.length || fact) {

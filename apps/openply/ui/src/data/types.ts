@@ -296,6 +296,9 @@ export type GameOwnerScope = 'archive' | 'session';
 export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
 export type EvalBarLocation = 'auto' | 'left' | 'right';
 export type KeyMoveFor = 'both' | 'me' | 'opponent';
+export const DEFAULT_PAUSE_TYPES = ['brilliant', 'great', 'mistake', 'miss', 'blunder'] as const;
+export const PAUSE_TYPES = [...DEFAULT_PAUSE_TYPES, 'tricky', 'inaccuracy', 'book_end'] as const;
+export type PauseType = (typeof PAUSE_TYPES)[number];
 export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
 export type ThemeName = 'dark' | 'light';
 export type UpdateMode = 'releases' | 'branch';
@@ -305,6 +308,8 @@ export interface ReviewSettings {
   arrows: ArrowMode;
   show_class_on_board: boolean;
   highlight_key_moves_for: KeyMoveFor;
+  /** An empty selection means play through without pausing. */
+  pause_on_move_types?: readonly PauseType[];
   show_time_per_move: boolean;
   eval_bar_location: EvalBarLocation;
   coach_avatar: boolean;
@@ -321,7 +326,7 @@ export interface ReviewSettings {
   accuracy_method: AccuracyMethod;
   /** Optional layer (spec 3.2): small marker on turning-point moves. */
   turning_point_layer: boolean;
-  /** Optional layer (spec 3.2): marks practical tries; absent from older shells = off. */
+  /** Tricky (!?) retains the original Risky setting for existing profiles. */
   risky_layer?: boolean | null;
   /** User labels per canonical class id; missing = chess.com default. */
   class_labels: Partial<Record<MoveClass, string>>;
@@ -402,6 +407,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   arrows: 'both',
   show_class_on_board: true,
   highlight_key_moves_for: 'both',
+  pause_on_move_types: DEFAULT_PAUSE_TYPES,
   show_time_per_move: true,
   eval_bar_location: 'auto',
   coach_avatar: true,

@@ -1,21 +1,27 @@
-import { isKeyClass, type Color, type GameAnalysis, type KeyMoveFor, type MoveClass } from '../data/types';
+import { DEFAULT_PAUSE_TYPES, type Color, type GameAnalysis, type KeyMoveFor, type MoveClass, type PauseType, type PlyPosition } from '../data/types';
+import { trickyMoves } from './risky';
 
 export interface NavFilter {
-  cls: MoveClass;
+  cls: MoveClass | 'tricky';
   color: Color | null;
 }
 
-/** Plies the "Next key move" button visits: the filter if one is active, else the key classes. */
+/** Explicit Summary tours override the configured stops and side until cleared. */
 export function navTargets(
   analysis: GameAnalysis,
   filter: NavFilter | null,
   keyFor: KeyMoveFor,
   userColor: Color | null,
+  types: readonly PauseType[] = DEFAULT_PAUSE_TYPES,
+  positions: PlyPosition[] = [],
 ): number[] {
+  const selected = new Set<MoveClass | PauseType>(filter ? [filter.cls] : types);
+  const tricky = selected.has('tricky') ? trickyMoves(analysis.plies, positions) : null;
+  const bookEnd = selected.has('book_end') ? analysis.plies.findLast((p) => p.class === 'book') : null;
   return analysis.plies
     .filter((p) => {
-      if (filter) return p.class === filter.cls && (!filter.color || p.color === filter.color);
-      if (!isKeyClass(p.class)) return false;
+      if (!selected.has(p.class) && p !== bookEnd && !tricky?.has(p.ply)) return false;
+      if (filter) return !filter.color || p.color === filter.color;
       if (keyFor === 'both' || !userColor) return true;
       return keyFor === 'me' ? p.color === userColor : p.color !== userColor;
     })

@@ -1,6 +1,6 @@
-import { isKeyClass, type Color, type PlyAnalysis } from '../data/types';
+import type { PlyAnalysis } from '../data/types';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
-import { cloudGradeAt, cloudGradesRev, displayPlies, isGraded, isSpoilerHidden, moveRows, riskyAt, userColor } from '../state/selectors';
+import { cloudGradeAt, cloudGradesRev, displayPlies, isGraded, isSpoilerHidden, moveRows, trickyAt, reviewTargets } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
@@ -8,12 +8,12 @@ import { classLabel } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { scrollBehavior } from './motion';
 
-function isHighlighted(s: AppState, p: PlyAnalysis): boolean {
-  if (!isKeyClass(p.class)) return false;
-  const f = s.settings.highlight_key_moves_for;
-  if (f === 'both') return true;
-  const me: Color = userColor(s);
-  return f === 'me' ? p.color === me : p.color !== me;
+function trickyBadge(s: AppState, p: PlyAnalysis): string {
+  const tricky = trickyAt(s, p);
+  if (!tricky) return '';
+  const outcome = tricky.found == null ? '' : tricky.found ? ' (found)' : ' (missed)';
+  const title = `Tricky — only good reply was ${tricky.refutationSan}${outcome}`;
+  return `<span class="tricky-badge" title="${escapeHtml(title)}">!?</span>`;
 }
 
 function timeCell(s: AppState, p: PlyAnalysis): string {
@@ -38,21 +38,18 @@ function spoilerChoiceBadge(s: AppState, p: PlyAnalysis): string {
   return `<span class="ml-choice ${choice.matchedOriginal ? 'is-match' : 'is-diff'}" title="${escapeHtml(choice.matchedOriginal ? 'Matched played move' : `You guessed ${choice.chosenSan}`)}">${escapeHtml(choice.matchedOriginal ? '✓' : choice.chosenSan)}</span>`;
 }
 
-function cell(s: AppState, p: PlyAnalysis | null): string {
+function cell(s: AppState, p: PlyAnalysis | null, stops: Set<number>): string {
   if (!p) return '<span class="ml-cell is-empty"></span>';
   const spoiler = isSpoilerHidden(s);
   const engine = !spoiler && !!s.bundle && hasEngineAnalysis(s.bundle);
   const cloud = !spoiler && !engine && !!cloudGradeAt(s, p.ply);
   const graded = engine || cloud;
-  const hl = graded && isHighlighted(s, p) ? ' is-key' : '';
+  const hl = graded && stops.has(p.ply) ? ' is-key' : '';
   const tp = engine && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
-  const risky = engine && s.settings.risky_layer ? riskyAt(s, p) : null;
-  const rk = risky
-    ? `<span class="ml-risky${risky.found ? ' is-refuted' : ''}" title="${escapeHtml(`Risky: only ${risky.refutationSan} answered it${risky.found ? ', and it was found' : ', and it was missed'}`)}">!?</span>`
-    : '';
+  const rk = engine ? trickyBadge(s, p) : '';
   const missed = graded && p.best_class === 'great' ? `, ${classLabel(s.settings, 'great')} was available` : '';
   const via = cloud ? ' (Lichess cloud)' : '';
-  const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}${via}` : ''}`;
+  const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}${via}${rk ? ', Tricky' : ''}` : ''}`;
   return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ' title="Graded from the Lichess cloud; the local analysis will confirm it"' : ''}>
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${rk}${timeCell(s, p)}</button>`;
 }
@@ -90,17 +87,18 @@ export class MoveList {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
+      const stops = new Set(reviewTargets(s, null));
       const rows = moveRows(s)
         .filter((r) => !spoiler || (r.w != null && r.w.ply <= s.ply))
         .map((r) => (spoiler && r.b && r.b.ply > s.ply ? { ...r, b: null } : r));
       this.body.innerHTML = rows
         .map(
           (r) =>
-            `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w)}${cell(s, r.b)}</div>`,
+            `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w, stops)}${cell(s, r.b, stops)}</div>`,
         )
         .join('');
     }
@@ -144,7 +142,7 @@ export class MoveStrip {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
@@ -152,6 +150,7 @@ export class MoveStrip {
       this.track.innerHTML = plies
         .map((p) => {
           const graded = !spoiler && isGraded(s, p.ply);
+          const rk = graded && hasEngineAnalysis(s.bundle!) ? trickyBadge(s, p) : '';
           const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
           const missed = graded &&
             p.best_class === 'great'
@@ -161,7 +160,7 @@ export class MoveStrip {
             s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
               ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
               : '';
-          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}${graded ? `, ${classLabel(s.settings, p.class)}` : ''}`)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${missed}${time}</button>`;
+          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}${graded ? `, ${classLabel(s.settings, p.class)}` : ''}${rk ? ', Tricky' : ''}`)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${missed}${rk}${time}</button>`;
         })
         .join('');
     }
