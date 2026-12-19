@@ -7,7 +7,7 @@ import { renderMiniBoard } from './miniBoard';
  * for the view's lifecycle and has nothing to release.
  */
 export function mountInsightBoards(root: HTMLElement): () => void {
-  for (const host of root.querySelectorAll<HTMLElement>('.ins-brilliant-board, .ins-recurring-board')) {
+  for (const host of root.querySelectorAll<HTMLElement>('.ins-brilliant-board, .ins-recurring-board, .ins-ladder-board')) {
     const fen = host.dataset['fenAfter'] ?? '';
     if (!fen) {
       host.classList.add('is-unavailable');
