@@ -12,6 +12,7 @@ export interface PracticeBoardState {
   interactive: boolean;
   dests: Map<string, string[]>;
   lastMove: string | null;
+  arrows?: { uci: string; brush: string }[];
   hintArrow: { orig: string; dest: string } | null;
 }
 
@@ -46,7 +47,7 @@ export class PracticeBoard {
     this.overlay = new BoardOverlay(host);
     this.observer = new ResizeObserver(() => this.redraw());
     this.observer.observe(root);
-    root.querySelector('.promo-layer')?.addEventListener('click', (event) => this.choosePromotion(event));
+    root.querySelector('.promo-layer')?.addEventListener('click', this.choosePromotion);
   }
 
   private move(orig: string, dest: string): void {
@@ -74,14 +75,14 @@ export class PracticeBoard {
     layer.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-label="Choose a promotion piece">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
   }
 
-  private choosePromotion(event: Event): void {
+  private choosePromotion = (event: Event): void => {
     const button = (event.target as HTMLElement).closest<HTMLElement>('[data-practice-promo]');
     if (!button || !this.pendingPromotion) return;
     const { orig, dest } = this.pendingPromotion;
     this.pendingPromotion = null;
     this.paintPromotion();
     this.onMove(`${orig}${dest}${button.dataset['practicePromo']}`);
-  }
+  };
 
   update(state: PracticeBoardState): void {
     this.fen = state.fen;
@@ -115,7 +116,8 @@ export class PracticeBoard {
     }
     this.overlay.setOrientation(state.orientation);
     this.overlay.setAutoShapes(
-      state.hintArrow ? [{ orig: state.hintArrow.orig as never, dest: state.hintArrow.dest as never, brush: 'green' }] : [],
+      state.arrows?.map(({ uci, brush }) => ({ orig: uci.slice(0, 2) as never, dest: uci.slice(2, 4) as never, brush }))
+        ?? (state.hintArrow ? [{ orig: state.hintArrow.orig as never, dest: state.hintArrow.dest as never, brush: 'green' }] : []),
     );
     this.root.classList.toggle('is-interactive', state.interactive);
   }
@@ -126,6 +128,7 @@ export class PracticeBoard {
   }
 
   dispose(): void {
+    this.root.querySelector('.promo-layer')?.removeEventListener('click', this.choosePromotion);
     this.overlay.destroy();
     this.observer.disconnect();
     this.cg.destroy();

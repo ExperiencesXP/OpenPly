@@ -286,3 +286,89 @@ fn push_owned(themes: &mut Vec<String>, theme: String) {
         themes.push(theme);
     }
 }
+
+/// The refutation starts *after* the actual move. The safe move's PV answers
+/// a different position and must never be shown as the punishment.
+#[derive(Debug, serde::Serialize)]
+pub struct ShieldDrill {
+    pub game_id: String,
+    pub ply: u16,
+    pub fen: String,
+    pub trap: String,
+    pub safe: String,
+    pub refutation: Vec<String>,
+    pub note: openply_coach::CoachNote,
+}
+
+pub fn shield_drills(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    addressing: openply_coach::CoachAddressing,
+) -> Vec<ShieldDrill> {
+    let mut notes = None;
+    analysis
+        .plies
+        .iter()
+        .enumerate()
+        .filter_map(|(index, ply)| {
+            if game.user_color != Some(ply.color)
+                || !matches!(ply.class, MoveClass::Mistake | MoveClass::Blunder)
+                || !(0.15..=1.0).contains(&ply.ep_loss)
+            {
+                return None;
+            }
+            let slot = usize::from(ply.ply.checked_sub(1)?);
+            let trap = &game.moves.get(slot)?.uci;
+            let safe = ply.best_uci.as_ref().or_else(|| ply.best_pv.first())?;
+            if trap != &ply.uci || trap == safe {
+                return None;
+            }
+            let fen = fen_before(game, ply.ply)?;
+            let root = position(&fen).ok()?;
+            if root.turn().is_white() != (ply.color == Color::White) {
+                return None;
+            }
+            play(&root, safe).ok()?;
+            let mut after = play(&root, trap).ok()?;
+            let next = analysis
+                .plies
+                .get(index + 1)
+                .filter(|n| usize::from(n.ply) == slot + 2);
+            let line = evals
+                .and_then(|e| e.positions.get(slot + 1))
+                .and_then(|pos| pos.best());
+            let reply = next
+                .and_then(|p| p.best_uci.as_ref().or_else(|| p.best_pv.first()))
+                .or_else(|| line.map(|l| &l.uci))?;
+            let pv = next
+                .map(|p| &p.best_pv)
+                .filter(|pv| pv.first() == Some(reply))
+                .or_else(|| line.map(|l| &l.pv).filter(|pv| pv.first() == Some(reply)));
+            let mut refutation = vec![reply.clone()];
+            after = play(&after, reply).ok()?;
+            if let Some(pv) = pv {
+                for uci in pv.iter().skip(1).take(5) {
+                    let Ok(board) = play(&after, uci) else { break };
+                    after = board;
+                    refutation.push(uci.clone());
+                }
+            }
+            let note = notes
+                .get_or_insert_with(|| {
+                    openply_coach::coach_notes_with_addressing(game, analysis, addressing)
+                })
+                .get(index)?
+                .clone();
+            Some(ShieldDrill {
+                game_id: game.id.0.clone(),
+                ply: ply.ply,
+                fen,
+                trap: trap.clone(),
+                safe: safe.clone(),
+                refutation,
+                note,
+            })
+        })
+        .collect()
+}

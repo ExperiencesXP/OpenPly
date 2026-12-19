@@ -50,4 +50,5 @@ tauri-plugin-deep-link = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
 
 [dev-dependencies]
+# Verify the webview command payloads against a real temporary archive without a display.
 tauri = { workspace = true, features = ["test"] }

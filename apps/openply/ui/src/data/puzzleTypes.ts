@@ -1,4 +1,4 @@
-import type { Color, MoveClass, Speed } from './types';
+import type { CoachNote, Color, MoveClass, Speed } from './types';
 
 export type PuzzleSource = 'lichess_starter' | 'lichess' | 'game';
 export type PuzzleConvention = 'opponent-first' | 'solver-first';
@@ -130,4 +130,48 @@ export interface PuzzleImportReport {
   inserted: number;
   duplicates: number;
   rejected: number;
+}
+
+export interface WoodpeckerOptions {
+  source: 'lichess' | 'game';
+  size: number;
+  min_rating: number | null;
+  max_rating: number | null;
+  themes: string[];
+}
+
+export interface WoodpeckerCycle {
+  cycle: number;
+  completed: number;
+  solved: number;
+  elapsed_ms: number;
+  last_played: number | null;
+}
+
+export interface WoodpeckerSet {
+  id: number;
+  options: WoodpeckerOptions;
+  cycles: WoodpeckerCycle[];
+  puzzle: Puzzle;
+  step: number;
+  pending_ms: number;
+}
+
+export interface WoodpeckerProgress {
+  set_id: number;
+  cycle: number;
+  slot: number;
+  elapsed_ms: number;
+  step: number;
+  solved: boolean | null;
+}
+
+export interface ShieldDrill {
+  game_id: string;
+  ply: number;
+  fen: string;
+  trap: string;
+  safe: string;
+  refutation: string[];
+  note: CoachNote;
 }

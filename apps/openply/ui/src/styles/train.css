@@ -4,6 +4,7 @@
 .train-tabs {
   display: flex;
   gap: 2px;
+  overflow-x: auto;
   flex: none;
   padding: 0 var(--sp-6) var(--sp-3);
   border-bottom: 1px solid var(--border);
@@ -13,6 +14,8 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
+  flex: none;
+  white-space: nowrap;
   min-height: 38px;
   padding: 0 var(--sp-4);
   border-bottom: 2px solid transparent;
@@ -37,7 +40,7 @@
     border-radius: 10px;
     background: var(--surface);
   }
-  .train-tab { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: 7px; }
+  .train-tab { flex: 1 0 auto; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: 7px; }
   .train-tab[aria-selected='true'] { color: var(--text); background: var(--surface-3); border: 0; }
 }
 
@@ -46,3 +49,22 @@
   .train-tab { flex: 1 0 auto; padding: 0 5px; font-size: var(--fs-xs); }
   .train-tab svg { display: none; }
 }
+
+.drill-home { max-width: 960px; }
+.drill-home .practice-panel { padding: var(--sp-5); }
+.drill-home p { line-height: 1.55; }
+.drill-home .practice-form-row { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.drill-banner { flex-wrap: wrap; gap: var(--sp-3); font-variant-numeric: tabular-nums; }
+.drill-banner progress { flex: 1 1 100px; height: 8px; accent-color: var(--primary); }
+.drill-clock { font: var(--fw-bold) var(--fs-2xl) monospace; }
+.drill-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-3); }
+.drill-actions .drill-choice { justify-content: center; flex: 1; min-height: 56px; box-shadow: inset 0 -4px var(--arrow); font-size: var(--fs-lg); }
+.drill-line { padding-block: var(--sp-3); line-height: 1.6; }
+.drill-chart { margin-block: var(--sp-4); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.drill-chart > div { display: grid; grid-template-columns: 2fr 3fr 3fr; align-items: center; gap: var(--sp-3); margin-block: var(--sp-2); }
+.drill-chart .practice-progress-track { margin-top: 4px; }
+.drill-chart .drill-speed i { background: #5a9bd5; }
+.drill-themes { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block: var(--sp-3); }
+.practice-panel .drill-themes label { flex-direction: row; align-items: center; padding: 6px 10px; margin: 0; border-radius: 6px; background: var(--surface-3); cursor: pointer; }
+.practice-panel .drill-themes input { width: auto; accent-color: var(--primary); }
+.drill-actions [aria-pressed='true'] { border-color: var(--primary); color: var(--primary-text); }

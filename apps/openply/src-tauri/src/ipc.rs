@@ -12,10 +12,12 @@ use openply_core::archive::{
 };
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
+use openply_puzzles::generate::ShieldDrill;
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
 use openply_puzzles::store::{
     AttemptOutcome, AttemptRecord, DatabaseStatus, PuzzleStats, ThemeSolveRate,
 };
+use openply_puzzles::woodpecker::{WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet};
 use tauri::State;
 
 use crate::bundle::ReviewBundle;
@@ -927,6 +929,38 @@ pub async fn list_puzzles(
     query: Option<PuzzleQuery>,
 ) -> Result<Vec<Puzzle>, AppError> {
     blocking(state.inner(), move |backend| backend.list_puzzles(query)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn woodpecker_sets(state: Shared<'_>) -> Result<Vec<WoodpeckerSet>, AppError> {
+    blocking(state.inner(), Backend::woodpecker_sets).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn create_woodpecker(
+    state: Shared<'_>,
+    options: WoodpeckerOptions,
+) -> Result<WoodpeckerSet, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.create_woodpecker(options)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn save_woodpecker(
+    state: Shared<'_>,
+    progress: WoodpeckerProgress,
+) -> Result<WoodpeckerSet, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.save_woodpecker(progress)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn blunder_shield(state: Shared<'_>, limit: usize) -> Result<Vec<ShieldDrill>, AppError> {
+    blocking(state.inner(), move |backend| backend.blunder_shield(limit)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

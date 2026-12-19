@@ -2663,6 +2663,97 @@ mod tests {
     }
 
     #[test]
+    fn shield_uses_the_owned_mistake_and_the_reviews_coach_note() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let mut analysis = backend.get_analysis(id).unwrap();
+        let ply = &mut analysis.plies[2];
+        ply.class = openply_core::MoveClass::Blunder;
+        ply.ep_loss = 0.4;
+        ply.best_uci = Some("e2e4".into());
+        ply.best_pv = vec!["e2e4".into()];
+        lock(&backend.archive).put_analysis(&analysis).unwrap();
+
+        let drills = backend.blunder_shield(1).unwrap();
+        assert_eq!(drills.len(), 1);
+        assert_eq!(drills[0].game_id, id);
+        assert_eq!(drills[0].ply, 3);
+        assert_eq!(drills[0].trap, "g2g4");
+        assert_eq!(drills[0].safe, "e2e4");
+        assert_eq!(drills[0].refutation, ["d8h4"]);
+        assert_eq!(drills[0].note, backend.get_coach_notes(id).unwrap()[2]);
+
+        backend
+            .set_game_owner_override(id, Some(OwnerSide::Black))
+            .unwrap();
+        assert!(backend.blunder_shield(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn training_commands_round_trip_through_tauri_and_survive_a_restart() {
+        use crate::ipc;
+        use serde_json::{Value, json};
+        use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+
+        let (dir, backend) = backend();
+        let app = mock_builder()
+            .manage(Arc::new(backend))
+            .invoke_handler(tauri::generate_handler![
+                ipc::woodpecker_sets,
+                ipc::create_woodpecker,
+                ipc::save_woodpecker,
+                ipc::blunder_shield,
+            ])
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let local = if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let invoke = |cmd: &str, body: Value| {
+            get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: local.parse().unwrap(),
+                    body: body.into(),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<Value>().unwrap())
+        };
+        assert_eq!(
+            invoke("blunder_shield", json!({"limit": 1})).unwrap(),
+            json!([])
+        );
+        let set = invoke("create_woodpecker", json!({"options": {
+            "source": "lichess", "size": 25, "themes": [], "min_rating": null, "max_rating": null
+        }})).unwrap();
+        let progress = json!({"progress": {
+            "set_id": set["id"], "cycle": 1, "slot": 0, "elapsed_ms": 4500, "step": 0, "solved": false
+        }});
+        let saved = invoke("save_woodpecker", progress.clone()).unwrap();
+        assert!(invoke("save_woodpecker", progress).is_err());
+        assert_eq!(invoke("woodpecker_sets", json!({})).unwrap()[0], saved);
+        drop(window);
+        drop(app);
+        let reopened = backend_at(&archive_in(dir.path()));
+        let resumed = reopened.woodpecker_sets().unwrap().remove(0);
+        assert_eq!(resumed.id, set["id"]);
+        assert_eq!(resumed.puzzle.id, saved["puzzle"]["id"]);
+        assert_eq!(resumed.cycles[0].elapsed_ms, 4500);
+        assert_eq!(resumed.cycles[0].completed, 1);
+        assert_eq!(resumed.cycles[0].solved, 0);
+    }
+
+    #[test]
     fn the_bundle_round_trips_all_five_parts() {
         let (_dir, backend, game) = with_fixture_game();
         let bundle = backend.get_bundle(game.id.as_str()).unwrap();

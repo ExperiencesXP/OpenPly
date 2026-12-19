@@ -22,6 +22,7 @@ import type {
 } from './types';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
+  WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet, ShieldDrill,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewSource } from './source';
@@ -436,6 +437,11 @@ export interface AppSource extends ReviewSource {
 
   /** Local-first puzzle training. Desktop commands mirror these method names in snake_case. */
   puzzleCounts(): Promise<PuzzleCounts>;
+  // These drills require the desktop SQLite archive.
+  woodpeckerSets?(): Promise<WoodpeckerSet[]>;
+  createWoodpecker?(options: WoodpeckerOptions): Promise<WoodpeckerSet>;
+  saveWoodpecker?(progress: WoodpeckerProgress): Promise<WoodpeckerSet>;
+  blunderShield?(limit: number): Promise<ShieldDrill[]>;
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]>;
   dailyPuzzle(date: string): Promise<Puzzle | null>;
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration>;

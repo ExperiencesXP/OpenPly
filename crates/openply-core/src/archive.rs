@@ -23,7 +23,41 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
+
+/// Shared with standalone puzzle stores, which can also open without the Library.
+pub const WOODPECKER_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS woodpecker_sets (
+    id INTEGER PRIMARY KEY,
+    options TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS woodpecker_items (
+    set_id INTEGER NOT NULL REFERENCES woodpecker_sets(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    puzzle TEXT NOT NULL,
+    PRIMARY KEY (set_id, slot)
+);
+CREATE TABLE IF NOT EXISTS woodpecker_cycles (
+    set_id INTEGER NOT NULL REFERENCES woodpecker_sets(id) ON DELETE CASCADE,
+    cycle INTEGER NOT NULL,
+    elapsed_ms INTEGER NOT NULL DEFAULT 0,
+    pending_ms INTEGER NOT NULL DEFAULT 0,
+    step INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (set_id, cycle)
+);
+CREATE TABLE IF NOT EXISTS woodpecker_results (
+    set_id INTEGER NOT NULL,
+    cycle INTEGER NOT NULL,
+    slot INTEGER NOT NULL,
+    solved INTEGER NOT NULL,
+    elapsed_ms INTEGER NOT NULL,
+    played_at INTEGER NOT NULL,
+    PRIMARY KEY (set_id, cycle, slot),
+    FOREIGN KEY (set_id, cycle) REFERENCES woodpecker_cycles(set_id, cycle) ON DELETE CASCADE,
+    FOREIGN KEY (set_id, slot) REFERENCES woodpecker_items(set_id, slot) ON DELETE CASCADE
+);
+"#;
 
 /// One persisted decision-journal entry: the user's pre-reveal evaluation, candidate move,
 /// confidence, and reasoning paired with the post-reveal engine/coach comparison.
@@ -2410,6 +2444,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 13 {
             tx.execute_batch(SCHEMA_V13)?;
+        }
+        if found < 14 {
+            tx.execute_batch(WOODPECKER_SCHEMA)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
