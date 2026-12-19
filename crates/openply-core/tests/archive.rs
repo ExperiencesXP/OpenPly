@@ -2327,3 +2327,32 @@ fn a_clock_or_rating_correction_keeps_the_evals_in_place() {
     assert_eq!(evals.positions.len(), 5);
     assert!(archive.get_retained_evals(&stored.id).unwrap().is_empty());
 }
+
+#[test]
+fn v13_gains_empty_woodpecker_tables_without_changing_games() {
+    let (dir, archive) = open_temp();
+    let id = archive.upsert_game(&game("chesscom:v13")).unwrap().game_id;
+    let original = archive.get_game(&id).unwrap();
+    drop(archive);
+    let path = dir.path().join("archive.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE woodpecker_results;
+         DROP TABLE woodpecker_cycles;
+         DROP TABLE woodpecker_items;
+         DROP TABLE woodpecker_sets;
+         PRAGMA user_version = 13;",
+        )
+        .unwrap();
+    for _ in 0..2 {
+        let archive = Archive::open(&path).unwrap();
+        assert_eq!(archive.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(archive.get_game(&id).unwrap(), original);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM woodpecker_sets", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}

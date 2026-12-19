@@ -6,3 +6,4 @@ pub mod glicko;
 pub mod model;
 pub mod starter;
 pub mod store;
+pub mod woodpecker;

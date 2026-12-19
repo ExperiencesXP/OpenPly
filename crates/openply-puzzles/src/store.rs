@@ -69,6 +69,8 @@ pub enum PuzzleError {
     Io(#[from] std::io::Error),
     #[error("puzzle archive lock is poisoned")]
     Lock,
+    #[error("{0}")]
+    Woodpecker(String),
     #[error("unknown puzzle: {0}")]
     NotFound(String),
 }
@@ -138,12 +140,13 @@ impl PuzzleStore {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
         ensure_speed_rank(&conn)?;
+        conn.execute_batch(openply_core::archive::WOODPECKER_SCHEMA)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
     }
 
-    fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
+    pub(crate) fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| PuzzleError::Lock)
     }
 

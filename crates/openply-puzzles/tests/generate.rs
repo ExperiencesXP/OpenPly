@@ -209,3 +209,59 @@ fn picked_moves_that_cannot_be_drills_say_why() {
         NotAPuzzle::NoSolution
     );
 }
+
+#[test]
+fn shield_requires_an_owned_error_and_a_legal_reply_after_the_trap() {
+    use openply_core::{Color, MoveClass, START_FEN};
+    use openply_puzzles::generate::shield_drills;
+    let mut game = game(START_FEN, "f2f3");
+    game.moves[0].fen_after = fen_after(START_FEN, "f2f3");
+    let mut analysis = analysis(json!({"kind":"cp","value":35}), vec!["e2e4", "c7c5"]);
+    let entry = &mut analysis.plies[0];
+    entry.uci = "f2f3".into();
+    entry.san = "f3".into();
+    entry.ep_loss = 0.15;
+    entry.class = MoveClass::Mistake;
+    let mut reply = entry.clone();
+    reply.color = Color::Black;
+    reply.ply = 2;
+    reply.best_uci = Some("e7e5".into());
+    reply.best_pv = vec!["e7e5".into(), "g2g4".into(), "d8h4".into(), "a1a1".into()];
+    analysis.plies.push(reply);
+    let drills = |game: &Game, analysis: &GameAnalysis| {
+        shield_drills(game, analysis, None, Default::default())
+    };
+    let result = drills(&game, &analysis);
+    assert_eq!(result.len(), 1);
+    let drill = &result[0];
+    assert_eq!(drill.trap, "f2f3");
+    assert_eq!(drill.safe, "e2e4");
+    assert_eq!(drill.refutation, ["e7e5", "g2g4", "d8h4"]);
+    assert_eq!(drill.note.ply, 1);
+    for side in [None, Some(Color::Black)] {
+        game.user_color = side;
+        assert!(drills(&game, &analysis).is_empty());
+    }
+    game.user_color = Some(Color::White);
+    analysis.plies[0].ep_loss = 0.149;
+    assert!(drills(&game, &analysis).is_empty());
+    analysis.plies[0].ep_loss = 0.3;
+    analysis.plies[0].class = MoveClass::Inaccuracy;
+    assert!(drills(&game, &analysis).is_empty());
+    analysis.plies[0].class = MoveClass::Blunder;
+    for invalid in ["f2f3", "e2e6"] {
+        analysis.plies[0].best_uci = Some(invalid.into());
+        assert!(drills(&game, &analysis).is_empty());
+    }
+    analysis.plies[0].best_uci = Some("e2e4".into());
+    analysis.plies.pop();
+    assert!(drills(&game, &analysis).is_empty());
+    let mut stored = evals(START_FEN, vec![]);
+    stored.positions.push(evals(&game.moves[0].fen_after, vec![
+        json!({"uci":"e7e5","score":{"kind":"cp","value":60},"pv":["e7e5"],"depth":24,"nodes":null})
+    ]).positions.remove(0));
+    assert_eq!(
+        shield_drills(&game, &analysis, Some(&stored), Default::default())[0].refutation,
+        ["e7e5"]
+    );
+}
