@@ -120,6 +120,10 @@ def report():
     data["calibration"] = metrics(calibration)
     data["game_replay"] = metrics([r for r in calibration if r["ply"] is not None])
     data["classifier_only"] = metrics([r for r in calibration if r["ply"] is None])
+    for row in data["positions"]:
+        # Keep the published JSON small: held-out FENs live in the fixture, except Brilliant rows.
+        if heldout(row["case"]) and "brilliant" not in (row["expected"], row["predicted"]):
+            del row["fen"], row["depth"]
     return data
 
 
@@ -193,7 +197,7 @@ def markdown(data):
         "Chessigma labels appear for context and are excluded from all scores. "
         "Differences appear first in each group. Depth and FEN refer to the position before the move. "
         "For the held-out games only moves that either side calls Brilliant are listed here; "
-        "`grading-parity.json` holds every row.",
+        "`grading-parity.json` holds every row; the fixture holds every FEN.",
     ]
     rows = [r for r in data["positions"] if heldout(r["case"]) and "brilliant" in (r["expected"], r["predicted"])]
     rows.sort(key=lambda r: (r["predicted"] == r["expected"], r["case"], r["ply"]))
@@ -235,7 +239,8 @@ def main():
     (args.out / "report.md").write_text(markdown(data), encoding="utf-8", newline="\n")
     current = baseline(data)
     if args.update_baseline:
-        BASELINE.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8", newline="\n")
+        lines = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in current.items())
+        BASELINE.write_text("{\n" + lines + "\n}\n", encoding="utf-8", newline="\n")
     if args.check:
         previous = json.loads(BASELINE.read_bytes())
         if previous != current:

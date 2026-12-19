@@ -35,13 +35,19 @@ class ReportTests(unittest.TestCase):
             first = generate()
             self.assertEqual(first, generate())
             report = json.loads(first[0])
-            self.assertEqual(report["graded"], 263)
+            self.assertEqual(report["graded"], 263 + 14904)
             self.assertEqual(report["game_replay"]["total"], 62)
             self.assertEqual(report["classifier_only"]["total"], 94)
-            self.assertEqual(len(report["positions"]), 157)
+            self.assertEqual(report["calibration"]["total"], 156)
+            self.assertEqual(report["heldout"]["total"], 14904)
+            self.assertEqual(report["heldout_games"], 191)
+            self.assertEqual(report["heldout"]["classes"]["brilliant"]["support"], 239)
+            self.assertEqual(len(report["positions"]), 157 + 14904)
             self.assertTrue(all(c["support"] for c in report["combined"]["classes"].values()))
             for row in report["positions"]:
-                if row["ply"]:
+                if benchmark.heldout(row["case"]) and "fen" not in row:
+                    self.assertNotIn("brilliant", (row["expected"], row["predicted"]))
+                elif row["ply"]:
                     self.assertIn(row["fen"], first[1].decode())
                 else:
                     self.assertIsNone(row["fen"])
