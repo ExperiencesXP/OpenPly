@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use openply_core::archive::GameQuery;
 use openply_core::{Game, GameAnalysis, GameEvals, GameId};
-use openply_puzzles::generate::{NotAPuzzle, generate_from_analysis, puzzle_for_move};
-use openply_puzzles::generate::{ShieldDrill, shield_drills};
-use openply_puzzles::model::PuzzleSource;
-use openply_puzzles::model::{Puzzle, PuzzleQuery};
+use openply_puzzles::generate::{
+    NotAPuzzle, ShieldDrill, generate_from_analysis, puzzle_for_move, shield_drills,
+};
+use openply_puzzles::model::{Puzzle, PuzzleQuery, PuzzleSource};
 use openply_puzzles::store::{
     AttemptOutcome, AttemptRecord, DatabaseStatus, ImportSummary, PuzzleError, PuzzleStats,
     PuzzleStore, ThemeSolveRate,

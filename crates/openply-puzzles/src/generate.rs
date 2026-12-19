@@ -314,7 +314,7 @@ pub fn shield_drills(
         .filter_map(|(index, ply)| {
             if game.user_color != Some(ply.color)
                 || !matches!(ply.class, MoveClass::Mistake | MoveClass::Blunder)
-                || !(ply.ep_loss >= 0.15)
+                || !(0.15..=1.0).contains(&ply.ep_loss)
             {
                 return None;
             }

@@ -2597,21 +2597,64 @@ mod tests {
     }
 
     #[test]
-    fn woodpecker_command_payloads_round_trip_across_a_restart() {
+    fn training_commands_round_trip_through_tauri_and_survive_a_restart() {
+        use crate::ipc;
+        use serde_json::{Value, json};
+        use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+
         let (dir, backend) = backend();
-        let set = backend.create_woodpecker(serde_json::from_value(serde_json::json!({
+        let app = mock_builder()
+            .manage(Arc::new(backend))
+            .invoke_handler(tauri::generate_handler![
+                ipc::woodpecker_sets,
+                ipc::create_woodpecker,
+                ipc::save_woodpecker,
+                ipc::blunder_shield,
+            ])
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let local = if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let invoke = |cmd: &str, body: Value| {
+            get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: local.parse().unwrap(),
+                    body: body.into(),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<Value>().unwrap())
+        };
+        assert_eq!(
+            invoke("blunder_shield", json!({"limit": 1})).unwrap(),
+            json!([])
+        );
+        let set = invoke("create_woodpecker", json!({"options": {
             "source": "lichess", "size": 25, "themes": [], "min_rating": null, "max_rating": null
-        })).unwrap()).unwrap();
-        let progress = serde_json::from_value(serde_json::json!({
-            "set_id": set.id, "cycle": 1, "slot": 0, "elapsed_ms": 4500, "step": 0, "solved": false
-        }))
-        .unwrap();
-        let saved = backend.save_woodpecker(progress).unwrap();
-        drop(backend);
+        }})).unwrap();
+        let progress = json!({"progress": {
+            "set_id": set["id"], "cycle": 1, "slot": 0, "elapsed_ms": 4500, "step": 0, "solved": false
+        }});
+        let saved = invoke("save_woodpecker", progress.clone()).unwrap();
+        assert!(invoke("save_woodpecker", progress).is_err());
+        assert_eq!(invoke("woodpecker_sets", json!({})).unwrap()[0], saved);
+        drop(window);
+        drop(app);
         let reopened = backend_at(&archive_in(dir.path()));
         let resumed = reopened.woodpecker_sets().unwrap().remove(0);
-        assert_eq!(resumed.id, set.id);
-        assert_eq!(resumed.puzzle, saved.puzzle);
+        assert_eq!(resumed.id, set["id"]);
+        assert_eq!(resumed.puzzle.id, saved["puzzle"]["id"]);
         assert_eq!(resumed.cycles[0].elapsed_ms, 4500);
         assert_eq!(resumed.cycles[0].completed, 1);
         assert_eq!(resumed.cycles[0].solved, 0);
