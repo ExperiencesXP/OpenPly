@@ -1,8 +1,9 @@
 # Ply Link — the OpenPly ⇄ OpenSkak contract
 
-Ply Link is the data bridge between the OpenSkak Firefox extension and OpenPly. It is a Firefox
-native-messaging host, `openply_link`, that speaks the protocol OpenSkak 1.0.0 already uses
-against its Node engine host (`openskak_desktop`) and adds the v2 methods OpenPly needs.
+Ply Link is the data bridge between the OpenSkak browser extension and OpenPly. It is a
+native-messaging host, `openply_link`, registered for Firefox and, opt-in per browser, for Chrome,
+Edge, Brave and Chromium (section 6). It speaks the protocol OpenSkak 1.0.0 already uses against
+its Node engine host (`openskak_desktop`) and adds the v2 methods OpenPly needs.
 
 This folder is the **cross-repo source of truth**. Neither repository imports the other: OpenSkak
 vendors a pinned copy of this folder under `bridge/openply-link/` (with `VERSION` and a `sha256`
@@ -21,15 +22,15 @@ spec/link/
 
 ## 1. Transport
 
-* Firefox native messaging: 4-byte **little-endian** length, then that many bytes of UTF-8 JSON.
-  Both directions.
+* Native messaging (Firefox and Chromium use the same framing): 4-byte **little-endian** length,
+  then that many bytes of UTF-8 JSON. Both directions.
 * Nothing but frames is ever written to stdout. The host logs to a file under the OS data
   directory; diagnostics never enter the stream.
 * The extension opens the connection and sends `hello` first.
 * Every request carries `requestId` (`id` is an accepted v1 alias): 1–128 characters of
   `[A-Za-z0-9._:-]`. Every response echoes it.
 * Frame limits: 64 MiB inbound (the host refuses more and then closes, because a lost frame
-  boundary cannot be resynchronised), 1 MiB outbound (Firefox's own cap for host → extension).
+  boundary cannot be resynchronised), 1 MiB outbound (the browsers' own cap for host → extension).
   `archive.push` is additionally capped at 200 games per message; `archive.has` at 500 ids.
 * A frame that is not valid JSON is answered with `malformed_message` and the connection keeps
   serving. A frame whose declared length exceeds the cap is answered with `malformed_frame` and
@@ -243,17 +244,99 @@ evaluations, so the review only searches what the live analysis has not covered.
 | `depth` | the analysis's guaranteed depth (lowest across positions) |
 | `nodes`, `thinkRatio`, `excessEp` | omitted when unknown; `nodes` is not stored per ply |
 
-## 6. Firefox host registration
+## 6. Browser host registration
 
-* Canonical host name: **`openply_link`**. Allowed extensions: `openskak@experiencesxp.github.io`
-  only. Manifest: `{name, description, path, type:"stdio", allowed_extensions}`.
-* Windows: `HKCU\Software\Mozilla\NativeMessagingHosts\openply_link` (default value = absolute
-  manifest path), written by `openply-link --install`. No admin rights. macOS:
-  `~/Library/Application Support/Mozilla/NativeMessagingHosts/openply_link.json`. Linux:
-  `~/.mozilla/native-messaging-hosts/openply_link.json`.
-* Everything is installed on explicit user action from OpenPly's settings, never at install time,
-  and `--uninstall` removes both the file and the registry key. `openply-link --print-manifest`
-  prints the JSON the installer would write, so a user can inspect or install it by hand.
+The host is registered per browser, on explicit user action only: OpenPly's settings (Settings →
+Ply Link) show each browser with its own Install / Uninstall button, and the `openply-link`
+command line does the same with `--browser`. Nothing is registered at install time or when the app
+starts, and removing one browser's registration never touches another's.
+
+| Browser id | Browser | Manifest dialect |
+| --- | --- | --- |
+| `firefox` | Firefox | Firefox |
+| `chrome` | Google Chrome | Chromium |
+| `edge` | Microsoft Edge | Chromium |
+| `brave` | Brave | Chromium |
+| `chromium` | Chromium | Chromium |
+
+Other Chromium forks (Vivaldi, Opera, …) are not registered separately. Flatpak and Snap browser
+builds keep their profiles inside a sandbox and are not covered either.
+
+### Manifests
+
+Canonical host name: **`openply_link`** (see the legacy name below). Both dialects share
+`{name, description, path, type:"stdio"}`; `path` is the absolute path of the `openply-link`
+binary. They differ only in the allowlist, which always names **exactly one** extension:
+
+```json
+{ "name": "openply_link", "description": "OpenPly Ply Link native-messaging host",
+  "path": "/opt/OpenPly/openply-link", "type": "stdio",
+  "allowed_extensions": ["openskak@experiencesxp.github.io"] }
+```
+
+```json
+{ "name": "openply_link", "description": "OpenPly Ply Link native-messaging host",
+  "path": "/opt/OpenPly/openply-link", "type": "stdio",
+  "allowed_origins": ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"] }
+```
+
+* **Firefox** — `allowed_extensions`, the Gecko id `openskak@experiencesxp.github.io` only.
+* **Chromium** — `allowed_origins`, one `chrome-extension://<id>/` entry. A manifest never
+  carries both keys. `<id>` is exactly 32 characters from `a` to `p` (Chromium's id alphabet);
+  wildcards, `chrome-extension://` prefixes typed into the id field, upper-case and hex ids are
+  refused before anything is written.
+* **Which Chromium id.** OpenSkak has no published Chromium build yet (its manifest has no `key`
+  and there is no store listing), so `PINNED_CHROMIUM_EXTENSION_ID` in
+  `crates/openply-link/src/manifest.rs` is unset. Until it is, a Chromium registration needs the id
+  of the user's unpacked or development build, entered in settings (or `--extension-id`). Once a
+  signed build exists, pinning its id makes it the default and the field becomes an override.
+
+### Locations
+
+Per user, no admin rights, no system paths. `<name>` is `openply_link` (or `openskak_desktop`).
+
+| Browser | Windows registry key (default value = manifest path) | macOS | Linux |
+| --- | --- | --- | --- |
+| Firefox | `HKCU\Software\Mozilla\NativeMessagingHosts\<name>` | `~/Library/Application Support/Mozilla/NativeMessagingHosts/<name>.json` | `~/.mozilla/native-messaging-hosts/<name>.json` |
+| Chrome | `HKCU\Software\Google\Chrome\NativeMessagingHosts\<name>` | `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/<name>.json` | `$XDG_CONFIG_HOME/google-chrome/NativeMessagingHosts/<name>.json` |
+| Edge | `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\<name>` | `~/Library/Application Support/Microsoft Edge/NativeMessagingHosts/<name>.json` | `$XDG_CONFIG_HOME/microsoft-edge/NativeMessagingHosts/<name>.json` |
+| Brave | `HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\<name>` | `~/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/<name>.json` | `$XDG_CONFIG_HOME/BraveSoftware/Brave-Browser/NativeMessagingHosts/<name>.json` |
+| Chromium | `HKCU\Software\Chromium\NativeMessagingHosts\<name>` | `~/Library/Application Support/Chromium/NativeMessagingHosts/<name>.json` | `$XDG_CONFIG_HOME/chromium/NativeMessagingHosts/<name>.json` |
+
+`$XDG_CONFIG_HOME` defaults to `~/.config`. On Windows the manifest files live in OpenPly's data
+directory: `native-messaging\<name>.json` for Firefox (unchanged from earlier releases) and
+`native-messaging\<browser id>\<name>.json` for the Chromium browsers, one file per browser.
+
+### Status
+
+Settings reads every registration back from disk and shows one badge per browser:
+
+| Badge | Meaning |
+| --- | --- |
+| Connected | the manifest parses, names this host, allows exactly the expected extension, points at a binary that exists and, on Windows, is the file the registry key points at |
+| Needs repair | a manifest is there but fails one of those checks (the reason is shown); Repair rewrites it |
+| Not installed | the browser has a profile for this user but no registration |
+| Not detected | no profile was found (Firefox `profiles.ini`, a Chromium browser's `Local State`); installing is still allowed, for portable setups |
+
+The desktop shell's `link_host_status` / `install_link_host {browser?, extension_id?}` /
+`uninstall_link_host {browser?}` all answer with the same report: the Firefox registration in the
+original four top-level fields (`installed`, `host`, `manifest_path`, `registry_key`), plus
+`browsers[]` (`browser`, `label`, `format`, `detected`, `installed`, `manifest_path`,
+`registry_key`, `extension_id`, `problem`) and `pinned_chromium_extension_id`. Omitting `browser`
+keeps the original Firefox-only meaning.
+
+### Command line
+
+```
+openply-link --install   [--browser <id>] [--extension-id <id>] [--legacy]
+openply-link --uninstall [--browser <id>] [--legacy]
+openply-link --print-manifest [--browser <id>] [--extension-id <id>] [--legacy]
+openply-link --status [--legacy]
+```
+
+`--browser` defaults to `firefox`. Install and uninstall are idempotent: repeating either leaves
+the same files and keys. `--print-manifest` prints the JSON the installer would write, so a user
+can inspect or install it by hand.
 
 **Legacy name.** OpenSkak 1.0.0 connects to the application id `openskak_desktop`
 (`DEFAULT_APPLICATION` in `src/services/desktop-analyzer.ts`). OpenPly's proposal, implemented as
@@ -262,7 +345,8 @@ OpenSkak's desktop host"): registering `openskak_desktop` replaces the user's ex
 registration, so it must never be part of a normal install or done silently. With it, an
 unmodified OpenSkak 1.0.0 user gets OpenPly's engines and archive without touching the extension.
 The host answers the v1 protocol identically either way, so the only difference is the registry
-name.
+name. Settings registers `openply_link` only; the legacy name stays a command-line choice
+(`--legacy`, which combines with any `--browser`).
 
 ## 7. Local configuration (OpenPly side)
 
@@ -301,7 +385,7 @@ configures them through UCI `options`. A non-empty `args` list is validated (so 
 OpenSkak config still loads) and logged as ignored.
 
 Data directory (`org.OpenPly.OpenPly`): archive `openply.sqlite` (WAL, shared with the GUI),
-`engines.json`, `logs/link.log`, and the generated native-messaging manifest.
+`engines.json`, `logs/link.log`, and, on Windows, the generated native-messaging manifests.
 
 Settings read by the host from the archive: `link.sealed_live` (bool, default false),
 `engine.profile_id` (the default profile for queued reviews), `accuracy_method` (the app's

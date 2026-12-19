@@ -364,6 +364,35 @@ describe('PreviewSource settings and the during-game warning', () => {
     expect((await src.linkHostStatus()).installed).toBe(false);
   });
 
+  it('registers Ply Link per browser and validates the Chromium extension id', async () => {
+    const src = new PreviewSource(5, 0);
+    const id = 'abcdefghijklmnopabcdefghijklmnop';
+    const initial = await src.linkHostStatus();
+    expect(initial.browsers.map((b) => b.browser)).toEqual(['firefox', 'chrome', 'edge', 'brave', 'chromium']);
+    expect(initial.browsers.every((b) => !b.installed)).toBe(true);
+
+    await expect(src.installLinkHost('chrome')).rejects.toThrow('extension id');
+    await expect(src.installLinkHost('chrome', '*')).rejects.toThrow('32 letters');
+    await expect(src.installLinkHost('chrome', `chrome-extension://${id}/`)).rejects.toThrow('32 letters');
+
+    const chrome = await src.installLinkHost('chrome', id);
+    const chromeRow = chrome.browsers.find((b) => b.browser === 'chrome')!;
+    expect(chromeRow.installed).toBe(true);
+    expect(chromeRow.extension_id).toBe(id);
+    expect(chromeRow.registry_key).toBe('HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\openply_link');
+    expect(chrome.installed).toBe(false);
+
+    // Idempotent: installing again changes nothing.
+    expect(await src.installLinkHost('chrome', id)).toEqual(chrome);
+
+    const both = await src.installLinkHost('firefox');
+    expect(both.installed).toBe(true);
+    const removed = await src.uninstallLinkHost('chrome');
+    expect(removed.browsers.find((b) => b.browser === 'chrome')!.installed).toBe(false);
+    expect(removed.installed).toBe(true);
+    expect(await src.uninstallLinkHost('chrome')).toEqual(removed);
+  });
+
   it('supports checking Releases (none yet) and Branch updates in preview mode', async () => {
     const src = new PreviewSource(5, 0);
     const rel = await src.updaterCheck('releases');

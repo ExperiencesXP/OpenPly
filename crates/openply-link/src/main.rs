@@ -1,6 +1,6 @@
 //! `openply-link` — the Ply Link native-messaging host.
 //!
-//! Started by Firefox with no arguments: speaks framed JSON on stdin/stdout and logs to a file
+//! Started by the browser with no arguments: speaks framed JSON on stdin/stdout and logs to a file
 //! under the OS data directory (never stdout, which belongs to the protocol). The install and
 //! uninstall subcommands are only ever run by the app's settings UI, on explicit user action.
 
@@ -9,19 +9,28 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use openply_link::backend::LiveBackend;
-use openply_link::manifest::{self, HostManifest, NativeHost};
+use openply_link::manifest::{
+    self, BrowserTarget, ChromiumExtensionId, HostManifest, Installer, NativeHost,
+};
 use openply_link::server;
 
 const USAGE: &str = "\
 openply-link - Ply Link native-messaging host for OpenSkak and OpenPly
 
 usage:
-  openply-link                       speak native messaging on stdin/stdout (Firefox starts this)
-  openply-link --install [--legacy]   register the host for the current user
-  openply-link --uninstall [--legacy] remove the registration
-  openply-link --print-manifest [--legacy]
-                                     write the Firefox manifest JSON to stdout
-  openply-link --help                 this text
+  openply-link                       speak native messaging on stdin/stdout (the browser starts this)
+  openply-link --install [options]   register the host for the current user
+  openply-link --uninstall [options] remove the registration
+  openply-link --print-manifest [options]
+                                     write the manifest JSON to stdout
+  openply-link --status [--legacy]   list each browser's registration
+  openply-link --help                this text
+
+options:
+  --legacy                 use the OpenSkak 1.0.0 name (openskak_desktop) instead of openply_link
+  --browser <id>           firefox (default), chrome, edge, brave or chromium
+  --extension-id <id>      the OpenSkak Chromium extension id (32 letters a-p); required for a
+                           Chromium browser until a published id is pinned
 ";
 
 fn main() {
@@ -31,51 +40,114 @@ fn main() {
         print!("{USAGE}");
         return;
     }
-    let legacy = args.iter().any(|arg| arg == "--legacy");
-    let host = if legacy {
+    let command = ["--print-manifest", "--install", "--uninstall", "--status"]
+        .into_iter()
+        .find(|flag| args.iter().any(|arg| arg == flag));
+    let Some(command) = command else {
+        if let Err(error) = serve() {
+            // stderr goes to the browser's log; stdout is protocol-only.
+            eprintln!("openply-link failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    };
+    let host = if args.iter().any(|arg| arg == "--legacy") {
         NativeHost::LegacyCompat
     } else {
         NativeHost::OpenPly
     };
-    if args.iter().any(|arg| arg == "--print-manifest") {
-        let manifest = HostManifest::new(host, &executable_path());
-        print!("{}", manifest.to_json_pretty());
-        return;
-    }
-    if args.iter().any(|arg| arg == "--install") {
-        match manifest::install(host, &executable_path()) {
-            Ok(report) => {
-                eprintln!(
-                    "registered {} as a Firefox native-messaging host ({})",
-                    host.name(),
-                    report.manifest_path.display()
-                );
-                if let Some(key) = report.registry_key {
-                    eprintln!("registry key: {key}");
+    let browser = match option_value(&args, "--browser") {
+        None => BrowserTarget::Firefox,
+        Some(id) => BrowserTarget::from_id(id).unwrap_or_else(|| {
+            fail(&format!(
+                "unknown browser {id:?}: use firefox, chrome, edge, brave or chromium"
+            ))
+        }),
+    };
+    let extension = option_value(&args, "--extension-id").map(|text| {
+        ChromiumExtensionId::parse(text).unwrap_or_else(|error| fail(&error.to_string()))
+    });
+    let installer = Installer::current();
+    match command {
+        "--print-manifest" => {
+            match HostManifest::for_browser(browser, host, &executable_path(), extension.as_ref()) {
+                Ok(manifest) => print!("{}", manifest.to_json_pretty()),
+                Err(error) => fail(&error.to_string()),
+            }
+        }
+        "--install" => {
+            match installer.install(browser, host, &executable_path(), extension.as_ref()) {
+                Ok(report) => {
+                    eprintln!(
+                        "registered {} as a {} native-messaging host ({})",
+                        host.name(),
+                        browser.label(),
+                        report.manifest_path.display()
+                    );
+                    if let Some(key) = report.registry_key {
+                        eprintln!("registry key: {key}");
+                    }
                 }
-            }
-            Err(error) => {
-                eprintln!("could not register {}: {error}", host.name());
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
-    if args.iter().any(|arg| arg == "--uninstall") {
-        match manifest::uninstall(host) {
-            Ok(()) => eprintln!("removed the {} registration", host.name()),
-            Err(error) => {
-                eprintln!("could not remove {}: {error}", host.name());
-                std::process::exit(1);
+                Err(error) => fail(&format!(
+                    "could not register {} for {}: {error}",
+                    host.name(),
+                    browser.label()
+                )),
             }
         }
-        return;
+        "--uninstall" => match installer.uninstall(browser, host) {
+            Ok(()) => eprintln!(
+                "removed the {} registration for {}",
+                host.name(),
+                browser.label()
+            ),
+            Err(error) => fail(&format!(
+                "could not remove {} for {}: {error}",
+                host.name(),
+                browser.label()
+            )),
+        },
+        _ => {
+            for status in installer.statuses(host) {
+                let state = if status.installed {
+                    "installed"
+                } else if status.problem.is_some() {
+                    "broken"
+                } else {
+                    "not installed"
+                };
+                eprintln!(
+                    "{:<9} {:<13} {}{}{}",
+                    status.browser.id(),
+                    state,
+                    status.manifest_path.display(),
+                    if status.detected {
+                        ""
+                    } else {
+                        " (browser not detected)"
+                    },
+                    status
+                        .problem
+                        .map(|problem| format!(" - {problem}"))
+                        .unwrap_or_default()
+                );
+            }
+        }
     }
-    if let Err(error) = serve() {
-        // stderr goes to the browser's log; stdout is protocol-only.
-        eprintln!("openply-link failed: {error}");
-        std::process::exit(1);
+}
+
+/// The value after `flag`, as in `--browser chrome`.
+fn option_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    let index = args.iter().position(|arg| arg == flag)?;
+    match args.get(index + 1) {
+        Some(value) if !value.starts_with("--") => Some(value),
+        _ => fail(&format!("{flag} needs a value")),
     }
+}
+
+fn fail(message: &str) -> ! {
+    eprintln!("{message}");
+    std::process::exit(1);
 }
 
 fn serve() -> Result<(), Box<dyn std::error::Error>> {

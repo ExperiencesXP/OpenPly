@@ -15,6 +15,7 @@ import type {
   GameQuery,
   ImportOutcome,
   LibraryRow,
+  LinkBrowserId,
   LinkHostReport,
   Platform,
   QueueSnapshot,
@@ -489,12 +490,12 @@ export class TauriSource implements AppSource {
   }
 
   /** Explicit user action only: registers the Ply Link native-messaging host. */
-  installLinkHost(): Promise<LinkHostReport> {
-    return call<LinkHostReport>('install_link_host');
+  installLinkHost(browser?: LinkBrowserId, extensionId?: string): Promise<LinkHostReport> {
+    return call<LinkHostReport>('install_link_host', { browser: browser ?? null, extension_id: extensionId ?? null });
   }
 
-  uninstallLinkHost(): Promise<LinkHostReport> {
-    return call<LinkHostReport>('uninstall_link_host');
+  uninstallLinkHost(browser?: LinkBrowserId): Promise<LinkHostReport> {
+    return call<LinkHostReport>('uninstall_link_host', { browser: browser ?? null });
   }
 
   linkHostStatus(): Promise<LinkHostReport> {

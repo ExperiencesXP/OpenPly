@@ -26,7 +26,9 @@ use openply_core::{
 use openply_import::ImportError;
 use openply_import::chesscom::ChessComClient;
 use openply_import::lichess::LichessClient;
-use openply_link::manifest::{InstallReport, NativeHost};
+use openply_link::manifest::{
+    BrowserStatus, BrowserTarget, ChromiumExtensionId, Installer, ManifestFormat, NativeHost,
+};
 use openply_puzzles::store::PuzzleStore;
 use serde::Serialize;
 use shakmaty::fen::Fen;
@@ -314,13 +316,54 @@ pub struct BatchReport {
     pub missing: Vec<String>,
 }
 
-/// Result of registering (or removing) the Ply Link native-messaging host.
+/// The Ply Link registrations on disk, after an install, an uninstall or a status read.
+///
+/// The four top-level fields describe the Firefox registration, as they always have; `browsers`
+/// lists every supported browser (Firefox first).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkHostReport {
     pub installed: bool,
     pub host: String,
     pub manifest_path: String,
     pub registry_key: Option<String>,
+    pub browsers: Vec<LinkBrowserStatus>,
+    /// The published OpenSkak Chromium id, when one is pinned; otherwise settings asks for one.
+    pub pinned_chromium_extension_id: Option<String>,
+}
+
+/// One browser's Ply Link registration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkBrowserStatus {
+    /// `firefox`, `chrome`, `edge`, `brave` or `chromium`.
+    pub browser: String,
+    pub label: String,
+    /// The manifest dialect: `firefox` or `chromium`.
+    pub format: String,
+    /// The browser has a profile for this user.
+    pub detected: bool,
+    pub installed: bool,
+    pub manifest_path: String,
+    pub registry_key: Option<String>,
+    /// The Chromium extension id an installed Chromium manifest allows.
+    pub extension_id: Option<String>,
+    /// Why a manifest that exists is not usable.
+    pub problem: Option<String>,
+}
+
+impl From<BrowserStatus> for LinkBrowserStatus {
+    fn from(status: BrowserStatus) -> LinkBrowserStatus {
+        LinkBrowserStatus {
+            browser: status.browser.id().to_string(),
+            label: status.browser.label().to_string(),
+            format: status.browser.format().id().to_string(),
+            detected: status.detected,
+            installed: status.installed,
+            manifest_path: status.manifest_path.to_string_lossy().to_string(),
+            registry_key: status.registry_key,
+            extension_id: status.extension_id,
+            problem: status.problem,
+        }
+    }
 }
 
 /// What one batch of stored games did.
@@ -1672,33 +1715,27 @@ impl Backend {
         self.set_settings(incoming, acknowledged_warning)
     }
 
-    /// Register the Ply Link native-messaging host for this user. Only ever called from an explicit
-    /// user action in settings.
-    pub fn install_link_host(&self) -> Result<LinkHostReport, AppError> {
+    /// Register the Ply Link native-messaging host for one browser (Firefox when `browser` is
+    /// `None`). Only ever called from an explicit user action in settings. `extension_id` is the
+    /// OpenSkak Chromium id for a Chromium browser; Firefox ignores it.
+    pub fn install_link_host(
+        &self,
+        browser: Option<&str>,
+        extension_id: Option<&str>,
+    ) -> Result<LinkHostReport, AppError> {
         let exe = link_host_exe()?;
-        let report = openply_link::manifest::install(NativeHost::OpenPly, &exe)?;
-        Ok(link_host_report(report, true))
+        install_link_host_with(&Installer::current(), &exe, browser, extension_id)
     }
 
-    pub fn uninstall_link_host(&self) -> Result<LinkHostReport, AppError> {
-        openply_link::manifest::uninstall(NativeHost::OpenPly)?;
-        Ok(LinkHostReport {
-            installed: false,
-            host: NativeHost::OpenPly.name().to_string(),
-            manifest_path: openply_link::manifest::manifest_path(NativeHost::OpenPly)
-                .to_string_lossy()
-                .to_string(),
-            registry_key: None,
-        })
+    /// Remove one browser's registration (Firefox when `browser` is `None`).
+    pub fn uninstall_link_host(&self, browser: Option<&str>) -> Result<LinkHostReport, AppError> {
+        uninstall_link_host_with(&Installer::current(), browser)
     }
 
-    /// Whether the Ply Link host is registered for this user *right now*, read back from disk.
-    /// Settings could otherwise only show what this session installed.
+    /// Whether the Ply Link host is registered for this user *right now*, per browser, read back
+    /// from disk. Settings could otherwise only show what this session installed.
     pub fn link_host_status(&self) -> LinkHostReport {
-        link_host_status_at(
-            NativeHost::OpenPly,
-            &openply_link::manifest::manifest_path(NativeHost::OpenPly),
-        )
+        link_host_report(&Installer::current())
     }
 
     // ---- internals ---------------------------------------------------------------------------
@@ -1878,50 +1915,69 @@ impl SyncOutcome {
     }
 }
 
-fn link_host_report(report: InstallReport, installed: bool) -> LinkHostReport {
+/// Every browser's registration as `installer` sees it.
+fn link_host_report(installer: &Installer<'_>) -> LinkHostReport {
+    let browsers: Vec<LinkBrowserStatus> = installer
+        .statuses(NativeHost::OpenPly)
+        .into_iter()
+        .map(LinkBrowserStatus::from)
+        .collect();
+    let firefox = browsers
+        .iter()
+        .find(|status| status.browser == BrowserTarget::Firefox.id())
+        .cloned();
+    let (installed, manifest_path, registry_key) = match firefox {
+        Some(firefox) => (
+            firefox.installed,
+            firefox.manifest_path,
+            firefox.registry_key,
+        ),
+        None => (false, String::new(), None),
+    };
     LinkHostReport {
         installed,
-        host: report.host.name().to_string(),
-        manifest_path: report.manifest_path.to_string_lossy().to_string(),
-        registry_key: report.registry_key,
+        host: NativeHost::OpenPly.name().to_string(),
+        manifest_path,
+        registry_key,
+        browsers,
+        pinned_chromium_extension_id: ChromiumExtensionId::pinned()
+            .map(|id| id.as_str().to_string()),
     }
 }
 
-/// Read a native-messaging manifest back. `installed` means the file parses, names this host, and
-/// points at a binary that is still there: a manifest whose executable moved cannot receive links,
-/// and reporting it as installed would hide a broken bridge.
-fn link_host_status_at(host: NativeHost, manifest: &Path) -> LinkHostReport {
-    let parsed = std::fs::read_to_string(manifest)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    let named = parsed
-        .as_ref()
-        .and_then(|value| value.get("name"))
-        .and_then(|name| name.as_str())
-        == Some(host.name());
-    let executable = parsed
-        .as_ref()
-        .and_then(|value| value.get("path"))
-        .and_then(|path| path.as_str())
-        .map(Path::new)
-        .filter(|path| path.is_file());
-    if named && executable.is_none() {
-        tracing::warn!(
-            manifest = %manifest.display(),
-            "the Ply Link manifest is registered but its binary is missing"
-        );
+/// The browser an IPC call names; `None` keeps the original Firefox-only meaning.
+fn link_browser(browser: Option<&str>) -> Result<BrowserTarget, AppError> {
+    match browser {
+        None => Ok(BrowserTarget::Firefox),
+        Some(id) => BrowserTarget::from_id(id)
+            .ok_or_else(|| AppError::Link(format!("unknown browser {id:?} for Ply Link"))),
     }
-    let installed = named && executable.is_some();
-    LinkHostReport {
-        installed,
-        host: host.name().to_string(),
-        manifest_path: manifest.to_string_lossy().to_string(),
-        registry_key: if installed && cfg!(target_os = "windows") {
-            Some(openply_link::manifest::registry_key(host.name()))
-        } else {
-            None
-        },
-    }
+}
+
+fn install_link_host_with(
+    installer: &Installer<'_>,
+    exe: &Path,
+    browser: Option<&str>,
+    extension_id: Option<&str>,
+) -> Result<LinkHostReport, AppError> {
+    let browser = link_browser(browser)?;
+    // Firefox has one fixed Gecko id; a Chromium id is validated only where it is used.
+    let extension = match (browser.format(), extension_id) {
+        (ManifestFormat::Chromium, Some(text)) if !text.trim().is_empty() => {
+            Some(ChromiumExtensionId::parse(text)?)
+        }
+        _ => None,
+    };
+    installer.install(browser, NativeHost::OpenPly, exe, extension.as_ref())?;
+    Ok(link_host_report(installer))
+}
+
+fn uninstall_link_host_with(
+    installer: &Installer<'_>,
+    browser: Option<&str>,
+) -> Result<LinkHostReport, AppError> {
+    installer.uninstall(link_browser(browser)?, NativeHost::OpenPly)?;
+    Ok(link_host_report(installer))
 }
 
 /// Where the `openply-link` binary is: the explicit `OPENPLY_LINK_PATH`, else next to this
@@ -2027,6 +2083,7 @@ mod tests {
     };
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
+    use openply_link::manifest::{MemoryRegistry, Platform as OsLayout};
     use tokio::sync::{mpsc, watch};
 
     /// A runner that never analyses: the command tests do not need an engine.
@@ -3778,67 +3835,157 @@ mod tests {
         );
     }
 
-    /// Writes a native-messaging manifest for `host` that points at `exe`.
-    fn write_manifest(dir: &Path, host: NativeHost, exe: &Path) -> PathBuf {
-        let path = dir.join(format!("{}.json", host.name()));
-        let manifest = openply_link::manifest::HostManifest::new(host, exe);
-        std::fs::write(&path, manifest.to_json_pretty()).unwrap();
-        path
+    const DEV_EXTENSION_ID: &str = "abcdefghijklmnopabcdefghijklmnop";
+
+    /// A temp user layout with a host binary, and an installer for `platform` over it.
+    fn link_sandbox() -> (tempfile::TempDir, openply_link::manifest::UserDirs, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = openply_link::manifest::UserDirs::under(dir.path());
+        let exe = dir.path().join("openply-link.exe");
+        std::fs::write(&exe, b"").unwrap();
+        (dir, dirs, exe)
+    }
+
+    fn browser<'a>(report: &'a LinkHostReport, id: &str) -> &'a LinkBrowserStatus {
+        report
+            .browsers
+            .iter()
+            .find(|status| status.browser == id)
+            .unwrap()
     }
 
     #[test]
-    fn the_link_host_status_reads_a_live_registration() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("openply-link.exe");
-        std::fs::write(&exe, b"").unwrap();
-        let manifest = write_manifest(dir.path(), NativeHost::OpenPly, &exe);
-
-        let report = link_host_status_at(NativeHost::OpenPly, &manifest);
-        assert!(report.installed);
+    fn the_link_report_lists_every_browser_firefox_first() {
+        let (_dir, dirs, _exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::Linux, dirs, &registry);
+        let report = link_host_report(&installer);
+        let ids: Vec<&str> = report.browsers.iter().map(|b| b.browser.as_str()).collect();
+        assert_eq!(ids, ["firefox", "chrome", "edge", "brave", "chromium"]);
+        assert!(!report.installed);
         assert_eq!(report.host, "openply_link");
-        assert_eq!(report.manifest_path, manifest.to_string_lossy());
+        assert_eq!(report.manifest_path, report.browsers[0].manifest_path);
+        assert_eq!(browser(&report, "edge").label, "Microsoft Edge");
+        assert_eq!(browser(&report, "edge").format, "chromium");
+        assert_eq!(browser(&report, "firefox").format, "firefox");
+        assert!(report.browsers.iter().all(|b| !b.installed && !b.detected));
+    }
+
+    #[test]
+    fn installing_one_browser_reports_it_and_leaves_the_rest() {
+        let (_dir, dirs, exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::Windows, dirs, &registry);
+
+        let report =
+            install_link_host_with(&installer, &exe, Some("chrome"), Some(DEV_EXTENSION_ID))
+                .unwrap();
+        let chrome = browser(&report, "chrome");
+        assert!(chrome.installed, "{chrome:?}");
+        assert_eq!(chrome.extension_id.as_deref(), Some(DEV_EXTENSION_ID));
         assert_eq!(
-            report.registry_key.is_some(),
-            cfg!(target_os = "windows"),
-            "Windows registers through HKCU, the other platforms through the file"
+            chrome.registry_key.as_deref(),
+            Some(r"HKCU\Software\Google\Chrome\NativeMessagingHosts\openply_link")
         );
+        assert!(!report.installed, "the top-level fields stay Firefox's");
+        assert!(!browser(&report, "edge").installed);
+
+        // Same call again: same outcome.
+        let again =
+            install_link_host_with(&installer, &exe, Some("chrome"), Some(DEV_EXTENSION_ID))
+                .unwrap();
+        assert_eq!(again, report);
+
+        let firefox = install_link_host_with(&installer, &exe, None, None).unwrap();
+        assert!(firefox.installed);
+        assert_eq!(
+            firefox.registry_key.as_deref(),
+            Some(r"HKCU\Software\Mozilla\NativeMessagingHosts\openply_link")
+        );
+        assert!(browser(&firefox, "chrome").installed);
+
+        let removed = uninstall_link_host_with(&installer, Some("chrome")).unwrap();
+        assert!(!browser(&removed, "chrome").installed);
+        assert!(removed.installed, "Firefox is untouched");
+        let removed_again = uninstall_link_host_with(&installer, Some("chrome")).unwrap();
+        assert_eq!(removed_again, removed);
+
+        let none = uninstall_link_host_with(&installer, None).unwrap();
+        assert!(none.browsers.iter().all(|b| !b.installed));
+        assert!(registry.snapshot().is_empty());
+    }
+
+    #[test]
+    fn a_chromium_install_validates_the_extension_id() {
+        let (_dir, dirs, exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::Linux, dirs, &registry);
+        for bad in [
+            "*",
+            "chrome-extension://*/",
+            "abc",
+            "ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP",
+        ] {
+            let error =
+                install_link_host_with(&installer, &exe, Some("edge"), Some(bad)).unwrap_err();
+            assert!(error.to_string().contains("32 letters"), "{bad}: {error}");
+        }
+        if openply_link::manifest::PINNED_CHROMIUM_EXTENSION_ID.is_none() {
+            let error = install_link_host_with(&installer, &exe, Some("brave"), None).unwrap_err();
+            assert!(error.to_string().contains("extension id"), "{error}");
+            let blank =
+                install_link_host_with(&installer, &exe, Some("brave"), Some("  ")).unwrap_err();
+            assert!(blank.to_string().contains("extension id"), "{blank}");
+        }
+        let report = link_host_report(&installer);
+        assert!(
+            report.browsers.iter().all(|b| !b.installed),
+            "nothing was written"
+        );
+        assert!(
+            install_link_host_with(&installer, &exe, None, Some("*")).is_ok(),
+            "Firefox has a fixed Gecko id and ignores the Chromium field"
+        );
+    }
+
+    #[test]
+    fn an_unknown_browser_is_refused() {
+        let (_dir, dirs, exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::Linux, dirs, &registry);
+        let error = install_link_host_with(&installer, &exe, Some("vivaldi"), None).unwrap_err();
+        assert!(error.to_string().contains("unknown browser"), "{error}");
+        assert!(uninstall_link_host_with(&installer, Some("")).is_err());
     }
 
     #[test]
     fn a_manifest_without_its_binary_is_not_installed() {
-        let dir = tempfile::tempdir().unwrap();
-        let installed = write_manifest(
-            dir.path(),
-            NativeHost::OpenPly,
-            &dir.path().join("openply-link.exe"),
-        );
+        let (dir, dirs, exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::Linux, dirs, &registry);
+        install_link_host_with(&installer, &exe, None, None).unwrap();
+        std::fs::remove_file(dir.path().join("openply-link.exe")).unwrap();
 
-        let report = link_host_status_at(NativeHost::OpenPly, &installed);
+        let report = link_host_report(&installer);
         assert!(
             !report.installed,
             "a registration whose executable moved cannot receive links"
         );
         assert_eq!(report.registry_key, None);
-    }
-
-    #[test]
-    fn no_manifest_means_not_installed() {
-        let dir = tempfile::tempdir().unwrap();
-        let report = link_host_status_at(NativeHost::OpenPly, &dir.path().join("absent.json"));
-        assert!(!report.installed);
-        assert_eq!(report.host, "openply_link");
-        assert_eq!(report.registry_key, None);
-        assert!(report.manifest_path.ends_with("absent.json"));
+        assert!(report.browsers[0].problem.is_some());
     }
 
     #[test]
     fn another_hosts_manifest_is_not_ours() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("openply-link.exe");
-        std::fs::write(&exe, b"").unwrap();
-        let legacy = write_manifest(dir.path(), NativeHost::LegacyCompat, &exe);
+        let (_dir, dirs, exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::Linux, dirs, &registry);
+        let path = installer.manifest_path(BrowserTarget::Firefox, NativeHost::OpenPly);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let legacy = openply_link::manifest::HostManifest::new(NativeHost::LegacyCompat, &exe);
+        std::fs::write(&path, legacy.to_json_pretty()).unwrap();
 
-        assert!(!link_host_status_at(NativeHost::OpenPly, &legacy).installed);
+        assert!(!link_host_report(&installer).installed);
     }
 
     #[test]
@@ -3850,6 +3997,31 @@ mod tests {
             report.manifest_path,
             openply_link::manifest::manifest_path(NativeHost::OpenPly).to_string_lossy()
         );
+        assert_eq!(report.browsers.len(), BrowserTarget::ALL.len());
+    }
+
+    #[test]
+    fn the_link_report_serializes_per_browser_status() {
+        let (_dir, dirs, _exe) = link_sandbox();
+        let registry = MemoryRegistry::new();
+        let installer = Installer::new(OsLayout::MacOs, dirs, &registry);
+        let value = serde_json::to_value(link_host_report(&installer)).unwrap();
+        assert_eq!(value["installed"], false);
+        assert!(value.get("pinned_chromium_extension_id").is_some());
+        let first = &value["browsers"][0];
+        for key in [
+            "browser",
+            "label",
+            "format",
+            "detected",
+            "installed",
+            "manifest_path",
+            "registry_key",
+            "extension_id",
+            "problem",
+        ] {
+            assert!(first.get(key).is_some(), "missing {key}");
+        }
     }
 
     #[test]
