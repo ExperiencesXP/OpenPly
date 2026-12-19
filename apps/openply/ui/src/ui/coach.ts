@@ -9,6 +9,7 @@ import {
   plyAnalysis,
   plyNote,
   plyPosition,
+  repertoireReplies,
   canRetry,
   guessEvaluation,
   destsFor,
@@ -17,6 +18,7 @@ import {
 import type { AppState } from '../state/store';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
+import { formatRoute } from '../logic/router';
 import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
@@ -67,6 +69,28 @@ function shell(
     ${s.coachCollapsed ? '' : `${lead}<div class="coach-body">${body}</div><footer class="coach-actions">${actions}</footer>`}
   </article>`;
   return { html, key };
+}
+
+function repertoireCallout(s: AppState, canAnalyse: boolean): string {
+  const d = s.bundle?.repertoire_deviation;
+  const pos = plyPosition(s);
+  if (!s.bundle?.game.user_color || !d || d.deviation_ply !== s.ply || !pos) return '';
+  const name = escapeHtml(d.repertoire_name);
+  const move = escapeHtml(d.played_san);
+  if (d.deviation_by === 'user') {
+    const route = formatRoute({ name: 'train', section: 'practice', repertoireId: d.repertoire_id, fen: pos.fen_before });
+    const prepared = escapeHtml(d.prepared_moves.map(m => m.san).join(', '));
+    return `<div class="repertoire-note"><span>You played <b>${move}</b>. In <b>${name}</b> you prepared <b>${prepared}</b>.</span>
+      <a class="link" href="${escapeHtml(route)}">Drill this line</a></div>`;
+  }
+  const replies = repertoireReplies(s);
+  const first = replies[0];
+  const choice = replies.length > 1
+    ? `<select aria-label="Reply to add">${replies.map(r => `<option value="${escapeHtml(r.uci)}">${escapeHtml(r.san)} · ${r.best ? 'Engine best' : 'Played'}</option>`).join('')}</select>`
+    : first ? `<span>${first.best ? 'Engine best' : 'You played'} <b>${escapeHtml(first.san)}</b></span>` : '';
+  const canSave = first || (canAnalyse && destsFor(pos.fen_after).size > 0);
+  return `<div class="repertoire-note"><span>Your opponent left <b>${name}</b> with <b>${move}</b>.</span>
+    ${choice}${canSave ? `<button class="link" data-action="addRepertoireReply" ${s.savingRepertoireReply ? 'disabled' : ''}>${s.savingRepertoireReply ? 'Saving…' : 'Add reply to repertoire'}</button>` : ''}</div>`;
 }
 
 export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true): { html: string; key: string } {
@@ -281,7 +305,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  const parts: string[] = [];
+  const parts = [repertoireCallout(s, canAnalyse)];
   if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
   if (note.missed?.length && p.best_class === 'great') {
     const label = classLabel(s.settings, 'great');

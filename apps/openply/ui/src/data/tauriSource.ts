@@ -42,6 +42,7 @@ import type {
   ReviewItem,
   PracticeMoveChoice,
   PracticeGameInput,
+  RepertoireReply,
   PracticeMiniReview,
   ThreatReport,
   ReviewTablebaseReport,
@@ -543,6 +544,10 @@ export class TauriSource implements AppSource {
 
   async practiceRepertoires(): Promise<OpeningRepertoire[]> {
     return call<OpeningRepertoire[]>('practice_repertoires');
+  }
+
+  async practiceAddRepertoireReply(input: RepertoireReply): Promise<void> {
+    return call<void>('practice_add_repertoire_reply', { ...input });
   }
 
   async practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]> {

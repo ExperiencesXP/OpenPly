@@ -262,7 +262,7 @@ export class Shell {
     this.insights.setActive(route.name === 'insights');
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
     if (route.name === 'train' && route.section === 'practice' && route.repertoireId) {
-      window.dispatchEvent(new CustomEvent('openply:practice', { detail: { repertoireId: route.repertoireId } }));
+      window.dispatchEvent(new CustomEvent('openply:practice', { detail: { repertoireId: route.repertoireId, fen: route.fen } }));
     }
     this.analysis.setActive(route.name === 'analysis', route.name === 'analysis' ? route : undefined);
     this.settings.setActive(route.name === 'settings', route.name === 'settings' ? route : undefined);

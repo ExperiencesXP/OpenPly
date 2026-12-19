@@ -50,6 +50,7 @@ import {
   plyAnalysis,
   plyNote,
   plyPosition,
+  repertoireReplies,
   totalPlies,
   trainingKey,
   turnOf,
@@ -577,6 +578,39 @@ export class Controller {
     this.store.set({ session: null });
   }
 
+  async addRepertoireReply(choice?: string): Promise<void> {
+    const s = this.s;
+    const d = s.bundle?.repertoire_deviation;
+    const pos = plyPosition(s);
+    if (!pos || !s.bundle?.game.user_color || d?.deviation_by !== 'opponent' || s.ply !== d.deviation_ply
+      || s.savingRepertoireReply || isSpoilerHidden(s)) return;
+    const token = this.loadToken;
+    this.stopAutoplay();
+    this.store.set({ savingRepertoireReply: true });
+    try {
+      const replies = repertoireReplies(s);
+      let uci = choice ?? replies[0]?.uci;
+      if (!uci && this.source.analysePosition) {
+        const evaluation = await this.source.analysePosition(pos.fen_after, 12);
+        if (token !== this.loadToken || this.s.bundle?.repertoire_deviation !== d) return;
+        uci = evaluation.lines[0]?.uci;
+      }
+      const reply = uci && playUci(pos.fen_after, uci);
+      if (!uci || !reply) throw new Error('No legal reply available');
+      await this.source.practiceAddRepertoireReply({
+        repertoire_id: d.repertoire_id, fen_before: pos.fen_before, deviation_ply: d.deviation_ply,
+        played_uci: d.played_uci, reply_uci: uci,
+      });
+      if (token !== this.loadToken) return;
+      this.toast(`Added ${reply.move.san} to ${d.repertoire_name}`);
+      await this.refresh();
+    } catch (e) {
+      if (token === this.loadToken) this.toast(`Could not add reply: ${errorText(e)}`);
+    } finally {
+      this.store.set({ savingRepertoireReply: false });
+    }
+  }
+
   /** "Add to training": the current move becomes a puzzle in Train. */
   async addToTraining(): Promise<void> {
     const { bundle, gameId, ply } = this.s;
@@ -863,8 +897,8 @@ export class Controller {
     if (isPassDone(p)) void this.refresh();
   }
 
-  /** Re-read the bundle after a stored pass and swap it in place. */
-  private async refresh(): Promise<void> {
+  /** Re-read the bundle after a stored pass or a repertoire edit and swap it in place. */
+  async refresh(): Promise<void> {
     if (this.refreshing) {
       this.refreshAgain = true;
       return;

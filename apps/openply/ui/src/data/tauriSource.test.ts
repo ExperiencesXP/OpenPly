@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { SAVED_TOKEN, settingsForShell, settingsFromShell } from './tauriSource';
+import { describe, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
+import { TauriSource, SAVED_TOKEN, settingsForShell, settingsFromShell } from './tauriSource';
 import { DEFAULT_SETTINGS, type ReviewSettings } from './types';
 
 describe('saved tokens between the shell and the page', () => {
@@ -32,4 +33,16 @@ describe('saved tokens between the shell and the page', () => {
     const wire = settingsForShell({ ...DEFAULT_SETTINGS, update_github_token: '' });
     expect(wire.update_github_token).toBe('');
   });
+});
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+
+it('sends the opponent move and chosen reply to Practice using the desktop argument names', async () => {
+  const input = {
+    repertoire_id: 'repertoire:pgn:main', deviation_ply: 2,
+    fen_before: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+    played_uci: 'c7c5', reply_uci: 'g1f3',
+  };
+  await new TauriSource().practiceAddRepertoireReply(input);
+  expect(invoke).toHaveBeenCalledWith('practice_add_repertoire_reply', input);
 });

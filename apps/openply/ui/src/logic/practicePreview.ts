@@ -4,6 +4,7 @@ import type {
   OpeningRepertoire,
   PracticeCategoryMastery,
   PracticeGameInput,
+  RepertoireReply,
   PracticeLesson,
   PracticeMiniReview,
   PracticeMoveChoice,
@@ -249,6 +250,33 @@ export class PracticePreviewStore {
       await this.practiceImportRepertoire('Preview main line', 'w', '[Event "Preview"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0', 12);
     }
     return [...this.repertoires.values()];
+  }
+
+  async practiceAddRepertoireReply(input: RepertoireReply): Promise<void> {
+    const rep = this.repertoires.get(input.repertoire_id);
+    if (!rep) throw new Error('Repertoire not found');
+    const before = new Chess(input.fen_before);
+    const key = repertoireKey(before.fen());
+    if (before.turn() === rep.color || !rep.positions.some(p => p.fen === key)
+      || input.deviation_ply < 1 || input.deviation_ply > rep.max_plies) {
+      throw new Error('Expected a known opponent position');
+    }
+    const opponent = playUci(before.fen(), input.played_uci);
+    const reply = opponent && playUci(opponent.chess.fen(), input.reply_uci);
+    if (!opponent || !reply) throw new Error('Illegal repertoire move');
+    for (const { move } of [opponent, reply]) {
+      const fen = repertoireKey(move.before);
+      let pos = rep.positions.find(p => p.fen === fen);
+      if (!pos) {
+        pos = { fen, moves: [] };
+        rep.positions.push(pos);
+      }
+      if (!pos.moves.some(m => m.uci === move.lan)) {
+        pos.moves.push({ san: move.san, uci: move.lan, games: 0, wins: 0, losses: 0, draws: 0, book_weight: 1 });
+      }
+    }
+    rep.max_plies = Math.max(rep.max_plies, input.deviation_ply + 1);
+    rep.updated_at = Date.now();
   }
 
   async practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]> {

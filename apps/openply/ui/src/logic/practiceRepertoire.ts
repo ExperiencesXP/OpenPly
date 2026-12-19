@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js';
+import { Chess, DEFAULT_POSITION } from 'chess.js';
 import type {
   AppSource,
   OpeningRepertoire,
@@ -6,10 +6,49 @@ import type {
   RepertoirePosition,
 } from '../data/appTypes';
 import { legalDests, playUci } from '../data/chessutil';
-import type { MoveRecord } from '../data/types';
+import type { Game, MoveRecord, RepertoireDeviation } from '../data/types';
 
 export function repertoireKey(fen: string): string {
   return fen.split(/\s+/).slice(0, 4).join(' ');
+}
+
+/** Browser preview counterpart of openply_practice::repertoire::find_repertoire_deviation. */
+export function findRepertoireDeviation(game: Game, saved: OpeningRepertoire[]): RepertoireDeviation | undefined {
+  if (!game.user_color) return;
+  let candidates = saved.filter(r => r.color === game.user_color);
+  if (!candidates.length) return;
+  const limit = Math.max(...candidates.map(r => r.max_plies));
+  let chess = new Chess(game.initial_fen || undefined);
+  let matched = 0;
+  for (const [index, record] of game.moves.slice(0, limit).entries()) {
+    const key = repertoireKey(chess.fen());
+    const played = playUci(chess.fen(), record.uci);
+    if (!played) return;
+    const known = candidates.filter(r => index < r.max_plies).map(rep => ({
+      rep, moves: rep.positions.find(p => p.fen === key)?.moves ?? [],
+    }));
+    const continuing = known.filter(({ moves }) => moves.some(m => m.uci === record.uci));
+    const alternative = known.find(c => c.moves.length);
+    if (continuing.length) {
+      candidates = continuing.map(c => c.rep);
+      matched++;
+    } else if (matched || (alternative && key !== repertoireKey(DEFAULT_POSITION))) {
+      if (!alternative) return;
+      const user = chess.turn() === game.user_color;
+      return {
+        repertoire_id: alternative.rep.id,
+        repertoire_name: alternative.rep.name,
+        matched_plies: matched,
+        deviation_ply: index + 1,
+        deviation_by: user ? 'user' : 'opponent',
+        played_san: record.san,
+        played_uci: record.uci,
+        prepared_moves: user ? alternative.moves.map(({ san, uci }) => ({ san, uci })) : [],
+      };
+    }
+    chess = played.chess;
+  }
+  return undefined;
 }
 
 export function repertoireScore(stat: RepertoireMoveStat): number {
@@ -39,9 +78,10 @@ export class RepertoireDrill {
     private readonly source: AppSource,
     readonly repertoire: OpeningRepertoire,
     seed = 1,
+    readonly startFen = repertoire.initial_fen,
   ) {
     this.seed = seed;
-    this.chess = new Chess(repertoire.initial_fen);
+    this.chess = new Chess(startFen);
     // The opponent moves first whenever the starting position is not the repertoire side's turn.
     this.awaitingOpponent = this.chess.turn() !== repertoire.color;
     if (!this.awaitingOpponent && !this.expected) {
@@ -99,13 +139,13 @@ export class RepertoireDrill {
       this.feedback = 'That is not a legal move in this position.';
       return false;
     }
-    if (uci !== expected.uci) {
+    if (!position.moves.some(move => move.uci === uci)) {
       this.mistakes += 1;
       await this.source.practiceReviewMove(this.repertoire.id, position.fen, expected.uci, false);
       this.feedback = `${played.move.san} is not your prepared move. ${expected.san} is expected; the line is re-queued.`;
       return false;
     }
-    await this.source.practiceReviewMove(this.repertoire.id, position.fen, expected.uci, true);
+    await this.source.practiceReviewMove(this.repertoire.id, position.fen, uci, true);
     this.chess = played.chess;
     this.record(uci, played.move.san);
     this.awaitingOpponent = true;

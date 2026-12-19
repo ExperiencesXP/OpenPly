@@ -259,15 +259,21 @@ function keyMomentsBlock(s: AppState): string {
   );
 }
 
-function openingBlock(s: AppState): string {
-  const game = s.bundle!.game;
+export function openingBlock(s: AppState): string {
+  const { game, repertoire_deviation: deviation } = s.bundle!;
+  const rep = game.user_color && deviation ? `<div class="repertoire-note">
+    <strong>${escapeHtml(deviation.repertoire_name)}</strong>
+    <span>${deviation.deviation_by === 'user' ? 'You' : 'Your opponent'} left the repertoire at
+    <button class="link" data-action="goto" data-ply="${deviation.deviation_ply}" data-review="1">ply ${deviation.deviation_ply} · ${escapeHtml(deviation.played_san)}</button>.</span>
+    ${deviation.prepared_moves.length ? `<span>Prepared <b>${escapeHtml(deviation.prepared_moves.map(m => m.san).join(', '))}</b></span>` : ''}
+  </div>` : '';
   if (game.origin) {
     const origin = game.origin;
     const prefix = origin.ply > 0 ? `Ply ${origin.ply} from ` : 'Start position of ';
     return section(
       'Opening',
       `<p class="op-name">${escapeHtml(prefix)}<button class="link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="Open the source game at this position">${escapeHtml(origin.label.trim() || 'another game')}</button></p>
-      <p class="muted small">This game began from that position, so its moves are not a fresh opening. The link opens the source review at the same ply.</p>`,
+      <p class="muted small">This game began from that position, so its moves are not a fresh opening. The link opens the source review at the same ply.</p>${rep}`,
     );
   }
   const o = openingReport(game, s.bundle!.analysis);
@@ -278,10 +284,10 @@ function openingBlock(s: AppState): string {
     `<p class="op-name">${escapeHtml(o.name ?? 'Unknown opening')}${o.eco ? ` <span class="tag">${escapeHtml(o.eco)}</span>` : ''}</p>
     <dl class="kvs">
       ${row('Book depth', `${o.bookMoves} move${o.bookMoves === 1 ? '' : 's'} (${o.bookPlies} plies)`)}
-      ${row('First deviation', o.firstDeviation ? `<button class="link" data-action="goto" data-ply="${o.firstDeviation.ply}" data-review="1">${escapeHtml(o.firstDeviation.label)}</button> by ${who(o.firstDeviation.by)}` : '\u2013')}
+      ${row(rep ? 'Book deviation' : 'First deviation', o.firstDeviation ? `<button class="link" data-action="goto" data-ply="${o.firstDeviation.ply}" data-review="1">${escapeHtml(o.firstDeviation.label)}</button> by ${who(o.firstDeviation.by)}` : '\u2013')}
       ${row('First mistake', o.firstMistake ? `<button class="link" data-action="goto" data-ply="${o.firstMistake.ply}" data-review="1">${escapeHtml(o.firstMistake.label)}</button> by ${who(o.firstMistake.by)}` : 'None')}
       ${row('Eval leaving theory', o.evalWhenLeaving ?? '\u2013')}
-    </dl>`,
+    </dl>${rep}`,
   );
 }
 
@@ -354,6 +360,7 @@ export class SummaryView {
       s.settings.theme,
       analysisRev(s.bundle.analysis),
       s.bundle.game.origin,
+      s.bundle.repertoire_deviation,
       s.personal?.gameId === s.gameId ? s.personal?.loadedAt : null,
       s.reviewProgress?.status ?? 'unreviewed',
       s.reviewProgress?.examinedPlies.length ?? 0,
