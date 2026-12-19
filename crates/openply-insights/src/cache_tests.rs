@@ -274,3 +274,75 @@ fn cache_rules_version_is_bumped_and_legacy_v1_reports_deserialize_with_defaults
     assert_eq!(migrated.games_considered, report.games_considered);
     assert_eq!(migrated.claims, report.claims);
 }
+
+#[test]
+fn different_until_ms_values_never_collide_in_the_cache() {
+    let archive = archive_of(40, 23);
+    let reader = Counting::new(&archive);
+    let cache = InsightsCache::new();
+
+    // Warm the cache with an unfiltered report so all 40 games have cached facts.
+    let all = InsightsFilter::default();
+    let full = cached(&reader, &cache, &all, AccuracyMethod::Lichess);
+    assert_eq!(full.games_considered, 40);
+    reader.take();
+
+    // An upper bound far in the future selects the exact same 40 games, yet its ReportKey differs
+    // from `all` and from a second far-future `until_ms`, so it must not reuse their cached report.
+    let future_a = InsightsFilter {
+        until_ms: Some(NOW + 10 * DAY),
+        ..InsightsFilter::default()
+    };
+    let future_b = InsightsFilter {
+        until_ms: Some(NOW + 20 * DAY),
+        ..InsightsFilter::default()
+    };
+    let report_a = cached(&reader, &cache, &future_a, AccuracyMethod::Lichess);
+    assert_eq!(report_a.filter, future_a);
+    assert_eq!(report_a.games_considered, 40);
+    assert_eq!(cache.stats().report_hits, 0);
+    assert_eq!(cache.stats().report_misses, 2);
+
+    let report_b = cached(&reader, &cache, &future_b, AccuracyMethod::Lichess);
+    assert_eq!(report_b.filter, future_b);
+    assert_eq!(report_b.games_considered, 40);
+    assert_eq!(cache.stats().report_hits, 0);
+    assert_eq!(cache.stats().report_misses, 3);
+    // All per-game facts were already cached from `full`, so no archive records are re-read.
+    assert_eq!(reader.take(), (0, 0));
+
+    // Repeating `future_a` hits the cache and preserves `future_a.until_ms`.
+    let report_a_again = cached(&reader, &cache, &future_a, AccuracyMethod::Lichess);
+    assert_eq!(report_a_again.filter, future_a);
+    assert_eq!(cache.stats().report_hits, 1);
+
+    // Narrowing with an earlier `until_ms` yields a different, smaller report and equals fresh.
+    let earlier = InsightsFilter {
+        until_ms: Some(T0 + 250 * DAY - 1),
+        ..InsightsFilter::default()
+    };
+    let report_earlier = cached(&reader, &cache, &earlier, AccuracyMethod::Lichess);
+    assert_eq!(
+        report_earlier,
+        fresh(&archive, &earlier, AccuracyMethod::Lichess)
+    );
+    assert!(report_earlier.games_considered > 0 && report_earlier.games_considered < 40);
+    assert_eq!(cache.stats().report_misses, 4);
+    assert_eq!(reader.take(), (0, 0));
+
+    // Calling `earlier` must not evict facts for games after `until_ms` (`unfiltered == false`).
+    let later = InsightsFilter {
+        since_ms: Some(T0 + 250 * DAY),
+        ..InsightsFilter::default()
+    };
+    let report_later = cached(&reader, &cache, &later, AccuracyMethod::Lichess);
+    assert_eq!(
+        report_later,
+        fresh(&archive, &later, AccuracyMethod::Lichess)
+    );
+    assert_eq!(
+        report_earlier.games_considered + report_later.games_considered,
+        40
+    );
+    assert_eq!(reader.take(), (0, 0));
+}

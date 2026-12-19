@@ -2718,3 +2718,6 @@ a.oc-profile:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.ins-head { flex-wrap: wrap; }
+#insRecap .share-preview { max-height: 65vh; object-fit: contain; }

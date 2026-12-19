@@ -51,6 +51,7 @@ fn studies_migrate_persist_update_and_delete_independently_of_games() {
     let mut study = AnalysisStudy {
         id: "study-one".into(),
         name: "First title".into(),
+        local_only: true,
         source_game: Some(StudySourceGame {
             game_id: id.0,
             ply: Some(0),

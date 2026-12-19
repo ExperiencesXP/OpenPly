@@ -14,6 +14,7 @@ export interface InsightsFilterWire {
   platform?: InsightsPlatform | null;
   /** Only games that started at or after this Unix-ms instant. */
   since_ms?: number | null;
+  until_ms?: number | null;
   /** JavaScript's `getTimezoneOffset()` (minutes west of UTC), so hour-of-day splits use local time. */
   tz_offset_min?: number | null;
 }
@@ -187,6 +188,8 @@ export interface InsightsSummary {
   draws: number;
   losses: number;
   score: number | null;
+  peak_rating?: number | null;
+  current_rating?: number | null;
   mean_accuracy: number | null;
   recent_accuracy: number | null;
   previous_accuracy: number | null;

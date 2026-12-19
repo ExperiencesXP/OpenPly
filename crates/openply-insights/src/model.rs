@@ -25,6 +25,8 @@ pub struct InsightsFilter {
     pub platform: Option<Platform>,
     /// Only games that started at or after this Unix-ms instant.
     pub since_ms: Option<i64>,
+    /// Inclusive end of a calendar month or year, in Unix milliseconds.
+    pub until_ms: Option<i64>,
     /// Minutes WEST of UTC (JavaScript's `getTimezoneOffset()`), so time-of-day splits use the
     /// player's clock. Defaults to UTC.
     pub tz_offset_min: Option<i32>,
@@ -451,6 +453,9 @@ pub struct Summary {
     pub draws: u32,
     pub losses: u32,
     pub score: Option<f64>,
+    /// Owner ratings before chart downsampling, including speeds with just one game.
+    pub peak_rating: Option<u16>,
+    pub current_rating: Option<u16>,
     pub mean_accuracy: Option<f64>,
     /// Mean accuracy of the most recent 20 analysed games and of the 20 before them.
     pub recent_accuracy: Option<f64>,

@@ -21,6 +21,8 @@ import type {
 import { MOVE_CLASSES, type AccuracyMethod, type MoveClass, type ReviewSettings } from '../data/types';
 import {
   PERIODS,
+  calendarPeriods,
+  periodLabel,
   STATUS_HINT,
   STATUS_LABEL,
   analysedShare,
@@ -127,7 +129,10 @@ export function renderFilters(f: InsightsFilters): string {
   return [
     select('speed', tr('insights.speed'), speedOptions(), f.speed),
     select('colour', tr('insights.colour'), colourOptions(), f.colour),
-    select('period', tr('insights.period'), PERIODS.map((p) => [p.key, tr(`period.${p.key}`)] as [string, string]), f.period),
+    select('period', tr('insights.period'), [
+      ...PERIODS.map((p) => [p.key, tr(`period.${p.key}`)] as [string, string]),
+      ...calendarPeriods(new Date()).map(key => [key, periodLabel(key)] as [string, string]),
+    ], f.period),
   ].join('');
 }
 

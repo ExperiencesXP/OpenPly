@@ -1,0 +1,103 @@
+// Run after npm run build, with Playwright Chromium or CHROMIUM_PATH set.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PNG } from 'pngjs';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const page = await browser.newPage({
+    viewport: { width: 1180, height: 780 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  const base = server.resolvedUrls.local[0];
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', req => {
+    if (!req.url().startsWith(base) || req.method() !== 'GET') errors.push(req.url());
+  });
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1';
+  const fen = () => page.locator('#beFen').inputValue();
+  const ready = () => page.waitForFunction(() => document.querySelector('.be-dialog[open] .be-body')?.inert === false);
+  await page.goto(base + '#/analysis');
+  await page.locator('#anBoard cg-board').waitFor();
+  const screenshot = await page.screenshot({ type: 'jpeg', quality: 92 });
+  const chooser = page.waitForEvent('filechooser');
+  await page.click('[data-an=image]');
+  await (await chooser).setFiles('fixtures/board-start.png');
+  await ready();
+  assert.equal(await fen(), start);
+  assert.doesNotMatch(await page.locator('#beStatus').innerText(), /templates/);
+
+  await page.locator('#beBoard').evaluate((host, bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)], 'board.jpg', { type: 'image/jpeg' }));
+    host.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+  }, Array.from(screenshot));
+  await ready();
+  assert.equal(await fen(), start);
+  await page.click('[data-be=rotate]');
+  assert.match(await fen(), /^RNBKQBNR/);
+  await page.click('[data-be=rotate]');
+  await page.click('label:has(#beTurnB)');
+  await page.click('[data-castling=K]');
+  await page.click('#beApply');
+  await page.locator('.be-dialog[open]').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#anFen').inputValue(), start.replace('w -', 'b K'));
+  assert.equal(await page.locator('#anExplorer').innerHTML(), '');
+
+  await page.goto(base + '#/import');
+  await page.locator('#impText').focus();
+  await page.evaluate(async bytes => {
+    const blob = new Blob([Uint8Array.from(bytes)], { type: 'image/png' });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  }, Array.from(await readFile('fixtures/board-empty.png')));
+  await page.keyboard.press('Control+v');
+  await ready();
+  assert.equal(await fen(), '8/8/8/8/8/8/8/8 w - - 0 1');
+  assert.equal(await page.locator('#beApply').isDisabled(), true);
+  await page.keyboard.press('Escape');
+
+  await page.goto(base + '#/insights');
+  await page.locator('[data-ins-filter=period]').selectOption('30d');
+  await page.click('#insShare');
+  await page.locator('#insRecap img').waitFor();
+  await page.click('#insRecap [data-share=copy]');
+  await page.getByText('Image copied.', { exact: false }).waitFor();
+  const exportPng = page.waitForEvent('download');
+  await page.click('#insRecap [data-share=save]');
+  const file = await exportPng;
+  assert.equal(file.suggestedFilename(), 'openply-recap-30d.png');
+  const png = PNG.sync.read(await readFile(await file.path()));
+  assert.deepEqual([png.width, png.height], [2400, 1600]);
+  await page.keyboard.press('Escape');
+
+  // A damaged download must never be passed to ONNX. Exercise the fallback
+  // with an intentionally ambiguous mark in the middle of d4.
+  await page.route('**/*.onnx', route => route.fulfill({ body: 'corrupted weights' }));
+  await page.reload();
+  await page.goto(base + '#/analysis');
+  await page.click('[data-an=editBoard]');
+  const tile = PNG.sync.read(await readFile('fixtures/board-empty.png'));
+  for (let y = 101; y < 115; y++) {
+    for (let x = 81; x < 87; x++) tile.data.set([0, 0, 0, 255], (y * tile.width + x) * 4);
+  }
+  const retry = page.waitForEvent('filechooser');
+  await page.click('[data-be=image]');
+  await (await retry).setFiles({ name: 'mark.png', mimeType: 'image/png', buffer: PNG.sync.write(tile) });
+  await ready();
+  assert.match(await page.locator('#beStatus').innerText(), /templates/);
+  const old = await fen();
+  const flag = page.locator('#beFlags button[data-index="35"]');
+  await flag.click();
+  assert.notEqual(await fen(), old);
+  assert.equal(await flag.count(), 0);
+  assert.deepEqual(errors, []);
+  console.log('Board import, correction controls, local analysis and recap export passed.');
+} finally {
+  await browser?.close();
+  await server.close();
+}

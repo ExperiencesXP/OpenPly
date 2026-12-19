@@ -22,7 +22,7 @@ file to match.
 ## Frontend (JavaScript and WebAssembly shipped in the app)
 
 These are the runtime dependencies of `apps/openply/ui` (`npm ls --omit=dev`). Development-only
-tools (Vite, TypeScript, Vitest, Playwright, axe-core, the Tauri CLI) are not shipped.
+tools (Vite, TypeScript, Vitest, Playwright, pngjs, axe-core, the Tauri CLI) are not shipped.
 Note: `package-lock.json` (`--omit=dev`) lists 22 packages total because `protobufjs` declares
 `@types/node` (`26.6.11`, MIT) and its dependency `undici-types` (`8.9.0`, MIT) as non-dev
 dependencies; those two type-definition packages are not bundled into `ui/dist`.

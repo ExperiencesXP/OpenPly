@@ -13,6 +13,7 @@ import { candidateMoves, traceLine } from '../logic/lineStudy';
 import { openLineStudy } from './lineStudy';
 import { AnalysisBoard } from './analysisBoard';
 import { DepthStabilityPanel } from './depthStability';
+import { bindImagePaste, isBoardImage, pickBoardImage } from './imageImport';
 import { BoardEditor } from './boardEditor';
 import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
@@ -114,6 +115,7 @@ export class AnalysisView {
   private orientation: Color = 'w';
   private reviewMode = false;
   private engineOn = true;
+  private localOnly = false;
   private infinite = false;
   private readonly live = new LiveSearch();
   private active = false;
@@ -157,6 +159,7 @@ export class AnalysisView {
             ${this.deps.source.analyseInfinite ? `<label class="an-switch" title="Keep analysing the current position locally until stopped">
               <input type="checkbox" id="anInfinite"><span class="an-switch-track" aria-hidden="true"></span><span>Infinite</span>
             </label>` : ''}
+            <button class="chip-btn" data-an="image" title="Drop a PNG or JPEG, or press Ctrl+V. Images stay on this device.">From screenshot / paste image</button>
             <button class="icon-btn" data-an="compare" aria-label="Compare engines" title="Compare engines">${icons.columns(20)}</button>
             <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
             <button class="icon-btn" data-an="editBoard" aria-label="Edit board" title="Edit board">${icons.edit(20)}</button>
@@ -249,6 +252,17 @@ export class AnalysisView {
         this.render();
       },
     });
+    bindImagePaste(this.host, file => this.openEditor(file));
+    this.host.addEventListener('dragover', e => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    });
+    this.host.addEventListener('drop', e => {
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      const image = Array.from(e.dataTransfer.files).find(isBoardImage);
+      if (image) this.openEditor(image);
+      else this.deps.toast('Drop a PNG or JPEG image.');
+    });
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
     this.host.addEventListener('input', (e) => {
@@ -270,10 +284,12 @@ export class AnalysisView {
     const entered = active && !this.active;
     this.active = active;
     if (!active) {
+      this.editor?.close();
       this.live.stop();
       return;
     }
     if (!this.built) this.build();
+    if (route?.image) this.openEditor(route.image);
     if (route?.fen) {
       const tree = treeFromText(route.fen);
       const position = formatRoute(route);
@@ -297,21 +313,25 @@ export class AnalysisView {
   /** Open a position (from the review or a deep link) without going through the hash. */
   openFen(fen: string): void {
     const tree = treeFromText(fen);
-    if (tree) this.reset(tree);
+    if (tree) this.reset(tree, this.localOnly);
   }
 
   /** The visual board editor, lazily built on its own overlay host inside the analysis root. */
-  private openEditor(): void {
+  private openEditor(image?: File): void {
     if (!this.editor) {
       const source = this.deps.source;
       this.editor = new BoardEditor(this.$('anEditor'), {
-        onApply: (fen) => {
+        onApply: (fen, fromImage) => {
           const normalised = normaliseFen(fen);
           if (!normalised) {
             this.deps.toast('That position is not legal');
             return;
           }
-          this.reset(new AnalysisTree(normalised));
+          this.reset(new AnalysisTree(normalised), fromImage || this.localOnly);
+          if (fromImage) {
+            this.engineOn = true;
+            this.failed.clear();
+          }
           this.render();
         },
         onClose: () => { /* the editor is a separate overlay; nothing to restore here */ },
@@ -324,10 +344,16 @@ export class AnalysisView {
           : undefined,
       });
     }
-    this.editor.open();
+    if (image) void this.editor.importImage(image);
+    else this.editor.open();
   }
 
-  private reset(tree: AnalysisTree): void {
+  private reset(tree: AnalysisTree, localOnly = false): void {
+    if (this.localOnly !== localOnly) {
+      this.evals.clear();
+      this.failed.clear();
+    }
+    this.localOnly = localOnly;
     this.tree = tree;
     this.lastRoutePosition = '';
     this.studyId = null;
@@ -425,6 +451,9 @@ export class AnalysisView {
       case 'compare': this.comparePanel.toggle(); return;
       case 'promote': this.tree.promote(target.closest<HTMLElement>('[data-id]')?.dataset['id'] ?? this.tree.current.id); break;
       case 'delete': this.tree.remove(this.tree.current.id); break;
+      case 'image':
+        pickBoardImage(file => this.openEditor(file));
+        return;
       case 'editBoard':
         this.openEditor();
         return;
@@ -506,7 +535,7 @@ export class AnalysisView {
     } else if (t.id === 'anFen') {
       const tree = treeFromText(t.value);
       if (tree) {
-        this.reset(tree);
+        this.reset(tree, this.localOnly);
         this.render();
       } else {
         this.deps.toast('That is not a valid FEN');
@@ -597,7 +626,7 @@ export class AnalysisView {
       ? JSON.stringify({ ...draft, selected: 0 }) !== JSON.stringify({ ...saved.tree, selected: 0 }) || this.studyName() !== saved.name
       : !!(draft.moves.length || draft.comment || this.studyName());
     if (hasEdits && !window.confirm('Open another study and discard the unsaved changes?')) return;
-    this.reset(tree);
+    this.reset(tree, study.localOnly);
     this.studyId = study.id;
     this.sourceGame = study.sourceGame;
     (this.$('anStudyName') as HTMLInputElement).value = study.name;
@@ -616,6 +645,7 @@ export class AnalysisView {
       id: this.studyId ?? crypto.randomUUID(),
       name,
       sourceGame: this.sourceGame,
+      localOnly: this.localOnly,
       tree: snapshotStudyTree(tree),
     };
     await this.studyStore.save(study);
@@ -714,7 +744,7 @@ export class AnalysisView {
   }
 
   private tablebaseEligible(fen: string): boolean {
-    return !!this.deps.source.reviewTablebase && checkTablebaseEligibility(fen).eligible;
+    return !this.localOnly && !!this.deps.source.reviewTablebase && checkTablebaseEligibility(fen).eligible;
   }
 
   /** Ask for evaluations: the position on screen first, then (in review mode) the rest of its line. */
@@ -752,6 +782,8 @@ export class AnalysisView {
     try {
       const result = await this.evaluate(job.fen, job.depth);
       if (result) {
+        // Ignore an online job that was already running when the image arrived.
+        if (this.localOnly && result.source !== 'local') return;
         const previous = this.evals.get(job.fen);
         if (!previous || result.source === 'tablebase' || result.evaluation.depth >= previous.evaluation.depth) {
           this.evals.set(job.fen, result);
@@ -765,9 +797,9 @@ export class AnalysisView {
       if (job.fen === this.tree.current.fen && job.depth > LOCAL_DEPTH) this.deps.toast(`Could not analyse: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       this.inFlight = null;
+      if (this.active && this.built) this.render(false);
+      void this.pump();
     }
-    if (this.active && this.built) this.render(false);
-    void this.pump();
   }
 
   /** Tablebase first (exact), then the Lichess cloud, then the local engine. */
@@ -784,7 +816,7 @@ export class AnalysisView {
       const evaluation = report ? tablebaseEvaluation(report) : null;
       if (evaluation) return { evaluation, source: 'tablebase' };
     }
-    if (this.settings().cloud_evals && src.cloudEvalFen) {
+    if (!this.localOnly && this.settings().cloud_evals && src.cloudEvalFen) {
       try {
         const cloud = await src.cloudEvalFen(fen);
         if (cloud?.lines.length) return { evaluation: cloud, source: 'cloud' };
@@ -896,7 +928,7 @@ export class AnalysisView {
     this.renderStudy();
     this.renderTablebase();
     this.stabilityPanel?.refresh();
-    this.explorer.update({ fen: node.fen, open: true, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
+    this.explorer.update({ fen: node.fen, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
     if (schedule) this.schedule();
   }
 

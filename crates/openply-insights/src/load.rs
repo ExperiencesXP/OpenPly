@@ -68,6 +68,7 @@ pub fn query_for(filter: &InsightsFilter) -> GameQuery {
         speed: filter.speed,
         user_color: filter.color,
         started_after: filter.since_ms,
+        started_before: filter.until_ms,
         ..GameQuery::default()
     }
 }

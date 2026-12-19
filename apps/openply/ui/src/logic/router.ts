@@ -9,7 +9,8 @@ export type Route =
   | { name: 'review'; gameId: string; ply?: number }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
-  | { name: 'analysis'; fen?: string; sourceGameId?: string; sourcePly?: number }
+  // An imported file travels only in the pending navigation, never in the hash.
+  | { name: 'analysis'; image?: File; fen?: string; sourceGameId?: string; sourcePly?: number }
   | { name: 'train'; section?: string; repertoireId?: string; fen?: string }
   | { name: 'settings'; section?: string };
 

@@ -4,6 +4,7 @@ import { countGames, formatBytes } from '../logic/pgn';
 import type { Route } from '../logic/router';
 import { pgnBatches } from '../logic/pgnStream';
 import type { AccountsModel } from '../state/accounts';
+import { bindImagePaste, isBoardImage, pickBoardImage } from './imageImport';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
 import { mountWatchedFolder } from './watchedFolder';
@@ -85,6 +86,11 @@ export class ImportView {
                 <button class="chip-btn" id="impRemoteGo" type="submit">Import link</button>
               </form>
             </div>
+            <div>
+              <h3>Import a board</h3>
+              <p class="muted">Drop a PNG or JPEG, or press Ctrl+V. Images stay on this device.</p>
+              <button type="button" class="chip-btn" id="impBoard">From screenshot / paste image</button>
+            </div>
             <div id="impWatch"></div>
           </section>
           <section class="card imp-acct" aria-labelledby="impAcctH">
@@ -163,6 +169,9 @@ export class ImportView {
         text.focus();
       }
     });
+    const receive = (image: File) => this.deps.go({ name: 'analysis', image });
+    bindImagePaste(this.host, receive);
+    this.host.querySelector('#impBoard')?.addEventListener('click', () => pickBoardImage(receive));
     let depth = 0;
     const over = (on: boolean) => drop.classList.toggle('is-over', on);
     this.host.addEventListener('dragenter', (e) => {
@@ -183,7 +192,10 @@ export class ImportView {
       const dropped = [...(e.dataTransfer?.files ?? [])];
       if (dropped.length === 0) return;
       e.preventDefault();
-      this.addFiles(dropped);
+      const image = dropped.find(isBoardImage);
+      const games = dropped.filter(file => !isBoardImage(file));
+      if (games.length) this.addFiles(games);
+      if (image) receive(image);
     });
   }
 

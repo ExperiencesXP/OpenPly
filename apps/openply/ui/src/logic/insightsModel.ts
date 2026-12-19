@@ -26,7 +26,7 @@ export { PERIODS, type PeriodKey };
 export interface InsightsFilters {
   speed: Speed | '';
   colour: Color | '';
-  period: PeriodKey;
+  period: PeriodKey | `year-${number}` | `month-${number}-${number}`;
 }
 
 export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = { speed: '', colour: '', period: 'all' };
@@ -35,13 +35,36 @@ export function activeInsightsFilters(f: InsightsFilters): number {
   return (f.speed ? 1 : 0) + (f.colour ? 1 : 0) + (f.period !== 'all' ? 1 : 0);
 }
 
+export function periodLabel(period: InsightsFilters['period']): string {
+  const [kind, year, month] = period.split('-');
+  if (kind === 'year') return `${year} Year in Chess`;
+  if (kind === 'month') return new Date(+year, +month - 1).toLocaleDateString('en', { month: 'long', year: 'numeric' });
+  return PERIODS.find(p => p.key === period)?.label ?? 'All time';
+}
+
+export function calendarPeriods(now: Date): InsightsFilters['period'][] {
+  const options: InsightsFilters['period'][] = [];
+  for (let i = 0; i < 10; i++) options.push(`year-${now.getFullYear() - i}`);
+  for (let i = 0; i < 12; i++) {
+    const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    options.push(`month-${start.getFullYear()}-${start.getMonth() + 1}`);
+  }
+  return options;
+}
+
 /** The wire filter for the screen's filters. `now` and the timezone offset are explicit for tests. */
 export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin: number): InsightsFilterWire {
+  const [kind, year, month] = f.period.split('-');
+  // Local calendar boundaries can have different UTC offsets across DST.
+  const range = kind === 'year' || kind === 'month' ? {
+    since_ms: new Date(+year, month ? +month - 1 : 0, 1).getTime(),
+    until_ms: new Date(+year, month ? +month : 12, 1).getTime() - 1,
+  } : { since_ms: periodSince(f.period, now) };
   return {
     speed: f.speed || null,
     color: f.colour || null,
     platform: null,
-    since_ms: periodSince(f.period, now),
+    ...range,
     tz_offset_min: tzOffsetMin,
   };
 }

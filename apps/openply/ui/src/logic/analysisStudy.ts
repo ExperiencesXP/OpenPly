@@ -16,6 +16,7 @@ export interface AnalysisStudy {
   id: string;
   name: string;
   sourceGame: StudySourceGame | null;
+  localOnly?: boolean;
   tree: StudyTree;
 }
 

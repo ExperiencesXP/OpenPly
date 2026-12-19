@@ -271,6 +271,8 @@ fn summarise(games: &[GameFacts]) -> Summary {
         draws: d,
         losses: l,
         score: (decided > 0).then(|| (w as f64 + 0.5 * d as f64) / decided as f64),
+        peak_rating: games.iter().filter_map(|g| g.user_rating).max(),
+        current_rating: games.iter().find_map(|g| g.started_at.and(g.user_rating)),
         mean_accuracy: stats::mean(&accs),
         recent_accuracy: (recent.len() >= 5).then(|| stats::mean(&recent)).flatten(),
         previous_accuracy: (previous.len() >= 5)
