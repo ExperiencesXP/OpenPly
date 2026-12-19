@@ -76,7 +76,11 @@ pub const KEY_COACH_AI_MODEL: &str = "coach_ai.model";
 /// API key for the OpenAI-compatible endpoint. Never logged and never sent to the webview.
 pub const KEY_COACH_AI_API_KEY: &str = "coach_ai.api_key";
 pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
-pub const DEFAULT_OLLAMA_MODEL: &str = "llama3.1";
+/// Models pinned for the local server's model pickers (each Ask Coach box offers only these).
+pub const KEY_COACH_AI_OLLAMA_PINNED: &str = "coach_ai.ollama_pinned";
+/// Models pinned for the OpenAI-compatible endpoint's model pickers.
+pub const KEY_COACH_AI_PINNED: &str = "coach_ai.pinned";
+pub const DEFAULT_OLLAMA_MODEL: &str = "qwen4:35b-a3b";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -334,6 +338,12 @@ pub struct Settings {
     pub coach_ai_base_url: Option<String>,
     #[serde(default)]
     pub coach_ai_model: Option<String>,
+    /// Models the local server's pickers offer besides the default. `None` = unchanged.
+    #[serde(default)]
+    pub coach_ai_ollama_pinned: Option<Vec<String>>,
+    /// Models the OpenAI-compatible endpoint's pickers offer besides the default. `None` = unchanged.
+    #[serde(default)]
+    pub coach_ai_pinned: Option<Vec<String>>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
     /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
@@ -382,6 +392,8 @@ impl Default for Settings {
             coach_ai_ollama_model: Some(DEFAULT_OLLAMA_MODEL.to_string()),
             coach_ai_base_url: None,
             coach_ai_model: None,
+            coach_ai_ollama_pinned: Some(Vec::new()),
+            coach_ai_pinned: Some(Vec::new()),
             coach_ai_api_key: None,
         }
     }
@@ -433,6 +445,8 @@ impl std::fmt::Debug for Settings {
             .field("coach_ai_ollama_model", &self.coach_ai_ollama_model)
             .field("coach_ai_base_url", &self.coach_ai_base_url)
             .field("coach_ai_model", &self.coach_ai_model)
+            .field("coach_ai_ollama_pinned", &self.coach_ai_ollama_pinned)
+            .field("coach_ai_pinned", &self.coach_ai_pinned)
             .field(
                 "coach_ai_api_key",
                 &self.coach_ai_api_key.as_ref().map(|_| "[redacted]"),
@@ -528,6 +542,9 @@ impl Settings {
         );
         settings.coach_ai_base_url = non_empty(read(archive, KEY_COACH_AI_BASE_URL));
         settings.coach_ai_model = non_empty(read(archive, KEY_COACH_AI_MODEL));
+        settings.coach_ai_ollama_pinned =
+            Some(read(archive, KEY_COACH_AI_OLLAMA_PINNED).unwrap_or_default());
+        settings.coach_ai_pinned = Some(read(archive, KEY_COACH_AI_PINNED).unwrap_or_default());
         settings.coach_ai_api_key = non_empty(read(archive, KEY_COACH_AI_API_KEY));
         settings
     }
@@ -666,6 +683,14 @@ impl Settings {
             (
                 KEY_COACH_AI_MODEL,
                 serde_json::to_value(&self.coach_ai_model)?,
+            ),
+            (
+                KEY_COACH_AI_OLLAMA_PINNED,
+                serde_json::to_value(self.coach_ai_ollama_pinned.clone().unwrap_or_default())?,
+            ),
+            (
+                KEY_COACH_AI_PINNED,
+                serde_json::to_value(self.coach_ai_pinned.clone().unwrap_or_default())?,
             ),
             (
                 KEY_COACH_AI_API_KEY,

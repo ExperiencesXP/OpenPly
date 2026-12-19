@@ -527,6 +527,8 @@ export interface AppSource extends ReviewSource {
   explainCandidateMove?(input: ExplainCandidateInput): Promise<CandidateExplanation>;
   /** Opt-in grounded chat. Desktop command: `coach_ai_chat`; refused while Coach AI is off. */
   coachChat?(request: CoachChatRequest): Promise<CoachChatReply>;
+  /** Discover the models a Coach AI server offers. Desktop command: `coach_ai_list_models`. */
+  coachListModels?(request: CoachModelListRequest): Promise<CoachModelList>;
   reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
@@ -750,6 +752,21 @@ export interface CoachChatRequest {
   insightsFilter?: InsightsFilterWire | null;
   history: CoachChatTurn[];
   question: string;
+  /** The model this chat box picked; absent = the configured default. */
+  model?: string | null;
+}
+
+export interface CoachModelListRequest {
+  provider: 'ollama' | 'openai';
+  /** The URL as typed in Settings; empty uses the saved one. */
+  url?: string | null;
+  /** A key typed in Settings, used for this request only; empty uses the saved key. */
+  apiKey?: string | null;
+}
+
+export interface CoachModelList {
+  provider: CoachAiProvider;
+  models: string[];
 }
 
 export interface CoachChatReply {

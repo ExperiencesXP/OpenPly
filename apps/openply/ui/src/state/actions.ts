@@ -1949,7 +1949,7 @@ export class Controller {
    * Ask the configured model about the position on screen. The question, the history and which
    * ply/FEN it is about go to the desktop shell, which gathers the verified facts itself.
    */
-  async askCoach(question: string, scope: 'position' | 'archive' = 'position', insightsFilter: InsightsFilterWire | null = null): Promise<void> {
+  async askCoach(question: string, scope: 'position' | 'archive' = 'position', insightsFilter: InsightsFilterWire | null = null, model: string | null = null): Promise<void> {
     const text = question.trim();
     const chat = this.s.coachChat;
     if (!text || chat.busy) return;
@@ -1958,8 +1958,8 @@ export class Controller {
       return;
     }
     const request = scope === 'archive'
-      ? { scope, insightsFilter, history: chatHistory(chat), question: text }
-      : { scope, ...this.coachPositionTarget(), history: chatHistory(chat), question: text };
+      ? { scope, insightsFilter, history: chatHistory(chat), question: text, model }
+      : { scope, ...this.coachPositionTarget(), history: chatHistory(chat), question: text, model };
     const token = ++this.coachChatToken;
     this.store.set({ coachChat: pushUserTurn(chat, text) });
     try {

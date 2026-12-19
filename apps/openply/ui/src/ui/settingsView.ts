@@ -26,7 +26,7 @@ import {
   voiceSection,
 } from './settings';
 import { updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
-import { coachAiPatch, coachAiSection } from './coachAiSettings';
+import { addModelPatch, coachAiPatch, coachAiSection, defaultPatch, pinPatch, type CoachModelsState } from './coachAiSettings';
 import { voicePanelKey } from './voiceSettings';
 import { scrollBehavior } from './motion';
 
@@ -73,6 +73,8 @@ export class SettingsView {
   private link: LinkSectionState = emptyLinkState();
   private liveBusy = false;
   private coachAiMsg: { ok: boolean; text: string } | null = null;
+  private coachAiModels: CoachModelsState | null = null;
+  private coachAiModelsTicket = 0;
   private liveError: string | null = null;
   private update: UpdateSectionState = {
     status: null,
@@ -113,7 +115,7 @@ export class SettingsView {
     this.sections = [
       { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
-      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, Boolean(st().coach_ai_api_key?.trim()), this.coachAiMsg]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachChat) },
+      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), this.coachAiMsg, this.coachAiModels]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels) },
       { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
@@ -460,6 +462,28 @@ export class SettingsView {
         case 'clearCoachAiKey':
           void this.saveCoachAi({ coach_ai_api_key: '' }, 'API key cleared.');
           break;
+        case 'discoverCoachModels':
+          void this.discoverCoachModels();
+          break;
+        case 'pinCoachModel': {
+          const provider = this.coachAiServer();
+          const input = el as HTMLInputElement;
+          if (provider) void this.saveCoachAi(pinPatch(ctl.store.state.settings, provider, input.value, input.checked), input.checked ? `Pinned ${input.value}.` : `Unpinned ${input.value}.`);
+          break;
+        }
+        case 'defaultCoachModel': {
+          const provider = this.coachAiServer();
+          const input = el as HTMLInputElement;
+          if (provider && input.checked) void this.saveCoachAi(defaultPatch(provider, input.value), `${input.value} is the default model.`);
+          break;
+        }
+        case 'addCoachModel': {
+          const provider = this.coachAiServer();
+          const input = this.host.querySelector<HTMLInputElement>('#caAddModel');
+          const name = input?.value.trim() ?? '';
+          if (provider && name) void this.saveCoachAi(addModelPatch(ctl.store.state.settings, provider, name), `Added ${name}.`);
+          break;
+        }
         case 'clearUpdateToken':
           void this.saveUpdateSetting({ update_github_token: '' }, tr('settings.githubTokenCleared'));
           break;
@@ -557,10 +581,7 @@ export class SettingsView {
         const provider = String(data.get('provider') ?? 'off');
         const check = coachAiPatch({
           provider: provider === 'ollama' || provider === 'openai' ? provider : 'off',
-          ollamaUrl: String(data.get('ollama_url') ?? ''),
-          ollamaModel: String(data.get('ollama_model') ?? ''),
-          baseUrl: String(data.get('base_url') ?? ''),
-          model: String(data.get('model') ?? ''),
+          url: String(data.get('url') ?? ''),
           apiKey: String(data.get('api_key') ?? ''),
         });
         if (!check.ok) {
@@ -649,6 +670,35 @@ export class SettingsView {
         : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('settings.couldNotSaveBranch') },
     };
     this.keys.delete('updates');
+    this.render();
+  }
+
+  private coachAiServer(): 'ollama' | 'openai' | null {
+    const provider = this.deps.ctl.store.state.settings.coach_ai_provider;
+    return provider === 'ollama' || provider === 'openai' ? provider : null;
+  }
+
+  /** Ask the server which models it offers, with the URL and key as typed (saved ones otherwise). */
+  private async discoverCoachModels(): Promise<void> {
+    const provider = this.coachAiServer();
+    const list = this.deps.source.coachListModels?.bind(this.deps.source);
+    if (!provider || !list) return;
+    const url = this.host.querySelector<HTMLInputElement>('#caUrl')?.value.trim() ?? '';
+    const apiKey = this.host.querySelector<HTMLInputElement>('#caKey')?.value.trim() ?? '';
+    const ticket = ++this.coachAiModelsTicket;
+    const keep = this.coachAiModels?.provider === provider ? this.coachAiModels.models : [];
+    this.coachAiModels = { provider, loading: true, error: null, models: keep };
+    this.keys.delete('coachai');
+    this.render();
+    try {
+      const result = await list({ provider, url: url || null, apiKey: apiKey || null });
+      if (ticket !== this.coachAiModelsTicket) return;
+      this.coachAiModels = { provider, loading: false, error: null, models: result.models };
+    } catch (e) {
+      if (ticket !== this.coachAiModelsTicket) return;
+      this.coachAiModels = { provider, loading: false, error: e instanceof Error ? e.message : String(e), models: keep };
+    }
+    this.keys.delete('coachai');
     this.render();
   }
 

@@ -28,6 +28,8 @@ import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml, icons } from './icons';
 import { recapCardModel } from '../logic/shareCard';
 import { ShareImageDialog } from './shareImage';
+import { CoachChatDrawer } from './coachChat';
+import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 import { scrollBehavior } from './motion';
 import { formatNumber, onLocaleChange, t as tr } from '../i18n';
 
@@ -93,6 +95,9 @@ export class InsightsView {
   /** The section the reader is in; the sidebar highlights it. */
   private section: string | null = null;
   private scrollFrame: number | null = null;
+  private chat: CoachChatState = emptyCoachChat();
+  private chatDrawer: CoachChatDrawer | null = null;
+  private chatToken = 0;
 
   private els!: { head: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
@@ -125,6 +130,7 @@ export class InsightsView {
         <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="${tr('insights.filters')}"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
       </div>
+      <div class="ins-coach-chat" id="insCoachChat"></div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
     this.els = { head: q('.ins-head'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), analysed: q('#insAnalysed'), body: q('#insBody') };
@@ -133,6 +139,18 @@ export class InsightsView {
       if (this.report && !this.loading && !this.error) void this.share.open(recapCardModel(this.report, this.filters.period));
     });
     this.host.setAttribute('aria-labelledby', 'insTitle');
+    this.chatDrawer = new CoachChatDrawer(
+      q('#insCoachChat'),
+      {
+        toggle: (open) => this.setChat({ ...this.chat, open }),
+        ask: (question, model) => void this.askCoach(question, model),
+        clear: () => {
+          this.chatToken++;
+          this.setChat(resetCoachChatMessages(this.chat));
+        },
+      },
+      { scope: 'archive', box: 'insights', placeholder: 'Ask about your games, e.g. “What should I work on first?”' },
+    );
     this.els.filters.innerHTML = renderFilters(this.filters);
     this.paintAccuracyMethod();
 
@@ -181,6 +199,42 @@ export class InsightsView {
 
   focusTitle(): void {
     this.host.querySelector<HTMLElement>('#insTitle')?.focus({ preventScroll: true });
+  }
+
+  /* --------------------------------------------------------------- Ask Coach */
+
+  private setChat(next: CoachChatState): void {
+    this.chat = next;
+    this.paintChat();
+  }
+
+  private paintChat(): void {
+    const settings = this.deps.getSettings?.();
+    if (!this.chatDrawer || !settings) return;
+    this.chatDrawer.update(this.chat, settings, !!this.deps.source.coachChat);
+  }
+
+  /** Archive-level chat: the shell grounds it in this filter's established claims and game briefs. */
+  private async askCoach(question: string, model: string): Promise<void> {
+    const text = question.trim();
+    if (!text || this.chat.busy || !this.deps.source.coachChat) return;
+    const history = chatHistory(this.chat);
+    const ticket = ++this.chatToken;
+    this.setChat(pushUserTurn(this.chat, text));
+    try {
+      const reply = await this.deps.source.coachChat({
+        scope: 'archive',
+        insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
+        history,
+        question: text,
+        model: model || null,
+      });
+      if (ticket !== this.chatToken) return;
+      this.setChat(pushAssistantTurn(this.chat, reply));
+    } catch (e) {
+      if (ticket !== this.chatToken) return;
+      this.setChat(failCoachTurn(this.chat, e instanceof Error ? e.message : String(e)));
+    }
   }
 
   /* -------------------------------------------------------------------- data */

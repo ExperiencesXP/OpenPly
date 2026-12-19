@@ -22,3 +22,22 @@ export function writeDeeperPinned(pinned: boolean): void {
     // Not remembered this time; the pin still holds for the session.
   }
 }
+
+const MODEL_KEY = 'openply.coach.model.';
+
+/** The model an Ask Coach box last picked (`review`, `analysis`, `insights`). */
+export function readCoachModel(box: string): string | null {
+  try {
+    return globalThis.localStorage?.getItem(MODEL_KEY + box) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCoachModel(box: string, model: string): void {
+  try {
+    globalThis.localStorage?.setItem(MODEL_KEY + box, model);
+  } catch {
+    // Not remembered this time.
+  }
+}

@@ -56,6 +56,8 @@ import type {
   ExplainCandidateInput,
   CoachChatRequest,
   CoachChatReply,
+  CoachModelList,
+  CoachModelListRequest,
   ReviewTablebaseReport,
   PositionLookupResult,
   ExportPgnOptions,
@@ -674,7 +676,14 @@ export class TauriSource implements AppSource {
         insights_filter: request.insightsFilter ?? null,
         history: request.history,
         question: request.question,
+        model: request.model ?? null,
       },
+    });
+  }
+
+  async coachListModels(request: CoachModelListRequest): Promise<CoachModelList> {
+    return call<CoachModelList>('coach_ai_list_models', {
+      request: { provider: request.provider, url: request.url ?? null, api_key: request.apiKey ?? null },
     });
   }
 

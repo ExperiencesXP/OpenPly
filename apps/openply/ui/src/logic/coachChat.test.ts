@@ -11,6 +11,8 @@ import {
   pushAssistantTurn,
   pushUserTurn,
   resetCoachChatMessages,
+  coachAiModelChoices,
+  resolveCoachModel,
 } from './coachChat';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -29,7 +31,7 @@ describe('Coach AI chat state', () => {
     expect(coachAiConfigured(DEFAULT_SETTINGS)).toBe(false);
     expect(coachAiProviderLabel(DEFAULT_SETTINGS)).toBe('Off');
     expect(coachAiConfigured({ ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama' })).toBe(true);
-    expect(coachAiProviderLabel({ ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama', coach_ai_ollama_model: 'qwen' })).toBe('Ollama · qwen');
+    expect(coachAiProviderLabel({ ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama', coach_ai_ollama_model: 'qwen' })).toBe('Local · qwen');
     expect(coachAiConfigured({ ...DEFAULT_SETTINGS, coach_ai_provider: 'openai', coach_ai_base_url: 'https://x.test/v1' })).toBe(false);
     expect(coachAiConfigured({ ...DEFAULT_SETTINGS, coach_ai_provider: 'openai', coach_ai_base_url: 'https://x.test/v1', coach_ai_model: 'm' })).toBe(true);
   });
@@ -66,5 +68,15 @@ describe('Coach AI chat state', () => {
     for (let i = 0; i < MAX_CHAT_MESSAGES + 5; i++) s = pushUserTurn(s, `q${i}`);
     expect(s.messages).toHaveLength(MAX_CHAT_MESSAGES);
     expect(s.messages[0]!.text).toBe('q5');
+  });
+
+  it('offers the default model first, then the pinned ones, per provider', () => {
+    const local = { ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama' as const, coach_ai_ollama_model: null, coach_ai_ollama_pinned: ['llama3.1', 'qwen4:35b-a3b'], coach_ai_pinned: ['gpt-x'] };
+    expect(coachAiModelChoices(local)).toEqual(['qwen4:35b-a3b', 'llama3.1']);
+    expect(resolveCoachModel(local, 'llama3.1')).toBe('llama3.1');
+    expect(resolveCoachModel(local, 'gpt-x')).toBe('qwen4:35b-a3b');
+    const remote = { ...local, coach_ai_provider: 'openai' as const, coach_ai_model: 'm' };
+    expect(coachAiModelChoices(remote)).toEqual(['m', 'gpt-x']);
+    expect(coachAiModelChoices(DEFAULT_SETTINGS)).toEqual([]);
   });
 });

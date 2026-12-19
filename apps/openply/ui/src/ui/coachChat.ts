@@ -1,16 +1,18 @@
 import type { ReplySegment } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
-import { coachAiConfigured, coachAiProviderLabel, type CoachChatMessage, type CoachChatState } from '../logic/coachChat';
+import { coachAiConfigured, coachAiModelChoices, coachAiProviderLabel, resolveCoachModel, type CoachChatMessage, type CoachChatState } from '../logic/coachChat';
+import { readCoachModel, writeCoachModel } from '../data/coachPrefs';
 import { escapeHtml, icons } from './icons';
 
 /**
- * The collapsible "Ask Coach" drawer, shared by Review and Insights. Hidden unless Coach AI is
+ * The collapsible "Ask Coach" drawer, shared by Review, the Analysis board and Insights. Hidden unless Coach AI is
  * configured in Settings (then it shows a link there instead of a chat box only when the shell
  * cannot chat at all). The question box is never re-rendered, so typing survives every update.
  */
 export interface CoachChatCallbacks {
   toggle(open: boolean): void;
-  ask(question: string): void;
+  /** `model` is the box's pick from the default and pinned models. */
+  ask(question: string, model: string): void;
   clear(): void;
   /** A verified move chip: replay `line` (UCI) from `fen` on the board. Absent in Insights. */
   playLine?(fen: string, line: string[], label: string): void;
@@ -61,18 +63,23 @@ export class CoachChatDrawer {
   private lastLog = '';
   private lastDraftRestore = '';
   private messages: CoachChatMessage[] = [];
+  private modelSelect: HTMLSelectElement;
+  private lastModels = '';
+  private model = '';
 
   constructor(
     private readonly host: HTMLElement,
     private readonly callbacks: CoachChatCallbacks,
-    private readonly opts: { scope: 'position' | 'archive'; placeholder: string },
+    private readonly opts: { scope: 'position' | 'archive'; placeholder: string; /** Remembers this box's model pick. */ box: string },
   ) {
     host.innerHTML = `
       <section class="coach-chat" aria-label="Ask Coach" hidden>
         <header class="cc-head">
-          <button class="cc-toggle" type="button" aria-expanded="false">${icons.bulb(14)}<span>Ask Coach</span><span class="cc-provider"></span>${icons.chevronDown(14)}</button>
+          <button class="cc-toggle" type="button" aria-expanded="false" aria-controls="ccBody-${opts.box}">${icons.bulb(14)}<span>Ask Coach</span><span class="cc-provider"></span>${icons.chevronDown(14)}</button>
+          <label class="sr-only" for="ccModel-${opts.box}">Model for this chat</label>
+          <select id="ccModel-${opts.box}" class="cc-model" title="Model for this chat (pin more in Settings → Coach AI)" hidden></select>
         </header>
-        <div class="cc-body" hidden>
+        <div class="cc-body" id="ccBody-${opts.box}" hidden>
           <p class="cc-privacy">Answers come from the AI model you configured and are grounded only in OpenPly’s engine and grading facts. Engine-verified moves are clickable; illegal moves are struck out. ${settingsLinkHtml()}</p>
           <ol class="cc-log" aria-live="polite"></ol>
           <p class="cc-status" role="status"></p>
@@ -92,6 +99,13 @@ export class CoachChatDrawer {
     this.status = host.querySelector('.cc-status') as HTMLElement;
     this.toggleBtn = host.querySelector('.cc-toggle') as HTMLButtonElement;
     this.body = host.querySelector('.cc-body') as HTMLElement;
+    this.modelSelect = host.querySelector('.cc-model') as HTMLSelectElement;
+    this.modelSelect.addEventListener('change', () => {
+      this.model = this.modelSelect.value;
+      writeCoachModel(opts.box, this.model);
+      this.paintProvider();
+    });
+    this.modelSelect.addEventListener('keydown', (e) => e.stopPropagation());
     this.toggleBtn.addEventListener('click', () => callbacks.toggle(this.body.hasAttribute('hidden')));
     host.querySelector('.cc-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -121,7 +135,32 @@ export class CoachChatDrawer {
     const question = this.input.value.trim();
     if (!question) return;
     this.input.value = '';
-    this.callbacks.ask(question);
+    this.callbacks.ask(question, this.model);
+  }
+
+  private settings: ReviewSettings | null = null;
+
+  private paintProvider(): void {
+    if (!this.settings) return;
+    const provider = this.toggleBtn.querySelector('.cc-provider') as HTMLElement;
+    // With a picker the model is shown there; the label then only names a local model's host.
+    provider.textContent = this.modelSelect.hidden
+      ? coachAiProviderLabel(this.settings, this.model)
+      : this.settings.coach_ai_provider === 'ollama' ? 'Local' : '';
+  }
+
+  /** The default and pinned models; the select shows only when there is a choice. */
+  private paintModels(settings: ReviewSettings): void {
+    const choices = coachAiModelChoices(settings);
+    this.model = resolveCoachModel(settings, this.model || readCoachModel(this.opts.box));
+    const key = JSON.stringify([choices, this.model]);
+    if (key !== this.lastModels) {
+      this.lastModels = key;
+      this.modelSelect.innerHTML = choices
+        .map((m, i) => `<option value="${escapeHtml(m)}"${m === this.model ? ' selected' : ''}>${escapeHtml(m)}${i === 0 ? ' (default)' : ''}</option>`)
+        .join('');
+      this.modelSelect.hidden = choices.length < 2;
+    }
   }
 
   /** Show or hide the drawer and refresh the conversation. */
@@ -131,8 +170,9 @@ export class CoachChatDrawer {
     if (!visible) return;
     this.toggleBtn.setAttribute('aria-expanded', String(state.open));
     this.body.hidden = !state.open;
-    const provider = this.toggleBtn.querySelector('.cc-provider') as HTMLElement;
-    provider.textContent = coachAiProviderLabel(settings);
+    this.settings = settings;
+    this.paintModels(settings);
+    this.paintProvider();
     this.messages = state.messages;
     const chips = this.opts.scope === 'position' && !!this.callbacks.playLine;
     const html = state.messages.map((m, i) => messageHtml(m, i, chips)).join('');

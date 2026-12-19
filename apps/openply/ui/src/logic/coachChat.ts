@@ -49,10 +49,44 @@ export function coachAiConfigured(settings: ReviewSettings): boolean {
   return false;
 }
 
-export function coachAiProviderLabel(settings: ReviewSettings): string {
+/** The local server's default model when none is set. */
+export const DEFAULT_LOCAL_MODEL = 'qwen4:35b-a3b';
+
+/** The configured default model for the active provider ('' while off or unset). */
+export function coachAiDefaultModel(settings: ReviewSettings): string {
   const provider = settings.coach_ai_provider ?? 'off';
-  if (provider === 'ollama') return `Ollama · ${settings.coach_ai_ollama_model?.trim() || 'llama3.1'}`;
-  if (provider === 'openai') return settings.coach_ai_model?.trim() || 'OpenAI-compatible';
+  if (provider === 'ollama') return settings.coach_ai_ollama_model?.trim() || DEFAULT_LOCAL_MODEL;
+  if (provider === 'openai') return settings.coach_ai_model?.trim() ?? '';
+  return '';
+}
+
+/** The pinned models of the active provider, as saved (without the default). */
+export function coachAiPinned(settings: ReviewSettings): string[] {
+  const provider = settings.coach_ai_provider ?? 'off';
+  const list = provider === 'ollama' ? settings.coach_ai_ollama_pinned : provider === 'openai' ? settings.coach_ai_pinned : null;
+  return (list ?? []).map((m) => m.trim()).filter(Boolean);
+}
+
+/** What each Ask Coach box's model picker offers: the default first, then the pinned models. */
+export function coachAiModelChoices(settings: ReviewSettings): string[] {
+  const out: string[] = [];
+  for (const m of [coachAiDefaultModel(settings), ...coachAiPinned(settings)]) {
+    if (m && !out.includes(m)) out.push(m);
+  }
+  return out;
+}
+
+/** A box's remembered pick, if it is still offered; otherwise the default. */
+export function resolveCoachModel(settings: ReviewSettings, picked: string | null | undefined): string {
+  const choices = coachAiModelChoices(settings);
+  return picked && choices.includes(picked) ? picked : choices[0] ?? '';
+}
+
+export function coachAiProviderLabel(settings: ReviewSettings, model?: string | null): string {
+  const provider = settings.coach_ai_provider ?? 'off';
+  const name = model?.trim() || coachAiDefaultModel(settings);
+  if (provider === 'ollama') return `Local · ${name}`;
+  if (provider === 'openai') return name || 'OpenAI-compatible';
   return 'Off';
 }
 
