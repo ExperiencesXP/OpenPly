@@ -115,11 +115,14 @@ pub fn plies(rng: &mut Rng, profile: &Profile, ep_start: f64) -> Vec<PlyFacts> {
             ep = (ep - loss).clamp(0.02, 0.98);
             PlyFacts {
                 ply: (i * 2 + 1) as u16,
+                san: "e4".to_string(),
                 phase,
                 class,
                 ep_before: before,
                 ep_after: ep,
                 ep_loss: loss,
+                cp_after: None,
+                fen_after: None,
                 think_ms: Some(if low { 1500 } else { 4000 }),
                 pressure: Some(if low {
                     Pressure::Scramble
@@ -127,6 +130,7 @@ pub fn plies(rng: &mut Rng, profile: &Profile, ep_start: f64) -> Vec<PlyFacts> {
                     Pressure::Comfortable
                 }),
                 cause: (class == MoveClass::Blunder).then_some(BlunderCause::HungPiece),
+                motifs: Vec::new(),
             }
         })
         .collect()
@@ -156,6 +160,7 @@ pub fn analysed(mut g: GameFacts, rng: &mut Rng, profile: &Profile) -> GameFacts
         partial: false,
         plies,
         brilliants: Vec::new(),
+        motif_events: Vec::new(),
     });
     g
 }

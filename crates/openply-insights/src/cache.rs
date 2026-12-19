@@ -21,7 +21,7 @@ use crate::model::{GameFacts, InsightsFilter, InsightsReport};
 /// Version of the per-game fact derivation and the report rules. Bump it whenever `load` or the
 /// detectors change what they derive from the same stored game and analysis, so facts and
 /// reports cached under the old rules are not reused.
-pub const FACTS_RULES_VERSION: u32 = 1;
+pub const FACTS_RULES_VERSION: u32 = 2;
 
 /// Reports kept for repeated filter/report combinations (the filters a user flips between).
 const MAX_REPORTS: usize = 8;
