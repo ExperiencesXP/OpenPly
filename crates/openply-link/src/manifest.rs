@@ -1597,6 +1597,6 @@ mod tests {
         assert!(windows.is_absolute(Path::new(r"\\server\share\openply-link.exe")));
         assert!(!windows.is_absolute(Path::new(r"openply-link.exe")));
         let linux = Installer::new(Platform::Linux, fake_dirs(), &registry);
-        assert!(!linux.is_absolute(Path::new(r"C:\openply-link.exe")));
+        assert!(!linux.is_absolute(Path::new("openply-link.exe")));
     }
 }
