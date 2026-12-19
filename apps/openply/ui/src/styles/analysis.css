@@ -383,3 +383,11 @@
   .an-tools { margin-left: 0; }
   .an-evalbar { width: 12px; }
 }
+
+/* Ask Coach on the Analysis board: no empty gap while Coach AI is off. */
+.an-coach-chat .coach-chat {
+  margin-top: 0;
+}
+.an-coach-chat:has(> .coach-chat[hidden]) {
+  display: none;
+}

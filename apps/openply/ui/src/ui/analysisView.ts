@@ -20,6 +20,8 @@ import { OpeningExplorer } from './openingExplorer';
 import { downloadPgnFile } from './pgnEditDialog';
 import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
+import { CoachChatDrawer } from './coachChat';
+import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -133,6 +135,9 @@ export class AnalysisView {
   private stabilityPanel: DepthStabilityPanel | null = null;
   private stabilityMarks = new Map<string, StabilityStatus>();
   private editor: BoardEditor | null = null;
+  private chat: CoachChatState = emptyCoachChat();
+  private chatDrawer: CoachChatDrawer | null = null;
+  private chatToken = 0;
 
   constructor(
     private readonly host: HTMLElement,
@@ -189,6 +194,7 @@ export class AnalysisView {
           </section>
           <aside class="an-side">
             <section class="an-card an-engine" id="anEngineCard" aria-label="Evaluation" aria-live="polite"></section>
+            <div class="an-coach-chat" id="anCoachChat"></div>
             <section class="an-card an-compare" id="anCompare" hidden></section>
             <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" aria-label="Moves"></section>
@@ -249,6 +255,19 @@ export class AnalysisView {
         this.render();
       },
     });
+    this.chatDrawer = new CoachChatDrawer(
+      this.$('anCoachChat'),
+      {
+        toggle: (open) => this.setChat({ ...this.chat, open }),
+        ask: (question, model) => void this.askCoach(question, model),
+        clear: () => {
+          this.chatToken++;
+          this.setChat(resetCoachChatMessages(this.chat));
+        },
+        playLine: (fen, line) => this.playCoachLine(fen, line),
+      },
+      { scope: 'position', box: 'analysis', placeholder: 'Ask about this position, e.g. “What is the plan for White?”' },
+    );
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
     this.host.addEventListener('input', (e) => {
@@ -341,6 +360,57 @@ export class AnalysisView {
     this.stabilityPanel?.clear();
     this.stabilityMarks = new Map();
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+  }
+
+  /* --------------------------------------------------------------- Ask Coach */
+
+  private setChat(next: CoachChatState): void {
+    this.chat = next;
+    this.paintChat();
+  }
+
+  private paintChat(): void {
+    this.chatDrawer?.update(this.chat, this.settings(), !!this.deps.source.coachChat);
+  }
+
+  /** A position chat about the board on screen; the shell gathers the engine facts itself. */
+  private async askCoach(question: string, model: string): Promise<void> {
+    const text = question.trim();
+    const ask = this.deps.source.coachChat?.bind(this.deps.source);
+    if (!text || this.chat.busy || !ask) return;
+    const history = chatHistory(this.chat);
+    const ticket = ++this.chatToken;
+    this.setChat(pushUserTurn(this.chat, text));
+    try {
+      const reply = await ask({
+        scope: 'position',
+        fen: this.tree.current.fen,
+        gameId: this.sourceGame?.gameId ?? null,
+        ply: null,
+        history,
+        question: text,
+        model: model || null,
+      });
+      if (ticket !== this.chatToken) return;
+      this.setChat(pushAssistantTurn(this.chat, reply));
+    } catch (e) {
+      if (ticket !== this.chatToken) return;
+      this.setChat(failCoachTurn(this.chat, e instanceof Error ? e.message : String(e)));
+    }
+  }
+
+  /** Play a verified chip's line from the position it was checked in, when that is on the board's line. */
+  private playCoachLine(fen: string, ucis: string[]): void {
+    const key = (f: string) => f.split(' ').slice(0, 4).join(' ');
+    const current = this.tree.current;
+    const start = key(current.fen) === key(fen) ? current : this.tree.line().find((n) => key(n.fen) === key(fen)) ?? null;
+    if (!start) {
+      this.deps.toast('That line starts from a position that is no longer on the board');
+      return;
+    }
+    this.tree.goTo(start.id);
+    for (const uci of ucis) if (!this.tree.play(uci)) break;
+    this.render();
   }
 
   /* ------------------------------------------------------------------ input */
@@ -896,6 +966,7 @@ export class AnalysisView {
     this.renderStudy();
     this.renderTablebase();
     this.stabilityPanel?.refresh();
+    this.paintChat();
     this.explorer.update({ fen: node.fen, open: true, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
     if (schedule) this.schedule();
   }
