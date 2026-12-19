@@ -603,6 +603,7 @@ pub async fn analyse_infinite(
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn stop_infinite(state: Shared<'_>, id: u32) -> Result<(), AppError> {
+    // Tauri requires async commands that borrow state to return a Result.
     state.stop_infinite(id);
     Ok(())
 }

@@ -14,8 +14,8 @@ import sys
 import urllib.request
 
 
-DEFAULT_DATA = "~/.cache/openply/data"
-DEFAULT_TARGET = "~/.cache/rust/openply"
+DEFAULT_DATA = os.path.join(os.path.expanduser("~"), ".cache", "openply", "data")
+DEFAULT_TARGET = os.path.join(os.path.expanduser("~"), ".cache", "rust", "openply")
 USER_AGENT = "OpenPly research (github.com/ExperiencesXP/OpenPly)"
 SOURCE_ROOT = "https://raw.githubusercontent.com/Dash1971/open-brilly-finder/HEAD/"
 CSV_RELATIVE = "studies/brilliant-exchange-2026-11-22/data/chesscom-review-moves.csv.gz"

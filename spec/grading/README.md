@@ -115,6 +115,15 @@ and the `best_class` counterfactual (docs/review-spec.md §3.6).
 - Accuracy: Lichess `AccuracyPercent.scala` plus `scalalib` `Maths.scala`.
 - The Scholar's Mate miniature in `short-game.json` is a real game; its evaluations and clocks are
   synthetic and marked as such in the file.
+- `chesscom-parity-kjsdiweh.json` and `spec/parity/kjsdiweh/` come from one public rated chess.com
+  Live Chess game (id 187829337638, 2026-11-23), played on the maintainer's own account. Chess.com
+  shows the moves, ratings and usernames of finished games to anyone, and the PGN carries only those
+  public fields. The per-move labels were transcribed by the maintainer from chess.com's Game Review
+  of that game. See `spec/parity/README.md` for what each copy keeps.
+- Real games in the other files keep only moves, ratings, clocks and engine evaluations, with the
+  players named `white`/`black`. The one exception is the original chess.com PGN of the public game
+  in `real-brilliant-cases.json` (Coni35 vs ExperiencePoint, chess.com game 188914880156), whose
+  headers are public on chess.com. No email, account data or other private information is stored.
 
 `chess.com` and `Lichess` publish no maths for their closed parts (the EP curve's rating
 conditioning, CAPS2, the performance rating). Anything OpenPly had to choose is documented as

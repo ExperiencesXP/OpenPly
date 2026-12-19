@@ -14,6 +14,11 @@ apps/openply/src-tauri/gen/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.log
 .env
 .env.*
@@ -27,6 +32,29 @@ venv/
 *.pfx
 *.pem
 *.key
+
+# Local archives and exports (game dumps, data snapshots)
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+
+# Local engine binaries and networks (install engines outside the repository)
+*.exe
+*.dll
+*.nnue
+*.pb.gz
+/engines/
+
+# Scratch captures and test output (curated README images live in docs/images/)
+apps/openply/ui/screenshots/
+*.capture.png
+test-results/
+playwright-report/
+scratch/
+*.scratch.*
 
 # OS / editor
 .DS_Store

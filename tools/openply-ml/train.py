@@ -78,7 +78,7 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=os.environ.get("OPENPLY_OBF_CSV")
         or os.path.join(
-            os.environ.get("OPENPLY_DATA", "~/.cache/openply/data"),
+            os.environ.get("OPENPLY_DATA", os.path.join(os.path.expanduser("~"), ".cache", "openply", "data")),
             "open-brilly-finder",
             "moves-with-context.csv.gz",
         ),

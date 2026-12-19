@@ -351,4 +351,4 @@ Ranked by (frequency of encounter × policy safety) ÷ effort. "Policy" = exposu
 16. https://www.chess.com/games/archive — games archive (login wall on the bare URL; `/games/archive/{user}` is public)
 17. https://www.chess.com/analysis/explorer — "Chess Opening Explorer & Database"
 18. https://support.chess.com/en/articles/8615183-what-is-the-game-explorer — "What is the Game Explorer?" (July 30, 2025), snippet-level
-19. <openskak-repo> — `features.md`, `surfaces.json`, `src/content/surfaces.ts`, `src/content/registry.ts`, `src/content/tokens.ts`, `src/content/entry.ts` (read 2026-11-23, current working tree)
+19. OpenSkak repository (`<openskak-repo>`) — `features.md`, `surfaces.json`, `src/content/surfaces.ts`, `src/content/registry.ts`, `src/content/tokens.ts`, `src/content/entry.ts` (read 2026-11-23, current working tree)

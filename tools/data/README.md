@@ -7,15 +7,15 @@ continues from those caches. Raw API data, PGNs and generated corpora stay under
 ## Layout and setup
 
 ```bash
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-~/.cache/rust/openply}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/rust/openply}"
 python tools/data/rebuild.py --stage setup
 ```
 
 The default data root is `~/.cache/openply/data`. The setup stage creates the join-only virtual
 environment beside it at `~/.cache/openply/venv` and installs pinned `python-chess` packages.
 Use that interpreter for `tools/openply-ml/obf_join.py`; the other research scripts continue to use
-system Python. Every Cargo child receives the D: `CARGO_TARGET_DIR` above.
+system Python. Every Cargo child receives the `CARGO_TARGET_DIR` above.
 
 ## Rebuild stages
 
@@ -75,7 +75,7 @@ counts are reported rather than forced to the historical 482 games.
 ```bash
 python -m unittest discover -s tools/data/tests -v
 python -m unittest discover -s tools/openply-ml/tests -v
-~/.cache/openply/venv/Scripts/python.exe \
+"$OPENPLY_DATA/../venv/bin/python" \
   -m unittest discover -s tools/openply-ml/tests -p 'test_obf_join.py' -v
 ```
 
@@ -90,7 +90,7 @@ of Stockfish time. After both the 600-row diagnostic and the joined input exist,
 is:
 
 ```bash
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
 python tools/openply-parity/tools/local_eval.py run \
   --profile training \
   --input "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \

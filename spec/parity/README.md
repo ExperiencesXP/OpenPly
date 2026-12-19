@@ -35,6 +35,25 @@ Evals must be produced with the settings the app uses for a standard review (rec
 A private corpus with the same layout can be graded too: set `OPENPLY_PARITY_DIR` to its root.
 The committed corpus carries the ratchet floor; the private one is reported only.
 
+## Provenance of the committed corpus
+
+`kjsdiweh/` is a single public, rated chess.com Live Chess game: game id 187829337638, 10 minutes,
+played on 2026-11-23 between ExperiencePoint (the maintainer's account) and kjsdiwehfiuwehfuew.
+Anyone can open a finished chess.com game with its moves, clocks, ratings and usernames, and the
+committed files contain nothing beyond those public fields:
+
+- `game.json` stores the moves, clocks and ratings, with the players renamed `white` and `black`.
+- `evals.json` is OpenPly's own Stockfish analysis of the game (settings recorded in `profile`).
+- `labels.json` was transcribed by the maintainer from chess.com's Game Review of that game.
+- The as-typed copy in `tools/openply-parity/tests/fixtures/kjsdiweh-labels-as-typed.txt` keeps
+  chess.com's PGN headers verbatim (public usernames, `Link`), because the import tests match labels
+  to games through those headers.
+
+The folder name is a short form of the opponent's public username. Keep it: tests and tools refer
+to it by name. Add a game to the committed corpus only when its record is public and the labels
+were read from a review you are allowed to share. Anything else goes in a private corpus through
+`OPENPLY_PARITY_DIR`.
+
 ## Building a corpus with `openply-parity`
 
 Run the binary through Cargo (`cargo run -p openply-parity -- …`) or invoke the built

@@ -14,6 +14,7 @@
 //! * positive detectors are the mirror of the negative ones (strengths are reported too).
 
 pub mod cache;
+pub mod cohort;
 pub mod detect;
 pub mod engine;
 pub mod load;
@@ -89,6 +90,8 @@ mod archive_tests;
 mod cache_tests;
 #[cfg(test)]
 mod principles_tests;
+#[cfg(test)]
+mod supercoach_tests;
 #[cfg(test)]
 mod testarchive;
 #[cfg(test)]

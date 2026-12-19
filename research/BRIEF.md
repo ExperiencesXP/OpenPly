@@ -2,13 +2,13 @@
 
 ## Product context
 
-Two separate, separable apps by one author (the maintainer):
+Two separate, separable apps by one author:
 
 - **OpenPly**: a desktop app (Tauri 2: Rust core + TypeScript UI with the chessground board). It is
   the main product. It owns the game archive, runs all heavy engine analysis natively (Stockfish,
   LC0), and has the most advanced game review. It must stand completely on its own and must
   natively support **both portrait and landscape** window layouts.
-- **OpenSkak**: a Firefox extension (repo at <openskak-repo>, read-only
+- **OpenSkak**: a Firefox extension (repo at `<openskak-repo>`, read-only
   for you). It is becoming the live bridge into chess.com: it integrates natively into chess.com's own
   pages (no sidebar), can replace chess.com premium upsell popups with "review in OpenPly" (or in
   OpenSkak when OpenPly is absent), and does scouting/opponent prep in-page. It ships a smaller

@@ -1,5 +1,8 @@
 # OpenPly ⇄ OpenSkak — bridge and orchestration plan
 
+> **Historical design document.** This is the original planning record, kept for context. It is not
+> maintained; the code, `README.md` and `docs/` describe how OpenPly works today.
+
 Status: written 2026-11-23 as a **draft for review**; much of it has since been built (the Rust
 workspace, the Tauri desktop app, `openply-link` and the `openply://` deep links). Where this plan
 and the code or `docs/` disagree, the code and `docs/` win. The product vision is in

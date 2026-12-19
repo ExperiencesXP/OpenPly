@@ -26,7 +26,7 @@ except ModuleNotFoundError:  # The main test suite does not require the join dep
     chess = None
 
 
-DEFAULT_DATA = "~/.cache/openply/data"
+DEFAULT_DATA = os.path.join(os.path.expanduser("~"), ".cache", "openply", "data")
 BASE_COLS = [
     "game_id", "ply", "uci", "chesscom_class", "eval_cp_white", "mate_white", "depth",
     "played_is_best", "best_uci", "best_eval_cp_white", "best_mate_white",

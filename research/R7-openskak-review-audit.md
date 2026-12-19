@@ -1,6 +1,6 @@
 # R7 — OpenSkak 1.0.0 game review: what is implemented, what is missing, why the author calls it half-done
 
-Sources checked: 28 (24 source/doc files in `<openskak-repo>`, 4 test files, plus the 1.0.0 changelog/verification record). Date: 2026-11-23.
+Sources checked: 28 (24 source/doc files in the OpenSkak repository (`<openskak-repo>`), 4 test files, plus the 1.0.0 changelog/verification record). Date: 2026-11-23.
 Read-only: no edits, no builds, no tests, no browser. Every claim below is a code path with a line, quoted.
 
 Scope note: this lane is code-only. No chess.com page was fetched, so nothing here claims what chess.com's
@@ -272,7 +272,7 @@ that the native placements replace with better-targeted entry points. This suppo
 
 ## Sources
 
-Code paths read in `<openskak-repo>` (path:line citations appear inline above):
+Code paths read in the OpenSkak repository (`<openskak-repo>`) (path:line citations appear inline above):
 
 1. `design.md` §7, §8, §17 (lines 92-135, 267-294)
 2. `features.md` (86 lines)

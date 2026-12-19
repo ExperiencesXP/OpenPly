@@ -11,12 +11,14 @@ Then paste the file's content as the case's `evals`, rename the players and clea
 the fixture stays anonymous, and add the label case with its `label_source`.
 """
 import json
+import os
 import re
 import sqlite3
 import subprocess
 import sys
 
-SF = r"<path-to-stockfish>"
+# Path to a local Stockfish binary: set OPENPLY_TEST_STOCKFISH (or put `stockfish` on PATH).
+SF = os.environ.get("OPENPLY_TEST_STOCKFISH", "stockfish")
 MULTIPV = 3
 THREADS = 2
 HASH_MB = 256

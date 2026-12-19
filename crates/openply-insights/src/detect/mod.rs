@@ -8,10 +8,15 @@ use std::collections::BTreeMap;
 use crate::model::*;
 use crate::stats::{self, Sample};
 
+pub mod brief;
 pub mod conversion;
 pub mod errors;
+pub mod ladders;
+pub mod motifs;
 pub mod openings;
 pub mod phases;
+pub mod quality;
+pub mod skill_profile;
 pub mod splits;
 pub mod time;
 pub mod trends;
