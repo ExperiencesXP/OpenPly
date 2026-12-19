@@ -150,7 +150,7 @@ class ShieldView {
     const explanation = [note.why, note.missed?.length ? note.missed : note.better].map(spansToText).join(' ');
     this.host.querySelector<HTMLElement>('.practice-coach')!.innerHTML = `<h3 role="status">${remaining === 0 ? 'Time’s up' : correct ? 'Trap avoided' : 'Caught in the trap'}</h3>
       <p class="practice-better">Safe move · ${escapeHtml(safe.move.san)}</p>
-      <p class="drill-line">After your ${escapeHtml(trap.move.san)}, the reply is <strong>${escapeHtml(line)}</strong></p>
+      <p class="drill-line">After your ${escapeHtml(trap.move.san)}, the opponent can play <strong>${escapeHtml(line)}</strong></p>
       <p>${escapeHtml(explanation)}</p><div class="drill-actions">
         <button class="btn-primary" data-action="next">${this.index + 1 === this.drills.length ? 'Repeat drills' : 'Next trap'}</button>
         <button class="chip-btn" data-action="game">Source game</button>

@@ -114,19 +114,21 @@ describe('Woodpecker Method', () => {
     vi.advanceTimersByTime(1500);
     board.move('e2e4');
     expect(host.querySelector('[role="timer"]').textContent).toBe('0:02.0');
+    expect(saveWoodpecker).toHaveBeenCalledWith(expect.objectContaining({ step: 1, elapsed_ms: 2000, solved: null }));
+    vi.advanceTimersByTime(250);
     dispose();
     expect(vi.getTimerCount()).toBe(0);
-    expect(saveWoodpecker).toHaveBeenCalledWith({ set_id: 1, cycle: 1, slot: 0, elapsed_ms: 2000, step: 1, solved: null });
+    expect(saveWoodpecker).toHaveBeenCalledWith({ set_id: 1, cycle: 1, slot: 0, elapsed_ms: 2250, step: 1, solved: null });
     vi.advanceTimersByTime(60000);
-    const resumed = setup({ ...source, woodpeckerSets: async () => [{ ...set, step: 1, pending_ms: 2000 }] }, mountWoodpecker);
+    const resumed = setup({ ...source, woodpeckerSets: async () => [{ ...set, step: 1, pending_ms: 2250 }] }, mountWoodpecker);
     await Promise.resolve();
     resumed.host.click('resume');
     vi.advanceTimersByTime(1000);
     board.move('g1f3');
-    expect(saveWoodpecker).toHaveBeenLastCalledWith(expect.objectContaining({ solved: true, elapsed_ms: 3000 }));
+    expect(saveWoodpecker).toHaveBeenLastCalledWith(expect.objectContaining({ solved: true, elapsed_ms: 3250 }));
     expect(vi.getTimerCount()).toBe(0);
     resumed.dispose();
-    expect(saveWoodpecker).toHaveBeenCalledTimes(2);
+    expect(saveWoodpecker).toHaveBeenCalledTimes(3);
   });
 
   it('counts a miss once, freezes time on failure and retries the same write', async () => {

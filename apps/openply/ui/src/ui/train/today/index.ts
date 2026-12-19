@@ -96,7 +96,7 @@ class TodayView {
             return `<button class="chip-btn" data-today-action="woodpecker" data-set="${set.id}">Woodpecker #${set.id} · Cycle ${cycle.cycle} · ${cycle.completed}/${set.options.size}</button>`;
           }).join('')}
         </div></section>` : ''}
-        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">Start session · ${plan.exercises.length} exercises</button>` : '<p>New repertoire reviews and mistake puzzles will appear here as they become due.</p>'}
+        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">Start session · ${plan.exercises.length} ${plan.exercises.length === 1 ? 'exercise' : 'exercises'}</button>` : '<p>New repertoire reviews and mistake puzzles will appear here as they become due.</p>'}
         <p><a href="#/train/practice">Manage repertoire and lessons</a> · <a href="#/train/puzzles">Find puzzles from your mistakes</a></p></section>`;
     } catch (error) {
       if (this.disposed) return;

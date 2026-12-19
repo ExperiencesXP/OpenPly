@@ -11,10 +11,14 @@ import { accuracy, chart, clock, target } from './stats';
 const themes = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate',
   'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame', 'opening'];
 
+function themeLabel(theme: string): string {
+  return theme.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+}
+
 function card(set: WoodpeckerSet): string {
   const active = set.cycles.at(-1)!;
   const { source, size, min_rating, max_rating, themes } = set.options;
-  const label = source === 'game' ? 'My mistakes' : `Lichess · ${min_rating ?? 0}–${max_rating ?? '∞'}${themes.length ? ' · ' + themes.join(', ') : ''}`;
+  const label = source === 'game' ? 'My mistakes' : `Lichess · ${min_rating ?? 0}–${max_rating ?? '∞'}${themes.length ? ' · ' + themes.map(themeLabel).join(', ') : ''}`;
   return `<article class="practice-panel"><p class="practice-kicker">SET #${set.id}</p><h3>${escapeHtml(label)}</h3>
     <p>Cycle ${active.cycle} · ${active.completed}/${size} · ${clock(active.elapsed_ms)} · ${target(set)}</p>
     ${chart(set)}
@@ -91,14 +95,17 @@ class WoodpeckerView {
           <label>Minimum rating<input name="min" type="number" min="0" max="9999" placeholder="Any"></label>
           <label>Maximum rating<input name="max" type="number" min="0" max="9999" placeholder="Any"></label>
         </div><p class="practice-muted">Match any selected theme. Leave all unchecked for every theme.</p>
-        <div class="drill-themes">${themes.map((t) => `<label><input type="checkbox" name="theme" value="${t}">${t.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())}</label>`).join('')}</div></div>
+        <div class="drill-themes">${themes.map((t) => `<label><input type="checkbox" name="theme" value="${t}">${themeLabel(t)}</label>`).join('')}</div></div>
         <p role="status"></p><button class="btn-primary" type="submit">Create &amp; start</button>
       </form></section>`;
   }
 
   private onChange = (event: Event): void => {
     const input = event.target as HTMLSelectElement;
-    if (input.name === 'source') this.host.querySelector<HTMLElement>('[data-filters]')!.hidden = input.value === 'game';
+    if (input.name !== 'source') return;
+    const filters = this.host.querySelector<HTMLElement>('[data-filters]')!;
+    filters.hidden = input.value === 'game';
+    filters.querySelectorAll('input').forEach((field) => { field.disabled = input.value === 'game'; });
   };
 
   private onSubmit = (event: Event): void => {
@@ -185,6 +192,10 @@ class WoodpeckerView {
   private stop(solved: boolean | null): WoodpeckerProgress {
     clearInterval(this.timer);
     this.timer = undefined;
+    return this.progress(solved);
+  }
+
+  private progress(solved: boolean | null): WoodpeckerProgress {
     const active = this.set.cycles.at(-1)!;
     return { set_id: this.set.id, cycle: active.cycle, slot: active.completed,
       step: this.puzzle.index, solved, elapsed_ms: this.set.pending_ms + this.tick() };
@@ -202,8 +213,19 @@ class WoodpeckerView {
   private move(uci: string): void {
     if (this.disposed || this.busy || this.timer === undefined) return;
     this.puzzle = playPuzzleMove(this.puzzle, uci);
-    if (this.puzzle.status === 'active') this.paintBoard();
-    else this.finish(this.puzzle.status === 'solved');
+    if (this.puzzle.status !== 'active') {
+      this.finish(this.puzzle.status === 'solved');
+      return;
+    }
+    this.paintBoard();
+    // A close/reload may skip disposal. Persist each unfinished decision as well.
+    // Later saves include the entire prefix and reject stale slots or shorter times.
+    const current = this.set;
+    void this.deps.source.saveWoodpecker!(this.progress(null)).catch(() => {
+      if (!this.disposed && this.set === current && this.timer !== undefined) {
+        this.deps.toast('Could not save this step. The next move or pause will retry.');
+      }
+    });
   }
 
   private finish(solved: boolean): void {
