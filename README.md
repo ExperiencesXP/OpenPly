@@ -16,13 +16,17 @@ Screenshots come from the browser preview (`npm --prefix apps/openply/ui run dev
 
 Choose the installer for your system from [Releases](https://github.com/ExperiencesXP/OpenPly/releases) when available. Windows users can use the setup EXE or MSI. On Linux choose the Debian package or make the AppImage executable before opening it. For a macOS release choose the DMG for your processor.
 
-**Install a UCI engine separately.** OpenPly can import games without one. For local analysis, install [Stockfish](https://stockfishchess.org/download/) before starting OpenPly.
+If no engine is configured, choose **Install Stockfish automatically** in the Library, **Settings → Engine**, or the sidebar engine menu. OpenPly downloads [Stockfish 18](https://github.com/official-stockfish/Stockfish/releases/tag/sf_18) directly from the official GitHub release. It checks SHA-256 for both the archive and the executable, verifies that the engine speaks UCI, then selects it for local analysis. No restart is needed.
+
+Automatic installation supports x86-64 Windows and Linux, plus Intel and Apple silicon Macs. OpenPly prefers the AVX2 build on compatible Windows and Linux computers. You can import games without an engine.
+
+For manual setup, install a trusted UCI engine such as [Stockfish](https://stockfishchess.org/download/) outside the OpenPly data and temporary folders.
 
 - Windows — extract the ZIP to a permanent folder and use **Copy as path** on the Stockfish executable.
 - Debian or Ubuntu — run `sudo apt install stockfish`. The usual path is `/usr/games/stockfish`.
 - macOS with Homebrew — run `brew install stockfish`. Find the path with `which stockfish`.
 
-Open **Settings → Engine**. If no engine appears, paste the full executable path and choose **Use this file**. Only select a trusted binary. OpenPly starts it to verify the UCI handshake. Once the engine is ready, import a finished PGN, start analysis from the Library and open the game to review its moves.
+In **Settings → Engine**, choose **Browse…** or paste the full executable path, then choose **Use this file**. Only select a trusted binary. OpenPly starts it to verify the UCI handshake. Once the engine is ready, import a finished PGN, start analysis from the Library and open the game to review its moves.
 
 ## Build and test
 

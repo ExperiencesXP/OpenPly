@@ -802,3 +802,45 @@ button.fchip:hover {
   padding-top: var(--sp-3);
   border-top: 1px solid var(--border);
 }
+
+/* The same installer fits the rail popover, first-run card and engine settings. */
+.lib-engine-setup:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  margin: 0 var(--sp-6) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.lib-engine-setup a {
+  color: var(--primary);
+}
+.engine-install {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+  margin-block: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.engine-install small {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.engine-install [role='status'],
+.engine-install progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--primary);
+}
+.engine-install [role='alert'] {
+  overflow-wrap: anywhere;
+}
+.eng-pop {
+  max-height: calc(100dvh - 2 * var(--sp-4));
+  overflow-y: auto;
+}

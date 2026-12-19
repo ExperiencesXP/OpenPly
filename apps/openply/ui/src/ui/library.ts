@@ -169,6 +169,12 @@ export class LibraryView {
     });
   }
 
+  showEngineSetup(html: string): void {
+    const card = this.host.querySelector<HTMLElement>('.lib-engine-setup')!;
+    card.hidden = !html;
+    card.querySelector<HTMLElement>('[data-engine-install]')!.innerHTML = html;
+  }
+
   /* ------------------------------------------------------------------ build */
 
   private build(): void {
@@ -183,6 +189,12 @@ export class LibraryView {
         </div>
       </header>
       <p class="lib-sync-status muted" id="libSyncStatus" role="status"></p>
+      <section class="lib-engine-setup" aria-label="Engine setup" hidden>
+        <div><b>Set up game analysis</b><div class="muted">Run Stockfish locally to review your games.</div>
+          <a href="#/settings?section=engine">Choose an engine file manually</a>
+        </div>
+        <div data-engine-install></div>
+      </section>
       <div class="lib-tools" id="libTools">
         <label class="search"><span class="sr-only">Search players</span>${icons.search(16)}<input type="search" id="libSearch" placeholder="Search players" aria-label="Search players" autocomplete="off" spellcheck="false" /></label>
         <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libFilters">${icons.filter(14)}<span>Filters</span><b class="badge-n" hidden></b></button>
