@@ -26,6 +26,8 @@ import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, renderOpeningResults, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
+import { CoachChatDrawer } from './coachChat';
+import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 import { scrollBehavior } from './motion';
 import { formatNumber } from '../i18n';
 
@@ -37,6 +39,8 @@ interface Deps {
   getAccuracyMethod(): AccuracyMethod;
   getClassLabels(): ReviewSettings['class_labels'];
   updateAccuracyMethod(method: AccuracyMethod): Promise<boolean>;
+  /** Current settings: the opt-in Ask Coach drawer shows only when Coach AI is configured. */
+  getSettings?(): ReviewSettings;
 }
 
 /** Reports older than this are recomputed when the screen is shown again. */
@@ -89,6 +93,9 @@ export class InsightsView {
   /** The section the reader is in; the sidebar highlights it. */
   private section: string | null = null;
   private scrollFrame: number | null = null;
+  private chat: CoachChatState = emptyCoachChat();
+  private chatDrawer: CoachChatDrawer | null = null;
+  private chatToken = 0;
 
   private els!: { head: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
@@ -112,10 +119,23 @@ export class InsightsView {
         <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
       </div>
+      <div class="ins-coach-chat" id="insCoachChat"></div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
     this.els = { head: q('.ins-head'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), analysed: q('#insAnalysed'), body: q('#insBody') };
     this.host.setAttribute('aria-labelledby', 'insTitle');
+    this.chatDrawer = new CoachChatDrawer(
+      q('#insCoachChat'),
+      {
+        toggle: (open) => this.setChat({ ...this.chat, open }),
+        ask: (question) => void this.askCoach(question),
+        clear: () => {
+          this.chatToken++;
+          this.setChat(resetCoachChatMessages(this.chat));
+        },
+      },
+      { scope: 'archive', placeholder: 'Ask about your games, e.g. “What should I work on first?”' },
+    );
     this.els.filters.innerHTML = renderFilters(this.filters);
     this.paintAccuracyMethod();
 
@@ -148,6 +168,7 @@ export class InsightsView {
   setActive(active: boolean): void {
     this.active = active;
     if (!active) return;
+    this.paintChat();
     if (!this.report && !this.loading) void this.load();
     else if (this.dirty || Date.now() - this.loadedAt > STALE_MS) void this.load();
     else this.render();
@@ -161,6 +182,41 @@ export class InsightsView {
 
   focusTitle(): void {
     this.host.querySelector<HTMLElement>('#insTitle')?.focus({ preventScroll: true });
+  }
+
+  /* --------------------------------------------------------------- Ask Coach */
+
+  private setChat(next: CoachChatState): void {
+    this.chat = next;
+    this.paintChat();
+  }
+
+  private paintChat(): void {
+    const settings = this.deps.getSettings?.();
+    if (!this.chatDrawer || !settings) return;
+    this.chatDrawer.update(this.chat, settings, !!this.deps.source.coachChat);
+  }
+
+  /** Archive-level chat: the shell grounds it in this filter's established claims and game briefs. */
+  private async askCoach(question: string): Promise<void> {
+    const text = question.trim();
+    if (!text || this.chat.busy || !this.deps.source.coachChat) return;
+    const history = chatHistory(this.chat);
+    const ticket = ++this.chatToken;
+    this.setChat(pushUserTurn(this.chat, text));
+    try {
+      const reply = await this.deps.source.coachChat({
+        scope: 'archive',
+        insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
+        history,
+        question: text,
+      });
+      if (ticket !== this.chatToken) return;
+      this.setChat(pushAssistantTurn(this.chat, reply));
+    } catch (e) {
+      if (ticket !== this.chatToken) return;
+      this.setChat(failCoachTurn(this.chat, e instanceof Error ? e.message : String(e)));
+    }
   }
 
   /* -------------------------------------------------------------------- data */

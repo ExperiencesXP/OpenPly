@@ -47,6 +47,7 @@ export function activeFen(s: AppState): string {
   if (s.threat && s.threat.fens.length > 0) {
     return s.threat.fens[Math.min(s.threat.idx, s.threat.fens.length - 1)] ?? fenAtPly(s, s.ply);
   }
+  if (s.whyNot) return s.whyNot.fens[Math.min(s.whyNot.idx, s.whyNot.fens.length - 1)] ?? s.whyNot.fen;
   if (s.explore) return s.explore.fen;
   if (s.variation) return s.variation.fens[Math.min(s.variation.idx, s.variation.fens.length - 1)] ?? fenAtPly(s, s.ply);
   return fenAtPly(s, s.ply);

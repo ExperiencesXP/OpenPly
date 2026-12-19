@@ -44,6 +44,10 @@ import type {
   PracticeGameInput,
   PracticeMiniReview,
   ThreatReport,
+  CandidateExplanation,
+  ExplainCandidateInput,
+  CoachChatRequest,
+  CoachChatReply,
   ReviewTablebaseReport,
   PositionLookupResult,
   ExportPgnOptions,
@@ -122,10 +126,12 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
  */
 export const SAVED_TOKEN = '\u2022\u2022\u2022\u2022';
 
-type TokenKey = 'update_github_token' | 'lichess_explorer_token';
-const TOKEN_FLAGS: [TokenKey, 'has_update_github_token' | 'has_lichess_explorer_token'][] = [
+type TokenKey = 'update_github_token' | 'lichess_explorer_token' | 'coach_ai_api_key';
+type TokenFlag = 'has_update_github_token' | 'has_lichess_explorer_token' | 'has_coach_ai_api_key';
+const TOKEN_FLAGS: [TokenKey, TokenFlag][] = [
   ['update_github_token', 'has_update_github_token'],
   ['lichess_explorer_token', 'has_lichess_explorer_token'],
+  ['coach_ai_api_key', 'has_coach_ai_api_key'],
 ];
 
 /** Settings from the shell: presence flags become the placeholder token. */
@@ -584,6 +590,31 @@ export class TauriSource implements AppSource {
       fen_after: input.fenAfter,
       played_uci: input.playedUci ?? null,
       depth: input.depth ?? null,
+    });
+  }
+
+  async explainCandidateMove(input: ExplainCandidateInput): Promise<CandidateExplanation> {
+    return call<CandidateExplanation>('explain_candidate_move', {
+      fen: input.fen,
+      played_uci: input.playedUci ?? null,
+      candidate_uci: input.candidateUci,
+      depth: input.depth ?? null,
+      game_id: input.gameId ?? null,
+      ply: input.ply ?? null,
+    });
+  }
+
+  async coachChat(request: CoachChatRequest): Promise<CoachChatReply> {
+    return call<CoachChatReply>('coach_ai_chat', {
+      request: {
+        scope: request.scope,
+        game_id: request.gameId ?? null,
+        ply: request.ply ?? null,
+        fen: request.fen ?? null,
+        insights_filter: request.insightsFilter ?? null,
+        history: request.history,
+        question: request.question,
+      },
     });
   }
 

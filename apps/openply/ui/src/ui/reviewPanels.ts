@@ -1,5 +1,5 @@
 import type { PositionMatch, ReviewTablebaseMove } from '../data/appTypes';
-import { formatScore } from '../logic/evalmath';
+import { formatScore, toWhitePov } from '../logic/evalmath';
 import { explainGrade } from '../logic/gradeExplain';
 import { formatPlayed } from '../logic/library';
 import { summarizeSpoilerChoices } from '../logic/spoilerFree';
@@ -13,9 +13,10 @@ import {
   evalLabelText,
   evalRank,
 } from '../logic/decisionJournal';
-import { plyAnalysis } from '../state/selectors';
+import { plyAnalysis, turnOf } from '../state/selectors';
+import { motifLabel } from '../logic/whyNot';
 import type { AppState } from '../state/store';
-import { classLabel } from './format';
+import { classLabel, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 
 /** Feature 1: Side-by-side candidate move comparison with independent line playback. */
@@ -105,6 +106,79 @@ export function renderThreatPanel(s: AppState): string {
       ${tabBtn('punishment', 'Punishment')}
       ${tabBtn('defence', 'Defence')}
     </div>
+    ${body}
+  </section>`;
+}
+
+const pctText = (ep: number) => `${Math.round(Math.max(0, Math.min(1, ep)) * 100)}%`;
+
+/** "Ask why not…": pick any legal move, get the engine-checked verdict and its refutation. */
+export function renderWhyNotPanel(s: AppState): string {
+  const w = s.whyNot;
+  if (!w) return '';
+  const played = w.playedSan ? ` instead of <strong>${escapeHtml(w.playedSan)}</strong>` : '';
+  let body = '';
+  if (w.phase === 'pick' || w.phase === 'error') {
+    body = `
+      <p class="rv-muted">Play any legal move on the board${played}, or type it (SAN like <code>Nf3</code> or UCI like <code>g1f3</code>). The game itself is not changed.</p>
+      <form class="wn-ask" data-whynot-form>
+        <label class="sr-only" for="whyNotInput">Move to ask about</label>
+        <input id="whyNotInput" class="wn-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="e.g. Nf3" maxlength="12">
+        <button class="chip-btn" type="submit" data-action="whyNotSubmit">Ask why not</button>
+      </form>
+      ${w.error ? `<p class="is-wrong" role="alert">${escapeHtml(w.error)}</p>` : ''}`;
+  } else if (w.phase === 'loading') {
+    body = `<p class="rv-muted" role="status">Checking <strong>${escapeHtml(w.candidateSan ?? '')}</strong> with the local engine…</p>`;
+  } else if (w.report) {
+    const r = w.report;
+    const note = r.note;
+    const cls = r.class;
+    const head = r.is_best
+      ? `${spansToHtml(note.headline.slice(0, 1), cls, s.settings)} is the engine’s top choice.`
+      : spansToHtml([...note.headline, { kind: 'text', text: '{a:class}.' }], cls, s.settings);
+    const stats: string[] = [];
+    if (r.candidate.score) stats.push(`<span>Eval after ${escapeHtml(r.candidate.san)}: <b>${escapeHtml(formatScore(toWhitePov(r.candidate.score, turnOf(r.fen))))}</b></span>`);
+    if (r.best && !r.is_best && r.best.score) stats.push(`<span>Best ${escapeHtml(r.best.san)}: <b>${escapeHtml(formatScore(toWhitePov(r.best.score, turnOf(r.fen))))}</b></span>`);
+    if (r.ep_loss_vs_best != null && !r.is_best) stats.push(`<span>Expected points lost: <b>${pctText(r.ep_loss_vs_best)}</b></span>`);
+    if (r.ep_delta_vs_played != null && !r.is_played && r.played) {
+      const d = r.ep_delta_vs_played;
+      const word = Math.abs(d) < 0.005 ? 'about equal to' : d > 0 ? `${pctText(d)} better than` : `${pctText(-d)} worse than`;
+      stats.push(`<span>${escapeHtml(word)} ${escapeHtml(r.played.san)}</span>`);
+    }
+    const motifs = [...new Set([...r.refutation_motifs, ...r.opponent_threats])];
+    const motifChips = motifs.length
+      ? `<p class="wn-motifs"><span class="rv-muted">Opponent’s tactics:</span> ${motifs.map((m) => `<span class="wn-motif">${escapeHtml(motifLabel(m))}</span>`).join(' ')}</p>`
+      : '';
+    const created = r.motifs_created.length
+      ? `<p class="wn-motifs"><span class="rv-muted">${escapeHtml(r.candidate.san)} creates:</span> ${r.motifs_created.map((m) => `<span class="wn-motif is-own">${escapeHtml(motifLabel(m))}</span>`).join(' ')}</p>`
+      : '';
+    const moves = w.sans
+      .map((san, idx) => `<button class="cmp-mv${idx + 1 === w.idx ? ' is-at' : ''}${idx === 0 ? ' is-candidate' : ''}" data-action="whyNotJump" data-idx="${idx + 1}">${escapeHtml(san)}</button>`)
+      .join(' ');
+    const refuteLabel = note.buttons[0]?.label ?? 'Show refutation';
+    const source = r.source === 'engine' ? `Local engine, depth ${r.depth}` : r.source === 'preview' ? 'Stored engine lines (preview)' : 'Stored engine lines';
+    body = `
+      <p class="wn-head">${classBadge(cls, 16, classLabel(s.settings, cls))}<span>${head}</span></p>
+      <p class="rv-threat-note">${spansToHtml(note.why, cls, s.settings)}</p>
+      ${note.better.length ? `<p class="rv-threat-note wn-better">${spansToHtml(note.better, cls, s.settings)}</p>` : ''}
+      ${stats.length ? `<p class="wn-stats">${stats.join('')}</p>` : ''}
+      ${motifChips}${created}
+      ${w.sans.length > 1 ? `<div class="rv-step-row"><button class="chip-btn" data-action="whyNotRefutation" ${w.idx >= 2 ? 'aria-pressed="true"' : ''}>${icons.crosshair(14)}<span>${escapeHtml(refuteLabel)}</span></button></div>` : ''}
+      ${w.sans.length > 0 ? `<div class="cmp-line" aria-label="Candidate line">${moves}</div>
+        <div class="rv-step-row">
+          <button class="chip-btn" data-action="whyNotStep" data-delta="-1" ${w.idx === 0 ? 'disabled' : ''}>Prev</button>
+          <span class="cmp-pos">${w.idx}/${w.ucis.length}</span>
+          <button class="chip-btn" data-action="whyNotStep" data-delta="1" ${w.idx >= w.ucis.length ? 'disabled' : ''}>Next</button>
+        </div>` : ''}
+      ${note.deeper.length ? `<ul class="deeper wn-deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, cls, s.settings)}</li>`).join('')}</ul>` : ''}
+      <p class="rv-muted wn-source">${escapeHtml(source)} · no language model involved.</p>
+      <div class="rv-step-row"><button class="chip-btn" data-action="whyNotAgain">Ask about another move</button></div>`;
+  }
+  return `<section class="rv-panel rv-whynot" aria-label="Why not this move">
+    <header class="rv-panel-head">
+      <h3>${icons.info(16)} Why not…? · Ply ${w.ply}</h3>
+      <button class="chip-btn" data-action="closeWhyNot">${icons.close(14)}<span>Close</span></button>
+    </header>
     ${body}
   </section>`;
 }

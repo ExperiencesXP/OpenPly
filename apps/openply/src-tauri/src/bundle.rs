@@ -385,7 +385,13 @@ mod tests {
         assert_eq!(first.eco.as_deref(), Some("A00"));
         assert_eq!(first.name, "Barnes Opening");
         assert_eq!(first.family, "Barnes Opening");
-        assert!(bundle.openings[2..].iter().all(Option::is_none));
+        // The expanded book keeps 1...e5 under its parent name (a book continuation); the
+        // positions after 2.g4 are out of book.
+        let second = bundle.openings[2]
+            .as_ref()
+            .expect("1.f3 e5 continues the Barnes Opening");
+        assert_eq!(second.name, "Barnes Opening");
+        assert!(bundle.openings[3..].iter().all(Option::is_none));
     }
 
     #[test]

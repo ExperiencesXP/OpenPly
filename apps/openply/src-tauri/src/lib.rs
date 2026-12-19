@@ -16,6 +16,7 @@
 
 pub mod bundle;
 pub mod cloud;
+pub mod coach_ai;
 pub mod commands;
 pub mod deeplink;
 pub mod engine;
@@ -338,6 +339,8 @@ pub fn run() {
             ipc::review_cloud_eval,
             ipc::cloud_eval_fen,
             ipc::review_threat,
+            ipc::explain_candidate_move,
+            ipc::coach_ai_chat,
             ipc::review_tablebase,
             ipc::review_find_position,
             ipc::export_annotated_pgn,

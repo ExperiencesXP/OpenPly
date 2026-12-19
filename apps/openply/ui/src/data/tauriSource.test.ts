@@ -33,3 +33,19 @@ describe('saved tokens between the shell and the page', () => {
     expect(wire.update_github_token).toBe('');
   });
 });
+
+describe('the Coach AI key between the shell and the page', () => {
+  it('shows a saved key only as the placeholder and never sends it back', () => {
+    const fromShell = settingsFromShell({
+      ...DEFAULT_SETTINGS,
+      coach_ai_provider: 'openai',
+      coach_ai_api_key: null,
+      has_coach_ai_api_key: true,
+    });
+    expect(fromShell.coach_ai_api_key).toBe(SAVED_TOKEN);
+    expect('has_coach_ai_api_key' in fromShell).toBe(false);
+    expect(settingsForShell(fromShell).coach_ai_api_key).toBeNull();
+    expect(settingsForShell({ ...fromShell, coach_ai_api_key: '' }).coach_ai_api_key).toBe('');
+    expect(settingsForShell({ ...fromShell, coach_ai_api_key: 'sk-new' }).coach_ai_api_key).toBe('sk-new');
+  });
+});

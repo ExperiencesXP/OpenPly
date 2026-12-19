@@ -32,6 +32,8 @@ import type {
   PracticeGoal,
   PracticeGameInput,
   ThreatReport,
+  CandidateExplanation,
+  ExplainCandidateInput,
   ReviewTablebaseReport,
   PositionLookupResult,
   PositionMatch,
@@ -45,6 +47,7 @@ import type {
 import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/tablebase';
 import { renderAnnotatedPgn } from '../logic/pgnExport';
 import { fallbackThreatReport } from '../logic/threat';
+import { fallbackCandidateExplanation } from '../logic/whyNot';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { positionEvaluationAt } from '../logic/branch';
 import { libraryTagKey, type LibraryFilters } from '../logic/library';
@@ -1591,6 +1594,20 @@ export class PreviewSource extends FixtureSource implements AppSource {
       defence_supported: false,
       defence_note: 'No cached engine defence available in browser preview.',
     };
+  }
+
+  /**
+   * "Why not…?" in the browser preview: there is no engine here, so only candidates among the
+   * game's stored multi-PV lines can be explained. Anything else is refused, never guessed.
+   */
+  async explainCandidateMove(input: ExplainCandidateInput): Promise<CandidateExplanation> {
+    await this.ready;
+    if (input.gameId && input.ply != null && input.ply >= 1) {
+      const bundle = await this.getBundle(input.gameId);
+      const report = fallbackCandidateExplanation(bundle, input.ply, input.candidateUci);
+      if (report) return { ...report, source: 'preview' };
+    }
+    throw new Error('The browser preview has no engine: only moves among the stored engine lines can be explained here.');
   }
 
   async reviewTablebase(fen: string): Promise<ReviewTablebaseReport> {

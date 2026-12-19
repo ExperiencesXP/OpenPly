@@ -779,6 +779,37 @@ impl Backend {
         .await
     }
 
+    /// "Why not <move>?": the local engine's verdict on any legal candidate, with its refutation.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn explain_candidate_move(
+        &self,
+        fen: &str,
+        played_uci: Option<&str>,
+        candidate_uci: &str,
+        depth: Option<u16>,
+        game_id: Option<&str>,
+        ply: Option<usize>,
+    ) -> Result<crate::review_tools::CandidateExplanation, AppError> {
+        crate::review_tools::explain_candidate_move(
+            self,
+            fen,
+            played_uci,
+            candidate_uci,
+            depth,
+            game_id,
+            ply,
+        )
+        .await
+    }
+
+    /// One grounded "Ask Coach" answer (opt-in; refused while Coach AI is off).
+    pub async fn coach_ai_chat(
+        &self,
+        request: crate::coach_ai::CoachChatRequest,
+    ) -> Result<crate::coach_ai::CoachChatReply, AppError> {
+        crate::coach_ai::chat(self, request).await
+    }
+
     pub fn review_find_position(
         &self,
         fen: &str,
@@ -1002,6 +1033,7 @@ impl Backend {
             }
             None => current.update_github_token.clone(),
         };
+        crate::coach_ai::merge_settings(&mut next, &current)?;
         // The engine never gets more threads than the machine can spare.
         next.engine_threads = next
             .engine_threads
@@ -2016,7 +2048,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::engine::PositionAnalyser;
     use crate::queue::{AnalyseRequest, BoxFuture, EventSink, Runner};
@@ -2139,6 +2171,11 @@ mod tests {
                 ("chesscom:2", AnalysisDepth::Maximum)
             ]
         );
+    }
+
+    /// A backend over a fresh archive in `dir`, without an engine (for other modules' tests).
+    pub(crate) fn test_backend(dir: &Path) -> Backend {
+        backend_at(&archive_in(dir))
     }
 
     fn backend() -> (tempfile::TempDir, Backend) {
@@ -3107,6 +3144,79 @@ mod tests {
             lock(&scripted.calls).as_slice(),
             &[(START_FEN.to_string(), 10)]
         );
+    }
+
+    /// Side-to-move lines for the start position and the position after 1.g4, nothing else.
+    #[derive(Default)]
+    struct WhyNotPositions {
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl PositionAnalyser for WhyNotPositions {
+        fn analyse_position<'a>(
+            &'a self,
+            fen: &'a str,
+            depth: u16,
+        ) -> BoxFuture<'a, Result<PositionEval, EngineError>> {
+            Box::pin(async move {
+                lock(&self.calls).push(fen.to_string());
+                let line = |uci: &str, cp: i32, pv: &[&str]| Line {
+                    uci: uci.to_string(),
+                    score: Score::Cp(cp),
+                    pv: pv.iter().map(|m| (*m).to_string()).collect(),
+                    depth,
+                    nodes: None,
+                };
+                let lines = if fen == START_FEN {
+                    vec![
+                        line("e2e4", 30, &["e2e4", "e7e5"]),
+                        line("d2d4", 25, &["d2d4"]),
+                    ]
+                } else if fen.starts_with("rnbqkbnr/pppppppp/8/8/6P1/") {
+                    vec![line("d7d5", 300, &["d7d5", "h2h3"])]
+                } else if fen.starts_with("rnbqkbnr/pppppppp/8/8/3P4/") {
+                    vec![line("d7d5", -25, &["d7d5"])]
+                } else {
+                    return Err(EngineError::Cancelled);
+                };
+                Ok(PositionEval {
+                    fen: fen.to_string(),
+                    depth,
+                    lines,
+                    source: Some(openply_core::Backend::Desktop),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn explain_candidate_move_uses_the_local_engine_and_never_mutates_the_game() {
+        let (_dir, backend) = backend();
+        let scripted = Arc::new(WhyNotPositions::default());
+        let backend = backend.with_position_analyser(scripted.clone());
+
+        let report = backend
+            .explain_candidate_move(START_FEN, Some("d2d4"), "g2g4", Some(12), None, None)
+            .await
+            .unwrap();
+
+        assert_eq!(report.source, "engine");
+        assert_eq!(report.depth, 12);
+        assert_eq!(report.best.as_ref().unwrap().uci, "e2e4");
+        assert_eq!(report.played.as_ref().unwrap().score, Some(Score::Cp(25)));
+        assert_eq!(report.refutation.unwrap().sans, ["g4", "d5", "h3"]);
+        assert_eq!(report.class, MoveClass::Blunder);
+        let calls = lock(&scripted.calls).clone();
+        assert_eq!(
+            calls.len(),
+            3,
+            "before, after the candidate, after the played move: {calls:?}"
+        );
+
+        let illegal = backend
+            .explain_candidate_move(START_FEN, None, "e1e8", None, None, None)
+            .await;
+        assert!(matches!(illegal, Err(AppError::Invalid(_))));
     }
 
     #[tokio::test]

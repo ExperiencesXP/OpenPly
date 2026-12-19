@@ -11,6 +11,8 @@ import type { LayoutMetrics } from '../logic/layout';
 import type { BranchFeedback } from '../logic/branch';
 import type { CompareState } from '../logic/compare';
 import type { ThreatViewState } from '../logic/threat';
+import type { WhyNotState } from '../logic/whyNot';
+import type { CoachChatState } from '../logic/coachChat';
 import type { PlayoutComparison } from '../logic/playout';
 import type { SpoilerFreeState } from '../logic/spoilerFree';
 import type { GradeChange } from '../logic/gradeExplain';
@@ -29,6 +31,7 @@ export interface PersonalContext {
   loadedAt: number;
 }
 import { computeLayout } from '../logic/layout';
+import { emptyCoachChat } from '../logic/coachChat';
 import {
   DEFAULT_SETTINGS,
   type Arrow,
@@ -97,7 +100,7 @@ export interface PendingPromotion {
   to: string;
   color: Color;
   /** Where the attempt came from. */
-  context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal';
+  context: 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal' | 'whynot';
 }
 
 export interface PlayoutState {
@@ -231,6 +234,10 @@ export interface AppState {
   sessionSetup: SessionSetup;
   compare: CompareState | null;
   threat: ThreatViewState | null;
+  /** "Ask why not…": an engine-checked verdict on any legal candidate (never edits the game). */
+  whyNot: WhyNotState | null;
+  /** The opt-in "Ask Coach" drawer (hidden unless Coach AI is configured). */
+  coachChat: CoachChatState;
   playout: PlayoutState | null;
   spoilerFree: SpoilerFreeState | null;
   tablebase: TablebasePanelState;
@@ -290,6 +297,8 @@ export function initialState(width: number, height: number): AppState {
     sessionSetup: { open: false, spec: { kind: 'blunders', scope: 'recent' }, loading: false, error: null },
     compare: null,
     threat: null,
+    whyNot: null,
+    coachChat: emptyCoachChat(),
     playout: null,
     spoilerFree: null,
     tablebase: { open: false, loading: false, fen: '', report: null, error: null },

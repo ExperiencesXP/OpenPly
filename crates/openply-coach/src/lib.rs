@@ -21,6 +21,7 @@
 //! * Notes are produced for every ply of the analysis, in order, with `ply` matching
 //!   [`PlyAnalysis::ply`].
 
+pub mod grounding;
 pub mod motifs;
 
 mod actor;

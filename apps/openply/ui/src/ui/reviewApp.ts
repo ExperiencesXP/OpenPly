@@ -21,6 +21,7 @@ import { ClockStrip, EvalGraph } from './charts';
 import { reviewLines } from '../logic/lineStudy';
 import { openLineStudy } from './lineStudy';
 import { CoachCard } from './coach';
+import { CoachChatDrawer } from './coachChat';
 import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
 import { classLabel, fmtAcc } from './format';
@@ -40,6 +41,7 @@ import {
   renderSpoilerRevealPanel,
   renderTablebasePanel,
   renderThreatPanel,
+  renderWhyNotPanel,
   renderSessionBar,
   renderSessionSetupPanel,
 } from './reviewPanels';
@@ -81,6 +83,7 @@ const SHELL = `
       <div class="review-tools-bar" id="reviewTools"></div>
       <div class="coach" id="coach"></div>
       <div class="review-drawer" id="reviewDrawer"></div>
+      <div class="coach-chat-host" id="coachChat"></div>
       <div class="summary" id="summary"></div>
       <div class="moves" id="moves"></div>
       <div class="mstrip" id="mstrip"></div>
@@ -116,6 +119,7 @@ export class ReviewApp {
   private moveList!: MoveList;
   private moveStrip!: MoveStrip;
   private coach!: CoachCard;
+  private coachChat!: CoachChatDrawer;
   private summary!: SummaryView;
   private openingHeader!: OpeningHeader;
   private openingExplorer!: OpeningExplorer;
@@ -191,6 +195,16 @@ export class ReviewApp {
     this.moveList = new MoveList(this.$('moves'));
     this.moveStrip = new MoveStrip(this.$('mstrip'));
     this.coach = new CoachCard(this.$('coach'));
+    this.coachChat = new CoachChatDrawer(
+      this.$('coachChat'),
+      {
+        toggle: (open) => this.ctl.toggleCoachChat(open),
+        ask: (question) => void this.ctl.askCoach(question, 'position'),
+        clear: () => this.ctl.clearCoachChat(),
+        playLine: (fen, line, label) => this.ctl.playCoachLine(fen, line, label),
+      },
+      { scope: 'position', placeholder: 'Ask about this move, e.g. “Why is the engine move better?”' },
+    );
     this.summary = new SummaryView(this.$('summary'), ctl);
     this.bookmarks = new ReviewBookmarks(
       this.$('reviewBookmarks') as HTMLDialogElement,
@@ -289,7 +303,7 @@ export class ReviewApp {
     root.dataset['layout'] = L.mode;
     root.dataset['tall'] = L.tall ? 'yes' : 'no';
     root.dataset['screen'] = s.screen;
-    root.dataset['mode'] = s.playout ? 'playout' : s.compare ? 'compare' : s.threat ? 'threat' : s.explore ? 'explore' : s.retry ? 'retry' : spoilerHidden ? 'spoiler' : 'review';
+    root.dataset['mode'] = s.playout ? 'playout' : s.compare ? 'compare' : s.threat ? 'threat' : s.whyNot ? 'whynot' : s.explore ? 'explore' : s.retry ? 'retry' : spoilerHidden ? 'spoiler' : 'review';
     root.dataset['pinned'] = wantPinned ? 'yes' : 'no';
     root.dataset['spoiler'] = spoilerHidden ? 'yes' : 'no';
     root.dataset['state'] = s.bundle ? 'ready' : s.pending ? 'pending' : s.loadError ? 'error' : 'pending';
@@ -354,6 +368,7 @@ export class ReviewApp {
     this.renderTools(s);
     this.renderSessionBar(s);
     this.renderDrawer(s);
+    this.coachChat.update(s.coachChat, s.settings, s.screen === 'review' && !!this.source.coachChat && !isSpoilerHidden(s) && !isJournalBlind(s));
     if (s.exportOpen && !this.exportDialog.dialog.open) this.exportDialog.open(s.bundle);
     else if (!s.exportOpen && this.exportDialog.dialog.open) this.exportDialog.dialog.close();
 
@@ -424,6 +439,7 @@ export class ReviewApp {
             renderDecisionJournalPanel(s),
             renderComparePanel(s),
             renderThreatPanel(s),
+            renderWhyNotPanel(s),
             renderPlayoutPanel(s),
             renderSpoilerRevealPanel(s),
             renderTablebasePanel(s),
@@ -612,6 +628,14 @@ export class ReviewApp {
 
     root.addEventListener('input', (e) => handleVoiceInput(e.target as HTMLInputElement, root));
 
+    root.addEventListener('submit', (e) => {
+      const form = (e.target as HTMLElement).closest<HTMLFormElement>('[data-whynot-form]');
+      if (!form) return;
+      e.preventDefault();
+      const input = form.querySelector<HTMLInputElement>('#whyNotInput');
+      if (input?.value.trim()) void ctl.askWhyNot(input.value);
+    });
+
     const hover = (e: Event, on: boolean) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-hover-uci],[data-hover-square]');
       if (!el) return;
@@ -786,6 +810,12 @@ export class ReviewApp {
         if (d['id']) ctl.exploreFromCompare(d['id']);
         break;
       case 'openThreat': void ctl.openThreat(); break;
+      case 'openWhyNot': ctl.openWhyNot(); break;
+      case 'closeWhyNot': ctl.closeWhyNot(); break;
+      case 'whyNotAgain': ctl.whyNotAgain(); break;
+      case 'whyNotRefutation': ctl.showWhyNotRefutation(); break;
+      case 'whyNotStep': ctl.stepWhyNot(Number(d['delta'] ?? 0)); break;
+      case 'whyNotJump': ctl.jumpWhyNot(Number(d['idx'] ?? 0)); break;
       case 'closeThreat': ctl.closeThreat(); break;
       case 'threatTab':
         if (d['tab']) ctl.selectThreatTab(d['tab'] as ThreatTab);

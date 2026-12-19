@@ -30,7 +30,8 @@ use crate::puzzles::{
 };
 use crate::queue::{QueueSnapshot, RequestOutcome};
 use crate::review_tools::{
-    AnnotatedPgnExport, ExportPgnOptions, PositionLookupResult, ReviewTablebaseReport, ThreatReport,
+    AnnotatedPgnExport, CandidateExplanation, ExportPgnOptions, PositionLookupResult,
+    ReviewTablebaseReport, ThreatReport,
 };
 use crate::sealed_live::SealedLiveWarning;
 use crate::settings::{AnalysisDepth, Settings};
@@ -60,6 +61,7 @@ pub struct WebSettings {
     pub settings: Settings,
     pub has_update_github_token: bool,
     pub has_lichess_explorer_token: bool,
+    pub has_coach_ai_api_key: bool,
 }
 
 impl From<Settings> for WebSettings {
@@ -67,12 +69,15 @@ impl From<Settings> for WebSettings {
         let saved = |token: &Option<String>| token.as_deref().is_some_and(|t| !t.trim().is_empty());
         let has_update_github_token = saved(&settings.update_github_token);
         let has_lichess_explorer_token = saved(&settings.lichess_explorer_token);
+        let has_coach_ai_api_key = saved(&settings.coach_ai_api_key);
         settings.update_github_token = None;
         settings.lichess_explorer_token = None;
+        settings.coach_ai_api_key = None;
         WebSettings {
             settings,
             has_update_github_token,
             has_lichess_explorer_token,
+            has_coach_ai_api_key,
         }
     }
 }
@@ -128,6 +133,39 @@ pub async fn review_threat(
             depth,
         )
         .await
+}
+
+/// "Why not <move>?" in Review: engine-checked, deterministic, offline.
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+pub async fn explain_candidate_move(
+    state: Shared<'_>,
+    fen: String,
+    played_uci: Option<String>,
+    candidate_uci: String,
+    depth: Option<u16>,
+    game_id: Option<String>,
+    ply: Option<usize>,
+) -> Result<CandidateExplanation, AppError> {
+    state
+        .explain_candidate_move(
+            &fen,
+            played_uci.as_deref(),
+            &candidate_uci,
+            depth,
+            game_id.as_deref(),
+            ply,
+        )
+        .await
+}
+
+/// Opt-in conversational coach, grounded in OpenPly's engine and grading facts.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn coach_ai_chat(
+    state: Shared<'_>,
+    request: crate::coach_ai::CoachChatRequest,
+) -> Result<crate::coach_ai::CoachChatReply, AppError> {
+    state.coach_ai_chat(request).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -564,8 +602,9 @@ pub async fn analyse_infinite(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn stop_infinite(state: Shared<'_>, id: u32) {
+pub async fn stop_infinite(state: Shared<'_>, id: u32) -> Result<(), AppError> {
     state.stop_infinite(id);
+    Ok(())
 }
 
 /// Exact-depth (1..=40) Multi-PV 3 analysis of one position for the depth-stability study.
@@ -1071,15 +1110,20 @@ mod tests {
         let settings = Settings {
             update_github_token: Some("ghp_secret".into()),
             lichess_explorer_token: Some("lip_secret".into()),
+            coach_ai_api_key: Some("sk_secret".into()),
             ..Settings::default()
         };
         let web = WebSettings::from(settings);
         let json = serde_json::to_value(&web).unwrap();
         let text = json.to_string();
         assert!(
-            !text.contains("ghp_secret") && !text.contains("lip_secret"),
+            !text.contains("ghp_secret")
+                && !text.contains("lip_secret")
+                && !text.contains("sk_secret"),
             "{text}"
         );
+        assert_eq!(json["has_coach_ai_api_key"], true);
+        assert!(json["coach_ai_api_key"].is_null());
         assert_eq!(json["has_update_github_token"], true);
         assert_eq!(json["has_lichess_explorer_token"], true);
         assert!(json["update_github_token"].is_null());

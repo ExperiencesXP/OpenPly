@@ -1061,3 +1061,213 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+/* "Ask why not…": engine-checked verdict on any legal candidate */
+.wn-ask {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.wn-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: var(--surface-2);
+  color: inherit;
+}
+.wn-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+.wn-better {
+  color: var(--text-muted);
+}
+.wn-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.wn-motifs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+.wn-motif {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--arrow-red) 22%, transparent);
+}
+.wn-motif.is-own {
+  background: color-mix(in srgb, var(--arrow-orange) 22%, transparent);
+}
+.cmp-mv.is-candidate {
+  font-weight: var(--fw-semibold);
+}
+.wn-deeper {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-xs);
+}
+.wn-source {
+  font-style: italic;
+}
+
+/* Opt-in "Ask Coach" drawer (Review and Insights) */
+.coach-chat {
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: var(--r-md, 10px);
+  background: var(--surface);
+  margin-top: 8px;
+}
+.cc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  text-align: left;
+}
+.cc-provider {
+  margin-left: auto;
+  font-weight: var(--fw-regular);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.cc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+.cc-privacy {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+.cc-settings-link {
+  color: inherit;
+  text-decoration: underline;
+}
+.cc-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.cc-msg p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+.cc-msg.is-user p {
+  color: var(--text-muted);
+}
+.cc-msg.is-user p::before {
+  content: 'You: ';
+  font-weight: var(--fw-semibold);
+}
+.cc-chip {
+  display: inline;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--arrow-green) 60%, transparent);
+  background: color-mix(in srgb, var(--arrow-green) 18%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.cc-move.is-legal {
+  font-weight: var(--fw-semibold);
+}
+.cc-move.is-illegal {
+  color: var(--loss);
+}
+.cc-warn {
+  margin: 2px 0 0;
+  font-size: var(--fs-2xs);
+  color: var(--warn);
+}
+.cc-status {
+  margin: 0;
+  min-height: 1em;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.cc-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: var(--surface-2);
+  color: inherit;
+  resize: vertical;
+}
+.cc-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* Settings → Coach AI */
+.set-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.set-form .set-row.is-stack {
+  gap: 4px;
+}
+.set-input {
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: inherit;
+  max-width: 420px;
+}
+.set-actions {
+  display: flex;
+  gap: 6px;
+}
+.set-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  vertical-align: middle;
+}

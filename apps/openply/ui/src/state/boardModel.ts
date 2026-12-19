@@ -6,6 +6,7 @@ import { activeCandidate } from '../logic/compare';
 import { isSpoilerHidden, isJournalBlind } from './selectors';
 import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
+import { whyNotArrows } from '../logic/whyNot';
 import type { AppState } from './store';
 
 export interface BoardModel {
@@ -13,7 +14,7 @@ export interface BoardModel {
   lastMove: [string, string] | undefined;
   check: Color | undefined;
   orientation: Color;
-  mode: 'view' | 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal';
+  mode: 'view' | 'retry' | 'explore' | 'guess' | 'playout' | 'spoiler' | 'journal' | 'whynot';
   movableColor: Color | undefined;
   dests: Map<string, string[]>;
   shapes: DrawShape[];
@@ -116,6 +117,24 @@ export function boardModel(s: AppState): BoardModel {
       check: checkOf(fen),
       shapes: t.arrows.map(toShape),
       resetKey,
+    };
+  }
+
+  if (s.whyNot) {
+    const w = s.whyNot;
+    const picking = w.phase === 'pick' || w.phase === 'error';
+    const fen = picking ? w.fen : w.fens[Math.min(w.idx, w.fens.length - 1)] ?? w.fen;
+    const uci = picking ? undefined : w.idx > 0 ? w.ucis[w.idx - 1] : undefined;
+    return {
+      ...base,
+      fen,
+      lastMove: lastOf(uci),
+      check: checkOf(fen),
+      mode: picking ? 'whynot' : 'view',
+      movableColor: picking ? turnOf(fen) : undefined,
+      dests: picking ? destsFor(fen) : base.dests,
+      shapes: whyNotArrows(w).map(toShape),
+      resetKey: `${resetKey}|wn${w.phase}`,
     };
   }
 

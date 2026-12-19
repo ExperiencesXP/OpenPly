@@ -32,6 +32,8 @@ pub enum AppError {
     Update(String),
     #[error("invalid input: {0}")]
     Invalid(String),
+    #[error("Coach AI: {0}")]
+    CoachAi(String),
 }
 
 impl Serialize for AppError {
