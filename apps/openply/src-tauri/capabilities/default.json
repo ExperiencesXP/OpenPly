@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "OpenPly's own commands need no permission; the webview gets the Tauri core defaults (events for analysis progress and deep links) and the deep-link read-only API.",
+  "description": "Least-privilege webview permissions: OpenPly's own IPC commands need no capability entry, deep links are parsed and validated in Rust before delivery, and the webview only needs to subscribe to and unsubscribe from shell events.",
   "windows": ["main"],
-  "permissions": ["core:default", "deep-link:default"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

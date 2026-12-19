@@ -351,7 +351,7 @@ export interface ReviewSettings {
    * re-checked deeper with a cleared hash. Absent/`null` = the default (1.5); 0 turns it off.
    */
   boundary_margin_pct?: number | null;
-  /** Desktop shell only: update source (`releases` or `branch`). Default `branch`. */
+  /** Desktop shell only: update source (`releases` or `branch`). Default `releases`. */
   update_mode?: UpdateMode | null;
   /** Desktop shell only: branch tracked in `branch` mode. Default `"main"`. */
   update_branch?: string | null;
@@ -417,7 +417,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,
-  update_mode: 'branch',
+  update_mode: 'releases',
   update_branch: 'main',
   update_check_on_startup: false,
 };

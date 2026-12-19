@@ -128,8 +128,8 @@ pub enum ThemeName {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateMode {
-    Releases,
     #[default]
+    Releases,
     Branch,
 }
 
@@ -258,7 +258,7 @@ pub struct Settings {
     /// the default (1.5); 0 turns the re-check off.
     #[serde(default)]
     pub boundary_margin_pct: Option<f64>,
-    /// In-app updater mode (`releases` or `branch`). Default `branch`.
+    /// In-app updater mode (`releases` or `branch`). Default `releases`.
     #[serde(default)]
     pub update_mode: Option<UpdateMode>,
     /// Branch tracked in `branch` update mode. Default `"main"`.
@@ -306,7 +306,7 @@ impl Default for Settings {
             cloud_import_evals: Some(false),
             lichess_explorer_token: None,
             boundary_margin_pct: None,
-            update_mode: Some(UpdateMode::Branch),
+            update_mode: Some(UpdateMode::Releases),
             update_branch: Some("main".to_string()),
             update_check_on_startup: Some(false),
             update_build_dir: None,
@@ -1015,14 +1015,14 @@ mod tests {
     fn updater_settings_round_trip_and_redact_github_token() {
         let (_dir, archive) = archive();
         let default = Settings::load(&archive);
-        assert_eq!(default.effective_update_mode(), UpdateMode::Branch);
+        assert_eq!(default.effective_update_mode(), UpdateMode::Releases);
         assert_eq!(default.effective_update_branch(), "main");
         assert!(!default.update_check_on_startup_enabled());
         assert_eq!(default.update_build_dir, None);
         assert_eq!(default.update_github_token, None);
 
         let custom = Settings {
-            update_mode: Some(UpdateMode::Releases),
+            update_mode: Some(UpdateMode::Branch),
             update_branch: Some("feature/updater".to_string()),
             update_check_on_startup: Some(true),
             update_build_dir: Some("D:/OpenPlyBuild".to_string()),
@@ -1032,7 +1032,7 @@ mod tests {
         custom.save(&archive).unwrap();
 
         let loaded = Settings::load(&archive);
-        assert_eq!(loaded.effective_update_mode(), UpdateMode::Releases);
+        assert_eq!(loaded.effective_update_mode(), UpdateMode::Branch);
         assert_eq!(loaded.effective_update_branch(), "feature/updater");
         assert!(loaded.update_check_on_startup_enabled());
         assert_eq!(loaded.update_build_dir.as_deref(), Some("D:/OpenPlyBuild"));

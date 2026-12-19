@@ -88,7 +88,7 @@ function formatDate(iso: string | null | undefined): string | null {
 }
 
 function effectiveMode(s: ReviewSettings): UpdateMode {
-  return s.update_mode === 'releases' ? 'releases' : 'branch';
+  return s.update_mode === 'branch' ? 'branch' : 'releases';
 }
 
 function effectiveBranch(s: ReviewSettings): string {
@@ -384,7 +384,7 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
         ${effectiveDir ? `<span class="set-hint">Current folder: <code>${esc(effectiveDir)}</code></span>` : ''}
       </div>
       <div class="set-row is-stack">
-        <div class="set-text"><span class="set-label">GitHub token (optional)</span><span class="set-hint">Only needed to check or download GitHub Releases from a private repository (or show commit messages in Branch mode on a private repo). Branch mode itself uses your local git credentials.</span></div>
+        <div class="set-text"><span class="set-label">GitHub token (optional)</span><span class="set-hint">Not needed for public GitHub Releases. Add a token only to raise GitHub’s unauthenticated API rate limit or to access private releases.</span></div>
         <form class="inline-form" data-form="updateToken">
           <label class="field"><span class="sr-only">GitHub token</span><input name="token" type="password" value="" placeholder="${hasToken ? 'Token saved (enter a new one to replace)' : 'ghp_… or github_pat_…'}" spellcheck="false" autocomplete="off" aria-label="GitHub token" /></label>
           <button class="chip-btn" type="submit">Save token</button>

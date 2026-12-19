@@ -40,6 +40,10 @@ tools (Vite, TypeScript, Vitest, Playwright, axe-core, the Tauri CLI) are not sh
 | guid-typescript | 1.0.9 | ISC | https://github.com/NicolasDeveloper/guid-typescript |
 | platform | 1.3.6 | MIT | Copyright 2014-2020 Benjamin Tan, Copyright 2011-2013 John-David Dalton |
 
+`protobufjs` 7.6.6 also declares `@types/node` (26.6.11, MIT) and `undici-types` (8.9.0, MIT) as
+transitive non-dev dependencies; both are TypeScript declaration-only packages stripped during the
+Vite build and are not present in the bundled frontend.
+
 ## Rust crates (compiled into the desktop app)
 
 The `openply-app` binary statically links 558 crates from crates.io (normal and build dependencies,
@@ -48,17 +52,20 @@ of `MIT OR Apache-2.0`. These are the ones whose terms go beyond that:
 
 | Crates | Licence |
 | --- | --- |
-| shakmaty 0.30, pgn-reader 0.29 (chess rules and PGN parsing; https://github.com/niklasf/shakmaty) | GPL-3.0-or-later |
+| shakmaty 0.30.3, pgn-reader 0.29.2 (chess rules and PGN parsing; https://github.com/niklasf/shakmaty) | GPL-3.0-or-later |
 | cssparser, cssparser-macros, selectors (Servo, via Tauri/wry), dtoa-short, option-ext | MPL-2.0 |
-| icu_* , litemap, potential_utf, tinystr, writeable, yoke, zerofrom, zerotrie, zerovec (ICU4X), and unicode-ident | Unicode-3.0 (unicode-ident: `(MIT OR Apache-2.0) AND Unicode-3.0`) |
+| icu_*, litemap, potential_utf, tinystr, writeable, yoke, yoke-derive, zerofrom, zerofrom-derive, zerotrie, zerovec, zerovec-derive (ICU4X), and unicode-ident | Unicode-3.0 (unicode-ident: `(MIT OR Apache-2.0) AND Unicode-3.0`) |
 | zstd, zstd-safe, zstd-sys (bundles the Zstandard C library) | BSD-3-Clause (zstd-sys: `BSD-3-Clause AND BSD-2-Clause`) |
 | brotli, brotli-decompressor, alloc-no-stdlib, alloc-stdlib, subtle, encoding_rs (data part) | BSD-3-Clause, alone or combined with MIT |
 | aws-lc-rs, aws-lc-sys (TLS crypto, bundles AWS-LC) | ISC, Apache-2.0, MIT and BSD-3-Clause, per their licence expressions |
+| ring 0.17.14 (TLS/cryptography) | `Apache-2.0 AND ISC` |
 | rustls-webpki, untrusted, libloading | ISC |
 | webpki-root-certs (Mozilla's CA certificate list) | CDLA-Permissive-2.0 |
+| dpi 0.1.2 (window DPI scaling, via Tauri/tao) | `Apache-2.0 AND MIT` |
+| target-lexicon 0.12.16 (build-time target triple parser) | `Apache-2.0 WITH LLVM-exception` |
 | tiny-keccak | CC0-1.0 |
 | foldhash, zlib-rs | Zlib |
-| libsqlite3-sys (bundles SQLite, which is in the public domain) | MIT |
+| libsqlite3-sys 0.40.0 (bundles SQLite, which is in the public domain) | MIT |
 
 To list every crate with its licence:
 
