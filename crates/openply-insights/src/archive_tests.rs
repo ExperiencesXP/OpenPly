@@ -429,14 +429,18 @@ fn queen_sortie_game(i: usize, day: i64) -> (openply_core::Game, openply_core::G
         .collect();
     let ply = |ply: u16, class: MoveClass, loss: f64| PlyFacts {
         ply,
+        san: "e4".into(),
         phase: Phase::Opening,
         class,
         ep_before: 0.5,
         ep_after: 0.5 - loss,
         ep_loss: loss,
+        cp_after: None,
+        fen_after: None,
         think_ms: None,
         pressure: None,
         cause: None,
+        motifs: Vec::new(),
     };
     let mine = vec![
         ply(1, MoveClass::Good, 0.0),

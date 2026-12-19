@@ -336,25 +336,33 @@ fn facts_for_keeps_only_the_owners_side_of_a_real_game() {
     let mine = vec![
         PlyFacts {
             ply: 1,
+            san: "e4".into(),
             phase: openply_core::Phase::Opening,
             class: MoveClass::Good,
             ep_before: 0.5,
             ep_after: 0.5,
             ep_loss: 0.0,
+            cp_after: None,
+            fen_after: None,
             think_ms: None,
             pressure: None,
             cause: None,
+            motifs: Vec::new(),
         },
         PlyFacts {
             ply: 3,
+            san: "Qh5".into(),
             phase: openply_core::Phase::Opening,
             class: MoveClass::Inaccuracy,
             ep_before: 0.5,
             ep_after: 0.44,
             ep_loss: 0.06,
+            cp_after: None,
+            fen_after: None,
             think_ms: None,
             pressure: None,
             cause: None,
+            motifs: Vec::new(),
         },
     ];
     let analysis = crate::testarchive::real_analysis(&game, &mine, 80.0);

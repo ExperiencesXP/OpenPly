@@ -1,15 +1,22 @@
 import type {
   BrilliantMove,
   Claim,
+  CohortMetricComparison,
+  ConversionLadderRung,
   FocusItem,
   GameBrief,
+  GameQualityBand,
   InsightsReport,
+  LadderExample,
+  MotifExample,
   OpeningRow,
   PhaseRow,
   PressureRow,
   PrincipleInsight,
   Series,
+  SkillAxis,
   SplitRow,
+  TacticsMotifRow,
 } from '../data/insightsTypes';
 import { MOVE_CLASSES, type AccuracyMethod, type MoveClass, type ReviewSettings } from '../data/types';
 import {
@@ -52,7 +59,7 @@ import { formatPlayed, speedLabel } from '../logic/library';
 import { moveLabel } from '../logic/insights';
 import { formatRoute } from '../logic/router';
 import { classLabel } from './format';
-import { intervalBar, speedColor } from './insightsCharts';
+import { drawSkillRadar, intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
 import { formatDecimal, formatNumber, formatPercent, t, tn } from '../i18n';
 
@@ -797,6 +804,224 @@ export function renderOverview(r: InsightsReport, s: RenderState): string {
   return `<section class="ins-sec ins-overview" aria-labelledby="insOverH"><div class="ins-sec-head"><h2 id="insOverH">Overview</h2><p>${sub} The headline numbers for this selection; the list links to the section that explains each one.</p></div><div class="ins-kpis">${tiles.join('')}</div>${glance.length ? `<ul class="ins-glance-list" aria-label="At a glance">${glance.join('')}</ul>` : ''}</section>`;
 }
 
+/* ------------------------------------------------ skill profile, cohort & coach brief */
+
+function cohortMetricCard(m: CohortMetricComparison): string {
+  const fmtVal = (v: number | null): string => {
+    if (v == null) return '\u2013';
+    return m.unit === 'percent' ? `${fmt1(v)}%` : v.toFixed(2);
+  };
+  const deltaText = (): string => {
+    if (m.delta == null || m.status === 'insufficient_data') return 'No data yet';
+    const abs = m.unit === 'percent' ? `${Math.abs(m.delta).toFixed(1)} pts` : Math.abs(m.delta).toFixed(2);
+    if (m.status === 'on_par') return 'On par with peers';
+    const good = m.status === 'above';
+    const dir = m.delta > 0 ? '+' : '\u2212';
+    return `${dir}${abs} (${good ? 'stronger' : 'trailing'})`;
+  };
+  return `<div class="dna-peer-tile" data-status="${m.status}">
+    <span class="ins-tile-label">${esc(m.label)}</span>
+    <div class="dna-peer-nums"><b>${fmtVal(m.player_value)}</b><small>vs ${fmtVal(m.cohort_value)}</small></div>
+    <span class="dna-peer-delta" data-status="${m.status}">${esc(deltaText())}</span>
+  </div>`;
+}
+
+function skillAxisBar(a: SkillAxis): string {
+  const pct = a.score != null ? Math.max(0, Math.min(100, a.score)) : 0;
+  const peer = a.cohort_score != null ? Math.max(0, Math.min(100, a.cohort_score)) : null;
+  const val = a.score != null ? `<b>${Math.round(a.score)}</b><small>/100${a.estimated_elo != null ? ` \u00b7 ~${a.estimated_elo}` : ''}</small>` : `<b class="ins-faint">\u2013</b><small>No data</small>`;
+  const prov = a.provisional ? `<span class="dna-prov" title="Fewer than 20 ${esc(a.sample_unit)} so far (${a.sample_n})">Provisional</span>` : '';
+  return `<li class="dna-axis" data-axis="${a.id}" data-provisional="${a.provisional}">
+    <div class="dna-axis-top"><span class="dna-axis-name">${esc(a.label)}${prov}</span><span class="dna-axis-score">${val}</span></div>
+    <span class="dna-track" aria-hidden="true">${a.score != null ? `<i class="dna-fill" style="width:${pct.toFixed(1)}%"></i>` : ''}${peer != null ? `<i class="dna-peer-mark" style="left:${peer.toFixed(1)}%" title="Peer cohort typical (${Math.round(peer)}/100)"></i>` : ''}</span>
+    <small class="dna-axis-detail">${esc(a.detail)} \u00b7 ${formatNumber(a.sample_n)} ${esc(a.sample_unit)}</small>
+  </li>`;
+}
+
+export function renderCoachBrief(r: InsightsReport): string {
+  const b = r.coach_brief;
+  if (!b) return '';
+  const pills: string[] = [];
+  if (b.top_strength) pills.push(`<span class="cb-pill" data-tone="strong"><small>Top strength</small><b>${esc(b.top_strength)}</b></span>`);
+  if (b.top_bottleneck) pills.push(`<span class="cb-pill" data-tone="weak"><small>Top bottleneck</small><b>${esc(b.top_bottleneck)}</b></span>`);
+  if (b.next_focus) pills.push(`<span class="cb-pill" data-tone="focus"><small>Next focus</small><b>${esc(b.next_focus)}</b></span>`);
+  return `<article class="ins-card ins-brief" data-provisional="${b.provisional}" aria-labelledby="insBriefH">
+    <div class="ins-brief-head">
+      <div class="ins-brief-title"><h3 id="insBriefH">${esc(b.headline)}</h3>${b.provisional ? '<span class="ins-status" data-status="emerging" title="Updates as you analyse toward 20 games">Provisional</span>' : '<span class="ins-status" data-status="established">Established</span>'}</div>
+    </div>
+    <p class="ins-brief-body">${esc(b.narrative)}</p>
+    ${pills.length ? `<div class="cb-pills">${pills.join('')}</div>` : ''}
+  </article>`;
+}
+
+export function renderSkillProfile(r: InsightsReport): string {
+  const sp = r.skill_profile;
+  const cohort = r.cohort;
+  const brief = renderCoachBrief(r);
+  if (!sp && !cohort && !brief) return '';
+
+  let profileCard = '';
+  if (sp) {
+    const badge = sp.provisional
+      ? `<span class="ins-status" data-status="emerging" title="Provisional until ${sp.established_threshold} analysed games (${sp.games_analysed}/${sp.established_threshold})">Provisional \u00b7 ${sp.games_analysed}/${sp.established_threshold} games</span>`
+      : `<span class="ins-status" data-status="established" title="Based on ${sp.games_analysed} analysed games">Established \u00b7 ${formatNumber(sp.games_analysed)} games</span>`;
+    const radar = drawSkillRadar(sp.axes, cohort?.band_label);
+    const legend = `<div class="dna-legend"><span><i class="dna-lg-you"></i>You</span>${cohort ? `<span><i class="dna-lg-peer"></i>Typical ${esc(cohort.band_label)}s</span>` : ''}</div>`;
+    const peerBlock = cohort
+      ? `<div class="dna-peers">
+          <div class="dna-peers-head"><h4>You vs typical ${esc(cohort.band_label)}s</h4><small>${cohort.rating_estimated ? 'Peer band inferred from your accuracy (static curve, zero telemetry)' : `Peer band from your ${cohort.player_rating ?? ''} rating (static curve, zero telemetry)`}</small></div>
+          <div class="dna-peer-grid">${cohort.metrics.map(cohortMetricCard).join('')}</div>
+        </div>`
+      : '';
+    profileCard = `<section class="ins-card ins-dna" data-provisional="${sp.provisional}" aria-labelledby="insDnaH">
+      <div class="ins-dna-head">
+        <div><h3 id="insDnaH">5-Axis Skill Profile</h3><p>0\u2013100 Chess DNA anchored to static rating-band reference curves. Estimated skill Elo is a calibration guide, not an official rating.</p></div>
+        <div class="ins-dna-overall"><span class="dna-score-big"><b>${Math.round(sp.overall_score)}</b><small>/100</small></span><span class="dna-elo-est">~${sp.overall_elo} est.</span>${badge}</div>
+      </div>
+      <div class="ins-dna-grid">
+        <div class="ins-dna-radar">${radar}${legend}</div>
+        <ul class="dna-axes" role="list">${sp.axes.map(skillAxisBar).join('')}</ul>
+      </div>
+      ${peerBlock}
+    </section>`;
+  } else if (cohort) {
+    profileCard = `<section class="ins-card ins-dna" data-provisional="true" aria-labelledby="insDnaH">
+      <div class="ins-dna-head"><div><h3 id="insDnaH">You vs typical ${esc(cohort.band_label)}s</h3><p>Analyse at least 5 games to unlock the full 5-axis Skill Profile.</p></div></div>
+      <div class="dna-peer-grid">${cohort.metrics.map(cohortMetricCard).join('')}</div>
+    </section>`;
+  }
+
+  return `<div class="ins-supercoach">${brief}${profileCard}</div>`;
+}
+
+/* ----------------------------------------------------- archive-wide tactics motif index */
+
+const MOTIF_OUTCOME_LABEL: Record<MotifExample['outcome'], string> = {
+  found: 'Found',
+  missed: 'Missed',
+  allowed: 'Allowed',
+};
+
+function motifExampleLink(e: MotifExample, r: InsightsReport, now: number): string {
+  const brief = r.games[e.game_id];
+  const color = brief?.color ?? (e.ply % 2 === 1 ? 'w' : 'b');
+  const move = moveLabel({ ply: e.ply, san: e.san || '?', color });
+  const href = formatRoute({ name: 'review', gameId: e.game_id, ply: e.ply });
+  const who = brief ? briefLabel(brief, e.game_id) : e.game_id;
+  const when = e.started_at != null ? formatPlayed(e.started_at, now) : brief?.started_at != null ? formatPlayed(brief.started_at, now) : '';
+  return `<a class="motif-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" data-outcome="${e.outcome}" aria-label="${esc(`Open ${move} (${MOTIF_OUTCOME_LABEL[e.outcome]}) in Review: ${who}`)}">
+    <span class="motif-tag" data-outcome="${e.outcome}">${MOTIF_OUTCOME_LABEL[e.outcome]}</span>
+    <b>${esc(move)}</b>
+    <span class="motif-ex-game">${esc(who)}${when ? ` \u00b7 ${esc(when)}` : ''}</span>
+  </a>`;
+}
+
+function motifCard(m: TacticsMotifRow, open: boolean, r: InsightsReport, now: number): string {
+  const findPct = m.find_rate != null ? Math.round(m.find_rate * 100) : null;
+  const shown = open ? m.examples : m.examples.slice(0, 3);
+  const more = m.examples.length > 3;
+  return `<article class="ins-card motif-card" data-motif="${esc(m.id)}">
+    <header class="motif-head">
+      <div class="motif-title"><h3>${esc(m.label)}</h3><small>${plural(m.total, 'occurrence', 'occurrences')}</small></div>
+      ${findPct != null ? `<span class="motif-rate" title="Found out of your own tactical opportunities (found + missed)"><b>${findPct}%</b><small>found</small></span>` : ''}
+    </header>
+    <div class="motif-counts" role="group" aria-label="${esc(m.label)} counts">
+      <span class="motif-pill" data-outcome="found"><b>${formatNumber(m.found)}</b> Found</span>
+      <span class="motif-pill" data-outcome="missed"><b>${formatNumber(m.missed)}</b> Missed</span>
+      <span class="motif-pill" data-outcome="allowed"><b>${formatNumber(m.allowed)}</b> Allowed</span>
+    </div>
+    ${findPct != null ? `<div class="motif-bar" aria-hidden="true"><i style="width:${findPct}%"></i></div>` : ''}
+    ${shown.length > 0 ? `<div class="motif-examples">${shown.map((e) => motifExampleLink(e, r, now)).join('')}</div>` : ''}
+    ${more ? `<button class="chip-btn motif-more" data-action="toggle-motif" data-key="${esc(m.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${m.examples.length} examples`}</button>` : ''}
+  </article>`;
+}
+
+export function renderTacticsMotifs(r: InsightsReport, s: RenderState): string {
+  const rows = r.tactics_motifs ?? [];
+  const head = `<div class="ins-sec-head"><h2 id="insTacticsH">Tactics motif collection</h2><p>Archive-wide tactical motifs across your analysed games: how often you found, missed, or allowed each pattern, with direct board links.</p></div>`;
+  if (rows.length === 0) {
+    return `<section class="ins-sec" aria-labelledby="insTacticsH" data-section="tactics">${head}<p class="ins-empty">No tactical motifs tagged in these analysed games yet.</p></section>`;
+  }
+  return `<section class="ins-sec" aria-labelledby="insTacticsH" data-section="tactics">${head}<div class="motif-grid">${rows.map((m) => motifCard(m, s.expanded.has(`motif:${m.id}`), r, s.now)).join('')}</div></section>`;
+}
+
+/* ----------------------------------------------------- conversion ladders & game bands */
+
+function ladderBoardLink(e: LadderExample, r: InsightsReport, now: number): string {
+  const brief = r.games[e.game_id];
+  const move = moveLabel({ ply: e.ply, san: e.san || '?', color: e.color });
+  const href = formatRoute({ name: 'review', gameId: e.game_id, ply: e.ply });
+  const who = brief ? briefLabel(brief, e.game_id) : e.game_id;
+  const when = e.started_at != null ? formatPlayed(e.started_at, now) : '';
+  const evalText = `${e.eval_pawns >= 0 ? '+' : '\u2212'}${Math.abs(e.eval_pawns).toFixed(1)}`;
+  const board = e.fen_after
+    ? `<span class="ins-ladder-board" data-fen-after="${esc(e.fen_after)}" data-color="${e.color}" aria-hidden="true"></span>`
+    : '';
+  return `<a class="lad-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" data-o="${e.outcome}" aria-label="${esc(`Open ${move} (${evalText}) in Review: ${who}`)}">
+    ${board}
+    <span class="lad-ex-body">
+      <span class="lad-ex-top"><i class="gchip-dot" data-o="${e.outcome}" aria-hidden="true"></i><b>${esc(move)}</b><span class="lad-eval">${esc(evalText)}</span></span>
+      <span class="lad-ex-game">${esc(who)}</span>
+      ${when ? `<small class="lad-ex-date">${esc(when)}</small>` : ''}
+    </span>
+  </a>`;
+}
+
+function ladderRungRow(rung: ConversionLadderRung, ahead: boolean, open: boolean, r: InsightsReport, now: number): string {
+  const key = `${rung.pawns}`;
+  const primary = ahead ? rung.win_rate : rung.save_rate;
+  const primaryLabel = ahead ? 'win rate' : 'save rate';
+  const pct = rung.games > 0 ? Math.round(primary * 100) : 0;
+  const examples = open ? rung.examples : [];
+  return `<li class="lad-rung" data-pawns="${rung.pawns}" data-open="${open}">
+    <div class="lad-rung-top">
+      <div class="lad-rung-lbl"><b>${esc(rung.label)}</b><small>${plural(rung.games, 'game', 'games')}${rung.games > 0 ? ` \u00b7 ${rung.wins}W-${rung.draws}D-${rung.losses}L` : ''}</small></div>
+      <div class="lad-rung-val"><b>${rung.games > 0 ? `${pct}%` : '\u2013'}</b><small>${primaryLabel}</small></div>
+    </div>
+    <div class="lad-track" aria-hidden="true"><i class="lad-fill" data-side="${ahead ? 'ahead' : 'behind'}" style="width:${pct}%"></i></div>
+    ${rung.examples.length > 0 ? `<button class="chip-btn lad-toggle" data-action="toggle-ladder" data-key="${esc(key)}" aria-expanded="${open}">${open ? 'Hide boards' : `Boards behind these numbers (${rung.examples.length})`}</button>` : ''}
+    ${examples.length > 0 ? `<div class="lad-boards">${examples.map((e) => ladderBoardLink(e, r, now)).join('')}</div>` : ''}
+  </li>`;
+}
+
+export function renderConversionLadder(r: InsightsReport, s: RenderState): string {
+  const ladder = r.conversion_ladder;
+  const hasAny = ladder != null && (ladder.ahead.some((x) => x.games > 0) || ladder.behind.some((x) => x.games > 0));
+  const head = `<div class="ins-sec-head"><h2 id="insLadderH">Conversion ladder</h2><p>How cleanly you convert +3, +5, and +8 pawn advantages into wins, and how often you save \u22123, \u22125, and \u22128 deficits. Open any rung to inspect the exact boards.</p></div>`;
+  if (!ladder || !hasAny) {
+    return `<section class="ins-sec" aria-labelledby="insLadderH" data-section="ladders">${head}<p class="ins-empty">No analysed games have crossed \u00b13 pawns yet in this selection.</p></section>`;
+  }
+  const aheadHtml = `<section class="ins-card" aria-label="Converting advantages"><div class="ins-card-head"><div><h3>Winning from ahead</h3><p>Games where you reached +3, +5, or +8 pawns.</p></div></div><ul class="lad-list" role="list">${ladder.ahead.map((x) => ladderRungRow(x, true, s.expanded.has(`ladder:${x.pawns}`), r, s.now)).join('')}</ul></section>`;
+  const behindHtml = `<section class="ins-card" aria-label="Saving from behind"><div class="ins-card-head"><div><h3>Saving from behind</h3><p>Games where you trailed by \u22123, \u22125, or \u22128 pawns (wins + draws saved).</p></div></div><ul class="lad-list" role="list">${ladder.behind.map((x) => ladderRungRow(x, false, s.expanded.has(`ladder:${x.pawns}`), r, s.now)).join('')}</ul></section>`;
+  return `<section class="ins-sec" aria-labelledby="insLadderH" data-section="ladders">${head}<div class="ins-two">${aheadHtml}${behindHtml}</div></section>`;
+}
+
+function gameBandCard(b: GameQualityBand, open: boolean, r: InsightsReport, now: number): string {
+  const pct = Math.round(b.share * 100);
+  const shown = open ? b.example_ids : b.example_ids.slice(0, 2);
+  const more = b.example_ids.length > 2;
+  return `<article class="ins-card qband-card" data-band="${b.id}">
+    <header class="qband-head"><h3>${esc(b.label)}</h3><span class="qband-pct"><b>${pct}%</b><small>${plural(b.games, 'game', 'games')}</small></span></header>
+    <p class="qband-desc">${esc(b.description)}</p>
+    ${b.games > 0 ? `<div class="qband-rec">${recordBar(b.wins, b.draws, b.losses)}<small class="rec-text">${b.wins}W-${b.draws}D-${b.losses}L</small></div>` : '<p class="ins-faint">None in this selection</p>'}
+    ${shown.length > 0 ? `<div class="qband-games">${gameChips(shown, r, now, 5)}</div>` : ''}
+    ${more ? `<button class="chip-btn qband-more" data-action="toggle-band" data-key="${esc(b.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show ${b.example_ids.length} games`}</button>` : ''}
+  </article>`;
+}
+
+export function renderGameBands(r: InsightsReport, s: RenderState): string {
+  const bands = r.game_bands ?? [];
+  const head = `<div class="ins-sec-head"><h2 id="insBandsH">Game quality bands</h2><p>Every analysed game grouped into Spotless, Clean, Had a blunder, or Thrown by one move.</p></div>`;
+  if (bands.length === 0) {
+    return `<section class="ins-sec" aria-labelledby="insBandsH" data-section="quality">${head}<p class="ins-empty">Game quality bands appear once games are analysed.</p></section>`;
+  }
+  const bar = `<div class="qband-bar" role="img" aria-label="${esc(bands.map((b) => `${b.label}: ${Math.round(b.share * 100)}%`).join(', '))}">${bands
+    .filter((b) => b.games > 0)
+    .map((b) => `<i class="qband-seg" data-band="${b.id}" style="width:${(b.share * 100).toFixed(2)}%" title="${esc(`${b.label}: ${b.games} games (${Math.round(b.share * 100)}%)`)}"></i>`)
+    .join('')}</div>`;
+  return `<section class="ins-sec" aria-labelledby="insBandsH" data-section="quality">${head}${bar}<div class="qband-grid">${bands.map((b) => gameBandCard(b, s.expanded.has(`band:${b.id}`), r, s.now)).join('')}</div></section>`;
+}
+
 /* ------------------------------------------------------------------------- page */
 
 /** A section of the report as the sidebar lists it. */
@@ -816,9 +1041,18 @@ export function insightsSections(s: RenderState): InsightsSection[] {
   const add = (id: string, label: string, html: string, count?: number) => {
     if (html) out.push({ id, label, html, ...(count ? { count } : {}) });
   };
-  add('overview', 'Overview', (s.kind === 'nothing-analysed' ? renderNothingAnalysed(s) : renderGate(r, true)) + renderOverview(r, s));
+  add(
+    'overview',
+    'Overview',
+    (s.kind === 'nothing-analysed' ? renderNothingAnalysed(s) : renderGate(r, true) + renderSkillProfile(r)) + renderOverview(r, s),
+  );
   add('focus', 'Focus next', renderFocus(r, s), r.focus.length);
   add('principles', 'Principles', renderPrinciples(r, s));
+  if (ready) {
+    add('tactics', 'Tactics motifs', renderTacticsMotifs(r, s), r.tactics_motifs?.length ?? 0);
+    add('ladders', 'Conversion ladder', renderConversionLadder(r, s));
+    add('quality', 'Game quality', renderGameBands(r, s));
+  }
   if (ready) add('progress', 'Progress', renderProgress(r, s));
   if (ready) add('brilliants', 'Brilliant moves', renderBrilliants(r, s), r.brilliants.length);
   add('openings', 'Openings', renderOpenings(r, s));

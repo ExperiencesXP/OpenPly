@@ -54,18 +54,29 @@ impl Outcome {
     }
 }
 
+/// Minimum analysed games needed before the provisional 5-axis skill profile unlocks.
+pub const MIN_PROFILE_GAMES: u32 = 5;
+
 /// One of the archive owner's moves, reduced to what the detectors need.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlyFacts {
     pub ply: u16,
+    pub san: String,
     pub phase: Phase,
     pub class: MoveClass,
     pub ep_before: f64,
     pub ep_after: f64,
     pub ep_loss: f64,
+    /// Centipawns after the move from the owner's point of view (mates mapped to +-1000).
+    /// `None` lets synthetic tests fall back to inverting `ep_after`.
+    pub cp_after: Option<i32>,
+    /// Position after the move when retained for clickable conversion boards.
+    pub fen_after: Option<String>,
     pub think_ms: Option<u64>,
     pub pressure: Option<Pressure>,
     pub cause: Option<BlunderCause>,
+    /// Motif ids recorded on this ply (`PlyAnalysis::motifs`).
+    pub motifs: Vec<String>,
 }
 
 impl PlyFacts {
@@ -83,6 +94,25 @@ impl PlyFacts {
     }
 }
 
+/// How the archive owner fared on a single tactical motif occurrence in one game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotifOutcome {
+    Found,
+    Missed,
+    Allowed,
+}
+
+/// One tactical motif occurrence derived for a game (from `PlyAnalysis::motifs` or board replay).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MotifEvent {
+    pub motif: String,
+    pub outcome: MotifOutcome,
+    pub ply: u16,
+    pub san: String,
+    pub ep_loss: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalysisFacts {
     /// Accuracy of the owner's side (method chosen by the loader).
@@ -96,6 +126,8 @@ pub struct AnalysisFacts {
     pub plies: Vec<PlyFacts>,
     /// Brilliant moves played by the owner, with their board positions.
     pub brilliants: Vec<BrilliantMove>,
+    /// Pre-derived tactical motif events (found / missed / allowed) for this game.
+    pub motif_events: Vec<MotifEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -553,6 +585,211 @@ pub struct AnalysisDepthCount {
     pub games: u32,
 }
 
+// ---- 5-Axis Skill Profile & Peer Cohort Benchmarks ----------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillAxisId {
+    Openings,
+    Tactics,
+    BlunderControl,
+    Conversion,
+    Clock,
+}
+
+impl SkillAxisId {
+    pub const ALL: [SkillAxisId; 5] = [
+        SkillAxisId::Openings,
+        SkillAxisId::Tactics,
+        SkillAxisId::BlunderControl,
+        SkillAxisId::Conversion,
+        SkillAxisId::Clock,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SkillAxisId::Openings => "Openings",
+            SkillAxisId::Tactics => "Tactics",
+            SkillAxisId::BlunderControl => "Blunder Control",
+            SkillAxisId::Conversion => "Conversion",
+            SkillAxisId::Clock => "Clock",
+        }
+    }
+}
+
+/// One axis of the 5-axis Chess DNA skill profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillAxis {
+    pub id: SkillAxisId,
+    pub label: String,
+    /// Documented 0..=100 score anchored to static cohort curves; `None` when no data exists.
+    pub score: Option<f64>,
+    /// Estimated skill Elo for this axis; `None` when no data exists.
+    pub estimated_elo: Option<u16>,
+    /// Typical score for the player's peer Elo cohort (for radar overlay).
+    pub cohort_score: Option<f64>,
+    /// True until both the overall archive and this axis meet `MIN_ESTABLISHED_N` (20).
+    pub provisional: bool,
+    pub sample_n: u32,
+    pub sample_unit: String,
+    /// Concise factual explanation of the raw metric behind the score.
+    pub detail: String,
+}
+
+/// 5-axis Chess DNA Skill Profile; unlocked at `n >= 5` analysed games (`provisional` below 20).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillProfile {
+    pub provisional: bool,
+    pub games_analysed: u32,
+    pub established_threshold: u32,
+    pub overall_score: f64,
+    pub overall_elo: u16,
+    pub axes: Vec<SkillAxis>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CohortDeltaStatus {
+    Above,
+    OnPar,
+    Below,
+    InsufficientData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CohortMetricComparison {
+    pub id: String,
+    pub label: String,
+    pub player_value: Option<f64>,
+    pub cohort_value: f64,
+    pub delta: Option<f64>,
+    pub higher_is_better: bool,
+    /// `"percent"` or `"per_game"`.
+    pub unit: String,
+    pub sample_n: u32,
+    pub status: CohortDeltaStatus,
+}
+
+/// Static peer-cohort comparison ("You vs typical 1400–1600s"), zero telemetry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CohortBenchmark {
+    pub version: String,
+    pub band_id: String,
+    pub band_label: String,
+    pub player_rating: Option<u16>,
+    /// True when the cohort band was inferred from accuracy because no rated games were present.
+    pub rating_estimated: bool,
+    pub metrics: Vec<CohortMetricComparison>,
+}
+
+// ---- Archive-Wide Tactics Motif Index -----------------------------------------------------
+
+/// One clickable game + ply instance of a tactical motif.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotifExample {
+    pub game_id: String,
+    pub ply: u16,
+    pub san: String,
+    pub outcome: MotifOutcome,
+    pub ep_loss: f64,
+    pub started_at: Option<i64>,
+}
+
+/// Archive-wide counts for one tactical motif (`openply_coach::motifs::MOTIF_IDS`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TacticsMotifRow {
+    pub id: String,
+    pub label: String,
+    pub found: u32,
+    pub missed: u32,
+    pub allowed: u32,
+    pub total: u32,
+    /// `found / (found + missed)` when the owner had tactical opportunities.
+    pub find_rate: Option<f64>,
+    /// Up to 6 clickable examples (prioritizing missed and allowed, plus found).
+    pub examples: Vec<MotifExample>,
+}
+
+// ---- Conversion Ladders & Game Quality Bands ----------------------------------------------
+
+/// One clickable board behind a conversion ladder rung.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LadderExample {
+    pub game_id: String,
+    pub ply: u16,
+    pub san: String,
+    pub outcome: Outcome,
+    /// Evaluation in pawns from the owner's point of view at the key moment.
+    pub eval_pawns: f64,
+    /// Optional board FEN after `ply` for mini-board thumbnails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fen_after: Option<String>,
+    pub color: Color,
+    pub started_at: Option<i64>,
+}
+
+/// One rung (`+3`, `+5`, `+8` or `-3`, `-5`, `-8`) of the Conversion Ladder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConversionLadderRung {
+    /// Positive for ahead (`3`, `5`, `8`), negative for behind (`-3`, `-5`, `-8`).
+    pub pawns: i8,
+    pub label: String,
+    pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    /// `wins / games` (0..1).
+    pub win_rate: f64,
+    /// `(wins + draws) / games` (0..1) — games saved from defeat.
+    pub save_rate: f64,
+    /// `(wins + 0.5 * draws) / games` (0..1).
+    pub score_rate: f64,
+    /// Clickable "boards behind these numbers" (throws first when ahead, saves first when behind).
+    pub examples: Vec<LadderExample>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ConversionLadder {
+    pub ahead: Vec<ConversionLadderRung>,
+    pub behind: Vec<ConversionLadderRung>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameQualityBandId {
+    Spotless,
+    Clean,
+    HadBlunder,
+    ThrownByOneMove,
+}
+
+/// One quality bucket partitioning all analysed games.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameQualityBand {
+    pub id: GameQualityBandId,
+    pub label: String,
+    pub description: String,
+    pub games: u32,
+    pub share: f64,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub example_ids: Vec<String>,
+}
+
+// ---- Deterministic Coach Brief ------------------------------------------------------------
+
+/// Concise 2–3 sentence deterministic coaching brief built from the report's ranked evidence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoachBrief {
+    pub headline: String,
+    pub narrative: String,
+    pub provisional: bool,
+    pub top_strength: Option<String>,
+    pub top_bottleneck: Option<String>,
+    pub next_focus: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InsightsReport {
     pub generated_at: i64,
@@ -585,6 +822,24 @@ pub struct InsightsReport {
     pub principles: Vec<PrincipleInsight>,
     /// Owner-only Brilliant moves in the selected period, newest first.
     pub brilliants: Vec<BrilliantMove>,
+    /// 5-axis Skill Profile (provisional at 5..19 analysed games, established at 20+).
+    #[serde(default)]
+    pub skill_profile: Option<SkillProfile>,
+    /// Peer-cohort static reference comparison ("You vs typical 1400–1600s").
+    #[serde(default)]
+    pub cohort: Option<CohortBenchmark>,
+    /// Archive-wide Tactics Motif Index (Found / Missed / Allowed) with clickable examples.
+    #[serde(default)]
+    pub tactics_motifs: Vec<TacticsMotifRow>,
+    /// Win rates from +3/+5/+8 pawns ahead and save rates from -3/-5/-8 pawns behind.
+    #[serde(default)]
+    pub conversion_ladder: ConversionLadder,
+    /// Partition of analysed games into Spotless / Clean / Had a blunder / Thrown by one move.
+    #[serde(default)]
+    pub game_bands: Vec<GameQualityBand>,
+    /// Deterministic 2–3 sentence Coach Brief built from the ranked evidence.
+    #[serde(default)]
+    pub coach_brief: Option<CoachBrief>,
     pub trends: Trends,
     /// Labels for the games the claims and tables link to (keyed by game id).
     pub games: std::collections::BTreeMap<String, GameBrief>,

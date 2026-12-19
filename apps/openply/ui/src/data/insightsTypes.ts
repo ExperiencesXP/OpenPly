@@ -292,6 +292,126 @@ export interface AnalysisDepthCount {
 
 export type MoveClassCounts = Partial<Record<MoveClass, number>>;
 
+export type SkillAxisId = 'openings' | 'tactics' | 'blunder_control' | 'conversion' | 'clock';
+
+export interface SkillAxis {
+  id: SkillAxisId;
+  label: string;
+  score: number | null;
+  estimated_elo: number | null;
+  cohort_score: number | null;
+  provisional: boolean;
+  sample_n: number;
+  sample_unit: string;
+  detail: string;
+}
+
+export interface SkillProfile {
+  provisional: boolean;
+  games_analysed: number;
+  established_threshold: number;
+  overall_score: number;
+  overall_elo: number;
+  axes: SkillAxis[];
+}
+
+export type CohortDeltaStatus = 'above' | 'on_par' | 'below' | 'insufficient_data';
+
+export interface CohortMetricComparison {
+  id: string;
+  label: string;
+  player_value: number | null;
+  cohort_value: number;
+  delta: number | null;
+  higher_is_better: boolean;
+  unit: string;
+  sample_n: number;
+  status: CohortDeltaStatus;
+}
+
+export interface CohortBenchmark {
+  version: string;
+  band_id: string;
+  band_label: string;
+  player_rating: number | null;
+  rating_estimated: boolean;
+  metrics: CohortMetricComparison[];
+}
+
+export type MotifOutcome = 'found' | 'missed' | 'allowed';
+
+export interface MotifExample {
+  game_id: string;
+  ply: number;
+  san: string;
+  outcome: MotifOutcome;
+  ep_loss: number;
+  started_at: number | null;
+}
+
+export interface TacticsMotifRow {
+  id: string;
+  label: string;
+  found: number;
+  missed: number;
+  allowed: number;
+  total: number;
+  find_rate: number | null;
+  examples: MotifExample[];
+}
+
+export interface LadderExample {
+  game_id: string;
+  ply: number;
+  san: string;
+  outcome: Outcome;
+  eval_pawns: number;
+  fen_after?: string | null;
+  color: Color;
+  started_at: number | null;
+}
+
+export interface ConversionLadderRung {
+  pawns: number;
+  label: string;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  win_rate: number;
+  save_rate: number;
+  score_rate: number;
+  examples: LadderExample[];
+}
+
+export interface ConversionLadder {
+  ahead: ConversionLadderRung[];
+  behind: ConversionLadderRung[];
+}
+
+export type GameQualityBandId = 'spotless' | 'clean' | 'had_blunder' | 'thrown_by_one_move';
+
+export interface GameQualityBand {
+  id: GameQualityBandId;
+  label: string;
+  description: string;
+  games: number;
+  share: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  example_ids: string[];
+}
+
+export interface CoachBrief {
+  headline: string;
+  narrative: string;
+  provisional: boolean;
+  top_strength: string | null;
+  top_bottleneck: string | null;
+  next_focus: string | null;
+}
+
 export interface InsightsReport {
   generated_at: number;
   filter: InsightsFilterWire;
@@ -312,6 +432,12 @@ export interface InsightsReport {
   principles: PrincipleInsight[];
   /** Owner-only Brilliant moves in the selected period, newest first. */
   brilliants: BrilliantMove[];
+  skill_profile?: SkillProfile | null;
+  cohort?: CohortBenchmark | null;
+  tactics_motifs?: TacticsMotifRow[];
+  conversion_ladder?: ConversionLadder;
+  game_bands?: GameQualityBand[];
+  coach_brief?: CoachBrief | null;
   trends: InsightsTrends;
   games: Record<string, GameBrief>;
 }

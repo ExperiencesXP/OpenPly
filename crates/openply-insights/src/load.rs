@@ -116,6 +116,14 @@ fn brilliant_moves(game: &Game, analysis: &GameAnalysis, color: Color) -> Vec<Br
         .collect()
 }
 
+fn score_cp_after(score: openply_core::Score, ep_after: f64) -> Option<i32> {
+    match score {
+        openply_core::Score::Cp(0) if (ep_after - 0.5).abs() > 0.02 => None,
+        openply_core::Score::Cp(cp) => Some(cp.clamp(-1000, 1000)),
+        openply_core::Score::Mate(m) => Some(if m > 0 { 1000 } else { -1000 }),
+    }
+}
+
 pub fn analysis_facts(
     analysis: &GameAnalysis,
     color: Color,
@@ -128,6 +136,16 @@ pub fn analysis_facts(
         &analysis.alt_accuracy
     };
     let acc = side(report, color);
+    let move_fens: std::collections::HashMap<u16, &str> = game
+        .map(|g| {
+            g.moves
+                .iter()
+                .filter(|m| !m.fen_after.is_empty())
+                .map(|m| (m.ply, m.fen_after.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+
     AnalysisFacts {
         accuracy: acc.overall,
         phase_accuracy: [acc.opening, acc.middlegame, acc.endgame],
@@ -140,19 +158,36 @@ pub fn analysis_facts(
             .plies
             .iter()
             .filter(|p| p.color == color)
-            .map(|p| PlyFacts {
-                ply: p.ply,
-                phase: p.phase,
-                class: p.class,
-                ep_before: p.ep_before,
-                ep_after: p.ep_after,
-                ep_loss: p.ep_loss,
-                think_ms: p.think_ms,
-                pressure: p.pressure,
-                cause: p.blunder_cause,
+            .map(|p| {
+                let cp_after = score_cp_after(p.score_after, p.ep_after);
+                let keep_fen = cp_after.is_some_and(|cp| cp.abs() >= 300)
+                    || p.ep_after >= 0.75
+                    || p.ep_after <= 0.25
+                    || p.ep_loss >= 0.15;
+                let fen_after = if keep_fen {
+                    move_fens.get(&p.ply).map(|s| (*s).to_string())
+                } else {
+                    None
+                };
+                PlyFacts {
+                    ply: p.ply,
+                    san: p.san.clone(),
+                    phase: p.phase,
+                    class: p.class,
+                    ep_before: p.ep_before,
+                    ep_after: p.ep_after,
+                    ep_loss: p.ep_loss,
+                    cp_after,
+                    fen_after,
+                    think_ms: p.think_ms,
+                    pressure: p.pressure,
+                    cause: p.blunder_cause,
+                    motifs: p.motifs.clone(),
+                }
             })
             .collect(),
         brilliants: game.map_or_else(Vec::new, |g| brilliant_moves(g, analysis, color)),
+        motif_events: crate::detect::motifs::extract_for_game(game, analysis, color),
     }
 }
 

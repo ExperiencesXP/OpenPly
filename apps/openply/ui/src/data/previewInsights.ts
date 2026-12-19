@@ -1,8 +1,12 @@
 import type {
   BrilliantMove,
   Claim,
+  CoachBrief,
+  CohortBenchmark,
+  ConversionLadder,
   FocusItem,
   GameBrief,
+  GameQualityBand,
   InsightsFilterWire,
   InsightsReport,
   MoveClassCounts,
@@ -11,7 +15,9 @@ import type {
   PositionChoice,
   RecurringPosition,
   Series,
+  SkillProfile,
   SplitRow,
+  TacticsMotifRow,
 } from './insightsTypes';
 import { aggregatePreviewPrinciples } from './previewPrinciples';
 import { MOVE_CLASSES, type AccuracyMethod, type Color, type PrincipleResult, type Speed } from './types';
@@ -447,12 +453,250 @@ export function buildPreviewInsights(
   for (const k of ['night', 'morning', 'afternoon', 'evening']) push(splitRow('hour', k, k, facts.filter((f) => hourKey(f.t) === k)));
   for (const p of [...new Set(facts.map((f) => f.platform))]) push(splitRow('platform', p, p === 'chesscom' ? 'chess.com' : p === 'lichess' ? 'Lichess' : p, facts.filter((f) => f.platform === p)));
 
-  const scale = nA / Math.max(1, nA);
   const meanAcc = nA ? [...accOf.values()].reduce((a, b) => a + b, 0) / nA : null;
   const recent = analysedFacts.slice(0, 20).map((f) => accOf.get(f.id) as number);
   const previous = analysedFacts.slice(20, 40).map((f) => accOf.get(f.id) as number);
   const avg = (v: number[]): number | null => (v.length >= 5 ? v.reduce((a, b) => a + b, 0) / v.length : null);
-  void scale;
+
+  /* ---- preview cross-game intelligence (5-axis profile, cohort, motifs, ladders, bands, brief) */
+  const ratedValues = facts
+    .map((f) => f.rating)
+    .filter((v): v is number => v != null)
+    .slice(0, 20)
+    .sort((a, b) => a - b);
+  const medianRating = ratedValues.length > 0 ? ratedValues[Math.floor(ratedValues.length / 2)]! : null;
+  const cohortBands = [
+    { id: 'u800', label: 'Under 800', min: 0, max: 800, mid: 700, acc: 61.0, blunders: 3.4, conv: 64.0, clock: 34.0 },
+    { id: '800-1000', label: '800–1000', min: 800, max: 1000, mid: 900, acc: 66.5, blunders: 2.7, conv: 70.0, clock: 31.0 },
+    { id: '1000-1200', label: '1000–1200', min: 1000, max: 1200, mid: 1100, acc: 71.5, blunders: 2.1, conv: 75.0, clock: 28.0 },
+    { id: '1200-1400', label: '1200–1400', min: 1200, max: 1400, mid: 1300, acc: 75.5, blunders: 1.65, conv: 79.0, clock: 26.0 },
+    { id: '1400-1600', label: '1400–1600', min: 1400, max: 1600, mid: 1500, acc: 79.0, blunders: 1.25, conv: 83.0, clock: 24.0 },
+    { id: '1600-1800', label: '1600–1800', min: 1600, max: 1800, mid: 1700, acc: 82.0, blunders: 0.95, conv: 87.0, clock: 21.0 },
+    { id: '1800-2000', label: '1800–2000', min: 1800, max: 2000, mid: 1900, acc: 85.0, blunders: 0.70, conv: 90.0, clock: 18.0 },
+    { id: '2000-2200', label: '2000–2200', min: 2000, max: 2200, mid: 2100, acc: 87.8, blunders: 0.50, conv: 93.0, clock: 15.0 },
+    { id: '2200+', label: '2200+', min: 2200, max: 3500, mid: 2350, acc: 90.8, blunders: 0.30, conv: 96.0, clock: 12.0 },
+  ];
+  const refElo = medianRating ?? (meanAcc != null ? Math.round(600 + ((meanAcc - 61) / 30) * 1750) : 1500);
+  const band = cohortBands.find((b) => refElo >= b.min && refElo < b.max) ?? cohortBands[4]!;
+  const peerScore = Math.round(((band.mid - 600) / 18) * 10) / 10;
+
+  const sampleAnalysed = (seed: string, count: number): PreviewFact[] => pick(seed, Math.min(nA, count), analysedFacts);
+  const winningGames = Math.round(nA * 0.55);
+  const winningWon = Math.round(nA * 0.4);
+  const winningDrawn = Math.round(nA * 0.05);
+  const winningLost = Math.max(0, winningGames - winningWon - winningDrawn);
+  const losingGames = Math.round(nA * 0.4);
+
+  const mkLadderRung = (pawns: number, ratio: number): ConversionLadder['ahead'][number] => {
+    const ahead = pawns > 0;
+    const gCount = nA > 0 ? Math.max(ahead && pawns === 3 ? Math.min(nA, 1) : 0, Math.round(nA * ratio)) : 0;
+    const pool = sampleAnalysed(`ladder:${pawns}`, Math.min(gCount, 6));
+    keep(pool.map((f) => f.id));
+    const winRatio = ahead ? (pawns === 3 ? 0.74 : pawns === 5 ? 0.85 : 0.93) : (pawns === -3 ? 0.08 : pawns === -5 ? 0.04 : 0.02);
+    const drawRatio = ahead ? (pawns === 3 ? 0.09 : pawns === 5 ? 0.06 : 0.04) : (pawns === -3 ? 0.12 : pawns === -5 ? 0.07 : 0.03);
+    const w = Math.round(gCount * winRatio);
+    const d = Math.min(gCount - w, Math.round(gCount * drawRatio));
+    const l = Math.max(0, gCount - w - d);
+    return {
+      pawns,
+      label: ahead ? `+${pawns} pawns ahead` : `${pawns} pawns behind`,
+      games: gCount,
+      wins: w,
+      draws: d,
+      losses: l,
+      win_rate: gCount > 0 ? w / gCount : 0,
+      save_rate: gCount > 0 ? (w + d) / gCount : 0,
+      score_rate: gCount > 0 ? (w + 0.5 * d) / gCount : 0,
+      examples: pool.map((f, idx) => ({
+        game_id: f.id,
+        ply: 21 + idx * 4,
+        san: ahead ? ['Qd4', 'Rxd7', 'Qh5', 'Nxf7', 'Be6', 'Re1'][idx % 6]! : ['Kf1', 'Rg8', 'Qf6', 'Kh7', 'Rd1', 'Bb7'][idx % 6]!,
+        outcome: ahead ? (idx === 0 && l > 0 ? 'loss' : 'win') : (idx === 0 && w + d > 0 ? 'draw' : 'loss'),
+        eval_pawns: ahead ? pawns + 0.4 : pawns - 0.5,
+        fen_after: null,
+        color: f.color,
+        started_at: f.t,
+      })),
+    };
+  };
+
+  const conversion_ladder: ConversionLadder = nA > 0
+    ? {
+        ahead: [mkLadderRung(3, 0.52), mkLadderRung(5, 0.34), mkLadderRung(8, 0.19)],
+        behind: [mkLadderRung(-3, 0.41), mkLadderRung(-5, 0.27), mkLadderRung(-8, 0.14)],
+      }
+    : { ahead: [], behind: [] };
+
+  const tactics_motifs: TacticsMotifRow[] = nA >= 3
+    ? [
+        { id: 'fork', label: 'Fork', found: Math.max(1, Math.round(nA * 0.22)), missed: Math.max(1, Math.round(nA * 0.18)), allowed: Math.max(1, Math.round(nA * 0.14)) },
+        { id: 'hanging_piece', label: 'Hanging piece', found: Math.max(1, Math.round(nA * 0.16)), missed: Math.max(1, Math.round(nA * 0.1)), allowed: Math.max(1, Math.round(nA * 0.24)) },
+        { id: 'pin_absolute', label: 'Absolute pin', found: Math.max(1, Math.round(nA * 0.18)), missed: Math.max(0, Math.round(nA * 0.09)), allowed: Math.max(0, Math.round(nA * 0.08)) },
+        { id: 'back_rank_threat', label: 'Back-rank threat', found: Math.max(0, Math.round(nA * 0.08)), missed: Math.max(0, Math.round(nA * 0.06)), allowed: Math.max(1, Math.round(nA * 0.11)) },
+        { id: 'discovered_attack', label: 'Discovered attack', found: Math.max(1, Math.round(nA * 0.09)), missed: Math.max(0, Math.round(nA * 0.07)), allowed: Math.max(0, Math.round(nA * 0.05)) },
+      ].map((m, idx) => {
+        const exGames = sampleAnalysed(`motif:${m.id}`, 3);
+        keep(exGames.map((f) => f.id));
+        const opp = m.found + m.missed;
+        return {
+          ...m,
+          total: m.found + m.missed + m.allowed,
+          find_rate: opp > 0 ? m.found / opp : null,
+          examples: exGames.map((f, j) => ({
+            game_id: f.id,
+            ply: 15 + idx * 2 + j * 4,
+            san: ['Nc7+', 'Bxf7+', 'Qd4', 'Rd8+', 'Ne5'][idx % 5]!,
+            outcome: (j === 0 && m.missed > 0 ? 'missed' : j === 1 && m.allowed > 0 ? 'allowed' : 'found') as 'found' | 'missed' | 'allowed',
+            ep_loss: j === 2 ? 0.01 : 0.21,
+            started_at: f.t,
+          })),
+        };
+      })
+    : [];
+
+  const game_bands: GameQualityBand[] = nA > 0
+    ? (() => {
+        const spotless = Math.round(nA * 0.18);
+        const clean = Math.round(nA * 0.24);
+        const thrown = Math.round(nA * 0.16);
+        const hadBlunder = Math.max(0, nA - spotless - clean - thrown);
+        const specs: { id: GameQualityBand['id']; label: string; description: string; count: number; wr: number }[] = [
+          { id: 'spotless', label: 'Spotless', description: '0 mistakes, misses or blunders', count: spotless, wr: 0.85 },
+          { id: 'clean', label: 'Clean', description: 'No blunders and at most 1 mistake', count: clean, wr: 0.68 },
+          { id: 'had_blunder', label: 'Had a blunder', description: 'One or more blunders (or multiple mistakes)', count: hadBlunder, wr: 0.34 },
+          { id: 'thrown_by_one_move', label: 'Thrown by one move', description: 'Single decisive blunder turned an equal or winning game', count: thrown, wr: 0.0 },
+        ];
+        return specs.map((sp) => {
+          const ex = sampleAnalysed(`band:${sp.id}`, Math.min(sp.count, 4));
+          keep(ex.map((f) => f.id));
+          const w = Math.round(sp.count * sp.wr);
+          const d = sp.id === 'thrown_by_one_move' ? Math.round(sp.count * 0.2) : Math.round((sp.count - w) * 0.15);
+          const l = Math.max(0, sp.count - w - d);
+          return {
+            id: sp.id,
+            label: sp.label,
+            description: sp.description,
+            games: sp.count,
+            share: sp.count / nA,
+            wins: w,
+            draws: d,
+            losses: l,
+            example_ids: ex.map((f) => f.id),
+          };
+        });
+      })()
+    : [];
+
+  const plus3 = conversion_ladder.ahead[0];
+  const cohort: CohortBenchmark | null = nA > 0
+    ? {
+        version: 'openply-cohort-v1',
+        band_id: band.id,
+        band_label: band.label,
+        player_rating: medianRating,
+        rating_estimated: medianRating == null,
+        metrics: [
+          {
+            id: 'accuracy',
+            label: 'Accuracy',
+            player_value: meanAcc != null ? Math.round(meanAcc * 100) / 100 : null,
+            cohort_value: band.acc,
+            delta: meanAcc != null ? Math.round((meanAcc - band.acc) * 100) / 100 : null,
+            higher_is_better: true,
+            unit: 'percent',
+            sample_n: nA,
+            status: meanAcc == null ? 'insufficient_data' : meanAcc - band.acc > 1.5 ? 'above' : meanAcc - band.acc < -1.5 ? 'below' : 'on_par',
+          },
+          {
+            id: 'blunder_rate',
+            label: 'Blunders / game',
+            player_value: 1.45,
+            cohort_value: band.blunders,
+            delta: Math.round((1.45 - band.blunders) * 100) / 100,
+            higher_is_better: false,
+            unit: 'per_game',
+            sample_n: nA,
+            status: 1.45 - band.blunders < -0.2 ? 'above' : 1.45 - band.blunders > 0.2 ? 'below' : 'on_par',
+          },
+          {
+            id: 'conversion',
+            label: 'Conversion (+3)',
+            player_value: plus3 && plus3.games > 0 ? Math.round(plus3.win_rate * 10000) / 100 : null,
+            cohort_value: band.conv,
+            delta: plus3 && plus3.games > 0 ? Math.round((plus3.win_rate * 100 - band.conv) * 100) / 100 : null,
+            higher_is_better: true,
+            unit: 'percent',
+            sample_n: plus3?.games ?? 0,
+            status: !plus3 || plus3.games === 0 ? 'insufficient_data' : plus3.win_rate * 100 - band.conv > 4 ? 'above' : plus3.win_rate * 100 - band.conv < -4 ? 'below' : 'on_par',
+          },
+          {
+            id: 'clock_trouble',
+            label: 'Clock trouble',
+            player_value: 34.0,
+            cohort_value: band.clock,
+            delta: Math.round((34.0 - band.clock) * 100) / 100,
+            higher_is_better: false,
+            unit: 'percent',
+            sample_n: nA,
+            status: 34.0 - band.clock < -4 ? 'above' : 34.0 - band.clock > 4 ? 'below' : 'on_par',
+          },
+        ],
+      }
+    : null;
+
+  const skill_profile: SkillProfile | null = nA >= 5
+    ? (() => {
+        const provisional = nA < MIN_N;
+        const axis = (id: SkillProfile['axes'][number]['id'], label: string, scoreVal: number, sampleN: number, unitLabel: string, detail: string) => ({
+          id,
+          label,
+          score: scoreVal,
+          estimated_elo: Math.round(600 + scoreVal * 18),
+          cohort_score: peerScore,
+          provisional: provisional || sampleN < MIN_N,
+          sample_n: sampleN,
+          sample_unit: unitLabel,
+          detail,
+        });
+        const axes = [
+          axis('openings', 'Openings', Math.min(95, Math.round((phaseAccuracy(86.4) - 22) * 10) / 10), nA, 'games', `${phaseAccuracy(86.4).toFixed(1)}% mean opening accuracy`),
+          axis('tactics', 'Tactics', 54.0, nA, 'games', `55% tactics found · ${phaseAccuracy(78.2).toFixed(1)}% middlegame acc`),
+          axis('blunder_control', 'Blunder Control', 46.5, nA, 'games', `1.45 blunders/game`),
+          axis('conversion', 'Conversion', 43.0, plus3?.games ?? 0, 'winning games', plus3 ? `${Math.round(plus3.score_rate * 100)}% scored from +3 (${plus3.wins}W-${plus3.draws}D-${plus3.losses}L)` : 'No winning positions yet'),
+          axis('clock', 'Clock', 39.5, nA, 'timed games', `34% scramble games · ${Math.round(losses * 0.28)} of ${losses} losses on time`),
+        ];
+        const overallScore = Math.round((axes.reduce((a, x) => a + (x.score ?? 0), 0) / axes.length) * 10) / 10;
+        return {
+          provisional,
+          games_analysed: nA,
+          established_threshold: MIN_N,
+          overall_score: overallScore,
+          overall_elo: Math.round(600 + overallScore * 18),
+          axes,
+        };
+      })()
+    : null;
+
+  const coach_brief: CoachBrief | null = nA > 0
+    ? nA < 5
+      ? {
+          headline: `Provisional coach brief (${nA}/${MIN_N} games)`,
+          narrative: `Early snapshot from ${nA} analysed ${nA === 1 ? 'game' : 'games'}${meanAcc != null ? ` averaging ${meanAcc.toFixed(1)}% accuracy` : ''}. Analyse ${5 - nA} more ${5 - nA === 1 ? 'game' : 'games'} to unlock your provisional 5-axis Skill Profile and peer benchmark, and ${MIN_N - nA} more for statistically established findings.`,
+          provisional: true,
+          top_strength: null,
+          top_bottleneck: null,
+          next_focus: `Analyse ${5 - nA} more games to unlock your 5-axis profile`,
+        }
+      : {
+          headline: nA < MIN_N ? `Provisional coach brief (${nA}/${MIN_N} games)` : 'Coach brief',
+          narrative: `${nA < MIN_N ? `From a provisional sample of ${nA} analysed games` : `Across ${nA} analysed games`} (${meanAcc != null ? `${meanAcc.toFixed(1)}% accuracy, ` : ''}vs typical ${band.label}s), your strongest axis is Openings (${Math.round(skill_profile!.axes[0]!.score ?? 64)}/100, ~${skill_profile!.axes[0]!.estimated_elo} est.). ${focus[0] ? `Your top bottleneck is "${focus[0].headline}"${focus[0].rating_points ? ` (about +${Math.round(focus[0].rating_points)} rating upside)` : ''}, with Clock trailing at 40/100.` : 'Your main room to grow is Clock (40/100).'} Next focus: ${focus[0]?.action.split('. ')[0] ?? 'Tighten pre-move blunder checks and clock pacing'}.`,
+          provisional: nA < MIN_N,
+          top_strength: `Openings (${Math.round(skill_profile!.axes[0]!.score ?? 64)}/100)`,
+          top_bottleneck: focus[0] ? `${focus[0].headline}${focus[0].rating_points ? ` (~+${Math.round(focus[0].rating_points)} rating)` : ''}` : 'Clock (40/100)',
+          next_focus: focus[0]?.action.split('. ')[0] ?? 'Tighten pre-move blunder checks and clock pacing',
+        }
+    : null;
+
   const dates = facts.map((f) => f.t);
   return {
     generated_at: now,
@@ -484,6 +728,12 @@ export function buildPreviewInsights(
     focus,
     principles,
     brilliants,
+    skill_profile,
+    cohort,
+    tactics_motifs,
+    conversion_ladder,
+    game_bands,
+    coach_brief,
     trends: {
       accuracy,
       rating,
@@ -527,15 +777,15 @@ export function buildPreviewInsights(
       },
       splits,
       conversion: {
-        winning_games: Math.round(nA * 0.55),
-        winning_won: Math.round(nA * 0.4),
-        winning_drawn: Math.round(nA * 0.05),
-        winning_lost: Math.round(nA * 0.1),
-        winning_score: Math.round(nA * 0.4) + Math.round(nA * 0.05) / 2,
-        winning_expected_points: nA > 0 ? Math.round(nA * 0.55) * 0.86 : null,
-        losing_games: Math.round(nA * 0.4),
+        winning_games: winningGames,
+        winning_won: winningWon,
+        winning_drawn: winningDrawn,
+        winning_lost: winningLost,
+        winning_score: winningWon + winningDrawn / 2,
+        winning_expected_points: nA > 0 ? winningGames * 0.86 : null,
+        losing_games: losingGames,
         losing_saved_points: Math.round(nA * 0.06),
-        losing_expected_points: nA > 0 ? Math.round(nA * 0.4) * 0.13 : null,
+        losing_expected_points: nA > 0 ? losingGames * 0.13 : null,
       },
     },
     games: briefs,

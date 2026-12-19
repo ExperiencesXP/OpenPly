@@ -95,9 +95,47 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         conversion: detect::conversion::summary(&ctx),
     };
 
+    let summary = summarise(&games);
     let principles = principles::aggregate(&games, reference_ms);
     let brilliants = brilliant_moves(&games);
-    let briefs = briefs(&games, &claims, &trends, &principles, &brilliants);
+    let tactics_motifs = detect::motifs::aggregate(&games);
+    let conversion_ladder = detect::ladders::compute(&games);
+    let game_bands = detect::quality::compute(&games);
+    let cohort = crate::cohort::benchmark(
+        &games,
+        summary.mean_accuracy,
+        &trends.time,
+        &conversion_ladder,
+    );
+    let skill_profile = detect::skill_profile::compute(
+        &games,
+        &summary,
+        &trends.time,
+        &trends.conversion,
+        &conversion_ladder,
+        &tactics_motifs,
+    );
+    let coach_brief = detect::brief::build(
+        analysed.len() as u32,
+        &summary,
+        skill_profile.as_ref(),
+        cohort.as_ref(),
+        &claims,
+        &focus,
+        &tactics_motifs,
+        &conversion_ladder,
+        &game_bands,
+    );
+    let briefs = briefs(
+        &games,
+        &claims,
+        &trends,
+        &principles,
+        &brilliants,
+        &tactics_motifs,
+        &conversion_ladder,
+        &game_bands,
+    );
 
     InsightsReport {
         generated_at: meta.generated_at,
@@ -112,11 +150,17 @@ pub fn compute(mut games: Vec<GameFacts>, filter: &InsightsFilter, meta: Meta) -
         archive_total: meta.archive_total,
         unanalysed_ids,
         min_established_n: MIN_ESTABLISHED_N,
-        summary: summarise(&games),
+        summary,
         claims,
         focus,
         principles,
         brilliants,
+        skill_profile,
+        cohort,
+        tactics_motifs,
+        conversion_ladder,
+        game_bands,
+        coach_brief,
         trends,
         games: briefs,
     }
@@ -140,13 +184,17 @@ fn brilliant_moves(games: &[GameFacts]) -> Vec<BrilliantMove> {
     out.into_iter().cloned().collect()
 }
 
-/// Labels for every game the UI can link to from a claim or an opening row.
+/// Labels for every game the UI can link to from a claim, opening, motif, ladder, or quality band.
+#[allow(clippy::too_many_arguments)]
 fn briefs(
     games: &[GameFacts],
     claims: &[Claim],
     trends: &Trends,
     principles: &[PrincipleInsight],
     brilliants: &[BrilliantMove],
+    tactics_motifs: &[TacticsMotifRow],
+    conversion_ladder: &ConversionLadder,
+    game_bands: &[GameQualityBand],
 ) -> std::collections::BTreeMap<String, GameBrief> {
     let by_id: std::collections::HashMap<&str, &GameFacts> =
         games.iter().map(|g| (g.id.as_str(), g)).collect();
@@ -164,6 +212,19 @@ fn briefs(
     }
     for m in brilliants {
         wanted.insert(m.game_id.as_str());
+    }
+    for m in tactics_motifs {
+        wanted.extend(m.examples.iter().map(|e| e.game_id.as_str()));
+    }
+    for rung in conversion_ladder
+        .ahead
+        .iter()
+        .chain(conversion_ladder.behind.iter())
+    {
+        wanted.extend(rung.examples.iter().map(|e| e.game_id.as_str()));
+    }
+    for band in game_bands {
+        wanted.extend(band.example_ids.iter().map(String::as_str));
     }
     wanted
         .into_iter()
