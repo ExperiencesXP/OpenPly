@@ -256,6 +256,6 @@ export function drawSkillRadar(axes: RadarAxisInput[], cohortLabel?: string | nu
     })
     .join('');
 
-  const aria = `5-axis Skill Profile: ${axes.map((a) => `${a.label} ${a.score != null ? Math.round(a.score) : 'unavailable'}`).join(', ')}${cohortLabel ? `, compared to typical ${cohortLabel}s` : ''}`;
+  const aria = tr('insights.radarDescription', { value: axes.map((a) => `${a.label} ${a.score != null ? Math.round(a.score) : tr('insights.unavailable')}`).join(', '), value2: cohortLabel ? tr('insights.radarComparison', { cohortLabel }) : '' });
   return `<svg class="dna-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(aria)}">${rings}${spokes}${cohortPoly}${playerPoly}${dots}${labels}</svg>`;
 }

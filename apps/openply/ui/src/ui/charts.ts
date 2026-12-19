@@ -1,3 +1,4 @@
+import { documentLanguage, t as tr } from '../i18n';
 import { isKeyClass, type Game, type MoveClass, type PlyAnalysis } from '../data/types';
 import { evenPaceRemaining, formatClock, hasClockData } from '../logic/clock';
 import { formatScore, scoreToWinPct, toWhitePov } from '../logic/evalmath';
@@ -128,7 +129,7 @@ export class EvalGraph extends Chart {
     const analysis = s.bundle.analysis;
     this.total = totalPlies(s);
     const spoiler = isSpoilerHidden(s);
-    const key = `${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${spoiler}|${JSON.stringify(s.settings.class_labels)}`;
+    const key = `${documentLanguage()}|${s.gameId}|${analysisRev(analysis)}|${w}|${h}|${s.settings.cloud_evals}|${s.guess?.uci === null}|${spoiler}|${JSON.stringify(s.settings.class_labels)}`;
     const graded = hasEngineAnalysis(s.bundle);
     const cloud = graded ? null : s.cloudPreview;
     const local = graded ? null : s.positionPreviews;
@@ -158,7 +159,7 @@ export class EvalGraph extends Chart {
         ? `${points[ply - 1] ? 'L' : 'M'}${point.x},${point.y}` : '').join(' ');
       const dots = points.map((point) => point
         ? `<circle class="g-preview-dot" cx="${point.x}" cy="${point.y}" r="3"/>` : '').join('');
-      const label = spoiler ? 'Spoiler-free · evaluation hidden' : hidden ? 'Evaluation hidden' : dots ? 'Position evaluations' : 'No evaluation yet';
+      const label = spoiler ? tr('summary.spoilerHidden') : hidden ? tr('summary.evaluationHidden') : dots ? tr('summary.positionEvaluations') : tr('summary.noEvaluation');
       this.describe = (ply) => {
         const result = scores[ply];
         return result ? `${result.source} · ${formatScore(result.score)}` : '';
@@ -196,12 +197,12 @@ export class EvalGraph extends Chart {
             })
             .join('');
     this.describe = (ply) => {
-      if (ply === 0) return 'Start position';
+      if (ply === 0) return tr('summary.startPosition');
       const p = plies[ply - 1];
       if (!p) return '';
-      return `${moveLabel(p)} \u00b7 ${classLabel(s.settings, p.class)} \u00b7 ${formatScore(toWhitePov(p.score_after, p.color))}`;
+      return `${moveLabel(p)} · ${classLabel(s.settings, p.class)} · ${formatScore(toWhitePov(p.score_after, p.color))}`;
     };
-    this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Evaluation graph. White advantage is the light area; click or drag to jump to a move.">
+    this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${tr('summary.graphDescription')}">
       <rect class="g-bg" width="${w}" height="${h}" rx="6"/>
       <path class="g-area" d="${area}"/>
       <line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
@@ -230,7 +231,7 @@ export class ClockStrip extends Chart {
     this.total = totalPlies(s);
     this.w = w;
     this.h = h;
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${w}|${h}|${s.layout.mode}`;
+    const key = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${w}|${h}|${s.layout.mode}`;
     if (key !== this.key) {
       this.key = key;
       this.build(s, game, w, h);
@@ -262,19 +263,19 @@ export class ClockStrip extends Chart {
       .map((p) => `<line class="c-onset" x1="${this.x(p.ply)}" x2="${this.x(p.ply)}" y1="0" y2="${h}"/>`)
       .join('');
     this.describe = (ply) => {
-      if (ply === 0) return `Both clocks ${formatClock(init)}`;
+      if (ply === 0) return tr('summary.bothClocks', { value: formatClock(init) });
       const m = game.moves[ply - 1];
       const p = plies[ply - 1] as PlyAnalysis | undefined;
       if (!m) return '';
-      return p ? `${moveLabel(p)} · ${formatClock(m.clock_ms)} left` : `${m.san} · ${formatClock(m.clock_ms)} left`;
+      return p ? tr('summary.moveTimeLeft', { value: moveLabel(p), value2: formatClock(m.clock_ms) }) : tr('summary.timeLeft', { san: m.san, value: formatClock(m.clock_ms) });
     };
     const legend = small
       ? ''
-      : `<g class="c-legend"><circle cx="${w - 150}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 143}" y="13">White</text><circle cx="${w - 100}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 93}" y="13">Black</text><line x1="${w - 52}" x2="${w - 40}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 36}" y="13">Even</text></g>`;
+      : `<g class="c-legend"><circle cx="${w - 182}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 175}" y="13">${tr('summary.white')}</text><circle cx="${w - 116}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 109}" y="13">${tr('summary.black')}</text><line x1="${w - 56}" x2="${w - 44}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 40}" y="13">${tr('summary.evenPace')}</text></g>`;
     const labels = small
       ? ''
       : `<text class="c-axis" x="6" y="${(pad + 9).toFixed(0)}">${formatClock(init)}</text><text class="c-axis" x="6" y="${h - 4}">0:00</text>`;
-    this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Clock strip: remaining time for both players with the even-pace reference line">
+    this.svgHost.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${tr('summary.clockDescription')}">
       <rect class="c-bg" width="${w}" height="${h}" rx="6"/>
       <rect class="c-low" x="0" y="${y60.toFixed(1)}" width="${w}" height="${Math.max(0, h - y60).toFixed(1)}"/>
       <rect class="c-scramble" x="0" y="${y10.toFixed(1)}" width="${w}" height="${Math.max(0, h - y10).toFixed(1)}"/>
