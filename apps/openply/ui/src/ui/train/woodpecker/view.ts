@@ -123,7 +123,7 @@ class WoodpeckerView {
       const set = await this.deps.source.createWoodpecker!(options);
       if (this.disposed) return;
       this.busy = false;
-      this.sets.unshift(set);
+      this.sets = [set, ...this.sets];
       this.start(set);
     } catch (error) {
       if (!this.disposed) status.textContent = String(error);

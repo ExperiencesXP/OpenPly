@@ -2570,6 +2570,54 @@ mod tests {
     }
 
     #[test]
+    fn shield_uses_the_owned_mistake_and_the_reviews_coach_note() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let mut analysis = backend.get_analysis(id).unwrap();
+        let ply = &mut analysis.plies[2];
+        ply.class = openply_core::MoveClass::Blunder;
+        ply.ep_loss = 0.4;
+        ply.best_uci = Some("e2e4".into());
+        ply.best_pv = vec!["e2e4".into()];
+        lock(&backend.archive).put_analysis(&analysis).unwrap();
+
+        let drills = backend.blunder_shield(1).unwrap();
+        assert_eq!(drills.len(), 1);
+        assert_eq!(drills[0].game_id, id);
+        assert_eq!(drills[0].ply, 3);
+        assert_eq!(drills[0].trap, "g2g4");
+        assert_eq!(drills[0].safe, "e2e4");
+        assert_eq!(drills[0].refutation, ["d8h4"]);
+        assert_eq!(drills[0].note, backend.get_coach_notes(id).unwrap()[2]);
+
+        backend
+            .set_game_owner_override(id, Some(OwnerSide::Black))
+            .unwrap();
+        assert!(backend.blunder_shield(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn woodpecker_command_payloads_round_trip_across_a_restart() {
+        let (dir, backend) = backend();
+        let set = backend.create_woodpecker(serde_json::from_value(serde_json::json!({
+            "source": "lichess", "size": 25, "themes": [], "min_rating": null, "max_rating": null
+        })).unwrap()).unwrap();
+        let progress = serde_json::from_value(serde_json::json!({
+            "set_id": set.id, "cycle": 1, "slot": 0, "elapsed_ms": 4500, "step": 0, "solved": false
+        }))
+        .unwrap();
+        let saved = backend.save_woodpecker(progress).unwrap();
+        drop(backend);
+        let reopened = backend_at(&archive_in(dir.path()));
+        let resumed = reopened.woodpecker_sets().unwrap().remove(0);
+        assert_eq!(resumed.id, set.id);
+        assert_eq!(resumed.puzzle, saved.puzzle);
+        assert_eq!(resumed.cycles[0].elapsed_ms, 4500);
+        assert_eq!(resumed.cycles[0].completed, 1);
+        assert_eq!(resumed.cycles[0].solved, 0);
+    }
+
+    #[test]
     fn the_bundle_round_trips_all_five_parts() {
         let (_dir, backend, game) = with_fixture_game();
         let bundle = backend.get_bundle(game.id.as_str()).unwrap();
