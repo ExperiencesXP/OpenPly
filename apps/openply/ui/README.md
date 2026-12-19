@@ -19,6 +19,41 @@ npm run build        # tsc --noEmit && vite build -> dist/
 Desktop build (embeds `dist/`): `cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bundle`.
 Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 
+## Import a board from a screenshot
+
+On Analysis, in the Board Editor or on Import, choose **From screenshot / paste image**,
+drop a PNG or JPEG, or paste a clipboard image with Ctrl+V. Use a straight screenshot with
+the whole 8×8 board visible. Recognition works best with flat boards and cburnett pieces.
+Unusual themes, arrows, highlights and small boards can confuse it.
+
+Review the pieces in the editor. Click an amber label to substitute the suggested piece
+(uppercase for White, lowercase for Black) or × to clear that square. Drag a palette piece
+to make any other correction. **Switch sides** changes which colour is at the bottom of the
+source image. Check the turn and castling rights, which default to White and none. Choose
+**Analyse locally** once the position is valid. Saved studies retain that local-only setting.
+
+Image pixels stay in memory. The UI fetches `src/assets/board.onnx` from its own assets on
+first use, checks its SHA-256, and runs a single batch in ONNX Runtime Web. The desktop
+package includes the model and WASM for offline use. If either is unavailable, the editor
+reports that it used local piece templates. See `tools/train-board.py` to rebuild the model.
+
+## Share an Insights recap
+
+Select a period, speed and colour in Insights, then choose **Share recap card**. The preview,
+clipboard image and 2400 × 1600 PNG use the same local report. No account names are included.
+The menu offers rolling periods, the last twelve calendar months and ten calendar years,
+including the current month and year.
+
+Ratings are the highest and most recent recorded owner ratings in the selection. Filter by
+speed to isolate a time control. The opening uses the highest lower confidence bound on
+score among opening families. Strongest and weakest compare phase accuracy or, when phase
+data is scarce, the share of moves following established principles. Most improved compares
+the positive changes in accuracy and principle adherence from Insights. A brilliant mate
+takes priority over check, then higher game accuracy breaks ties. Missing metrics show a dash.
+
+Run `node tools/board-recap-smoke.mjs` after building to exercise the importer and PNG export
+in Playwright Chromium. Set `CHROMIUM_PATH` to use an installed Chromium binary.
+
 ## Solving puzzles
 
 Play on the board or enter a move in SAN (`Nf3`) or coordinates (`g1f3`). Outside Puzzle Rush,

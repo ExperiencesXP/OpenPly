@@ -22,7 +22,7 @@ file to match.
 ## Frontend (JavaScript and WebAssembly shipped in the app)
 
 These are the runtime dependencies of `apps/openply/ui` (`npm ls --omit=dev`). Development-only
-tools (Vite, TypeScript, Vitest, Playwright, axe-core, the Tauri CLI) are not shipped.
+tools (Vite, TypeScript, Vitest, Playwright, pngjs, axe-core, the Tauri CLI) are not shipped.
 
 | Package | Version | Licence | Copyright / upstream |
 | --- | --- | --- | --- |
