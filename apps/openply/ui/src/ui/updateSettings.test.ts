@@ -70,13 +70,12 @@ function settings(patch: Partial<ReviewSettings> = {}): ReviewSettings {
 }
 
 describe('updateSettings', () => {
-  it('defaults to Branch mode on main with startup check off', () => {
+  it('defaults to Releases mode with startup check off', () => {
     const html = updaterSection(settings(), baseState());
     expect(html).toContain('OpenPly v0.1.0');
     expect(html).toContain('main · 5b8b12a');
-    expect(html).toContain('data-action="setUpdateMode" data-value="branch" aria-pressed="true"');
-    expect(html).toContain('data-action="setUpdateMode" data-value="releases" aria-pressed="false"');
-    expect(html).toContain('value="main"');
+    expect(html).toContain('data-action="setUpdateMode" data-value="releases" aria-pressed="true"');
+    expect(html).toContain('data-action="setUpdateMode" data-value="branch" aria-pressed="false"');
     expect(html).toContain('aria-checked="false" aria-label="Check for updates on startup"');
   });
 
@@ -239,7 +238,7 @@ describe('updateSettings', () => {
         error: null,
       },
     });
-    const html = updaterSection(settings(), baseState({ status }));
+    const html = updaterSection(settings({ update_mode: 'branch' }), baseState({ status }));
     expect(html).toContain('Ready to install');
     expect(html).toContain('data-action="installUpdate" data-primary');
     expect(html).toContain('OpenPly_0.1.0_x64-setup.exe');
@@ -249,7 +248,7 @@ describe('updateSettings', () => {
     const status = baseStatus();
     status.job = { ...status.job, phase: 'ready_to_install', mode: 'branch', target_label: 'main @ abc1234' };
     const view = baseState({ status });
-    const other = updaterSection(settings({ update_branch: 'dev' }), view);
+    const other = updaterSection(settings({ update_mode: 'branch', update_branch: 'dev' }), view);
     expect(other).not.toContain('data-action="installUpdate"');
     expect(other).toContain('Build dev');
     const releases = settings({ update_mode: 'releases' });

@@ -88,7 +88,7 @@ function formatDate(iso: string | null | undefined): string | null {
 }
 
 function effectiveMode(s: ReviewSettings): UpdateMode {
-  return s.update_mode === 'releases' ? 'releases' : 'branch';
+  return s.update_mode === 'branch' ? 'branch' : 'releases';
 }
 
 function effectiveBranch(s: ReviewSettings): string {

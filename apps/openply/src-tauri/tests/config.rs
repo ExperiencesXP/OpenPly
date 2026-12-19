@@ -120,19 +120,41 @@ fn the_icon_files_the_config_names_exist() {
         .expect("bundle.icon must be a list");
     assert!(!icons.is_empty());
     let dir = manifest_dir();
-    for icon in icons {
-        let path = dir.join(icon.as_str().expect("icon paths are strings"));
+    let listed: Vec<&str> = icons
+        .iter()
+        .map(|icon| icon.as_str().expect("icon paths are strings"))
+        .collect();
+    for required in [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.icns",
+        "icons/icon.ico",
+        "icons/icon.png",
+    ] {
+        assert!(
+            listed.contains(&required),
+            "bundle.icon is missing required {required}"
+        );
+    }
+    for icon in listed {
+        let path = dir.join(icon);
         assert!(path.is_file(), "missing icon {}", path.display());
     }
 }
 
-/// The CSP closes the injection sinks the app never uses (plugins, `<base>`, form posts) and does
-/// not allow the asset protocol, which the shell does not enable.
+/// The CSP closes the injection sinks the app never uses (plugins, frames, `<base>`, form posts)
+/// and does not allow the asset protocol, which the shell does not enable.
 #[test]
 fn the_csp_closes_unused_sinks() {
     let config = config();
     let csp = config["app"]["security"]["csp"].as_str().unwrap();
-    for directive in ["object-src 'none'", "base-uri 'self'", "form-action 'none'"] {
+    for directive in [
+        "object-src 'none'",
+        "frame-src 'none'",
+        "base-uri 'self'",
+        "form-action 'none'",
+    ] {
         assert!(csp.contains(directive), "missing {directive}: {csp}");
     }
     assert!(!csp.contains("asset:"), "{csp}");

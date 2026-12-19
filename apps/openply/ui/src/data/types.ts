@@ -417,7 +417,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,
-  update_mode: 'branch',
+  update_mode: 'releases',
   update_branch: 'main',
   update_check_on_startup: false,
 };

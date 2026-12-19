@@ -178,6 +178,34 @@ points at a binary that exists; a manifest whose executable moved is reported as
 on the window and the page never sees the `drop` event, so the Import screen's drop target would
 silently do nothing. The file picker works either way.
 
+## Security, CSP and capabilities
+
+`app.withGlobalTauri` is `false` so only bundled ES modules using `@tauri-apps/api` can call the
+IPC bridge. `capabilities/default.json` grants least-privilege access strictly to the `"main"`
+window:
+
+- `core:default`: Tauri core APIs (events for `analysis-progress`, `analysis-queue`,
+  `sync-progress`, `deep-link`, and `updater-status`).
+- `deep-link:default`: read-only `allow-get-current` only (it does not grant `register` or
+  `unregister`). Incoming `openply://` links are parsed and validated in Rust (`src/deeplink.rs`)
+  before anything reaches the webview.
+
+Every directive in `app.security.csp` is required:
+
+| Directive | Reason |
+| --- | --- |
+| `default-src 'self'` | Restricts all loads to the bundled app origin by default. |
+| `script-src 'self' 'wasm-unsafe-eval'` | Required to compile and run the bundled `onnxruntime-web` and `phonemizer` (eSpeak NG) WebAssembly modules for read-aloud. Plain `'unsafe-eval'` and inline scripts remain blocked. |
+| `worker-src 'self' blob:` | Required for Vite/module dedicated web workers (`src/tts/worker.ts`) and bundled WASM worker spawning. |
+| `img-src 'self' data:` | Bundled artwork plus `data:` PNG URLs for the share-card preview (`src/ui/shareImage.ts`). |
+| `style-src 'self' 'unsafe-inline'` | Dynamic inline `style` attributes for progress widths, board piece transforms, `--cls` custom properties, and bundled cburnett SVG styling. |
+| `font-src 'self' data:` | Bundled fonts and any inlined `data:` font faces. |
+| `connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost` | `'self'` allows the speech worker to fetch bundled `.wasm` files from the app origin; `ipc:` / `http://ipc.localhost` carry Tauri IPC; `openply-voice:` / `http://openply-voice.localhost` serve verified local neural voice files registered in `src/lib.rs` (`src/voice_models.rs`). |
+| `object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'` | Closes unused plugin, iframe, `<base>` injection, and form submission sinks. |
+
+`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless`
+provide cross-origin isolation for the webview.
+
 ## Tests
 
 `cargo test -p openply-app` runs the command surface against a temp archive, the worker against a

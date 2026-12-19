@@ -1729,7 +1729,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   async updaterCheck(mode?: UpdateMode, branch?: string): Promise<UpdateCheckResult> {
     const s = await this.getSettings();
-    const effectiveMode = mode ?? s.update_mode ?? 'branch';
+    const effectiveMode = mode ?? s.update_mode ?? 'releases';
     const effectiveBranch = (branch ?? s.update_branch ?? 'main').trim() || 'main';
     let result: UpdateCheckResult;
     if (effectiveMode === 'releases') {
@@ -1769,7 +1769,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   async updaterStart(mode?: UpdateMode, branch?: string): Promise<UpdaterStatus> {
     const s = await this.getSettings();
-    const effectiveMode = mode ?? s.update_mode ?? 'branch';
+    const effectiveMode = mode ?? s.update_mode ?? 'releases';
     const effectiveBranch = (branch ?? s.update_branch ?? 'main').trim() || 'main';
     if (effectiveMode === 'releases') {
       throw new Error('No releases have been published yet.');

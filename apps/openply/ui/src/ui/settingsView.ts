@@ -646,7 +646,7 @@ export class SettingsView {
   private async checkUpdates(): Promise<void> {
     if (!this.deps.source.updaterCheck) return;
     const st = this.deps.ctl.store.state.settings;
-    const mode: UpdateMode = st.update_mode === 'releases' ? 'releases' : 'branch';
+    const mode: UpdateMode = st.update_mode === 'branch' ? 'branch' : 'releases';
     const branch = await this.resolveTypedBranch(mode);
     if (!branch) return;
     this.update = { ...this.update, checking: true, error: null, msg: null };
@@ -672,7 +672,7 @@ export class SettingsView {
   private async startUpdate(): Promise<void> {
     if (!this.deps.source.updaterStart) return;
     const st = this.deps.ctl.store.state.settings;
-    const mode: UpdateMode = st.update_mode === 'releases' ? 'releases' : 'branch';
+    const mode: UpdateMode = st.update_mode === 'branch' ? 'branch' : 'releases';
     const branch = await this.resolveTypedBranch(mode);
     if (!branch) return;
     this.update = { ...this.update, error: null, msg: null };
