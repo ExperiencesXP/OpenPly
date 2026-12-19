@@ -117,6 +117,15 @@ fn filters_reach_the_archive_query() {
         },
     );
     assert!(since.games_considered > 0 && since.games_considered < 60);
+    let earlier = report_for(
+        &archive,
+        &InsightsFilter {
+            until_ms: Some(T0 + 300 * DAY - 1),
+            ..InsightsFilter::default()
+        },
+    );
+    assert_eq!(earlier.games_considered + since.games_considered, 60);
+    assert!(earlier.summary.peak_rating >= earlier.summary.current_rating);
 }
 
 #[test]

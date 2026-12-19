@@ -144,7 +144,8 @@ export function buildPreviewInsights(
   const facts = all
     .filter((f) => !filter.speed || f.speed === filter.speed)
     .filter((f) => !filter.color || f.color === filter.color)
-    .filter((f) => !filter.since_ms || f.t >= filter.since_ms)
+    .filter((f) => filter.since_ms == null || f.t >= filter.since_ms)
+    .filter((f) => filter.until_ms == null || f.t <= filter.until_ms)
     .map((f) => (mode === 'unanalysed' ? { ...f, analysed: false } : f))
     .sort((a, b) => b.t - a.t || a.id.localeCompare(b.id));
   if (mode === 'few') {
@@ -471,6 +472,8 @@ export function buildPreviewInsights(
       draws,
       losses,
       score: decided.length ? (wins + draws / 2) / decided.length : null,
+      peak_rating: facts.reduce<number | null>((peak, f) => f.rating == null ? peak : Math.max(peak ?? 0, f.rating), null),
+      current_rating: facts.find((f) => f.rating != null)?.rating ?? null,
       mean_accuracy: meanAcc,
       recent_accuracy: avg(recent),
       previous_accuracy: avg(previous),

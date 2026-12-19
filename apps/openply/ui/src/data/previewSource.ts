@@ -1029,7 +1029,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const scoped = this.games.filter((g) =>
       (!filter.platform || g.platform === filter.platform) &&
       (!filter.speed || this.speedOf(g) === filter.speed) &&
-      (!filter.since_ms || g.startedAt >= filter.since_ms) &&
+      (filter.since_ms == null || g.startedAt >= filter.since_ms) &&
+      (filter.until_ms == null || g.startedAt <= filter.until_ms) &&
       (!filter.color || this.colourOf(g) === filter.color),
     );
     const attributed = scoped.filter((g) => this.colourOf(g) !== null);
