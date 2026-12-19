@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TrainSectionDeps } from './registry';
+import { mountWoodpecker } from './woodpecker/view';
+import { mountBlunderShield } from './blunder-shield/view';
 import { mountCalculation } from './calculation/view';
 import { mountClockTrainer } from './clock/view';
 import { mountPractice } from './practice/view';
@@ -58,6 +60,8 @@ const sections = [
   ['Calculation', mountCalculation],
   ['Clock', mountClockTrainer],
   ['Practice', mountPractice],
+  ['Woodpecker Method', mountWoodpecker],
+  ['Blunder Shield', mountBlunderShield],
 ] as const;
 
 describe('Train sections release the shared host when unmounted', () => {

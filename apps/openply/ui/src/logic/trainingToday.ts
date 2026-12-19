@@ -79,14 +79,50 @@ async function examplePosition(source: AppSource, focus?: TrainingFocus): Promis
   return null;
 }
 
+const shieldDay = 'openply.blunderShield.lastDay';
+
+export function markShieldPlayed(): void {
+  try { localStorage.setItem(shieldDay, new Date().toDateString()); } catch { /* Storage may be disabled. */ }
+}
+
+function shieldPlayedToday(): boolean {
+  try { return localStorage.getItem(shieldDay) === new Date().toDateString(); } catch { return false; }
+}
+
+let requestedSet: number | undefined;
+export function requestWoodpecker(id: number): void {
+  requestedSet = id;
+}
+
+export function takeWoodpeckerRequest(): number | undefined {
+  const id = requestedSet;
+  requestedSet = undefined;
+  return id;
+}
+
+/** One attempt per local day, per set. A newly rolled cycle still counts yesterday's work. */
+async function dailyDrills(source: AppSource) {
+  const [sets, shield] = await Promise.all([
+    source.woodpeckerSets?.().catch(() => []) ?? [],
+    shieldPlayedToday() ? [] : source.blunderShield?.(1).catch(() => []) ?? [],
+  ]);
+  const today = new Date().toDateString();
+  return {
+    shieldDue: shield.length > 0,
+    woodpeckerDue: sets.filter((set) => !set.cycles.some((cycle) =>
+      cycle.last_played !== null && new Date(cycle.last_played).toDateString() === today)),
+  };
+}
+
 export async function planToday(source: AppSource, focus?: TrainingFocus) {
-  const [repertoires, puzzles, lessons, overview, insights, position] = await Promise.all([
+  const [repertoires, puzzles, lessons, overview, insights, position, drills] = await Promise.all([
     source.practiceRepertoires(),
     source.listPuzzles({ source: 'game', due_before: Date.now(), include_unseen: true, limit: 1000 }),
     source.practiceLessons(),
     source.practiceOverview(),
     focus ? Promise.resolve(null) : source.getInsights({}).catch(() => null),
     examplePosition(source, focus),
+    dailyDrills(source),
   ]);
   const reviews = await Promise.all(repertoires.map((repertoire) => source.practiceDueReviews(repertoire.id)));
   const openingItems = repertoires.flatMap((repertoire, index) => groupReviews(repertoire, reviews[index] ?? []));
@@ -119,6 +155,7 @@ export async function planToday(source: AppSource, focus?: TrainingFocus) {
   }
   return {
     exercises,
+    ...drills,
     reviewCount: reviews.reduce((sum, items) => sum + items.length, 0),
     puzzleCount: puzzles.length,
     lessonCount: unfinished.length,

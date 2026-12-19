@@ -1,6 +1,8 @@
 import type { Route } from '../../logic/router';
 import './today';
 import './puzzles';
+import './woodpecker';
+import './blunder-shield';
 import './practice';
 import './calculation';
 import './clock';

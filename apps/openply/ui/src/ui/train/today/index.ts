@@ -2,7 +2,7 @@ import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
 import { playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
-import { planToday, takeTodayFocus, type TrainingExercise } from '../../../logic/trainingToday';
+import { planToday, requestWoodpecker, takeTodayFocus, type TrainingExercise } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
 import { trainIcon } from '../icon';
 import { PracticeBoard } from '../practice/board';
@@ -53,6 +53,10 @@ class TodayView {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-today-action]');
     if (!button || this.busy) return;
     switch (button.dataset['todayAction']) {
+      case 'woodpecker':
+        requestWoodpecker(Number(button.dataset['set']));
+        this.deps.go({ name: 'train', section: 'woodpecker' });
+        break;
       case 'start': void this.startExercise(); break;
       case 'next':
         if (this.attempted) this.completed++;
@@ -85,7 +89,14 @@ class TodayView {
         <div><dt>Mistake puzzles ready</dt><dd>${plan.puzzleCount === 1000 ? '1,000+' : plan.puzzleCount}</dd></div>
         <div><dt>Endgame lessons to complete</dt><dd>${plan.lessonCount}</dd></div>
         </dl>
-        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">Start session · ${plan.exercises.length} exercises</button>` : '<p>You’re caught up. New repertoire reviews and mistake puzzles will appear here as they become due.</p>'}
+        ${plan.shieldDue || plan.woodpeckerDue.length ? `<section class="practice-panel"><h3>Daily drills</h3><div class="drill-actions">
+          ${plan.shieldDue ? '<a class="chip-btn" href="#/train/blunder-shield">Blunder Shield · Choose the safe move</a>' : ''}
+          ${plan.woodpeckerDue.map((set) => {
+            const cycle = set.cycles.at(-1)!;
+            return `<button class="chip-btn" data-today-action="woodpecker" data-set="${set.id}">Woodpecker #${set.id} · Cycle ${cycle.cycle} · ${cycle.completed}/${set.options.size}</button>`;
+          }).join('')}
+        </div></section>` : ''}
+        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">Start session · ${plan.exercises.length} exercises</button>` : '<p>New repertoire reviews and mistake puzzles will appear here as they become due.</p>'}
         <p><a href="#/train/practice">Manage repertoire and lessons</a> · <a href="#/train/puzzles">Find puzzles from your mistakes</a></p></section>`;
     } catch (error) {
       if (this.disposed) return;
