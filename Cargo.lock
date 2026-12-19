@@ -2884,6 +2884,7 @@ name = "openply-insights"
 version = "0.1.0"
 dependencies = [
  "openply-analysis",
+ "openply-coach",
  "openply-core",
  "openply-principles",
  "serde",
