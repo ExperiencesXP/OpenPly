@@ -1281,3 +1281,56 @@
   border: 1px solid var(--border);
   vertical-align: middle;
 }
+
+/* Settings → Coach AI: discovered and pinned models */
+.set-row[hidden] {
+  display: none;
+}
+.ca-model-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 520px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.ca-model {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px;
+  font-size: var(--fs-sm);
+}
+.ca-model + .ca-model {
+  border-top: 1px solid var(--border);
+}
+.ca-model-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, monospace);
+}
+.ca-model:not(.is-pinned) .ca-model-name {
+  color: var(--text-muted);
+}
+.ca-model-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.ca-model-add {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  max-width: 520px;
+}
+.ca-model-add .set-input {
+  flex: 1;
+}
