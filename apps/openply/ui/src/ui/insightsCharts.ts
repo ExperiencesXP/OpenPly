@@ -1,5 +1,5 @@
 import type { Series } from '../data/insightsTypes';
-import { formatDayMonth, formatMediumDate, formatMonth } from '../i18n';
+import { formatDayMonth, formatMediumDate, formatMonth, t as tr } from '../i18n';
 
 /**
  * SVG line charts for the Insights screen. Pure: `drawLineChart` returns markup plus the pixel
@@ -115,7 +115,7 @@ export function drawLineChart(series: Series[], o: ChartOptions): ChartDraw {
   const plot = { left: padL, top: padT, right: w - padR, bottom: h - padB };
   const all = series.flatMap((s) => s.points);
   if (all.length === 0) {
-    return { svg: `<svg class="ins-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(o.label)}: no data"></svg>`, points: [], plot };
+    return { svg: `<svg class="ins-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${tr('insights.noData', { label: esc(o.label) })}"></svg>`, points: [], plot };
   }
   let t0 = Infinity;
   let t1 = -Infinity;

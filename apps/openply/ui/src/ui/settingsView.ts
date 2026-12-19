@@ -1,3 +1,4 @@
+import { languageChoice, languages, onLocaleChange, setLanguage, t as tr } from '../i18n';
 import type { AppSource, EngineStatus, LinkHostReport, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
@@ -44,18 +45,18 @@ interface Section {
   after?(): void;
 }
 
-const SECTIONS: [string, string][] = [
-  ['engine', 'Engine'],
-  ['cloud', 'Cloud'],
-  ['analysis', 'Analysis'],
-  ['review', 'Review'],
-  ['voice', 'Voice'],
-  ['appearance', 'Appearance'],
-  ['names', 'Class names'],
-  ['accounts', 'Accounts'],
+const sections = (): [string, string][] => [
+  ['engine', tr('engine.dialog')],
+  ['cloud', tr('settings.cloud')],
+  ['analysis', tr('nav.analysis')],
+  ['review', tr('nav.review')],
+  ['voice', tr('settings.voice')],
+  ['appearance', tr('settings.appearance')],
+  ['names', tr('settings.classNames')],
+  ['accounts', tr('settings.accounts')],
   ['link', 'Ply Link'],
-  ['live', 'During games'],
-  ['updates', 'Updates'],
+  ['live', tr('settings.duringGames')],
+  ['updates', tr('settings.updates')],
 ];
 
 /** Everything configurable: review, engine, accounts, the Ply Link host, during-game opt-in and updates. */
@@ -90,10 +91,10 @@ export class SettingsView {
   ) {
     host.setAttribute('aria-labelledby', 'setTitle');
     host.innerHTML = `
-      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">Settings</h1></div></header>
+      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div></header>
       <div class="view-body set-body">
-        <nav class="set-nav" aria-label="Settings sections">${SECTIONS.map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
-        <div class="set-main" id="setMain">${SECTIONS.map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
+        <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
+        <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
       </div>`;
     const inner = (id: string) => host.querySelector<HTMLElement>(`#set-${id} .set-inner`) as HTMLElement;
     const st = () => deps.ctl.store.state.settings;
@@ -103,19 +104,19 @@ export class SettingsView {
       return JSON.stringify(rest);
     };
     this.sections = [
-      { id: 'engine', title: 'Engine', el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
-      { id: 'cloud', title: 'Cloud evaluations', el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
-      { id: 'analysis', title: 'Analysis', el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
-      { id: 'review', title: 'Review', el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
-      { id: 'voice', title: 'Voice', el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
-      { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },
-      { id: 'names', title: 'Class names', el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
-      { id: 'accounts', title: 'Accounts', el: inner('accounts'), key: () => 'static', html: () => '<section><h3>Accounts</h3><p class="set-hint pad">Linked accounts keep the library in step with chess.com and Lichess.</p><div id="setAcct"></div></section>', after: () => this.mountAccounts() },
+      { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
+      { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
+      { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
+      { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
+      { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
+      { id: 'appearance', title: tr('settings.appearance'), el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st(), this.languageSelector()) },
+      { id: 'names', title: tr('settings.classNames'), el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
+      { id: 'accounts', title: tr('settings.accounts'), el: inner('accounts'), key: () => 'static', html: () => `<section><h3>${tr('settings.accounts')}</h3><p class="set-hint pad">${tr('settings.linkedAccountsKeepTheLibrary')}</p><div id="setAcct"></div></section>`, after: () => this.mountAccounts() },
       { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => this.linkHtml() },
-      { id: 'live', title: 'During games', el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
+      { id: 'live', title: tr('settings.duringGames'), el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
       {
         id: 'updates',
-        title: 'Updates',
+        title: tr('settings.updates'),
         el: inner('updates'),
         key: () => JSON.stringify([
           this.update,
@@ -129,6 +130,17 @@ export class SettingsView {
         after: () => this.scrollUpdateLog(),
       },
     ];
+    onLocaleChange(() => {
+      host.querySelector('#setTitle')!.textContent = tr('nav.settings');
+      host.querySelector('.set-nav')!.setAttribute('aria-label', tr('settings.settingsSections'));
+      for (const [id, label] of sections()) {
+        host.querySelector(`[data-jump="${id}"]`)!.textContent = label;
+        host.querySelector(`#set-${id}-h`)!.textContent = label;
+      }
+      this.keys.clear();
+      this.render();
+      host.querySelector<HTMLSelectElement>('[data-language]')?.focus({ preventScroll: true });
+    });
     this.bind();
     deps.ctl.store.subscribe(() => this.render());
     deps.ctl.voice.onVoicesChanged(() => this.render());
@@ -219,6 +231,13 @@ export class SettingsView {
 
   /* ------------------------------------------------------------------ sections */
 
+  private languageSelector(): string {
+    const options = { auto: tr('settings.systemLanguage'), ...languages };
+    return `<label class="set-row"><span class="set-label">${tr('settings.language')}</span>
+      <select class="voice-select" data-language>${Object.entries(options).map(([code, name]) =>
+        `<option value="${code}"${code === languageChoice() ? ' selected' : ''}>${name}</option>`).join('')}</select></label>`;
+  }
+
   private engineHtml(): string {
     const e = this.engine;
     const s = this.deps.ctl.store.state.settings;
@@ -228,20 +247,20 @@ export class SettingsView {
     const defaultThreads = Math.min(2, maxThreads);
     const threads = Math.max(1, Math.min(maxThreads, s.engine_threads ?? defaultThreads));
     const margin = s.boundary_margin_pct ?? DEFAULT_BOUNDARY_MARGIN_PCT;
-    const label = health === 'missing' ? 'No engine found' : health === 'busy' ? 'Working' : 'Ready';
+    const label = health === 'missing' ? tr('settings.noEngineFound') : health === 'busy' ? tr('settings.working') : tr('engine.status.ready');
     const status = this.engineError
       ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.engineError)}</span></p>`
       : e
         ? `<div class="eng-card is-${health}">
             <span class="eng-dot" aria-hidden="true"></span>
-            <div class="eng-main"><b>${escapeHtml(e.name ?? (e.path ? baseName(e.path) : 'No engine'))}</b><span class="eng-path" title="${escapeHtml(e.path ?? '')}">${escapeHtml(e.path ?? 'OpenPly searches the usual places for Stockfish and other UCI engines.')}</span></div>
+            <div class="eng-main"><b>${escapeHtml(e.name ?? (e.path ? baseName(e.path) : tr('engine.none')))}</b><span class="eng-path" title="${escapeHtml(e.path ?? '')}">${escapeHtml(e.path ?? tr('settings.openplySearchesTheUsualPlaces'))}</span></div>
             <span class="eng-state">${label}</span>
-            <dl class="eng-facts"><div><dt>Threads</dt><dd>${e.threads}</dd></div><div><dt>Hash</dt><dd>${e.hash_mb} MB</dd></div><div><dt>Queued</dt><dd>${e.queued}</dd></div></dl>
+            <dl class="eng-facts"><div><dt>${tr('engine.threads')}</dt><dd>${e.threads}</dd></div><div><dt>${tr('engine.hash')}</dt><dd>${tr('settings.mb', { hash_mb: e.hash_mb })}</dd></div><div><dt>${tr('settings.queued')}</dt><dd>${e.queued}</dd></div></dl>
           </div>`
-        : `<p class="muted" role="status">Looking for the engine</p>`;
+        : `<p class="muted" role="status">${tr('settings.lookingForTheEngine')}</p>`;
     const candidates =
       e && e.candidates.length > 0
-        ? `<div class="eng-list" role="radiogroup" aria-label="Engines found">${e.candidates
+        ? `<div class="eng-list" role="radiogroup" aria-label="${tr('settings.enginesFound')}">${e.candidates
             .map((c) => {
               const on = c.path === e.path;
               return `<button class="eng-opt" role="radio" aria-checked="${on}" data-action="useEngine" data-path="${escapeHtml(c.path)}"><span class="eng-radio" aria-hidden="true"></span><span><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.path)}</small></span></button>`;
@@ -250,37 +269,37 @@ export class SettingsView {
         : '';
     const msg = this.engineMsg ? `<p class="set-msg ${this.engineMsg.ok ? 'is-ok' : 'is-warn'}" role="${this.engineMsg.ok ? 'status' : 'alert'}">${this.engineMsg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(this.engineMsg.text)}</span></p>` : '';
     return `<section>
-      <h3>Engine</h3>
-      <p class="set-hint pad">OpenPly analyses games with a UCI engine running on this computer. Nothing is sent anywhere unless you turn on cloud evaluations in the next section.</p>
+      <h3>${tr('engine.dialog')}</h3>
+      <p class="set-hint pad">${tr('settings.enginePrivacy')}</p>
       ${status}
       ${e && !this.engineError && health === 'missing' ? `<div class="set-row is-stack"><div class="set-text">
-        <span class="set-label">Set up Stockfish</span>
-        <span class="set-hint">OpenPly needs a separate engine for analysis. ${escapeHtml(stockfishSetup(navigator.platform))}</span>
-        <span class="set-hint">Paste the full path below and choose Use this file, or restart OpenPly to search again. Only choose a program you trust. OpenPly runs it to check that it speaks UCI.</span>
+        <span class="set-label">${tr('settings.setUpStockfish')}</span>
+        <span class="set-hint">${tr('settings.openplyNeedsASeparateEngine', { value: escapeHtml(stockfishSetup(navigator.platform)) })}</span>
+        <span class="set-hint">${tr('settings.pasteTheFullPathBelow')}</span>
       </div></div>` : ''}
       ${candidates}
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Choose a UCI executable or select Search automatically to clear a saved path.</span></div>
-        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Comparison engine</span><span class="set-hint">A second UCI engine for side-by-side comparison on the Analysis board. It uses the same depth as the primary engine.</span></div>
-        <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">Comparison engine path</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\\Chess\\lc0\\lc0.exe" spellcheck="false" autocomplete="off" aria-label="Comparison engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>Clear</button></form></div>
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Threads</span><span class="set-hint">More threads analyse faster but use more of your processor, which leaves less for everything else you are doing. The default is ${defaultThreads}; the limit is ${maxThreads}, every core but one. A new count applies from the next game.</span></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.engineFile')}</span><span class="set-hint">${tr('settings.engineFileHelp')}</span></div>
+        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">${tr('settings.enginePath')}</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\Chess\stockfish\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.enginePath')}" /></label><button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>${tr('settings.searchAutomatically')}</button></form></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.comparisonEngine')}</span><span class="set-hint">${tr('settings.comparisonEngineHelp')}</span></div>
+        <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">${tr('settings.comparisonEnginePath')}</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\Chess\lc0\lc0.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.comparisonEnginePath')}" /></label><button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>${tr('settings.clear')}</button></form></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('engine.threads')}</span><span class="set-hint">${tr('settings.moreThreadsAnalyseFasterBut', { defaultThreads, maxThreads })}</span></div>
         <form class="thr" data-form="threads">
-          <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="Engine threads" aria-valuetext="${threads} ${threads === 1 ? 'thread' : 'threads'}" ${maxThreads === 1 ? 'disabled' : ''} />
+          <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="${tr('settings.engineThreads')}" aria-valuetext="${threads} ${threads === 1 ? tr('settings.thread') : tr('settings.threads')}" ${maxThreads === 1 ? 'disabled' : ''} />
           <div class="thr-scale" aria-hidden="true"><span>1</span><span>${maxThreads}</span></div>
-          <div class="thr-side"><span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? 'thread' : 'threads'}${s.engine_threads == null ? ' \u00b7 default' : ''}</span></span>
-            <button class="chip-btn" type="button" data-action="resetThreads" ${s.engine_threads == null ? 'disabled' : ''}>Back to ${defaultThreads}</button></div>
+          <div class="thr-side"><span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? tr('settings.thread') : tr('settings.threads')}${s.engine_threads == null ? ' \u00b7 default' : ''}</span></span>
+            <button class="chip-btn" type="button" data-action="resetThreads" ${s.engine_threads == null ? 'disabled' : ''}>${tr('settings.backTo', { defaultThreads })}</button></div>
         </form></div>
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Search depth per pass</span><span class="set-hint">The three steps of the ladder: fast, deep, maximum. The Depth setting under Analysis picks how far a game climbs; deeper steps take longer and refine the grades.</span></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.searchDepthPerPass')}</span><span class="set-hint">${tr('settings.depthHelp')}</span></div>
         <form class="inline-form depths" data-form="depths">
-          <label class="field num"><span>Fast</span><input name="fast" inputmode="numeric" value="${depths.fast}" aria-label="Fast pass depth" /></label>
-          <label class="field num"><span>Deep</span><input name="deep" inputmode="numeric" value="${depths.deep}" aria-label="Deep pass depth" /></label>
-          <label class="field num"><span>Maximum</span><input name="maximum" inputmode="numeric" value="${depths.maximum}" aria-label="Maximum pass depth" /></label>
-          <button class="chip-btn" type="submit" data-primary>Save depths</button><button class="chip-btn" type="button" data-action="resetDepths" ${s.engine_depths ? '' : 'disabled'}>Reset</button>
+          <label class="field num"><span>${tr('settings.fastLabel')}</span><input name="fast" inputmode="numeric" value="${depths.fast}" aria-label="${tr('settings.fastPassDepth')}" /></label>
+          <label class="field num"><span>${tr('settings.deepLabel')}</span><input name="deep" inputmode="numeric" value="${depths.deep}" aria-label="${tr('settings.deepPassDepth')}" /></label>
+          <label class="field num"><span>${tr('settings.maximumLabel')}</span><input name="maximum" inputmode="numeric" value="${depths.maximum}" aria-label="${tr('settings.maximumPassDepth')}" /></label>
+          <button class="chip-btn" type="submit" data-primary>${tr('settings.saveDepths')}</button><button class="chip-btn" type="button" data-action="resetDepths" ${s.engine_depths ? '' : 'disabled'}>${tr('settings.reset')}</button>
         </form></div>
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">Grade boundary re-check</span><span class="set-hint">Moves whose loss lands this close to a grade cutoff (in expected points) get one deeper search with a fresh hash, so depth jitter cannot flip the grade. Wider re-checks more moves and takes longer; 0 turns it off. Default ${DEFAULT_BOUNDARY_MARGIN_PCT}%, up to ${MAX_BOUNDARY_MARGIN_PCT}%.</span></div>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.gradeBoundaryReCheck')}</span><span class="set-hint">${tr('settings.boundaryHelp', { DEFAULT_BOUNDARY_MARGIN_PCT, MAX_BOUNDARY_MARGIN_PCT })}</span></div>
         <form class="inline-form depths" data-form="boundaryMargin">
-          <label class="field num"><span>Margin %</span><input name="margin" inputmode="decimal" value="${margin}" aria-label="Grade boundary margin, percent" /></label>
-          <button class="chip-btn" type="submit" data-primary>Save margin</button><button class="chip-btn" type="button" data-action="resetBoundaryMargin" ${margin === DEFAULT_BOUNDARY_MARGIN_PCT ? 'disabled' : ''}>Reset</button>
+          <label class="field num"><span>${tr('settings.margin')}</span><input name="margin" inputmode="decimal" value="${margin}" aria-label="${tr('settings.gradeBoundaryMarginPercent')}" /></label>
+          <button class="chip-btn" type="submit" data-primary>${tr('settings.saveMargin')}</button><button class="chip-btn" type="button" data-action="resetBoundaryMargin" ${margin === DEFAULT_BOUNDARY_MARGIN_PCT ? 'disabled' : ''}>${tr('settings.reset')}</button>
         </form></div>
       ${msg}
     </section>`;
@@ -291,16 +310,16 @@ export class SettingsView {
     const r = l.report;
     const state = r
       ? r.installed
-        ? `<p class="set-msg is-ok" role="status">${icons.check(15)}<span>Registered as <code>${escapeHtml(r.host)}</code>. Firefox can now talk to OpenPly through OpenSkak.</span></p><dl class="kvs link-facts"><div class="kv"><dt>Manifest</dt><dd><code>${escapeHtml(r.manifest_path)}</code></dd></div>${r.registry_key ? `<div class="kv"><dt>Registry key</dt><dd><code>${escapeHtml(r.registry_key)}</code></dd></div>` : ''}</dl>`
-        : `<p class="set-msg" role="status">${icons.info(15)}<span>The host <code>${escapeHtml(r.host)}</code> is not registered. OpenSkak cannot reach OpenPly until you install it.</span></p>`
-      : `<p class="set-msg" role="status">${icons.info(15)}<span>OpenPly does not change anything on its own. Install the host when you want OpenSkak in Firefox to send games here.</span></p>`;
+        ? `<p class="set-msg is-ok" role="status">${icons.check(15)}<span>${tr('settings.registeredAs')} <code>${escapeHtml(r.host)}</code>${tr('settings.linkConnected')}</span></p><dl class="kvs link-facts"><div class="kv"><dt>${tr('settings.manifest')}</dt><dd><code>${escapeHtml(r.manifest_path)}</code></dd></div>${r.registry_key ? `<div class="kv"><dt>${tr('settings.registryKey')}</dt><dd><code>${escapeHtml(r.registry_key)}</code></dd></div>` : ''}</dl>`
+        : `<p class="set-msg" role="status">${icons.info(15)}<span>${tr('settings.theHost')} <code>${escapeHtml(r.host)}</code> ${tr('settings.isNotRegisteredOpenSkakCannot')}</span></p>`
+      : `<p class="set-msg" role="status">${icons.info(15)}<span>${tr('settings.openplyDoesNotChangeAnything')}</span></p>`;
     const err = l.error ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(l.error)}</span></p>` : '';
     const busy = l.busy !== null;
     return `<section>
       <h3>Ply Link</h3>
-      <p class="set-hint pad">Ply Link is the small native-messaging host that lets the OpenSkak browser extension hand games to this app and open reviews here. It registers one manifest for your user and, on Windows, one registry key.</p>
+      <p class="set-hint pad">${tr('settings.plyLinkIsTheSmall')}</p>
       ${state}${err}
-      <div class="btn-row"><button class="chip-btn" data-action="installLink" data-primary ${busy ? 'disabled' : ''}>${l.busy === 'install' ? '<i class="an-spin"></i>' : icons.plug(14)}<span>${l.busy === 'install' ? 'Installing' : 'Install Ply Link host'}</span></button><button class="chip-btn" data-action="uninstallLink" ${busy ? 'disabled' : ''}>${l.busy === 'uninstall' ? '<i class="an-spin"></i>' : icons.trash(14)}<span>${l.busy === 'uninstall' ? 'Removing' : 'Uninstall'}</span></button></div>
+      <div class="btn-row"><button class="chip-btn" data-action="installLink" data-primary ${busy ? 'disabled' : ''}>${l.busy === 'install' ? '<i class="an-spin"></i>' : icons.plug(14)}<span>${l.busy === 'install' ? tr('settings.installing') : tr('settings.installPlyLinkHost')}</span></button><button class="chip-btn" data-action="uninstallLink" ${busy ? 'disabled' : ''}>${l.busy === 'uninstall' ? '<i class="an-spin"></i>' : icons.trash(14)}<span>${l.busy === 'uninstall' ? tr('settings.removing') : tr('settings.uninstall')}</span></button></div>
     </section>`;
   }
 
@@ -308,11 +327,11 @@ export class SettingsView {
     const on = this.deps.ctl.store.state.settings.sealed_live === true;
     const err = this.liveError ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.liveError)}</span></p>` : '';
     return `<section>
-      <h3>During-game analysis</h3>
-      <div class="set-row"><div class="set-text"><span class="set-label">Analyse games while they are played</span>
-        <span class="set-hint">Off by default. When on, OpenPly analyses a live game in the background but shows nothing from it until the game has ended. Chess.com\u2019s Fair Play Policy forbids this, so turning it on asks you to confirm.</span></div>
-        <button class="switch" role="switch" aria-checked="${on}" aria-label="During-game analysis" data-action="toggleLive" ${this.liveBusy ? 'disabled' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></button></div>
-      ${on ? `<p class="set-msg is-warn" role="status">${icons.shield(15)}<span>On. You confirmed the warning. <button class="link" data-action="readWarning">Read it again</button></span></p>` : ''}
+      <h3>${tr('settings.duringGameAnalysis')}</h3>
+      <div class="set-row"><div class="set-text"><span class="set-label">${tr('settings.liveAnalysis')}</span>
+        <span class="set-hint">${tr('settings.liveAnalysisWarning')}</span></div>
+        <button class="switch" role="switch" aria-checked="${on}" aria-label="${tr('settings.duringGameAnalysis')}" data-action="toggleLive" ${this.liveBusy ? 'disabled' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></button></div>
+      ${on ? `<p class="set-msg is-warn" role="status">${icons.shield(15)}<span>${tr('settings.onYouConfirmedTheWarning')} <button class="link" data-action="readWarning">${tr('settings.readItAgain')}</button></span></p>` : ''}
       ${err}
     </section>`;
   }
@@ -338,14 +357,14 @@ export class SettingsView {
       this.engine = await this.deps.source.engineStatus();
       this.engineError = null;
     } catch (e) {
-      this.engineError = `Could not read the engine status: ${e instanceof Error ? e.message : String(e)}`;
+      this.engineError = tr('settings.couldNotReadTheEngine', { value: e instanceof Error ? e.message : String(e) });
     }
     this.render();
   }
 
   private async saveEngine(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
     const ok = await this.deps.ctl.updateSettings(patch);
-    this.engineMsg = ok ? { ok: true, text: okText } : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' };
+    this.engineMsg = ok ? { ok: true, text: okText } : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('settings.saveFailed') };
     await this.refreshEngine();
   }
 
@@ -366,22 +385,22 @@ export class SettingsView {
       if (handleSettingsAction(ctl, el, this.host)) return;
       switch (el.dataset['action']) {
         case 'useEngine':
-          void this.saveEngine({ engine_path: el.dataset['path'] ?? null }, `Using ${baseName(el.dataset['path'] ?? '')}.`);
+          void this.saveEngine({ engine_path: el.dataset['path'] ?? null }, tr('settings.using', { value: baseName(el.dataset['path'] ?? '') }));
           break;
         case 'clearEnginePath':
-          void this.saveEngine({ engine_path: null }, 'OpenPly will search for an engine on its own.');
+          void this.saveEngine({ engine_path: null }, tr('settings.engineAutoSearch'));
           break;
         case 'clearCompareEnginePath':
-          void this.saveEngine({ engine_compare_path: null }, 'Comparison engine cleared.');
+          void this.saveEngine({ engine_compare_path: null }, tr('settings.comparisonEngineCleared'));
           break;
         case 'resetThreads':
-          void this.saveEngine({ engine_threads: null }, 'Threads back to the default. They apply from the next game.');
+          void this.saveEngine({ engine_threads: null }, tr('settings.threadsBackToTheDefault'));
           break;
         case 'resetBoundaryMargin':
-          void this.saveEngine({ boundary_margin_pct: DEFAULT_BOUNDARY_MARGIN_PCT }, `Boundary margin back to ${DEFAULT_BOUNDARY_MARGIN_PCT}%.`);
+          void this.saveEngine({ boundary_margin_pct: DEFAULT_BOUNDARY_MARGIN_PCT }, tr('settings.marginReset', { DEFAULT_BOUNDARY_MARGIN_PCT }));
           break;
         case 'resetDepths':
-          void this.saveEngine({ engine_depths: null }, 'Depths reset to 12, 18 and 24.');
+          void this.saveEngine({ engine_depths: null }, tr('settings.depthsResetTo1218'));
           break;
         case 'installLink':
           void this.runLink('install');
@@ -416,10 +435,10 @@ export class SettingsView {
           void this.installUpdate();
           break;
         case 'clearUpdateBuildDir':
-          void this.saveUpdateSetting({ update_build_dir: null }, 'Using OpenPly’s default build folder.');
+          void this.saveUpdateSetting({ update_build_dir: null }, tr('settings.usingOpenPlySDefaultBuild'));
           break;
         case 'clearUpdateToken':
-          void this.saveUpdateSetting({ update_github_token: '' }, 'GitHub token cleared.');
+          void this.saveUpdateSetting({ update_github_token: '' }, tr('settings.githubTokenCleared'));
           break;
       }
     });
@@ -437,10 +456,14 @@ export class SettingsView {
       const n = Number(t.value);
       const value = this.host.querySelector<HTMLElement>('[data-thr-value]');
       if (value) value.textContent = String(n);
-      t.setAttribute('aria-valuetext', `${n} ${n === 1 ? 'thread' : 'threads'}`);
+      t.setAttribute('aria-valuetext', `${n} ${n === 1 ? tr('settings.thread') : tr('settings.threads')}`);
     });
     this.host.addEventListener('change', (e) => {
       const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t instanceof HTMLSelectElement && t.hasAttribute('data-language')) {
+        setLanguage(t.value);
+        return;
+      }
       if (t instanceof HTMLSelectElement && t.hasAttribute('data-update-branch-select')) {
         const picked = t.value.trim();
         if (picked) void this.saveUpdateBranch(picked);
@@ -448,7 +471,7 @@ export class SettingsView {
       }
       if (t.classList?.contains('thr-range')) {
         const n = Math.round(Number(t.value));
-        void this.saveEngine({ engine_threads: n }, `Using ${n} ${n === 1 ? 'thread' : 'threads'}. A new count applies from the next game.`);
+        void this.saveEngine({ engine_threads: n }, tr('settings.usingANewCountApplies', { value: n, value2: n === 1 ? tr('settings.thread') : tr('settings.threads') }));
         return;
       }
       if (handleVoiceChange(ctl, t as HTMLInputElement, this.host)) return;
@@ -463,23 +486,23 @@ export class SettingsView {
         // Enter leaves the input focused, which otherwise suppresses the result render.
         form.querySelector<HTMLInputElement>('input')?.blur();
         if (!path) {
-          this.engineMsg = { ok: false, text: 'Enter the path of the engine file, or choose Search automatically.' };
+          this.engineMsg = { ok: false, text: tr('settings.enginePathRequired') };
           this.keys.delete('engine');
           this.render();
           return;
         }
-        void this.saveEngine({ engine_path: path }, `Using ${baseName(path)}.`);
+        void this.saveEngine({ engine_path: path }, tr('settings.using', { value: baseName(path) }));
       } else if (form.dataset['form'] === 'compareEnginePath') {
         const path = pastedEnginePath(String(data.get('comparePath') ?? ''));
         // Enter leaves the input focused, which otherwise suppresses the result render.
         form.querySelector<HTMLInputElement>('input')?.blur();
         if (!path) {
-          this.engineMsg = { ok: false, text: 'Enter the path of the comparison engine file, or click Clear to remove it.' };
+          this.engineMsg = { ok: false, text: tr('settings.comparisonPathRequired') };
           this.keys.delete('engine');
           this.render();
           return;
         }
-        void this.saveEngine({ engine_compare_path: path || null }, `Using ${baseName(path)} for comparison.`);
+        void this.saveEngine({ engine_compare_path: path || null }, tr('settings.usingForComparison', { value: baseName(path) }));
       } else if (form.dataset['form'] === 'depths') {
         const check = validateDepths(String(data.get('fast')), String(data.get('deep')), String(data.get('maximum')));
         if (!check.ok) {
@@ -488,7 +511,7 @@ export class SettingsView {
           this.render();
           return;
         }
-        void this.saveEngine({ engine_depths: check.depths }, `Depths saved: ${check.depths.fast}, ${check.depths.deep}, ${check.depths.maximum}.`);
+        void this.saveEngine({ engine_depths: check.depths }, tr('settings.depthsSaved', { fast: check.depths.fast, deep: check.depths.deep, maximum: check.depths.maximum }));
       } else if (form.dataset['form'] === 'boundaryMargin') {
         const check = validateBoundaryMargin(String(data.get('margin')));
         if (!check.ok) {
@@ -499,7 +522,7 @@ export class SettingsView {
         }
         void this.saveEngine(
           { boundary_margin_pct: check.pct },
-          check.pct === 0 ? 'Boundary re-check off. It applies from the next analysis.' : `Boundary margin ${check.pct}%. It applies from the next analysis.`,
+          check.pct === 0 ? tr('settings.marginDisabled') : tr('settings.marginSaved', { pct: check.pct }),
         );
       } else if (form.dataset['form'] === 'updateBranch') {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -515,20 +538,20 @@ export class SettingsView {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         const dir = String(data.get('build_dir') ?? '').trim();
         if (!dir) {
-          void this.saveUpdateSetting({ update_build_dir: null }, 'Using OpenPly’s default build folder.');
+          void this.saveUpdateSetting({ update_build_dir: null }, tr('settings.usingOpenPlySDefaultBuild'));
           return;
         }
-        void this.saveUpdateSetting({ update_build_dir: dir }, `Build folder saved: ${dir}.`);
+        void this.saveUpdateSetting({ update_build_dir: dir }, tr('settings.buildFolderSaved', { dir }));
       } else if (form.dataset['form'] === 'updateToken') {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         const token = String(data.get('token') ?? '').trim();
         if (!token) {
-          this.update = { ...this.update, error: null, msg: { ok: false, text: 'Enter a GitHub token, or click Clear to remove the saved one.' } };
+          this.update = { ...this.update, error: null, msg: { ok: false, text: tr('settings.tokenRequired') } };
           this.keys.delete('updates');
           this.render();
           return;
         }
-        void this.saveUpdateSetting({ update_github_token: token }, 'GitHub token saved.');
+        void this.saveUpdateSetting({ update_github_token: token }, tr('settings.githubTokenSaved'));
       }
     });
   }
@@ -544,7 +567,7 @@ export class SettingsView {
       const status = await this.deps.source.updaterStatus();
       this.update = { ...this.update, status, error: null };
     } catch (e) {
-      this.update = { ...this.update, error: `Could not read updater state: ${e instanceof Error ? e.message : String(e)}` };
+      this.update = { ...this.update, error: tr('settings.couldNotReadUpdaterState', { value: e instanceof Error ? e.message : String(e) }) };
     }
     this.render();
     if (!this.prereqsChecked && this.deps.source.updaterCheckPrerequisites) {
@@ -565,7 +588,7 @@ export class SettingsView {
     this.update = { ...this.update, error: null, msg: null };
     const ok = await this.deps.ctl.updateSettings({ update_mode: mode });
     if (!ok) {
-      this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? 'Could not save update source.' };
+      this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? tr('settings.couldNotSaveUpdateSource') };
     }
     this.render();
   }
@@ -576,8 +599,8 @@ export class SettingsView {
     this.update = {
       ...this.update,
       msg: ok
-        ? { ok: true, text: `Tracking branch “${branch}”.` }
-        : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'Could not save branch.' },
+        ? { ok: true, text: tr('settings.trackingBranch', { branch }) }
+        : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('settings.couldNotSaveBranch') },
     };
     this.keys.delete('updates');
     this.render();
@@ -590,7 +613,7 @@ export class SettingsView {
       ...this.update,
       msg: ok
         ? { ok: true, text: okText }
-        : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' },
+        : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('settings.saveFailed') },
     };
     await this.refreshUpdater();
   }
@@ -606,8 +629,8 @@ export class SettingsView {
         branches,
         loadingBranches: false,
         msg: branches.length > 0
-          ? { ok: true, text: `Loaded ${branches.length} ${branches.length === 1 ? 'branch' : 'branches'} from GitHub.` }
-          : { ok: false, text: 'No branches were returned from the remote repository.' },
+          ? { ok: true, text: tr('settings.loadedFromGitHub', { length: branches.length, value: branches.length === 1 ? tr('settings.branch') : tr('settings.branches') }) }
+          : { ok: false, text: tr('settings.branchesEmpty') },
       };
     } catch (e) {
       this.update = {
@@ -635,7 +658,7 @@ export class SettingsView {
     if (check.branch !== saved) {
       const ok = await this.deps.ctl.updateSettings({ update_branch: check.branch });
       if (!ok) {
-        this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? 'Could not save branch.' };
+        this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? tr('settings.couldNotSaveBranch') };
         this.render();
         return null;
       }
@@ -719,7 +742,7 @@ export class SettingsView {
       const report = await this.deps.source.linkHostStatus();
       this.link = { report, busy: null, error: null };
     } catch (e) {
-      this.link = { ...this.link, error: `Could not read the Ply Link host state: ${e instanceof Error ? e.message : String(e)}` };
+      this.link = { ...this.link, error: tr('settings.couldNotReadThePly', { value: e instanceof Error ? e.message : String(e) }) };
     }
     this.render();
   }
@@ -762,20 +785,20 @@ export class SettingsView {
     try {
       warning = (await this.deps.source.sealedLiveWarning()).warning;
     } catch (e) {
-      this.liveError = `Could not load the warning, so the setting was not changed: ${e instanceof Error ? e.message : String(e)}`;
+      this.liveError = tr('settings.couldNotLoadTheWarning', { value: e instanceof Error ? e.message : String(e) });
       this.render();
       return;
     }
     const toggle = this.host.querySelector<HTMLElement>('[data-action="toggleLive"], [data-action="readWarning"]');
     if (!enable) {
-      await openWarningModal({ title: 'During-game analysis', text: warning, confirmLabel: 'Close', readOnly: true, onConfirm: async () => undefined });
+      await openWarningModal({ title: tr('settings.duringGameAnalysis'), text: warning, confirmLabel: tr('settings.close'), readOnly: true, onConfirm: async () => undefined });
       return;
     }
     const confirmed = await openWarningModal({
-      title: 'Turn on during-game analysis?',
+      title: tr('settings.turnOnDuringGameAnalysis'),
       text: warning,
-      confirmLabel: 'Turn on',
-      checkLabel: 'I have read this. Turning it on is my own decision.',
+      confirmLabel: tr('settings.turnOn'),
+      checkLabel: tr('settings.iHaveReadThisTurning'),
       onConfirm: () => ctl.setSealedLive(true, true),
     });
     this.keys.delete('live');

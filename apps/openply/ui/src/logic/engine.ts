@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { EngineStatus } from '../data/appTypes';
 import type { EngineDepths } from '../data/types';
 
@@ -11,18 +12,18 @@ export type DepthsCheck = { ok: true; depths: EngineDepths } | { ok: false; mess
 export function validateDepths(fast: string, deep: string, maximum: string): DepthsCheck {
   const parse = (label: string, v: string): number | string => {
     const t = v.trim();
-    if (!/^\d+$/.test(t)) return `${label} depth must be a whole number.`;
+    if (!/^\d+$/.test(t)) return tr('engine.depthInteger', { label });
     const n = Number(t);
-    if (n < MIN_DEPTH || n > MAX_DEPTH) return `${label} depth must be between ${MIN_DEPTH} and ${MAX_DEPTH}.`;
+    if (n < MIN_DEPTH || n > MAX_DEPTH) return tr('engine.depthRange', { label, MIN_DEPTH, MAX_DEPTH });
     return n;
   };
-  const f = parse('Fast', fast);
-  const d = parse('Deep', deep);
-  const m = parse('Maximum', maximum);
+  const f = parse(tr('settings.fastLabel'), fast);
+  const d = parse(tr('settings.deepLabel'), deep);
+  const m = parse(tr('settings.maximumLabel'), maximum);
   for (const x of [f, d, m]) if (typeof x === 'string') return { ok: false, message: x };
   const depths = { fast: f as number, deep: d as number, maximum: m as number };
   if (depths.fast > depths.deep || depths.deep > depths.maximum) {
-    return { ok: false, message: 'Each pass must be at least as deep as the one before it.' };
+    return { ok: false, message: tr('engine.depthOrder') };
   }
   return { ok: true, depths };
 }
@@ -36,8 +37,8 @@ export type MarginCheck = { ok: true; pct: number } | { ok: false; message: stri
 /** The boundary margin from the form: a number from 0 (off) to 5, at most one decimal place. */
 export function validateBoundaryMargin(text: string): MarginCheck {
   const v = Number(text.trim().replace(',', '.').replace(/%$/, ''));
-  if (text.trim() === '' || !Number.isFinite(v)) return { ok: false, message: 'Enter the margin as a number, like 1.5.' };
-  if (v < 0 || v > MAX_BOUNDARY_MARGIN_PCT) return { ok: false, message: `The margin goes from 0 (off) to ${MAX_BOUNDARY_MARGIN_PCT}%.` };
+  if (text.trim() === '' || !Number.isFinite(v)) return { ok: false, message: tr('engine.marginNumber') };
+  if (v < 0 || v > MAX_BOUNDARY_MARGIN_PCT) return { ok: false, message: tr('engine.marginRange', { MAX_BOUNDARY_MARGIN_PCT }) };
   return { ok: true, pct: Math.round(v * 10) / 10 };
 }
 
@@ -62,13 +63,13 @@ export function pastedEnginePath(raw: string): string {
 
 export function stockfishSetup(platform: string): string {
   if (/^Win/i.test(platform)) {
-    return 'Download Stockfish for Windows from stockfishchess.org/download, extract the ZIP to a permanent folder, then use Copy as path on the Stockfish .exe.';
+    return tr('engine.windows');
   }
   if (/^Mac/i.test(platform)) {
-    return 'If you use Homebrew, run brew install stockfish in Terminal. Run which stockfish to find the executable.';
+    return tr('engine.mac');
   }
   if (/Linux/i.test(platform)) {
-    return 'Install Stockfish with your package manager. On Debian or Ubuntu, run sudo apt install stockfish and use /usr/games/stockfish.';
+    return tr('engine.linux');
   }
-  return 'Get Stockfish for your system from stockfishchess.org/download and extract the executable to a permanent folder.';
+  return tr('engine.download');
 }

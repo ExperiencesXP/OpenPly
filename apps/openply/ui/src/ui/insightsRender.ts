@@ -46,13 +46,13 @@ import {
   type InsightsViewKind,
   type OpeningSort,
 } from '../logic/insightsModel';
-import { formatPlayed, speedLabel } from '../logic/library';
+import { formatPlayed } from '../logic/library';
 import { moveLabel } from '../logic/insights';
 import { formatRoute } from '../logic/router';
 import { classLabel } from './format';
 import { intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
-import { formatDecimal, formatNumber, formatPercent, t, tn } from '../i18n';
+import { formatDecimal, formatNumber, formatPercent, t as tr, tn } from '../i18n';
 
 /**
  * Markup of the Insights screen. Everything here is a pure function of its input (the report, the
@@ -95,18 +95,19 @@ const plural = (n: number, one: string, many: string): string => `${formatNumber
 
 /* ------------------------------------------------------------------ header bits */
 
-const SPEED_OPTIONS: [string, string][] = [
-  ['', 'Any speed'],
-  ['bullet', 'Bullet'],
-  ['blitz', 'Blitz'],
-  ['rapid', 'Rapid'],
-  ['classical', 'Classical'],
-  ['daily', 'Daily'],
+const speedOptions = (): [string, string][] => [
+  ['', tr('insights.anySpeed')],
+  ['bullet', tr('insights.bullet')],
+  ['blitz', tr('insights.blitz')],
+  ['rapid', tr('insights.rapid')],
+  ['classical', tr('insights.classical')],
+  ['daily', tr('insights.daily')],
 ];
-const COLOUR_OPTIONS: [string, string][] = [
-  ['', 'Either colour'],
-  ['w', 'As White'],
-  ['b', 'As Black'],
+const speedLabel = (speed: string) => speedOptions().find(([id]) => id === speed)?.[1];
+const colourOptions = (): [string, string][] => [
+  ['', tr('insights.eitherColour')],
+  ['w', tr('insights.filterWhite')],
+  ['b', tr('insights.filterBlack')],
 ];
 
 function select(key: string, label: string, options: [string, string][], value: string): string {
@@ -117,18 +118,18 @@ function select(key: string, label: string, options: [string, string][], value: 
 
 export function renderFilters(f: InsightsFilters): string {
   return [
-    select('speed', 'Speed', SPEED_OPTIONS, f.speed),
-    select('colour', 'Colour', COLOUR_OPTIONS, f.colour),
-    select('period', 'Period', PERIODS.map((p) => [p.key, p.label] as [string, string]), f.period),
+    select('speed', tr('insights.speed'), speedOptions(), f.speed),
+    select('colour', tr('insights.colour'), colourOptions(), f.colour),
+    select('period', tr('insights.period'), PERIODS.map((p) => [p.key, tr(`period.${p.key}`)] as [string, string]), f.period),
   ].join('');
 }
 
-const accuracyMethodLabel = (method: AccuracyMethod): string => (method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate');
+const accuracyMethodLabel = (method: AccuracyMethod): string => (method === 'lichess' ? tr('insights.lichessFormula') : tr('insights.chessComStyleEstimate'));
 
 export function renderAccuracyMethod(method: AccuracyMethod, saving = false): string {
   const button = (value: AccuracyMethod, label: string, title = ''): string =>
     `<button data-action="accuracy-method" data-method="${value}" aria-pressed="${method === value}"${saving ? ' disabled' : ''}${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
-  return `<span class="ins-accuracy-label">Accuracy</span><div class="seg seg-sm" role="group" aria-label="Insights accuracy method">${button('lichess', 'Lichess')}${button('chess_com_style', 'chess.com-style', 'Expected-points approximation; chess.com does not publish its formula')}</div><span class="sr-only">Showing ${accuracyMethodLabel(method)}</span>`;
+  return `<span class="ins-accuracy-label">${tr('summary.accuracy')}</span><div class="seg seg-sm" role="group" aria-label="${tr('insights.insightsAccuracyMethod')}">${button('lichess', 'Lichess')}${button('chess_com_style', tr('summary.chessComStyle'), tr('insights.expectedPointsApproximationChessCom'))}</div><span class="sr-only">${tr('insights.showing', { value: accuracyMethodLabel(method) })}</span>`;
 }
 
 /** The analysed count with its progress bar, and the one button that analyses the rest. */
@@ -140,16 +141,16 @@ export function renderAnalysedBar(s: RenderState): string {
   let action = '';
   if (a?.running) {
     const done = a.finished + a.failed;
-    action = `<span class="ins-run" role="status">Analysing ${formatNumber(done)} of ${formatNumber(a.total)}</span><button class="chip-btn" data-action="stop-analyse">Stop</button>`;
+    action = `<span class="ins-run" role="status">${tr('insights.analysingOf', { done: formatNumber(done), total: formatNumber(a.total) })}</span><button class="chip-btn" data-action="stop-analyse">${tr('insights.stop')}</button>`;
   } else if (r.unanalysed_ids.length > 0 && s.kind !== 'nothing-analysed') {
     // With nothing analysed the hero card below carries the one button.
-    const why = s.engineReady ? '' : ' title="No chess engine found yet; the games queue until one is available"';
-    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>Analyse ${formatNumber(r.unanalysed_ids.length)} more</span></button>`;
+    const why = s.engineReady ? '' : ` title="${tr('insights.noChessEngineFoundYet')}"`;
+    action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>${tr('insights.analyseMore', { length: formatNumber(r.unanalysed_ids.length) })}</span></button>`;
   }
-  const partial = r.games_partial > 0 ? ` <span class="ins-faint">${plural(r.games_partial, 'game has only a fast pass', 'games have only a fast pass')}</span>` : '';
+  const partial = r.games_partial > 0 ? ` <span class="ins-faint">${plural(r.games_partial, tr('insights.gameHasOnlyAFast'), tr('insights.gamesHaveOnlyAFast'))}</span>` : '';
   const depths = r.analysis_depths?.length
-    ? `<ul class="ins-depths" aria-label="Stored analysis depths">${r.analysis_depths.map(({ depth, games }) => `<li>${depth > 0 ? `Depth ${depth}` : 'Unknown depth'} <b>${formatNumber(games)}</b></li>`).join('')}</ul>` : '';
-  return `<div class="ins-analysed"><div class="ins-an-text"><b>${formatNumber(share.analysed)}</b> of <b>${formatNumber(share.total)}</b> games analysed${partial}${depths}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="Games analysed"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
+    ? `<ul class="ins-depths" aria-label="${tr('insights.storedAnalysisDepths')}">${r.analysis_depths.map(({ depth, games }) => `<li>${depth > 0 ? tr('insights.depth', { depth }) : tr('insights.unknownDepth')} <b>${formatNumber(games)}</b></li>`).join('')}</ul>` : '';
+  return `<div class="ins-analysed"><div class="ins-an-text"><b>${formatNumber(share.analysed)}</b> ${tr('insights.of')} <b>${formatNumber(share.total)}</b> ${tr('insights.gamesAnalysed', { partial, depths })}</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="${tr('insights.analysedLabel')}"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
 }
 
 /* ----------------------------------------------------------------------- states */
@@ -157,13 +158,13 @@ export function renderAnalysedBar(s: RenderState): string {
 export function renderState(s: RenderState): string {
   switch (s.kind) {
     case 'loading':
-      return `<div class="ins-state" role="status" aria-live="polite"><div class="ins-skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="ins-state-title">Reading your archive</p><p class="ins-state-body">Counting games, openings and clock use.</p></div>`;
+      return `<div class="ins-state" role="status" aria-live="polite"><div class="ins-skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="ins-state-title">${tr('insights.readingYourArchive')}</p><p class="ins-state-body">${tr('insights.countingGamesOpeningsAndClock')}</p></div>`;
     case 'error':
-      return `<div class="ins-state" role="alert"><span class="ins-state-icon is-warn">${icons.warn(26)}</span><p class="ins-state-title">Insights could not be computed</p><p class="ins-state-body">${esc(s.error ?? 'Unknown error')}</p><div class="btn-row"><button class="btn-primary" data-action="reload">Try again</button></div></div>`;
+      return `<div class="ins-state" role="alert"><span class="ins-state-icon is-warn">${icons.warn(26)}</span><p class="ins-state-title">${tr('insights.insightsCouldNotBeComputed')}</p><p class="ins-state-body">${esc(s.error ?? tr('insights.unknownError'))}</p><div class="btn-row"><button class="btn-primary" data-action="reload">${tr('insights.tryAgain')}</button></div></div>`;
     case 'empty-archive':
-      return `<div class="ins-state"><span class="ins-state-icon">${icons.importIcon(26)}</span><p class="ins-state-title">No games to learn from yet</p><p class="ins-state-body">Insights are built from your own games. Import your chess.com or Lichess history, or a PGN file, and OpenPly will show where you win and lose points.</p><div class="btn-row"><button class="btn-primary" data-action="go-import">Import games</button></div></div>`;
+      return `<div class="ins-state"><span class="ins-state-icon">${icons.importIcon(26)}</span><p class="ins-state-title">${tr('insights.noGamesToLearnFrom')}</p><p class="ins-state-body">${tr('insights.emptyArchiveHelp')}</p><div class="btn-row"><button class="btn-primary" data-action="go-import">${tr('insights.importGames')}</button></div></div>`;
     case 'no-match':
-      return `<div class="ins-state"><span class="ins-state-icon">${icons.filter(26)}</span><p class="ins-state-title">No games match these filters</p><p class="ins-state-body">${s.report ? `${plural(s.report.archive_total, 'game is', 'games are')} in the archive, none with this speed, colour and period.` : ''}</p><div class="btn-row"><button class="chip-btn" data-action="reset-filters">Clear filters</button></div></div>`;
+      return `<div class="ins-state"><span class="ins-state-icon">${icons.filter(26)}</span><p class="ins-state-title">${tr('insights.noGamesMatchTheseFilters')}</p><p class="ins-state-body">${s.report ? tr('insights.emptySelection', { value: plural(s.report.archive_total, tr('insights.gameIs'), tr('insights.gamesAre')) }) : ''}</p><div class="btn-row"><button class="chip-btn" data-action="reset-filters">${tr('insights.clearFilters')}</button></div></div>`;
     case 'nothing-analysed':
       return '';
     case 'ready':
@@ -177,18 +178,16 @@ export function renderNothingAnalysed(s: RenderState): string {
   if (!r) return '';
   const missing = r.unanalysed_ids.length;
   const engine = s.engineReady
-    ? 'The engine is ready.'
-    : 'No chess engine is set up yet; the games wait in the queue until one is. You can choose one in Settings.';
-  return `<section class="ins-card ins-hero" aria-labelledby="insNothing"><span class="ins-state-icon">${icons.cpu(26)}</span><div><h2 id="insNothing">Your games are not analysed yet</h2><p>${plural(r.games_considered, 'game is', 'games are')} here, and Insights is mostly about moves: where the evaluation fell, under what clock and why. Results by opening and colour work now; the rest needs the engine to go through your games once. ${esc(engine)}</p><div class="btn-row"><button class="btn-primary" data-action="analyse-rest">Analyse ${formatNumber(missing)} ${missing === 1 ? 'game' : 'games'}</button></div></div></section>`;
+    ? tr('insights.theEngineIsReady')
+    : tr('insights.noChessEngineIsSet');
+  return `<section class="ins-card ins-hero" aria-labelledby="insNothing"><span class="ins-state-icon">${icons.cpu(26)}</span><div><h2 id="insNothing">${tr('insights.yourGamesAreNotAnalysed')}</h2><p>${tr('insights.hereAndInsightsIsMostly', { value: plural(r.games_considered, tr('insights.gameIs'), tr('insights.gamesAre')), engine: esc(engine) })}</p><div class="btn-row"><button class="btn-primary" data-action="analyse-rest">${tr('insights.analyse', { missing: formatNumber(missing), value: missing === 1 ? tr('insights.game') : tr('insights.games') })}</button></div></div></section>`;
 }
 
 /** Shown when some games are analysed but not enough for a claim to be established. */
-export function renderGate(r: InsightsReport, analyseBtn: boolean): string {
+export function renderGate(r: InsightsReport, _analyseBtn: boolean): string {
   const need = gamesUntilGate(r);
   if (need <= 0) return '';
-  const missing = r.games_considered - r.games_analysed;
-  const can = analyseBtn && missing > 0;
-  return `<div class="ins-gate" role="note"><span class="ins-gate-icon">${icons.info(18)}</span><p><b>${plural(r.games_analysed, 'game', 'games')} analysed.</b> A finding needs at least ${r.min_established_n} observations in ${r.min_established_n} games before OpenPly calls it established, so ${plural(need, 'more game', 'more games')} ${need === 1 ? 'is' : 'are'} needed. Smaller samples are shown as emerging, with how many more they need.${can ? '' : ''}</p></div>`;
+  return `<div class="ins-gate" role="note"><span class="ins-gate-icon">${icons.info(18)}</span><p><b>${tr('insights.analysedCount', { value: plural(r.games_analysed, tr('insights.game'), tr('insights.games')) })}</b> ${tr('insights.findingsMinimum', { min: r.min_established_n, remaining: tn('insights.remaining', need) })}</p></div>`;
 }
 
 /* ------------------------------------------------------------------ game chips */
@@ -203,7 +202,7 @@ export function gameChip(id: string, brief: GameBrief | undefined, now: number):
     .filter(Boolean)
     .join(' \u00b7 ');
   const label = briefLabel(brief, id);
-  return `<a class="gchip" href="${esc(href)}" data-game="${esc(id)}" aria-label="Open in Review: ${esc(label)}${meta ? `, ${esc(meta)}` : ''}"><i class="gchip-dot" data-o="${o}" aria-hidden="true"></i><span class="gchip-main"><span class="gchip-name">${esc(label)}</span>${meta ? `<small>${esc(meta)}</small>` : ''}</span><span class="gchip-go" aria-hidden="true">${icons.chevronRight(14)}</span></a>`;
+  return `<a class="gchip" href="${esc(href)}" data-game="${esc(id)}" aria-label="${tr('insights.reviewGame', { label: esc(label), value: meta ? `, ${esc(meta)}` : '' })}"><i class="gchip-dot" data-o="${o}" aria-hidden="true"></i><span class="gchip-main"><span class="gchip-name">${esc(label)}</span>${meta ? `<small>${esc(meta)}</small>` : ''}</span><span class="gchip-go" aria-hidden="true">${icons.chevronRight(14)}</span></a>`;
 }
 
 function gameChips(ids: string[], r: InsightsReport, now: number, limit: number): string {
@@ -225,13 +224,13 @@ function focusCard(f: FocusItem, claim: Claim | undefined, r: InsightsReport, no
   const impact = formatImpact(f.rating_points);
   const emerging = claim?.status === 'emerging';
   return `<article class="ins-focus" data-rank="${f.rank}" data-status="${claim?.status ?? ''}">
-    <header class="ins-focus-head"><span class="ins-rank" aria-hidden="true">${f.rank}</span><div class="ins-focus-title"><h3>${esc(f.headline)}</h3><div class="ins-tags">${impact ? `<span class="ins-impact" title="A rough estimate: the expected score this gap costs per game, converted with the Elo curve">${esc(impact)}</span>` : ''}${emerging ? `<span class="ins-status" data-status="emerging" title="${esc(STATUS_HINT.emerging)}">Emerging</span>` : ''}</div></div></header>
+    <header class="ins-focus-head"><span class="ins-rank" aria-hidden="true">${f.rank}</span><div class="ins-focus-title"><h3>${esc(f.headline)}</h3><div class="ins-tags">${impact ? `<span class="ins-impact" title="${tr('insights.aRoughEstimateTheExpected')}">${esc(impact)}</span>` : ''}${emerging ? `<span class="ins-status" data-status="emerging" title="${esc(STATUS_HINT.emerging)}">${tr('insights.emerging')}</span>` : ''}</div></div></header>
     <p class="ins-focus-why">${esc(f.reason)}</p>
-    ${f.action ? `<div class="ins-do"><b>What to do</b><p>${esc(f.action)}</p></div>` : ''}
+    ${f.action ? `<div class="ins-do"><b>${tr('insights.whatToDo')}</b><p>${esc(f.action)}</p></div>` : ''}
     ${claim ? `<div class="ins-evidence">${claim.baseline != null || claim.basis === 'tested' ? intervalBar(claim.effect, claim.ci_low, claim.ci_high) : ''}<span>${esc(evidenceLine(claim))}</span></div>` : ''}
-    <div class="ins-focus-games"><span class="ins-label">Example games</span>${gameChips(f.example_ids, r, now, 3)}</div>
-    <button class="chip-btn ins-focus-more" data-action="goto-claim" data-id="${esc(f.claim_id)}">See all ${claim ? formatNumber(claim.game_ids.length) : ''} games behind it</button>
-    ${claim?.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(claim.id)}">Train this</button>` : ''}
+    <div class="ins-focus-games"><span class="ins-label">${tr('insights.exampleGames')}</span>${gameChips(f.example_ids, r, now, 3)}</div>
+    <button class="chip-btn ins-focus-more" data-action="goto-claim" data-id="${esc(f.claim_id)}">${tr('insights.seeAllGamesBehindIt', { value: claim ? formatNumber(claim.game_ids.length) : '' })}</button>
+    ${claim?.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(claim.id)}">${tr('insights.trainThis')}</button>` : ''}
   </article>`;
 }
 
@@ -240,17 +239,15 @@ export function renderFocus(r: InsightsReport, s: RenderState): string {
   let body: string;
   if (r.focus.length === 0) {
     const need = gamesUntilGate(r);
-    body = `<p class="ins-empty">${
-      r.games_analysed === 0
-        ? 'Nothing to rank yet. The list appears once games are analysed.'
+    body = `<p class="ins-empty">${r.games_analysed === 0
+        ? tr('insights.focusPending')
         : need > 0
-          ? `Nothing stands out yet. With ${plural(r.games_analysed, 'analysed game', 'analysed games')}, ${need} more would let a pattern be established.`
-          : 'Nothing stands out in these games. That is a result: no opening, phase, clock habit or error type is costing you points beyond what chance explains.'
-    }</p>`;
+          ? tr('insights.focusInsufficient', { value: plural(r.games_analysed, tr('insights.analysedGame'), tr('insights.analysedGames')), need })
+          : tr('insights.nothingStandsOutInThese')}</p>`;
   } else {
     body = `<div class="ins-focus-grid">${r.focus.map((f) => focusCard(f, byId.get(f.claim_id), r, s.now)).join('')}</div>`;
   }
-  return `<section class="ins-sec" aria-labelledby="insFocusH"><div class="ins-sec-head"><h2 id="insFocusH">Focus next</h2><p>Weaknesses ranked by the rating they are likely costing you. Open the example games, then fix one at a time.</p></div>${body}</section>`;
+  return `<section class="ins-sec" aria-labelledby="insFocusH"><div class="ins-sec-head"><h2 id="insFocusH">${tr('insights.focusNext')}</h2><p>${tr('insights.weaknessesRankedByTheRating')}</p></div>${body}</section>`;
 }
 
 /* ------------------------------------------------------------------- principles */
@@ -262,7 +259,7 @@ function principleExample(e: PrincipleInsight['examples'][number], r: InsightsRe
   const href = formatRoute({ name: 'review', gameId: e.game_id, ply: e.ply });
   const when = brief?.started_at != null ? formatPlayed(brief.started_at, now) : e.started_at != null ? formatPlayed(e.started_at, now) : '';
   const game = [brief ? briefLabel(brief, e.game_id) : '', when].filter(Boolean).join(' \u00b7 ');
-  return `<a class="prx-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" aria-label="${esc(`Open ${label} in Review: ${e.title}`)}">
+  return `<a class="prx-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" aria-label="${esc(tr('insights.reviewExample', { label, title: e.title }))}">
     <span class="prx-ex-top"><b class="prx-ex-move">${esc(label)}</b><span class="prx-ex-title">${esc(e.title)}</span></span>
     <span class="prx-ex-why">${esc(e.explanation)}</span>
     ${game ? `<span class="prx-ex-game">${esc(game)}</span>` : ''}
@@ -272,12 +269,12 @@ function principleExample(e: PrincipleInsight['examples'][number], r: InsightsRe
 function principleHalves(p: PrincipleInsight): string {
   if (!hasHalves(p)) return '';
   const half = (title: string, rate: number | null, n: number): string =>
-    `<div class="prx-half"><span>${title}</span><b>${formatRate(rate)}</b><small>${plural(n, 'checked move', 'checked moves')}</small></div>`;
+    `<div class="prx-half"><span>${title}</span><b>${formatRate(rate)}</b><small>${plural(n, tr('insights.checkedMove'), tr('insights.checkedMoves'))}</small></div>`;
   const note =
     p.trend == null
-      ? `<p class="prx-note">A trend needs at least ${PRINCIPLE_MIN_HALF} checked moves in each half, so none is shown yet.</p>`
+      ? `<p class="prx-note">${tr('insights.aTrendNeedsAtLeast', { PRINCIPLE_MIN_HALF })}</p>`
       : '';
-  return `<div class="prx-halves" role="group" aria-label="Newer and older games">${half('Newer games', p.recent_rate, p.recent_observations)}${half('Older games', p.previous_rate, p.previous_observations)}</div>${note}`;
+  return `<div class="prx-halves" role="group" aria-label="${tr('insights.newerAndOlderGames')}">${half(tr('insights.newerGames'), p.recent_rate, p.recent_observations)}${half(tr('insights.olderGames'), p.previous_rate, p.previous_observations)}</div>${note}`;
 }
 
 function principleCard(p: PrincipleInsight, r: InsightsReport, now: number): string {
@@ -286,18 +283,18 @@ function principleCard(p: PrincipleInsight, r: InsightsReport, now: number): str
   const need = principleNeeds(p, min);
   const kind = p.kind !== 'observation' ? `<span class="ins-kind" data-kind="${p.kind}">${kindLabel(p.kind)}</span>` : '';
   const status = empty ? '' : `<span class="ins-status" data-status="${p.status}" title="${esc(PRINCIPLE_STATUS_HINT[p.status])}">${STATUS_LABEL[p.status]}</span>`;
-  const trend = p.trend ? `<span class="ins-trend" data-trend="${p.trend}" title="Newer half of your games against the older half">${TREND_LABEL[p.trend]}</span>` : '';
+  const trend = p.trend ? `<span class="ins-trend" data-trend="${p.trend}" title="${tr('insights.newerHalfOfYourGames')}">${TREND_LABEL[p.trend]}</span>` : '';
   const rate = empty
-    ? `<div class="prx-rate is-none"><b>\u2013</b><span>No checked moves yet</span></div>`
-    : `<div class="prx-rate"><b>${formatRate(p.violation_rate)}</b><span>${formatNumber(p.violations)} of ${plural(p.observations, 'checked move', 'checked moves')} broke it</span></div>`;
+    ? `<div class="prx-rate is-none"><b>–</b><span>${tr('insights.noCheckedMovesYet')}</span></div>`
+    : `<div class="prx-rate"><b>${formatRate(p.violation_rate)}</b><span>${tr('insights.ofBrokeIt', { violations: formatNumber(p.violations), value: plural(p.observations, tr('insights.checkedMove'), tr('insights.checkedMoves')) })}</span></div>`;
   const sample = empty
-    ? `<div class="prx-sample"><small>This rule has not applied in your analysed games yet.</small></div>`
-    : `<div class="prx-sample"><span><b>Sample</b> ${plural(p.observations, 'checked move', 'checked moves')} in ${plural(p.games, 'game', 'games')}${p.violations > 0 ? `; broken in ${plural(p.games_with_violations, 'game', 'games')}` : ''}</span>${need > 0 ? `<div class="prx-meter" role="progressbar" aria-valuemin="0" aria-valuemax="${min}" aria-valuenow="${Math.min(min, p.observations)}" aria-label="Checked moves, ${min} needed"><i style="width:${Math.round(principleProgress(p, min) * 100)}%"></i></div><small>${plural(need, 'more checked move', 'more checked moves')} needed before this can count as a pattern.</small>` : ''}</div>`;
+    ? `<div class="prx-sample"><small>${tr('insights.thisRuleHasNotApplied')}</small></div>`
+    : `<div class="prx-sample"><span><b>${tr('insights.sample')}</b> ${tr('insights.ruleSample', { value: plural(p.observations, tr('insights.checkedMove'), tr('insights.checkedMoves')), value2: plural(p.games, tr('insights.game'), tr('insights.games')), value3: p.violations > 0 ? tr('insights.brokenIn', { value: plural(p.games_with_violations, tr('insights.game'), tr('insights.games')) }) : '' })}</span>${need > 0 ? `<div class="prx-meter" role="progressbar" aria-valuemin="0" aria-valuemax="${min}" aria-valuenow="${Math.min(min, p.observations)}" aria-label="${tr('insights.checkedMovesNeeded', { min })}"><i style="width:${Math.round(principleProgress(p, min) * 100)}%"></i></div><small>${tr('insights.neededBeforeThisCanCount', { value: plural(need, tr('insights.moreCheckedMove'), tr('insights.moreCheckedMoves')) })}</small>` : ''}</div>`;
   const examples =
     p.examples.length > 0
-      ? `<div class="prx-examples"><span class="ins-label">Examples from your games</span>${p.examples.map((e) => principleExample(e, r, now)).join('')}</div>`
+      ? `<div class="prx-examples"><span class="ins-label">${tr('insights.examplesFromYourGames')}</span>${p.examples.map((e) => principleExample(e, r, now)).join('')}</div>`
       : p.violations === 0 && !empty
-        ? `<p class="prx-note">No move broke this rule in these games.</p>`
+        ? `<p class="prx-note">${tr('insights.noMoveBrokeThisRule')}</p>`
         : '';
   return `<article class="prx" data-principle="${p.id}" data-kind="${p.kind}" data-status="${p.status}" data-empty="${empty}">
     <header><div class="prx-top"><h3>${esc(p.label)}</h3><div class="ins-tags">${kind}${status}${trend}</div></div><p class="prx-rule">${esc(p.rule)}</p></header>
@@ -310,17 +307,17 @@ function principleCard(p: PrincipleInsight, r: InsightsReport, now: number): str
 
 /** The eight principles over the owner's analysed games: counts, samples, halves, real examples. */
 export function renderPrinciples(r: InsightsReport, s: RenderState): string {
-  const head = `<div class="ins-sec-head"><h2 id="insPrH">Principles</h2><p>Eight practical rules, checked on your own moves in ${plural(r.games_analysed, 'analysed game', 'analysed games')}. Each card counts the moves where a rule applied and how often you broke it, with real examples to open. A move only counts as broken when the engine graded it an inaccuracy or worse and the board shows the pattern.</p></div>`;
+  const head = `<div class="ins-sec-head"><h2 id="insPrH">${tr('summary.principles')}</h2><p>${tr('insights.principlesHelp', { value: plural(r.games_analysed, tr('insights.analysedGame'), tr('insights.analysedGames')) })}</p></div>`;
   if (r.principles.length === 0) {
     const text =
       r.games_analysed === 0
-        ? 'Principles appear once games are analysed. Each analysed game adds the moves where a rule applied.'
-        : 'No principle data in the analysed games yet. Analysing a game again refreshes it.';
+        ? tr('insights.principlesAppearOnceGamesAre')
+        : tr('insights.principlesMissing');
     return `<section class="ins-sec" aria-labelledby="insPrH" data-section="principles">${head}<p class="ins-empty">${esc(text)}</p></section>`;
   }
   const phases = [
-    ['opening', 'Opening', 'The first eight moves: development, the centre and the king.'],
-    ['middlegame', 'Middlegame', 'The rest of the game: piece play, trades, rooks and pawns.'],
+    ['opening', tr('summary.opening'), tr('insights.theFirstEightMovesDevelopment')],
+    ['middlegame', tr('summary.middlegame'), tr('insights.theRestOfTheGame')],
   ] as const;
   const groups = phases
     .map(([phase, title, sub]) => {
@@ -329,7 +326,7 @@ export function renderPrinciples(r: InsightsReport, s: RenderState): string {
       return `<div class="ins-pr-group" data-phase="${phase}"><h3 class="ins-pr-group-h">${title}<small>${sub}</small></h3><div class="ins-pr-grid">${rows.map((p) => principleCard(p, r, s.now)).join('')}</div></div>`;
     })
     .join('');
-  const foot = `<p class="ins-pr-foot">These are counts of your own moves, not a comparison with other players. A rule is called a weakness when at least ${Math.round(PRINCIPLE_WEAKNESS_RATE * 100)}% of 20 or more checked moves broke it, and a strength at ${Math.round(PRINCIPLE_STRENGTH_RATE * 100)}% or less. Newer and older games are the two halves of the games where the rule applied.</p>`;
+  const foot = `<p class="ins-pr-foot">${tr('insights.principlesMethod', { value: Math.round(PRINCIPLE_WEAKNESS_RATE * 100), value2: Math.round(PRINCIPLE_STRENGTH_RATE * 100) })}</p>`;
   return `<section class="ins-sec" aria-labelledby="insPrH" data-section="principles">${head}${groups}${foot}</section>`;
 }
 
@@ -347,11 +344,9 @@ function tabs(series: Series[], active: string, action: string): string {
 
 function chartCard(id: string, title: string, sub: string, series: Series[], active: string, tabAction: string, emptyText: string): string {
   const has = series.some((x) => x.points.length >= 3);
-  return `<section class="ins-card ins-chart-card" aria-labelledby="${id}H"><div class="ins-card-head"><div><h3 id="${id}H">${title}</h3><p>${sub}</p></div>${tabs(series, active, tabAction)}</div>${
-    has
-      ? `<div class="ins-chart" data-chart="${id}"><div class="ins-chart-host"></div><button type="button" class="ins-tip" hidden aria-label="Open this game in Review"></button></div><div class="ins-legend"><span><i class="lg-dot"></i>one game</span><span><i class="lg-line"></i>average of the last 15</span><span class="ins-chart-hint">Hover to inspect · click to pin</span></div>`
-      : `<p class="ins-empty">${emptyText}</p>`
-  }</section>`;
+  return `<section class="ins-card ins-chart-card" aria-labelledby="${id}H"><div class="ins-card-head"><div><h3 id="${id}H">${title}</h3><p>${sub}</p></div>${tabs(series, active, tabAction)}</div>${has
+      ? `<div class="ins-chart" data-chart="${id}"><div class="ins-chart-host"></div><button type="button" class="ins-tip" hidden aria-label="${tr('insights.openThisGameInReview')}"></button></div><div class="ins-legend"><span><i class="lg-dot"></i>${tr('insights.oneGame')}</span><span><i class="lg-line"></i>${tr('insights.averageOfTheLast15')}</span><span class="ins-chart-hint">${tr('insights.chartHint')}</span></div>`
+      : `<p class="ins-empty">${emptyText}</p>`}</section>`;
 }
 
 export function renderProgress(r: InsightsReport, s: RenderState): string {
@@ -359,24 +354,24 @@ export function renderProgress(r: InsightsReport, s: RenderState): string {
   let delta = '';
   if (summary.recent_accuracy != null && summary.previous_accuracy != null) {
     const d = summary.recent_accuracy - summary.previous_accuracy;
-    delta = ` Your last 20 analysed games average ${fmt1(summary.recent_accuracy)}%, ${Math.abs(d) < 0.05 ? 'level with' : d > 0 ? `${fmt1(d)} points above` : `${fmt1(-d)} points below`} the 20 before.`;
+    delta = tr('insights.yourLast20AnalysedGames', { value: fmt1(summary.recent_accuracy), value2: Math.abs(d) < 0.05 ? tr('insights.levelWith') : d > 0 ? tr('insights.pointsAbove', { value: fmt1(d) }) : tr('insights.pointsBelow', { value: fmt1(-d) }) });
   }
-  return `<section class="ins-sec" aria-labelledby="insProgH"><div class="ins-sec-head"><h2 id="insProgH">Progress</h2><p>How your accuracy and rating move over time, per time control.${delta}</p></div><div class="ins-two">${chartCard(
+  return `<section class="ins-sec" aria-labelledby="insProgH"><div class="ins-sec-head"><h2 id="insProgH">${tr('insights.progress')}</h2><p>${tr('insights.howYourAccuracyAndRating', { delta })}</p></div><div class="ins-two">${chartCard(
     'accuracy',
-    'Accuracy',
-    `Per analysed game, with a running average. ${accuracyMethodLabel(s.accuracyMethod)}.`,
+    tr('summary.accuracy'),
+    tr('insights.accuracyChartHelp', { value: accuracyMethodLabel(s.accuracyMethod) }),
     r.trends.accuracy,
     s.speedTab,
     'accuracy-tab',
-    'An accuracy trend needs at least 3 analysed games with dates in one time control.',
+    tr('insights.accuracyMinimum'),
   )}${chartCard(
     'rating',
-    'Rating',
-    'Your rating at the start of each game, from the platform.',
+    tr('insights.rating'),
+    tr('insights.yourRatingAtTheStart'),
     r.trends.rating,
     s.ratingTab,
     'rating-tab',
-    'A rating line needs at least 3 dated games with ratings in one time control.',
+    tr('insights.ratingMinimum'),
   )}</div></section>`;
 }
 
@@ -385,7 +380,7 @@ export function renderProgress(r: InsightsReport, s: RenderState): string {
 function recordBar(w: number, d: number, l: number): string {
   const n = Math.max(1, w + d + l);
   const p = (x: number): string => ((x / n) * 100).toFixed(1);
-  return `<span class="rec" role="img" aria-label="${w} wins, ${d} draws, ${l} losses"><i class="rec-w" style="width:${p(w)}%"></i><i class="rec-d" style="width:${p(d)}%"></i><i class="rec-l" style="width:${p(l)}%"></i></span>`;
+  return `<span class="rec" role="img" aria-label="${tr('insights.winsDrawsLosses', { value: w, value2: d, value3: l })}"><i class="rec-w" style="width:${p(w)}%"></i><i class="rec-d" style="width:${p(d)}%"></i><i class="rec-l" style="width:${p(l)}%"></i></span>`;
 }
 
 function scoreBar(score: number, low: number, high: number): string {
@@ -399,13 +394,13 @@ function openingRow(result: OpeningResult, key: string, open: boolean, r: Insigh
   let benchmark = '';
   if (open && comparison) {
     const gap = Math.round((o.score - comparison.score) * 1000) / 10;
-    const context = t('openings.compare', { score: formatPercent(comparison.score, 1), games: tn('count.games', comparison.games) });
-    benchmark = `<p class="ins-benchmark">${esc(context)} ${t('openings.gap')}: <b>${gap > 0 ? '+' : ''}${formatDecimal(gap, 1)}</b></p>`;
+    const context = tr('openings.compare', { score: formatPercent(comparison.score, 1), games: tn('count.games', comparison.games) });
+    benchmark = `<p class="ins-benchmark">${esc(context)} ${tr('openings.gap')}: <b>${gap > 0 ? '+' : ''}${formatDecimal(gap, 1)}</b></p>`;
   }
-  const variationDetails = open && variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">Variations</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? 'game' : 'games'}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}<button class="chip-btn" data-action="train-opening" data-key="${esc(`${v.color}:${v.name}`)}">Train this</button></div></div>`).join('')}</div>` : '';
-  const examples = open ? `<tr class="ins-row-more"><td colspan="5">${benchmark}${variationDetails}<div class="ins-games"><span class="ins-label">Games in this opening, worst results first</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
+  const variationDetails = open && variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">${tr('insights.variations')}</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><span class="oc-name">${esc(v.variation ?? v.name)}</span>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? tr('insights.game') : tr('insights.games')}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}<button class="chip-btn" data-action="train-opening" data-key="${esc(`${v.color}:${v.name}`)}">${tr('insights.trainThis')}</button></div></div>`).join('')}</div>` : '';
+  const examples = open ? `<tr class="ins-row-more"><td colspan="5">${benchmark}${variationDetails}<div class="ins-games"><span class="ins-label">${tr('insights.gamesInThisOpeningWorst')}</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
   const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
-  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? 'As White' : 'As Black'}"></span><span class="oc-name">${esc(o.name)}${match ? `<small class="ins-match">${esc(match.variation ?? match.name)} ${esc(match.eco ?? '')}</small>` : ''}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">Train this</button></td></tr>${examples}`;
+  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? tr('insights.filterWhite') : tr('insights.filterBlack')}"></span><span class="oc-name">${esc(o.name)}${match ? `<small class="ins-match">${esc(match.variation ?? match.name)} ${esc(match.eco ?? '')}</small>` : ''}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">${tr('insights.trainThis')}</button></td></tr>${examples}`;
 }
 
 export function renderOpeningResults(r: InsightsReport, s: RenderState): string {
@@ -416,29 +411,29 @@ export function renderOpeningResults(r: InsightsReport, s: RenderState): string 
   };
   let body: string;
   if (results.length === 0) {
-    body = `<p class="ins-empty">${total ? t('openings.none') : 'No named opening positions were found in these games.'}</p>`;
+    body = `<p class="ins-empty">${total ? tr('openings.none') : tr('insights.noNamedOpeningPositionsWere')}</p>`;
   } else {
-    body = `<div class="ins-table-wrap"><table class="ins-table"><thead><tr>${th('name', 'Opening')}${th('games', 'Games', 'num')}<th scope="col">Record</th>${th('score', 'Score')}${th('accuracy', 'Opening accuracy', 'num')}</tr></thead><tbody>${results
+    body = `<div class="ins-table-wrap"><table class="ins-table"><thead><tr>${th('name', tr('summary.opening'))}${th('games', tr('insights.gamesHeading'), 'num')}<th scope="col">${tr('insights.record')}</th>${th('score', tr('insights.scoreHeading'))}${th('accuracy', tr('insights.openingAccuracy'), 'num')}</tr></thead><tbody>${results
       .map((result) => {
         const key = `${result.row.color}:${result.row.name}`;
         return openingRow(result, key, s.expanded.has(`op:${key}`), r, s.now);
       })
       .join('')}</tbody></table></div>`;
   }
-  return `<div class="ins-opening-count" role="status">${t('openings.count', { shown: results.length, total })}</div>${body}`;
+  return `<div class="ins-opening-count" role="status">${tr('openings.count', { shown: results.length, total })}</div>${body}`;
 }
 
 export function renderOpenings(r: InsightsReport, s: RenderState): string {
   const { query, minimum } = s.openingFilter ?? ALL_OPENINGS;
   const options = [1, 5, 10, 20, 50].map((n) =>
-    `<option value="${n}"${n === minimum ? ' selected' : ''}>${n === 1 ? t('openings.any') : t('openings.atLeast', { count: n })}</option>`).join('');
+    `<option value="${n}"${n === minimum ? ' selected' : ''}>${n === 1 ? tr('openings.any') : tr('openings.atLeast', { count: n })}</option>`).join('');
   return `<section class="ins-sec" aria-labelledby="insOpenH">
-    <div class="ins-sec-head"><h2 id="insOpenH">Results by opening</h2><p>${t('openings.help')}</p></div>
+    <div class="ins-sec-head"><h2 id="insOpenH">${tr('insights.resultsByOpening')}</h2><p>${tr('openings.help')}</p></div>
     <div class="ins-card ins-card-flush">
       <div class="ins-opening-tools">
-        <input type="search" id="insOpeningSearch" aria-label="${esc(t('openings.search'))}" placeholder="${esc(t('openings.search'))}" value="${esc(query)}">
-        <label class="sel"><select id="insOpeningMin" aria-label="${esc(t('openings.minimum'))}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
-        <button class="chip-btn" data-action="reset-openings">${t('openings.clear')}</button>
+        <input type="search" id="insOpeningSearch" aria-label="${esc(tr('openings.search'))}" placeholder="${esc(tr('openings.search'))}" value="${esc(query)}">
+        <label class="sel"><select id="insOpeningMin" aria-label="${esc(tr('openings.minimum'))}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+        <button class="chip-btn" data-action="reset-openings">${tr('openings.clear')}</button>
       </div>
       <div id="insOpeningResults">${renderOpeningResults(r, s)}</div>
     </div>
@@ -447,23 +442,23 @@ export function renderOpenings(r: InsightsReport, s: RenderState): string {
 
 /* ----------------------------------------------------------- phases and errors */
 
-const PHASE_LABEL: Record<string, string> = { opening: 'Opening', middlegame: 'Middlegame', endgame: 'Endgame' };
+const PHASE_LABEL: Record<string, string> = { get opening() { return tr('summary.opening'); }, get middlegame() { return tr('summary.middlegame'); }, get endgame() { return tr('summary.endgame'); } };
 
 function phaseRow(p: PhaseRow, mean: number | null): string {
   if (p.accuracy == null) {
-    return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ins-faint">not enough analysed games</span></li>`;
+    return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ins-faint">${tr('insights.notEnoughAnalysedGames')}</span></li>`;
   }
   const pos = (v: number): number => Math.max(0, Math.min(100, ((v - 50) / 50) * 100));
   const range = p.acc_low != null && p.acc_high != null ? `<i class="ph-ci" style="left:${pos(p.acc_low).toFixed(1)}%;width:${Math.max(1, pos(p.acc_high) - pos(p.acc_low)).toFixed(1)}%"></i>` : '';
-  const mark = mean != null ? `<i class="ph-mean" style="left:${pos(mean).toFixed(1)}%" title="Your average ${fmt1(mean)}%"></i>` : '';
-  return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ph-track" aria-hidden="true"><i class="ph-fill" style="width:${pos(p.accuracy).toFixed(1)}%"></i>${range}${mark}</span><span class="ph-val"><b>${fmt1(p.accuracy)}%</b><small>${p.games} games${p.errors_per_100 != null ? ` \u00b7 ${fmt1(p.errors_per_100)} errors per 100 moves` : ''}</small></span></li>`;
+  const mark = mean != null ? `<i class="ph-mean" style="left:${pos(mean).toFixed(1)}%" title="${tr('insights.yourAverage', { value: fmt1(mean) })}"></i>` : '';
+  return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ph-track" aria-hidden="true"><i class="ph-fill" style="width:${pos(p.accuracy).toFixed(1)}%"></i>${range}${mark}</span><span class="ph-val"><b>${fmt1(p.accuracy)}%</b><small>${tr('insights.phaseSample', { games: p.games, value: p.errors_per_100 != null ? tr('insights.errorsPer100Moves', { value: fmt1(p.errors_per_100) }) : '' })}</small></span></li>`;
 }
 
 export function renderPhases(r: InsightsReport, method: AccuracyMethod = 'lichess'): string {
   const mean = r.summary.mean_accuracy;
   const rows = r.trends.phases;
   const any = rows.some((p) => p.accuracy != null);
-  return `<section class="ins-card" aria-labelledby="insPhaseH"><div class="ins-card-head"><div><h3 id="insPhaseH">Accuracy by phase</h3><p>${accuracyMethodLabel(method)}. Mean accuracy of your moves in each phase; the marker is your average over whole games. The bar scale starts at 50%.</p></div></div>${any ? `<ul class="ph-list">${rows.map((p) => phaseRow(p, mean)).join('')}</ul>` : '<p class="ins-empty">Needs analysed games.</p>'}</section>`;
+  return `<section class="ins-card" aria-labelledby="insPhaseH"><div class="ins-card-head"><div><h3 id="insPhaseH">${tr('insights.accuracyByPhase')}</h3><p>${tr('insights.meanAccuracyOfYourMoves', { value: accuracyMethodLabel(method) })}</p></div></div>${any ? `<ul class="ph-list">${rows.map((p) => phaseRow(p, mean)).join('')}</ul>` : `<p class="ins-empty">${tr('insights.analysisRequired')}</p>`}</section>`;
 }
 
 export function renderCauses(r: InsightsReport): string {
@@ -471,19 +466,19 @@ export function renderCauses(r: InsightsReport): string {
   const total = rows.reduce((a, c) => a + c.count, 0);
   const body =
     rows.length === 0
-      ? '<p class="ins-empty">No blunders with a recorded cause in these games.</p>'
+      ? `<p class="ins-empty">${tr('insights.noBlundersWithARecorded')}</p>`
       : `<ul class="cause-list">${rows
           .map(
             (c) =>
               `<li><span class="cause-name">${esc(c.label)}</span><span class="cause-track" aria-hidden="true"><i style="width:${(c.share * 100).toFixed(1)}%"></i></span><span class="cause-val"><b>${pctText(c.share)}</b><small>${c.count}</small></span></li>`,
           )
-          .join('')}</ul><p class="ins-note">${plural(total, 'blunder', 'blunders')} with a cause, from your analysed games.</p>`;
-  return `<section class="ins-card" aria-labelledby="insCauseH"><div class="ins-card-head"><div><h3 id="insCauseH">Why the blunders happen</h3><p>The cause the grader tagged on each blunder.</p></div></div>${body}</section>`;
+          .join('')}</ul><p class="ins-note">${tr('insights.causeCount', { value: tn('count.blunders', total) })}</p>`;
+  return `<section class="ins-card" aria-labelledby="insCauseH"><div class="ins-card-head"><div><h3 id="insCauseH">${tr('insights.whyTheBlundersHappen')}</h3><p>${tr('insights.theCauseTheGraderTagged')}</p></div></div>${body}</section>`;
 }
 
 function pressureCol(p: PressureRow, max: number): string {
   const h = (v: number): string => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
-  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(p.label)}</span><small>${formatNumber(p.moves)} moves</small></li>`;
+  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(p.label)}</span><small>${tr('insights.moveCount', { moves: formatNumber(p.moves) })}</small></li>`;
 }
 
 export function renderPressure(r: InsightsReport): string {
@@ -491,9 +486,9 @@ export function renderPressure(r: InsightsReport): string {
   const max = Math.max(0.05, ...rows.map((p) => p.error_high));
   const body =
     rows.length === 0
-      ? '<p class="ins-empty">Needs analysed games that have clock times.</p>'
-      : `<ol class="pr-list" aria-label="Error rate by clock pressure">${rows.map((p) => pressureCol(p, max)).join('')}</ol><p class="ins-note">Share of decision moves that were a mistake, miss or blunder. The thin bar is the 95% interval.</p>`;
-  return `<section class="ins-card" aria-labelledby="insPressH"><div class="ins-card-head"><div><h3 id="insPressH">Errors against the clock</h3><p>Do you play worse when time runs down?</p></div></div>${body}</section>`;
+      ? `<p class="ins-empty">${tr('insights.needsAnalysedGamesThatHave')}</p>`
+      : `<ol class="pr-list" aria-label="${tr('insights.errorRateByClockPressure')}">${rows.map((p) => pressureCol(p, max)).join('')}</ol><p class="ins-note">${tr('insights.errorRateHelp')}</p>`;
+  return `<section class="ins-card" aria-labelledby="insPressH"><div class="ins-card-head"><div><h3 id="insPressH">${tr('insights.errorsAgainstTheClock')}</h3><p>${tr('insights.timePressureQuestion')}</p></div></div>${body}</section>`;
 }
 
 /* ------------------------------------------------------------------------ time */
@@ -508,34 +503,34 @@ export function renderTime(r: InsightsReport): string {
   const tiles: string[] = [];
   if (t.games_with_clock > 0) {
     for (const row of t.median_think_by_phase) {
-      tiles.push(tile(`${PHASE_LABEL[row.phase]} think time`, `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, `median per move, ${formatNumber(row.moves)} moves`));
+      tiles.push(tile(tr('insights.thinkTime', { value: PHASE_LABEL[row.phase] }), `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, tr('insights.medianPerMoveMoves', { moves: formatNumber(row.moves) })));
     }
-    if (t.book_time_share != null) tiles.push(tile('Clock on book moves', pctText(t.book_time_share), `of the time you used, in ${t.games_with_clock} games`));
-    tiles.push(tile('Scrambles', String(t.scramble_games), `games with 3+ moves in the last seconds`));
+    if (t.book_time_share != null) tiles.push(tile(tr('insights.clockOnBookMoves'), pctText(t.book_time_share), tr('insights.ofTheTimeYouUsed', { games_with_clock: t.games_with_clock })));
+    tiles.push(tile(tr('insights.scrambles'), String(t.scramble_games), tr('insights.gamesWith3MovesIn')));
   }
   if (t.losses > 0) {
-    tiles.push(tile('Lost on time', `${t.losses_on_time} of ${t.losses}`, t.flagged_from_equal > 0 ? `${t.flagged_from_equal} when the position was at least equal` : 'losses ended on the clock', t.losses_on_time > 0 && t.losses_on_time / t.losses >= 0.2 ? 'warn' : ''));
+    tiles.push(tile(tr('insights.lostOnTime'), tr('insights.lossesOnTime', { losses_on_time: t.losses_on_time, losses: t.losses }), t.flagged_from_equal > 0 ? tr('insights.flaggedWhileEqual', { flagged_from_equal: t.flagged_from_equal }) : tr('insights.lossesEndedOnTheClock'), t.losses_on_time > 0 && t.losses_on_time / t.losses >= 0.2 ? 'warn' : ''));
   }
-  const timeBody = tiles.length === 0 ? '<p class="ins-empty">Clock times are not stored for these games, or none has been analysed.</p>' : `<div class="ins-tiles">${tiles.join('')}</div>`;
+  const timeBody = tiles.length === 0 ? `<p class="ins-empty">${tr('insights.clockTimesAreNotStored')}</p>` : `<div class="ins-tiles">${tiles.join('')}</div>`;
 
   const conv: string[] = [];
   const pointText = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1));
   const pct1 = (v: number): string => `${(v * 100).toFixed(1)}%`;
   const comparison = (label: string, games: number, actual: number, expected: number | null, verb: string): string => {
-    const value = `${pointText(actual)} / ${games} points`;
+    const value = tr('insights.pointsOfGames', { value: pointText(actual), games });
     if (expected == null) return tile(label, value, `${verb} ${pct1(actual / games)}`);
     const delta = actual - expected;
-    const deltaText = `${delta > 0 ? '+' : ''}${delta.toFixed(1)} points`;
-    return tile(label, value, `${verb} ${pct1(actual / games)} · engine curve expects ${pointText(expected)} / ${games} (${pct1(expected / games)}) · ${deltaText}`);
+    const deltaText = tr('insights.points', { value: delta > 0 ? '+' : '', value2: delta.toFixed(1) });
+    return tile(label, value, tr('insights.engineCurveExpects', { verb, value: pct1(actual / games), value2: pointText(expected), games, value3: pct1(expected / games), deltaText }));
   };
   if (c.winning_games > 0) {
-    conv.push(comparison(`From winning positions (${c.winning_games} games)`, c.winning_games, c.winning_score, c.winning_expected_points, 'You scored'));
+    conv.push(comparison(tr('insights.fromWinningPositionsGames', { winning_games: c.winning_games }), c.winning_games, c.winning_score, c.winning_expected_points, tr('insights.youScored')));
   }
   if (c.losing_games > 0) {
-    conv.push(comparison(`From losing positions (${c.losing_games} games)`, c.losing_games, c.losing_saved_points, c.losing_expected_points, 'You saved'));
+    conv.push(comparison(tr('insights.fromLosingPositionsGames', { losing_games: c.losing_games }), c.losing_games, c.losing_saved_points, c.losing_expected_points, tr('insights.youSaved')));
   }
-  const convBody = conv.length === 0 ? '<p class="ins-empty">No game reached a clearly winning or losing position for two moves in a row yet.</p>' : `<div class="ins-tiles">${conv.join('')}</div>`;
-  return `<section class="ins-sec" aria-labelledby="insTimeH"><div class="ins-sec-head"><h2 id="insTimeH">Time and conversion</h2><p>How you spend the clock, and what you do with winning and losing positions.</p></div><div class="ins-two"><section class="ins-card" aria-label="Time"><div class="ins-card-head"><div><h3>Clock</h3><p>Think times and time trouble.</p></div></div>${timeBody}</section><section class="ins-card" aria-label="Conversion"><div class="ins-card-head"><div><h3>Conversion</h3><p>Winning means 75% or more expected points for two of your moves in a row; losing is 25% or less.</p></div></div>${convBody}</section></div></section>`;
+  const convBody = conv.length === 0 ? `<p class="ins-empty">${tr('insights.noGameReachedAClearly')}</p>` : `<div class="ins-tiles">${conv.join('')}</div>`;
+  return `<section class="ins-sec" aria-labelledby="insTimeH"><div class="ins-sec-head"><h2 id="insTimeH">${tr('insights.timeAndConversion')}</h2><p>${tr('insights.howYouSpendTheClock')}</p></div><div class="ins-two"><section class="ins-card" aria-label="${tr('summary.time')}"><div class="ins-card-head"><div><h3>${tr('summary.clock')}</h3><p>${tr('insights.thinkTimesAndTimeTrouble')}</p></div></div>${timeBody}</section><section class="ins-card" aria-label="${tr('insights.conversion')}"><div class="ins-card-head"><div><h3>${tr('insights.conversion')}</h3><p>${tr('insights.winningMeans75OrMore')}</p></div></div>${convBody}</section></div></section>`;
 }
 
 export function renderRecurringPositions(r: InsightsReport): string {
@@ -545,19 +540,19 @@ export function renderRecurringPositions(r: InsightsReport): string {
     const choices = position.choices.map((choice) => {
       const examples = choice.examples.map((example) => {
         const href = formatRoute({ name: 'review', gameId: example.game_id, ply: example.ply });
-        return `<a href="${esc(href)}" data-game="${esc(example.game_id)}" data-ply="${example.ply}">${esc(example.opponent)} · ply ${example.ply}</a>`;
+        return `<a href="${esc(href)}" data-game="${esc(example.game_id)}" data-ply="${example.ply}">${tr('insights.ply', { opponent: esc(example.opponent), ply: example.ply })}</a>`;
       }).join('');
-      return `<tr><th scope="row">${esc(choice.san || choice.uci)}</th><td>${choice.games}</td><td>${(choice.mean_ep_loss * 100).toFixed(1)} pp</td><td><div class="ins-position-links">${examples}</div></td></tr>`;
+      return `<tr><th scope="row">${esc(choice.san || choice.uci)}</th><td>${choice.games}</td><td>${tr('insights.percentagePoints', { value: (choice.mean_ep_loss * 100).toFixed(1) })}</td><td><div class="ins-position-links">${examples}</div></td></tr>`;
     }).join('');
     return `<article class="ins-card ins-recurring">
       <div><span class="ins-recurring-board" aria-hidden="true" data-fen-after="${esc(position.fen)}" data-color="${color}"></span>
-        <p>${plural(position.games, 'game', 'games')} · ${color === 'b' ? 'Black' : 'White'} to move</p><button class="chip-btn" data-action="train-position" data-fen="${esc(position.fen)}">Train this</button></div>
-      <div class="ins-recurring-table"><table aria-label="Moves from this position"><thead><tr><th>Move</th><th>Games</th><th>Mean loss</th><th>Review examples</th></tr></thead><tbody>${choices}</tbody></table></div>
+        <p>${tr('insights.toMove', { value: plural(position.games, tr('insights.game'), tr('insights.games')), value2: color === 'b' ? tr('summary.black') : tr('summary.white') })}</p><button class="chip-btn" data-action="train-position" data-fen="${esc(position.fen)}">${tr('insights.trainThis')}</button></div>
+      <div class="ins-recurring-table"><table aria-label="${tr('insights.movesFromThisPosition')}"><thead><tr><th>${tr('insights.move')}</th><th>${tr('insights.gamesHeading')}</th><th>${tr('insights.meanLoss')}</th><th>${tr('insights.reviewExamples')}</th></tr></thead><tbody>${choices}</tbody></table></div>
     </article>`;
   }).join('');
   return `<section class="ins-sec" aria-labelledby="insRecurringH"><div class="ins-sec-head">
-    <h2 id="insRecurringH">Recurring positions</h2><p>Compare choices you made from the same position in different analysed games. Mean loss is in expected score percentage points.</p>
-    </div><div class="ins-recurring-list">${rows || '<p class="ins-empty">No positions with different choices in your analysed games match these filters.</p>'}</div></section>`;
+    <h2 id="insRecurringH">${tr('insights.recurringPositions')}</h2><p>${tr('insights.recurringHelp')}</p>
+    </div><div class="ins-recurring-list">${rows || `<p class="ins-empty">${tr('insights.noPositionsWithDifferentChoices')}</p>`}</div></section>`;
 }
 
 /* ------------------------------------------------------------------------ Brilliant moves */
@@ -567,25 +562,25 @@ function brilliantCard(m: BrilliantMove, r: InsightsReport, now: number): string
   const label = moveLabel({ ply: m.ply, san: m.san, color: m.color });
   const href = formatRoute({ name: 'review', gameId: m.game_id, ply: m.ply });
   const game = briefLabel(brief, m.game_id);
-  const when = m.started_at != null ? formatPlayed(m.started_at, now) : brief?.started_at != null ? formatPlayed(brief.started_at, now) : 'Date unknown';
-  return `<a class="ins-brilliant" data-class="brilliant" href="${esc(href)}" data-game="${esc(m.game_id)}" data-ply="${m.ply}" aria-label="Open ${esc(label)}, Brilliant, in Review: ${esc(game)}">
+  const when = m.started_at != null ? formatPlayed(m.started_at, now) : brief?.started_at != null ? formatPlayed(brief.started_at, now) : tr('insights.dateUnknown');
+  return `<a class="ins-brilliant" data-class="brilliant" href="${esc(href)}" data-game="${esc(m.game_id)}" data-ply="${m.ply}" aria-label="${tr('insights.openBrilliantInReview', { label: esc(label), game: esc(game) })}">
     <span class="ins-brilliant-board" data-fen-after="${esc(m.fen_after)}" data-uci="${esc(m.uci)}" data-color="${m.color}" aria-hidden="true"></span>
-    <span class="ins-brilliant-copy"><span class="ins-brilliant-top">${classBadge('brilliant', 24)}<span><b>${esc(label)}</b><small>Brilliant</small></span></span><span class="ins-brilliant-game">${esc(game)}</span><span class="ins-brilliant-date">${esc(when)}</span></span><span class="ins-brilliant-go" aria-hidden="true">${icons.chevronRight(16)}</span>
+    <span class="ins-brilliant-copy"><span class="ins-brilliant-top">${classBadge('brilliant', 24)}<span><b>${esc(label)}</b><small>${tr('class.brilliant')}</small></span></span><span class="ins-brilliant-game">${esc(game)}</span><span class="ins-brilliant-date">${esc(when)}</span></span><span class="ins-brilliant-go" aria-hidden="true">${icons.chevronRight(16)}</span>
   </a>`;
 }
 
 export function renderBrilliants(r: InsightsReport, s: RenderState): string {
   const brilliants = r.brilliants.filter((m) => m.class === 'brilliant');
-  const counts = `<div class="ins-brilliant-counts" aria-label="Brilliant moves in the selected period"><span data-class="brilliant">${plural(brilliants.length, 'Brilliant', 'Brilliants')}</span></div>`;
-  const head = `<div class="ins-sec-head ins-brilliant-head"><div><h2 id="insBrilliantH">Brilliant moves</h2><p>Your Brilliant moves in the selected period. Open one to revisit the exact position in Review.</p></div>${counts}</div>`;
+  const counts = `<div class="ins-brilliant-counts" aria-label="${tr('insights.brilliantMovesInTheSelected')}"><span data-class="brilliant">${plural(brilliants.length, tr('class.brilliant'), tr('insights.brilliants'))}</span></div>`;
+  const head = `<div class="ins-sec-head ins-brilliant-head"><div><h2 id="insBrilliantH">${tr('insights.brilliantMoves')}</h2><p>${tr('insights.brilliantsHelp')}</p></div>${counts}</div>`;
   if (brilliants.length === 0) {
-    const text = r.games_analysed === 0 ? 'Brilliant moves appear once your games are analysed.' : 'No Brilliant moves in this period. They are rare, so a quiet stretch is normal; your other good moves are still in Review.';
+    const text = r.games_analysed === 0 ? tr('insights.brilliantsPending') : tr('insights.noBrilliantMovesInThis');
     return `<section class="ins-sec" aria-labelledby="insBrilliantH" data-section="brilliants">${head}<p class="ins-empty">${text}</p></section>`;
   }
   const open = s.expanded.has('brilliants:all');
   const visible = open ? brilliants : brilliants.slice(0, 12);
   const more = brilliants.length > visible.length || open;
-  return `<section class="ins-sec" aria-labelledby="insBrilliantH" data-section="brilliants">${head}<div class="ins-brilliant-grid">${visible.map((m) => brilliantCard(m, r, s.now)).join('')}</div>${more ? `<button class="chip-btn ins-brilliant-more" data-action="toggle-brilliants" data-key="brilliants" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${brilliants.length} moves`}</button>` : ''}</section>`;
+  return `<section class="ins-sec" aria-labelledby="insBrilliantH" data-section="brilliants">${head}<div class="ins-brilliant-grid">${visible.map((m) => brilliantCard(m, r, s.now)).join('')}</div>${more ? `<button class="chip-btn ins-brilliant-more" data-action="toggle-brilliants" data-key="brilliants" aria-expanded="${open}">${open ? tr('insights.showFewer') : tr('insights.showAllMoves', { length: brilliants.length })}</button>` : ''}</section>`;
 }
 
 /* ------------------------------------------------------------------------ splits */
@@ -601,7 +596,7 @@ function splitGroup(title: string, rows: SplitRow[]): string {
 }
 
 const HOUR_ORDER = ['night', 'morning', 'afternoon', 'evening'];
-const HOUR_NAME: Record<string, string> = { night: 'Night 00-06', morning: 'Morning 06-12', afternoon: 'Afternoon 12-18', evening: 'Evening 18-24' };
+const HOUR_NAME: Record<string, string> = { get night() { return tr('insights.night0006'); }, get morning() { return tr('insights.morning0612'); }, get afternoon() { return tr('insights.afternoon1218'); }, get evening() { return tr('insights.evening1824'); } };
 
 export function renderSplits(r: InsightsReport): string {
   const by = (d: string): SplitRow[] => r.trends.splits.filter((x) => x.dimension === d);
@@ -610,12 +605,12 @@ export function renderSplits(r: InsightsReport): string {
     .sort((a, b) => HOUR_ORDER.indexOf(a.key) - HOUR_ORDER.indexOf(b.key));
   const speeds = by('speed').map((x) => ({ ...x, label: speedLabel(x.key) || x.label }));
   const platforms = by('platform');
-  const groups = [splitGroup('Colour', by('color')), splitGroup('Time control', speeds), splitGroup('Hour of day', hours), splitGroup('Platform', platforms)].filter(Boolean);
+  const groups = [splitGroup(tr('insights.colour'), by('color')), splitGroup(tr('insights.timeControl'), speeds), splitGroup(tr('insights.hourOfDay'), hours), splitGroup(tr('insights.platform'), platforms)].filter(Boolean);
   const body =
     groups.length === 0
-      ? '<p class="ins-empty">Splits appear once there are games in at least two colours, speeds or times of day.</p>'
-      : `<div class="sp-grid"><div class="sp-head" aria-hidden="true"><span></span><span>Games</span><span>Score</span><span>Accuracy</span></div>${groups.join('')}</div>`;
-  return `<section class="ins-sec" aria-labelledby="insSplitH"><div class="ins-sec-head"><h2 id="insSplitH">Colour, speed and hour</h2><p>Your score in each slice of your games.</p></div><div class="ins-card">${body}</div></section>`;
+      ? `<p class="ins-empty">${tr('insights.splitsAppearOnceThereAre')}</p>`
+      : `<div class="sp-grid"><div class="sp-head" aria-hidden="true"><span></span><span>${tr('insights.gamesHeading')}</span><span>${tr('insights.scoreHeading')}</span><span>${tr('summary.accuracy')}</span></div>${groups.join('')}</div>`;
+  return `<section class="ins-sec" aria-labelledby="insSplitH"><div class="ins-sec-head"><h2 id="insSplitH">${tr('insights.colourSpeedAndHour')}</h2><p>${tr('insights.yourScoreInEachSlice')}</p></div><div class="ins-card">${body}</div></section>`;
 }
 
 /* ---------------------------------------------------------------------- findings */
@@ -630,43 +625,43 @@ function claimCard(c: Claim, r: InsightsReport, s: RenderState): string {
   return `<article class="ins-claim" id="claim-${esc(c.id.replace(/[^a-z0-9]+/gi, '-'))}" data-claim="${esc(c.id)}" data-kind="${c.kind}" data-status="${c.status}">
     <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span><span class="ins-status" data-status="${c.status}" title="${esc(STATUS_HINT[c.status])}">${STATUS_LABEL[c.status]}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(c.title)}</h3></header>
     <p class="ins-claim-body">${esc(c.body)}</p>
-    ${c.action ? `<div class="ins-do"><b>What to do</b><p>${esc(c.action)}</p></div>` : ''}
-    ${c.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(c.id)}">Train this</button>` : ''}
-    <div class="ins-evidence">${c.basis === 'tested' ? intervalBar(c.effect, c.ci_low, c.ci_high) : ''}<span class="ins-ev-main"><b>${esc(formatEffect(c))}</b>${c.basis === 'tested' && c.baseline != null ? ' against the rest' : ''}</span><span class="ins-ev-meta">${esc(formatN(c))}${interval ? ` \u00b7 ${esc(interval)}` : ''}${c.basis === 'descriptive' ? ' \u00b7 counted, not tested' : ''}</span></div>
+    ${c.action ? `<div class="ins-do"><b>${tr('insights.whatToDo')}</b><p>${esc(c.action)}</p></div>` : ''}
+    ${c.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(c.id)}">${tr('insights.trainThis')}</button>` : ''}
+    <div class="ins-evidence">${c.basis === 'tested' ? intervalBar(c.effect, c.ci_low, c.ci_high) : ''}<span class="ins-ev-main"><b>${esc(formatEffect(c))}</b>${c.basis === 'tested' && c.baseline != null ? tr('insights.againstTheRest') : ''}</span><span class="ins-ev-meta">${esc(formatN(c))}${interval ? ` · ${esc(interval)}` : ''}${c.basis === 'descriptive' ? tr('insights.countedNotTested') : ''}</span></div>
     ${need ? `<p class="ins-need">${esc(need)}.</p>` : ''}
-    <div class="ins-games"><span class="ins-label">${open ? `${Math.min(200, c.game_ids.length)} of ${formatNumber(c.game_ids.length)} games` : 'Example games'}</span><div class="ins-chips">${gameChips(ids, r, s.now, 200)}</div>${more ? `<button class="chip-btn" data-action="toggle-games" data-id="${esc(c.id)}" aria-expanded="${open}">${open ? 'Show fewer' : `Show all ${formatNumber(c.game_ids.length)} games`}</button>` : ''}</div>
+    <div class="ins-games"><span class="ins-label">${open ? tr('insights.ofGames', { value: Math.min(200, c.game_ids.length), length: formatNumber(c.game_ids.length) }) : tr('insights.exampleGames')}</span><div class="ins-chips">${gameChips(ids, r, s.now, 200)}</div>${more ? `<button class="chip-btn" data-action="toggle-games" data-id="${esc(c.id)}" aria-expanded="${open}">${open ? tr('insights.showFewer') : tr('insights.showAllGames', { length: formatNumber(c.game_ids.length) })}</button>` : ''}</div>
   </article>`;
 }
 
-const GROUPS: { status: Claim['status']; title: string; hint: string }[] = [
-  { status: 'established', title: 'Established', hint: 'At least 20 observations and a surviving false-discovery screen.' },
-  { status: 'emerging', title: 'Emerging', hint: 'Not enough games yet. Treat as a lead, not a verdict.' },
-  { status: 'resolved', title: 'Resolved', hint: 'True of your older games, gone in the recent ones.' },
-  { status: 'stale', title: 'Stale', hint: 'Not seen in your last three months of games.' },
+const groups = (): { status: Claim['status']; title: string; hint: string }[] => [
+  { status: 'established', title: tr('insights.established'), hint: tr('insights.atLeast20ObservationsAnd') },
+  { status: 'emerging', title: tr('insights.emerging'), hint: tr('insights.notEnoughGamesYetTreat') },
+  { status: 'resolved', title: tr('insights.resolved'), hint: tr('insights.trueOfYourOlderGames') },
+  { status: 'stale', title: tr('insights.stale'), hint: tr('insights.notSeenInYourLast') },
 ];
 
 export function renderFindings(r: InsightsReport, s: RenderState): string {
   const counts = claimCounts(r.claims);
   const chips: [ClaimFilter, string][] = [
-    ['all', 'All'],
-    ['weakness', 'Weaknesses'],
-    ['strength', 'Strengths'],
-    ['resolved', 'Resolved'],
+    ['all', tr('insights.all')],
+    ['weakness', tr('insights.weaknesses')],
+    ['strength', tr('insights.strengths')],
+    ['resolved', tr('insights.resolved')],
   ];
-  const filterBar = `<div class="ins-filter" role="group" aria-label="Filter findings">${chips
+  const filterBar = `<div class="ins-filter" role="group" aria-label="${tr('insights.filterFindings')}">${chips
     .map(([k, l]) => `<button class="tgl" data-action="claim-filter" data-filter="${k}" aria-pressed="${s.claimFilter === k}">${l}<small>${counts[k]}</small></button>`)
     .join('')}</div>`;
   const visible = r.claims.filter((c) => matchesClaimFilter(c, s.claimFilter));
-  const sections = GROUPS.map((g) => {
+  const sections = groups().map((g) => {
     const list = visible.filter((c) => c.status === g.status);
     if (list.length === 0) return '';
     return `<div class="ins-group" data-status="${g.status}"><h3 class="ins-group-h">${g.title}<small>${list.length}</small></h3><p class="ins-group-hint">${g.hint}</p><div class="ins-claims">${list.map((c) => claimCard(c, r, s)).join('')}</div></div>`;
   }).join('');
   const body =
     r.claims.length === 0
-      ? `<p class="ins-empty">No findings yet. ${r.games_analysed < r.min_established_n ? 'They appear as more games are analysed.' : 'Nothing in these games differs from the rest of your play by more than chance would.'}</p>`
-      : sections || '<p class="ins-empty">No findings in this group.</p>';
-  return `<section class="ins-sec" aria-labelledby="insFindH"><div class="ins-sec-head"><h2 id="insFindH">All findings</h2><p>Every claim lists the games it is built from. An established claim has at least ${r.min_established_n} observations in ${r.min_established_n} games and survived screening for chance findings (false discovery rate 5%).</p></div>${r.claims.length > 0 ? filterBar : ''}${body}</section>`;
+      ? `<p class="ins-empty">${tr('insights.noFindingsYet', { value: r.games_analysed < r.min_established_n ? tr('insights.theyAppearAsMoreGames') : tr('insights.nothingInTheseGamesDiffers') })}</p>`
+      : sections || `<p class="ins-empty">${tr('insights.noFindingsInThisGroup')}</p>`;
+  return `<section class="ins-sec" aria-labelledby="insFindH"><div class="ins-sec-head"><h2 id="insFindH">${tr('insights.allFindings')}</h2><p>${tr('insights.everyClaimListsTheGames', { min_established_n: r.min_established_n, min_established_n2: r.min_established_n })}</p></div>${r.claims.length > 0 ? filterBar : ''}${body}</section>`;
 }
 
 /* ----------------------------------------------------------- move classifications */
@@ -695,7 +690,7 @@ function renderMoveClassifications(r: InsightsReport, classLabels: RenderState['
   });
 
   return `<section class="ins-sec" aria-labelledby="insClassH">
-    <div class="ins-sec-head"><h2 id="insClassH">Move classifications</h2><p>${plural(total, 'classified move', 'classified moves')} from your analysed games in this selection.</p></div>
+    <div class="ins-sec-head"><h2 id="insClassH">${tr('insights.moveClassifications')}</h2><p>${tr('insights.classificationSample', { value: plural(total, tr('insights.classifiedMove'), tr('insights.classifiedMoves')) })}</p></div>
     <div class="ins-card ins-class-card">
       <div class="ins-class-pie" aria-hidden="true" style="background:${background}"></div>
       <ul class="ins-class-legend" role="list">${legend.join('')}</ul>
@@ -714,7 +709,7 @@ function mainSeries(series: Series[]): Series | null {
 
 function signed(n: number, digits = 0): string {
   const v = digits ? n.toFixed(digits) : String(Math.round(n));
-  return n > 0 ? `+${v}` : n < 0 ? `\u2212${v.replace('-', '')}` : v;
+  return n > 0 ? `+${v}` : n < 0 ? `−${v.replace('-', '')}` : v;
 }
 
 /** One line in the overview's "At a glance" list; clicking it jumps to the section that explains it. */
@@ -734,18 +729,18 @@ export function renderOverview(r: InsightsReport, s: RenderState): string {
 
   const score = sm.score ?? (games > 0 ? (sm.wins + sm.draws / 2) / games : null);
   tiles.push(
-    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">Record</span><b>${score != null ? pctText(score) : '\u2013'}<span class="ins-kpi-unit">score</span></b>${games > 0 ? recordBar(sm.wins, sm.draws, sm.losses) : ''}<small>${sm.wins} won \u00b7 ${sm.draws} drawn \u00b7 ${sm.losses} lost</small></div>`,
+    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">${tr('insights.record')}</span><b>${score != null ? pctText(score) : '\u2013'}<span class="ins-kpi-unit">${tr('insights.scoreUnit')}</span></b>${games > 0 ? recordBar(sm.wins, sm.draws, sm.losses) : ''}<small>${tr('insights.wonDrawnLost', { wins: sm.wins, draws: sm.draws, losses: sm.losses })}</small></div>`,
   );
 
-  let accSub = s.kind === 'ready' ? accuracyMethodLabel(s.accuracyMethod) : 'Needs analysed games';
+  let accSub = s.kind === 'ready' ? accuracyMethodLabel(s.accuracyMethod) : tr('insights.needsAnalysedGames');
   let accTone = '';
   if (sm.recent_accuracy != null && sm.previous_accuracy != null) {
     const d = sm.recent_accuracy - sm.previous_accuracy;
     accTone = Math.abs(d) < 0.05 ? '' : d > 0 ? 'up' : 'down';
-    accSub = Math.abs(d) < 0.05 ? 'Last 20 games level with the 20 before' : `Last 20 games ${signed(d, 1)} vs the 20 before`;
+    accSub = Math.abs(d) < 0.05 ? tr('insights.last20GamesLevelWith') : tr('insights.last20GamesVsThe', { value: signed(d, 1) });
   }
   tiles.push(
-    `<div class="ins-tile ins-kpi"${accTone ? ` data-trend="${accTone}"` : ''}><span class="ins-tile-label">Accuracy</span><b>${sm.mean_accuracy != null ? `${fmt1(sm.mean_accuracy)}<span class="ins-kpi-unit">%</span>` : '\u2013'}</b><small>${accTone ? `<span class="ins-kpi-trend" aria-hidden="true">${accTone === 'up' ? '\u25b2' : '\u25bc'}</span>` : ''}${esc(accSub)}</small></div>`,
+    `<div class="ins-tile ins-kpi"${accTone ? ` data-trend="${accTone}"` : ''}><span class="ins-tile-label">${tr('summary.accuracy')}</span><b>${sm.mean_accuracy != null ? `${fmt1(sm.mean_accuracy)}<span class="ins-kpi-unit">%</span>` : '\u2013'}</b><small>${accTone ? `<span class="ins-kpi-trend" aria-hidden="true">${accTone === 'up' ? '\u25b2' : '\u25bc'}</span>` : ''}${esc(accSub)}</small></div>`,
   );
 
   const rs = mainSeries(r.trends.rating);
@@ -756,40 +751,40 @@ export function renderOverview(r: InsightsReport, s: RenderState): string {
     const trend = rs.points.length < 2 || d === 0 ? '' : d > 0 ? 'up' : 'down';
     const label = speedLabel(rs.speed) || rs.speed;
     tiles.push(
-      `<div class="ins-tile ins-kpi"${trend ? ` data-trend="${trend}"` : ''}><span class="ins-tile-label">${esc(label)} rating</span><b>${Math.round(last)}</b><small>${trend ? `<span class="ins-kpi-trend" aria-hidden="true">${trend === 'up' ? '\u25b2' : '\u25bc'}</span>${signed(d)} over ${plural(rs.points.length, 'game', 'games')}` : `Over ${plural(rs.points.length, 'game', 'games')}`}</small></div>`,
+      `<div class="ins-tile ins-kpi"${trend ? ` data-trend="${trend}"` : ''}><span class="ins-tile-label">${tr('insights.speedRating', { label: esc(label) })}</span><b>${Math.round(last)}</b><small>${trend ? `<span class="ins-kpi-trend" aria-hidden="true">${trend === 'up' ? '\u25b2' : '\u25bc'}</span>${tr('insights.trendOverPeriod', { value: signed(d), value2: plural(rs.points.length, tr('insights.game'), tr('insights.games')) })}` : tr('insights.over', { value: plural(rs.points.length, tr('insights.game'), tr('insights.games')) })}</small></div>`,
     );
   } else {
-    tiles.push(`<div class="ins-tile ins-kpi"><span class="ins-tile-label">Rating</span><b>\u2013</b><small>No rated games with dates in this selection</small></div>`);
+    tiles.push(`<div class="ins-tile ins-kpi"><span class="ins-tile-label">${tr('insights.rating')}</span><b>–</b><small>${tr('insights.noRatedGamesWithDates')}</small></div>`);
   }
 
   const share = analysedShare(r);
   tiles.push(
-    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">Analysed</span><b>${share.percent}<span class="ins-kpi-unit">%</span></b><span class="ins-kpi-bar" aria-hidden="true"><i style="width:${share.percent}%"></i></span><small>${formatNumber(share.analysed)} of ${plural(share.total, 'game', 'games')}</small></div>`,
+    `<div class="ins-tile ins-kpi"><span class="ins-tile-label">${tr('insights.analysed')}</span><b>${share.percent}<span class="ins-kpi-unit">%</span></b><span class="ins-kpi-bar" aria-hidden="true"><i style="width:${share.percent}%"></i></span><small>${tr('insights.analysedShare', { analysed: formatNumber(share.analysed), value: plural(share.total, tr('insights.game'), tr('insights.games')) })}</small></div>`,
   );
 
   const glance: string[] = [];
   const top = r.focus[0];
   if (top) {
     const impact = formatImpact(top.rating_points);
-    const pts = impact ? ` \u00b7 ${impact}` : '';
-    glance.push(glanceRow('weak', 'Top priority', `${top.headline}${pts}`, 'focus'));
+    const pts = impact ? ` · ${impact}` : '';
+    glance.push(glanceRow('weak', tr('insights.topPriority'), `${top.headline}${pts}`, 'focus'));
   }
   const strength = r.claims.find((c) => c.kind === 'strength' && c.status === 'established') ?? r.claims.find((c) => c.kind === 'strength' && c.status === 'emerging');
-  if (strength) glance.push(glanceRow('strong', 'Strength', strength.title, 'findings', strength.id));
+  if (strength) glance.push(glanceRow('strong', tr('insights.strength'), strength.title, 'findings', strength.id));
   const openings = r.trends.openings.filter((o) => o.variation == null && o.games >= 5);
   if (openings.length >= 2) {
     const best = [...openings].sort((a, b) => b.score - a.score || b.games - a.games)[0]!;
     const worst = [...openings].sort((a, b) => a.score - b.score || b.games - a.games)[0]!;
-    const side = (o: OpeningRow) => (o.color === 'w' ? 'as White' : 'as Black');
-    glance.push(glanceRow('info', 'Best opening', `${best.name} ${side(best)}: ${pctText(best.score)} in ${plural(best.games, 'game', 'games')}`, 'openings'));
-    if (worst !== best && worst.score < 0.5) glance.push(glanceRow('weak', 'Toughest opening', `${worst.name} ${side(worst)}: ${pctText(worst.score)} in ${plural(worst.games, 'game', 'games')}`, 'openings'));
+    const side = (o: OpeningRow) => (o.color === 'w' ? tr('insights.asWhite') : tr('insights.asBlack'));
+    glance.push(glanceRow('info', tr('insights.bestOpening'), tr('insights.openingScore', { name: best.name, value: side(best), value2: pctText(best.score), value3: plural(best.games, tr('insights.game'), tr('insights.games')) }), 'openings'));
+    if (worst !== best && worst.score < 0.5) glance.push(glanceRow('weak', tr('insights.toughestOpening'), tr('insights.openingScore', { name: worst.name, value: side(worst), value2: pctText(worst.score), value3: plural(worst.games, tr('insights.game'), tr('insights.games')) }), 'openings'));
   }
   const brilliants = r.brilliants.length;
-  if (brilliants > 0 && s.kind === 'ready') glance.push(glanceRow('strong', 'Highlights', `${plural(brilliants, 'brilliant move', 'brilliant moves')} to replay`, 'brilliants'));
+  if (brilliants > 0 && s.kind === 'ready') glance.push(glanceRow('strong', tr('insights.highlights'), tr('insights.toReplay', { value: plural(brilliants, tr('insights.brilliantMove'), tr('insights.brilliantPlural')) }), 'brilliants'));
 
-  const span = sm.first_game_at != null && sm.last_game_at != null ? `${formatPlayed(sm.first_game_at, s.now)} \u2013 ${formatPlayed(sm.last_game_at, s.now)}` : '';
-  const sub = `${plural(r.games_considered, 'game', 'games')}${span ? `, ${esc(span)}` : ''}.`;
-  return `<section class="ins-sec ins-overview" aria-labelledby="insOverH"><div class="ins-sec-head"><h2 id="insOverH">Overview</h2><p>${sub} The headline numbers for this selection; the list links to the section that explains each one.</p></div><div class="ins-kpis">${tiles.join('')}</div>${glance.length ? `<ul class="ins-glance-list" aria-label="At a glance">${glance.join('')}</ul>` : ''}</section>`;
+  const span = sm.first_game_at != null && sm.last_game_at != null ? `${formatPlayed(sm.first_game_at, s.now)} – ${formatPlayed(sm.last_game_at, s.now)}` : '';
+  const sub = `${plural(r.games_considered, tr('insights.game'), tr('insights.games'))}${span ? `, ${esc(span)}` : ''}.`;
+  return `<section class="ins-sec ins-overview" aria-labelledby="insOverH"><div class="ins-sec-head"><h2 id="insOverH">${tr('insights.overview')}</h2><p>${tr('insights.theHeadlineNumbersForThis', { sub })}</p></div><div class="ins-kpis">${tiles.join('')}</div>${glance.length ? `<ul class="ins-glance-list" aria-label="${tr('insights.atAGlance')}">${glance.join('')}</ul>` : ''}</section>`;
 }
 
 /* ------------------------------------------------------------------------- page */
@@ -811,25 +806,25 @@ export function insightsSections(s: RenderState): InsightsSection[] {
   const add = (id: string, label: string, html: string, count?: number) => {
     if (html) out.push({ id, label, html, ...(count ? { count } : {}) });
   };
-  add('overview', 'Overview', (s.kind === 'nothing-analysed' ? renderNothingAnalysed(s) : renderGate(r, true)) + renderOverview(r, s));
-  add('focus', 'Focus next', renderFocus(r, s), r.focus.length);
-  add('principles', 'Principles', renderPrinciples(r, s));
-  if (ready) add('progress', 'Progress', renderProgress(r, s));
-  if (ready) add('brilliants', 'Brilliant moves', renderBrilliants(r, s), r.brilliants.length);
-  add('openings', 'Openings', renderOpenings(r, s));
-  if (ready) add('positions', 'Recurring positions', renderRecurringPositions(r), r.recurring_positions?.length ?? 0);
-  add('classifications', 'Move classifications', renderMoveClassifications(r, s.classLabels));
+  add('overview', tr('insights.overview'), (s.kind === 'nothing-analysed' ? renderNothingAnalysed(s) : renderGate(r, true)) + renderOverview(r, s));
+  add('focus', tr('insights.focusNext'), renderFocus(r, s), r.focus.length);
+  add('principles', tr('summary.principles'), renderPrinciples(r, s));
+  if (ready) add('progress', tr('insights.progress'), renderProgress(r, s));
+  if (ready) add('brilliants', tr('insights.brilliantMoves'), renderBrilliants(r, s), r.brilliants.length);
+  add('openings', tr('insights.openings'), renderOpenings(r, s));
+  if (ready) add('positions', tr('insights.recurringPositions'), renderRecurringPositions(r), r.recurring_positions?.length ?? 0);
+  add('classifications', tr('insights.moveClassifications'), renderMoveClassifications(r, s.classLabels));
   if (ready) {
-    add('moves', 'Moves and errors', `<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">Moves and errors</h2><p>Where the evaluation is lost: by phase, by cause, and by the state of the clock.</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
-    add('time', 'Time and conversion', renderTime(r));
+    add('moves', tr('insights.movesAndErrors'), `<section class="ins-sec" aria-labelledby="insMovesH"><div class="ins-sec-head"><h2 id="insMovesH">${tr('insights.movesAndErrors')}</h2><p>${tr('insights.whereTheEvaluationIsLost')}</p></div><div class="ins-three">${renderPhases(r, s.accuracyMethod)}${renderCauses(r)}${renderPressure(r)}</div></section>`);
+    add('time', tr('insights.timeAndConversion'), renderTime(r));
   }
-  add('splits', 'Colour, speed, hour', renderSplits(r));
-  add('findings', 'All findings', renderFindings(r, s), r.claims.length);
+  add('splits', tr('insights.colourSpeedHour'), renderSplits(r));
+  add('findings', tr('insights.allFindings'), renderFindings(r, s), r.claims.length);
   return out;
 }
 
 export function renderInsightsNav(sections: InsightsSection[], current: string | null): string {
-  return `<nav class="ins-nav" aria-label="Insights sections"><span class="ins-nav-title" aria-hidden="true">On this page</span>${sections
+  return `<nav class="ins-nav" aria-label="${tr('insights.insightsSections')}"><span class="ins-nav-title" aria-hidden="true">${tr('insights.onThisPage')}</span>${sections
     .map(
       (sec) =>
         `<a href="#ins-s-${sec.id}" data-ins-jump="${sec.id}"${sec.id === current ? ' class="is-current" aria-current="true"' : ''}><span>${esc(sec.label)}</span>${sec.count ? `<small>${formatNumber(sec.count)}</small>` : ''}</a>`,
@@ -844,6 +839,6 @@ export function renderBody(s: RenderState): string {
   const sections = insightsSections(s);
   const current = s.section && sections.some((x) => x.id === s.section) ? s.section : (sections[0]?.id ?? null);
   const main = sections.map((sec) => `<div class="ins-anchor" id="ins-s-${sec.id}" data-ins-section="${sec.id}">${sec.html}</div>`).join('');
-  const foot = `<footer class="ins-foot">Generated ${esc(formatPlayed(r.generated_at, s.now))} from ${plural(r.games_considered, 'game', 'games')}${r.games_unattributed > 0 ? `; ${plural(r.games_unattributed, 'game', 'games')} without exactly one owner side are left out` : ''}. Everything is computed on this computer.</footer>`;
+  const foot = `<footer class="ins-foot">${tr('insights.generatedFromEverythingIsComputed', { value: esc(formatPlayed(r.generated_at, s.now)), value2: plural(r.games_considered, tr('insights.game'), tr('insights.games')), value3: r.games_unattributed > 0 ? tr('insights.withoutExactlyOneOwnerSide', { value: plural(r.games_unattributed, tr('insights.game'), tr('insights.games')) }) : '' })}</footer>`;
   return `<div class="ins-layout">${renderInsightsNav(sections, current)}<div class="ins-main">${main}${foot}</div></div>`;
 }

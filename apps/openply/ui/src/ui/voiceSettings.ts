@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 /**
  * The Voice settings: read-aloud on/off, which engine (the system's voices or a downloadable neural
  * model), which voice, speed, and the downloads themselves.
@@ -26,7 +27,7 @@ export function voicePanelKey(): string {
 }
 
 const fmtRate = (n: number) => `${n.toFixed(2).replace(/0$/, '')}×`;
-const fmtPitch = (n: number) => (Math.abs(n - 1) < 0.001 ? 'Normal' : `${n > 1 ? '+' : '−'}${Math.round(Math.abs(n - 1) * 100)}%`);
+const fmtPitch = (n: number) => (Math.abs(n - 1) < 0.001 ? tr('voiceSettings.normal') : `${n > 1 ? '+' : '−'}${Math.round(Math.abs(n - 1) * 100)}%`);
 
 function toggleRow(on: boolean, key: string, label: string, hint: string): string {
   return `<div class="set-row"><div class="set-text"><span class="set-label">${esc(label)}</span><span class="set-hint">${esc(hint)}</span></div>
@@ -38,8 +39,8 @@ function systemVoiceLabel(v: VoiceLike): string {
 }
 
 function neuralVoiceLabel(v: CatalogVoice): string {
-  const bits = [v.accent === 'US' ? 'American' : v.accent === 'UK' ? 'British' : v.accent, v.gender];
-  if (v.grade) bits.push(`grade ${v.grade}`);
+  const bits = [v.accent === 'US' ? tr('voiceSettings.american') : v.accent === 'UK' ? tr('voiceSettings.british') : v.accent, v.gender];
+  if (v.grade) bits.push(tr('voiceSettings.grade', { grade: v.grade }));
   return `${v.name} — ${bits.join(', ')}`;
 }
 
@@ -50,38 +51,38 @@ function activeEngine(opts: VoiceOptions, installed: readonly string[]): Panel {
 }
 
 function speedRow(rate: number): string {
-  return `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceRate">Speed</label></div>
+  return `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceRate">${tr('insights.speed')}</label></div>
       <div class="voice-range"><input id="voiceRate" class="voice-slider" type="range" data-voice="rate" min="${RATE_RANGE.min}" max="${RATE_RANGE.max}" step="${RATE_RANGE.step}" value="${rate}" aria-valuetext="${fmtRate(rate)}"><output data-voice-out="rate">${fmtRate(rate)}</output></div></div>`;
 }
 
 function testButton(): string {
-  return `<button class="chip-btn" data-action="testVoice" title="Hear a sample sentence">${icons.speaker(14)}<span>Test</span></button>`;
+  return `<button class="chip-btn" data-action="testVoice" title="${tr('voiceSettings.hearASampleSentence')}">${icons.speaker(14)}<span>${tr('voiceSettings.test')}</span></button>`;
 }
 
 /* --------------------------------------------------------------- system */
 
 function systemPanel(opts: VoiceOptions, menu: FullVoiceMenu, active: boolean): string {
-  if (!menu.supported) return `<p class="set-hint pad">This system offers no speech synthesis of its own. Download a voice above to read aloud.</p>`;
+  if (!menu.supported) return `<p class="set-hint pad">${tr('voiceSettings.thisSystemOffersNoSpeech')}</p>`;
   const saved = opts.name;
   const missing = saved && !menu.voices.some((v) => v.name === saved);
-  const autoName = menu.auto ? `Automatic (${esc(menu.auto.name)})` : 'Automatic';
+  const autoName = menu.auto ? tr('voiceSettings.automaticName', { name: esc(menu.auto.name) }) : tr('voiceSettings.automatic');
   const options = [
     `<option value="" ${!saved || missing ? 'selected' : ''}>${autoName}</option>`,
     ...menu.voices.map((v) => `<option value="${esc(v.name)}" ${v.name === saved ? 'selected' : ''}>${esc(systemVoiceLabel(v))}</option>`),
   ].join('');
   const hasGood = menu.voices.some((v) => voiceQuality(v) === 'natural' || voiceQuality(v) === 'enhanced');
   const tip = menu.voices.length === 0
-    ? 'Loading the system’s voices…'
+    ? tr('voiceSettings.loadingTheSystemSVoices')
     : missing
-      ? `“${esc(saved)}” is not installed on this computer, so the automatic voice is used.`
+      ? tr('voiceSettings.voiceMissing', { saved: esc(saved) })
       : hasGood
-        ? 'Natural and Enhanced voices sound the most human. Online voices need an internet connection.'
-        : 'Only basic voices are installed here. The downloadable voices above sound far better.';
+        ? tr('voiceSettings.naturalAndEnhancedVoicesSound')
+        : tr('voiceSettings.onlyBasicVoicesAreInstalled');
   const pitch = clampPitch(opts.pitch);
-  return `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceName">System voice</label><span class="set-hint">${tip}</span></div>
+  return `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceName">${tr('voiceSettings.systemVoice')}</label><span class="set-hint">${tip}</span></div>
       <div class="voice-pick"><select id="voiceName" class="voice-select" data-voice="name">${options}</select>
-      ${active ? '' : `<button class="chip-btn" data-action="voiceUseSystem">Use</button>`}</div></div>
-    <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voicePitch">Pitch</label><span class="set-hint">System voices only.</span></div>
+      ${active ? '' : `<button class="chip-btn" data-action="voiceUseSystem">${tr('voiceSettings.use')}</button>`}</div></div>
+    <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voicePitch">${tr('voiceSettings.pitch')}</label><span class="set-hint">${tr('voiceSettings.systemVoicesOnly')}</span></div>
       <div class="voice-range"><input id="voicePitch" class="voice-slider" type="range" data-voice="pitch" min="${PITCH_RANGE.min}" max="${PITCH_RANGE.max}" step="${PITCH_RANGE.step}" value="${pitch}" aria-valuetext="${fmtPitch(pitch)}"><output data-voice-out="pitch">${fmtPitch(pitch)}</output></div></div>`;
 }
 
@@ -91,7 +92,7 @@ function progress(n: NeuralMenu | undefined, id: string): { pct: number; text: s
   const d = n?.status?.download;
   if (!d || d.model_id !== id || d.phase !== 'downloading') return null;
   const pct = d.total_bytes ? Math.min(100, Math.floor((d.downloaded_bytes / d.total_bytes) * 100)) : 0;
-  return { pct, text: `${formatMB(d.downloaded_bytes)} of ${formatMB(d.total_bytes)}` };
+  return { pct, text: tr('voice.progress', { value: formatMB(d.downloaded_bytes), value2: formatMB(d.total_bytes) }) };
 }
 
 function modelRow(m: VoiceModel, opts: VoiceOptions, n: NeuralMenu | undefined): string {
@@ -104,18 +105,18 @@ function modelRow(m: VoiceModel, opts: VoiceOptions, n: NeuralMenu | undefined):
   const total = modelBytes(m);
   let action: string;
   if (prog) {
-    action = `<div class="vm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${prog.pct}" aria-label="Downloading ${esc(m.label)}"><i style="width:${prog.pct}%"></i></div><span class="vm-size">${prog.text}</span><button class="chip-btn" data-action="voiceCancel">Cancel</button>`;
+    action = `<div class="vm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${prog.pct}" aria-label="${tr('voiceSettings.downloading', { label: esc(m.label) })}"><i style="width:${prog.pct}%"></i></div><span class="vm-size">${prog.text}</span><button class="chip-btn" data-action="voiceCancel">${tr('coach.cancel')}</button>`;
   } else if (inUse) {
-    action = `<span class="vm-state is-on">${icons.check(14)}In use</span><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="Delete ${esc(m.family)} ${esc(m.label)}" title="Delete (${formatMB(total)})">${icons.trash(15)}</button>`;
+    action = `<span class="vm-state is-on">${tr('voiceSettings.activeIndicator', { value: icons.check(14) })}</span><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="${tr('voiceSettings.delete', { family: esc(m.family), label: esc(m.label) })}" title="${tr('voiceSettings.deleteSize', { value: formatMB(total) })}">${icons.trash(15)}</button>`;
   } else if (installed) {
-    action = `<button class="chip-btn" data-primary data-action="voiceUse" data-model="${m.id}">Use</button><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="Delete ${esc(m.family)} ${esc(m.label)}" title="Delete (${formatMB(total)})">${icons.trash(15)}</button>`;
+    action = `<button class="chip-btn" data-primary data-action="voiceUse" data-model="${m.id}">${tr('voiceSettings.use')}</button><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="${tr('voiceSettings.delete', { family: esc(m.family), label: esc(m.label) })}" title="${tr('voiceSettings.deleteSize', { value: formatMB(total) })}">${icons.trash(15)}</button>`;
   } else {
-    const label = need < total ? `Download ${formatMB(need)} more` : `Download ${formatMB(need)}`;
-    action = `<button class="chip-btn" data-action="voiceDownload" data-model="${m.id}"${busy ? ' disabled title="Another voice is downloading"' : ''}>${icons.download(14)}<span>${label}</span></button>`;
+    const label = need < total ? tr('voiceSettings.downloadRemaining', { value: formatMB(need) }) : tr('voiceSettings.downloadSize', { value: formatMB(need) });
+    action = `<button class="chip-btn" data-action="voiceDownload" data-model="${m.id}"${busy ? ` disabled title="${tr('voiceSettings.anotherVoiceIsDownloading')}"` : ''}>${icons.download(14)}<span>${label}</span></button>`;
   }
   const failed = st?.download.model_id === m.id && (st.download.phase === 'failed') && st.download.error;
   return `<li class="vm-row${inUse ? ' is-active' : ''}" data-model-row="${m.id}">
-    <div class="vm-text"><span class="vm-name">${esc(m.label)}</span><span class="vm-blurb">${esc(m.blurb)}</span>${m.engine === 'piper' ? `<span class="vm-meta">${esc(m.license)} · <a href="${esc(m.modelCard ?? m.source)}" target="_blank" rel="noreferrer">model card</a></span>` : ''}${failed ? `<span class="vm-error" role="alert">${esc(failed)}</span>` : ''}</div>
+    <div class="vm-text"><span class="vm-name">${esc(m.label)}</span><span class="vm-blurb">${esc(m.blurb)}</span>${m.engine === 'piper' ? `<span class="vm-meta">${esc(m.license)} · <a href="${esc(m.modelCard ?? m.source)}" target="_blank" rel="noreferrer">${tr('voiceSettings.modelCard')}</a></span>` : ''}${failed ? `<span class="vm-error" role="alert">${esc(failed)}</span>` : ''}</div>
     <div class="vm-action">${action}</div></li>`;
 }
 
@@ -124,24 +125,24 @@ function voicePicker(m: VoiceModel, opts: VoiceOptions): string {
   const chosen = opts.neural_voice && m.voices.some((v) => v.id === opts.neural_voice) ? opts.neural_voice : m.defaultVoice;
   const groups = new Map<string, CatalogVoice[]>();
   for (const v of m.voices) {
-    const g = `${v.accent === 'US' ? 'American' : v.accent === 'UK' ? 'British' : v.accent} ${v.gender === 'female' ? 'women' : 'men'}`;
+    const g = `${v.accent === 'US' ? tr('voiceSettings.american') : v.accent === 'UK' ? tr('voiceSettings.british') : v.accent} ${v.gender === 'female' ? 'women' : 'men'}`;
     groups.set(g, [...(groups.get(g) ?? []), v]);
   }
   const optionsHtml = [...groups]
     .map(([g, vs]) => `<optgroup label="${esc(g)}">${vs.map((v) => `<option value="${esc(v.id)}"${v.id === chosen ? ' selected' : ''}>${esc(neuralVoiceLabel(v))}</option>`).join('')}</optgroup>`)
     .join('');
-  return `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="neuralVoice">Voice</label>${m.engine === 'kokoro' ? '<span class="set-hint">Grades are Kokoro’s own: Heart and Bella are the most polished.</span>' : ''}</div>
+  return `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="neuralVoice">${tr('settings.voice')}</label>${m.engine === 'kokoro' ? `<span class="set-hint">${tr('voiceSettings.gradesAreKokoroSOwn')}</span>` : ''}</div>
     <div class="voice-pick"><select id="neuralVoice" class="voice-select" data-voice="neural">${optionsHtml}</select></div></div>`;
 }
 
 function runtimeLine(n: NeuralMenu | undefined, model: VoiceModel | null): string {
   if (!n || !model) return '';
-  if (n.warming) return `<p class="vm-runtime" role="status">Loading ${esc(model.family)} into memory…</p>`;
+  if (n.warming) return `<p class="vm-runtime" role="status">${tr('voiceSettings.loadingIntoMemory', { family: esc(model.family) })}</p>`;
   const r = n.runtime;
   if (!r || r.model !== model.id) return '';
-  const where = r.backend === 'webgpu' ? 'the graphics card (WebGPU)' : `the processor, ${r.threads} ${r.threads === 1 ? 'thread' : 'threads'}`;
-  const pace = r.speedFactor != null ? ` · speaks ${r.speedFactor >= 1 ? `${r.speedFactor.toFixed(1)}× faster than real time` : `at ${r.speedFactor.toFixed(2)}× real time; a smaller model will keep up better`}` : '';
-  return `<p class="vm-runtime" role="status">Running on ${where}${pace}.</p>`;
+  const where = r.backend === 'webgpu' ? tr('voiceSettings.theGraphicsCardWebGPU') : tr('voiceSettings.theProcessor', { threads: r.threads, value: r.threads === 1 ? tr('settings.thread') : tr('settings.threads') });
+  const pace = r.speedFactor != null ? tr('voiceSettings.speaks', { value: r.speedFactor >= 1 ? tr('voiceSettings.fasterThanRealTime', { value: r.speedFactor.toFixed(1) }) : tr('voiceSettings.atRealTimeASmaller', { value: r.speedFactor.toFixed(2) }) }) : '';
+  return `<p class="vm-runtime" role="status">${tr('voiceSettings.runningOn', { where, pace })}</p>`;
 }
 
 function enginePanel(engine: TtsEngine, opts: VoiceOptions, n: NeuralMenu | undefined): string {
@@ -152,10 +153,10 @@ function enginePanel(engine: TtsEngine, opts: VoiceOptions, n: NeuralMenu | unde
   const showVoices = inUse ?? models.find((m) => installed.includes(m.id)) ?? null;
   const first = models[0] as VoiceModel;
   const licence = engine === 'piper'
-    ? 'Each Piper voice is its own download and carries its own licence; check the model card before using a voice outside personal study.'
+    ? tr('voiceSettings.eachPiperVoiceIsIts')
     : `${first.license} · <a href="${esc(first.source)}" target="_blank" rel="noreferrer">${esc(first.source.replace('https://', ''))}</a>`;
   return `<p class="set-hint pad">${esc(ENGINE_INFO[engine].summary)}</p>
-    <ul class="vm-list" aria-label="${esc(ENGINE_INFO[engine].name)} downloads">${models.map((m) => modelRow(m, opts, n)).join('')}</ul>
+    <ul class="vm-list" aria-label="${tr('voiceSettings.downloads', { value: esc(ENGINE_INFO[engine].name) })}">${models.map((m) => modelRow(m, opts, n)).join('')}</ul>
     ${showVoices ? voicePicker(showVoices, opts) : ''}
     ${runtimeLine(n, inUse)}
     <p class="set-hint pad vm-licence">${engine === 'piper' ? esc(licence) : licence}</p>`;
@@ -170,10 +171,10 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
   const n = menu.neural;
   const installed = n?.status?.installed ?? [];
   const active = activeEngine(opts, installed);
-  const head = `<h3>Voice</h3>
-    ${toggleRow(st.voice, 'voice', 'Read aloud', 'Reads the coach card; with autoplay it waits for the voice before moving on.')}
-    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', 'Skip “was better”', 'Leave the better-move section out of coach narration.')}`;
-  const error = n?.error ? `<p class="set-msg is-warn vm-err" role="alert">${icons.warn(15)}<span>${esc(n.error.replace(/\.+$/, ''))}. The system voice read the card instead.</span></p>` : '';
+  const head = `<h3>${tr('settings.voice')}</h3>
+    ${toggleRow(st.voice, 'voice', tr('voiceSettings.readAloud'), tr('voiceSettings.readAloudHelp'))}
+    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', tr('voiceSettings.skipWasBetter'), tr('voiceSettings.leaveTheBetterMoveSection'))}`;
+  const error = n?.error ? `<p class="set-msg is-warn vm-err" role="alert">${icons.warn(15)}<span>${tr('voiceSettings.systemFallback', { value: esc(n.error.replace(/\.+$/, '')) })}</span></p>` : '';
 
   if (compact) {
     const model = active === 'system' ? null : findModel(opts.model);
@@ -183,8 +184,8 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
     return `<section class="voice-sec">${head}
       ${picker}
       ${speedRow(rate)}
-      <div class="set-row"><div class="set-text"><span class="set-hint">Natural neural voices (Kokoro, Kitten, Piper) download once and run on this computer.</span></div>
-        <div class="voice-pick is-end">${testButton()}<button class="chip-btn" data-action="goSettings" data-section="voice">More voices</button></div></div>
+      <div class="set-row"><div class="set-text"><span class="set-hint">${tr('voiceSettings.naturalNeuralVoicesKokoroKitten')}</span></div>
+        <div class="voice-pick is-end">${testButton()}<button class="chip-btn" data-action="goSettings" data-section="voice">${tr('voiceSettings.moreVoices')}</button></div></div>
       ${error}
     </section>`;
   }
@@ -192,37 +193,37 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
   const panel: Panel = openPanel ?? active;
   const tabs = (['system', ...ENGINES] as Panel[])
     .map((p) => {
-      const name = p === 'system' ? 'System' : ENGINE_INFO[p].name;
+      const name = p === 'system' ? tr('voiceSettings.system') : ENGINE_INFO[p].name;
       const hasDl = p !== 'system' && CATALOG.models.some((m) => m.engine === p && installed.includes(m.id));
       const sub = p === 'system' && !menu.supported
-        ? 'Unavailable'
+        ? tr('voiceSettings.unavailable')
         : p === active
-          ? 'In use'
+          ? tr('voiceSettings.inUse')
           : p === 'system'
-            ? 'Built in'
+            ? tr('voiceSettings.builtIn')
             : hasDl
-              ? 'Downloaded'
-              : 'Download';
+              ? tr('voiceSettings.downloaded')
+              : tr('voiceSettings.download');
       return `<button role="tab" class="vm-tab${p === active ? ' is-active' : ''}" data-action="voicePanel" data-panel="${p}" aria-selected="${p === panel}" aria-controls="voicePanel"><b>${esc(name)}</b><small>${sub}</small></button>`;
     })
     .join('');
   const body = panel === 'system' ? systemPanel(opts, menu, active === 'system') : enginePanel(panel, opts, n);
   const storage = n?.status
-    ? `<p class="set-hint pad">Downloaded voices: ${formatMB(n.status.disk_bytes)} in ${esc(n.status.folder || 'the app’s data folder')}. They are fetched once from Hugging Face, checked against a fixed checksum, and run entirely on this computer; nothing you review is sent anywhere.</p>`
+    ? `<p class="set-hint pad">${tr('voiceSettings.downloadPrivacy', { value: formatMB(n.status.disk_bytes), value2: esc(n.status.folder || tr('voiceSettings.theAppSDataFolder')) })}</p>`
     : '';
   const gpu = n?.gpuAvailable
-    ? toggleRow(opts.gpu !== false, 'voice_gpu', 'Use the graphics card for Kokoro', 'Much faster where it works. Turn off if speech stutters or sounds wrong.')
+    ? toggleRow(opts.gpu !== false, 'voice_gpu', tr('voiceSettings.kokoroGpu'), tr('voiceSettings.muchFasterWhereItWorks'))
     : '';
   return `<section class="voice-sec">${head}
-    <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine</span><span class="set-hint">The built-in system voice, or a natural-sounding voice model you download once.</span></div>
-      <div class="vm-tabs" role="tablist" aria-label="Voice engine">${tabs}</div></div>
+    <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('engine.dialog')}</span><span class="set-hint">${tr('voiceSettings.theBuiltInSystemVoice')}</span></div>
+      <div class="vm-tabs" role="tablist" aria-label="${tr('voiceSettings.voiceEngine')}">${tabs}</div></div>
     <div id="voicePanel" class="vm-panel" role="tabpanel">${body}</div>
     ${speedRow(rate)}
-    <div class="set-row"><div class="set-text"><span class="set-hint">Hear the voice in use on a sample coach sentence.</span></div><div class="voice-pick is-end">${testButton()}</div></div>
+    <div class="set-row"><div class="set-text"><span class="set-hint">${tr('voiceSettings.hearTheVoiceInUse')}</span></div><div class="voice-pick is-end">${testButton()}</div></div>
     ${error}
     ${gpu}
     ${storage}
-    ${opts.name || opts.model || rate !== 1 || opts.pitch !== 1 ? `<div class="set-row"><div class="set-text"><span class="set-hint">Back to the automatic system voice at normal speed and pitch. Downloads stay on disk.</span></div><button class="chip-btn" data-action="resetVoice">${icons.retry(14)}<span>Reset</span></button></div>` : ''}
+    ${opts.name || opts.model || rate !== 1 || opts.pitch !== 1 ? `<div class="set-row"><div class="set-text"><span class="set-hint">${tr('voiceSettings.backToTheAutomaticSystem')}</span></div><button class="chip-btn" data-action="resetVoice">${icons.retry(14)}<span>${tr('settings.reset')}</span></button></div>` : ''}
   </section>`;
 }
 

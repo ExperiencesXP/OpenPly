@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import { PLATFORM_LABEL, type Account, type AccountPlatform } from '../data/appTypes';
 import { autoSyncLabel, autoSyncMinutes, autoSyncOptions } from '../logic/autoSync';
 import { formatAgo, formatCount, formatPlayed } from '../logic/library';
@@ -29,15 +30,15 @@ export class AccountsPanel {
     host.classList.add('acct');
     host.innerHTML = `
       <form class="acct-form" novalidate>
-        <div class="seg" role="group" aria-label="Platform">
+        <div class="seg" role="group" aria-label="${tr('insights.platform')}">
           <button type="button" data-plat="chesscom" aria-pressed="true">chess.com</button>
           <button type="button" data-plat="lichess" aria-pressed="false">Lichess</button>
         </div>
-        <label class="field"><span class="sr-only">Username</span><input name="user" type="text" placeholder="Username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-label="Username" /></label>
-        <button class="btn-primary" type="submit">${icons.link(15)}<span>Link and sync</span></button>
+        <label class="field"><span class="sr-only">${tr('accounts.username')}</span><input name="user" type="text" placeholder="${tr('accounts.username')}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-label="${tr('accounts.username')}" /></label>
+        <button class="btn-primary" type="submit">${icons.link(15)}<span>${tr('accounts.linkAndSync')}</span></button>
       </form>
       <p class="acct-err" role="alert" hidden></p>
-      <ul class="acct-list" aria-label="Linked accounts"></ul>`;
+      <ul class="acct-list" aria-label="${tr('accounts.linkedAccounts')}"></ul>`;
     this.form = host.querySelector('form') as HTMLFormElement;
     this.input = host.querySelector('input[name="user"]') as HTMLInputElement;
     this.list = host.querySelector('.acct-list') as HTMLElement;
@@ -109,12 +110,12 @@ export class AccountsPanel {
       e.preventDefault();
       const name = this.input.value.trim();
       if (!name) {
-        this.showError('Enter the username you play under.');
+        this.showError(tr('accounts.enterTheUsernameYouPlay'));
         this.input.focus();
         return;
       }
       if (!/^[A-Za-z0-9_-]{2,40}$/.test(name)) {
-        this.showError('Usernames use letters, digits, dashes and underscores.');
+        this.showError(tr('accounts.usernamesUseLettersDigitsDashes'));
         this.input.focus();
         return;
       }
@@ -166,10 +167,10 @@ export class AccountsPanel {
   }
 
   private listHtml(s: AccountsState): string {
-    if (!s.loaded) return `<li class="acct-empty muted" role="status">Loading accounts</li>`;
+    if (!s.loaded) return `<li class="acct-empty muted" role="status">${tr('accounts.loadingAccounts')}</li>`;
     if (s.error) return `<li class="acct-empty is-warn" role="alert">${icons.warn(16)}<span>${escapeHtml(s.error)}</span></li>`;
     if (s.accounts.length === 0) {
-      return `<li class="acct-empty muted">No account linked yet. Link one to pull your games in and keep them up to date.</li>`;
+      return `<li class="acct-empty muted">${tr('accounts.noAccountLinkedYetLink')}</li>`;
     }
     return s.accounts.map((a) => this.itemHtml(a, s)).join('');
   }
@@ -181,26 +182,26 @@ export class AccountsPanel {
     const label = PLATFORM_LABEL[a.platform] ?? a.platform;
     const data = `data-platform="${escapeHtml(a.platform)}" data-user="${escapeHtml(a.username)}"`;
     const last = a.last_sync_at
-      ? `Synced ${formatAgo(a.last_sync_at)}${a.synced_until ? ` \u00b7 games up to ${formatPlayed(a.synced_until)}` : ''}`
-      : 'Not synced yet';
+      ? tr('accounts.synced', { value: formatAgo(a.last_sync_at), value2: a.synced_until ? tr('accounts.gamesUpTo', { value: formatPlayed(a.synced_until) }) : '' })
+      : tr('accounts.notSyncedYet');
     const minutes = autoSyncMinutes(a);
-    const auto = minutes != null ? ` \u00b7 auto-sync ${autoSyncLabel(minutes).toLowerCase()}` : '';
+    const auto = minutes != null ? tr('accounts.syncSuffix', { value: autoSyncLabel(minutes).toLowerCase() }) : '';
     let detail = `<span class="muted">${escapeHtml(last + auto)}</span>`;
     if (sync) {
-      const counts = `${formatCount(sync.fetched)} fetched · ${formatCount(sync.inserted)} new`;
-      detail = `<span class="acct-prog" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>Fetching games from ${escapeHtml(label)}… <b data-sync-count>${escapeHtml(counts)}</b> · <b data-since="${sync.startedAt}">${Math.max(0, Math.round((Date.now() - sync.startedAt) / 1000))} s</b></span></span>`;
+      const counts = tr('accounts.fetchedNew', { value: formatCount(sync.fetched), value2: formatCount(sync.inserted) });
+      detail = `<span class="acct-prog" role="status"><span class="pn-bar is-indeterminate"><i></i></span><span>${tr('accounts.fetchingGamesFrom', { label: escapeHtml(label) })} <b data-sync-count>${escapeHtml(counts)}</b> · <b data-since="${sync.startedAt}">${Math.max(0, Math.round((Date.now() - sync.startedAt) / 1000))} s</b></span></span>`;
     } else if (result && 'error' in result) {
       detail = `<span class="acct-res is-warn" role="alert">${icons.warn(14)}<span>${escapeHtml(result.error)}</span></span>`;
     } else if (result && 'outcome' in result) {
       const o = result.outcome;
-      const parts = [`${formatCount(o.inserted)} new`, o.updated ? `${formatCount(o.updated)} updated` : '', o.duplicates ? `${formatCount(o.duplicates)} already in the archive` : ''].filter(Boolean);
-      detail = `<span class="acct-res is-ok" role="status">${icons.check(14)}<span><b>${o.inserted > 0 ? `Imported ${formatCount(o.inserted)} game${o.inserted === 1 ? '' : 's'}` : 'Up to date'}</b> \u00b7 ${escapeHtml(parts.join(' \u00b7 '))}</span>${o.inserted > 0 ? '<button class="link" data-act="library">View in library</button>' : ''}</span>`;
+      const parts = [tr('accounts.new', { value: formatCount(o.inserted) }), o.updated ? tr('accounts.updated', { value: formatCount(o.updated) }) : '', o.duplicates ? tr('accounts.alreadyInTheArchive', { value: formatCount(o.duplicates) }) : ''].filter(Boolean);
+      detail = `<span class="acct-res is-ok" role="status">${icons.check(14)}<span><b>${o.inserted > 0 ? tn('accounts.imported', o.inserted) : tr('updateSettings.upToDate')}</b> · ${escapeHtml(parts.join(' \u00b7 '))}</span>${o.inserted > 0 ? `<button class="link" data-act="library">${tr('accounts.viewInLibrary')}</button>` : ''}</span>`;
     }
     const confirming = this.confirmRemove === key;
     const actions = confirming
-      ? `<span class="acct-confirm">Remove this account? Your games stay.</span><button class="chip-btn" data-act="cancelRemove" ${data}>Keep</button><button class="chip-btn is-danger" data-act="confirmRemove" ${data}>${icons.trash(14)}<span>Remove</span></button>`
-      : `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="Count games from this account as mine"><span>This is me</span></button>${this.autoSyncHtml(a, data)}<button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? 'Syncing' : 'Sync now'}</span></button>`;
-    const remove = confirming ? '' : `<button class="icon-btn acct-remove" data-act="remove" ${data} aria-label="Remove ${escapeHtml(a.username)}" title="Remove account">${icons.trash(16)}</button>`;
+      ? `<span class="acct-confirm">${tr('accounts.removeThisAccountYourGames')}</span><button class="chip-btn" data-act="cancelRemove" ${data}>${tr('accounts.keep')}</button><button class="chip-btn is-danger" data-act="confirmRemove" ${data}>${icons.trash(14)}<span>${tr('accounts.confirmRemoval')}</span></button>`
+      : `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="${tr('accounts.countGamesFromThisAccount')}"><span>${tr('summary.thisIsMe')}</span></button>${this.autoSyncHtml(a, data)}<button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? tr('accounts.syncing') : tr('accounts.syncNow')}</span></button>`;
+    const remove = confirming ? '' : `<button class="icon-btn acct-remove" data-act="remove" ${data} aria-label="${tr('accounts.remove', { username: escapeHtml(a.username) })}" title="${tr('accounts.removeAccount')}">${icons.trash(16)}</button>`;
     return `<li class="acct-item${minutes != null ? ' is-auto' : ''}">
       <span class="acct-plat plat-${escapeHtml(a.platform)}" aria-hidden="true">${escapeHtml(label.slice(0, 1).toUpperCase())}</span>
       <div class="acct-main"><div class="acct-name"><b>${escapeHtml(a.username)}</b><span class="tag">${escapeHtml(label)}</span></div><div class="acct-detail">${detail}</div></div>
@@ -214,11 +215,11 @@ export class AccountsPanel {
     const options = autoSyncOptions(current)
       .map((c) => {
         const value = c.minutes == null ? 'off' : String(c.minutes);
-        const label = c.minutes == null ? 'Auto-sync off' : `Auto-sync ${c.label.toLowerCase()}`;
+        const label = c.minutes == null ? tr('accounts.autoSyncOff') : tr('accounts.syncInterval', { value: c.label.toLowerCase() });
         return `<option value="${value}"${c.minutes === current ? ' selected' : ''}>${escapeHtml(label)}</option>`;
       })
       .join('');
-    const title = `Fetch new games for ${a.username} when OpenPly starts and then on this schedule. Only games newer than the last one imported are downloaded.`;
-    return `<label class="sel acct-auto${current != null ? ' is-on' : ''}" title="${escapeHtml(title)}"><span class="sr-only">Auto-sync ${escapeHtml(a.username)}</span><select data-auto-sync ${data} aria-label="Auto-sync ${escapeHtml(a.username)}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
+    const title = tr('accounts.syncScheduleHelp', { username: a.username });
+    return `<label class="sel acct-auto${current != null ? ' is-on' : ''}" title="${escapeHtml(title)}"><span class="sr-only">${tr('accounts.autoSync', { username: escapeHtml(a.username) })}</span><select data-auto-sync ${data} aria-label="${tr('accounts.autoSync', { username: escapeHtml(a.username) })}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
   }
 }

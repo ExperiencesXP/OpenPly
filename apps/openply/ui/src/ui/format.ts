@@ -1,3 +1,4 @@
+import { documentLanguage, t } from '../i18n';
 import {
   DEFAULT_CLASS_LABELS,
   type MoveClass,
@@ -9,7 +10,7 @@ import { escapeHtml } from './icons';
 /** The user's label for a class (custom text as typed, otherwise chess.com's default). */
 export function classLabel(settings: Pick<ReviewSettings, 'class_labels'>, cls: MoveClass): string {
   const custom = settings.class_labels[cls]?.trim();
-  return custom ? custom : DEFAULT_CLASS_LABELS[cls];
+  return custom || t(`class.${cls}`);
 }
 
 function indefinite(word: string): string {
@@ -26,6 +27,11 @@ export function resolveClassTokens(
   settings: Pick<ReviewSettings, 'class_labels'>,
 ): string {
   const custom = settings.class_labels[cls]?.trim();
+  // Desktop and preview headlines can split the connector and class across text spans.
+  if (documentLanguage() !== 'en' && /^ is (?:\{(?:a:)?class\})?$/.test(text)) {
+    return t('coach.headline', { label: text.endsWith('}') ? classLabel(settings, cls) : '' });
+  }
+  if (documentLanguage() !== 'en' && /^\{(?:a:)?class\}$/.test(text)) return classLabel(settings, cls);
   const word = custom ? custom : DEFAULT_CLASS_LABELS[cls].toLowerCase();
   return text
     .replace(/\{a:class\}/g, `${indefinite(word)} ${word}`)

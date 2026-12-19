@@ -1,7 +1,7 @@
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
-import { formatNumber, t, tn, type MessageKey } from '../i18n';
+import { formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
@@ -176,6 +176,24 @@ export class Shell {
     this.accounts.subscribe(() => undefined);
     this.queue.subscribe(() => this.renderEnginePop());
     this.bindNav();
+    onLocaleChange(() => {
+      document.title = t('title.page', { page: t(TITLES[this.route.name]) });
+      this.host.querySelector('#nav')!.setAttribute('aria-label', t('nav.main'));
+      this.host.querySelector('.nav-logo')!.setAttribute('aria-label', t('nav.home'));
+      this.host.querySelector('#engPop')!.setAttribute('aria-label', t('engine.dialog'));
+      this.host.querySelectorAll<HTMLElement>('[data-nav-route]').forEach((link) => {
+        link.querySelector('span')!.textContent = t(TITLES[link.dataset['navRoute'] as RouteName]);
+      });
+      const close = this.host.querySelector<HTMLElement>('#navReviewClose')!;
+      close.title = t('nav.closeReview');
+      close.setAttribute('aria-label', close.title);
+      this.view('analysis').setAttribute('aria-label', t('nav.analysisBoard'));
+      this.view('review').setAttribute('aria-label', t('nav.review'));
+      this.updateQueueBadge();
+      const state = this.host.querySelector<HTMLElement>('#navUpdateDot')?.dataset['state'];
+      this.updateSettingsBadge(state === 'ready' || state === 'available' ? state : null);
+      void this.refreshEngine();
+    });
     void this.accounts.refresh();
     void this.refreshEngine();
     this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch(() => null);

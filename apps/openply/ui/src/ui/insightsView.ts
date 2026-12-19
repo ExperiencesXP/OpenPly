@@ -27,7 +27,7 @@ import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, ren
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
 import { scrollBehavior } from './motion';
-import { formatNumber } from '../i18n';
+import { formatNumber, onLocaleChange, t as tr } from '../i18n';
 
 interface Deps {
   source: AppSource;
@@ -98,6 +98,13 @@ export class InsightsView {
   ) {
     this.accuracyMethod = deps.getAccuracyMethod();
     this.build();
+    onLocaleChange(() => {
+      this.host.querySelector('#insTitle')!.textContent = tr('nav.insights');
+      this.els.filters.setAttribute('aria-label', tr('insights.filters'));
+      this.els.filters.innerHTML = renderFilters(this.filters);
+      this.paintAccuracyMethod();
+      if (this.active) this.render();
+    });
     deps.live.on((p) => this.onProgress(p));
   }
 
@@ -106,10 +113,10 @@ export class InsightsView {
   private build(): void {
     this.host.innerHTML = `
       <header class="view-head ins-head">
-        <div class="vh-title"><h1 id="insTitle" tabindex="-1">Insights</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
+        <div class="vh-title"><h1 id="insTitle" tabindex="-1">${tr('nav.insights')}</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
       </header>
       <div class="ins-tools" id="insTools">
-        <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
+        <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="${tr('insights.filters')}"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
       </div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
@@ -251,7 +258,7 @@ export class InsightsView {
     const count = this.host.querySelector<HTMLElement>('#insCount');
     if (count) {
       const r = this.report;
-      count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
+      count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? tr('insights.game') : tr('insights.games')}` : '';
     }
     this.host.querySelector<HTMLElement>('#insTools')?.toggleAttribute('hidden', s.kind === 'empty-archive');
     this.paintAccuracyMethod();
@@ -304,13 +311,13 @@ export class InsightsView {
         width,
         height: width < 520 ? 200 : 232,
         fmtY: (v) => (accuracy ? `${Math.round(v)}` : `${Math.round(v)}`),
-        label: accuracy ? 'Accuracy per game over time' : 'Rating over time',
+        label: accuracy ? tr('insights.accuracyPerGameOverTime') : tr('insights.ratingOverTime'),
         active,
         ...(accuracy ? { yMax: 100 } : {}),
       });
       frame.innerHTML = draw.svg;
       host.tabIndex = 0;
-      host.setAttribute('aria-label', `${accuracy ? 'Accuracy' : 'Rating'} chart. Arrow keys move between games, Enter pins the tooltip. Enter on the widget opens the game.`);
+      host.setAttribute('aria-label', tr('insights.chartArrowKeysMoveBetween', { value: accuracy ? tr('summary.accuracy') : tr('insights.rating') }));
       let state = this.chartStates[id];
       if (state.index != null && state.index >= draw.points.length) {
         state = { ...initialChartInteraction };
@@ -407,8 +414,8 @@ export class InsightsView {
     const brief = this.report?.games[p.gameId];
     const game = brief ? briefLabel(brief, p.gameId) : p.gameId;
     const accuracy = chart.id === 'accuracy';
-    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? `average ${p.rolling.toFixed(1)}%` : `average ${Math.round(p.rolling)}`}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? 'Pinned · click the chart to unpin' : 'Click the chart to pin'}</small><small class="ins-tip-go">Open game in Review</small>`;
-    tip.setAttribute('aria-label', `Open ${game} in Review`);
+    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? tr('insights.averagePercent', { value: p.rolling.toFixed(1) }) : tr('insights.average', { value: Math.round(p.rolling) })}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? tr('insights.unpinChart') : tr('insights.clickTheChartToPin')}</small><small class="ins-tip-go">${tr('insights.openGameInReview')}</small>`;
+    tip.setAttribute('aria-label', tr('insights.openInReview', { game }));
     tip.hidden = false;
     const w = chart.host.clientWidth;
     const tw = tip.offsetWidth;
@@ -554,7 +561,7 @@ export class InsightsView {
       case 'train-position': {
         const position = this.report?.recurring_positions?.find((item) => item.fen === el.dataset['fen']);
         if (position) this.train({
-          title: 'Recurring position',
+          title: tr('insights.recurringPosition'),
           position: { fen: position.fen, color: position.fen.split(' ')[1] === 'b' ? 'b' : 'w' },
           gameIds: position.choices.flatMap((choice) => choice.examples.map((example) => example.game_id)),
         });
@@ -688,7 +695,7 @@ export class InsightsView {
       },
     );
     this.queue.start();
-    this.deps.toast(`Analysing ${formatNumber(ids.length)} ${ids.length === 1 ? 'game' : 'games'} in the background`);
+    this.deps.toast(tr('insights.analysingInTheBackground', { length: formatNumber(ids.length), value: ids.length === 1 ? tr('insights.game') : tr('insights.games') }));
   }
 
   private onProgress(p: AnalysisProgress): void {

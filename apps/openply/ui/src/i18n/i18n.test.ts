@@ -20,7 +20,7 @@ const NOV_30 = Date.UTC(2026, 10, 30, 12);
 
 afterEach(() => {
   setLocale(DEFAULT_LOCALE);
-  registerCatalog('de', {});
+  registerCatalog('de');
 });
 
 describe('locale resolution', () => {
