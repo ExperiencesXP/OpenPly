@@ -20,7 +20,6 @@ import type { CoachNote, PlyAnalysis } from '../data/types';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { formatRoute } from '../logic/router';
-import { navTargets } from '../logic/nav';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
