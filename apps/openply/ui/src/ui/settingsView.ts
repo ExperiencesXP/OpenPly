@@ -1,8 +1,8 @@
 import { languageChoice, languages, onLocaleChange, setLanguage, t as tr } from '../i18n';
-import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
+import type { AppSource, EngineStatus, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
-import { chromiumInstallId, isLinkBrowserId, knownChromiumExtensionId } from '../logic/linkBrowsers';
+import { knownChromiumExtensionId } from '../logic/linkBrowsers';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
@@ -102,8 +102,8 @@ export class SettingsView {
     host.innerHTML = `
       <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div></header>
       <div class="view-body set-body">
-        <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
-        <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
+        <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}"${id === 'link' ? ' class="is-wip"' : ''}><span>${label}</span>${id === 'link' ? ' <span class="set-wip">WIP</span>' : ''}</a>`).join('')}</nav>
+        <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card${id === 'link' ? ' is-wip' : ''}" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}${id === 'link' ? ' (WIP)' : ''}</h2><div class="set-inner"></div></section>`).join('')}</div>
       </div>`;
     const inner = (id: string) => host.querySelector<HTMLElement>(`#set-${id} .set-inner`) as HTMLElement;
     const st = () => deps.ctl.store.state.settings;
@@ -144,8 +144,9 @@ export class SettingsView {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
       host.querySelector('.set-nav')!.setAttribute('aria-label', tr('settings.settingsSections'));
       for (const [id, label] of sections()) {
-        host.querySelector(`[data-jump="${id}"]`)!.textContent = label;
-        host.querySelector(`#set-${id}-h`)!.textContent = label;
+        const navLink = host.querySelector(`[data-jump="${id}"]`)!;
+        (navLink.querySelector('span') ?? navLink).textContent = label;
+        host.querySelector(`#set-${id}-h`)!.textContent = id === 'link' ? `${label} (WIP)` : label;
       }
       this.keys.clear();
       this.render();
@@ -423,13 +424,9 @@ export class SettingsView {
           void this.saveEngine({ engine_depths: null }, tr('settings.depthsResetTo1218'));
           break;
         case 'toggleLinkBrowser':
-        case 'uninstallLinkBrowser': {
-          const browser = el.dataset['browser'];
-          if (!isLinkBrowserId(browser)) break;
-          const installed = this.link.report?.browsers.find((b) => b.browser === browser)?.installed === true;
-          void this.runLink(browser, el.dataset['action'] === 'uninstallLinkBrowser' || installed ? 'uninstall' : 'install');
+        case 'uninstallLinkBrowser':
+          // Disabled while Ply Link is work in progress.
           break;
-        }
         case 'toggleLive':
           void this.toggleLive();
           break;
@@ -850,32 +847,6 @@ export class SettingsView {
       this.link = { ...this.link, report, busy: null, error: null, extensionId: this.link.extensionId || knownChromiumExtensionId(report) };
     } catch (e) {
       this.link = { ...this.link, error: tr('settings.couldNotReadThePly', { value: e instanceof Error ? e.message : String(e) }) };
-    }
-    this.render();
-  }
-
-  /** Install or remove one browser's registration. Only ever reached from a click in this section. */
-  private async runLink(browser: LinkBrowserId, kind: 'install' | 'uninstall'): Promise<void> {
-    const status = this.link.report?.browsers.find((b) => b.browser === browser);
-    const label = status?.label ?? browser;
-    let extensionId: string | undefined;
-    if (kind === 'install' && status?.format === 'chromium') {
-      const picked = chromiumInstallId(this.link.extensionId, this.link.report?.pinned_chromium_extension_id ?? null);
-      if ('error' in picked) {
-        this.link = { ...this.link, idError: picked.error, error: null };
-        this.render();
-        this.host.querySelector<HTMLInputElement>('#linkExtId')?.focus();
-        return;
-      }
-      extensionId = picked.id;
-    }
-    this.link = { ...this.link, busy: { browser, kind }, error: null, idError: null };
-    this.render();
-    try {
-      const report = kind === 'install' ? await this.deps.source.installLinkHost(browser, extensionId) : await this.deps.source.uninstallLinkHost(browser);
-      this.link = { ...this.link, report, busy: null, error: null };
-    } catch (e) {
-      this.link = { ...this.link, busy: null, error: `${label}: ${e instanceof Error ? e.message : String(e)}` };
     }
     this.render();
   }
