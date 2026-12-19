@@ -15,6 +15,13 @@ describe('route <-> hash', () => {
     expect(parseRoute('#/player/lichess')).toEqual({ name: 'library' });
   });
 
+  it('round-trips an opening profile name, punctuation included', () => {
+    const route = { name: 'opening', opening: "Queen's Gambit Declined: Exchange Variation, Positional Line / 5.Bf4?" } as const;
+    expect(parseRoute(formatRoute(route))).toEqual(route);
+    expect(parseRoute('#/opening/')).toEqual({ name: 'library' });
+    expect(parseRoute('#/opening/%20')).toEqual({ name: 'library' });
+  });
+
   it('round-trips a saved drill address in Practice', () => {
     const route = { name: 'train', section: 'practice', repertoireId: 'repertoire:pgn:vs-rival' } as const;
     expect(parseRoute(formatRoute(route))).toEqual(route);

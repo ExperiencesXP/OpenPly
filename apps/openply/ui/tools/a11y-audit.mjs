@@ -158,6 +158,8 @@ async function main() {
         return link ? link.getAttribute('href') : null;
       });
       if (firstGame) targets.push({ name: 'review', hash: firstGame });
+      const firstOpening = await page.evaluate(() => document.querySelector('a.lr-opening-link')?.getAttribute('href') ?? null);
+      if (firstOpening) targets.push({ name: 'opening', hash: firstOpening });
 
       for (const target of targets) {
         await page.evaluate((hash) => {
