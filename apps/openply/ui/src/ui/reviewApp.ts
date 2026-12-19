@@ -200,11 +200,11 @@ export class ReviewApp {
       this.$('coachChat'),
       {
         toggle: (open) => this.ctl.toggleCoachChat(open),
-        ask: (question) => void this.ctl.askCoach(question, 'position'),
+        ask: (question, model) => void this.ctl.askCoach(question, 'position', null, model),
         clear: () => this.ctl.clearCoachChat(),
         playLine: (fen, line, label) => this.ctl.playCoachLine(fen, line, label),
       },
-      { scope: 'position', placeholder: 'Ask about this move, e.g. “Why is the engine move better?”' },
+      { scope: 'position', box: 'review', placeholder: 'Ask about this move or the whole game, e.g. “Where did the game turn?”' },
     );
     this.summary = new SummaryView(this.$('summary'), ctl);
     this.bookmarks = new ReviewBookmarks(

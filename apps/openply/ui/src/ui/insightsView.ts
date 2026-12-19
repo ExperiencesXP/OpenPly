@@ -128,13 +128,13 @@ export class InsightsView {
       q('#insCoachChat'),
       {
         toggle: (open) => this.setChat({ ...this.chat, open }),
-        ask: (question) => void this.askCoach(question),
+        ask: (question, model) => void this.askCoach(question, model),
         clear: () => {
           this.chatToken++;
           this.setChat(resetCoachChatMessages(this.chat));
         },
       },
-      { scope: 'archive', placeholder: 'Ask about your games, e.g. “What should I work on first?”' },
+      { scope: 'archive', box: 'insights', placeholder: 'Ask about your games, e.g. “What should I work on first?”' },
     );
     this.els.filters.innerHTML = renderFilters(this.filters);
     this.paintAccuracyMethod();
@@ -198,7 +198,7 @@ export class InsightsView {
   }
 
   /** Archive-level chat: the shell grounds it in this filter's established claims and game briefs. */
-  private async askCoach(question: string): Promise<void> {
+  private async askCoach(question: string, model: string): Promise<void> {
     const text = question.trim();
     if (!text || this.chat.busy || !this.deps.source.coachChat) return;
     const history = chatHistory(this.chat);
@@ -210,6 +210,7 @@ export class InsightsView {
         insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
         history,
         question: text,
+        model: model || null,
       });
       if (ticket !== this.chatToken) return;
       this.setChat(pushAssistantTurn(this.chat, reply));
