@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost; object-src 'none'; base-uri 'self'; form-action 'none'",
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",
       "headers": {
         "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "credentialless"
@@ -42,16 +42,33 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "category": "Utility",
-    "shortDescription": "Local-first chess game review",
-    "longDescription": "OpenPly reviews your finished chess games on your own machine: archive, engine analysis and coach notes, without sending anything to a server.",
-    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "publisher": "OpenPly Contributors",
+    "homepage": "https://github.com/ExperiencesXP/OpenPly",
+    "license": "AGPL-3.0-or-later",
+    "copyright": "Copyright © OpenPly Contributors",
+    "category": "BoardGame",
+    "shortDescription": "Local-first chess game review and training",
+    "longDescription": "OpenPly reviews your finished chess games on your own machine: archive, local UCI engine analysis, coach notes, puzzles and practice, without sending anything to a server.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
     "resources": {
       "../../../LICENSE": "LICENSE",
       "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" }
+    },
+    "linux": {
+      "deb": {
+        "section": "games",
+        "priority": "optional"
+      }
     },
     "macOS": {
       "minimumSystemVersion": "10.15",

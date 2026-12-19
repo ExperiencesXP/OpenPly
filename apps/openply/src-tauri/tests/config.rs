@@ -80,7 +80,7 @@ fn the_ui_is_served_from_the_vite_project() {
 }
 
 #[test]
-fn the_main_window_may_use_the_core_api_and_read_deep_links() {
+fn the_main_window_has_least_privilege_capabilities() {
     let capability = json("capabilities/default.json");
     assert_eq!(capability["windows"], serde_json::json!(["main"]));
     let permissions: Vec<String> = capability["permissions"]
@@ -89,15 +89,13 @@ fn the_main_window_may_use_the_core_api_and_read_deep_links() {
         .iter()
         .map(|value| value.as_str().unwrap_or_default().to_string())
         .collect();
-    assert!(
-        permissions
-            .iter()
-            .any(|permission| permission == "core:default")
-    );
-    assert!(
-        permissions
-            .iter()
-            .any(|permission| permission == "deep-link:default")
+    assert_eq!(
+        permissions,
+        vec![
+            "core:event:allow-listen".to_string(),
+            "core:event:allow-unlisten".to_string(),
+        ],
+        "keep capabilities scoped to event subscription only (no broad core:default or raw deep-link read)"
     );
 }
 
@@ -118,21 +116,43 @@ fn the_icon_files_the_config_names_exist() {
     let icons = config["bundle"]["icon"]
         .as_array()
         .expect("bundle.icon must be a list");
-    assert!(!icons.is_empty());
+    let names: Vec<&str> = icons
+        .iter()
+        .map(|icon| icon.as_str().expect("icon paths are strings"))
+        .collect();
+    for required in [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.icns",
+        "icons/icon.ico",
+        "icons/icon.png",
+    ] {
+        assert!(
+            names.contains(&required),
+            "bundle.icon is missing standard desktop icon {required}: {names:?}"
+        );
+    }
     let dir = manifest_dir();
-    for icon in icons {
-        let path = dir.join(icon.as_str().expect("icon paths are strings"));
+    for icon in names {
+        let path = dir.join(icon);
         assert!(path.is_file(), "missing icon {}", path.display());
     }
 }
 
-/// The CSP closes the injection sinks the app never uses (plugins, `<base>`, form posts) and does
-/// not allow the asset protocol, which the shell does not enable.
+/// The CSP closes the injection sinks the app never uses (plugins, iframes, `<base>`, form posts)
+/// and does not allow the asset protocol, which the shell does not enable.
 #[test]
 fn the_csp_closes_unused_sinks() {
     let config = config();
+    assert_eq!(config["app"]["withGlobalTauri"], serde_json::json!(false));
     let csp = config["app"]["security"]["csp"].as_str().unwrap();
-    for directive in ["object-src 'none'", "base-uri 'self'", "form-action 'none'"] {
+    for directive in [
+        "frame-src 'none'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'none'",
+    ] {
         assert!(csp.contains(directive), "missing {directive}: {csp}");
     }
     assert!(!csp.contains("asset:"), "{csp}");

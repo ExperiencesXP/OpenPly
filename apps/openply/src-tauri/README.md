@@ -6,7 +6,7 @@ surface the webview calls, and `openply://` deep links.
 ```
 apps/openply/src-tauri/
   tauri.conf.json           identifier org.openply.app, productName OpenPly, window "main"
-  capabilities/default.json core:default + deep-link:default for the window
+  capabilities/default.json least-privilege event listen/unlisten permissions for the main window
   src/lib.rs                the Tauri builder: plugins, state, worker, discovery, deep links
   src/ipc.rs                #[tauri::command] wrappers (snake_case arguments)
   src/commands.rs           Backend: every command as a plain, testable method
@@ -18,7 +18,7 @@ apps/openply/src-tauri/
   src/deeplink.rs           openply:// parsing (untrusted input)
   src/updater.rs            in-app updater (GitHub Releases and local branch builds)
   src/error.rs              AppError, serialized to one string for the UI
-  tools/make_icon.py        regenerates icons/ without an image toolchain
+  tools/make_icon.py        regenerates all desktop icons (PNGs, ICO, ICNS) without external tools
 ```
 
 ## Running and building
@@ -192,6 +192,45 @@ points at a binary that exists; a manifest whose executable moved is reported as
 `tauri.conf.json` sets `dragDropEnabled: false`: with the default, WebView2 swallows a file dropped
 on the window and the page never sees the `drop` event, so the Import screen's drop target would
 silently do nothing. The file picker works either way.
+
+## Security, capabilities and CSP
+
+`capabilities/default.json` applies least privilege to the `main` window:
+
+- Grants only `core:event:allow-listen` and `core:event:allow-unlisten`, which `@tauri-apps/api/event`
+  uses to subscribe to shell events (`analysis-progress`, `analysis-queue`, `sync-progress`,
+  `deep-link`, `updater-status`, `watched-pgn-update`).
+- Omits `core:default` (which would also expose window/webview/menu/tray/path/image commands the UI
+  never calls) and `deep-link:default` (deep links are parsed and validated in Rust via
+  `deeplink::parse` before delivery through `deep-link` events and `take_pending_deep_links`).
+- `withGlobalTauri: false` keeps `window.__TAURI__` unset; the UI imports `@tauri-apps/api` as ES
+  modules only.
+- The Tauri `asset:` protocol is not enabled.
+
+Every directive in `app.security.csp` (`tauri.conf.json`) is scoped to a concrete runtime need:
+
+| Directive | Why it is required |
+| --- | --- |
+| `default-src 'self'` | Baseline: only assets embedded in the app origin are allowed unless widened below. |
+| `script-src 'self' 'wasm-unsafe-eval'` | Bundled ES modules (`'self'`) plus WebAssembly compilation (`'wasm-unsafe-eval'`, not `'unsafe-eval'`) required by `onnxruntime-web` and `phonemizer` (eSpeak NG) for local neural read-aloud TTS. |
+| `worker-src 'self' blob:` | The UI's module Web Worker (`ui/src/tts/worker.ts`) and `blob:` workers spawned internally by `onnxruntime-web` multi-threaded WASM and `phonemizer`. |
+| `img-src 'self' data:` | Bundled chess pieces and UI artwork (`'self'`), inline SVG board pattern (`styles/board.css`), and `data:image/svg+xml` rendering in `ui/src/ui/shareImage.ts`. |
+| `style-src 'self' 'unsafe-inline'` | Bundled stylesheets (`'self'`) plus dynamic inline `style="..."` attributes used by Chessground piece transforms, eval bars, and progress tracks. |
+| `font-src 'self' data:` | Bundled/system fonts (`'self'`) and inlined `data:` font assets if produced by Vite. |
+| `connect-src 'self' ipc: http://ipc.localhost openply-voice: http://openply-voice.localhost` | `'self'` lets the speech worker `fetch()` bundled `.wasm`/`.data` files; `ipc:` / `http://ipc.localhost` is Tauri 2's IPC transport across macOS/Linux/Windows; `openply-voice:` / `http://openply-voice.localhost` is the read-only custom protocol (`src/voice_models.rs`) serving verified local voice models from `<data dir>/voices/`. |
+| `frame-src 'none'` | Blocks nested `<iframe>` creation. |
+| `object-src 'none'` | Blocks `<object>`, `<embed>`, and `<applet>` plugin sinks. |
+| `base-uri 'self'` | Prevents `<base href>` hijacking of relative URLs. |
+| `form-action 'none'` | Blocks native HTML `<form>` submissions (all forms are handled in JS). |
+
+`app.security.headers` sends `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: credentialless` so the webview is cross-origin isolated and exposes
+`SharedArrayBuffer` to `onnxruntime-web`'s multi-threaded SIMD WebAssembly runtime.
+
+Before tagging a public release, run `bash tools/release/preflight.sh` from the repository root to
+verify version parity (`Cargo.toml`, `tauri.conf.json`, `ui/package.json`, `CHANGELOG.md`),
+workspace crate license/repository inheritance, bundle icons, `LICENSE` / `THIRD_PARTY_NOTICES.md`,
+`tools/release/test-release-assets.sh`, and a clean git working tree.
 
 ## Tests
 

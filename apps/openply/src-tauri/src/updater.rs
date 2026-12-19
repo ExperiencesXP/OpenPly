@@ -36,6 +36,8 @@ const MAX_LOG_LINES: usize = 80;
 const LOG_EMIT_INTERVAL: Duration = Duration::from_millis(150);
 /// A download that delivers nothing for this long is abandoned (so Cancel and retries work).
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// Upper bound for reading a release checksum manifest (`SHA256SUMS.txt` or `*.sha256`).
+const MAX_CHECKSUM_MANIFEST_BYTES: usize = 1024 * 1024;
 /// Marker `ensure_clean_repo` leaves in a checkout it created, so a custom build folder is only
 /// ever one OpenPly made (never, say, the user's own clone of the repository).
 const MANAGED_MARKER: &str = "openply-managed";
@@ -271,6 +273,10 @@ pub struct ReleaseInfo {
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
     pub checksum_url: Option<String>,
+    /// True only when the selected checksum asset is a dedicated `<asset>.sha256` file; multi-file
+    /// manifests like `SHA256SUMS.txt` must always name the installer explicitly.
+    #[serde(skip)]
+    pub(crate) checksum_is_single_file: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,19 +502,36 @@ fn sort_branches(branches: &mut [RemoteBranch]) {
 
 /// Parse a `SHA256SUMS.txt` manifest or single-hash `.sha256` file for `asset_name`.
 pub fn parse_sha256_manifest(manifest: &str, asset_name: &str) -> Option<String> {
+    parse_sha256_manifest_strict(manifest, asset_name, true)
+}
+
+/// Strictly parse a checksum manifest for `asset_name`.
+///
+/// * A bare 64-hex-character hash without a filename is only accepted when `allow_bare_hash` is
+///   true (dedicated `<asset>.sha256` files, never multi-asset `SHA256SUMS.txt` manifests).
+/// * If the manifest lists `asset_name` more than once with conflicting hashes, it is refused.
+pub fn parse_sha256_manifest_strict(
+    manifest: &str,
+    asset_name: &str,
+    allow_bare_hash: bool,
+) -> Option<String> {
     let target = asset_name.trim();
-    let mut lines: Vec<&str> = manifest
+    if target.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = manifest
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
-    if lines.len() == 1 {
-        let only = lines.remove(0);
-        if only.len() == 64 && only.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Some(only.to_ascii_lowercase());
-        }
-        lines.push(only);
+    if allow_bare_hash
+        && lines.len() == 1
+        && lines[0].len() == 64
+        && lines[0].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Some(lines[0].to_ascii_lowercase());
     }
+    let mut matched: Option<String> = None;
     for line in lines {
         let mut parts = line.splitn(2, char::is_whitespace);
         let Some(hash) = parts.next() else { continue };
@@ -519,10 +542,96 @@ pub fn parse_sha256_manifest(manifest: &str, asset_name: &str) -> Option<String>
         let name = rest.trim().trim_start_matches('*').trim_start_matches("./");
         let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
         if name == target || base == target {
-            return Some(hash.to_ascii_lowercase());
+            let lower = hash.to_ascii_lowercase();
+            match &matched {
+                Some(prev) if prev != &lower => return None,
+                Some(_) => {}
+                None => matched = Some(lower),
+            }
         }
     }
+    matched
+}
+
+fn format_wait_duration(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("in {} seconds", seconds.max(1))
+    } else {
+        let minutes = seconds.div_ceil(60);
+        if minutes == 1 {
+            "in about 1 minute".to_string()
+        } else {
+            format!("in about {minutes} minutes")
+        }
+    }
+}
+
+fn rate_limit_wait_hint(
+    headers: &reqwest::header::HeaderMap,
+    now_unix_secs: u64,
+) -> Option<String> {
+    if let Some(secs) = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&s| s > 0)
+    {
+        return Some(format_wait_duration(secs));
+    }
+    if let Some(reset) = headers
+        .get("x-ratelimit-reset")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    {
+        let wait = reset.saturating_sub(now_unix_secs);
+        if wait > 0 {
+            return Some(format_wait_duration(wait));
+        }
+        return Some("shortly".to_string());
+    }
     None
+}
+
+fn github_http_error(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    has_token: bool,
+    action: &str,
+) -> AppError {
+    let remaining_zero = headers
+        .get("x-ratelimit-remaining")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        == Some("0");
+    let has_retry_after = headers.contains_key(reqwest::header::RETRY_AFTER);
+    let is_rate_limited = status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || (status == reqwest::StatusCode::FORBIDDEN && (remaining_zero || has_retry_after));
+
+    if is_rate_limited {
+        let now_secs = u64::try_from(crate::now_ms() / 1000).unwrap_or(0);
+        let when = rate_limit_wait_hint(headers, now_secs)
+            .map(|w| format!(" Try again {w}."))
+            .unwrap_or_else(|| " Try again later.".to_string());
+        let token_hint = if has_token {
+            ""
+        } else {
+            " Adding an optional GitHub token under Advanced raises the API limit."
+        };
+        return AppError::Update(format!(
+            "GitHub API rate limit reached while {action}.{when}{token_hint}"
+        ));
+    }
+
+    if status == reqwest::StatusCode::UNAUTHORIZED && has_token {
+        return AppError::Update(format!(
+            "GitHub rejected your saved token while {action} (HTTP 401). Clear or replace it under Advanced."
+        ));
+    }
+
+    AppError::Update(format!(
+        "GitHub returned HTTP {} while {action}",
+        status.as_u16()
+    ))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1027,7 +1136,12 @@ impl AppUpdater {
         {
             return Ok(branches);
         }
-        let client = self.http_client(settings.update_github_token.as_deref())?;
+        let token = settings
+            .update_github_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let client = self.http_client(token)?;
         let url = format!(
             "{}/repos/{GITHUB_OWNER}/{GITHUB_REPO}/branches?per_page=100",
             self.api_base.trim_end_matches('/')
@@ -1039,10 +1153,12 @@ impl AppUpdater {
             .await
             .map_err(|e| AppError::Update(format!("could not list branches: {e}")))?;
         if !response.status().is_success() {
-            return Err(AppError::Update(format!(
-                "could not list branches (HTTP {}). Make sure git is installed and authenticated for {GITHUB_REPO_SLUG}, or add a GitHub token under Advanced.",
-                response.status().as_u16()
-            )));
+            return Err(github_http_error(
+                response.status(),
+                response.headers(),
+                token.is_some(),
+                "listing branches",
+            ));
         }
         let items: Vec<GitHubBranchListItem> = response
             .json()
@@ -1119,10 +1235,12 @@ impl AppUpdater {
         }
 
         if !response.status().is_success() {
-            return Err(AppError::Update(format!(
-                "GitHub Releases returned HTTP {}",
-                response.status().as_u16()
-            )));
+            return Err(github_http_error(
+                response.status(),
+                response.headers(),
+                token.is_some(),
+                "checking GitHub Releases",
+            ));
         }
 
         let releases: Vec<GitHubRelease> = response
@@ -1160,6 +1278,8 @@ impl AppUpdater {
             self.build.install_kind,
         );
         let use_api_asset_url = token.is_some();
+        let checksum_is_single_file =
+            checksum.is_some_and(|c| c.name.to_ascii_lowercase().ends_with(".sha256"));
         let release_info = ReleaseInfo {
             tag: release.tag_name.clone(),
             version: version.clone(),
@@ -1188,6 +1308,7 @@ impl AppUpdater {
                     c.browser_download_url.clone()
                 }
             }),
+            checksum_is_single_file,
         };
 
         let cmp = compare_semver(&version, &self.build.version);
@@ -1414,10 +1535,12 @@ impl AppUpdater {
             )));
         }
         if !response.status().is_success() {
-            return Err(AppError::Update(format!(
-                "GitHub returned HTTP {} while checking branch “{branch}”",
-                response.status().as_u16()
-            )));
+            return Err(github_http_error(
+                response.status(),
+                response.headers(),
+                token.map(str::trim).is_some_and(|s| !s.is_empty()),
+                &format!("checking branch “{branch}”"),
+            ));
         }
         response
             .json()
@@ -1442,10 +1565,12 @@ impl AppUpdater {
             .await
             .map_err(|e| AppError::Update(e.to_string()))?;
         if !response.status().is_success() {
-            return Err(AppError::Update(format!(
-                "HTTP {}",
-                response.status().as_u16()
-            )));
+            return Err(github_http_error(
+                response.status(),
+                response.headers(),
+                token.map(str::trim).is_some_and(|s| !s.is_empty()),
+                "reading commit details",
+            ));
         }
         response
             .json()
@@ -1654,25 +1779,40 @@ impl AppUpdater {
             if token.is_some() && checksum_url.contains("/releases/assets/") {
                 req = req.header(reqwest::header::ACCEPT, "application/octet-stream");
             }
-            let resp = req
+            let mut resp = req
                 .send()
                 .await
                 .map_err(|e| AppError::Update(format!("could not download checksums: {e}")))?;
             if !resp.status().is_success() {
-                return Err(AppError::Update(format!(
-                    "checksum download returned HTTP {}",
-                    resp.status().as_u16()
-                )));
+                return Err(github_http_error(
+                    resp.status(),
+                    resp.headers(),
+                    token.is_some(),
+                    "downloading release checksums",
+                ));
             }
-            let manifest = resp
-                .text()
+            let mut manifest_bytes = Vec::new();
+            while let Some(chunk) = resp
+                .chunk()
                 .await
-                .map_err(|e| AppError::Update(format!("could not read checksums: {e}")))?;
-            parse_sha256_manifest(&manifest, &safe_name).ok_or_else(|| {
-                AppError::Update(format!(
-                    "checksum manifest did not contain an entry for {safe_name}"
-                ))
-            })?
+                .map_err(|e| AppError::Update(format!("could not read checksums: {e}")))?
+            {
+                if manifest_bytes.len().saturating_add(chunk.len()) > MAX_CHECKSUM_MANIFEST_BYTES {
+                    return Err(AppError::Update(
+                        "release checksum manifest exceeded the 1 MB safety limit".to_string(),
+                    ));
+                }
+                manifest_bytes.extend_from_slice(&chunk);
+            }
+            let manifest = String::from_utf8(manifest_bytes).map_err(|_| {
+                AppError::Update("release checksum manifest is not valid UTF-8".to_string())
+            })?;
+            parse_sha256_manifest_strict(&manifest, &safe_name, release.checksum_is_single_file)
+                .ok_or_else(|| {
+                    AppError::Update(format!(
+                        "checksum manifest did not contain an unambiguous SHA-256 entry for {safe_name}"
+                    ))
+                })?
         };
 
         let staged_dir = self.staged_dir();
@@ -1697,10 +1837,12 @@ impl AppUpdater {
             .await
             .map_err(|e| AppError::Update(format!("installer download failed: {e}")))?;
         if !response.status().is_success() {
-            return Err(AppError::Update(format!(
-                "installer download returned HTTP {}",
-                response.status().as_u16()
-            )));
+            return Err(github_http_error(
+                response.status(),
+                response.headers(),
+                token.is_some(),
+                "downloading installer",
+            ));
         }
         let total_bytes = response
             .content_length()
@@ -1736,6 +1878,13 @@ impl AppUpdater {
         }
         file.flush().await?;
         drop(file);
+
+        if downloaded == 0 {
+            let _ = tokio::fs::remove_file(&partial_path).await;
+            return Err(AppError::Update(format!(
+                "{safe_name} download was empty and was discarded"
+            )));
+        }
 
         self.mutate_and_emit(|inner| {
             inner.job.phase = UpdatePhase::Verifying;
@@ -3605,5 +3754,190 @@ mod tests {
                 "--porcelain".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn sha256_manifest_strict_rejects_bare_hash_for_sums_file_and_conflicting_duplicates() {
+        let hash_a = "a".repeat(64);
+        let hash_b = "b".repeat(64);
+
+        // A bare hash is allowed only for a dedicated `<asset>.sha256` file, not `SHA256SUMS.txt`.
+        assert_eq!(
+            parse_sha256_manifest_strict(&hash_a, "OpenPly_0.2.0_x64-setup.exe", true),
+            Some(hash_a.clone())
+        );
+        assert_eq!(
+            parse_sha256_manifest_strict(&hash_a, "OpenPly_0.2.0_x64-setup.exe", false),
+            None
+        );
+
+        // Conflicting duplicate entries for the same asset must be rejected.
+        let conflicting = format!(
+            "{hash_a}  OpenPly_0.2.0_x64-setup.exe\n{hash_b}  OpenPly_0.2.0_x64-setup.exe\n"
+        );
+        assert_eq!(
+            parse_sha256_manifest_strict(&conflicting, "OpenPly_0.2.0_x64-setup.exe", false),
+            None
+        );
+
+        // Identical duplicate entries are harmless.
+        let identical = format!(
+            "{hash_a}  OpenPly_0.2.0_x64-setup.exe\n{hash_a} *./OpenPly_0.2.0_x64-setup.exe\n"
+        );
+        assert_eq!(
+            parse_sha256_manifest_strict(&identical, "OpenPly_0.2.0_x64-setup.exe", false),
+            Some(hash_a)
+        );
+    }
+
+    fn serve_status_with_headers(
+        status: u16,
+        reason: &'static str,
+        extra_headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    ) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0_u8; 4096];
+            let _ = stream.read(&mut buf);
+            let mut header_block = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+                body.len()
+            );
+            for (k, v) in extra_headers {
+                header_block.push_str(&format!("{k}: {v}\r\n"));
+            }
+            header_block.push_str("\r\n");
+            let _ = stream.write_all(header_block.as_bytes());
+            let _ = stream.write_all(&body);
+        });
+        base
+    }
+
+    #[tokio::test]
+    async fn default_settings_check_public_releases_without_github_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let seen_auth = Arc::new(Mutex::new(false));
+        let seen_auth_srv = Arc::clone(&seen_auth);
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0_u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if req.to_ascii_lowercase().contains("authorization:") {
+                *seen_auth_srv.lock().unwrap() = true;
+            }
+            let body = b"[]";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(body);
+        });
+
+        let updater = release_updater(dir.path(), base);
+        let check = updater
+            .check(&Settings::default(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(check.mode, UpdateMode::Releases);
+        assert_eq!(check.status, CheckStatus::NoReleases);
+        assert!(
+            !*seen_auth.lock().unwrap(),
+            "public check must not send Authorization"
+        );
+    }
+
+    #[tokio::test]
+    async fn releases_mode_reports_github_rate_limits_and_bad_tokens_gracefully() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Primary rate limit (403 with X-RateLimit-Remaining: 0).
+        let reset_at = u64::try_from(crate::now_ms() / 1000).unwrap_or(0) + 600;
+        let base_403 = serve_status_with_headers(
+            403,
+            "Forbidden",
+            vec![
+                ("X-RateLimit-Remaining".into(), "0".into()),
+                ("X-RateLimit-Reset".into(), reset_at.to_string()),
+            ],
+            br#"{"message":"API rate limit exceeded"}"#.to_vec(),
+        );
+        let updater_403 = release_updater(dir.path(), base_403);
+        let err = updater_403
+            .check(&Settings::default(), Some(UpdateMode::Releases), None)
+            .await
+            .unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("rate limit"), "{text}");
+        assert!(text.contains("minute"), "{text}");
+        assert!(text.contains("GitHub token"), "{text}");
+
+        // Secondary rate limit (429 with Retry-After).
+        let base_429 = serve_status_with_headers(
+            429,
+            "Too Many Requests",
+            vec![("Retry-After".into(), "45".into())],
+            br#"{"message":"secondary rate limit"}"#.to_vec(),
+        );
+        let updater_429 = release_updater(dir.path(), base_429);
+        let err = updater_429
+            .check(&Settings::default(), Some(UpdateMode::Releases), None)
+            .await
+            .unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("rate limit"), "{text}");
+        assert!(text.contains("45 seconds"), "{text}");
+
+        // Invalid saved token (401).
+        let base_401 = serve_status_with_headers(
+            401,
+            "Unauthorized",
+            vec![],
+            br#"{"message":"Bad credentials"}"#.to_vec(),
+        );
+        let updater_401 = release_updater(dir.path(), base_401);
+        let settings_with_token = Settings {
+            update_github_token: Some("ghp_expired".into()),
+            ..Settings::default()
+        };
+        let err = updater_401
+            .check(&settings_with_token, Some(UpdateMode::Releases), None)
+            .await
+            .unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("rejected your saved token"), "{text}");
+        assert!(text.contains("401"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn releases_mode_refuses_bare_hash_in_sha256sums_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = b"installer-bytes".to_vec();
+        let bare_hash = hex(&Sha256::digest(&bytes));
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_0.2.0_x64-setup.exe", bytes),
+                ("SHA256SUMS.txt", bare_hash.into_bytes()),
+            ],
+            3,
+        );
+        let updater = release_updater(dir.path(), base);
+        let err = updater
+            .run_release_update(&Settings::default())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("unambiguous SHA-256"), "{err}");
+        assert!(!dir.path().join("staged").exists());
     }
 }

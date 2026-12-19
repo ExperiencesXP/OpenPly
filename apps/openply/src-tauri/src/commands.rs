@@ -4178,10 +4178,14 @@ mod tests {
     fn updater_settings_are_validated_and_preserved_across_partial_saves() {
         let (_dir, backend) = backend();
         let initial = backend.get_settings();
+        assert_eq!(
+            initial.effective_update_mode(),
+            crate::settings::UpdateMode::Releases
+        );
         let saved = backend
             .set_settings(
                 Settings {
-                    update_mode: Some(crate::settings::UpdateMode::Releases),
+                    update_mode: Some(crate::settings::UpdateMode::Branch),
                     update_branch: Some("feature/test".into()),
                     update_check_on_startup: Some(true),
                     update_github_token: Some("ghp_token".into()),
@@ -4192,7 +4196,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             saved.effective_update_mode(),
-            crate::settings::UpdateMode::Releases
+            crate::settings::UpdateMode::Branch
         );
         assert_eq!(saved.effective_update_branch(), "feature/test");
         assert!(saved.update_check_on_startup_enabled());
@@ -4213,7 +4217,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             preserved.effective_update_mode(),
-            crate::settings::UpdateMode::Releases
+            crate::settings::UpdateMode::Branch
         );
         assert_eq!(preserved.effective_update_branch(), "feature/test");
         assert!(preserved.update_check_on_startup_enabled());
