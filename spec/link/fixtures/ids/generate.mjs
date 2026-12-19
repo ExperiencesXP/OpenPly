@@ -5,7 +5,8 @@
 //
 // It bundles `src/core/ids.ts` and `src/core/export.ts` with the esbuild already installed in the
 // OpenSkak checkout (nothing is added to that repo, nothing is installed) and prints the fixtures
-// into OpenPly. Set OPENPLY_OPENSKAK_DIR if the checkout is not at the default path.
+// into OpenPly. Set OPENPLY_OPENSKAK_DIR to the OpenSkak checkout; it defaults to a sibling `openskak`
+// directory next to this repository.
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..", "..");
-const SK = process.env.OPENPLY_OPENSKAK_DIR ?? "<openskak-repo>";
+const SK = process.env.OPENPLY_OPENSKAK_DIR ?? path.resolve(repoRoot, "..", "openskak");
 const OUT = path.join(repoRoot, "spec", "link", "fixtures", "ids", ".build");
 
 const require = createRequire(SK + "/");

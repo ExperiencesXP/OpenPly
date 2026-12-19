@@ -223,9 +223,9 @@ From the repository root:
 
 ```bash
 # Generate grading-6 predictions once. The two pinned inputs are concatenated without alteration.
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
 python -c "from pathlib import Path; import os; r=Path(os.environ['OPENPLY_DATA'])/'open-brilly-finder'; o=r/'ml/local-ml/combined.jsonl'; o.parent.mkdir(parents=True,exist_ok=True); o.write_bytes((r/'local-eval-corpus.jsonl').read_bytes()+(r/'local-eval-sample.jsonl').read_bytes())"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-~/.cache/rust/openply}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/rust/openply}"
 export OPENPLY_TEST_STOCKFISH=<path-to-stockfish>
 cargo run -p openply-ml --example grading6_baseline -- \
   "$OPENPLY_DATA/open-brilly-finder/ml/local-ml/combined.jsonl" \

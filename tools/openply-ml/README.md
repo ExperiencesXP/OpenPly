@@ -204,7 +204,7 @@ same-search agreement by 1.08 pp and is not adopted. No grading default was chan
 From the repository root, using the read-only dataset and cache output:
 
 ```bash
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
 python -I tools/openply-ml/train.py \
   --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
   --output-dir "$OPENPLY_DATA/open-brilly-finder/ml/reproduce" \
@@ -217,7 +217,7 @@ python -I tools/openply-ml/export_native.py \
   --output-validation crates/openply-ml/tests/fixtures/native-validation.json
 
 python -I -m unittest discover -s tools/openply-ml/tests -v
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-~/.cache/rust/openply}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/rust/openply}"
 cargo test -p openply-ml native_predictions_match_python_on_fixed_rows -- --nocapture
 
 python -I tools/openply-ml/local_domain_check.py \

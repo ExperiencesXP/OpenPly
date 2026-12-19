@@ -9,6 +9,7 @@ usage: python make_fixture.py games.pgn out_dir [n_fixtures]
 import io
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -16,7 +17,8 @@ import chess
 import chess.engine
 import chess.pgn
 
-SF = r"<path-to-stockfish>"
+# Path to a local Stockfish binary: set OPENPLY_TEST_STOCKFISH (or put `stockfish` on PATH).
+SF = os.environ.get("OPENPLY_TEST_STOCKFISH", "stockfish")
 VAL = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
 
 

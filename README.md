@@ -2,6 +2,16 @@
 
 OpenPly is a local-first chess review desktop app. Import finished games, run Stockfish analysis, and review move grades and coaching notes. The Rust workspace contains the analysis engine, archive, importers, and Tauri shell. The TypeScript UI lives in `apps/openply/ui`.
 
+<p align="center">
+  <img src="docs/images/review.png" alt="Game review: the board, the coach's summary and the evaluation graph" width="720">
+</p>
+
+| Library (dark) | Library (light) | Insights |
+| --- | --- | --- |
+| ![Library in the dark theme](docs/images/library-dark.png) | ![Library in the light theme](docs/images/library-light.png) | ![Insights overview with focus areas](docs/images/insights.png) |
+
+Screenshots come from the browser preview (`npm --prefix apps/openply/ui run dev`), which uses synthetic players and games. Keep local captures out of the repository: `apps/openply/ui/screenshots/` and `*.capture.png` are ignored, and only the curated images in `docs/images/` are committed.
+
 ## First review
 
 Choose the installer for your system from [Releases](https://github.com/ExperiencesXP/OpenPly/releases) when available. Windows users can use the setup EXE or MSI. On Linux choose the Debian package or make the AppImage executable before opening it. For a macOS release choose the DMG for your processor.

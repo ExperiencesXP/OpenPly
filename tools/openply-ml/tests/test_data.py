@@ -55,7 +55,7 @@ class PortablePathTests(unittest.TestCase):
                 "$OPENPLY_DATA/open-brilly-finder/local-eval-corpus.jsonl",
             )
             # Outside both roots only the file name survives: no home directory or user name.
-            elsewhere = Path(other) / "example_player" / "local-eval-sample.jsonl"
+            elsewhere = Path(other) / "example_user" / "local-eval-sample.jsonl"
             self.assertEqual(portable_path(elsewhere, data_root=data), "local-eval-sample.jsonl")
 
     def test_committed_artifacts_carry_no_personal_absolute_paths(self) -> None:

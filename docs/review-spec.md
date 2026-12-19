@@ -172,7 +172,7 @@ These supersede the Lichess rows and the "Blunder, whatever the evaluation befor
 `openply-grading-2`; the owner's standing requirement is kept: allowing mate in one is never Good,
 Excellent or Best. `openply-grading-9` departs from chess.com on the first row: a move that walks
 into mate from a position that was not lost created the mate, so it is a Blunder, not a Miss
-(owner, 2026-12-02, on 20.Qe3 allowing Qh2# from a winning position). The earlier "Blunder" was the maintainer's reading of 1.Nxc6 allowing mate from
+(owner, 2026-12-02, on 20.Qe3 allowing Qh2# from a winning position). The earlier "Blunder" was the owner's reading of 1.Nxc6 allowing mate from
 −13.99 (spec/grading/real-mate-cases.json); chess.com labels that exact situation Mistake in all 212
 labelled cases, so parity wins and the open question is recorded in the lane report. Accuracy is
 unchanged. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).

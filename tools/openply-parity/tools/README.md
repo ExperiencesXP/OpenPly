@@ -5,7 +5,7 @@
 ## Run
 
 ```bash
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
 python tools/openply-parity/tools/local_eval.py run \
   --input "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
   --output "$OPENPLY_DATA/open-brilly-finder/local-eval-sample.jsonl" \

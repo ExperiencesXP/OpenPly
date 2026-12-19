@@ -26,7 +26,7 @@ This directory tests whether chess.com's public per-game accuracies can provide 
 Run from the repository root:
 
 ```bash
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
 python tools/openply-accuracy/fetch.py \
   --csv "$OPENPLY_DATA/open-brilly-finder/moves-with-context.csv.gz" \
   --pgn "$OPENPLY_DATA/open-brilly-finder/pgn/studies_brilliant-selective-2026-11-06__seven-accounts-last-12-months-chesscom-brilliants.pgn" \
@@ -110,13 +110,13 @@ The rating effect has a 95% whole-game cluster-bootstrap interval of **+0.177 to
 Use Python 3.11 or newer. Install the board-replay dependency with `python -m pip install python-chess==1.999 chess==1.11.2` (`python-chess` 1.999 is a shim; pinning `chess` keeps replay reproducible), then run the sampler and evaluator.
 
 ```bash
-export OPENPLY_DATA="${OPENPLY_DATA:-~/.cache/openply/data}"
+export OPENPLY_DATA="${OPENPLY_DATA:-$HOME/.cache/openply/data}"
 DATA="$OPENPLY_DATA/chesscom-accuracy"
 python tools/openply-accuracy/sample_low_rated.py sample \
   --data-root "$DATA" --seed-month 2026-11 --target 100 --cap 3 \
   --seed 20261126 --max-archives 500 --import-dir "$DATA/import-pgn"
 
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-~/.cache/rust/openply}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/rust/openply}"
 cargo run --release -p openply-parity -- import "$DATA/import-pgn" --out "$DATA/corpus"
 python tools/openply-accuracy/sample_low_rated.py finalize \
   --selected "$DATA/phase2-selected.jsonl.gz" --corpus "$DATA/corpus"
@@ -124,7 +124,7 @@ python tools/openply-accuracy/sample_low_rated.py finalize \
 cargo build --release -p openply-parity
 python tools/openply-accuracy/evaluate.py \
   --corpus "$DATA/corpus" \
-  --parity-bin "$CARGO_TARGET_DIR/release/openply-parity.exe" \
+  --parity-bin "$CARGO_TARGET_DIR/release/openply-parity" \
   --engine <path-to-stockfish> \
   --work-root "$DATA/eval-work" --depth 18 --multipv 3 --threads 2 --limit 3
 ```

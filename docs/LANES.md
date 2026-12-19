@@ -1,5 +1,9 @@
 # Build lanes (wave 2)
 
+> **Historical document.** This records how the early OpenPly build was split between parallel
+> workers. It is kept for context; the code, `README.md` and the rest of `docs/` are the current
+> reference.
+
 How the OpenPly build is split between parallel workers. Read this before touching code.
 
 ## Layout
@@ -39,11 +43,12 @@ design/fixtures/              real analysed games (JSON) for UI work
 7. Shell is git-bash on Windows: native tools need `C:/...` paths. Do not run anything that waits
    forever (servers, watchers) in the foreground.
 
-Local Stockfish for tests: `<path-to-stockfish>`.
+Local Stockfish for tests: `export OPENPLY_TEST_STOCKFISH=<path-to-stockfish>`. Windows debug builds
+also scan `C:/Chess/stockfish` for a development install (see `crates/openply-engine/src/discover.rs`).
 
 ## Source of truth
 
 - Product: `IDEA.md`. Bridge and transports: `PLAN.md`. Review behaviour: `docs/review-spec.md`.
 - Research with sources: `research/R1..R7` (start with `research/SUMMARY.md`).
-- OpenSkak (the extension, TypeScript) at `<openskak-repo>`: read
+- OpenSkak (the extension, TypeScript) at `<openskak-repo>` (a separate checkout): read
   it for ids, envelope and the existing desktop protocol; never edit it from an OpenPly lane.

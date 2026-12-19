@@ -383,7 +383,7 @@ points) are **different units** — a chess.com 0.10 EP ≈ 10 win% points only 
 
 ## 8. Where OpenSkak's grading deviates or is incomplete
 
-All paths are `<openskak-repo>`.
+All paths are relative to the OpenSkak repository (`<openskak-repo>`).
 
 1. **No rating dimension anywhere.** `GradeSignals` (`src/analysis/ep/grade.ts:157-174`) has no rating
    field and the EP curve has no rating parameter (`src/analysis/ep/curve.ts:28-43`). chess.com's entire V2
