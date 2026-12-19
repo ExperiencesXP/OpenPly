@@ -1148,6 +1148,12 @@
   cursor: pointer;
   text-align: left;
 }
+.cc-toggle > svg:last-child {
+  transition: transform 0.15s ease;
+}
+.cc-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
 .cc-provider {
   margin-left: auto;
   font-weight: var(--fw-regular);
@@ -1159,6 +1165,10 @@
   flex-direction: column;
   gap: 8px;
   padding: 0 12px 10px;
+}
+.cc-body[hidden],
+.coach-chat[hidden] {
+  display: none;
 }
 .cc-privacy {
   margin: 0;
