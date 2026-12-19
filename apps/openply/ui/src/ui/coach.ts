@@ -153,7 +153,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
   // Lichess cloud grades arrive before the first local pass: render them as the full coach card.
   const cloudGrade = !s.explore && !s.guess ? cloudGradeAt(s, s.ply) : null;
-  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade);
+  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse);
   if (cloudGrade && !s.variation) {
     const p = cloudGrade.analysis;
     return shell(s, p.class,
@@ -285,14 +285,14 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  return renderNote(s, p, note, null);
+  return renderNote(s, p, note, null, canAnalyse);
 }
 
 /**
  * The coach's card for one graded move. `cloud` is set for a provisional Lichess cloud grade: the
  * same card, tagged as pending, without the pieces that need the local engine's stored lines.
  */
-function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null): { html: string; key: string } {
+function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean): { html: string; key: string } {
   const bundle = s.bundle!;
   const local = !cloud;
   // The badge is the shortest way to "Why this grade?" (it toggles the same card). A cloud grade

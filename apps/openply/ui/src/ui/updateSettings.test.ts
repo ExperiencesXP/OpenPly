@@ -239,7 +239,7 @@ describe('updateSettings', () => {
         error: null,
       },
     });
-    const html = updaterSection(settings({ update_mode: 'branch' }), baseState({ status }));
+    const html = updaterSection(settings(), baseState({ status }));
     expect(html).toContain('Ready to install');
     expect(html).toContain('data-action="installUpdate" data-primary');
     expect(html).toContain('OpenPly_0.2.0_x64-setup.exe');
