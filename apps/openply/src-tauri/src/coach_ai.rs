@@ -31,6 +31,26 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_REPLY_CHARS: usize = 8_000;
 /// Depth of the engine search when a position has no stored lines.
 const CONTEXT_DEPTH: u16 = 14;
+/// App-specific environment key, preferred over the conventional OpenAI variable.
+const COACH_AI_API_KEY_ENV: &str = "OPENPLY_COACH_AI_API_KEY";
+const OPENAI_API_KEY_ENV: &str = "OPENAI_API_KEY";
+
+fn clean_api_key(value: Option<String>) -> Option<String> {
+    value
+        .map(|key| key.trim().to_string())
+        .filter(|key| !key.is_empty())
+}
+
+fn environment_api_key_from(openply: Option<String>, openai: Option<String>) -> Option<String> {
+    clean_api_key(openply).or_else(|| clean_api_key(openai))
+}
+
+fn environment_api_key() -> Option<String> {
+    environment_api_key_from(
+        std::env::var(COACH_AI_API_KEY_ENV).ok(),
+        std::env::var(OPENAI_API_KEY_ENV).ok(),
+    )
+}
 
 /// Where a chat request goes, resolved from the settings. `Debug` never prints the key.
 #[derive(Clone, PartialEq, Eq)]
@@ -53,8 +73,16 @@ impl std::fmt::Debug for CoachAiConfig {
 }
 
 impl CoachAiConfig {
-    /// The configured endpoint, or why there is none. `Ok(None)` means the coach is off.
+    /// The configured endpoint, or why there is none. `Ok(None)` means the coach is off. A saved
+    /// API key takes precedence over `OPENPLY_COACH_AI_API_KEY` and `OPENAI_API_KEY`.
     pub fn from_settings(settings: &Settings) -> Result<Option<CoachAiConfig>, AppError> {
+        Self::from_settings_with_env(settings, environment_api_key())
+    }
+
+    fn from_settings_with_env(
+        settings: &Settings,
+        environment_key: Option<String>,
+    ) -> Result<Option<CoachAiConfig>, AppError> {
         let trimmed = |value: &Option<String>| {
             value
                 .as_deref()
@@ -87,7 +115,8 @@ impl CoachAiConfig {
                 let model = trimmed(&settings.coach_ai_model).ok_or_else(|| {
                     AppError::CoachAi("set a model name in Settings → Coach AI".to_string())
                 })?;
-                let api_key = trimmed(&settings.coach_ai_api_key);
+                let api_key = clean_api_key(settings.coach_ai_api_key.clone())
+                    .or_else(|| clean_api_key(environment_key));
                 if api_key.is_some() && url.scheme() == "http" && !is_loopback(&url) {
                     return Err(AppError::CoachAi(
                         "refusing to send the API key over unencrypted http to a remote host; use https"
@@ -640,6 +669,39 @@ mod tests {
             ..openai
         };
         assert!(CoachAiConfig::from_settings(&missing_model).is_err());
+    }
+
+    #[test]
+    fn environment_api_keys_are_trimmed_and_saved_keys_take_precedence() {
+        assert_eq!(
+            environment_api_key_from(Some(" sk-app ".into()), Some("sk-openai".into())).as_deref(),
+            Some("sk-app")
+        );
+        assert_eq!(
+            environment_api_key_from(None, Some(" sk-openai ".into())).as_deref(),
+            Some("sk-openai")
+        );
+        assert_eq!(environment_api_key_from(Some("  ".into()), None), None);
+
+        let settings = Settings {
+            coach_ai_provider: Some(CoachAiProvider::Openai),
+            coach_ai_base_url: Some("https://llm.example/v1".into()),
+            coach_ai_model: Some("m".into()),
+            ..Settings::default()
+        };
+        let config = CoachAiConfig::from_settings_with_env(&settings, Some(" sk-env ".into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.api_key.as_deref(), Some("sk-env"));
+
+        let saved = Settings {
+            coach_ai_api_key: Some("sk-saved".into()),
+            ..settings
+        };
+        let config = CoachAiConfig::from_settings_with_env(&saved, Some("sk-env".into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.api_key.as_deref(), Some("sk-saved"));
     }
 
     #[test]

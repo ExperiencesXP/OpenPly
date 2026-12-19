@@ -33,6 +33,8 @@ describe('Settings → Coach AI', () => {
     expect(remote).toContain('Clear saved key');
     expect(remote).not.toContain('sk-secret-value');
     expect(remote).toContain('name="api_key" type="password"');
+    expect(remote).toContain('OPENPLY_COACH_AI_API_KEY');
+    expect(remote).toContain('OPENAI_API_KEY');
 
     expect(coachAiSection({ ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama' }, null, true)).toContain('Local.');
   });
