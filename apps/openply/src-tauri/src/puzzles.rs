@@ -3,14 +3,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use openply_core::GameId;
 use openply_core::archive::GameQuery;
+use openply_core::{Game, GameAnalysis, GameEvals, GameId};
 use openply_puzzles::generate::{NotAPuzzle, generate_from_analysis, puzzle_for_move};
+use openply_puzzles::generate::{ShieldDrill, shield_drills};
+use openply_puzzles::model::PuzzleSource;
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
 use openply_puzzles::store::{
     AttemptOutcome, AttemptRecord, DatabaseStatus, ImportSummary, PuzzleError, PuzzleStats,
     PuzzleStore, ThemeSolveRate,
 };
+use openply_puzzles::woodpecker::{WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
@@ -372,7 +375,65 @@ impl Backend {
         Ok(self.puzzles.daily(&date)?)
     }
 
+    pub fn woodpecker_sets(&self) -> Result<Vec<WoodpeckerSet>, AppError> {
+        Ok(self.puzzles.woodpecker_sets()?)
+    }
+
+    pub fn create_woodpecker(&self, options: WoodpeckerOptions) -> Result<WoodpeckerSet, AppError> {
+        options.validate()?;
+        let mut games = Vec::new();
+        if options.source == PuzzleSource::Game {
+            self.visit_analyses(true, |game, analysis, evals| {
+                games.extend(generate_from_analysis(game, analysis, evals, false));
+                games.len() < options.size
+            })?;
+        }
+        Ok(self
+            .puzzles
+            .create_woodpecker(&options, &games, crate::now_ms())?)
+    }
+
+    pub fn save_woodpecker(&self, progress: WoodpeckerProgress) -> Result<WoodpeckerSet, AppError> {
+        Ok(self.puzzles.save_woodpecker(&progress, crate::now_ms())?)
+    }
+
+    pub fn blunder_shield(&self, limit: usize) -> Result<Vec<ShieldDrill>, AppError> {
+        let limit = limit.clamp(1, 200);
+        let addressing = self.get_settings().coach_addressing;
+        let mut drills = Vec::new();
+        self.visit_analyses(true, |game, analysis, evals| {
+            drills.extend(shield_drills(game, analysis, evals, addressing));
+            drills.len() < limit
+        })?;
+        drills.truncate(limit);
+        Ok(drills)
+    }
+
     pub fn generate_puzzles(&self, include_opponent: bool) -> Result<PuzzleGeneration, AppError> {
+        let mut generated = Vec::new();
+        let games = self.visit_analyses(false, |game, analysis, evals| {
+            generated.extend(generate_from_analysis(
+                game,
+                analysis,
+                evals,
+                include_opponent,
+            ));
+            true
+        })?;
+        let inserted = self.puzzles.import_puzzles(&generated)?.inserted;
+        Ok(PuzzleGeneration {
+            games,
+            generated: generated.len(),
+            inserted,
+        })
+    }
+
+    /// Release the archive lock before replaying moves or producing coach notes.
+    fn visit_analyses(
+        &self,
+        require_owner: bool,
+        mut visit: impl FnMut(&Game, &GameAnalysis, Option<&GameEvals>) -> bool,
+    ) -> Result<usize, AppError> {
         let archive = self.archive();
         let summaries = {
             let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
@@ -381,32 +442,32 @@ impl Backend {
                 ..GameQuery::default()
             })?
         };
-        let mut generated = Vec::new();
         for summary in &summaries {
+            if require_owner && summary.user_color.is_none() {
+                continue;
+            }
             let (game, analysis, evals) = {
                 let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
                 let Some(game) = archive.get_game(&summary.id)? else {
                     continue;
                 };
+                if require_owner && game.user_color.is_none() {
+                    continue;
+                }
                 let Some(analysis) = archive.get_analysis(&summary.id, None)? else {
                     continue;
                 };
-                let evals = archive.get_evals(&summary.id, None)?;
+                let evals = archive.get_evals(
+                    &summary.id,
+                    require_owner.then_some(analysis.profile.id.as_str()),
+                )?;
                 (game, analysis, evals)
             };
-            generated.extend(generate_from_analysis(
-                &game,
-                &analysis,
-                evals.as_ref(),
-                include_opponent,
-            ));
+            if !visit(&game, &analysis, evals.as_ref()) {
+                break;
+            }
         }
-        let inserted = self.puzzles.import_puzzles(&generated)?.inserted;
-        Ok(PuzzleGeneration {
-            games: summaries.len(),
-            generated: generated.len(),
-            inserted,
-        })
+        Ok(summaries.len())
     }
 
     /// "Add to training": turn one reviewed move into a puzzle from its stored analysis. Any

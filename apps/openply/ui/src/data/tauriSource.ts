@@ -59,6 +59,7 @@ import { withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
+  WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet, ShieldDrill,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
 import type { ReviewBookmark } from './reviewBookmarks';
@@ -394,6 +395,22 @@ export class TauriSource implements AppSource {
 
   puzzleCounts(): Promise<PuzzleCounts> {
     return call<PuzzleCounts>('puzzle_counts');
+  }
+
+  woodpeckerSets(): Promise<WoodpeckerSet[]> {
+    return call('woodpecker_sets');
+  }
+
+  createWoodpecker(options: WoodpeckerOptions): Promise<WoodpeckerSet> {
+    return call('create_woodpecker', { options });
+  }
+
+  saveWoodpecker(progress: WoodpeckerProgress): Promise<WoodpeckerSet> {
+    return call('save_woodpecker', { progress });
+  }
+
+  blunderShield(limit: number): Promise<ShieldDrill[]> {
+    return call('blunder_shield', { limit });
   }
 
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]> {
