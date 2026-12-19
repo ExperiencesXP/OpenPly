@@ -1,5 +1,6 @@
 name: Checks
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -12,23 +13,53 @@ concurrency:
   group: checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Skip the workspace's opt-level=2 for dependencies in debug CI builds.
+# RUSTFLAGS applies to every Cargo invocation in this workflow (only debug builds run here);
+# release.yml does not set it, so releases keep their normal optimization and debug settings.
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "-C opt-level=0"
+
 jobs:
   rustfmt:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash tools/release/test-release-assets.sh
+          # The PR merge commit has the base as a parent. Pushes can span many commits.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      # Workflow-level paths-ignore would also suppress rustfmt and leave required checks pending.
+      # Compare the PR merge tree with its base, or the whole push with the previous main tip.
+      - name: Detect documentation-only changes
+        id: changes
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A new branch or unavailable base falls back to running everything.
+          if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null &&
+             git diff --quiet "$BASE" HEAD -- \
+               ':(exclude,glob)**/*.md' ':(exclude)LICENSE' ':(exclude)docs/**' \
+               ':(exclude)research/**' ':(exclude).github/ISSUE_TEMPLATE/**'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
       - run: cargo fmt --all -- --check
       - name: Show formatting changes
         if: failure()
         run: |
           cargo fmt --all
           git diff --binary
+      - run: bash tools/release/test-release-assets.sh
 
-  desktop:
-    runs-on: windows-latest
+  ui:
+    needs: rustfmt
+    if: needs.rustfmt.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,14 +72,35 @@ jobs:
       - run: npm --prefix apps/openply/ui ci
       - run: npm --prefix apps/openply/ui test
       - run: npm --prefix apps/openply/ui run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/openply/ui/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    needs: ui
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/openply/ui/dist
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --locked -p openply-app
 
-  # Releases ship .deb and AppImage builds, so Linux is checked on every change, not first at tag
-  # time. Same runner image and system libraries as the release's build-linux job.
+  # Same runner image and system libraries as the release build.
   desktop-linux:
+    needs: ui
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,18 +109,25 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/openply/ui/package-lock.json
       - run: npm --prefix apps/openply/ui ci
-      - run: npm --prefix apps/openply/ui test
-      - run: npm --prefix apps/openply/ui run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/openply/ui/dist
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/openply/ui/package-lock.json') }}
+      # Playwright reuses the cached browser but the runner still needs system libraries.
+      - run: npx --prefix apps/openply/ui playwright install --with-deps --only-shell chromium
       - name: Accessibility audit (axe-core, keyboard focus, reduced motion; both themes)
-        run: |
-          npx --prefix apps/openply/ui playwright install --with-deps chromium
-          npm --prefix apps/openply/ui run a11y
+        run: npm --prefix apps/openply/ui run a11y
       - run: cargo test --workspace --locked
       - name: Package a .deb (debug) and check it
         working-directory: apps/openply/src-tauri
@@ -76,7 +135,7 @@ jobs:
           NO_STRIP: "true"
         run: |
           set -euo pipefail
-          # The UI was built above; skip tauri's beforeBuildCommand rebuild.
+          # The UI was built in the ui job; skip tauri's beforeBuildCommand rebuild.
           ../ui/node_modules/.bin/tauri build --debug --ci --bundles deb --config '{"build":{"beforeBuildCommand":""}}' -- --locked
           deb="$(ls ../../../target/debug/bundle/deb/*.deb)"
           dpkg-deb --info "$deb"
@@ -87,20 +146,25 @@ jobs:
   # macOS builds only when the repository opts in (Settings → Variables: OPENPLY_MACOS = true);
   # macOS runners bill at ten times the Linux rate on private repositories.
   desktop-macos:
+    needs: ui
     if: ${{ vars.OPENPLY_MACOS == 'true' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/openply/ui/package-lock.json
       - run: npm --prefix apps/openply/ui ci
-      - run: npm --prefix apps/openply/ui test
-      - run: npm --prefix apps/openply/ui run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/openply/ui/dist
       - run: cargo test --workspace --locked
       - name: Bundle the .app (debug, unsigned)
         working-directory: apps/openply/src-tauri
@@ -109,7 +173,10 @@ jobs:
           ls -R ../../../target/debug/bundle/macos | head -40
 
   python:
+    needs: rustfmt
+    if: needs.rustfmt.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,8 +184,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install python-chess==1.999 chess==1.11.2 numpy==2.4.3 scikit-learn==1.9.0
-      - run: |
-          for suite in tools/openply-accuracy/tests tools/data/tests tools/openply-ml/tests tools/openply-parity/tools crates/openply-analysis/tools; do
-            python -m unittest discover -s "$suite" -v
-          done
+          cache: pip
+          cache-dependency-path: tools/ci/requirements.txt
+      - run: python -m pip install -r tools/ci/requirements.txt
+      - run: bash tools/ci/test-python.sh python
