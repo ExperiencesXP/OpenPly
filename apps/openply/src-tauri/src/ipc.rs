@@ -594,8 +594,42 @@ pub async fn validate_position(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn engine_status(state: Shared<'_>) -> Result<EngineReport, AppError> {
+pub async fn engine_status(
+    state: Shared<'_>,
+    ready: State<'_, tokio::sync::watch::Receiver<bool>>,
+) -> Result<EngineReport, AppError> {
+    // Don't show the first-run installer while a saved engine is still being verified.
+    // The sender also drops if a manual selection supersedes discovery.
+    let _ = ready.inner().clone().wait_for(|done| *done).await;
     Ok(state.engine_status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn managed_engine_builds() -> Vec<crate::engine_install::Build> {
+    crate::engine_install::available()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn install_stockfish(
+    state: Shared<'_>,
+    build_id: String,
+    progress: tauri::ipc::Channel<crate::engine_install::Progress>,
+) -> Result<EngineReport, AppError> {
+    state
+        .install_stockfish(&build_id, |event| {
+            let _ = progress.send(event);
+        })
+        .await
+}
+
+/// Picking only fills the form. The normal settings checks still gate execution.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_engine_file() -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Choose a trusted UCI engine")
+        .pick_file()
+        .await
+        .map(|file| file.path().to_string_lossy().into_owned())
 }
 
 /// Multi-PV 3 comparison of one position with two engines at one shared depth.

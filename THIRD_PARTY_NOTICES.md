@@ -75,5 +75,6 @@ cargo metadata --format-version 1 --locked \
   are Apache-2.0. Piper voices follow each voice's model card; for example, `en_US-ryan-high` voice
   data is CC BY-NC-SA 4.0 (non-commercial), while `ljspeech` and `cori` are public domain.
 - **Lichess puzzle database (full).** This is downloaded when you import it. It is CC0-1.0.
-- **Chess engines.** Stockfish and other UCI engines are not bundled. OpenPly runs an engine you
-  installed yourself, under that engine's own licence (Stockfish is GPL-3.0).
+- **Chess engines.** OpenPly can download [Stockfish 18](https://github.com/official-stockfish/Stockfish/releases/tag/sf_18)
+  directly from the Stockfish project on request. [Stockfish source and licence](https://github.com/official-stockfish/Stockfish/tree/sf_18)
+  are available under GPL-3.0. Engines run as separate UCI processes under their own licences.

@@ -184,6 +184,20 @@ export interface EngineCandidate {
   name: string;
 }
 
+export interface ManagedEngineBuild {
+  id: string;
+  url: string;
+  member: string;
+  archive_sha256: string;
+  binary_sha256: string;
+}
+
+export interface EngineInstallProgress {
+  phase: 'downloading' | 'verifying' | 'probing';
+  downloaded: number;
+  total: number | null;
+}
+
 export interface EngineStatus {
   path: string | null;
   name: string | null;
@@ -453,6 +467,9 @@ export interface AppSource extends ReviewSource {
   resumeAnalysis(): Promise<void>;
   analysisQueue(): Promise<QueueSnapshot>;
   engineStatus(): Promise<EngineStatus>;
+  managedEngineBuilds?(): Promise<ManagedEngineBuild[]>;
+  installStockfish?(buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
+  pickEngineFile?(): Promise<string | null>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
   /** Registers the host for one browser (Firefox when omitted). `extensionId` is the OpenSkak Chromium id. */

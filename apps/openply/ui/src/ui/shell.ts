@@ -7,6 +7,7 @@ import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
 import { AnalysisView } from './analysisView';
 import { escapeHtml, icons } from './icons';
+import { EngineInstaller } from './engineInstall';
 import { ImportView } from './importView';
 import { InsightsView } from './insightsView';
 import { insightsIcon } from './insightsIcon';
@@ -51,6 +52,7 @@ export class Shell {
   private settings!: SettingsView;
   private route: Route = { name: 'library' };
   private pending: Route | null = null;
+  private readonly installer: EngineInstaller;
   private engine: EngineStatus | null = null;
   private engineTimer: number | null = null;
   private views = new Map<RouteName, HTMLElement>();
@@ -63,6 +65,7 @@ export class Shell {
     private readonly host: HTMLElement,
     readonly source: AppSource,
   ) {
+    this.installer = new EngineInstaller(source, () => this.renderInstaller());
     this.live = new LiveModel(source);
     this.queue = new QueueModel(source, this.live);
     this.accounts = new AccountsModel(source);
@@ -161,6 +164,8 @@ export class Shell {
       saveExplorerToken: async (token) => this.review.ctl.updateSettings({ lichess_explorer_token: token }),
     });
     this.settings = new SettingsView(this.view('settings'), {
+      installHtml: () => this.installer.html(),
+      engineChanged: () => void this.refreshEngine(),
       source,
       ctl: this.review.ctl,
       accounts: this.accounts,
@@ -183,6 +188,8 @@ export class Shell {
     this.accounts.subscribe(() => undefined);
     this.queue.subscribe(() => this.renderEnginePop());
     this.bindNav();
+    this.host.addEventListener('click', this.installEngine);
+    void this.installer.load();
     void this.accounts.refresh();
     void this.refreshEngine();
     this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch(() => null);
@@ -318,6 +325,27 @@ export class Shell {
 
   /* ------------------------------------------------------------------ engine */
 
+  private renderInstaller(): void {
+    const html = this.installer.html();
+    this.library.showEngineSetup(this.engine && engineHealth(this.engine) === 'missing' ? html : '');
+    for (const slot of this.host.querySelectorAll<HTMLElement>('#engPop [data-engine-install], #view-settings [data-engine-install]')) {
+      slot.innerHTML = html;
+    }
+  }
+
+  private installEngine = async (event: Event): Promise<void> => {
+    if (!(event.target as HTMLElement).closest('[data-install-stockfish]')) return;
+    const status = await this.installer.install();
+    if (!status) return;
+    // The command has already persisted the path. Subsequent settings saves must retain it.
+    const store = this.review.store;
+    store.set({ settings: { ...store.state.settings, engine_path: status.path } });
+    this.engine = status;
+    this.settings.showInstalledEngine(status);
+    this.review.ctl.toast('Stockfish 18 is ready for analysis.');
+    await this.refreshEngine();
+  };
+
   private scheduleEngine(): void {
     if (this.engineTimer != null) return;
     this.engineTimer = window.setTimeout(() => {
@@ -332,6 +360,7 @@ export class Shell {
     } catch {
       this.engine = null;
     }
+    this.renderInstaller();
     const b = this.host.querySelector<HTMLElement>('#navEngine');
     if (!b) return;
     const health = engineHealth(this.engine);
@@ -392,10 +421,11 @@ export class Shell {
     pop.innerHTML = `
       <header class="eng-pop-head"><span class="eng-dot" data-health="${health}"></span><div><b>${escapeHtml(name)}</b><small>${status}</small></div></header>
       ${facts}
+      ${e && health === 'missing' ? `<div data-engine-install>${this.installer.html()}</div>` : ''}
       <section class="eng-pop-queue"><h3>${t('engine.queue.title')}</h3>${queueLine}${meter}${queueButtons}</section>
       <footer class="eng-pop-foot">
         <button class="chip-btn" data-eng="analysis">${icons.analysis(14)}<span>${t('nav.analysisBoard')}</span></button>
-        <button class="chip-btn" data-eng="settings"${health === 'missing' ? ' data-primary' : ''}>${icons.gear(14)}<span>${t(health === 'missing' ? 'engine.choose' : 'engine.settings')}</span></button>
+        <button class="chip-btn" data-eng="settings">${icons.gear(14)}<span>${t(health === 'missing' ? 'engine.choose' : 'engine.settings')}</span></button>
       </footer>`;
   }
 
@@ -496,6 +526,7 @@ export class Shell {
   }
 
   dispose(): void {
+    this.host.removeEventListener('click', this.installEngine);
     this.unlistenDeep?.();
     this.unlistenUpdater?.();
     this.settings.dispose();

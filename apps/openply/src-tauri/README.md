@@ -41,6 +41,21 @@ from `apps/openply` (the parent of `src-tauri`), which is where the `ui/` projec
 Logs go to stderr; `OPENPLY_LOG=debug` raises the level. Startup logs `archive opened` and
 `engine discovered` with the candidates, which is what the smoke test checks.
 
+## Managed Stockfish
+
+The desktop UI calls `managed_engine_builds` for compatible builds in preference order. It sends
+`install_stockfish` a `build_id` and a Tauri progress channel. The command returns the new
+`engine_status` after saving the path. `pick_engine_file` only fills the manual path field.
+
+To update the pins in `src/engine_install.rs`, check the official GitHub release asset digests,
+verify the downloaded archives against those digests, and hash the exact regular executable
+member in each archive. Update the versioned filenames and UI copy together. The shell checks
+the installed file against the compiled binary digest before launching it. Removing an old pin
+also revokes permission to run that version under `managed_engines/`. Set
+`OPENPLY_STOCKFISH_ARCHIVES` to a directory containing all six local assets and run
+`cargo test --locked -p openply-app local_release_archives` to check the pins and probe
+compatible builds offline.
+
 ## Platforms and releases
 
 `.github/workflows/checks.yml` runs on every pull request: Windows (UI tests and build, workspace tests, app build),

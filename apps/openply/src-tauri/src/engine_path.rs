@@ -5,13 +5,13 @@
 //! can do, so a path is only accepted when it is plausibly an engine binary the user installed:
 //!
 //! * an absolute path to an existing regular file;
-//! * not inside OpenPly's own data folder (where downloads land) or the temp folder, so nothing
-//!   the app itself fetched can be turned into "an engine";
+//! * not inside OpenPly's own data folder (where downloads land) or the temp folder, except for
+//!   the exact managed Stockfish file, checked against a compiled digest on every start;
 //! * executable as a program on its own (`.exe` on Windows, an exec bit elsewhere), so script
 //!   interpreters are not started through file associations;
 //! * and, before it is saved, it answers the UCI handshake ([`probe`]).
 //!
-//! Paths the discovery scan found (and probed) are accepted as they are.
+//! Discovery also applies this policy before it probes a candidate.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,37 +32,62 @@ pub fn check_engine_file(raw: &str, data_dir: &Path) -> Result<PathBuf, AppError
             "enter the path to the engine file".into(),
         ));
     }
-    let path = PathBuf::from(trimmed);
+    check_path(Path::new(trimmed), data_dir)?;
+    Ok(PathBuf::from(trimmed))
+}
+
+/// Apply the same boundary to actual launch paths (including PATH discovery and restarts).
+pub fn check_path(path: &Path, data_dir: &Path) -> Result<(), AppError> {
+    let trimmed = path.display();
     if !path.is_absolute() {
         return Err(AppError::Invalid(
             "enter the full path to the engine file, starting at the drive or root folder".into(),
         ));
     }
-    let canonical = std::fs::canonicalize(&path)
+    let canonical = std::fs::canonicalize(path)
         .map_err(|_| AppError::Invalid(format!("no engine file at {trimmed}")))?;
     let metadata = std::fs::metadata(&canonical)
         .map_err(|_| AppError::Invalid(format!("no engine file at {trimmed}")))?;
     if !metadata.is_file() {
         return Err(AppError::Invalid(format!("{trimmed} is not a file")));
     }
-    for (root, what) in [
-        (data_dir.to_path_buf(), "OpenPly's data folder"),
-        (std::env::temp_dir(), "the temporary folder"),
-    ] {
-        if let Ok(root) = std::fs::canonicalize(&root)
-            && canonical.starts_with(&root)
+    let data = data_dir.canonicalize()?;
+    if canonical.starts_with(&data) || path.starts_with(&data) || path.starts_with(data_dir) {
+        let managed = data.join(crate::engine_install::DIRECTORY);
+        if canonical.parent() != Some(&managed)
+            || path.file_name() != canonical.file_name()
+            || path.parent().and_then(Path::file_name) != managed.file_name()
+            || path.symlink_metadata()?.is_symlink()
         {
-            return Err(AppError::Invalid(format!(
-                "an engine cannot be run from {what}; install it in a folder of its own"
-            )));
+            return Err(AppError::Invalid(
+                "an engine cannot be run from OpenPly's data folder".into(),
+            ));
         }
+        crate::engine_install::verify_managed(&canonical)?;
+    } else if let Ok(temp) = std::env::temp_dir().canonicalize()
+        && (canonical.starts_with(&temp) || path.starts_with(&temp))
+    {
+        return Err(AppError::Invalid(
+            "an engine cannot be run from the temporary folder; install it in a folder of its own"
+                .into(),
+        ));
     }
     if !is_program(&canonical, &metadata) {
         return Err(AppError::Invalid(format!(
             "{trimmed} is not a program OpenPly can start as an engine"
         )));
     }
-    Ok(path)
+    Ok(())
+}
+
+/// Hashing a managed NNUE binary reads over 100 MiB. Keep it off async workers.
+pub async fn checked_launch(path: PathBuf, data: PathBuf) -> Result<PathBuf, AppError> {
+    tokio::task::spawn_blocking(move || {
+        check_path(&path, &data)?;
+        Ok(path)
+    })
+    .await
+    .map_err(|e| AppError::Engine(e.to_string()))?
 }
 
 #[cfg(windows)]
@@ -171,6 +196,26 @@ pub(crate) mod tests {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         let error = check_engine_file(&file.to_string_lossy(), data.path()).unwrap_err();
         assert!(error.to_string().contains("temporary folder"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_directory_and_file_symlinks_cannot_bypass_the_boundary() {
+        use std::os::unix::fs::symlink;
+        let data = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let other = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let external = fake_engine(other.path());
+        let managed = data.path().join(crate::engine_install::DIRECTORY);
+        symlink(other.path(), &managed).unwrap();
+        assert!(check_path(&managed.join("fake-engine"), data.path()).is_err());
+        std::fs::remove_file(&managed).unwrap();
+        std::fs::create_dir(&managed).unwrap();
+        let file = managed.join("stockfish");
+        symlink(&external, &file).unwrap();
+        assert!(check_path(&file, data.path()).is_err());
+        let alias = other.path().join("stockfish");
+        symlink(fake_engine(&managed), &alias).unwrap();
+        assert!(check_path(&alias, data.path()).is_err());
     }
 
     #[cfg(unix)]

@@ -81,6 +81,7 @@ pub struct EngineStatus {
 
 #[derive(Debug, Default)]
 struct Inner {
+    data_dir: Option<PathBuf>,
     candidates: Vec<Candidate>,
     /// Explicit setting, else the first discovered candidate.
     chosen: Option<PathBuf>,
@@ -103,6 +104,17 @@ pub struct EngineState {
 impl EngineState {
     pub fn new() -> EngineState {
         EngineState::default()
+    }
+
+    pub(crate) fn set_data_dir(&self, data_dir: PathBuf) {
+        self.lock().data_dir = Some(data_dir);
+    }
+
+    pub(crate) fn activate(&self, candidate: Candidate) {
+        let mut inner = self.lock();
+        inner.chosen = Some(candidate.path.clone());
+        inner.candidates.retain(|c| c.path != candidate.path);
+        inner.candidates.insert(0, candidate);
     }
 
     /// Replace the discovered candidates and keep an explicit choice if it is still valid.
@@ -472,8 +484,15 @@ impl SharedPool {
         let path = path.ok_or_else(|| {
             EngineError::NotFound("no engine is configured and none was discovered".to_string())
         })?;
+        let data = self.state.lock().data_dir.clone();
+        let mut path = path.to_path_buf();
+        if let Some(data) = data {
+            path = crate::engine_path::checked_launch(path, data)
+                .await
+                .map_err(|error| EngineError::Spawn(error.to_string()))?;
+        }
         let config = EngineConfig {
-            path: path.to_path_buf(),
+            path,
             threads: layout.threads_per_worker,
             hash_mb: layout.hash_per_worker,
             options: Vec::new(),

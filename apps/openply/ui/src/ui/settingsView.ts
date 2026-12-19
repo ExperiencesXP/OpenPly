@@ -30,6 +30,8 @@ import { scrollBehavior } from './motion';
 
 interface Deps {
   source: AppSource;
+  installHtml(): string;
+  engineChanged(): void;
   ctl: Controller;
   accounts: AccountsModel;
   live: LiveModel;
@@ -255,16 +257,17 @@ export class SettingsView {
     const msg = this.engineMsg ? `<p class="set-msg ${this.engineMsg.ok ? 'is-ok' : 'is-warn'}" role="${this.engineMsg.ok ? 'status' : 'alert'}">${this.engineMsg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(this.engineMsg.text)}</span></p>` : '';
     return `<section>
       <h3>Engine</h3>
-      <p class="set-hint pad">OpenPly analyses games with a UCI engine running on this computer. Nothing is sent anywhere unless you turn on cloud evaluations in the next section.</p>
+      <p class="set-hint pad">OpenPly analyses games on this computer. Game positions stay local unless you enable cloud evaluations.</p>
       ${status}
       ${e && !this.engineError && health === 'missing' ? `<div class="set-row is-stack"><div class="set-text">
         <span class="set-label">Set up Stockfish</span>
-        <span class="set-hint">OpenPly needs a separate engine for analysis. ${escapeHtml(stockfishSetup(navigator.platform))}</span>
-        <span class="set-hint">Paste the full path below and choose Use this file, or restart OpenPly to search again. Only choose a program you trust. OpenPly runs it to check that it speaks UCI.</span>
+        <div data-engine-install>${this.deps.installHtml()}</div>
+        <span class="set-hint">Manual setup · ${escapeHtml(stockfishSetup(navigator.platform))}</span>
+        <span class="set-hint">Choose a trusted executable or paste its full path below. When you select Use this file, OpenPly runs it to check that it speaks UCI.</span>
       </div></div>` : ''}
       ${candidates}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Engine file</span><span class="set-hint">Choose a UCI executable or select Search automatically to clear a saved path.</span></div>
-        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
+        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">Engine path</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="Engine path" /></label>${this.deps.source.pickEngineFile ? '<button class="chip-btn" type="button" data-action="pickEngine">Browse…</button>' : ''}<button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>Search automatically</button></form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Comparison engine</span><span class="set-hint">A second UCI engine for side-by-side comparison on the Analysis board. It uses the same depth as the primary engine.</span></div>
         <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">Comparison engine path</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\\Chess\\lc0\\lc0.exe" spellcheck="false" autocomplete="off" aria-label="Comparison engine path" /></label><button class="chip-btn" type="submit" data-primary>Use this file</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>Clear</button></form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">Threads</span><span class="set-hint">More threads analyse faster but use more of your processor, which leaves less for everything else you are doing. The default is ${defaultThreads}; the limit is ${maxThreads}, every core but one. A new count applies from the next game.</span></div>
@@ -311,6 +314,27 @@ export class SettingsView {
 
   /* -------------------------------------------------------------------- engine */
 
+  showInstalledEngine(status: EngineStatus): void {
+    this.engine = status;
+    this.engineError = null;
+    this.engineMsg = { ok: true, text: 'Stockfish 18 is ready for analysis.' };
+    this.render();
+  }
+
+  private async pickEngine(): Promise<void> {
+    try {
+      const path = await this.deps.source.pickEngineFile?.();
+      const input = this.host.querySelector<HTMLInputElement>('[data-form="enginePath"] input');
+      if (path && input) {
+        input.value = path;
+        input.focus();
+      }
+    } catch {
+      this.engineMsg = { ok: false, text: 'Could not open the file picker. Paste the full path instead.' };
+      this.render();
+    }
+  }
+
   private scheduleEngineRefresh(): void {
     if (!this.active || this.refreshTimer != null) return;
     this.refreshTimer = window.setTimeout(() => {
@@ -331,6 +355,7 @@ export class SettingsView {
 
   private async saveEngine(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
     const ok = await this.deps.ctl.updateSettings(patch);
+    if (ok && 'engine_path' in patch) this.deps.engineChanged();
     this.engineMsg = ok ? { ok: true, text: okText } : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' };
     await this.refreshEngine();
   }
@@ -351,6 +376,9 @@ export class SettingsView {
       if (!el || (el as HTMLButtonElement).disabled) return;
       if (handleSettingsAction(ctl, el, this.host)) return;
       switch (el.dataset['action']) {
+        case 'pickEngine':
+          void this.pickEngine();
+          break;
         case 'useEngine':
           void this.saveEngine({ engine_path: el.dataset['path'] ?? null }, `Using ${baseName(el.dataset['path'] ?? '')}.`);
           break;
@@ -579,6 +607,7 @@ export class SettingsView {
   private async saveUpdateSetting(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
     this.update = { ...this.update, error: null, msg: null };
     const ok = await this.deps.ctl.updateSettings(patch);
+    if (ok && 'engine_path' in patch) this.deps.engineChanged();
     this.update = {
       ...this.update,
       msg: ok
