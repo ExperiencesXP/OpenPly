@@ -42,6 +42,7 @@ import { Voice } from '../ui/voice';
 import {
   activeFen,
   canRetry,
+  cloudGradeAt,
   displayedScore,
   isSpoilerHidden,
   previewAt,
@@ -1254,7 +1255,7 @@ export class Controller {
   }
 
   best(): void {
-    const p = plyAnalysis(this.s);
+    const p = plyAnalysis(this.s) ?? cloudGradeAt(this.s, this.s.ply)?.analysis ?? null;
     const pos = plyPosition(this.s);
     if (!p || !pos || !p.best_uci) return;
     if (p.best_uci === p.uci) {
@@ -1262,7 +1263,7 @@ export class Controller {
       return;
     }
     const line = pos.lines[0];
-    const ucis = (line?.pv ?? [p.best_uci]).slice(0, 3);
+    const ucis = (line?.pv ?? (p.best_pv?.length ? p.best_pv : [p.best_uci])).slice(0, 3);
     const sans = (line?.pv_san ?? []).slice(0, 3);
     const white = line ? toWhitePov(line.score, p.color) : null;
     const note: Span[] = [

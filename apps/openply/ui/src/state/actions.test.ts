@@ -313,6 +313,19 @@ describe('Controller navigation scheduling', () => {
     expect(isGraded(store.state, 1)).toBe(true);
     expect(isGraded(store.state, 3)).toBe(false);
     expect(displayPlies(store.state)[1]!.class).toBe('best');
+    // The coach shows the full explanation for a cloud grade, not a placeholder.
+    const note = store.state.cloudGrades[1]!.note!;
+    const withNote = { ...note, why: [{ kind: 'text' as const, text: 'Cloud why.' }], deeper: [[{ kind: 'text' as const, text: 'Cloud deeper.' }]] };
+    store.set({ ply: 1, deeperOpen: true, cloudGrades: { ...store.state.cloudGrades, 1: { ...store.state.cloudGrades[1]!, note: withNote } } });
+    const coach = renderCoach(store.state).html;
+    expect(coach).toContain('Lichess cloud · local analysis pending');
+    expect(coach).toContain('class="why"');
+    expect(coach).toContain('Cloud why.');
+    expect(coach).toContain('data-action="deeper"');
+    expect(coach).toContain('Cloud deeper.');
+    expect(coach).toContain('data-action="startExplore"');
+    expect(coach).not.toContain('data-action="retry"');
+    expect(coach).not.toContain('No engine analysis yet');
     // The first local pass replaces the provisional cloud grades.
     store.set({ bundle });
     expect(cloudGradeAt(store.state, 1)).toBeNull();
