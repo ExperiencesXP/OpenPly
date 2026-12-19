@@ -56,7 +56,7 @@ export function coachAiSection(st: ReviewSettings, msg: { ok: boolean; text: str
     ? 'Off. No language model is ever contacted. “Why not…?” in Review and every coach explanation keep working fully offline, from the local engine.'
     : provider === 'ollama'
       ? 'Local. Questions and the verified facts about the position (FEN, legal moves, engine lines, the grade, motifs and principles) are sent only to the Ollama server at the URL below. With the default localhost URL nothing leaves this computer.'
-      : 'Remote. Your question and the verified facts about the position or your insights (FEN, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is stored in your local archive, never shown again, never logged and sent only to that endpoint.';
+      : 'Remote. Your question and the verified facts about the position or your insights (FEN, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is never shown again, never logged and sent only to that endpoint. A pasted key is stored in your local archive.';
   const status = provider !== 'off' && !coachAiConfigured(st)
     ? '<p class="set-hint pad is-wrong">Not ready yet: add a base URL and a model name, then Save.</p>'
     : '';
@@ -87,6 +87,7 @@ export function coachAiSection(st: ReviewSettings, msg: { ok: boolean; text: str
         <input id="caModel" class="set-input" name="model" type="text" spellcheck="false" value="${escapeHtml(st.coach_ai_model ?? '')}" placeholder="model name">
         <label class="set-label" for="caKey">API key${keySaved ? ' (saved)' : ''}</label>
         <input id="caKey" class="set-input" name="api_key" type="password" spellcheck="false" autocomplete="new-password" value="" placeholder="${keySaved ? 'Saved — type a new key to replace it' : 'Optional for local servers'}">
+        <span class="set-hint">Leave empty to use <code>OPENPLY_COACH_AI_API_KEY</code> or <code>OPENAI_API_KEY</code>. A key saved here overrides the environment.</span>
         ${keySaved ? '<button class="chip-btn" type="button" data-action="clearCoachAiKey">Clear saved key</button>' : ''}
       </div>
       ${provider === 'off' ? '' : '<div class="set-actions"><button class="chip-btn" type="submit" data-primary>Save</button></div>'}

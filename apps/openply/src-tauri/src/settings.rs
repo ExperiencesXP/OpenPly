@@ -335,7 +335,8 @@ pub struct Settings {
     #[serde(default)]
     pub coach_ai_model: Option<String>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
-    /// stored key alone"; an empty string clears it.
+    /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
+    /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
     #[serde(default)]
     pub coach_ai_api_key: Option<String>,
 }
