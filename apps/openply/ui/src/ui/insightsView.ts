@@ -38,6 +38,7 @@ interface Deps {
   toast(message: string): void;
   getAccuracyMethod(): AccuracyMethod;
   getClassLabels(): ReviewSettings['class_labels'];
+  getSettings(): ReviewSettings;
   updateAccuracyMethod(method: AccuracyMethod): Promise<boolean>;
 }
 
