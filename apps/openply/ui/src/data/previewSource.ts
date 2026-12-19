@@ -12,6 +12,8 @@ import type {
   GameQuery,
   ImportOutcome,
   LibraryRow,
+  LinkBrowserId,
+  LinkBrowserStatus,
   LinkHostReport,
   Platform,
   QueueEntry,
@@ -48,6 +50,7 @@ import { fallbackThreatReport } from '../logic/threat';
 import { buildCoachNotes, buildSummaryLine } from './coachGen';
 import { positionEvaluationAt } from '../logic/branch';
 import { libraryTagKey, type LibraryFilters } from '../logic/library';
+import { LINK_BROWSERS, isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
 import { accuracyReports } from './derive';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
@@ -76,6 +79,14 @@ import {
   type Speed,
   type UpdateMode,
 } from './types';
+
+const PREVIEW_LINK_LABELS: Record<LinkBrowserId, string> = {
+  firefox: 'Firefox',
+  chrome: 'Google Chrome',
+  edge: 'Microsoft Edge',
+  brave: 'Brave',
+  chromium: 'Chromium',
+};
 
 /**
  * The browser build's backend: the three real analysed fixtures plus a deterministic synthetic
@@ -295,7 +306,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
   };
   private puzzleBackend = new PreviewPuzzleStore();
   private settingsCache: ReviewSettings | null = null;
-  private linkInstalled = false;
+  /** Preview Ply Link registrations: browser → the Chromium id it allows (null for Firefox). */
+  private linkInstalled = new Map<LinkBrowserId, string | null>();
   private ready: Promise<void>;
   private extraSeed = 1;
   private readonly practiceBackend: PracticePreviewStore;
@@ -1503,30 +1515,70 @@ export class PreviewSource extends FixtureSource implements AppSource {
     };
   }
 
-  async installLinkHost(): Promise<LinkHostReport> {
+  async installLinkHost(browser: LinkBrowserId = 'firefox', extensionId?: string): Promise<LinkHostReport> {
     await this.latency();
-    this.linkInstalled = true;
-    return { installed: true, host: 'org.openply.link', manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json', registry_key: 'HKCU\\Software\\Mozilla\\NativeMessagingHosts\\org.openply.link' };
+    if (!isLinkBrowserId(browser)) throw new Error(`unknown browser ${JSON.stringify(browser)} for Ply Link`);
+    if (browser === 'firefox') {
+      this.linkInstalled.set(browser, null);
+    } else {
+      // The same rule the shell applies: one concrete 32-letter a–p id, never a wildcard.
+      if (extensionId === undefined || !extensionId.trim()) throw new Error(`${PREVIEW_LINK_LABELS[browser]} needs the OpenSkak extension id: enter it in settings first`);
+      const checked = validateChromiumExtensionId(extensionId);
+      if ('error' in checked) throw new Error('a Chromium extension id is exactly 32 letters from a to p, as chrome://extensions shows it');
+      this.linkInstalled.set(browser, checked.id);
+    }
+    return this.linkReport();
   }
 
-  async uninstallLinkHost(): Promise<LinkHostReport> {
+  async uninstallLinkHost(browser: LinkBrowserId = 'firefox'): Promise<LinkHostReport> {
     await this.latency();
-    this.linkInstalled = false;
-    return { installed: false, host: 'org.openply.link', manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json', registry_key: null };
+    if (!isLinkBrowserId(browser)) throw new Error(`unknown browser ${JSON.stringify(browser)} for Ply Link`);
+    this.linkInstalled.delete(browser);
+    return this.linkReport();
   }
 
   async linkHostStatus(): Promise<LinkHostReport> {
     await this.latency();
+    return this.linkReport();
+  }
+
+  /** The Windows layout the desktop shell reports, with Firefox, Chrome and Edge "detected". */
+  private linkReport(): LinkHostReport {
+    const base = 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging';
+    const vendor: Record<LinkBrowserId, string> = {
+      firefox: 'Mozilla',
+      chrome: 'Google\\Chrome',
+      edge: 'Microsoft\\Edge',
+      brave: 'BraveSoftware\\Brave-Browser',
+      chromium: 'Chromium',
+    };
+    const browsers: LinkBrowserStatus[] = LINK_BROWSERS.map((browser) => {
+      const installed = this.linkInstalled.has(browser);
+      return {
+        browser,
+        label: PREVIEW_LINK_LABELS[browser],
+        format: browser === 'firefox' ? 'firefox' : 'chromium',
+        detected: browser === 'firefox' || browser === 'chrome' || browser === 'edge',
+        installed,
+        manifest_path: browser === 'firefox' ? `${base}\\openply_link.json` : `${base}\\${browser}\\openply_link.json`,
+        registry_key: installed ? `HKCU\\Software\\${vendor[browser]}\\NativeMessagingHosts\\openply_link` : null,
+        extension_id: this.linkInstalled.get(browser) ?? null,
+        problem: null,
+      };
+    });
+    const firefox = browsers[0]!;
     return {
-      installed: this.linkInstalled,
-      host: 'org.openply.link',
-      manifest_path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging\\org.openply.link.json',
-      registry_key: this.linkInstalled ? 'HKCU\\Software\\Mozilla\\NativeMessagingHosts\\org.openply.link' : null,
+      installed: firefox.installed,
+      host: 'openply_link',
+      manifest_path: firefox.manifest_path,
+      registry_key: firefox.registry_key,
+      browsers,
+      pinned_chromium_extension_id: null,
     };
   }
 
   get linkHostInstalled(): boolean {
-    return this.linkInstalled;
+    return this.linkInstalled.has('firefox');
   }
 
   practiceLessons() { return this.practiceBackend.practiceLessons(); }

@@ -568,6 +568,102 @@
 .link-facts dd code {
   word-break: break-all;
 }
+/* Settings → Ply Link: one row per browser with its own install control. */
+.lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+.lb-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.lb-row.is-warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+}
+.lb-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.lb-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.lb-name {
+  font-weight: var(--fw-semibold);
+}
+.lb-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+  background: var(--surface-3);
+}
+.lb-badge.is-ok {
+  color: var(--primary-text);
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: var(--accent-soft);
+}
+.lb-badge.is-warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.lb-badge.is-muted {
+  color: var(--text-faint);
+  border-style: dashed;
+}
+.lb-detail {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.lb-detail.is-warn {
+  color: var(--warn);
+}
+.lb-control {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+.lb-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.lb-ext {
+  margin-top: var(--sp-2);
+}
+.lb-ext .field {
+  width: min(100%, 420px);
+}
+.lb-ext .field input {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+.lb-row .link-facts {
+  margin-top: 2px;
+}
 .upd-card {
   grid-template-areas: 'dot main state';
 }

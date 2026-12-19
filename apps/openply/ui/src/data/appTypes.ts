@@ -275,11 +275,36 @@ export interface SyncProgress {
   inserted: number;
 }
 
+/** Browsers Ply Link can be registered for, as the desktop shell names them. */
+export type LinkBrowserId = 'firefox' | 'chrome' | 'edge' | 'brave' | 'chromium';
+
+/** One browser's native-messaging registration, read back from disk. */
+export interface LinkBrowserStatus {
+  browser: LinkBrowserId;
+  label: string;
+  /** Manifest dialect: Firefox `allowed_extensions` or Chromium `allowed_origins`. */
+  format: 'firefox' | 'chromium';
+  /** The browser has a profile for this user. */
+  detected: boolean;
+  installed: boolean;
+  manifest_path: string;
+  registry_key: string | null;
+  /** The Chromium extension id an installed Chromium manifest allows. */
+  extension_id: string | null;
+  /** Why a manifest that exists is not usable. */
+  problem: string | null;
+}
+
 export interface LinkHostReport {
+  /** The top-level four describe the Firefox registration. */
   installed: boolean;
   host: string;
   manifest_path: string;
   registry_key: string | null;
+  /** Every supported browser, Firefox first. */
+  browsers: LinkBrowserStatus[];
+  /** The published OpenSkak Chromium id, when one is pinned; otherwise settings asks for one. */
+  pinned_chromium_extension_id: string | null;
 }
 
 export type RequestOutcome = 'queued' | 'already_queued' | 'already_running';
@@ -429,8 +454,10 @@ export interface AppSource extends ReviewSource {
   engineStatus(): Promise<EngineStatus>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
-  installLinkHost(): Promise<LinkHostReport>;
-  uninstallLinkHost(): Promise<LinkHostReport>;
+  /** Registers the host for one browser (Firefox when omitted). `extensionId` is the OpenSkak Chromium id. */
+  installLinkHost(browser?: LinkBrowserId, extensionId?: string): Promise<LinkHostReport>;
+  /** Removes one browser's registration (Firefox when omitted). */
+  uninstallLinkHost(browser?: LinkBrowserId): Promise<LinkHostReport>;
   linkHostStatus(): Promise<LinkHostReport>;
 
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;

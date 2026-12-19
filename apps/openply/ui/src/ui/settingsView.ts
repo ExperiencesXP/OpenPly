@@ -1,6 +1,7 @@
-import type { AppSource, EngineStatus, LinkHostReport, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
+import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
+import { chromiumInstallId, isLinkBrowserId, knownChromiumExtensionId } from '../logic/linkBrowsers';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
@@ -8,6 +9,7 @@ import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
+import { emptyLinkState, linkSection, type LinkSectionState } from './linkSettings';
 import { openWarningModal } from './modal';
 import {
   analysisSection,
@@ -63,7 +65,7 @@ export class SettingsView {
   private engine: EngineStatus | null = null;
   private engineError: string | null = null;
   private engineMsg: { ok: boolean; text: string } | null = null;
-  private link: { report: LinkHostReport | null; busy: 'install' | 'uninstall' | null; error: string | null } = { report: null, busy: null, error: null };
+  private link: LinkSectionState = emptyLinkState();
   private liveBusy = false;
   private liveError: string | null = null;
   private update: UpdateSectionState = {
@@ -111,7 +113,7 @@ export class SettingsView {
       { id: 'appearance', title: 'Appearance', el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st()) },
       { id: 'names', title: 'Class names', el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
       { id: 'accounts', title: 'Accounts', el: inner('accounts'), key: () => 'static', html: () => '<section><h3>Accounts</h3><p class="set-hint pad">Linked accounts keep the library in step with chess.com and Lichess.</p><div id="setAcct"></div></section>', after: () => this.mountAccounts() },
-      { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => this.linkHtml() },
+      { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => linkSection(this.link) },
       { id: 'live', title: 'During games', el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
       {
         id: 'updates',
@@ -286,24 +288,6 @@ export class SettingsView {
     </section>`;
   }
 
-  private linkHtml(): string {
-    const l = this.link;
-    const r = l.report;
-    const state = r
-      ? r.installed
-        ? `<p class="set-msg is-ok" role="status">${icons.check(15)}<span>Registered as <code>${escapeHtml(r.host)}</code>. Firefox can now talk to OpenPly through OpenSkak.</span></p><dl class="kvs link-facts"><div class="kv"><dt>Manifest</dt><dd><code>${escapeHtml(r.manifest_path)}</code></dd></div>${r.registry_key ? `<div class="kv"><dt>Registry key</dt><dd><code>${escapeHtml(r.registry_key)}</code></dd></div>` : ''}</dl>`
-        : `<p class="set-msg" role="status">${icons.info(15)}<span>The host <code>${escapeHtml(r.host)}</code> is not registered. OpenSkak cannot reach OpenPly until you install it.</span></p>`
-      : `<p class="set-msg" role="status">${icons.info(15)}<span>OpenPly does not change anything on its own. Install the host when you want OpenSkak in Firefox to send games here.</span></p>`;
-    const err = l.error ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(l.error)}</span></p>` : '';
-    const busy = l.busy !== null;
-    return `<section>
-      <h3>Ply Link</h3>
-      <p class="set-hint pad">Ply Link is the small native-messaging host that lets the OpenSkak browser extension hand games to this app and open reviews here. It registers one manifest for your user and, on Windows, one registry key.</p>
-      ${state}${err}
-      <div class="btn-row"><button class="chip-btn" data-action="installLink" data-primary ${busy ? 'disabled' : ''}>${l.busy === 'install' ? '<i class="an-spin"></i>' : icons.plug(14)}<span>${l.busy === 'install' ? 'Installing' : 'Install Ply Link host'}</span></button><button class="chip-btn" data-action="uninstallLink" ${busy ? 'disabled' : ''}>${l.busy === 'uninstall' ? '<i class="an-spin"></i>' : icons.trash(14)}<span>${l.busy === 'uninstall' ? 'Removing' : 'Uninstall'}</span></button></div>
-    </section>`;
-  }
-
   private liveHtml(): string {
     const on = this.deps.ctl.store.state.settings.sealed_live === true;
     const err = this.liveError ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(this.liveError)}</span></p>` : '';
@@ -383,12 +367,14 @@ export class SettingsView {
         case 'resetDepths':
           void this.saveEngine({ engine_depths: null }, 'Depths reset to 12, 18 and 24.');
           break;
-        case 'installLink':
-          void this.runLink('install');
+        case 'toggleLinkBrowser':
+        case 'uninstallLinkBrowser': {
+          const browser = el.dataset['browser'];
+          if (!isLinkBrowserId(browser)) break;
+          const installed = this.link.report?.browsers.find((b) => b.browser === browser)?.installed === true;
+          void this.runLink(browser, el.dataset['action'] === 'uninstallLinkBrowser' || installed ? 'uninstall' : 'install');
           break;
-        case 'uninstallLink':
-          void this.runLink('uninstall');
-          break;
+        }
         case 'toggleLive':
           void this.toggleLive();
           break;
@@ -432,6 +418,11 @@ export class SettingsView {
     this.host.addEventListener('input', (e) => {
       // The slider's readout follows the thumb; nothing is saved until it is let go.
       const t = e.target as HTMLInputElement;
+      if (t.id === 'linkExtId') {
+        // Kept for the next install; the section is not rebuilt while it has focus.
+        this.link = { ...this.link, extensionId: t.value };
+        return;
+      }
       if (handleVoiceInput(t, this.host)) return;
       if (!t.classList?.contains('thr-range')) return;
       const n = Number(t.value);
@@ -717,21 +708,35 @@ export class SettingsView {
   private async refreshLink(): Promise<void> {
     try {
       const report = await this.deps.source.linkHostStatus();
-      this.link = { report, busy: null, error: null };
+      this.link = { ...this.link, report, busy: null, error: null, extensionId: this.link.extensionId || knownChromiumExtensionId(report) };
     } catch (e) {
       this.link = { ...this.link, error: `Could not read the Ply Link host state: ${e instanceof Error ? e.message : String(e)}` };
     }
     this.render();
   }
 
-  private async runLink(kind: 'install' | 'uninstall'): Promise<void> {
-    this.link = { ...this.link, busy: kind, error: null };
+  /** Install or remove one browser's registration. Only ever reached from a click in this section. */
+  private async runLink(browser: LinkBrowserId, kind: 'install' | 'uninstall'): Promise<void> {
+    const status = this.link.report?.browsers.find((b) => b.browser === browser);
+    const label = status?.label ?? browser;
+    let extensionId: string | undefined;
+    if (kind === 'install' && status?.format === 'chromium') {
+      const picked = chromiumInstallId(this.link.extensionId, this.link.report?.pinned_chromium_extension_id ?? null);
+      if ('error' in picked) {
+        this.link = { ...this.link, idError: picked.error, error: null };
+        this.render();
+        this.host.querySelector<HTMLInputElement>('#linkExtId')?.focus();
+        return;
+      }
+      extensionId = picked.id;
+    }
+    this.link = { ...this.link, busy: { browser, kind }, error: null, idError: null };
     this.render();
     try {
-      const report = kind === 'install' ? await this.deps.source.installLinkHost() : await this.deps.source.uninstallLinkHost();
-      this.link = { report, busy: null, error: null };
+      const report = kind === 'install' ? await this.deps.source.installLinkHost(browser, extensionId) : await this.deps.source.uninstallLinkHost(browser);
+      this.link = { ...this.link, report, busy: null, error: null };
     } catch (e) {
-      this.link = { ...this.link, busy: null, error: e instanceof Error ? e.message : String(e) };
+      this.link = { ...this.link, busy: null, error: `${label}: ${e instanceof Error ? e.message : String(e)}` };
     }
     this.render();
   }

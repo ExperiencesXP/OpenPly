@@ -563,9 +563,11 @@ pub async fn analyse_infinite(
         .await
 }
 
+/// Tauri requires an async command that borrows state to return a `Result`; this one cannot fail.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn stop_infinite(state: Shared<'_>, id: u32) {
+pub async fn stop_infinite(state: Shared<'_>, id: u32) -> Result<(), AppError> {
     state.stop_infinite(id);
+    Ok(())
 }
 
 /// Exact-depth (1..=40) Multi-PV 3 analysis of one position for the depth-stability study.
@@ -605,15 +607,31 @@ pub async fn compare_engines(
         .await
 }
 
-/// Registers the Ply Link native-messaging host. Only ever reached from an explicit user action.
+/// Registers the Ply Link native-messaging host for one browser (`firefox`, `chrome`, `edge`,
+/// `brave` or `chromium`; Firefox when omitted). Only ever reached from an explicit user action.
+/// `extension_id` is the OpenSkak Chromium extension id, validated before anything is written.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn install_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
-    blocking(state.inner(), move |backend| backend.install_link_host()).await
+pub async fn install_link_host(
+    state: Shared<'_>,
+    browser: Option<String>,
+    extension_id: Option<String>,
+) -> Result<LinkHostReport, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.install_link_host(browser.as_deref(), extension_id.as_deref())
+    })
+    .await
 }
 
+/// Removes one browser's registration (Firefox when omitted); the others are untouched.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn uninstall_link_host(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
-    blocking(state.inner(), move |backend| backend.uninstall_link_host()).await
+pub async fn uninstall_link_host(
+    state: Shared<'_>,
+    browser: Option<String>,
+) -> Result<LinkHostReport, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.uninstall_link_host(browser.as_deref())
+    })
+    .await
 }
 
 /// The registration that exists on disk right now (settings shows it without installing first).
