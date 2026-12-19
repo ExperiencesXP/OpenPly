@@ -13,9 +13,11 @@ concurrency:
   group: checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# Keep debug bundles and the dependency caches small on hosted runners.
+# Skip the workspace's opt-level=2 for dependencies in debug CI builds.
+# Release builds keep their normal optimization and debug settings.
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "-C opt-level=0"
 
 jobs:
   rustfmt:
@@ -27,7 +29,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The PR merge commit has the base as a parent. Pushes can span many commits.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
       # Workflow-level paths-ignore would also suppress rustfmt and leave required checks pending.
       # Compare the PR merge tree with its base, or the whole push with the previous main tip.
       - name: Detect documentation-only changes
