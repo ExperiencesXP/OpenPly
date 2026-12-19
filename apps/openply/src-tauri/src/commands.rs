@@ -413,6 +413,7 @@ pub struct Backend {
     insights_cache: openply_insights::InsightsCache,
     /// One engine comparison at a time: each one starts two engine processes with their own hash.
     compare_gate: tokio::sync::Semaphore,
+    install_gate: tokio::sync::Mutex<()>,
     /// Only the visible board owns an unbounded search.
     live_search: tokio::sync::watch::Sender<Option<u32>>,
 }
@@ -433,6 +434,7 @@ impl Backend {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        engine.set_data_dir(path.parent().unwrap_or(Path::new(".")).to_path_buf());
         let archive = Archive::open(path)?;
         let reclassified = crate::openings::recompute_openings(&archive)?;
         if reclassified > 0 {
@@ -481,6 +483,7 @@ impl Backend {
             hash_mb,
             insights_cache: openply_insights::InsightsCache::new(),
             compare_gate: tokio::sync::Semaphore::new(1),
+            install_gate: tokio::sync::Mutex::new(()),
             live_search: tokio::sync::watch::Sender::new(None),
         })
     }
@@ -1144,6 +1147,7 @@ impl Backend {
         let path = self.engine.chosen().ok_or_else(|| {
             AppError::Engine("Choose a local engine in Settings first.".to_string())
         })?;
+        let path = crate::engine_path::checked_launch(path, self.data_dir()).await?;
         self.live_search.send_replace(Some(id));
         let mut active = self.live_search.subscribe();
         if !publish(None) {
@@ -1545,6 +1549,27 @@ impl Backend {
         chosen
     }
 
+    pub async fn install_stockfish(
+        &self,
+        build_id: &str,
+        report: impl Fn(crate::engine_install::Progress),
+    ) -> Result<EngineReport, AppError> {
+        let _guard = self
+            .install_gate
+            .try_lock()
+            .map_err(|_| AppError::Engine("Stockfish installation already in progress".into()))?;
+        let candidate = crate::engine_install::install(&self.data_dir(), build_id, report).await?;
+        self.activate_installed(candidate)
+    }
+
+    fn activate_installed(&self, candidate: Candidate) -> Result<EngineReport, AppError> {
+        let mut settings = self.get_settings();
+        settings.engine_path = Some(candidate.path.to_string_lossy().into_owned());
+        self.settings.apply(settings)?;
+        self.engine.activate(candidate);
+        Ok(self.engine_status())
+    }
+
     pub fn engine_status(&self) -> EngineReport {
         let state = self.queue.state();
         let state = lock(&state);
@@ -1591,21 +1616,21 @@ impl Backend {
                 )
             })?;
         let secondary = PathBuf::from(requested);
-        if !self.engine.is_candidate(&secondary) {
-            if stored != Some(requested) {
-                return Err(AppError::Engine(
-                    "Save this comparison engine in Settings → Engine before comparing with it."
-                        .to_string(),
-                ));
-            }
-            // Saved before paths were checked, or changed on disk since: check it again.
-            crate::engine_path::check_engine_file(requested, &self.data_dir())?;
+        if !self.engine.is_candidate(&secondary) && stored != Some(requested) {
+            return Err(AppError::Engine(
+                "Save this comparison engine in Settings → Engine before comparing with it."
+                    .to_string(),
+            ));
         }
         let _permit = self
             .compare_gate
             .acquire()
             .await
             .map_err(|error| AppError::Engine(error.to_string()))?;
+        let (primary, secondary) = tokio::try_join!(
+            crate::engine_path::checked_launch(primary, self.data_dir()),
+            crate::engine_path::checked_launch(secondary, self.data_dir())
+        )?;
         let threads = resolve_threads(settings.engine_threads, max_threads());
         let hash_mb = self.hash_mb;
         let (a, b) = tokio::join!(
@@ -1651,12 +1676,13 @@ impl Backend {
             let Some(wanted) = wanted.map(str::trim).filter(|path| !path.is_empty()) else {
                 continue;
             };
-            if stored.map(str::trim) == Some(wanted) || self.engine.is_candidate(Path::new(wanted))
-            {
+            if stored.map(str::trim) == Some(wanted) {
                 continue;
             }
             let path = crate::engine_path::check_engine_file(wanted, &data_dir)?;
-            crate::engine_path::probe(&path).await?;
+            if !self.engine.is_candidate(&path) {
+                crate::engine_path::probe(&path).await?;
+            }
         }
         if let Some(dir) = incoming
             .update_build_dir
@@ -1669,7 +1695,18 @@ impl Backend {
                 crate::updater::AppUpdater::default_root(&self.database_path).join("repo");
             crate::updater::validate_build_dir(Path::new(dir), &default_dir)?;
         }
-        self.set_settings(incoming, acknowledged_warning)
+        let stored = self.set_settings(incoming, acknowledged_warning)?;
+        if stored.engine_path != current.engine_path {
+            self.engine.choose(
+                stored
+                    .engine_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from),
+            );
+        }
+        Ok(stored)
     }
 
     /// Register the Ply Link native-messaging host for this user. Only ever called from an explicit
@@ -3363,6 +3400,29 @@ mod tests {
             path: PathBuf::from(path),
             name: name.to_string(),
         }
+    }
+
+    #[tokio::test]
+    async fn installation_activates_and_persists_only_after_success() {
+        let (dir, backend) = backend();
+        let original = candidate("/chess/old", "Previous engine");
+        backend.adopt_engine(vec![original.clone()]);
+        assert!(
+            backend
+                .install_stockfish("../unknown", |_| panic!("unexpected download"))
+                .await
+                .is_err()
+        );
+        assert_eq!(backend.engine.chosen(), Some(original.path));
+
+        let installed = candidate("/data/managed_engines/stockfish", "Stockfish 18");
+        let report = backend.activate_installed(installed.clone()).unwrap();
+        assert_eq!(backend.engine.chosen(), Some(installed.path));
+        assert_eq!(report.engine.candidates.len(), 2);
+        assert_eq!(report.engine.candidates[0].name, "Stockfish 18");
+        drop(backend);
+        let reopened = backend_at(&archive_in(dir.path()));
+        assert_eq!(reopened.get_settings().engine_path, report.engine.path);
     }
 
     #[test]

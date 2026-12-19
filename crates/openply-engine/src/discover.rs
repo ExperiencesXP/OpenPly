@@ -33,11 +33,22 @@ pub struct Candidate {
 }
 
 pub async fn discover(explicit: Option<&Path>, exe_dir: Option<&Path>) -> Vec<Candidate> {
+    discover_filtered(explicit, exe_dir, |_| true).await
+}
+
+/// Let the desktop shell enforce its execution policy *before* probing any candidate.
+pub async fn discover_filtered(
+    explicit: Option<&Path>,
+    exe_dir: Option<&Path>,
+    allowed: impl Fn(&Path) -> bool,
+) -> Vec<Candidate> {
     let paths = candidate_paths(explicit, exe_dir);
 
     let mut found = Vec::new();
     for path in paths {
-        if let Some(name) = probe(&path).await {
+        if allowed(&path)
+            && let Some(name) = probe(&path).await
+        {
             found.push(Candidate { path, name });
         }
     }

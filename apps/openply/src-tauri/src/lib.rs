@@ -19,6 +19,7 @@ pub mod cloud;
 pub mod commands;
 pub mod deeplink;
 pub mod engine;
+pub mod engine_install;
 pub mod engine_path;
 pub mod error;
 pub mod insights;
@@ -222,27 +223,40 @@ pub fn run() {
 
             // ---- engine discovery (once, in the background) -------------------------------
             let discovery = backend.clone();
+            let (done, ready) = tokio::sync::watch::channel(false);
+            app.manage(ready);
             tauri::async_runtime::spawn(async move {
                 let exe_dir = std::env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(|parent| parent.to_path_buf()));
-                // A stored path is checked again before discovery probes (runs) it: settings
-                // written before paths were checked must not start an arbitrary file.
                 let data_dir = discovery.data_dir();
-                let explicit = discovery.get_settings().engine_path.and_then(|path| {
-                    engine_path::check_engine_file(&path, &data_dir)
-                        .inspect_err(|error| {
-                            tracing::warn!(%error, "ignored the configured engine path");
-                        })
-                        .ok()
-                });
-                let candidates =
-                    openply_engine::discover::discover(explicit.as_deref(), exe_dir.as_deref())
-                        .await;
+                let explicit = discovery
+                    .get_settings()
+                    .engine_path
+                    .map(std::path::PathBuf::from);
+                let candidates = openply_engine::discover::discover_filtered(
+                    explicit.as_deref(),
+                    exe_dir.as_deref(),
+                    |path| {
+                        engine_path::check_path(path, &data_dir)
+                            .inspect_err(|error| tracing::warn!(%error, "ignored engine path"))
+                            .is_ok()
+                    },
+                )
+                .await;
                 let summary: Vec<String> = candidates
                     .iter()
                     .map(|candidate| format!("{} ({})", candidate.name, candidate.path.display()))
                     .collect();
+                // A setup action may have completed while discovery was probing candidates.
+                if discovery
+                    .get_settings()
+                    .engine_path
+                    .map(std::path::PathBuf::from)
+                    != explicit
+                {
+                    return;
+                }
                 match discovery.adopt_engine(candidates) {
                     Some(path) => tracing::info!(
                         found = summary.len(),
@@ -254,6 +268,7 @@ pub fn run() {
                         "no engine discovered; analysis stays unavailable until one is installed"
                     ),
                 }
+                let _ = done.send(true);
             });
 
             // ---- deep links ---------------------------------------------------------------
@@ -342,6 +357,9 @@ pub fn run() {
             ipc::review_find_position,
             ipc::export_annotated_pgn,
             ipc::engine_status,
+            ipc::managed_engine_builds,
+            ipc::install_stockfish,
+            ipc::pick_engine_file,
             ipc::compare_engines,
             ipc::install_link_host,
             ipc::uninstall_link_host,

@@ -56,6 +56,9 @@ regex = "1"
 tempfile = "3"
 zstd = "0.13"
 sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
