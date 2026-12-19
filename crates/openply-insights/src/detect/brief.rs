@@ -18,6 +18,7 @@ fn first_sentence(text: &str) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     games_analysed: u32,
     summary: &Summary,
@@ -113,10 +114,8 @@ pub fn build(
             .map(|p| format!(" (~+{:.0} rating)", p.round()))
             .unwrap_or_default();
         Some(format!("{}{pts}", f.headline))
-    } else if let Some(ax) = worst_axis {
-        Some(format!("{} ({:.0}/100)", ax.label, ax.score.unwrap_or(0.0)))
     } else {
-        None
+        worst_axis.map(|ax| format!("{} ({:.0}/100)", ax.label, ax.score.unwrap_or(0.0)))
     };
 
     // ---- Sentence 1: Standing + Top Strength ----

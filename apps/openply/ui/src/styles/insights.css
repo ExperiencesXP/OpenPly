@@ -2110,7 +2110,7 @@
 }
 .cb-pill[data-tone='strong'] small { color: var(--primary-text); }
 .cb-pill[data-tone='weak'] small { color: var(--loss); }
-.cb-pill[data-tone='focus'] small { color: var(--arrow-blue); }
+.cb-pill[data-tone='focus'] small { color: color-mix(in srgb, var(--arrow-blue) 45%, var(--text)); }
 
 .ins-dna {
   display: flex;

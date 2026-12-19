@@ -230,10 +230,12 @@ fn a_reader_without_revisions_is_never_served_from_the_cache() {
 
 #[test]
 fn cache_rules_version_is_bumped_and_legacy_v1_reports_deserialize_with_defaults() {
-    assert!(
-        crate::FACTS_RULES_VERSION >= 2,
-        "FACTS_RULES_VERSION must be bumped when derived facts or report schema change"
-    );
+    const {
+        assert!(
+            crate::FACTS_RULES_VERSION >= 2,
+            "FACTS_RULES_VERSION must be bumped when derived facts or report schema change"
+        );
+    }
 
     // Build a real report, strip all v2 fields from its JSON to simulate a persisted v1 payload,
     // and verify serde migrates it cleanly with default values.
