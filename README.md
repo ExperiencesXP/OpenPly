@@ -15,7 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-81B64C?style=flat-square" alt="License: AGPL-3.0-or-later"></a>
   <a href="#download--quickstart"><img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-4B5563?style=flat-square" alt="Platforms: Windows, Linux, macOS"></a>
   <a href="#build--test"><img src="https://img.shields.io/badge/stack-Rust%20%C2%B7%20Tauri%202%20%C2%B7%20TypeScript-334155?style=flat-square" alt="Stack: Rust, Tauri 2, TypeScript"></a>
-  <a href="SECURITY.md#security-boundaries"><img src="https://img.shields.io/badge/telemetry-none%20%C2%B7%20local--first-2563EB?style=flat-square" alt="Zero telemetry, local-first"></a>
+  <a href="SECURITY.md#security-boundaries"><img src="https://img.shields.io/badge/telemetry-none%20%C2%B7%20local--first-2563EB?style=flat-square" alt="Zero telemetry"></a>
 </p>
 
 <p align="center">
