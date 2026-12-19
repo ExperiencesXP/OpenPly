@@ -530,6 +530,9 @@ pub struct AnalysisStudy {
     pub id: String,
     pub name: String,
     pub source_game: Option<StudySourceGame>,
+    /// Screenshot-derived positions must stay off remote evaluation and explorer services.
+    #[serde(default)]
+    pub local_only: bool,
     pub tree: StudyTree,
 }
 

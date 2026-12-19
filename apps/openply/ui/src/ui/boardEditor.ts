@@ -1,5 +1,7 @@
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
+import { recognisedFen, squareKey, type Recognition } from '../logic/boardRecognition';
+import { pickBoardImage, recogniseImage } from './imageImport';
 import { START_FEN } from '../logic/analysisTree';
 import {
   FILES,
@@ -16,7 +18,7 @@ import { escapeHtml, icons } from './icons';
 
 export interface BoardEditorOptions {
   /** Apply the edited position (already validated locally). */
-  onApply(fen: string): void;
+  onApply(fen: string, fromImage: boolean): void;
   /** The dialog was closed (applied, cancelled or Escape). */
   onClose(): void;
   /** The analysis board's current FEN, for "Load current board". */
@@ -42,6 +44,10 @@ const PALETTE: { color: EditorColor; role: EditorRole; name: string; cgRole: str
   ] as const
 ).map(([color, role, name, cgRole, cgColor]) => ({ color, role, name, cgRole, cgColor }));
 
+function palettePiece(letter: string) {
+  return PALETTE.find(p => (p.color === 'w' ? p.role.toUpperCase() : p.role) === letter);
+}
+
 const CASTLING_LABELS: { key: 'K' | 'Q' | 'k' | 'q'; text: string }[] = [
   { key: 'K', text: 'White O-O' },
   { key: 'Q', text: 'White O-O-O' },
@@ -60,6 +66,8 @@ export class BoardEditor {
   private observer: ResizeObserver | null = null;
   private dialog: HTMLDialogElement;
   private opener: HTMLElement | null = null;
+  private recognition: Recognition | null = null;
+  private request = 0;
   private remoteErrors: string[] = [];
 
   constructor(
@@ -94,7 +102,27 @@ export class BoardEditor {
     this.dialog.focus();
   }
 
+  async importImage(file: File): Promise<void> {
+    if (!this.dialog.open) this.open();
+    const ticket = ++this.request;
+    this.$('#beStatus').textContent = 'Reading the board on this device…';
+    this.$('.be-body').inert = true;
+    (this.$('#beApply') as HTMLButtonElement).disabled = true;
+    try {
+      const result = await recogniseImage(file);
+      if (ticket === this.request) this.load(recognisedFen(result), result);
+    } catch (error) {
+      if (ticket === this.request) this.$('#beStatus').textContent = error instanceof Error ? error.message : 'Could not read the board.';
+    } finally {
+      if (ticket === this.request) {
+        this.$('.be-body').inert = false;
+        this.renderValidation();
+      }
+    }
+  }
+
   close(): void {
+    this.request++;
     if (this.dialog.open) this.dialog.close();
   }
 
@@ -118,11 +146,16 @@ export class BoardEditor {
       <header class="modal-head">
         <span class="modal-ico" aria-hidden="true">${icons.edit(22)}</span>
         <h2>Edit board</h2>
+        <button class="chip-btn" type="button" data-be="image" title="Choose a PNG or JPEG, drop it here or press Ctrl+V">From screenshot / paste image</button>
         <button class="icon-btn be-close" type="button" data-be="close" aria-label="Close the board editor">${icons.close(20)}</button>
       </header>
+      <p class="be-hint" id="beStatus" role="status"></p>
       <div class="be-body">
         <div class="be-board-col">
-          <div class="be-board" id="beBoard"></div>
+          <div class="be-wrap">
+            <div class="be-board" id="beBoard"></div>
+            <div id="beFlags"></div>
+          </div>
           <div class="be-palette" role="group" aria-label="Piece palette">
             ${PALETTE.map((p) => `
               <button class="be-piece" type="button" data-color="${p.color}" data-role="${p.role}" aria-label="${p.name}" title="${p.name}">
@@ -132,6 +165,7 @@ export class BoardEditor {
           <p class="be-hint">Drag pieces onto the board; drag a piece off the board to remove it.</p>
         </div>
         <div class="be-side">
+          <button type="button" class="chip-btn" data-be="rotate" hidden></button>
           <fieldset class="be-field">
             <legend>Side to move</legend>
             <div class="be-seg">
@@ -231,14 +265,18 @@ export class BoardEditor {
   /* ---------------------------------------------------------------- state */
 
   /** Replace the editor state with `fen` and push it to the board and controls. */
-  private load(fen: string): void {
+  private load(fen: string, recognition: Recognition | null = null): void {
+    this.request++;
+    this.$('.be-body').inert = false;
+    this.$('#beStatus').textContent = '';
+    this.recognition = recognition;
     this.state = parseEditorFen(fen) ?? (parseEditorFen(START_FEN) as EditorState);
     this.remoteErrors = [];
     if (this.cg) {
       this.cg.set({
         fen: editorToFen(this.state).split(' ')[0],
         turnColor: this.state.turn === 'w' ? 'white' : 'black',
-        orientation: 'white',
+        orientation: recognition?.flipped ? 'black' : 'white',
       });
     }
     this.refresh();
@@ -252,6 +290,14 @@ export class BoardEditor {
     if (!merged) return;
     let next = pruneCastling(merged);
     if (next.ep && !this.epStructureOk(next)) next = { ...next, ep: null };
+    const result = this.recognition;
+    result?.squares.forEach((guess, i) => {
+      const key = squareKey(i, result.flipped);
+      const before = this.state.pieces.get(key);
+      const after = next.pieces.get(key);
+      if (before?.role !== after?.role || before?.color !== after?.color) guess.uncertain = false;
+    });
+    this.remoteErrors = [];
     this.state = next;
     // A free-mode move flips Chessground's own turnColor; the editor's turn field is authoritative.
     this.cg.set({ turnColor: this.state.turn === 'w' ? 'white' : 'black' });
@@ -295,6 +341,62 @@ export class BoardEditor {
     if (document.activeElement !== full) full.value = String(this.state.fullmove);
     (this.$('#beFen') as HTMLInputElement).value = editorToFen(this.state);
     this.renderValidation();
+    this.renderRecognition();
+  }
+
+  private renderRecognition(): void {
+    const result = this.recognition;
+    const rotate = this.$('[data-be="rotate"]');
+    rotate.hidden = !result;
+    this.$('#beApply').textContent = result ? 'Analyse locally' : 'Use this position';
+    const flags = this.$('#beFlags');
+    flags.replaceChildren();
+    if (!result) return;
+    rotate.textContent = `${result.flipped ? 'Black' : 'White'} at bottom · Switch sides`;
+    result.squares.forEach(({ uncertain, alternative }, i) => {
+      if (!uncertain) return;
+      const key = squareKey(i, result.flipped);
+      const piece = palettePiece(alternative);
+      const flag = document.createElement('button');
+      flag.type = 'button';
+      flag.dataset['be'] = 'correct';
+      flag.dataset['index'] = String(i);
+      const frame = document.createElement('span');
+      frame.style.gridArea = `${1 + Math.floor(i / 8)} / ${1 + i % 8}`;
+      flag.title = `Unsure about ${key}. ${piece ? 'Try ' + piece.name : 'Clear square'}`;
+      flag.setAttribute('aria-label', flag.title);
+      flag.textContent = alternative === '.' ? '×' : alternative;
+      frame.append(flag);
+      flags.append(frame);
+    });
+    const advice = flags.childElementCount ? ' Click an amber label to try its suggestion, or drag a piece.' : '';
+    this.$('#beStatus').textContent = (result.fallback ? 'Using local templates. ' : '') +
+      'Check orientation, turn and castling rights.' + advice;
+  }
+
+  private correct(index: number): void {
+    const result = this.recognition;
+    if (!result) return;
+    const guess = result.squares[index];
+    const key = squareKey(index, result.flipped);
+    const piece = palettePiece(guess.alternative);
+    if (piece) this.state.pieces.set(key, { color: piece.color, role: piece.role });
+    else this.state.pieces.delete(key);
+    guess.uncertain = false;
+    if (this.state.ep && !this.epStructureOk(this.state)) this.state.ep = null;
+    this.load(editorToFen(this.state), result);
+  }
+
+  private rotate(): void {
+    const result = this.recognition;
+    if (!result) return;
+    const pieces: EditorState['pieces'] = new Map();
+    for (let i = 0; i < 64; i++) {
+      const piece = this.state.pieces.get(squareKey(i, false));
+      if (piece) pieces.set(squareKey(i, true), piece);
+    }
+    result.flipped = !result.flipped;
+    this.load(editorToFen({ ...this.state, pieces, ep: null }), result);
   }
 
   private renderValidation(): void {
@@ -309,7 +411,7 @@ export class BoardEditor {
       box.setAttribute('role', 'alert');
       box.innerHTML = `<ul>${errors.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`;
     }
-    (this.$('#beApply') as HTMLButtonElement).disabled = validateEditor(this.state).length > 0;
+    (this.$('#beApply') as HTMLButtonElement).disabled = errors.length > 0;
   }
 
   /* ---------------------------------------------------------------- input */
@@ -317,6 +419,15 @@ export class BoardEditor {
   private onClick(e: Event): void {
     const be = (e.target as HTMLElement).closest<HTMLElement>('[data-be]')?.dataset['be'];
     switch (be) {
+      case 'image':
+        pickBoardImage(file => void this.importImage(file));
+        return;
+      case 'rotate':
+        this.rotate();
+        return;
+      case 'correct':
+        this.correct(Number((e.target as HTMLElement).dataset['index']));
+        return;
       case 'close':
         this.close();
         return;
@@ -364,11 +475,14 @@ export class BoardEditor {
   }
 
   private async apply(): Promise<void> {
+    if (this.$('.be-body').inert) return;
+    const ticket = this.request;
     const fen = editorToFen(this.state);
     if (validateEditor(this.state).length > 0) return;
     if (this.opts.validateRemote) {
       try {
         const remote = await this.opts.validateRemote(fen);
+        if (ticket !== this.request || fen !== editorToFen(this.state)) return;
         if (remote.length) {
           this.remoteErrors = remote;
           this.refresh();
@@ -378,7 +492,8 @@ export class BoardEditor {
         // The desktop backend is optional; the local verdict stands when it is unavailable.
       }
     }
-    this.opts.onApply(fen);
+    if (ticket !== this.request || fen !== editorToFen(this.state)) return;
+    this.opts.onApply(fen, !!this.recognition);
     this.close();
   }
 
