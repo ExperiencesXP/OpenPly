@@ -14,7 +14,7 @@ import { analysisSummary, cloudMarkerAt } from '../logic/refine';
 import type { Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, activeFen, fenAtPly, isJournalBlind, isSpoilerHidden, orientation, plyAnalysis, plyPosition, totalPlies, visiblePreview } from '../state/selectors';
+import { accuracyFor, activeFen, cloudGradeAt, fenAtPly, isJournalBlind, isSpoilerHidden, orientation, plyAnalysis, plyPosition, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -883,7 +883,7 @@ export class ReviewApp {
       case 'jumpPinned': ctl.jumpToPinnedBoard(); break;
       case 'openExportPgn': ctl.openExportPgn(true); break;
       case 'visual': {
-        const note = s.bundle?.coach[s.ply - 1];
+        const note = s.bundle?.coach[s.ply - 1] ?? cloudGradeAt(s, s.ply)?.note;
         const b = note?.buttons[Number(d['index'])];
         if (b) ctl.visual(b);
         break;

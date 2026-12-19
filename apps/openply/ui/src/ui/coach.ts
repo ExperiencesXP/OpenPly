@@ -15,7 +15,8 @@ import {
   destsFor,
   fenAtPly,
 } from '../state/selectors';
-import type { AppState } from '../state/store';
+import type { AppState, CloudGrade } from '../state/store';
+import type { CoachNote, PlyAnalysis } from '../data/types';
 import { classLabel, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { formatRoute } from '../logic/router';
@@ -150,17 +151,15 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       `spoiler|${s.ply}|${pickedCount}|${choice?.chosenUci ?? ''}`,
     );
   }
-  const cloudGrade = !s.explore && !s.variation && !s.guess ? cloudGradeAt(s, s.ply) : null;
-  if (cloudGrade) {
+  // Lichess cloud grades arrive before the first local pass: render them as the full coach card.
+  const cloudGrade = !s.explore && !s.guess ? cloudGradeAt(s, s.ply) : null;
+  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade);
+  if (cloudGrade && !s.variation) {
     const p = cloudGrade.analysis;
-    const note = cloudGrade.note;
-    const head = note
-      ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`
-      : `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${escapeHtml(p.san)} is ${escapeHtml(classLabel(s.settings, p.class).toLowerCase())}</h2>`;
-    const parts = ['<p class="variation-label"><span class="tag">Lichess cloud · local analysis pending</span></p>'];
-    if (note?.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
-    if (note?.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
-    return shell(s, p.class, head, parts.join(''), '', evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}`);
+    return shell(s, p.class,
+      `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${escapeHtml(p.san)} is ${escapeHtml(classLabel(s.settings, p.class).toLowerCase())}</h2>`,
+      '<p class="variation-label"><span class="tag">Lichess cloud · local analysis pending</span></p>',
+      btn('startExplore', icons.explore(14), 'Explore', '', 'E'), evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}`);
   }
   if (!hasEngineAnalysis(s.bundle) && !s.explore) {
     const playable = destsFor(fenAtPly(s, s.ply)).size > 0;
@@ -286,8 +285,22 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  // The badge is the shortest way to "Why this grade?" (it toggles the same card).
-  const head = `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${escapeHtml(classLabel(s.settings, p.class))}: why this grade?" title="Why this grade?">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button><h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
+  return renderNote(s, p, note, null);
+}
+
+/**
+ * The coach's card for one graded move. `cloud` is set for a provisional Lichess cloud grade: the
+ * same card, tagged as pending, without the pieces that need the local engine's stored lines.
+ */
+function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null): { html: string; key: string } {
+  const bundle = s.bundle!;
+  const local = !cloud;
+  // The badge is the shortest way to "Why this grade?" (it toggles the same card). A cloud grade
+  // has no stored local lines to explain yet, so its badge is plain.
+  const badge = local
+    ? `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${escapeHtml(classLabel(s.settings, p.class))}: why this grade?" title="Why this grade?">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button>`
+    : classBadge(p.class, 24, classLabel(s.settings, p.class));
+  const head = `${badge}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
   const chip = evalChip(s);
 
   if (s.variation) {
@@ -306,7 +319,10 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
 
   const parts: string[] = [repertoireCallout(s, canAnalyse)];
-  const tricky = trickyAt(s, p);
+  if (cloud) {
+    parts.push(`<p class="variation-label"><span class="tag" title="Graded from the Lichess cloud; the local analysis will confirm it">Lichess cloud · local analysis pending</span></p>`);
+  }
+  const tricky = local ? trickyAt(s, p) : null;
   if (tricky) {
     const opp = p.color === 'w' ? 'Black' : 'White';
     const san = (p.color === 'w' ? '…' : '') + tricky.refutationSan;
@@ -326,7 +342,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
-  if (p.best_uci && p.best_uci !== p.uci && plyPosition(s)) {
+  if (local && p.best_uci && p.best_uci !== p.uci && plyPosition(s)) {
     const reply = plyPosition(s, p.ply + 1);
     const line = reply?.lines[0];
     const response = reply && line ? playUci(reply.fen_before, line.uci)?.move.san : null;
@@ -334,22 +350,22 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       ? `<span>After ${escapeHtml(p.san)}, check the reply <b>${escapeHtml(response)}</b>.</span>` : '';
     parts.push(`<div class="coach-study">${prompt}<button class="more-btn" data-action="studyLines">Study played and best lines</button></div>`);
   }
-  const fact = thinkFact(s.bundle.analysis.plies, p.ply);
+  const fact = thinkFact(bundle.analysis.plies, p.ply);
   if (note.time.length || fact) {
     const clause = note.time.length ? spansToHtml(note.time, p.class, s.settings) : '';
     const extra = fact ? `<span class="tc-fact" data-kind="${fact.kind}">${escapeHtml(fact.text)}</span>` : '';
     parts.push(`<p class="time-clause">${icons.clock(14)}<span>${[clause, extra].filter(Boolean).join(' ')}</span></p>`);
   }
   // The player's own recurring pattern behind this error, from their history at this speed.
-  const habit = s.personal?.gameId === s.gameId && s.personal
-    ? habitLine(s.personal.report, p, s.bundle.game.user_color, s.bundle.principles)
+  const habit = local && s.personal?.gameId === s.gameId && s.personal
+    ? habitLine(s.personal.report, p, bundle.game.user_color, bundle.principles)
     : null;
   if (habit) {
     parts.push(`<p class="habit-line" data-kind="${habit.kind}" title="From your analysed games at this time control">${icons.retry(14)}<span><b>Your pattern.</b> ${escapeHtml(habit.text)}</span></p>`);
   }
   // How hard the position was: a footnote after the coach's own words, so it never pushes them
   // out of a short card.
-  const difficulty = moveDifficulty(p, plyPosition(s, p.ply));
+  const difficulty = local && moveDifficulty(p, plyPosition(s, p.ply));
   if (difficulty) parts.push(renderDifficulty(difficulty));
   if (note.deeper.length) {
     const pinLabel = s.deeperPinned ? 'Unpin: close More on the next move' : 'Pin More open between moves';
@@ -362,18 +378,18 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     }
   }
   const gradeChange = s.gradeChanges[p.ply];
-  parts.push(
+  if (local) parts.push(
     `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">Why this grade?${p.boundary ? ' · Borderline' : ''}${gradeChange ? ` · Updated at d${gradeChange.toDepth}` : ''}${s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
   );
-  if (s.gradeExplainOpen) {
+  if (local && s.gradeExplainOpen) {
     parts.push(renderGradeExplainCard(s));
   }
 
   const acts: string[] = [];
-  const hasContinuation = !!plyPosition(s, s.ply + 1);
+  const hasContinuation = local && !!plyPosition(s, s.ply + 1);
   if (hasContinuation) acts.push(btn('toggleShow', icons.eye(14), 'Show', '', 'Space'));
   if (p.best_uci && p.best_uci !== p.uci) acts.push(btn('best', icons.star(14), 'Best', '', 'B'));
-  if (canRetry(s) && retryEligible(p.class)) acts.push(btn('retry', icons.retry(14), 'Retry', 'data-primary', 'R'));
+  if (local && canRetry(s) && retryEligible(p.class)) acts.push(btn('retry', icons.retry(14), 'Retry', 'data-primary', 'R'));
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
@@ -381,8 +397,8 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
-  const principle = renderPrincipleCard(violationsAt(s.bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}`, principle);
+  const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}` : ''}`, principle);
 }
 
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
