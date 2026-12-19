@@ -2049,3 +2049,32 @@
 @media (max-width: 520px) {
   .ins-recurring { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Opening names that open the opening profile. */
+a.oc-profile {
+  min-height: 24px;
+  line-height: 24px;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong, currentColor);
+  text-underline-offset: 3px;
+}
+a.oc-profile:hover,
+a.oc-profile:focus-visible {
+  color: var(--primary);
+}
+.ins-profile-link {
+  margin: 0 0 var(--sp-2);
+}
+.ins-profile-link .chip-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-width: 100%;
+}
+.ins-profile-link .chip-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

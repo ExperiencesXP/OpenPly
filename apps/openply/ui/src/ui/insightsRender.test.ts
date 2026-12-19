@@ -283,6 +283,10 @@ describe('a full report', () => {
     expect(open).toContain('data-variation=');
     expect(open).toContain('Rare Opening');
     expect(open).not.toContain('No opening has been played twice yet');
+    // The family and each variation open the owner's opening profile.
+    expect(open).toContain(`href="#/opening/${encodeURIComponent(family!.name)}"`);
+    const child = r.trends.openings.find((row) => row.family === family?.family && row.color === family?.color && row.variation != null)!;
+    expect(open).toContain(`href="#/opening/${encodeURIComponent(child.name)}"`);
   });
 
   it('shows the analysed count with a progress bar and the analyse button', () => {

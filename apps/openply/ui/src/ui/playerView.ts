@@ -178,8 +178,8 @@ export class PlayerView {
       </section>
       <section class="player-panel">
         <h2>Opening repertoire</h2>
-        ${openings.length ? `<table class="player-table player-opening-table"><thead><tr><th scope="col">Opening</th><th scope="col">Colour</th><th scope="col">Games</th></tr></thead><tbody>
-          ${openings.map((line) => `<tr><th scope="row"><a href="${reviewHref(line.exampleId)}">${escapeHtml(line.name)}</a></th><td>${colorLabel(line.color)}</td><td>${line.games}</td></tr>`).join('')}
+        ${openings.length ? `<table class="player-table player-opening-table"><thead><tr><th scope="col">Opening</th><th scope="col">Colour</th><th scope="col">Games</th><th scope="col">Example</th></tr></thead><tbody>
+          ${openings.map((line) => `<tr><th scope="row"><a href="${formatRoute({ name: 'opening', opening: line.name })}" title="Your own record in this opening">${escapeHtml(line.name)}</a></th><td>${colorLabel(line.color)}</td><td>${line.games}</td><td><a href="${reviewHref(line.exampleId)}" aria-label="${escapeHtml(`Example game: ${line.name} as ${colorLabel(line.color)}`)}">Review</a></td></tr>`).join('')}
         </tbody></table>` : '<p class="muted">No archived opening names for this player.</p>'}
       </section>
       <section class="player-panel">
