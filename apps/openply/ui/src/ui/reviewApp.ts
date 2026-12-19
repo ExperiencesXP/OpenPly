@@ -244,6 +244,9 @@ export class ReviewApp {
   open(id: string, ply?: number): void {
     if (this.store.state.gameId === id && (this.store.state.bundle || this.store.state.pending)) {
       if (ply != null) this.ctl.openAt(ply);
+      // Practice may have imported or replaced a repertoire while this tab was hidden.
+      const bundle = this.store.state.bundle;
+      if (bundle && hasEngineAnalysis(bundle)) void this.ctl.refresh();
       return;
     }
     void this.ctl.loadGame(id, ply ?? null);
@@ -664,6 +667,9 @@ export class ReviewApp {
     const s = this.store.state;
     if (handleSettingsAction(ctl, el, this.host)) return;
     switch (d['action']) {
+      case 'addRepertoireReply':
+        void ctl.addRepertoireReply(el.closest('.repertoire-note')?.querySelector('select')?.value);
+        break;
       case 'practiceMove': ctl.practiceMove(Number(d['ply'])); break;
       case 'studyLines': {
         const p = plyAnalysis(s);

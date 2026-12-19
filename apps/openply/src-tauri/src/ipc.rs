@@ -331,11 +331,15 @@ pub async fn grade_branch_move(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn get_bundle(
     state: Shared<'_>,
+    practice: PracticeShared<'_>,
     id: String,
     owner_override: Option<OwnerSide>,
 ) -> Result<ReviewBundle, AppError> {
+    let practice = Arc::clone(practice.inner());
     blocking(state.inner(), move |backend| {
-        backend.get_bundle_with_owner(&id, owner_override)
+        let mut bundle = backend.get_bundle_with_owner(&id, owner_override)?;
+        bundle.repertoire_deviation = practice.review_deviation(&bundle.game);
+        Ok(bundle)
     })
     .await
 }
@@ -780,6 +784,27 @@ pub async fn practice_import_repertoire(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn practice_repertoires(state: PracticeShared<'_>) -> Result<Vec<Repertoire>, AppError> {
     blocking(state.inner(), move |practice| practice.repertoires()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_add_repertoire_reply(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+    fen_before: String,
+    played_uci: String,
+    reply_uci: String,
+    deviation_ply: u16,
+) -> Result<(), AppError> {
+    blocking(state.inner(), move |practice| {
+        practice.add_repertoire_reply(
+            &repertoire_id,
+            &fen_before,
+            &played_uci,
+            &reply_uci,
+            deviation_ply,
+        )
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]

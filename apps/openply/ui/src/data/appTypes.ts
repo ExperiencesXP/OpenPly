@@ -478,6 +478,7 @@ export interface AppSource extends ReviewSource {
   practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire>;
   practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire>;
   practiceRepertoires(): Promise<OpeningRepertoire[]>;
+  practiceAddRepertoireReply(input: RepertoireReply): Promise<void>;
   practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]>;
   practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule>;
   practiceDueReviews(repertoireId: string): Promise<ReviewItem[]>;
@@ -797,6 +798,14 @@ export interface PracticeMoveJudgement {
 export interface PracticeMoveChoice {
   uci: string;
   probabilities: number[];
+}
+
+export interface RepertoireReply {
+  repertoire_id: string;
+  fen_before: string;
+  deviation_ply: number;
+  played_uci: string;
+  reply_uci: string;
 }
 
 export interface RepertoireMoveStat {

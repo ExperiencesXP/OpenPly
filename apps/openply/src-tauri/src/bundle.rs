@@ -11,6 +11,7 @@ use openply_coach::{
     game_summary_line_with_addressing,
 };
 use openply_core::{Game, GameAnalysis, GameEvals, Opening, PositionEval, Score};
+use openply_practice::repertoire::RepertoireDeviation;
 use openply_principles::GamePrinciples;
 use serde::Serialize;
 use shakmaty::fen::Fen;
@@ -24,6 +25,9 @@ pub const MAX_ALTERNATIVES: usize = 3;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReviewBundle {
     pub game: Game,
+    /// Filled from the current practice store when the desktop review is opened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repertoire_deviation: Option<RepertoireDeviation>,
     pub analysis: GameAnalysis,
     pub coach: Vec<CoachNote>,
     /// `summaryLine` is the one camelCase key the UI type declares.
@@ -86,6 +90,7 @@ pub fn build_bundle_with_addressing(
 ) -> ReviewBundle {
     ReviewBundle {
         game: game.clone(),
+        repertoire_deviation: None,
         analysis: analysis.clone(),
         coach: coach_notes_with_addressing(game, analysis, addressing),
         summary_line: game_summary_line_with_addressing(game, analysis, addressing),
@@ -385,7 +390,9 @@ mod tests {
         assert_eq!(first.eco.as_deref(), Some("A00"));
         assert_eq!(first.name, "Barnes Opening");
         assert_eq!(first.family, "Barnes Opening");
-        assert!(bundle.openings[2..].iter().all(Option::is_none));
+        // 1...e5 continues the Barnes Opening. The book excludes lines ending in mate.
+        assert_eq!(bundle.openings[2].as_ref(), Some(first));
+        assert!(bundle.openings[3..].iter().all(Option::is_none));
     }
 
     #[test]

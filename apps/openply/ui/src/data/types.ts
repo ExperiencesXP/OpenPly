@@ -493,8 +493,20 @@ export interface GamePrinciples {
 
 /* ------------------------------------------------------------------ bundle */
 
+export interface RepertoireDeviation {
+  repertoire_id: string;
+  repertoire_name: string;
+  matched_plies: number;
+  deviation_ply: number;
+  deviation_by: 'user' | 'opponent';
+  played_san: string;
+  played_uci: string;
+  prepared_moves: { san: string; uci: string }[];
+}
+
 /** Everything the review needs for one game, loaded once. */
 export interface ReviewBundle {
+  repertoire_deviation?: RepertoireDeviation;
   game: Game;
   analysis: GameAnalysis;
   coach: CoachNote[];

@@ -196,7 +196,7 @@ export class PracticeView {
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
     await this.ready;
     if (this.disposed) return;
-    if (detail.repertoireId) return this.startDrill(detail.repertoireId);
+    if (detail.repertoireId) return this.startDrill(detail.repertoireId, detail.fen);
     if (detail.lessonId) return this.startLesson(detail.lessonId);
     if (detail.gameId) return this.startFromGame(detail.gameId, detail.ply ?? 0);
     return this.startPosition(detail.fen ?? START_FEN, detail.userColor ?? 'w', detail.rating ?? 1200);
@@ -285,10 +285,10 @@ export class PracticeView {
     }
   }
 
-  private async startDrill(id: string): Promise<void> {
+  private async startDrill(id: string, fen?: string): Promise<void> {
     const repertoire = this.repertoires.find((candidate) => candidate.id === id);
     if (!repertoire) throw new Error('Repertoire not found');
-    const drill = new RepertoireDrill(this.deps.source, repertoire, Date.now());
+    const drill = new RepertoireDrill(this.deps.source, repertoire, Date.now(), fen);
     if (drill.awaitingOpponent) await drill.respond();
     if (this.disposed) return;
     this.drill = drill;
@@ -348,7 +348,7 @@ export class PracticeView {
         await this.startPosition(this.value('#practiceFen'), this.value('#practiceColor') as Color, rating === 'full' ? null : Number(rating));
       } else if (action === 'from-game') await this.startFromGame(this.value('#practiceGameId'), Number(this.value('#practiceGamePly')) || 0);
       else if (action === 'drill') await this.startDrill(button.dataset['repertoire'] as string);
-      else if (action === 'restart-drill' && this.drill) await this.startDrill(this.drill.repertoire.id);
+      else if (action === 'restart-drill' && this.drill) await this.startDrill(this.drill.repertoire.id, this.drill.startFen);
       else if (action === 'play-opening') {
         const repertoire = this.repertoires.find((rep) => rep.id === button.dataset['repertoire']);
         await this.startPosition(repertoire?.initial_fen ?? START_FEN, repertoire?.color ?? 'w', 1200);

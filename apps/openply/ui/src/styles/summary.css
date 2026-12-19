@@ -578,3 +578,25 @@ button.ct-n:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.repertoire-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  margin-block: var(--sp-2);
+  border-inline-start: 3px solid var(--primary);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.repertoire-note select {
+  max-width: 100%;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}

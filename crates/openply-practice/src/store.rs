@@ -319,10 +319,21 @@ impl PracticeStore {
     }
 
     pub fn repertoires(&self) -> Result<Vec<Repertoire>, PracticeError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT json FROM practice_repertoires ORDER BY updated_at DESC, id")?;
-        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        self.repertoires_for_color(None)
+    }
+
+    pub fn repertoires_for_color(
+        &self,
+        color: Option<Color>,
+    ) -> Result<Vec<Repertoire>, PracticeError> {
+        let color = color.map(|side| match side {
+            Color::White => "w",
+            Color::Black => "b",
+        });
+        let mut statement = self.conn.prepare(
+            "SELECT json FROM practice_repertoires WHERE ?1 IS NULL OR color = ?1 ORDER BY updated_at DESC, id",
+        )?;
+        let rows = statement.query_map([color], |row| row.get::<_, String>(0))?;
         let mut repertoires = Vec::new();
         for row in rows {
             repertoires.push(serde_json::from_str(&row?)?);

@@ -33,6 +33,7 @@ import type {
   TablebaseResponse,
   PracticeGoal,
   PracticeGameInput,
+  RepertoireReply,
   ThreatReport,
   ReviewTablebaseReport,
   PositionLookupResult,
@@ -52,6 +53,7 @@ import { positionEvaluationAt } from '../logic/branch';
 import { libraryTagKey, type LibraryFilters } from '../logic/library';
 import { LINK_BROWSERS, isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
 import { accuracyReports } from './derive';
+import { findRepertoireDeviation } from '../logic/practiceRepertoire';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { BrilliantMove, InsightsFilterWire, InsightsReport, MoveClassCounts, Outcome } from './insightsTypes';
@@ -607,6 +609,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       summaryLine: buildSummaryLine(game, analysis, addressing),
       principles: tpl.principles,
       openings: previewOpeningHistory(game),
+      repertoire_deviation: findRepertoireDeviation(game, await this.practiceRepertoires()),
     };
   }
 
@@ -1602,6 +1605,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.practiceBackend.practiceImportRepertoire(name, color, pgn, maxPlies);
   }
   practiceRepertoires() { return this.practiceBackend.practiceRepertoires(); }
+  practiceAddRepertoireReply(input: RepertoireReply) {
+    return this.practiceBackend.practiceAddRepertoireReply(input);
+  }
   practiceOpeningStats(repertoireId: string, fen: string) {
     return this.practiceBackend.practiceOpeningStats(repertoireId, fen);
   }

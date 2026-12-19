@@ -3,7 +3,7 @@ import { trickyMove, type TrickyMove } from '../logic/risky';
 import { Chess } from 'chess.js';
 import { accuracyReports } from '../data/derive';
 import { accuracyReportFor } from '../logic/accuracy';
-import { legalDests } from '../data/chessutil';
+import { legalDests, playUci } from '../data/chessutil';
 import {
   retryEligible,
   type AccuracyReport,
@@ -95,6 +95,19 @@ export function plyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
 
 export function plyPosition(s: AppState, ply = s.ply): PlyPosition | null {
   return ply >= 1 ? (s.bundle?.positions[ply - 1] ?? null) : null;
+}
+
+/** Suggestions come from the position after the opponent's move. */
+export function repertoireReplies(s: AppState) {
+  const position = plyPosition(s);
+  if (!position) return [];
+  const best = plyPosition(s, s.ply + 1)?.lines[0]?.uci ?? plyAnalysis(s, s.ply + 1)?.best_uci;
+  const played = s.bundle?.game.moves[s.ply]?.uci;
+  return [...new Set([best, played])].flatMap(uci => {
+    if (!uci) return [];
+    const reply = playUci(position.fen_after, uci);
+    return reply ? [{ uci, san: reply.move.san, best: uci === best }] : [];
+  });
 }
 
 /** Key of one move in the "Add to training" results. */

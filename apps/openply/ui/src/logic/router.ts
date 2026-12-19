@@ -10,7 +10,7 @@ export type Route =
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
   | { name: 'analysis'; fen?: string; sourceGameId?: string; sourcePly?: number }
-  | { name: 'train'; section?: string; repertoireId?: string }
+  | { name: 'train'; section?: string; repertoireId?: string; fen?: string }
   | { name: 'settings'; section?: string };
 
 export const ROUTE_NAMES = ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
@@ -69,7 +69,8 @@ export function parseRoute(hash: string): Route {
       if (parts.length !== 2 || !parts[1]) return DEFAULT_ROUTE;
       const section = safeDecode(parts[1]);
       const repertoireId = section === 'practice' ? params.get('repertoire') : null;
-      return repertoireId ? { name: 'train', section, repertoireId } : { name: 'train', section };
+      const fen = params.get('fen');
+      return repertoireId ? { name: 'train', section, repertoireId, ...(fen ? { fen } : {}) } : { name: 'train', section };
     }
     case 'puzzles':
       return parts.length === 1 ? { name: 'train', section: 'puzzles' } : DEFAULT_ROUTE;
@@ -114,7 +115,8 @@ export function formatRoute(route: Route): string {
     }
     case 'train': {
       const repertoire = route.section === 'practice' && route.repertoireId ? `?repertoire=${encodeURIComponent(route.repertoireId)}` : '';
-      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}` : '#/train';
+      const fen = repertoire && route.fen ? `&fen=${encodeURIComponent(route.fen)}` : '';
+      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}${fen}` : '#/train';
     }
     case 'settings':
       return route.section ? `#/settings?section=${encodeURIComponent(route.section)}` : '#/settings';

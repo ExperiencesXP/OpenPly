@@ -191,6 +191,7 @@ export interface AppState {
   positionPreviews: Record<number, PositionEvaluation>;
   checkingCoverage: boolean;
   searchingPosition: boolean;
+  savingRepertoireReply: boolean;
   guess: { uci: string | null; after: PositionEvaluation | null } | null;
   loadError: string | null;
   pending: PendingGame | null;
@@ -260,6 +261,7 @@ export function initialState(width: number, height: number): AppState {
     positionPreviews: {},
     checkingCoverage: false,
     searchingPosition: false,
+    savingRepertoireReply: false,
     guess: null,
     loadError: null,
     pending: null,
