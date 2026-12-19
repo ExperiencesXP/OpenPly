@@ -25,7 +25,9 @@ import { initialChartInteraction, reduceChartInteraction, type ChartInteractionS
 import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, renderOpeningResults, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
-import { escapeHtml } from './icons';
+import { escapeHtml, icons } from './icons';
+import { recapCardModel } from '../logic/shareCard';
+import { ShareImageDialog } from './shareImage';
 import { scrollBehavior } from './motion';
 import { formatNumber } from '../i18n';
 
@@ -58,6 +60,7 @@ interface ChartRuntime {
  */
 export class InsightsView {
   private filters: InsightsFilters = { ...DEFAULT_INSIGHTS_FILTERS };
+  private share!: ShareImageDialog;
   private report: InsightsReport | null = null;
   private error: string | null = null;
   private loading = false;
@@ -107,7 +110,9 @@ export class InsightsView {
     this.host.innerHTML = `
       <header class="view-head ins-head">
         <div class="vh-title"><h1 id="insTitle" tabindex="-1">Insights</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
+        <button id="insShare" type="button" class="chip-btn" disabled>${icons.download(16)}<span>Share recap card</span></button>
       </header>
+      <dialog class="export-pgn share-image" id="insRecap" aria-labelledby="recapTitle"></dialog>
       <div class="ins-tools" id="insTools">
         <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
@@ -115,6 +120,10 @@ export class InsightsView {
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
     this.els = { head: q('.ins-head'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), analysed: q('#insAnalysed'), body: q('#insBody') };
+    this.share = new ShareImageDialog(q('#insRecap'), () => q('#insShare').focus());
+    q('#insShare').addEventListener('click', () => {
+      if (this.report && !this.loading && !this.error) void this.share.open(recapCardModel(this.report, this.filters.period));
+    });
     this.host.setAttribute('aria-labelledby', 'insTitle');
     this.els.filters.innerHTML = renderFilters(this.filters);
     this.paintAccuracyMethod();
@@ -147,7 +156,10 @@ export class InsightsView {
 
   setActive(active: boolean): void {
     this.active = active;
-    if (!active) return;
+    if (!active) {
+      this.share.dialog.close();
+      return;
+    }
     if (!this.report && !this.loading) void this.load();
     else if (this.dirty || Date.now() - this.loadedAt > STALE_MS) void this.load();
     else this.render();
@@ -239,6 +251,7 @@ export class InsightsView {
 
   private render(): void {
     const s = this.state();
+    this.host.querySelector<HTMLButtonElement>('#insShare')!.disabled = this.loading || !!this.error || !this.report?.games_considered;
     const body = this.els.body;
     const top = body.scrollTop;
     this.boardCleanup?.();

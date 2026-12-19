@@ -1,4 +1,4 @@
-import type { ShareCardModel } from '../logic/shareCard';
+import type { RecapCardModel, ShareCardModel } from '../logic/shareCard';
 import { classBadge, escapeHtml, icons } from './icons';
 import wP from '../assets/pieces/cburnett/wP.svg';
 import wN from '../assets/pieces/cburnett/wN.svg';
@@ -20,7 +20,7 @@ import bK from '../assets/pieces/cburnett/bK.svg';
  * Drawn on a canvas from the same piece set as the board; nothing leaves the machine unless the
  * user copies or saves it.
  */
-const PIECES: Record<string, string> = { P: wP, N: wN, B: wB, R: wR, Q: wQ, K: wK, p: bP, n: bN, b: bB, r: bR, q: bQ, k: bK };
+export const PIECES: Record<string, string> = { P: wP, N: wN, B: wB, R: wR, Q: wQ, K: wK, p: bP, n: bN, b: bB, r: bR, q: bQ, k: bK };
 
 const W = 1200;
 const H = 675;
@@ -103,29 +103,23 @@ function drawArrow(ctx: CanvasRenderingContext2D, from: [number, number], to: [n
   ctx.restore();
 }
 
-export async function drawShareCard(model: ShareCardModel, scale = 1): Promise<HTMLCanvasElement> {
-  const canvas = document.createElement('canvas');
-  canvas.width = W * scale;
-  canvas.height = H * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('This system cannot draw images.');
-  ctx.scale(scale, scale);
-  ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, W, H);
-
-  // Board.
-  const sq = BOARD / 8;
+async function drawBoard(
+  ctx: CanvasRenderingContext2D,
+  model: Pick<ShareCardModel, 'fen' | 'orientation' | 'lastMove'>,
+  left: number, top: number, size: number,
+): Promise<void> {
+  const sq = size / 8;
   const white = model.orientation === 'w';
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       ctx.fillStyle = (r + c) % 2 === 0 ? LIGHT : DARK;
-      ctx.fillRect(PAD + c * sq, PAD + r * sq, sq, sq);
+      ctx.fillRect(left + c * sq, top + r * sq, sq, sq);
     }
   }
   if (model.lastMove) {
     ctx.fillStyle = HIGHLIGHT;
     for (const s of [model.lastMove.from, model.lastMove.to]) {
-      const [x, y] = squareXY(s, white, PAD, PAD, sq);
+      const [x, y] = squareXY(s, white, left, top, sq);
       ctx.fillRect(x, y, sq, sq);
     }
   }
@@ -142,12 +136,27 @@ export async function drawShareCard(model: ShareCardModel, scale = 1): Promise<H
         continue;
       }
       const square = `${String.fromCharCode(97 + file)}${8 - i}`;
-      const [x, y] = squareXY(square, white, PAD, PAD, sq);
+      const [x, y] = squareXY(square, white, left, top, sq);
       const img = images.get(ch);
       if (img) ctx.drawImage(img, x, y, sq, sq);
       file += 1;
     }
   });
+}
+
+export async function drawShareCard(model: ShareCardModel, scale = 1): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('This system cannot draw images.');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+
+  await drawBoard(ctx, model, PAD, PAD, BOARD);
+  const sq = BOARD / 8;
+  const white = model.orientation === 'w';
   if (model.bestArrow) {
     const centre = (s: string): [number, number] => {
       const [x, y] = squareXY(s, white, PAD, PAD, sq);
@@ -211,10 +220,11 @@ function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 export class ShareImageDialog {
   private blob: Blob | null = null;
   private url = '';
-  private model: ShareCardModel | null = null;
+  private model: ShareCardModel | RecapCardModel | null = null;
 
   constructor(readonly dialog: HTMLDialogElement, private readonly onClose: () => void) {
     dialog.addEventListener('close', () => {
+      this.model = null;
       this.url = '';
       this.blob = null;
       this.onClose();
@@ -227,23 +237,28 @@ export class ShareImageDialog {
     });
   }
 
-  async open(model: ShareCardModel): Promise<void> {
+  async open(model: ShareCardModel | RecapCardModel): Promise<void> {
     this.model = model;
     this.render('<p class="rv-muted">Drawing the card…</p>', false);
     if (!this.dialog.open) this.dialog.showModal();
     try {
-      const canvas = await drawShareCard(model, 1);
-      this.blob = await toBlob(canvas);
+      const canvas = 'games' in model ? await drawRecapCard(model) : await drawShareCard(model);
+      const blob = await toBlob(canvas);
+      if (this.model !== model || !this.dialog.open) return;
+      this.blob = blob;
+      const description = 'games' in model ? `${model.title}. ${model.games} games. ${model.record.join(' / ')} wins, draws, losses. ${model.highlight?.label ?? ''}` : `${model.headline}. ${model.body}`;
       // A data: URL, not a blob: one: the desktop shell's CSP allows data: images only.
       this.url = canvas.toDataURL('image/png');
-      this.render(`<img class="share-preview" src="${this.url}" alt="${escapeHtml(`${model.headline}. ${model.body}`)}" width="1200" height="675">`, true);
+      this.render(`<img class="share-preview" src="${this.url}" alt="${escapeHtml(description)}" width="${canvas.width}" height="${canvas.height}">`, true);
     } catch (e) {
+      if (this.model !== model || !this.dialog.open) return;
       this.render(`<p class="is-wrong" role="alert">${escapeHtml(e instanceof Error ? e.message : String(e))}</p>`, false);
     }
   }
 
   private render(body: string, ready: boolean, status = ''): void {
-    this.dialog.innerHTML = `<header><h2 id="shareTitle">${icons.download(18)} Share as image</h2><button class="icon-btn" data-share="close" aria-label="Close">${icons.close(18)}</button></header>
+    const recap = this.model && 'games' in this.model;
+    this.dialog.innerHTML = `<header><h2 id="${recap ? 'recapTitle' : 'shareTitle'}">${icons.download(18)} ${recap ? 'Share recap card' : 'Share as image'}</h2><button class="icon-btn" data-share="close" aria-label="Close">${icons.close(18)}</button></header>
       <div class="share-body">${body}</div>
       <p class="share-status rv-muted" role="status">${escapeHtml(status)}</p>
       <footer class="share-actions">
@@ -279,4 +294,90 @@ export class ShareImageDialog {
     a.remove();
     this.setStatus(`Saved as ${this.model.fileName}.`);
   }
+}
+
+/** 2400 × 1600, with generous margins for chat previews. */
+export async function drawRecapCard(card: RecapCardModel): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2400;
+  canvas.height = 1600;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('This system cannot draw images.');
+  ctx.scale(2, 2);
+  const ink = '#152c28';
+  const cream = '#fff9e8';
+  const mint = '#c4f68d';
+  const sage = '#adc7ba';
+  const peach = '#ffae86';
+  const text = (value: string | number, x: number, y: number, size: number, color: string, width: number, weight = 700) => {
+    ctx.fillStyle = color;
+    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.fillText(String(value), x, y, width);
+  };
+  ctx.fillStyle = ink;
+  ctx.fillRect(0, 0, 1200, 800);
+  ctx.fillStyle = '#213e36';
+  ctx.beginPath();
+  ctx.roundRect(710, 36, 448, 728, 28);
+  ctx.fill();
+  text('OpenPly', 54, 72, 32, mint, 158, 800);
+  text(['CHESS RECAP', card.scope.toUpperCase()].filter(Boolean).join('   /   '), 225, 70, 18, sage, 450);
+  text(card.title, 50, 154, 60, cream, 620, 800);
+  text(card.games.toLocaleString(), 50, 286, 96, mint, 210, 800);
+  text(card.games === 1 ? 'GAME PLAYED' : 'GAMES PLAYED', 54, 325, 18, sage, 210);
+
+  const total = card.record.reduce((a, b) => a + b, 0);
+  let edge = 290;
+  card.record.forEach((value, i) => {
+    const color = [mint, cream, peach][i];
+    const x = 290 + i * 128;
+    text(value, x, 249, 40, color, 120);
+    text(['WINS', 'DRAWS', 'LOSSES'][i], x, 281, 17, sage, 120);
+    if (!total) return;
+    const length = 370 * value / total;
+    ctx.fillStyle = color;
+    ctx.fillRect(edge, 311, length, 12);
+    edge += length;
+  });
+  const stats = [
+    ['Peak rating', card.peak], ['Current rating', card.current],
+    ['Accuracy', card.accuracy == null ? null : `${card.accuracy.toFixed(1)}%`],
+  ] as const;
+  stats.forEach(([label, value], i) => {
+    text(label.toUpperCase(), 54 + i * 212, 406, 18, sage, 200);
+    text(value ?? '—', 54 + i * 212, 464, 46, cream, 195);
+  });
+
+  const rows = [
+    ['Opening weapon', card.opening], ['Strongest', card.strongest],
+    ['Weakest', card.weakest], ['Most improved', card.improvement],
+  ] as const;
+  rows.forEach(([label, value], i) => {
+    const y = 555 + 60 * i;
+    ctx.fillStyle = '#395349';
+    ctx.fillRect(54, y - 38, 606, 1);
+    text(label, 54, y, 21, sage, 192, 500);
+    text(value ?? '—', 251, y, 24, i === 3 ? mint : cream, 410);
+  });
+
+  const count = card.brilliants;
+  text(count === 1 ? 'BRILLIANT MOVE' : 'BRILLIANT MOVES', 742, 100, 19, sage, 314);
+  text(count, 742, 181, 70, mint, 380, 800);
+  if (card.highlight) {
+    await drawBoard(ctx, card.highlight, 742, 222, 384);
+    text('MOVE OF THE PERIOD', 742, 663, 18, sage, 380);
+    text(card.highlight.label, 742, 725, 52, cream, 380);
+  } else {
+    // A decorative knight and score replace the thumbnail when no move qualifies.
+    for (let i = 0; i < 36; i++) {
+      if ((i + Math.floor(i / 6)) % 2) continue;
+      ctx.fillStyle = '#2c4b40';
+      ctx.fillRect(742 + (i % 6) * 64, 222 + Math.floor(i / 6) * 64, 64, 64);
+    }
+    ctx.drawImage(await loadImage(PIECES.N), 788, 259, 292, 292);
+    text('SCORE', 742, 663, 18, sage, 380);
+    const [wins, draws] = card.record;
+    text(total ? `${((wins + draws / 2) / total * 100).toFixed(1)}%` : '—', 742, 725, 52, cream, 380);
+  }
+  return canvas;
 }

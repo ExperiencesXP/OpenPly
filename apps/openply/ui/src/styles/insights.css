@@ -2049,3 +2049,6 @@
 @media (max-width: 520px) {
   .ins-recurring { grid-template-columns: minmax(0, 1fr); }
 }
+
+.ins-head { flex-wrap: wrap; }
+#insRecap .share-preview { max-height: 65vh; object-fit: contain; }
