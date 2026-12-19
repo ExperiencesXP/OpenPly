@@ -385,7 +385,12 @@ mod tests {
         assert_eq!(first.eco.as_deref(), Some("A00"));
         assert_eq!(first.name, "Barnes Opening");
         assert_eq!(first.family, "Barnes Opening");
-        assert!(bundle.openings[2..].iter().all(Option::is_none));
+        assert_eq!(first.book_plies, Some(1));
+        // 1...e5 is unnamed but lies on book lines (e.g. Hammerschlag, 1.f3 e5 2.Kf2), so it keeps
+        // its named ancestor. 2.g4 is only on the Fool's Mate line, which the book skips because
+        // it ends the game, so the last two positions are out of book.
+        assert_eq!(bundle.openings[2].as_ref(), Some(first));
+        assert!(bundle.openings[3..].iter().all(Option::is_none));
     }
 
     #[test]

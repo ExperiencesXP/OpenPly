@@ -564,8 +564,9 @@ pub async fn analyse_infinite(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn stop_infinite(state: Shared<'_>, id: u32) {
+pub async fn stop_infinite(state: Shared<'_>, id: u32) -> Result<(), AppError> {
     state.stop_infinite(id);
+    Ok(())
 }
 
 /// Exact-depth (1..=40) Multi-PV 3 analysis of one position for the depth-stability study.
