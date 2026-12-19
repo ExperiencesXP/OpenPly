@@ -855,6 +855,14 @@ impl Backend {
         crate::coach_ai::chat(self, request).await
     }
 
+    /// The models a Coach AI server offers, for Settings to pin.
+    pub async fn coach_ai_list_models(
+        &self,
+        request: crate::coach_ai::ListModelsRequest,
+    ) -> Result<crate::coach_ai::ModelList, AppError> {
+        crate::coach_ai::list_models(&self.get_settings(), request).await
+    }
+
     pub fn review_find_position(
         &self,
         fen: &str,

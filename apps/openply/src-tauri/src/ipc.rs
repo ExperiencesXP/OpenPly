@@ -170,6 +170,15 @@ pub async fn coach_ai_chat(
     state.coach_ai_chat(request).await
 }
 
+/// Discover the models a Coach AI server offers (Settings → Coach AI).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn coach_ai_list_models(
+    state: Shared<'_>,
+    request: crate::coach_ai::ListModelsRequest,
+) -> Result<crate::coach_ai::ModelList, AppError> {
+    state.coach_ai_list_models(request).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn review_tablebase(
     practice: PracticeShared<'_>,

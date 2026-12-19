@@ -14,9 +14,9 @@
 use std::time::Duration;
 
 use openply_coach::grounding::{
-    ArchiveFacts, ChatMessage, ChatTurn, GroundedBrief, GroundedClaim, GroundedPrinciple,
-    GroundingContext, MAX_BRIEFS, MAX_CLAIMS, PositionFacts, ValidatedReply, assemble_messages,
-    validate_reply,
+    ArchiveFacts, ChatMessage, ChatTurn, GameFacts, GamePly, GroundedBrief, GroundedClaim,
+    GroundedPrinciple, GroundingContext, MAX_BRIEFS, MAX_CLAIMS, PositionFacts, ValidatedReply,
+    assemble_messages, validate_reply,
 };
 use openply_insights::InsightsFilter;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,13 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_REPLY_CHARS: usize = 8_000;
 /// Depth of the engine search when a position has no stored lines.
 const CONTEXT_DEPTH: u16 = 14;
+/// How long model discovery may take.
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);
+/// Models kept from one discovery answer, and pinned models kept per provider.
+const MAX_MODELS: usize = 500;
+pub const MAX_PINNED_MODELS: usize = 50;
+/// Characters a model name may have.
+const MAX_MODEL_CHARS: usize = 200;
 
 /// Where a chat request goes, resolved from the settings. `Debug` never prints the key.
 #[derive(Clone, PartialEq, Eq)]
@@ -110,6 +117,38 @@ impl CoachAiConfig {
     }
 }
 
+/// An OpenAI-compatible base URL without a trailing `/chat/completions`.
+fn openai_base(base: &str) -> String {
+    let trimmed = base.trim().trim_end_matches('/');
+    trimmed
+        .strip_suffix("/chat/completions")
+        .unwrap_or(trimmed)
+        .to_string()
+}
+
+/// A model name as the user or a server gave it: trimmed, bounded, without control characters.
+fn clean_model(raw: &str) -> Option<String> {
+    let name = raw.trim();
+    (!name.is_empty()
+        && name.chars().count() <= MAX_MODEL_CHARS
+        && !name.chars().any(char::is_control))
+    .then(|| name.to_string())
+}
+
+/// A pinned list: cleaned, deduplicated, in the order given, bounded.
+fn clean_pinned(list: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in list.iter().filter_map(|n| clean_model(n)) {
+        if out.len() >= MAX_PINNED_MODELS {
+            break;
+        }
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 fn join(base: &str, path: &str) -> String {
     format!("{}/{}", base.trim().trim_end_matches('/'), path)
 }
@@ -172,6 +211,14 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
         Some(model) => clean(Some(model)),
         None => current.coach_ai_model.clone(),
     };
+    next.coach_ai_ollama_pinned = Some(match next.coach_ai_ollama_pinned.take() {
+        Some(list) => clean_pinned(list),
+        None => current.coach_ai_ollama_pinned.clone().unwrap_or_default(),
+    });
+    next.coach_ai_pinned = Some(match next.coach_ai_pinned.take() {
+        Some(list) => clean_pinned(list),
+        None => current.coach_ai_pinned.clone().unwrap_or_default(),
+    });
     next.coach_ai_api_key = match next.coach_ai_api_key.take() {
         Some(key) => clean(Some(key)),
         None => current.coach_ai_api_key.clone(),
@@ -304,6 +351,9 @@ pub struct CoachChatRequest {
     #[serde(default)]
     pub history: Vec<ChatTurn>,
     pub question: String,
+    /// The model this chat box picked; `None` uses the configured default.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -347,7 +397,7 @@ async fn position_facts(
     let mut facts = PositionFacts::from_engine(fen, &lines)
         .map_err(|error| AppError::Invalid(error.to_string()))?;
 
-    let (Some(id), Some(ply)) = (game_id, request.ply.filter(|p| *p >= 1)) else {
+    let Some(id) = game_id else {
         return Ok(facts);
     };
     let Ok(bundle) = backend.get_bundle(id) else {
@@ -355,14 +405,21 @@ async fn position_facts(
     };
     let game = &bundle.game;
     let rating = |r: Option<u16>| r.map(|r| format!(" ({r})")).unwrap_or_default();
-    facts.game_label = Some(format!(
+    let label = format!(
         "White: {}{} vs Black: {}{}, result {}",
         game.white.name,
         rating(game.white.rating),
         game.black.name,
         rating(game.black.rating),
         wire_str(&game.result),
-    ));
+    );
+    facts.game_label = Some(label.clone());
+    let mut whole = game_facts(&bundle, label);
+    whole.current_ply = request.ply.and_then(|p| u16::try_from(p).ok());
+    facts.game = Some(whole);
+    let Some(ply) = request.ply.filter(|p| *p >= 1) else {
+        return Ok(facts);
+    };
     let matches_ply = bundle
         .positions
         .get(ply - 1)
@@ -399,6 +456,64 @@ async fn position_facts(
         ));
     }
     Ok(facts)
+}
+
+/// Accuracy of one side as a plain fact: "white 87.2 (opening 95.0, middlegame 80.1)".
+fn side_accuracy(side: &str, acc: &openply_core::SideAccuracy) -> Option<String> {
+    let overall = acc.overall?;
+    let phases: Vec<String> = [
+        ("opening", acc.opening),
+        ("middlegame", acc.middlegame),
+        ("endgame", acc.endgame),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| value.map(|v| format!("{name} {v:.1}")))
+    .collect();
+    Some(if phases.is_empty() {
+        format!("{side} {overall:.1}")
+    } else {
+        format!("{side} {overall:.1} ({})", phases.join(", "))
+    })
+}
+
+/// The whole reviewed game, for questions that are not about the move on screen.
+fn game_facts(bundle: &crate::bundle::ReviewBundle, label: String) -> GameFacts {
+    let opening = bundle
+        .openings
+        .iter()
+        .rev()
+        .flatten()
+        .next()
+        .or(bundle.game.opening.as_ref())
+        .map(|o| match o.eco.as_deref() {
+            Some(eco) => format!("{eco} {}", o.name),
+            None => o.name.clone(),
+        });
+    let acc = &bundle.analysis.accuracy;
+    let accuracy = [
+        side_accuracy("white", &acc.white),
+        side_accuracy("black", &acc.black),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let summary = Some(crate::review_tools::spans_text(&bundle.summary_line))
+        .filter(|s| !s.trim().is_empty());
+    let plies: Vec<GamePly<'_>> = bundle
+        .analysis
+        .plies
+        .iter()
+        .filter_map(|analysis| {
+            let pos = bundle
+                .positions
+                .get(usize::from(analysis.ply).checked_sub(1)?)?;
+            Some(GamePly {
+                fen_before: &pos.fen_before,
+                analysis,
+            })
+        })
+        .collect();
+    GameFacts::from_plies(label, opening, accuracy, summary, &plies)
 }
 
 fn archive_facts(
@@ -500,9 +615,13 @@ pub async fn chat(
     backend: &Backend,
     request: CoachChatRequest,
 ) -> Result<CoachChatReply, AppError> {
-    let config = CoachAiConfig::from_settings(&backend.get_settings())?.ok_or_else(|| {
+    let mut config = CoachAiConfig::from_settings(&backend.get_settings())?.ok_or_else(|| {
         AppError::CoachAi("Coach AI is off. Turn it on in Settings → Coach AI.".to_string())
     })?;
+    if let Some(model) = request.model.as_deref().filter(|m| !m.trim().is_empty()) {
+        config.model = clean_model(model)
+            .ok_or_else(|| AppError::Invalid("that model name is not valid".to_string()))?;
+    }
     if request.question.trim().is_empty() {
         return Err(AppError::Invalid("ask a question first".to_string()));
     }
@@ -526,6 +645,156 @@ pub async fn chat(
         context,
         provider: config.provider,
         model: config.model,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Model discovery
+// ---------------------------------------------------------------------------------------------
+
+/// What Settings asks to discover: the provider and the URL as typed (saved values otherwise).
+/// A typed key is used for this request only; an empty one falls back to the saved key.
+#[derive(Clone, Deserialize)]
+pub struct ListModelsRequest {
+    pub provider: CoachAiProvider,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
+impl std::fmt::Debug for ListModelsRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ListModelsRequest")
+            .field("provider", &self.provider)
+            .field("url", &self.url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ModelList {
+    pub provider: CoachAiProvider,
+    /// Model names the server offers, sorted.
+    pub models: Vec<String>,
+}
+
+/// The models endpoint and key for a discovery request.
+fn discovery_target(
+    settings: &Settings,
+    request: &ListModelsRequest,
+) -> Result<(String, Option<String>), AppError> {
+    let typed = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
+    match request.provider {
+        CoachAiProvider::Off => Err(AppError::Invalid("choose a provider first".to_string())),
+        CoachAiProvider::Ollama => {
+            let base = typed(&request.url)
+                .or_else(|| typed(&settings.coach_ai_ollama_url))
+                .unwrap_or_else(|| DEFAULT_OLLAMA_URL.to_string());
+            check_url(&base)?;
+            Ok((join(&base, "api/tags"), None))
+        }
+        CoachAiProvider::Openai => {
+            let base = typed(&request.url)
+                .or_else(|| typed(&settings.coach_ai_base_url))
+                .ok_or_else(|| {
+                    AppError::CoachAi("enter the base URL of your endpoint first".to_string())
+                })?;
+            let url = check_url(&base)?;
+            let key = typed(&request.api_key).or_else(|| typed(&settings.coach_ai_api_key));
+            if key.is_some() && url.scheme() == "http" && !is_loopback(&url) {
+                return Err(AppError::CoachAi(
+                    "refusing to send the API key over unencrypted http to a remote host; use https"
+                        .to_string(),
+                ));
+            }
+            Ok((format!("{}/models", openai_base(&base)), key))
+        }
+    }
+}
+
+/// Model names from a discovery answer: Ollama's `models[].name` or OpenAI's `data[].id`.
+fn parse_models(provider: CoachAiProvider, json: &serde_json::Value) -> Vec<String> {
+    let (list, field) = match provider {
+        CoachAiProvider::Ollama => (json.get("models"), "name"),
+        _ => (json.get("data"), "id"),
+    };
+    let mut models: Vec<String> = list
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    item.get(field)
+                        .or_else(|| item.get("model"))
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(clean_model)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    models.sort_by_key(|m| m.to_ascii_lowercase());
+    models.dedup();
+    models.truncate(MAX_MODELS);
+    models
+}
+
+/// Ask the server which models it offers, so Settings can offer them for pinning.
+pub async fn list_models(
+    settings: &Settings,
+    request: ListModelsRequest,
+) -> Result<ModelList, AppError> {
+    let (endpoint, key) = discovery_target(settings, &request)?;
+    let mut builder = reqwest::Client::builder().timeout(DISCOVERY_TIMEOUT);
+    if reqwest::Url::parse(&endpoint).is_ok_and(|url| is_loopback(&url)) {
+        builder = builder.no_proxy();
+    }
+    let client = builder
+        .build()
+        .map_err(|_| AppError::CoachAi("could not start the HTTP client".to_string()))?;
+    let mut http = client.get(&endpoint);
+    if let Some(key) = key.as_deref() {
+        http = http.bearer_auth(key);
+    }
+    let response = http.send().await.map_err(|error| {
+        let error = error.without_url();
+        AppError::CoachAi(if error.is_timeout() {
+            "the server did not list its models in time".to_string()
+        } else if error.is_connect() {
+            match request.provider {
+                CoachAiProvider::Ollama => {
+                    "could not reach the local server; is it running (`ollama serve`)?".to_string()
+                }
+                _ => "could not reach the configured endpoint".to_string(),
+            }
+        } else {
+            scrub(&error.to_string(), key.as_deref())
+        })
+    })?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|_| AppError::CoachAi("the model list could not be read".to_string()))?;
+    if !status.is_success() {
+        return Err(AppError::CoachAi(format!(
+            "the endpoint answered {}: {}",
+            status.as_u16(),
+            scrub(&text, key.as_deref())
+        )));
+    }
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|_| AppError::CoachAi("the model list was not JSON".to_string()))?;
+    Ok(ModelList {
+        provider: request.provider,
+        models: parse_models(request.provider, &json),
     })
 }
 
@@ -747,6 +1016,70 @@ mod tests {
         assert!(!error.contains("sk-test-key"), "{error}");
     }
 
+    #[test]
+    fn pinned_models_are_cleaned_and_kept_when_absent() {
+        let current = Settings {
+            coach_ai_pinned: Some(vec!["a".into()]),
+            ..Settings::default()
+        };
+        let mut next = Settings {
+            coach_ai_pinned: None,
+            coach_ai_ollama_pinned: Some(vec![" q ".into(), "q".into(), "".into(), "x\ny".into()]),
+            ..Settings::default()
+        };
+        merge_settings(&mut next, &current).unwrap();
+        assert_eq!(next.coach_ai_pinned, Some(vec!["a".to_string()]));
+        assert_eq!(next.coach_ai_ollama_pinned, Some(vec!["q".to_string()]));
+    }
+
+    #[tokio::test]
+    async fn discovery_lists_ollama_and_openai_models() {
+        let (url, server) = mock_endpoint(
+            200,
+            r#"{"models":[{"name":"qwen4:35b-a3b"},{"name":"llama3.1:latest"}]}"#.to_string(),
+        )
+        .await;
+        let list = list_models(
+            &Settings::default(),
+            ListModelsRequest {
+                provider: CoachAiProvider::Ollama,
+                url: Some(url),
+                api_key: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(list.models, ["llama3.1:latest", "qwen4:35b-a3b"]);
+        assert!(server.await.unwrap().starts_with("GET /api/tags"));
+
+        let (url, server) = mock_endpoint(
+            200,
+            r#"{"object":"list","data":[{"id":"gpt-x"},{"id":"alpha"}]}"#.to_string(),
+        )
+        .await;
+        let saved = Settings {
+            coach_ai_api_key: Some("sk-saved".into()),
+            ..Settings::default()
+        };
+        let list = list_models(
+            &saved,
+            ListModelsRequest {
+                provider: CoachAiProvider::Openai,
+                url: Some(format!("{url}/v1/chat/completions")),
+                api_key: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(list.models, ["alpha", "gpt-x"]);
+        let raw = server.await.unwrap();
+        assert!(raw.starts_with("GET /v1/models"), "{raw}");
+        assert!(
+            raw.contains("authorization: Bearer sk-saved"),
+            "the saved key is used: {raw}"
+        );
+    }
+
     #[tokio::test]
     async fn an_unreachable_model_is_a_clear_error() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -776,6 +1109,7 @@ mod tests {
                 insights_filter: None,
                 history: Vec::new(),
                 question: "Why e4?".into(),
+                model: None,
             },
         )
         .await
@@ -803,11 +1137,17 @@ mod tests {
                 insights_filter: None,
                 history: Vec::new(),
                 question: "What should White play?".into(),
+                model: Some("picked-model".into()),
             },
         )
         .await
         .unwrap();
         let raw = server.await.unwrap();
+        assert!(
+            raw.contains("\"model\":\"picked-model\""),
+            "the box's model is used: {raw}"
+        );
+        assert_eq!(reply.model, "picked-model");
         assert!(raw.contains("Answer ONLY from the FACTS"), "{raw}");
         assert!(raw.contains("legal_moves_san"), "{raw}");
         assert!(raw.contains("What should White play?"), "{raw}");

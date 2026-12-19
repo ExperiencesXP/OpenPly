@@ -372,6 +372,7 @@ pub fn run() {
             ipc::review_threat,
             ipc::explain_candidate_move,
             ipc::coach_ai_chat,
+            ipc::coach_ai_list_models,
             ipc::review_tablebase,
             ipc::review_find_position,
             ipc::export_annotated_pgn,
