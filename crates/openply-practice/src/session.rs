@@ -42,7 +42,7 @@ pub struct MiniReview {
     pub analysis: GameAnalysis,
 }
 
-fn start_position(initial_fen: &str) -> Result<Chess, PracticeError> {
+pub(crate) fn start_position(initial_fen: &str) -> Result<Chess, PracticeError> {
     let initial = if initial_fen.trim().is_empty() {
         openply_core::START_FEN
     } else {

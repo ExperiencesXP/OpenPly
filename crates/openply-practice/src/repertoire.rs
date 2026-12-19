@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use openply_core::{Color, Game, GameResult};
 use serde::{Deserialize, Serialize};
 use shakmaty::fen::{Epd, Fen};
+use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position};
 
@@ -51,6 +52,163 @@ pub struct Repertoire {
     pub positions: Vec<RepertoirePosition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_fen: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviationBy {
+    User,
+    Opponent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreparedMove {
+    pub san: String,
+    pub uci: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RepertoireDeviation {
+    pub repertoire_id: String,
+    pub repertoire_name: String,
+    pub matched_plies: u16,
+    pub deviation_ply: u16,
+    pub deviation_by: DeviationBy,
+    pub played_san: String,
+    pub played_uci: String,
+    pub prepared_moves: Vec<PreparedMove>,
+}
+
+fn position_key(position: &Chess) -> String {
+    Epd::from_position(position, EnPassantMode::Legal).to_string()
+}
+
+fn user_turn(position: &Chess, color: Color) -> bool {
+    position.turn().is_white() == (color == Color::White)
+}
+
+/// Keep all repertoires tied for the longest prefix until none cover the next move.
+/// The shared start board alone is not a match. A different move order can enter
+/// preparation at a later EPD, but never erase a deviation from a matched line.
+pub fn find_repertoire_deviation(
+    game: &Game,
+    repertoires: &[Repertoire],
+) -> Option<RepertoireDeviation> {
+    let color = game.user_color?;
+    let mut candidates: Vec<_> = repertoires.iter().filter(|r| r.color == color).collect();
+    let limit = candidates.iter().map(|r| r.max_plies).max()?;
+    let mut board = crate::session::start_position(&game.initial_fen).ok()?;
+    let mut matched = 0;
+    for (index, record) in game.moves.iter().take(usize::from(limit)).enumerate() {
+        let played = record.uci.parse::<UciMove>().ok()?.to_move(&board).ok()?;
+        let key = position_key(&board);
+        let mut alternative = None;
+        let mut continuing = Vec::new();
+        for &rep in &candidates {
+            if index >= usize::from(rep.max_plies) {
+                continue;
+            }
+            let Some(pos) = rep.positions.iter().find(|pos| pos.fen == key) else {
+                continue;
+            };
+            if pos.moves.iter().any(|mv| mv.uci == record.uci) {
+                continuing.push(rep);
+            } else if !pos.moves.is_empty() && alternative.is_none() {
+                alternative = Some((rep, pos));
+            }
+        }
+        if !continuing.is_empty() {
+            candidates = continuing;
+            matched += 1;
+        } else if matched > 0 || (alternative.is_some() && board != Chess::default()) {
+            // A known non-start position also anchors a transposed or custom start,
+            // even when the very first move from that position differs.
+            // No saved continuations means the line ended normally.
+            let (rep, pos) = alternative?;
+            let user = user_turn(&board, color);
+            return Some(RepertoireDeviation {
+                repertoire_id: rep.id.clone(),
+                repertoire_name: rep.name.clone(),
+                matched_plies: matched,
+                deviation_ply: index as u16 + 1,
+                deviation_by: if user {
+                    DeviationBy::User
+                } else {
+                    DeviationBy::Opponent
+                },
+                played_san: record.san.clone(),
+                played_uci: record.uci.clone(),
+                prepared_moves: pos
+                    .moves
+                    .iter()
+                    .filter(|_| user)
+                    .map(|mv| PreparedMove {
+                        san: mv.san.clone(),
+                        uci: mv.uci.clone(),
+                    })
+                    .collect(),
+            });
+        }
+        board.play_unchecked(played);
+    }
+    None
+}
+
+fn play_prepared(board: &mut Chess, uci: &str) -> Result<MoveStat, PracticeError> {
+    let mv = uci
+        .parse::<UciMove>()
+        .ok()
+        .and_then(|mv| mv.to_move(board).ok())
+        .ok_or_else(|| PracticeError::Invalid(format!("illegal repertoire move: {uci}")))?;
+    let san = SanPlus::from_move_and_play_unchecked(board, mv).to_string();
+    Ok(MoveStat {
+        san,
+        uci: uci.to_owned(),
+        games: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        book_weight: 1,
+    })
+}
+
+/// Validate both moves before editing. Include the incoming edge so a drill
+/// starting at the repertoire root can actually reach the new reply.
+pub fn add_repertoire_reply(
+    repertoire: &mut Repertoire,
+    fen_before: &str,
+    played_uci: &str,
+    reply_uci: &str,
+    deviation_ply: u16,
+) -> Result<(), PracticeError> {
+    let mut board = crate::session::start_position(fen_before)?;
+    let key = position_key(&board);
+    if user_turn(&board, repertoire.color)
+        || position_at(repertoire, &key).is_none()
+        || deviation_ply == 0
+        || deviation_ply > repertoire.max_plies
+    {
+        return Err(PracticeError::Invalid(
+            "Expected a known opponent position".into(),
+        ));
+    }
+    let opponent = play_prepared(&mut board, played_uci)?;
+    let after = position_key(&board);
+    let reply = play_prepared(&mut board, reply_uci)?;
+    for (fen, mv) in [(key, opponent), (after, reply)] {
+        if let Some(pos) = repertoire.positions.iter_mut().find(|pos| pos.fen == fen) {
+            if !pos.moves.iter().any(|existing| existing.uci == mv.uci) {
+                pos.moves.push(mv);
+            }
+        } else {
+            repertoire.positions.push(RepertoirePosition {
+                fen,
+                moves: vec![mv],
+            });
+        }
+    }
+    repertoire.max_plies = repertoire.max_plies.max(deviation_ply.saturating_add(1));
+    Ok(())
 }
 
 fn outcome(game: &Game, color: Color) -> Option<(u32, u32, u32)> {
@@ -102,7 +260,7 @@ fn accumulate_game(
         let Ok(played) = uci.to_move(&position) else {
             return;
         };
-        let key = Epd::from_position(&position, EnPassantMode::Legal).to_string();
+        let key = position_key(&position);
         let stat = positions
             .entry(key)
             .or_default()

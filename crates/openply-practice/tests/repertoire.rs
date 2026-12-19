@@ -1,6 +1,7 @@
 use openply_core::{Color, Game};
 use openply_practice::repertoire::{
-    ReviewSchedule, expected_move, mine_repertoire, opponent_move, repertoire_from_pgn,
+    DeviationBy, Repertoire, ReviewSchedule, expected_move, find_repertoire_deviation,
+    mine_repertoire, opponent_move, repertoire_from_pgn,
 };
 
 fn games() -> Vec<Game> {
@@ -103,4 +104,100 @@ fn spaced_repetition_requeues_mistakes_and_grows_correct_intervals() {
     let third = second.review(true, now + 4 * 86_400_000);
     assert_eq!(third.interval_days, 8);
     assert!(third.ease > second.ease);
+}
+
+fn reviewed(moves: &str, color: Color) -> Game {
+    let mut game = openply_import::pgn::parse_pgn(
+        &format!("[Event \"Review\"]\n[Result \"*\"]\n\n{moves} *"),
+        None,
+        0,
+    )
+    .remove(0)
+    .unwrap();
+    game.user_color = Some(color);
+    game
+}
+
+fn prepared(name: &str, moves: &str, color: Color) -> Repertoire {
+    repertoire_from_pgn(name, color, &format!("[Event \"Line\"]\n\n{moves} *"), 12).unwrap()
+}
+
+#[test]
+fn user_deviation_uses_the_longest_prefix_and_all_prepared_moves() {
+    let game = reviewed("1. e4 e5 2. Bc4", Color::White);
+    let short = prepared("Sicilian", "1. e4 c5", Color::White);
+    let long = repertoire_from_pgn(
+        "Open games",
+        Color::White,
+        "[Event \"A\"]\n\n1. e4 e5 2. Nf3 *\n\n[Event \"B\"]\n\n1. e4 e5 2. Nc3 *",
+        12,
+    )
+    .unwrap();
+    let result = find_repertoire_deviation(&game, &[short, long.clone()]).unwrap();
+    assert_eq!(result.repertoire_id, long.id);
+    assert_eq!(result.repertoire_name, "Open games");
+    assert_eq!((result.matched_plies, result.deviation_ply), (2, 3));
+    assert_eq!(result.deviation_by, DeviationBy::User);
+    assert_eq!(result.played_san, "Bc4");
+    assert_eq!(result.played_uci, "f1c4");
+    assert_eq!(
+        result
+            .prepared_moves
+            .iter()
+            .map(|m| (m.san.as_str(), m.uci.as_str()))
+            .collect::<Vec<_>>(),
+        [("Nc3", "b1c3"), ("Nf3", "g1f3")]
+    );
+}
+
+#[test]
+fn opponent_deviation_does_not_offer_the_opponents_moves_as_prepared_replies() {
+    let game = reviewed("1. e4 e5 2. Bc4", Color::Black);
+    let line = prepared("Black", "1. e4 e5 2. Nf3 Nc6", Color::Black);
+    let result = find_repertoire_deviation(&game, &[line]).unwrap();
+    assert_eq!(result.deviation_by, DeviationBy::Opponent);
+    assert_eq!(result.deviation_ply, 3);
+    assert!(result.prepared_moves.is_empty());
+}
+
+#[test]
+fn a_different_move_order_joins_the_same_position_despite_different_clocks() {
+    let game = reviewed("1. Nf3 d5 2. d4 Nf6 3. e3", Color::White);
+    let line = prepared("Queen's pawn", "1. d4 d5 2. Nf3 Nf6 3. c4", Color::White);
+    let result = find_repertoire_deviation(&game, &[line]).unwrap();
+    assert_eq!(result.deviation_ply, 5);
+    assert_eq!(result.prepared_moves[0].san, "c4");
+}
+
+#[test]
+fn full_match_or_exhausted_preparation_suppresses_shorter_deviations() {
+    let game = reviewed("1. e4 e5 2. Nf3", Color::White);
+    let short = prepared("Sicilian", "1. e4 c5", Color::White);
+    for moves in ["1. e4 e5", "1. e4 e5 2. Nf3"] {
+        let line = prepared("Main", moves, Color::White);
+        assert!(find_repertoire_deviation(&game, &[short.clone(), line]).is_none());
+    }
+}
+
+#[test]
+fn no_repertoire_wrong_color_unrelated_opening_or_no_owner_gives_no_feedback() {
+    let mut game = reviewed("1. e4 e5 2. Nf3", Color::White);
+    assert!(find_repertoire_deviation(&game, &[]).is_none());
+    let other = prepared("Black", "1. e4 c5", Color::Black);
+    let unrelated = prepared("London", "1. d4 d5 2. Bf4", Color::White);
+    assert!(find_repertoire_deviation(&game, &[other, unrelated]).is_none());
+    game.user_color = None;
+    assert!(
+        find_repertoire_deviation(&game, &[prepared("White", "1. e4 c5", Color::White)]).is_none()
+    );
+}
+
+#[test]
+fn deviation_on_the_first_move_after_transposing_uses_the_side_to_move() {
+    let game = reviewed("1. Nf3 d5 2. d4 e6", Color::Black);
+    let line = prepared("Black", "1. d4 d5 2. Nf3 Nf6", Color::Black);
+    let result = find_repertoire_deviation(&game, &[line]).unwrap();
+    assert_eq!(result.deviation_ply, 4);
+    assert_eq!(result.deviation_by, DeviationBy::User);
+    assert_eq!(result.prepared_moves[0].uci, "g8f6");
 }
