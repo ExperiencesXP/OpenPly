@@ -360,6 +360,7 @@ pub fn run() {
             ipc::practice_mine_repertoire,
             ipc::practice_import_repertoire,
             ipc::practice_repertoires,
+            ipc::practice_add_repertoire_reply,
             ipc::practice_opening_stats,
             ipc::practice_review_move,
             ipc::practice_due_reviews,

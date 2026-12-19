@@ -239,6 +239,41 @@ impl PracticeBackend {
         Ok(self.store().repertoires()?)
     }
 
+    pub fn review_deviation(&self, game: &Game) -> Option<repertoire::RepertoireDeviation> {
+        let color = game.user_color?;
+        match self.store().repertoires_for_color(Some(color)) {
+            Ok(saved) => repertoire::find_repertoire_deviation(game, &saved),
+            Err(error) => {
+                tracing::warn!(%error, "could not load repertoires for review");
+                None
+            }
+        }
+    }
+
+    pub fn add_repertoire_reply(
+        &self,
+        repertoire_id: &str,
+        fen_before: &str,
+        played_uci: &str,
+        reply_uci: &str,
+        deviation_ply: u16,
+    ) -> Result<(), AppError> {
+        let store = self.store();
+        let mut saved = store
+            .get_repertoire(repertoire_id)?
+            .ok_or_else(|| AppError::Invalid(format!("unknown repertoire {repertoire_id}")))?;
+        repertoire::add_repertoire_reply(
+            &mut saved,
+            fen_before,
+            played_uci,
+            reply_uci,
+            deviation_ply,
+        )?;
+        saved.updated_at = crate::now_ms();
+        store.put_repertoire(&saved)?;
+        Ok(())
+    }
+
     pub fn opening_stats(&self, repertoire_id: &str, fen: &str) -> Result<Vec<MoveStat>, AppError> {
         let repertoire = self
             .store()
@@ -512,6 +547,85 @@ mod tests {
         assert_eq!(start.moves[0].uci, "e2e4");
         assert_eq!(start.moves[0].games, 1);
         assert_eq!(practice.repertoires().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn review_and_reply_commands_round_trip_a_repertoire_without_regrading() {
+        use crate::ipc;
+        use serde_json::{Value, json};
+        use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+
+        let (dir, _archive, game, _) = testing::archive_with_analysis();
+        let path = archive_in(dir.path());
+        let practice = Arc::new(PracticeBackend::open(&path).unwrap());
+        let rep = practice
+            .import_repertoire("White", Color::White, "[Event \"Line\"]\n\n1. f3 d5 *", 2)
+            .unwrap();
+        let app = mock_builder()
+            .manage(Arc::new(backend_at(&path)))
+            .manage(practice.clone())
+            .invoke_handler(tauri::generate_handler![
+                ipc::get_bundle,
+                ipc::practice_add_repertoire_reply
+            ])
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let invoke = |cmd: &str, body: Value| {
+            get_ipc_response(
+                &webview,
+                tauri::webview::InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: "http://tauri.localhost".parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<Value>().unwrap())
+        };
+        let review = || invoke("get_bundle", json!({"id": game.id})).unwrap();
+        let before = review();
+        assert_eq!(before["repertoire_deviation"]["deviation_by"], "opponent");
+        let other = invoke(
+            "get_bundle",
+            json!({"id": game.id, "owner_override": "black"}),
+        )
+        .unwrap();
+        assert!(other.get("repertoire_deviation").is_none());
+        let save = |reply: &str| {
+            invoke(
+                "practice_add_repertoire_reply",
+                json!({
+                    "repertoire_id": rep.id, "fen_before": game.moves[0].fen_after,
+                    "played_uci": "e7e5", "reply_uci": reply, "deviation_ply": 2
+                }),
+            )
+        };
+        assert!(save("e7e5").is_err());
+        assert_eq!(practice.repertoires().unwrap(), vec![rep.clone()]);
+        save("g2g4").unwrap();
+        save("g2g4").unwrap();
+        let after = review();
+        assert!(after.get("repertoire_deviation").is_none());
+        assert_eq!(after["analysis"], before["analysis"]);
+        let reopened = PracticeBackend::open(&path).unwrap();
+        let moves = reopened
+            .opening_stats(&rep.id, &game.moves[0].fen_after)
+            .unwrap();
+        assert_eq!(moves.len(), 2);
+        assert_eq!(moves[0].san, "d5");
+        assert_eq!(moves[1].san, "e5");
+        let replies = reopened
+            .opening_stats(&rep.id, &game.moves[1].fen_after)
+            .unwrap();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].san, "g4");
+        assert_eq!((replies[0].games, replies[0].book_weight), (0, 1));
     }
 
     #[test]
