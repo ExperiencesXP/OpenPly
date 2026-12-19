@@ -1,6 +1,5 @@
-import { navTargets, nextTarget } from '../logic/nav';
-import { pliesOfClass } from '../logic/insights';
-import { isSpoilerHidden, totalPlies, userColor } from '../state/selectors';
+import { nextTarget } from '../logic/nav';
+import { isSpoilerHidden, totalPlies, reviewTargets } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
 import { escapeHtml, icons } from './icons';
@@ -36,19 +35,19 @@ export function renderControls(s: AppState): string {
       ${ib('exitSpoilerFree', icons.close(20), 'Exit spoiler-free')}
     </div>`;
   }
-  const targets = navTargets(s.bundle.analysis, s.filter, s.settings.highlight_key_moves_for, userColor(s));
+  const targets = reviewTargets(s);
   const upcoming = nextTarget(targets, s.ply);
   const stack = s.layout.mode === 'stack';
 
+  const filterLabel = s.filter ? (s.filter.cls === 'tricky' ? 'Tricky' : classLabel(s.settings, s.filter.cls)) : '';
   let chip = '';
   if (s.filter) {
-    const all = pliesOfClass(s.bundle.analysis, s.filter.cls, s.filter.color ?? undefined);
-    const idx = all.filter((p) => p <= s.ply).length;
+    const idx = targets.filter((p) => p <= s.ply).length;
     const who = s.filter.color ? (s.filter.color === 'w' ? s.bundle.game.white.name : s.bundle.game.black.name) : 'both sides';
-    chip = `<div class="filter-chip"><span>${escapeHtml(classLabel(s.settings, s.filter.cls))} \u00b7 ${escapeHtml(who)} \u00b7 ${idx}/${all.length}</span><button class="icon-btn" data-action="clearFilter" aria-label="Stop stepping through this class">${icons.close(14)}</button></div>`;
+    chip = `<div class="filter-chip"><span>${escapeHtml(filterLabel)} \u00b7 ${escapeHtml(who)} \u00b7 ${idx}/${targets.length}</span><button class="icon-btn" data-action="clearFilter" aria-label="Stop stepping through this class">${icons.close(14)}</button></div>`;
   }
 
-  const label = s.filter ? `Next ${classLabel(s.settings, s.filter.cls).toLowerCase()}` : stack ? 'Next' : 'Next key move';
+  const label = s.filter ? `Next ${filterLabel.toLowerCase()}` : stack ? 'Next' : 'Next key move';
   const primary =
     upcoming != null
       ? `<button class="btn-primary${stack ? '' : ' wide'}" data-action="nextKey" title="Next key move (\u2193)">${escapeHtml(label)}${icons.keyNext(16)}</button>`

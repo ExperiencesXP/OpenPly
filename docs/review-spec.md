@@ -71,8 +71,14 @@ The Principles extra replaces the old boolean checklist: it is produced by `crat
 ### 2.3 Settings for the review (one panel, gear in the header)
 
 Analysis depth (fast / deep / maximum, plus "Recompute analysis"); arrows (coach / best move / both
-/ off); show class on board; highlight key moves for (me / opponent / both); show time spent per
+/ off); show class on board; pause on chosen move types (my moves only / opponent / both); show time spent per
 move; eval bar location; coach avatar on/off; voice on/off; light/dark theme; class layers (§3.2).
+Next key move (↓), previous key move (↑), Tour and autoplay share the selected stops. Defaults are
+Brilliant, Great, Mistake, Miss and Blunder for both sides. Tricky, Inaccuracy and Book end (the
+last Book move) are optional. A ply meeting several criteria is visited once. Clear all types to
+play through. Selecting a Summary row temporarily overrides both filters. The Tricky stop works
+independently of the display layer.
+
 Grounding: R1 §8, R2 §2.6.
 
 ---
@@ -106,12 +112,14 @@ inclusive" (as in the Criterion column) and documents it.
 
 - **Turning point** (R3's "Critical"): marks the moves where the game was decided; feeds the
   insights engine. Shown as a small marker, not as a 12th class.
-- **Risky**: a move that scores well in the human/reference database but is dubious to the engine
-  (R2 rec 14). Until a reference database exists, the layer uses what the stored analysis knows: an
-  Inaccuracy or Mistake after which the opponent had exactly one good reply (within 0.05 EP of
-  their best) and every other stored reply cost at least 0.10 EP. The move list marks it `!?`, and
-  the coach names the one reply and whether it was found (`ui/src/logic/risky.ts`). It never
-  changes a grade.
+- **Tricky (!?)** marks a Good move, Inaccuracy or Mistake with a single good response in the
+  stored engine lines. The mover starts above 5% and below 95% display EP and retains more than
+  5% against the best reply. Only one distinct reply is within 0.05 EP of best and the next-best
+  costs at least 0.10 EP. The move list and board show a second badge, Summary counts these moves
+  separately and the coach identifies the reply and whether it was played. Historical miss rates
+  count replies other than that move in other archive games or cached Lichess Explorer results.
+  No network lookup is triggered. This layer preserves the grade, accuracy and existing
+  `risky_layer` preference.
 - **Custom labels (decided, Q1):** class names default to chess.com's. The user can rename any
   class in settings (for example Brilliant → "Sigma", Blunder → "Clown"). Labels are display text
   only: criteria, colours, counts and exports always use the canonical class id.

@@ -17,7 +17,7 @@ import {
   tactics,
 } from '../logic/insights';
 import { practicePlan, practicePrompt } from '../logic/practicePlan';
-import { accuracyFor } from '../state/selectors';
+import { accuracyFor, trickyAt, reviewTargets } from '../state/selectors';
 import type { AppState } from '../state/store';
 import type { Controller } from '../state/actions';
 import { ClockStrip, EvalGraph } from './charts';
@@ -108,17 +108,27 @@ function levelLine(level: LevelComparison): string {
 
 function classTable(s: AppState): string {
   const counts = classCounts(s.bundle!.analysis);
-  const rows = MOVE_CLASSES.map((cls) => {
-    const w = counts.w[cls];
-    const b = counts.b[cls];
+  const classes: (MoveClass | 'tricky')[] = [...MOVE_CLASSES];
+  const tricky = { w: 0, b: 0 };
+  if (s.settings.risky_layer) {
+    classes.push('tricky');
+    for (const p of s.bundle!.analysis.plies) {
+      if (trickyAt(s, p)) tricky[p.color]++;
+    }
+  }
+  const rows = classes.map((cls) => {
+    const w = cls === 'tricky' ? tricky.w : counts.w[cls];
+    const b = cls === 'tricky' ? tricky.b : counts.b[cls];
+    const label = cls === 'tricky' ? 'Tricky' : escapeHtml(classLabel(s.settings, cls));
+    const badge = cls === 'tricky' ? '<span class="tricky-badge" title="Also counted in its original class">!?</span>' : classBadge(cls, 22);
     const dim = w + b === 0 ? ' is-zero' : '';
     const cellBtn = (n: number, c: Color) =>
       n > 0
-        ? `<button class="ct-n" data-fk="ct:${cls}:${c}" data-fv="${n}" data-action="classRow" data-cls="${cls}" data-color="${c}" aria-label="${n} ${escapeHtml(classLabel(s.settings, cls))} for ${escapeHtml(sideName(s, c))}, step through">${n}</button>`
+        ? `<button class="ct-n" data-fk="ct:${cls}:${c}" data-fv="${n}" data-action="classRow" data-cls="${cls}" data-color="${c}" aria-label="${n} ${label} for ${escapeHtml(sideName(s, c))}, step through">${n}</button>`
         : `<span class="ct-n is-zero" data-fk="ct:${cls}:${c}" data-fv="0">0</span>`;
     return `<div class="ct-row${dim}" style="--cls:var(--c-${cls})">
-      <span class="ct-label"><button class="ct-name" data-action="classRow" data-cls="${cls}" data-color="" ${w + b === 0 ? 'disabled' : ''}>${escapeHtml(classLabel(s.settings, cls))}</button></span>
-      ${cellBtn(w, 'w')}<span class="ct-ico">${classBadge(cls, 22)}</span>${cellBtn(b, 'b')}
+      <span class="ct-label"><button class="ct-name" data-action="classRow" data-cls="${cls}" data-color="" ${w + b === 0 ? 'disabled' : ''}>${label}</button></span>
+      ${cellBtn(w, 'w')}<span class="ct-ico">${badge}</span>${cellBtn(b, 'b')}
     </div>`;
   }).join('');
   return section(
@@ -235,12 +245,13 @@ function practiceBlock(s: AppState): string {
 
 function keyMomentsBlock(s: AppState): string {
   const km = keyMoments(s.bundle!.analysis);
-  if (km.length === 0) return section('Key moments', '<p class="muted">No key moves in this game.</p>');
+  const stops = reviewTargets(s, null);
+  const actionBtn = stops.length
+    ? `<button class="chip-btn" data-action="tour" data-primary>${icons.play(12)}<span>Take the tour · ${stops.length}</span></button>`
+    : '';
+  if (km.length === 0) return section('Key moments', '<p class="muted">No key moves in this game.</p>', actionBtn);
   const examined = new Set(s.reviewProgress?.examinedPlies ?? []);
   const nextPly = km.find((k) => !examined.has(k.ply))?.ply ?? null;
-  const actionBtn = s.reviewProgress?.status === 'in_review' && nextPly != null
-    ? `<button class="chip-btn" data-action="resumeReview" data-primary>${icons.play(12)}<span>Resume review</span></button>`
-    : `<button class="chip-btn" data-action="tour" data-primary>${icons.play(12)}<span>Take the tour</span></button>`;
   return section(
     'Key moments',
     `<ol class="km">${km
@@ -347,6 +358,9 @@ export class SummaryView {
       s.gameId,
       s.settings.accuracy_method,
       s.settings.class_labels,
+      s.settings.risky_layer,
+      s.settings.pause_on_move_types,
+      s.settings.highlight_key_moves_for,
       s.expanded,
       s.clockOverlay,
       s.retried,

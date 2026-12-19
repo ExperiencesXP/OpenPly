@@ -3,7 +3,7 @@ import type { DrawShape } from '@lichess-org/chessground/draw';
 import { playUci } from '../data/chessutil';
 import type { Arrow, Color, MoveClass } from '../data/types';
 import { activeCandidate } from '../logic/compare';
-import { isSpoilerHidden, isJournalBlind } from './selectors';
+import { isSpoilerHidden, isJournalBlind, trickyAt } from './selectors';
 import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from './store';
@@ -17,7 +17,7 @@ export interface BoardModel {
   movableColor: Color | undefined;
   dests: Map<string, string[]>;
   shapes: DrawShape[];
-  badge: { square: string; cls: MoveClass } | null;
+  badge: { square: string; cls: MoveClass; tricky?: boolean } | null;
   hintSquare: string | null;
   /** Changes whenever the board must be re-synchronised with state after a rejected user move. */
   resetKey: string;
@@ -285,7 +285,9 @@ export function boardModel(s: AppState): BoardModel {
     movableColor: canTryMove ? turnOf(fen) : undefined,
     dests: canTryMove ? destsFor(fen) : new Map<string, string[]>(),
     shapes: [...shapes, ...hoverShapes],
-    badge: s.screen === 'review' && p && !hidden && s.settings.show_class_on_board ? { square: p.uci.slice(2, 4), cls: p.class } : null,
+    badge: s.screen === 'review' && p && !hidden && s.settings.show_class_on_board
+      ? { square: p.uci.slice(2, 4), cls: p.class, ...(trickyAt(s, p) ? { tricky: true } : {}) }
+      : null,
     resetKey,
   };
 }

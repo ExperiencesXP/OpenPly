@@ -82,6 +82,8 @@ pub struct ArchiveExplorer {
     pub book_moves: Vec<BookMove>,
     pub own_games: Vec<ExplorerGame>,
     pub moves: Vec<ArchiveMove>,
+    /// Already available locally. Reading the archive never triggers an Explorer request.
+    pub cached_lichess: Option<RemoteExplorer>,
 }
 
 #[derive(Debug)]
@@ -214,6 +216,7 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
         fen: normalized,
         own_games,
         moves,
+        cached_lichess: None,
     })
 }
 
@@ -439,6 +442,11 @@ impl OpeningExplorerClient {
                 .insert(key, explorer.clone());
             return Ok(explorer);
         }
+    }
+
+    /// Read previously requested Lichess results without making a network request.
+    pub fn cached_lichess(&self, fen: &str) -> Option<RemoteExplorer> {
+        self.cached(&(ExplorerDatabase::Lichess, normalize_fen(fen)))
     }
 
     fn cached(&self, key: &(ExplorerDatabase, String)) -> Option<RemoteExplorer> {

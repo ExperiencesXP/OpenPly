@@ -315,6 +315,7 @@ export interface ArchiveExplorer {
   book_moves?: { san: string; uci: string }[];
   own_games: ExplorerGame[];
   moves: ArchiveMove[];
+  cached_lichess?: RemoteExplorer | null;
 }
 
 export interface RemoteMove {

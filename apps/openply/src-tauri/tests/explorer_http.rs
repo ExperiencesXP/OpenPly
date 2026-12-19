@@ -73,6 +73,7 @@ async fn lichess_games_need_a_token_and_bearer_auth_stays_on_that_host() {
         .await
         .unwrap();
     assert!(anonymous.requires_token);
+    assert!(client.cached_lichess(START_FEN).is_none());
     assert!(anonymous.moves.is_empty());
     assert_eq!(
         server.targets().len(),
@@ -85,6 +86,10 @@ async fn lichess_games_need_a_token_and_bearer_auth_stays_on_that_host() {
         .await
         .unwrap();
     assert!(!authenticated.requires_token);
+    let cached = client.cached_lichess(START_FEN).unwrap();
+    assert!(cached.cached);
+    assert_eq!(cached.moves, authenticated.moves);
+    assert!(client.cached_lichess(AFTER_E4).is_none());
     assert_eq!(server.targets().len(), 1);
     assert!(server.targets()[0].starts_with("/lichess?"));
     assert!(server.targets()[0].contains("variant=standard"));

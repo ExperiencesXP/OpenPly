@@ -19,6 +19,14 @@ describe('navigation targets on game-1', async () => {
     expect(navTargets(b.analysis, { cls: 'blunder', color: 'w' }, 'both', null)).toEqual([23, 29]);
     expect(navTargets(b.analysis, { cls: 'blunder', color: null }, 'both', null)).toEqual([8, 23, 26, 29]);
   });
+  it('combines the last book move, inaccuracies and Tricky once each, in order', () => {
+    const t = navTargets(b.analysis, null, 'both', 'b', ['book_end', 'inaccuracy', 'tricky'], b.positions);
+    expect(t).toEqual([7, 11, 17, 25, 28, 31]);
+    expect(navTargets(b.analysis, null, 'me', 'b', ['tricky'], b.positions)).toEqual([28]);
+    expect(navTargets(b.analysis, null, 'opponent', 'b', ['tricky'], b.positions)).toEqual([25]);
+    expect(navTargets(b.analysis, null, 'both', 'b', [])).toEqual([]);
+    expect(navTargets(b.analysis, { cls: 'tricky', color: 'w' }, 'me', 'b', [], b.positions)).toEqual([25]);
+  });
   it('steps forward and back', () => {
     const t = [8, 9, 20];
     expect(nextTarget(t, 0)).toBe(8);

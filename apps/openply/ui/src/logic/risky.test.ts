@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MoveClass, PlyAnalysis, PlyPosition } from '../data/types';
-import { riskyMove, riskyMoves } from './risky';
+import type { ArchiveExplorer } from '../data/appTypes';
+import { replySamples, riskyMove, riskyMoves, trickyMove } from './risky';
 
-const ply = (n: number, cls: MoveClass, uci = 'e2e4'): PlyAnalysis => ({ ply: n, class: cls, uci }) as PlyAnalysis;
+const ply = (n: number, cls: MoveClass, uci = 'e2e4'): PlyAnalysis => ({ ply: n, class: cls, uci, ep_before: 0.5 }) as PlyAnalysis;
 
 function replies(n: number, cps: [string, number][]): PlyPosition {
   return {
@@ -16,7 +17,33 @@ function replies(n: number, cps: [string, number][]): PlyPosition {
   };
 }
 
-describe('riskyMove', () => {
+describe('Tricky (!?)', () => {
+  it.each(['good', 'inaccuracy', 'mistake'] as const)('adds a layer to %s without changing the grade', (cls) => {
+    const p = ply(1, cls);
+    const reply = replies(2, [['d7d5', -80], ['e7e6', 150], ['g8f6', -120]]);
+    expect(trickyMove(p, reply, null)).toMatchObject({ refutationUci: 'e7e6', found: null });
+    expect(p.class).toBe(cls);
+    // A close third line invalidates the apparent trap even if line two loses badly.
+    expect(trickyMove(p, replies(2, [['e7e6', 150], ['d7d5', -80], ['g8f6', 130]]), null)).toBeNull();
+  });
+
+  it('requires two distinct moves and at least 0.10 EP between them', () => {
+    const p = ply(1, 'good');
+    expect(trickyMove(p, replies(2, [['e7e6', 150], ['e7e6', -80]]), null)).toBeNull();
+    const at = (cp: number) => trickyMove(p, replies(2, [['e7e6', cp], ['d7d5', 0]]), null);
+    expect(at(110)).toBeNull();
+    expect(at(111)?.trapGap).toBeGreaterThan(0.10);
+    expect(at(Math.log(1.5) / 0.00368208)?.trapGap).toBeCloseTo(0.10);
+  });
+
+  it('excludes already decided games and hopeless tries', () => {
+    const p = ply(1, 'mistake');
+    for (const ep_before of [0, 0.05, 0.95, 1]) {
+      expect(trickyMove({ ...p, ep_before }, replies(2, [['e7e6', 150], ['d7d5', -80]]), null)).toBeNull();
+    }
+    expect(trickyMove(p, replies(2, [['e7e6', 950], ['d7d5', -80]]), null)).toBeNull();
+  });
+
   it('marks a dubious move that left the opponent one good reply, and whether it was found', () => {
     const reply = replies(2, [['e7e6', 150], ['d7d5', -80], ['g8f6', -120]]);
     const missed = riskyMove(ply(1, 'inaccuracy'), reply, ply(2, 'mistake', 'd7d5'))!;
@@ -40,5 +67,25 @@ describe('riskyMove', () => {
     const found = riskyMoves(plies, positions);
     expect([...found.keys()]).toEqual([1]);
     expect(found.get(1)!.found).toBe(true);
+  });
+});
+
+describe('human evidence', () => {
+  it('uses only other archive replies and avoids guessing about truncated Lichess results', () => {
+    const data = {
+      moves: [
+        { uci: 'e7e6', games: 1, game_ids: ['a'] },
+        { uci: 'd7d5', games: 3, game_ids: ['b', 'c', 'current'] },
+      ],
+      cached_lichess: {
+        database: 'lichess', cached: true, white: 6, black: 2, draws: 2,
+        moves: [{ uci: 'e7e6', white: 2, black: 1, draws: 1 }],
+      },
+    } as ArchiveExplorer;
+    expect(replySamples(data, 'current', 'e7e6')).toEqual([
+      { source: 'Archive', missed: 2, total: 3 },
+      { source: 'Lichess', missed: 6, total: 10 },
+    ]);
+    expect(replySamples({ ...data, moves: [] }, 'current', 'g8f6')).toEqual([]);
   });
 });

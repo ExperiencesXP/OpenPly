@@ -1178,7 +1178,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
       last_played: group.last_played === Number.MIN_SAFE_INTEGER ? null : group.last_played,
     }));
     moves.sort((a, b) => b.games - a.games || (b.last_played ?? -1) - (a.last_played ?? -1) || a.san.localeCompare(b.san));
-    return { fen, opening: previewOpeningAt(fen), own_games: ownGames, moves };
+    const lichess = this.explorerCache.get(`lichess|${fen}`);
+    return { fen, opening: previewOpeningAt(fen), own_games: ownGames, moves,
+      cached_lichess: lichess ? { ...lichess, cached: true } : null };
   }
 
   async openingExplorer(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer> {

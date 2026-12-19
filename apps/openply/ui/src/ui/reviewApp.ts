@@ -211,8 +211,10 @@ export class ReviewApp {
       (msg) => this.store.set({ toast: msg }),
     );
     this.openingHeader = new OpeningHeader(this.$('openingHeader'));
-    this.openingExplorer = new OpeningExplorer(this.$('openingExplorer'), this.source, async (token) =>
-      this.ctl.updateSettings({ lichess_explorer_token: token }),
+    this.openingExplorer = new OpeningExplorer(
+      this.$('openingExplorer'), this.source,
+      (token) => this.ctl.updateSettings({ lichess_explorer_token: token }),
+      (fen, data) => void this.ctl.loadTrickySamples({ fen, data }),
     );
 
     this.bindEvents();
@@ -574,9 +576,14 @@ export class ReviewApp {
     const key = s.settingsOpen ? JSON.stringify([rest, Object.keys(s.settings.class_labels).sort().join(','), !!s.bundle, this.ctl.voice.voices().length, this.ctl.voice.menu().neural]) : '';
     if (key === this.lastSettingsKey) return;
     this.lastSettingsKey = key;
+    const scroll = host.querySelector('.drawer-body')?.scrollTop ?? 0;
+    const focused = host.querySelector<HTMLInputElement>('[data-action="pauseType"]:focus')?.value;
     host.innerHTML = s.settingsOpen ? renderSettings(s, this.ctl.voice.menu()) : '';
     host.classList.toggle('is-open', s.settingsOpen);
-    if (s.settingsOpen) host.querySelector<HTMLElement>('.drawer')?.focus();
+    if (s.settingsOpen) {
+      host.querySelector<HTMLElement>('.drawer-body')!.scrollTop = scroll;
+      host.querySelector<HTMLElement>(focused ? `[data-action="pauseType"][value="${focused}"]` : '.drawer')?.focus({ preventScroll: true });
+    }
   }
 
   /* ----------------------------------------------------------------- events */
@@ -688,11 +695,11 @@ export class ReviewApp {
       case 'resumeReview': ctl.resumeReview(); break;
       case 'markReviewed': ctl.markReviewed(); break;
       case 'resetReviewProgress': ctl.resetReviewProgress(); break;
-      case 'tour': ctl.startReview(null); break;
+      case 'tour': ctl.startTour(); break;
       case 'backSummary': ctl.backToSummary(); break;
       case 'clearFilter': ctl.clearFilter(); break;
       case 'classRow': {
-        const cls = d['cls'] as (typeof MOVE_CLASSES)[number];
+        const cls = d['cls'] as (typeof MOVE_CLASSES)[number] | 'tricky';
         ctl.startReview({ cls, color: (d['color'] as 'w' | 'b') || null });
         break;
       }

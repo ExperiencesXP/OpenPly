@@ -6,6 +6,7 @@ import type {
   QueueSnapshot,
   ReviewTablebaseReport,
 } from '../data/appTypes';
+import type { ReplySample } from '../logic/risky';
 import type { NavFilter } from '../logic/nav';
 import type { LayoutMetrics } from '../logic/layout';
 import type { BranchFeedback } from '../logic/branch';
@@ -224,6 +225,8 @@ export interface AppState {
   toast: string | null;
   /** The owner's own history at this game's speed (habits, usual level); null until loaded. */
   personal: PersonalContext | null;
+  /** Historical replies keyed by resulting FEN and refutation, scoped to the open game. */
+  trickySamples: Record<string, ReplySample[] | null>;
   /** "Add to training" results this session, by `gameId:ply`; `busy` while a request runs. */
   training: Record<string, TrainingStatus | 'busy'>;
   /** Review across games: the running session (kept while its games open) and its setup panel. */
@@ -285,6 +288,7 @@ export function initialState(width: number, height: number): AppState {
     expanded: {},
     toast: null,
     personal: null,
+    trickySamples: {},
     training: {},
     session: null,
     sessionSetup: { open: false, spec: { kind: 'blunders', scope: 'recent' }, loading: false, error: null },

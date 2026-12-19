@@ -1,4 +1,4 @@
-import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
+import { DEFAULT_CLASS_LABELS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
 import type { Controller } from '../state/actions';
@@ -35,6 +35,22 @@ export function row(label: string, control: string, hint = ''): string {
   return `<div class="set-row is-stack"><div class="set-text"><span class="set-label">${escapeHtml(label)}</span>${hint ? `<span class="set-hint">${escapeHtml(hint)}</span>` : ''}</div>${control}</div>`;
 }
 
+function pauseSettings(st: ReviewSettings): string {
+  const selected: readonly PauseType[] = st.pause_on_move_types ?? DEFAULT_PAUSE_TYPES;
+  const boxes = PAUSE_TYPES.map((type) => {
+    const label = type === 'book_end' ? 'Book end' : type === 'tricky' ? 'Tricky (!?)' : DEFAULT_CLASS_LABELS[type];
+    return `<label><input type="checkbox" data-action="pauseType" value="${type}" ${selected.includes(type) ? 'checked' : ''}> ${label}</label>`;
+  }).join('');
+  return row('Pause on chosen move types', `
+    <div class="pause-types" role="group" aria-label="Pause on chosen move types">${boxes}</div>
+    ${seg(st, 'highlight_key_moves_for', [
+      { value: 'me', label: 'My moves only' },
+      { value: 'opponent', label: 'Opponent' },
+      { value: 'both', label: 'Both' },
+    ], 'Pause and highlight moves for')}`,
+    'Next key move (↓), previous (↑), Tour and autoplay use these stops. Book end marks the last book move. Clear all to play through.');
+}
+
 export function boardCoachSection(st: ReviewSettings): string {
   const norm: ReviewSettings = {
     ...st,
@@ -50,11 +66,7 @@ export function boardCoachSection(st: ReviewSettings): string {
       { value: 'off', label: 'Off' },
     ], 'Arrows'), 'Green is the better move, red a threat, orange the main idea, blue the opponent\u2019s plan.')}
     ${toggle(norm, 'show_class_on_board', 'Show class on board', 'A badge on the square the piece moved to.')}
-    ${row('Highlight key moves for', seg(norm, 'highlight_key_moves_for', [
-      { value: 'both', label: 'Both' },
-      { value: 'me', label: 'Me' },
-      { value: 'opponent', label: 'Opponent' },
-    ], 'Highlight key moves for'), 'Also decides which moves Next key move visits.')}
+    ${pauseSettings(norm)}
     ${toggle(norm, 'show_time_per_move', 'Show time spent per move', 'Think time and the gap to an even pace.')}
     ${row('Eval bar location', seg(norm, 'eval_bar_location', [
       { value: 'auto', label: 'Auto' },
@@ -129,7 +141,7 @@ export function layersSection(st: ReviewSettings): string {
   return `<section>
     <h3>Class layers</h3>
     ${toggle(st, 'turning_point_layer', 'Turning points', 'Marks the moves where the game was decided.')}
-    ${toggle(st, 'risky_layer', 'Risky moves', 'Marks dubious moves that left the opponent only one good reply, and whether they found it.')}
+    ${toggle(st, 'risky_layer', 'Tricky (!?)', 'Show moves that left just one good reply and whether it was found. Accuracy stays the same. Tricky stops can be selected independently.')}
   </section>`;
 }
 
@@ -172,6 +184,13 @@ export function handleSettingsAction(ctl: Controller, el: HTMLElement, root: Par
   const d = el.dataset;
   const st = ctl.store.state.settings;
   switch (d['action']) {
+    case 'pauseType': {
+      const input = el as HTMLInputElement;
+      const selected: readonly PauseType[] = st.pause_on_move_types ?? DEFAULT_PAUSE_TYPES;
+      const types = PAUSE_TYPES.filter((type) => type === input.value ? input.checked : selected.includes(type));
+      void ctl.updateSettings({ pause_on_move_types: types });
+      return true;
+    }
     case 'set': {
       const key = d['key'] as keyof ReviewSettings;
       void ctl.updateSettings({ [key]: d['value'] as ArrowMode } as Partial<ReviewSettings>);

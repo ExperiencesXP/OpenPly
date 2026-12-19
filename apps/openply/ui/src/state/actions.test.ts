@@ -11,6 +11,7 @@ import { LiveModel } from './live';
 import { cloudGradeAt, displayPlies, displayedScore, fenAtPly, isGraded, totalPlies } from './selectors';
 import { Store, initialState } from './store';
 import { renderCoach } from '../ui/coach';
+import { boardBadge } from '../ui/boardBadge';
 
 describe('Controller navigation scheduling', () => {
   let bundle: ReviewBundle;
@@ -92,6 +93,84 @@ describe('Controller navigation scheduling', () => {
     expect(store.state.screen).toBe('review');
     expect(store.state.ply).toBe(0);
     expect(store.state.filter).toBeNull();
+  });
+
+  it('uses the same custom stops for Tour, keyboard stepping and autoplay', async () => {
+    vi.stubGlobal('window', globalThis);
+    store.set({ screen: 'summary', settings: { ...store.state.settings, pause_on_move_types: ['tricky'] } });
+    ctl.startTour();
+    expect(store.state.ply).toBe(25);
+    ctl.handleKey('nextKey');
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.state.ply).toBe(28);
+    ctl.handleKey('prevKey');
+    await vi.advanceTimersByTimeAsync(16);
+    expect(store.state.ply).toBe(25);
+    ctl.toggleAutoplay();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.state).toMatchObject({ ply: 28, autoplay: false });
+    ctl.toggleAutoplay();
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(store.state).toMatchObject({ ply: 29, autoplay: true });
+    ctl.stopAutoplay();
+  });
+
+  it('pauses narrated autoplay on a selected move without cutting off its card', async () => {
+    vi.stubGlobal('window', globalThis);
+    store.set({ ply: 6, settings: { ...store.state.settings, voice: true, pause_on_move_types: ['book_end'] } });
+    Object.defineProperty(ctl.voice, 'supported', { get: () => true });
+    vi.spyOn(ctl.voice, 'onIdle').mockImplementation((cb) => cb());
+    const speak = vi.spyOn(ctl.voice, 'speakNote').mockImplementation(() => undefined);
+    const cancel = vi.spyOn(ctl.voice, 'cancel').mockImplementation(() => undefined);
+    ctl.toggleAutoplay();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.state).toMatchObject({ ply: 7, autoplay: false });
+    expect(speak.mock.calls[0]?.[0].ply).toBe(7);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('shows the Tricky badge and local evidence only when enabled, without a remote lookup', async () => {
+    const archive = vi.fn(async () => ({
+      fen: bundle.positions[24]!.fen_after, opening: null, own_games: [],
+      moves: [{ uci: 'e7e6', san: 'e6', games: 1, game_ids: ['other'], wins: 1, losses: 0, draws: 0, score: 1, last_played: null }],
+    }));
+    source.archiveOpeningExplorer = archive;
+    source.openingExplorer = vi.fn();
+    ctl.startReview(null, 25);
+    await Promise.resolve();
+    expect(archive).not.toHaveBeenCalled();
+    expect(boardModel(store.state).badge?.tricky).toBeUndefined();
+    store.set({ settings: { ...store.state.settings, risky_layer: true } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(archive).toHaveBeenCalledExactlyOnceWith(bundle.positions[24]!.fen_after);
+    expect(source.openingExplorer).not.toHaveBeenCalled();
+    const board = boardModel(store.state);
+    expect(board.badge).toMatchObject({ cls: 'inaccuracy', tricky: true });
+    expect(boardBadge(board.badge, board.orientation)).toContain('tricky-badge');
+    const { html } = renderCoach(store.state, false, false);
+    expect(html).toContain('Tricky');
+    expect(html).toContain('…e6');
+    expect(html).toContain('Black missed it');
+    expect(html).toContain('0% of the time (0/1)');
+
+    // A user-initiated Explorer lookup can supply more evidence for the open card.
+    const data = await archive();
+    await ctl.loadTrickySamples({ fen: data.fen, data: { ...data, cached_lichess: {
+      database: 'lichess', fen: data.fen, cached: true, requires_token: false, opening: null,
+      white: 2, draws: 1, black: 1,
+      moves: [{ uci: 'e7e6', san: 'e6', average_rating: null, opening: null, white: 1, draws: 0, black: 0 }],
+    } } });
+    expect(renderCoach(store.state).html).toContain('Lichess players missed it 75% of the time (3/4)');
+  });
+
+  it('keeps the engine explanation if optional reply history fails', async () => {
+    source.archiveOpeningExplorer = vi.fn().mockRejectedValue(new Error('unavailable'));
+    store.set({ ply: 28, settings: { ...store.state.settings, risky_layer: true } });
+    await vi.advanceTimersByTimeAsync(0);
+    const { html } = renderCoach(store.state, false, false);
+    expect(html).toContain('White missed it');
+    expect(html).not.toContain('Archive players');
+    expect(source.archiveOpeningExplorer).toHaveBeenCalledTimes(1);
   });
 
   it('a filtered tour still opens on the first matching move', () => {

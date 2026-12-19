@@ -14,5 +14,6 @@ export function boardBadge(badge: BoardModel['badge'], orientation: Color): stri
   if (!badge) return '';
   const { x, y } = squarePercent(badge.square, orientation);
   const edges = `${x >= 87.5 ? ' edge-r' : ''}${y <= 0 ? ' edge-t' : ''}`;
-  return `<div class="board-badge${edges}" style="left:${x + 12.5}%;top:${y}%">${classBadge(badge.cls, 28)}</div>`;
+  const tricky = badge.tricky ? '<span class="tricky-badge" title="Tricky">!?</span>' : '';
+  return `<div class="board-badge${edges}" style="left:${x + 12.5}%;top:${y}%">${classBadge(badge.cls, 28)}${tricky}</div>`;
 }

@@ -101,6 +101,7 @@ export class OpeningExplorer {
     private readonly host: HTMLElement,
     private readonly source: AppSource,
     private readonly saveToken: (token: string) => Promise<boolean>,
+    private readonly onReplies?: (fen: string, data: ArchiveExplorer) => void,
   ) {}
 
   update(input: Update): void {
@@ -172,9 +173,13 @@ export class OpeningExplorer {
       this.remoteError = error instanceof Error ? error.message : String(error);
       this.paint();
     });
-    await Promise.allSettled([local, remote]);
+    const [archive, explorer] = await Promise.allSettled([local, remote]);
     if (ticket !== this.version) return;
     this.loading = false;
+    if (archive.status === 'fulfilled' && explorer.status === 'fulfilled' &&
+        explorer.value.database === 'lichess' && !explorer.value.requires_token) {
+      this.onReplies?.(fen, { ...archive.value, cached_lichess: explorer.value });
+    }
     this.paint();
   }
 

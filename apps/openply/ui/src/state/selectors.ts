@@ -1,4 +1,5 @@
-import { riskyMove, type RiskyMove } from '../logic/risky';
+import { navTargets } from '../logic/nav';
+import { trickyMove, type TrickyMove } from '../logic/risky';
 import { Chess } from 'chess.js';
 import { accuracyReports } from '../data/derive';
 import { accuracyReportFor } from '../logic/accuracy';
@@ -101,9 +102,15 @@ export function trainingKey(gameId: string, ply: number): string {
   return `${gameId}:${ply}`;
 }
 
-/** The Risky layer's verdict on move `p` (logic/risky.ts), from the reply position after it. */
-export function riskyAt(s: AppState, p: PlyAnalysis): RiskyMove | null {
-  return riskyMove(p, plyPosition(s, p.ply + 1), s.bundle?.analysis.plies[p.ply] ?? null);
+export function reviewTargets(s: AppState, filter = s.filter): number[] {
+  if (!s.bundle || isSpoilerHidden(s)) return [];
+  return navTargets(s.bundle.analysis, filter, s.settings.highlight_key_moves_for, s.bundle.game.user_color,
+    s.settings.pause_on_move_types, s.bundle.positions);
+}
+
+export function trickyAt(s: AppState, p: PlyAnalysis): TrickyMove | null {
+  if (!s.settings.risky_layer || isSpoilerHidden(s)) return null;
+  return trickyMove(p, plyPosition(s, p.ply + 1), s.bundle?.analysis.plies[p.ply] ?? null);
 }
 
 export function plyNote(s: AppState, ply = s.ply): CoachNote | null {
