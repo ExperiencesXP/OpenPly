@@ -26,10 +26,8 @@ import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, renderOpeningResults, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml } from './icons';
-import { CoachChatDrawer } from './coachChat';
-import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 import { scrollBehavior } from './motion';
-import { formatNumber } from '../i18n';
+import { formatNumber, onLocaleChange, t as tr } from '../i18n';
 
 interface Deps {
   source: AppSource;
@@ -39,8 +37,6 @@ interface Deps {
   getAccuracyMethod(): AccuracyMethod;
   getClassLabels(): ReviewSettings['class_labels'];
   updateAccuracyMethod(method: AccuracyMethod): Promise<boolean>;
-  /** Current settings: the opt-in Ask Coach drawer shows only when Coach AI is configured. */
-  getSettings?(): ReviewSettings;
 }
 
 /** Reports older than this are recomputed when the screen is shown again. */
@@ -93,9 +89,6 @@ export class InsightsView {
   /** The section the reader is in; the sidebar highlights it. */
   private section: string | null = null;
   private scrollFrame: number | null = null;
-  private chat: CoachChatState = emptyCoachChat();
-  private chatDrawer: CoachChatDrawer | null = null;
-  private chatToken = 0;
 
   private els!: { head: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
@@ -105,6 +98,13 @@ export class InsightsView {
   ) {
     this.accuracyMethod = deps.getAccuracyMethod();
     this.build();
+    onLocaleChange(() => {
+      this.host.querySelector('#insTitle')!.textContent = tr('nav.insights');
+      this.els.filters.setAttribute('aria-label', tr('insights.filters'));
+      this.els.filters.innerHTML = renderFilters(this.filters);
+      this.paintAccuracyMethod();
+      if (this.active) this.render();
+    });
     deps.live.on((p) => this.onProgress(p));
   }
 
@@ -113,29 +113,16 @@ export class InsightsView {
   private build(): void {
     this.host.innerHTML = `
       <header class="view-head ins-head">
-        <div class="vh-title"><h1 id="insTitle" tabindex="-1">Insights</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
+        <div class="vh-title"><h1 id="insTitle" tabindex="-1">${tr('nav.insights')}</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
       </header>
       <div class="ins-tools" id="insTools">
-        <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="Filters"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
+        <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="${tr('insights.filters')}"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
       </div>
-      <div class="ins-coach-chat" id="insCoachChat"></div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
     this.els = { head: q('.ins-head'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), analysed: q('#insAnalysed'), body: q('#insBody') };
     this.host.setAttribute('aria-labelledby', 'insTitle');
-    this.chatDrawer = new CoachChatDrawer(
-      q('#insCoachChat'),
-      {
-        toggle: (open) => this.setChat({ ...this.chat, open }),
-        ask: (question) => void this.askCoach(question),
-        clear: () => {
-          this.chatToken++;
-          this.setChat(resetCoachChatMessages(this.chat));
-        },
-      },
-      { scope: 'archive', placeholder: 'Ask about your games, e.g. “What should I work on first?”' },
-    );
     this.els.filters.innerHTML = renderFilters(this.filters);
     this.paintAccuracyMethod();
 
@@ -168,7 +155,6 @@ export class InsightsView {
   setActive(active: boolean): void {
     this.active = active;
     if (!active) return;
-    this.paintChat();
     if (!this.report && !this.loading) void this.load();
     else if (this.dirty || Date.now() - this.loadedAt > STALE_MS) void this.load();
     else this.render();
@@ -182,41 +168,6 @@ export class InsightsView {
 
   focusTitle(): void {
     this.host.querySelector<HTMLElement>('#insTitle')?.focus({ preventScroll: true });
-  }
-
-  /* --------------------------------------------------------------- Ask Coach */
-
-  private setChat(next: CoachChatState): void {
-    this.chat = next;
-    this.paintChat();
-  }
-
-  private paintChat(): void {
-    const settings = this.deps.getSettings?.();
-    if (!this.chatDrawer || !settings) return;
-    this.chatDrawer.update(this.chat, settings, !!this.deps.source.coachChat);
-  }
-
-  /** Archive-level chat: the shell grounds it in this filter's established claims and game briefs. */
-  private async askCoach(question: string): Promise<void> {
-    const text = question.trim();
-    if (!text || this.chat.busy || !this.deps.source.coachChat) return;
-    const history = chatHistory(this.chat);
-    const ticket = ++this.chatToken;
-    this.setChat(pushUserTurn(this.chat, text));
-    try {
-      const reply = await this.deps.source.coachChat({
-        scope: 'archive',
-        insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
-        history,
-        question: text,
-      });
-      if (ticket !== this.chatToken) return;
-      this.setChat(pushAssistantTurn(this.chat, reply));
-    } catch (e) {
-      if (ticket !== this.chatToken) return;
-      this.setChat(failCoachTurn(this.chat, e instanceof Error ? e.message : String(e)));
-    }
   }
 
   /* -------------------------------------------------------------------- data */
@@ -307,7 +258,7 @@ export class InsightsView {
     const count = this.host.querySelector<HTMLElement>('#insCount');
     if (count) {
       const r = this.report;
-      count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? 'game' : 'games'}` : '';
+      count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? tr('insights.game') : tr('insights.games')}` : '';
     }
     this.host.querySelector<HTMLElement>('#insTools')?.toggleAttribute('hidden', s.kind === 'empty-archive');
     this.paintAccuracyMethod();
@@ -360,13 +311,13 @@ export class InsightsView {
         width,
         height: width < 520 ? 200 : 232,
         fmtY: (v) => (accuracy ? `${Math.round(v)}` : `${Math.round(v)}`),
-        label: accuracy ? 'Accuracy per game over time' : 'Rating over time',
+        label: accuracy ? tr('insights.accuracyPerGameOverTime') : tr('insights.ratingOverTime'),
         active,
         ...(accuracy ? { yMax: 100 } : {}),
       });
       frame.innerHTML = draw.svg;
       host.tabIndex = 0;
-      host.setAttribute('aria-label', `${accuracy ? 'Accuracy' : 'Rating'} chart. Arrow keys move between games, Enter pins the tooltip. Enter on the widget opens the game.`);
+      host.setAttribute('aria-label', tr('insights.chartArrowKeysMoveBetween', { value: accuracy ? tr('summary.accuracy') : tr('insights.rating') }));
       let state = this.chartStates[id];
       if (state.index != null && state.index >= draw.points.length) {
         state = { ...initialChartInteraction };
@@ -463,8 +414,8 @@ export class InsightsView {
     const brief = this.report?.games[p.gameId];
     const game = brief ? briefLabel(brief, p.gameId) : p.gameId;
     const accuracy = chart.id === 'accuracy';
-    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? `average ${p.rolling.toFixed(1)}%` : `average ${Math.round(p.rolling)}`}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? 'Pinned · click the chart to unpin' : 'Click the chart to pin'}</small><small class="ins-tip-go">Open game in Review</small>`;
-    tip.setAttribute('aria-label', `Open ${game} in Review`);
+    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? tr('insights.averagePercent', { value: p.rolling.toFixed(1) }) : tr('insights.average', { value: Math.round(p.rolling) })}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? tr('insights.unpinChart') : tr('insights.clickTheChartToPin')}</small><small class="ins-tip-go">${tr('insights.openGameInReview')}</small>`;
+    tip.setAttribute('aria-label', tr('insights.openInReview', { game }));
     tip.hidden = false;
     const w = chart.host.clientWidth;
     const tw = tip.offsetWidth;
@@ -610,7 +561,7 @@ export class InsightsView {
       case 'train-position': {
         const position = this.report?.recurring_positions?.find((item) => item.fen === el.dataset['fen']);
         if (position) this.train({
-          title: 'Recurring position',
+          title: tr('insights.recurringPosition'),
           position: { fen: position.fen, color: position.fen.split(' ')[1] === 'b' ? 'b' : 'w' },
           gameIds: position.choices.flatMap((choice) => choice.examples.map((example) => example.game_id)),
         });
@@ -642,6 +593,15 @@ export class InsightsView {
         break;
       case 'toggle-brilliants':
         this.toggle('brilliants:all');
+        break;
+      case 'toggle-motif':
+        this.toggle(`motif:${el.dataset['key']}`);
+        break;
+      case 'toggle-ladder':
+        this.toggle(`ladder:${el.dataset['key']}`);
+        break;
+      case 'toggle-band':
+        this.toggle(`band:${el.dataset['key']}`);
         break;
       case 'claim-filter':
         this.claimFilter = (el.dataset['filter'] as ClaimFilter) ?? 'all';
@@ -744,7 +704,7 @@ export class InsightsView {
       },
     );
     this.queue.start();
-    this.deps.toast(`Analysing ${formatNumber(ids.length)} ${ids.length === 1 ? 'game' : 'games'} in the background`);
+    this.deps.toast(tr('insights.analysingInTheBackground', { length: formatNumber(ids.length), value: ids.length === 1 ? tr('insights.game') : tr('insights.games') }));
   }
 
   private onProgress(p: AnalysisProgress): void {

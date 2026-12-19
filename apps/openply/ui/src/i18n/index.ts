@@ -1,6 +1,9 @@
 export {
   DEFAULT_LOCALE,
   documentLanguage,
+  languages,
+  languageChoice,
+  setLanguage,
   formatDateTime,
   formatDayMonth,
   formatDecimal,

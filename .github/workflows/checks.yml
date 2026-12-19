@@ -188,3 +188,10 @@ jobs:
           cache-dependency-path: tools/ci/requirements.txt
       - run: python -m pip install -r tools/ci/requirements.txt
       - run: bash tools/ci/test-python.sh python
+      - name: Verify all-class parity against the reviewed position baseline
+        run: python tools/openply-parity/tools/benchmark.py --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grading-parity
+          path: target/parity/report.*

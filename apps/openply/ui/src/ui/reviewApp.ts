@@ -1,3 +1,4 @@
+import { onLocaleChange } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import type { ExplorerDatabase } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
@@ -234,6 +235,7 @@ export class ReviewApp {
 
     this.bindEvents();
     this.store.subscribe((s) => this.render(s));
+    onLocaleChange(() => this.render(this.store.state));
     this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(this.host);
     this.onResize();

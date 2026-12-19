@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { DEFAULT_CLASS_LABELS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
@@ -58,31 +59,36 @@ export function boardCoachSection(st: ReviewSettings): string {
     game_owner_scope: st.game_owner_scope ?? 'archive',
   };
   return `<section>
-    <h3>Board and coach</h3>
-    ${row('Arrows', seg(norm, 'arrows', [
-      { value: 'both', label: 'Both' },
-      { value: 'coach', label: 'Coach' },
-      { value: 'best', label: 'Best move' },
-      { value: 'off', label: 'Off' },
-    ], 'Arrows'), 'Green is the better move, red a threat, orange the main idea, blue the opponent\u2019s plan.')}
-    ${toggle(norm, 'show_class_on_board', 'Show class on board', 'A badge on the square the piece moved to.')}
+    <h3>${tr('settings.boardAndCoach')}</h3>
+    ${row(tr('settings.arrows'), seg(norm, 'arrows', [
+      { value: 'both', label: tr('settings.both') },
+      { value: 'coach', label: tr('settings.coach') },
+      { value: 'best', label: tr('settings.bestMove') },
+      { value: 'off', label: tr('settings.off') },
+    ], tr('settings.arrows')), tr('settings.greenIsTheBetterMove'))}
+    ${toggle(norm, 'show_class_on_board', tr('settings.showClassOnBoard'), tr('settings.aBadgeOnTheSquare'))}
     ${pauseSettings(norm)}
-    ${toggle(norm, 'show_time_per_move', 'Show time spent per move', 'Think time and the gap to an even pace.')}
-    ${row('Eval bar location', seg(norm, 'eval_bar_location', [
-      { value: 'auto', label: 'Auto' },
-      { value: 'left', label: 'Left' },
-      { value: 'right', label: 'Right' },
-    ], 'Eval bar location'), 'Auto: right of the board on wide windows, left on narrow ones.')}
-    ${toggle(norm, 'coach_avatar', 'Coach avatar')}
-    ${row('Coach refers to players as', seg(norm, 'coach_addressing', [
-      { value: 'you', label: 'You' },
-      { value: 'colors', label: 'White & Black' },
-      { value: 'names', label: 'Usernames' },
-    ], 'Coach refers to players as'), 'How the coach names each side in move notes and the summary. \u201cYou\u201d falls back to White and Black when neither side is marked as you.')}
-    ${row('Marking yourself in a game', seg(norm, 'game_owner_scope', [
-      { value: 'archive', label: 'Save to library' },
-      { value: 'session', label: 'This review only' },
-    ], 'Marking yourself in a game'), 'Whether marking White or Black as you updates Library and Insights, or stays in the current review.')}
+    ${row(tr('settings.highlightKeyMovesFor'), seg(norm, 'highlight_key_moves_for', [
+      { value: 'both', label: tr('settings.both') },
+      { value: 'me', label: tr('settings.me') },
+      { value: 'opponent', label: tr('settings.opponent') },
+    ], tr('settings.highlightKeyMovesFor')), tr('settings.alsoDecidesWhichMovesNext'))}
+    ${toggle(norm, 'show_time_per_move', tr('settings.showTimeSpentPerMove'), tr('settings.thinkTimeAndTheGap'))}
+    ${row(tr('settings.evalBarLocation'), seg(norm, 'eval_bar_location', [
+      { value: 'auto', label: tr('settings.auto') },
+      { value: 'left', label: tr('settings.left') },
+      { value: 'right', label: tr('settings.right') },
+    ], tr('settings.evalBarLocation')), tr('settings.autoRightOfTheBoard'))}
+    ${toggle(norm, 'coach_avatar', tr('settings.coachAvatar'))}
+    ${row(tr('settings.coachRefersToPlayersAs'), seg(norm, 'coach_addressing', [
+      { value: 'you', label: tr('settings.you') },
+      { value: 'colors', label: tr('settings.whiteBlack') },
+      { value: 'names', label: tr('settings.usernames') },
+    ], tr('settings.coachRefersToPlayersAs')), tr('settings.addressingHelp'))}
+    ${row(tr('settings.markingYourselfInAGame'), seg(norm, 'game_owner_scope', [
+      { value: 'archive', label: tr('settings.saveToLibrary') },
+      { value: 'session', label: tr('settings.thisReviewOnly') },
+    ], tr('settings.markingYourselfInAGame')), tr('settings.whetherMarkingWhiteOrBlack'))}
   </section>`;
 }
 
@@ -90,22 +96,22 @@ export { handleVoiceChange, handleVoiceInput, voiceSection } from './voiceSettin
 
 export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }): string {
   const recompute = opts.recompute
-    ? `<div class="set-row"><div class="set-text"><span class="set-label">Recompute analysis</span><span class="set-hint">Runs the engine again on the open game at the chosen depth.</span></div>
-        <button class="chip-btn" data-action="recompute">${icons.retry(14)}<span>Recompute</span></button></div>`
+    ? `<div class="set-row"><div class="set-text"><span class="set-label">${tr('settings.recomputeAnalysis')}</span><span class="set-hint">${tr('settings.recomputeHelp')}</span></div>
+        <button class="chip-btn" data-action="recompute">${icons.retry(14)}<span>${tr('settings.recompute')}</span></button></div>`
     : '';
   const [fast, deep, maximum] = ladderDepths(st.engine_depths);
   return `<section>
-    <h3>Analysis</h3>
-    ${row('Depth', seg(st, 'analysis_depth', [
-      { value: 'fast', label: `Fast \u00b7 ${fast}`, title: `One quick pass to depth ${fast}. The summary opens at once.` },
-      { value: 'deep', label: `Deep \u00b7 ${deep}`, title: `Adds a second pass to depth ${deep}.` },
-      { value: 'maximum', label: `Maximum \u00b7 ${maximum}`, title: `Goes on to depth ${maximum}. The slowest, and the most exact.` },
-    ], 'Analysis depth'), `How deep the engine goes when you analyse a game, one or many. It stops there, and any game can be deepened later, from its review or the Library.`)}
+    <h3>${tr('nav.analysis')}</h3>
+    ${row(tr('settings.depth'), seg(st, 'analysis_depth', [
+      { value: 'fast', label: tr('settings.fast', { fast }), title: tr('settings.oneQuickPassToDepth', { fast }) },
+      { value: 'deep', label: tr('settings.deep', { deep }), title: tr('settings.deepHelp', { deep }) },
+      { value: 'maximum', label: tr('settings.maximum', { maximum }), title: tr('settings.maximumHelp', { maximum }) },
+    ], tr('settings.analysisDepth')), tr('settings.howDeepTheEngineGoes'))}
     ${recompute}
-    ${row('Accuracy method', seg(st, 'accuracy_method', [
-      { value: 'lichess', label: 'Lichess (default)' },
-      { value: 'chess_com_style', label: 'chess.com-style', title: 'An approximation: chess.com does not publish its formula' },
-    ], 'Accuracy method'), st.accuracy_method === 'lichess' ? 'Lichess\u2019s published formula, exactly.' : 'Built on expected points. chess.com does not publish its maths, so this is a documented approximation.')}
+    ${row(tr('settings.accuracyMethod'), seg(st, 'accuracy_method', [
+      { value: 'lichess', label: tr('settings.lichessDefault') },
+      { value: 'chess_com_style', label: tr('summary.chessComStyle'), title: tr('settings.accuracyApproximation') },
+    ], tr('settings.accuracyMethod')), st.accuracy_method === 'lichess' ? tr('settings.lichessSPublishedFormulaExactly') : tr('settings.builtOnExpectedPointsChess'))}
   </section>`;
 }
 
@@ -118,29 +124,30 @@ export function cloudSection(st: ReviewSettings): string {
   const cdbOn = st.cloud_cdb_evals === true;
   const anyOn = lichessOn || cdbOn;
   return `<section>
-    <h3>Cloud evaluations</h3>
-    <p class="set-hint pad">Lichess and chessdb.cn keep databases of positions that have already been analysed. A lookup can be instant and deep, but it is a lookup, not a search: coverage is best in openings. OpenPly asks Lichess first, then chessdb.cn, and remembers each answer separately in your archive.</p>
-    ${toggle(st, 'cloud_evals', 'Use Lichess cloud evaluations', 'Show available Lichess scores on the review board while local analysis runs. Mainly speeds up openings. Position lookups send the FEN to Lichess and are cached in your archive.')}
-    ${toggle(st, 'cloud_cdb_evals', 'Use chessdb.cn evaluations', 'Off by default. A second cache after Lichess. Only querypv results with a real reported depth seed analysis; queryall is never given an invented depth. Lookups use learn=0 and never queue your positions for public analysis.')}
-    ${toggle(st, 'cloud_import_evals', 'Keep Lichess’s own analysis when importing Lichess games', 'Off by default. Lichess exports its per-move evaluations for the games it analysed; OpenPly keeps them and seeds the review, so those games need fewer local passes.')}
-    <p class="set-hint pad">${anyOn ? `On. Only the FEN of each position OpenPly looks up — the board and whose turn it is — leaves this computer, one request per provider at a time and at most one per second${lichessOn ? ' to lichess.org' : ''}${lichessOn && cdbOn ? ' and' : ''}${cdbOn ? ' to chessdb.cn' : ''}, and nothing else is sent: no game, player names, account or computer details. Turn both off and OpenPly stops asking.` : 'Off. Nothing about your games leaves this computer; every position is analysed by the engine here.'}</p>
+    <h3>${tr('settings.cloudEvaluations')}</h3>
+    <p class="set-hint pad">${tr('settings.lichessAndChessdbCnKeep')}</p>
+    ${toggle(st, 'cloud_evals', tr('settings.useLichessCloudEvaluations'), tr('settings.lichessCloudHelp'))}
+    ${toggle(st, 'cloud_cdb_evals', tr('settings.useChessdbCnEvaluations'), tr('settings.cdbHelp'))}
+    ${toggle(st, 'cloud_import_evals', tr('settings.keepLichessSOwnAnalysis'), tr('settings.offByDefaultLichessExports'))}
+    <p class="set-hint pad">${anyOn ? tr('settings.cloudPrivacy', { value: lichessOn ? tr('settings.toLichessOrg') : '', value2: lichessOn && cdbOn ? tr('settings.and') : '', value3: cdbOn ? tr('settings.toChessdbCn') : '' }) : tr('settings.offNothingAboutYourGames')}</p>
   </section>`;
 }
 
-export function appearanceSection(st: ReviewSettings): string {
+export function appearanceSection(st: ReviewSettings, languageSelector = ''): string {
   return `<section>
-    <h3>Appearance</h3>
-    ${row('Theme', seg(st, 'theme', [
-      { value: 'dark', label: 'Dark' },
-      { value: 'light', label: 'Light' },
-    ], 'Theme'))}
+    <h3>${tr('settings.appearance')}</h3>
+    ${languageSelector}
+    ${row(tr('settings.theme'), seg(st, 'theme', [
+      { value: 'dark', label: tr('settings.dark') },
+      { value: 'light', label: tr('settings.light') },
+    ], tr('settings.theme')))}
   </section>`;
 }
 
 export function layersSection(st: ReviewSettings): string {
   return `<section>
-    <h3>Class layers</h3>
-    ${toggle(st, 'turning_point_layer', 'Turning points', 'Marks the moves where the game was decided.')}
+    <h3>${tr('settings.classLayers')}</h3>
+    ${toggle(st, 'turning_point_layer', tr('settings.turningPoints'), tr('settings.turningPointHelp'))}
     ${toggle(st, 'risky_layer', 'Tricky (!?)', 'Show moves that left just one good reply and whether it was found. Accuracy stays the same. Tricky stops can be selected independently.')}
   </section>`;
 }
@@ -149,13 +156,13 @@ export function classNamesSection(st: ReviewSettings): string {
   const labels = MOVE_CLASSES.map(
     (c) => `<div class="lbl-row" style="--cls:var(--c-${c})">
       ${classBadge(c, 22)}
-      <input class="lbl-input" type="text" maxlength="24" value="${escapeHtml(st.class_labels[c] ?? '')}" placeholder="${DEFAULT_CLASS_LABELS[c]}" data-class="${c}" aria-label="Label for ${DEFAULT_CLASS_LABELS[c]}" autocomplete="off" spellcheck="false" />
-      <button class="icon-btn" data-action="resetLabel" data-class="${c}" aria-label="Reset ${DEFAULT_CLASS_LABELS[c]} label" title="Reset to default" ${st.class_labels[c] ? '' : 'disabled'}>${icons.retry(15)}</button>
+      <input class="lbl-input" type="text" maxlength="24" value="${escapeHtml(st.class_labels[c] ?? '')}" placeholder="${tr(`class.${c}`)}" data-class="${c}" aria-label="${tr('settings.labelFor', { value: tr(`class.${c}`) })}" autocomplete="off" spellcheck="false" />
+      <button class="icon-btn" data-action="resetLabel" data-class="${c}" aria-label="${tr('settings.resetLabel', { value: tr(`class.${c}`) })}" title="${tr('settings.resetToDefault')}" ${st.class_labels[c] ? '' : 'disabled'}>${icons.retry(15)}</button>
     </div>`,
   ).join('');
   return `<section>
-    <h3>Class names</h3>
-    <p class="set-hint pad">Rename any class. Only the display text changes; counts, colours and exports keep the canonical class.</p>
+    <h3>${tr('settings.classNames')}</h3>
+    <p class="set-hint pad">${tr('settings.classNamesHelp')}</p>
     <div class="lbl-grid">${labels}</div>
   </section>`;
 }
@@ -164,8 +171,8 @@ export function classNamesSection(st: ReviewSettings): string {
 export function renderSettings(s: AppState, ctlVoiceMenu: FullVoiceMenu): string {
   const st = s.settings;
   return `<div class="drawer-scrim" data-action="closeSettings"></div>
-  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Review settings" tabindex="-1">
-    <header class="drawer-head"><h2>Review settings</h2><button class="icon-btn" data-action="closeSettings" aria-label="Close settings">${icons.close(20)}</button></header>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="${tr('settings.reviewSettings')}" tabindex="-1">
+    <header class="drawer-head"><h2>${tr('settings.reviewSettings')}</h2><button class="icon-btn" data-action="closeSettings" aria-label="${tr('settings.closeSettings')}">${icons.close(20)}</button></header>
     <div class="drawer-body">
       ${boardCoachSection(st)}
       ${voiceSection(st, ctlVoiceMenu, true)}
@@ -173,7 +180,7 @@ export function renderSettings(s: AppState, ctlVoiceMenu: FullVoiceMenu): string
       ${appearanceSection(st)}
       ${layersSection(st)}
       ${classNamesSection(st)}
-      <p class="set-hint pad">Engine, accounts and the Ply Link host live under Settings in the navigation.</p>
+      <p class="set-hint pad">${tr('settings.engineAccountsAndThePly')}</p>
     </div>
   </aside>`;
 }

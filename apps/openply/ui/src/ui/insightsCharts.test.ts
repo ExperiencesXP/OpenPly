@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Series } from '../data/insightsTypes';
-import { drawLineChart, intervalBar, nearestPoint, niceTicks, timeTicks } from './insightsCharts';
+import { drawLineChart, drawSkillRadar, intervalBar, nearestPoint, niceTicks, timeTicks } from './insightsCharts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -91,5 +91,27 @@ describe('intervalBar', () => {
     expect(html).toContain('left:50%');
     const dot = Number(/ci-dot" style="left:([\d.]+)%/.exec(html)?.[1]);
     expect(dot).toBeLessThan(50);
+  });
+});
+
+describe('drawSkillRadar', () => {
+  it('draws 5 axes, peer cohort overlay, and axis dots', () => {
+    const svg = drawSkillRadar(
+      [
+        { label: 'Openings', score: 72, cohort_score: 50 },
+        { label: 'Tactics', score: 58, cohort_score: 50 },
+        { label: 'Blunder Control', score: 45, cohort_score: 50 },
+        { label: 'Conversion', score: 61, cohort_score: 50 },
+        { label: 'Clock', score: null, cohort_score: 50 },
+      ],
+      '1400–1600',
+    );
+    expect(svg).toContain('class="dna-svg"');
+    expect(svg).toContain('class="dna-cohort"');
+    expect(svg).toContain('class="dna-poly"');
+    expect(svg.match(/class="dna-dot"/g)).toHaveLength(4);
+    expect(svg).toContain('Openings');
+    expect(svg).toContain('Clock');
+    expect(svg).toContain('compared to typical 1400–1600s');
   });
 });

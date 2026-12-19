@@ -128,3 +128,27 @@ and the `best_class` counterfactual (docs/review-spec.md §3.6).
 `chess.com` and `Lichess` publish no maths for their closed parts (the EP curve's rating
 conditioning, CAPS2, the performance rating). Anything OpenPly had to choose is documented as
 OpenPly's own choice in the module docs and in the case rationales.
+
+## Public move-class benchmark
+
+See the [all-class report](../../docs/grading-parity.md). From a Git checkout with Python 3.12
+and the pinned Rust toolchain, run `python tools/openply-parity/tools/benchmark.py --check`.
+The Python job publishes `target/parity/report.md` and `report.json` as the **grading-parity**
+artifact. Use `--out DIR` to choose another directory.
+
+The Rust helper grades all three games, using their original ratings and cached evaluations.
+The game sample joins the complete kjsdiweh transcription to `missed-brilliant-bxf7` by ply
+and the additional Bg5 label by case, ply and SAN. Alternative moves, internal targets and
+unlabelled plies are excluded. The Chessigma observation is shown separately. The second sample
+runs the Great/Best feature rows through the classifier with the golden test's defaults.
+Its case names identify the source rows. Those inputs lack board positions and exact engine
+builds. The combined figures pool counts across these two differently selected samples.
+
+Precision is TP / calls, recall is TP / reference count, F1 is 2 TP / (calls + reference count),
+and over-calls are 1,000 × FP / labelled sample size. Undefined ratios are null in JSON.
+The JSON includes separate matrices and metrics for each sample.
+
+CI compares every [expected, predicted] pair in `parity-baseline.json`, including additions and
+removals. Inspect the printed changes and FENs before acknowledging an intentional change with
+`--update-baseline`. Explain the affected positions in the PR and refresh the published Markdown
+from the committed grader. Preserve the external labels. Never update the baseline just to pass CI.

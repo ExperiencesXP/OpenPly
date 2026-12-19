@@ -14,7 +14,7 @@ import type {
 import type { Color, Speed } from '../data/types';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
-import { formatNumber } from '../i18n';
+import { formatNumber, t as tr } from '../i18n';
 
 export { PERIODS, type PeriodKey };
 
@@ -92,29 +92,29 @@ export function gamesUntilGate(r: Pick<InsightsReport, 'games_analysed' | 'min_e
 /* ---------------------------------------------------------------------- wording */
 
 const FAMILY_LABEL: Record<ClaimFamily, string> = {
-  openings: 'Openings',
-  phases: 'Game phases',
-  errors: 'Errors',
-  time: 'Time',
-  conversion: 'Conversion',
-  splits: 'Colour, speed, hour',
-  trends: 'Progress',
+  get openings() { return tr('insights.openings'); },
+  get phases() { return tr('insights.gamePhases'); },
+  get errors() { return tr('insights.errors'); },
+  get time() { return tr('summary.time'); },
+  get conversion() { return tr('insights.conversion'); },
+  get splits() { return tr('insights.colourSpeedHour'); },
+  get trends() { return tr('insights.progress'); },
 };
 
 export const familyLabel = (f: ClaimFamily): string => FAMILY_LABEL[f] ?? f;
 
 export const STATUS_LABEL: Record<ClaimStatus, string> = {
-  established: 'Established',
-  emerging: 'Emerging',
-  resolved: 'Resolved',
-  stale: 'Stale',
+  get established() { return tr('insights.established'); },
+  get emerging() { return tr('insights.emerging'); },
+  get resolved() { return tr('insights.resolved'); },
+  get stale() { return tr('insights.stale'); },
 };
 
 export const STATUS_HINT: Record<ClaimStatus, string> = {
-  established: 'At least 20 observations in 20 games, and it survived the false-discovery screen.',
-  emerging: 'Fewer than 20 observations so far, so it can not be established yet.',
-  resolved: 'It held on your older games and has gone away in the recent ones.',
-  stale: 'The newest game behind it is more than 90 days older than your latest game.',
+  get established() { return tr('insights.atLeast20ObservationsIn'); },
+  get emerging() { return tr('insights.fewerThan20ObservationsSo'); },
+  get resolved() { return tr('insights.itHeldOnYourOlder'); },
+  get stale() { return tr('insights.staleHelp'); },
 };
 
 const MINUS = '\u2212';
@@ -156,7 +156,7 @@ export function formatInterval(c: Pick<Claim, 'unit' | 'ci_low' | 'ci_high' | 'b
     }
   };
   const unit = c.unit === 'share' && c.basis !== 'descriptive' ? ' pts' : c.unit === 'accuracy_points' ? ' acc' : '';
-  return `95% interval ${f(c.ci_low)} to ${f(c.ci_high)}${unit}`;
+  return tr('insights.interval', { value: f(c.ci_low), value2: f(c.ci_high), unit });
 }
 
 /** `games` -> `game`, `losses` -> `loss`. */
@@ -174,17 +174,17 @@ export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
 export function needsMoreText(c: Pick<Claim, 'needs_more' | 'n_unit' | 'status'>): string | null {
   if (c.status !== 'emerging' || c.needs_more <= 0) return null;
   const unit = c.needs_more === 1 ? singular(c.n_unit) : c.n_unit;
-  return `${c.needs_more} more ${unit} needed before this can be established`;
+  return tr('insights.moreNeededBeforeThisCan', { needs_more: c.needs_more, unit });
 }
 
 export function formatImpact(points: number | null | undefined): string | null {
   if (points == null || !Number.isFinite(points) || points <= 0) return null;
   const rounded = points >= 20 ? Math.round(points / 5) * 5 : Math.max(1, Math.round(points));
-  return `about +${rounded} rating`;
+  return tr('insights.aboutRating', { rounded });
 }
 
 export function kindLabel(k: ClaimKind): string {
-  return k === 'weakness' ? 'Weakness' : k === 'strength' ? 'Strength' : 'Observation';
+  return k === 'weakness' ? tr('insights.weakness') : k === 'strength' ? tr('insights.strength') : tr('insights.observationLabel');
 }
 
 /* ------------------------------------------------------------------- claim lists */
@@ -302,9 +302,9 @@ export function nextSort(current: OpeningSort, key: OpeningSortKey): OpeningSort
 
 export function briefLabel(b: GameBrief | undefined, id: string): string {
   if (!b) return id;
-  const result = b.outcome === 'win' ? 'Won' : b.outcome === 'loss' ? 'Lost' : b.outcome === 'draw' ? 'Drew' : '';
-  const colour = b.color === 'w' ? 'White' : 'Black';
-  return `${result ? `${result} as ${colour}` : colour} vs ${b.opponent}`;
+  const result = b.outcome === 'win' ? tr('insights.won') : b.outcome === 'loss' ? tr('insights.lost') : b.outcome === 'draw' ? tr('insights.drew') : '';
+  const colour = b.color === 'w' ? tr('summary.white') : tr('summary.black');
+  return tr('insights.opponent', { value: result ? tr('insights.resultWithColour', { result, colour }) : colour, opponent: b.opponent });
 }
 
 /* ------------------------------------------------------------ analyse the rest */
@@ -385,16 +385,16 @@ export const PRINCIPLE_STRENGTH_RATE = 0.05;
 export const PRINCIPLE_MIN_HALF = 10;
 
 export const TREND_LABEL: Record<PrincipleTrend, string> = {
-  improving: 'Improving',
-  steady: 'Steady',
-  worsening: 'Worsening',
+  get improving() { return tr('insights.improving'); },
+  get steady() { return tr('insights.steady'); },
+  get worsening() { return tr('insights.worsening'); },
 };
 
 export const PRINCIPLE_STATUS_HINT: Record<ClaimStatus, string> = {
-  established: 'At least 20 checked moves: the rate describes a pattern in your play.',
-  emerging: 'Fewer than 20 checked moves so far. Treat it as a lead, not a verdict.',
-  resolved: 'It was a weakness in your older games and is gone in the newer ones.',
-  stale: 'The newest game behind it is more than 90 days older than your latest game.',
+  get established() { return tr('insights.atLeast20CheckedMoves'); },
+  get emerging() { return tr('insights.fewerThan20CheckedMoves'); },
+  get resolved() { return tr('insights.resolvedRuleHelp'); },
+  get stale() { return tr('insights.staleHelp'); },
 };
 
 /** `12%`; one decimal below 10% so a small rate does not read as zero. */

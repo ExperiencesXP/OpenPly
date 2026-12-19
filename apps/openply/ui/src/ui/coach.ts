@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import { practicePlan, practicePrompt, retryFeedback } from '../logic/practicePlan';
 import { playUci } from '../data/chessutil';
 import { retryEligible } from '../data/types';
@@ -17,7 +18,7 @@ import {
 } from '../state/selectors';
 import type { AppState, CloudGrade } from '../state/store';
 import type { CoachNote, PlyAnalysis } from '../data/types';
-import { classLabel, resolveClassTokens, spansToHtml } from './format';
+import { classLabel, coachSummaryHtml, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { formatRoute } from '../logic/router';
 import { hasEngineAnalysis } from '../logic/unanalysed';
@@ -32,7 +33,7 @@ import './brilliant.css';
 /** One quiet line after the coach's sentences: how hard the position was, from the stored engine lines. */
 export function renderDifficulty(d: MoveDifficulty): string {
   const full = `${d.label}: ${d.detail}`;
-  return `<p class="coach-meta" data-tone="${d.tone}" title="${escapeHtml(`${full}. Counted from the engine lines stored for this position; a move within 5% of the best counts as good.`)}"><i class="cm-dot" aria-hidden="true"></i><span class="cm-label">${escapeHtml(d.label)}</span><span class="cm-detail">${escapeHtml(d.detail)}</span></p>`;
+  return `<p class="coach-meta" data-tone="${d.tone}" title="${escapeHtml(tr('coach.difficultyHelp', { full }))}"><i class="cm-dot" aria-hidden="true"></i><span class="cm-label">${escapeHtml(d.label)}</span><span class="cm-detail">${escapeHtml(d.detail)}</span></p>`;
 }
 
 const btn = (action: string, icon: string, label: string, extra = '', title = '') =>
@@ -43,7 +44,7 @@ function evalChip(s: AppState): string {
   if (!score) return '';
   const txt = formatScore(score);
   const white = score.kind === 'mate' ? score.value > 0 : score.value >= 0;
-  return `<span class="eval-chip ${white ? 'is-white' : 'is-black'}" title="Evaluation after the move (White's point of view)">${txt}</span>`;
+  return `<span class="eval-chip ${white ? 'is-white' : 'is-black'}" title="${tr('coach.evaluationAfterTheMoveWhite')}">${txt}</span>`;
 }
 
 function avatar(s: AppState): string {
@@ -51,7 +52,7 @@ function avatar(s: AppState): string {
 }
 
 function collapseBtn(s: AppState): string {
-  return `<button class="icon-btn coach-collapse" data-action="coachCollapse" aria-expanded="${!s.coachCollapsed}" aria-label="${s.coachCollapsed ? 'Expand coach' : 'Collapse coach'}">${s.coachCollapsed ? icons.chevronDown(18) : icons.chevronUp(18)}</button>`;
+  return `<button class="icon-btn coach-collapse" data-action="coachCollapse" aria-expanded="${!s.coachCollapsed}" aria-label="${s.coachCollapsed ? tr('coach.expandCoach') : tr('coach.collapseCoach')}">${s.coachCollapsed ? icons.chevronDown(18) : icons.chevronUp(18)}</button>`;
 }
 
 function shell(
@@ -64,7 +65,7 @@ function shell(
   key = '',
   lead = '',
 ): { html: string; key: string } {
-  const html = `<article class="coach-card${s.coachCollapsed ? ' is-collapsed' : ''}" data-cls="${cls}" aria-live="polite" aria-label="Coach">
+  const html = `<article class="coach-card${s.coachCollapsed ? ' is-collapsed' : ''}" data-cls="${cls}" aria-live="polite" aria-label="${tr('settings.coach')}">
     <header class="coach-head">${avatar(s)}<div class="coach-title">${head}</div>${chip}${collapseBtn(s)}</header>
     ${s.coachCollapsed ? '' : `${lead}<div class="coach-body">${body}</div><footer class="coach-actions">${actions}</footer>`}
   </article>`;
@@ -97,7 +98,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   if (!s.bundle) return { html: '', key: 'none' };
   if (s.variation?.kind === 'preview') {
     const line = s.variation;
-    return shell(s, 'intro', `<h2>${escapeHtml(line.label)} line</h2>`,
+    return shell(s, 'intro', `<h2>${tr('coach.line', { label: escapeHtml(line.label) })}</h2>`,
       `<p class="line">${line.sans.map((san, i) => `<span class="${i < line.idx ? 'is-played' : ''}">${escapeHtml(san)}</span>`).join(' ')}</p>`,
       '', '', 'preview-line');
   }
@@ -106,25 +107,25 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const best = preview?.evaluation.lines[0];
     const pick = s.guess.uci;
     const inLines = preview?.evaluation.lines.some((line) => line.uci === pick);
-    const message = !pick ? 'Play your move on the board.' : best?.uci === pick
-      ? 'You found the top move.' : inLines ? 'Your move is one of the evaluated lines.'
-        : s.guess.after ? 'Your move was analysed.' : 'Your move has no preview score yet.';
-    const actions = pick && best ? btn('previewLine', icons.play(14), 'Show best line') : '';
+    const message = !pick ? tr('coach.guessPrompt') : best?.uci === pick
+      ? tr('coach.youFoundTheTopMove') : inLines ? tr('coach.guessInLines')
+        : s.guess.after ? tr('coach.yourMoveWasAnalysed') : tr('coach.yourMoveHasNoPreview');
+    const actions = pick && best ? btn('previewLine', icons.play(14), tr('coach.showBestLine')) : '';
     const analyse = pick && !inLines && !s.guess.after && canAnalyse
-      ? btn('analyseGuess', icons.play(14), s.searchingPosition ? 'Analysing…' : 'Analyse my move', s.searchingPosition ? 'disabled' : '') : '';
-    return shell(s, 'intro', '<h2>Guess the move</h2>', `<p>${message}</p>`, actions + analyse, evalChip(s), 'guess');
+      ? btn('analyseGuess', icons.play(14), s.searchingPosition ? tr('coach.analysing') : tr('coach.analyseMyMove'), s.searchingPosition ? 'disabled' : '') : '';
+    return shell(s, 'intro', `<h2>${tr('coach.guessTheMove')}</h2>`, `<p>${message}</p>`, actions + analyse, evalChip(s), 'guess');
   }
   if (isJournalBlind(s)) {
     const draft = s.decisionJournal?.draft;
     const plyNum = draft?.ply ?? Math.max(1, s.ply);
-    const side = draft?.color === 'b' ? 'Black' : 'White';
-    const picked = draft?.candidateSan ? ` Candidate: ${draft.candidateSan}.` : '';
+    const side = draft?.color === 'b' ? tr('summary.black') : tr('summary.white');
+    const picked = draft?.candidateSan ? tr('coach.candidate', { candidateSan: draft.candidateSan }) : '';
     return shell(
       s,
       'intro',
-      `<span class="mode-ico">${icons.edit(20)}</span><h2>Decision journal · Engine hidden</h2>`,
-      `<p>Ply ${plyNum} (${side} to move). Record your evaluation, candidate move, confidence, and reasoning below before revealing the engine.${escapeHtml(picked)}</p>`,
-      btn('closeDecisionJournal', icons.close(14), 'Close journal'),
+      `<span class="mode-ico">${icons.edit(20)}</span><h2>${tr('coach.decisionJournalEngineHidden')}</h2>`,
+      `<p>${tr('coach.journalPrompt', { plyNum, side, picked: escapeHtml(picked) })}</p>`,
+      btn('closeDecisionJournal', icons.close(14), tr('coach.closeJournal')),
       '',
       `journal-blind|${plyNum}|${draft?.candidateUci ?? ''}`,
     );
@@ -136,16 +137,16 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const choice = sf.choices[nextPly];
     const pickedCount = Object.keys(sf.choices).length;
     const status = nextPly > total
-      ? `Reached the end of the game (${pickedCount} guess${pickedCount === 1 ? '' : 'es'} recorded).`
+      ? tn('coach.replayComplete', pickedCount)
       : choice
-      ? `Your guess for ply ${nextPly}: ${choice.chosenSan}. Step forward or reveal all choices.`
-      : `Grades, evaluation, and result are hidden. Play move ${nextPly} on the board or step forward.`;
+      ? tr('coach.yourGuessForPlyStep', { nextPly, chosenSan: choice.chosenSan })
+      : tr('coach.gradesEvaluationAndResultAre', { nextPly });
     return shell(
       s,
       'intro',
-      `<span class="mode-ico">${icons.eyeOff(20)}</span><h2>Spoiler-free replay</h2>`,
+      `<span class="mode-ico">${icons.eyeOff(20)}</span><h2>${tr('coach.spoilerFreeReplay')}</h2>`,
       `<p>${escapeHtml(status)}</p>`,
-      `${btn('revealSpoilerFree', icons.eye(14), 'Reveal game & choices', 'data-primary')}${btn('exitSpoilerFree', icons.back(14), 'Exit')}`,
+      `${btn('revealSpoilerFree', icons.eye(14), tr('coach.revealGameChoices'), 'data-primary')}${btn('exitSpoilerFree', icons.back(14), tr('coach.exit'))}`,
       '',
       `spoiler|${s.ply}|${pickedCount}|${choice?.chosenUci ?? ''}`,
     );
@@ -156,22 +157,22 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   if (cloudGrade && !s.variation) {
     const p = cloudGrade.analysis;
     return shell(s, p.class,
-      `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${escapeHtml(p.san)} is ${escapeHtml(classLabel(s.settings, p.class).toLowerCase())}</h2>`,
-      '<p class="variation-label"><span class="tag">Lichess cloud · local analysis pending</span></p>',
-      btn('startExplore', icons.explore(14), 'Explore', '', 'E'), evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}`);
+      `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${tr('coach.classification', { san: escapeHtml(p.san), value: escapeHtml(classLabel(s.settings, p.class).toLowerCase()) })}</h2>`,
+      `<p class="variation-label"><span class="tag">${tr('coach.lichessCloudLocalAnalysisPending')}</span></p>`,
+      btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'), evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}`);
   }
   if (!hasEngineAnalysis(s.bundle) && !s.explore) {
     const playable = destsFor(fenAtPly(s, s.ply)).size > 0;
     return shell(
       s,
       'intro',
-      '<h2>No engine analysis yet</h2>',
-      '<p>Move grades appear after the first analysis pass.</p>',
+      `<h2>${tr('coach.noEngineAnalysisYet')}</h2>`,
+      `<p>${tr('coach.gradesPending')}</p>`,
       (canLookupCloud && s.settings.cloud_evals ? btn('firstUncovered', icons.next(14),
-        s.checkingCoverage ? 'Checking positions…' : 'First position without an eval', s.checkingCoverage ? 'disabled' : '') : '') +
-      (playable ? btn('guess', icons.explore(14), 'Guess the move') : '') +
+        s.checkingCoverage ? tr('coach.checkingPositions') : tr('coach.firstPositionWithoutAnEval'), s.checkingCoverage ? 'disabled' : '') : '') +
+      (playable ? btn('guess', icons.explore(14), tr('coach.guessTheMove')) : '') +
       (canAnalyse && playable && !s.positionPreviews[s.ply] ? btn('analyseReviewPosition', icons.play(14),
-        s.searchingPosition ? 'Analysing…' : 'Analyse this position first', s.searchingPosition ? 'disabled' : '') : ''),
+        s.searchingPosition ? tr('coach.analysing') : tr('coach.analyseThisPositionFirst'), s.searchingPosition ? 'disabled' : '') : ''),
       evalChip(s),
       'unanalysed',
     );
@@ -180,25 +181,25 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   if (s.explore) {
     const ex = s.explore;
     const f = ex.feedback;
-    const actions = `${btn('exploreUndo', icons.prev(14), 'Undo', ex.history.length <= 1 ? 'disabled' : '')}${ex.history.length > 1 ? btn('saveExploreBranch', icons.gitBranch(14), 'Save branch') : ''}${btn('pinBoard', icons.pin(14), 'Pin')}${btn('exitExplore', icons.back(14), 'Back to review', 'data-primary')}`;
+    const actions = `${btn('exploreUndo', icons.prev(14), tr('coach.undo'), ex.history.length <= 1 ? 'disabled' : '')}${ex.history.length > 1 ? btn('saveExploreBranch', icons.gitBranch(14), tr('coach.saveBranch')) : ''}${btn('pinBoard', icons.pin(14), tr('coach.pin'))}${btn('exitExplore', icons.back(14), tr('coach.backToReview'), 'data-primary')}`;
     const key = `explore|${ex.history.length}|${f?.status ?? 'root'}|${f?.analysis?.class ?? 'none'}|${f?.message ?? ''}`;
     if (!f) {
       return shell(
         s,
         'explore',
-        `<span class="mode-ico">${icons.explore(20)}</span><h2>Explore</h2>`,
-        `<p>Free board from this position. Play a legal move for branch feedback, or keep the mainline unchanged and return here later. <kbd>Esc</kbd> returns to the review.</p>`,
+        `<span class="mode-ico">${icons.explore(20)}</span><h2>${tr('coach.explore')}</h2>`,
+        `<p>${tr('coach.freeBoardFromThisPosition')} <kbd>Esc</kbd> ${tr('coach.returnsToTheReview')}</p>`,
         actions,
         '',
         key,
       );
     }
-    const tag = '<p class="variation-label"><span class="tag">Branch · mainline unchanged</span></p>';
+    const tag = `<p class="variation-label"><span class="tag">${tr('coach.branchMainlineUnchanged')}</span></p>`;
     if (f.status !== 'ready') {
       return shell(
         s,
         'explore',
-        `<span class="mode-ico">${icons.explore(20)}</span><h2>${escapeHtml(f.san)} · Branch</h2>`,
+        `<span class="mode-ico">${icons.explore(20)}</span><h2>${tr('coach.branch', { san: escapeHtml(f.san) })}</h2>`,
         `${tag}<p${f.status === 'unavailable' ? ' class="is-wrong"' : ''}>${escapeHtml(f.message ?? '')}</p>`,
         actions,
         evalChip(s),
@@ -209,7 +210,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const note = f.note;
     const head = p && note
       ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`
-      : `<span class="mode-ico">${icons.explore(20)}</span><h2>${escapeHtml(f.san)} · Branch</h2>`;
+      : `<span class="mode-ico">${icons.explore(20)}</span><h2>${tr('coach.branch', { san: escapeHtml(f.san) })}</h2>`;
     const parts = [tag];
     if (f.message) parts.push(`<p>${escapeHtml(f.message)}</p>`);
     if (p && note) {
@@ -224,41 +225,41 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const p = plyAnalysis(s, r.ply);
     const pos = plyPosition(s, r.ply);
     if (p && pos) {
-      const side = p.color === 'w' ? 'White' : 'Black';
+      const side = p.color === 'w' ? tr('summary.white') : tr('summary.black');
       const bestSan = p.best_uci ? playUci(pos.fen_before, p.best_uci)?.move.san ?? p.best_uci : '';
       let body = '';
       let actions = '';
       if (r.status === 'try') {
-        body = `<p>You played <span class="sp sp-move">${escapeHtml(p.san)}</span>, ${resolveClassTokens('{a:class}', p.class, s.settings)}. Can you find a better move for ${side}? Move a piece on the board.</p>`;
+        body = `<p>${tr('coach.youPlayed')} <span class="sp sp-move">${escapeHtml(p.san)}</span>${tr('coach.retryPrompt', { value: resolveClassTokens('{a:class}', p.class, s.settings), side })}</p>`;
         body += `<p class="hint">${practicePrompt(p)}</p>`;
-        actions = btn('retryHint', icons.bulb(14), 'Hint') + btn('endRetry', icons.close(14), 'Cancel');
+        actions = btn('retryHint', icons.bulb(14), tr('coach.hint')) + btn('endRetry', icons.close(14), tr('coach.cancel'));
         if (r.hintShown) {
-          body += `<p class="hint">Look at the piece on ${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}.</p>`;
-          actions = btn('retryReveal', icons.eye(14), 'Show solution') + btn('endRetry', icons.close(14), 'Cancel');
+          body += `<p class="hint">${tr('coach.hintSquare', { value: escapeHtml(p.best_uci?.slice(0, 2) ?? '') })}</p>`;
+          actions = btn('retryReveal', icons.eye(14), tr('coach.showSolution')) + btn('endRetry', icons.close(14), tr('coach.cancel'));
         }
       } else if (r.status === 'wrong') {
-        body = `<p class="is-wrong">${escapeHtml(retryFeedback(pos, r.lastWrong))}</p>${r.hintShown ? `<p class="hint">Hint: look at the piece on <span class="sp sp-square">${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}</span>.</p>` : ''}`;
-        actions = `${r.hintShown ? '' : btn('retryHint', icons.bulb(14), 'Hint')}${r.attempts >= 2 || r.hintShown ? btn('retryReveal', icons.eye(14), 'Show solution') : ''}${btn('endRetry', icons.close(14), 'Cancel')}`;
+        body = `<p class="is-wrong">${escapeHtml(retryFeedback(pos, r.lastWrong))}</p>${r.hintShown ? `<p class="hint">${tr('coach.hintLookAtThePiece')} <span class="sp sp-square">${escapeHtml(p.best_uci?.slice(0, 2) ?? '')}</span>.</p>` : ''}`;
+        actions = `${r.hintShown ? '' : btn('retryHint', icons.bulb(14), tr('coach.hint'))}${r.attempts >= 2 || r.hintShown ? btn('retryReveal', icons.eye(14), tr('coach.showSolution')) : ''}${btn('endRetry', icons.close(14), tr('coach.cancel'))}`;
       } else if (r.status === 'solved') {
         const exact = r.solvedWith === p.best_uci;
-        body = `<p class="is-solved">${exact ? 'That is the best move.' : 'A good alternative, about as strong as the engine’s first choice.'} Your adjusted accuracy updates next to the original.</p>`;
-        actions = `${btn('endRetry', icons.check(14), 'Continue', 'data-primary')}${btn('startExplore', icons.explore(14), 'Explore')}`;
+        body = `<p class="is-solved">${tr('coach.adjustedAccuracy', { value: exact ? tr('coach.thatIsTheBestMove') : tr('coach.aGoodAlternativeAboutAs') })}</p>`;
+        actions = `${btn('endRetry', icons.check(14), tr('coach.continue'), 'data-primary')}${btn('startExplore', icons.explore(14), tr('coach.explore'))}`;
       } else {
-        body = `<p>The best move was <span class="sp sp-move" data-hover-uci="${escapeHtml(p.best_uci ?? '')}" tabindex="0">${escapeHtml(bestSan)}</span>.</p>`;
-        actions = `${btn('endRetry', icons.check(14), 'Done', 'data-primary')}${btn('startExplore', icons.explore(14), 'Explore')}`;
+        body = `<p>${tr('coach.theBestMoveWas')} <span class="sp sp-move" data-hover-uci="${escapeHtml(p.best_uci ?? '')}" tabindex="0">${escapeHtml(bestSan)}</span>.</p>`;
+        actions = `${btn('endRetry', icons.check(14), tr('coach.done'), 'data-primary')}${btn('startExplore', icons.explore(14), tr('coach.explore'))}`;
       }
       if (r.status === 'solved' || r.status === 'revealed') {
-        actions += btn('studyLines', icons.eye(14), 'Study lines');
+        actions += btn('studyLines', icons.eye(14), tr('coach.studyLines'));
         const plan = practicePlan(s.bundle, s.retried);
         const current = plan.remaining.findIndex(move => move.ply === p.ply);
         const next = plan.remaining[current + 1];
-        if (plan.total) body += `<p class="muted small">Practice · ${plan.solved}/${plan.total} solved</p>`;
-        if (next) actions += btn('practiceMove', icons.retry(14), 'Next retry', `data-ply="${next.ply}"`);
+        if (plan.total) body += `<p class="muted small">${tr('summary.practiceSolved', { solved: plan.solved, total: plan.total })}</p>`;
+        if (next) actions += btn('practiceMove', icons.retry(14), tr('coach.nextRetry'), `data-ply="${next.ply}"`);
       }
       return shell(
         s,
         r.status === 'solved' ? 'best' : p.class,
-        `<span class="mode-ico">${icons.retry(20)}</span><h2>${r.status === 'solved' ? 'Well found' : 'Find a better move'}</h2>`,
+        `<span class="mode-ico">${icons.retry(20)}</span><h2>${r.status === 'solved' ? tr('coach.wellFound') : tr('coach.findABetterMove')}</h2>`,
         body,
         actions,
         '',
@@ -276,9 +277,9 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     return shell(
       s,
       'intro',
-      `<h2>Ready when you are</h2>`,
-      `<p>${spansToHtml(s.bundle.summaryLine, 'best', s.settings)}</p><p class="muted">${targets.length ? `${targets.length} stop${targets.length === 1 ? '' : 's'} selected. Press <kbd>↓</kbd> to jump to the first.` : 'No stops selected for this game.'} Press <kbd>→</kbd> to step through.</p>`,
-      targets.length ? btn('nextKey', icons.keyNext(14), 'First key move', 'data-primary') : '',
+      `<h2>${tr('coach.readyWhenYouAre')}</h2>`,
+      `${coachSummaryHtml(s.bundle, s.settings)}<p class="muted">${targets.length ? `${targets.length} stop${targets.length === 1 ? '' : 's'} selected. Press <kbd>↓</kbd> to jump to the first.` : 'No stops selected for this game.'} Press <kbd>→</kbd> to step through.</p>`,
+      targets.length ? btn('nextKey', icons.keyNext(14), tr('coach.firstKeyMove'), 'data-primary') : '',
       '',
       'intro',
     );
@@ -297,7 +298,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   // The badge is the shortest way to "Why this grade?" (it toggles the same card). A cloud grade
   // has no stored local lines to explain yet, so its badge is plain.
   const badge = local
-    ? `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${escapeHtml(classLabel(s.settings, p.class))}: why this grade?" title="Why this grade?">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button>`
+    ? `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${tr('coach.classExplanationLabel', { value: escapeHtml(classLabel(s.settings, p.class)) })}" title="${tr('coach.explainGrade')}">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button>`
     : classBadge(p.class, 24, classLabel(s.settings, p.class));
   const head = `${badge}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
   const chip = evalChip(s);
@@ -311,7 +312,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
       p.class,
       head,
       `<p class="variation-label"><span class="tag">${escapeHtml(v.label)}</span> ${progress}</p><p>${spansToHtml(v.note, p.class, s.settings)}</p>${v.sans.length ? `<p class="line">${v.sans.map((x, i) => `<span class="${i < v.idx ? 'is-played' : ''}">${escapeHtml(x)}</span>`).join(' ')}</p>` : ''}`,
-      `${btn('toggleShow', icons.eye(14), 'Hide', 'data-primary', 'Space')}${btn('startExplore', icons.explore(14), 'Explore', '', 'E')}`,
+      `${btn('toggleShow', icons.eye(14), tr('coach.hide'), 'data-primary', 'Space')}${btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E')}`,
       chip,
       `variation|${p.ply}|${v.label}|${Math.min(v.idx, total)}`,
     );
@@ -319,7 +320,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
 
   const parts: string[] = [repertoireCallout(s, canAnalyse)];
   if (cloud) {
-    parts.push(`<p class="variation-label"><span class="tag" title="Graded from the Lichess cloud; the local analysis will confirm it">Lichess cloud · local analysis pending</span></p>`);
+    parts.push(`<p class="variation-label"><span class="tag" title="Graded from the Lichess cloud; the local analysis will confirm it">${tr('coach.lichessCloudLocalAnalysisPending')}</span></p>`);
   }
   const tricky = local ? trickyAt(s, p) : null;
   if (tricky) {
@@ -346,8 +347,8 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
     const line = reply?.lines[0];
     const response = reply && line ? playUci(reply.fen_before, line.uci)?.move.san : null;
     const prompt = response && !tricky && retryEligible(p.class)
-      ? `<span>After ${escapeHtml(p.san)}, check the reply <b>${escapeHtml(response)}</b>.</span>` : '';
-    parts.push(`<div class="coach-study">${prompt}<button class="more-btn" data-action="studyLines">Study played and best lines</button></div>`);
+      ? `<span>${tr('coach.afterCheckTheReply', { san: escapeHtml(p.san) })} <b>${escapeHtml(response)}</b>.</span>` : '';
+    parts.push(`<div class="coach-study">${prompt}<button class="more-btn" data-action="studyLines">${tr('coach.studyPlayedAndBestLines')}</button></div>`);
   }
   const fact = thinkFact(bundle.analysis.plies, p.ply);
   if (note.time.length || fact) {
@@ -360,16 +361,16 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
     ? habitLine(s.personal.report, p, bundle.game.user_color, bundle.principles)
     : null;
   if (habit) {
-    parts.push(`<p class="habit-line" data-kind="${habit.kind}" title="From your analysed games at this time control">${icons.retry(14)}<span><b>Your pattern.</b> ${escapeHtml(habit.text)}</span></p>`);
+    parts.push(`<p class="habit-line" data-kind="${habit.kind}" title="${tr('coach.patternSource')}">${icons.retry(14)}<span><b>${tr('coach.yourPattern')}</b> ${escapeHtml(habit.text)}</span></p>`);
   }
   // How hard the position was: a footnote after the coach's own words, so it never pushes them
   // out of a short card.
   const difficulty = local && moveDifficulty(p, plyPosition(s, p.ply));
   if (difficulty) parts.push(renderDifficulty(difficulty));
   if (note.deeper.length) {
-    const pinLabel = s.deeperPinned ? 'Unpin: close More on the next move' : 'Pin More open between moves';
+    const pinLabel = s.deeperPinned ? tr('coach.unpinDetails') : tr('coach.pinMoreOpenBetweenMoves');
     parts.push(
-      `<div class="more-row"><button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? 'Less' : 'More'}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>` +
+      `<div class="more-row"><button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? tr('coach.less') : tr('coach.more')}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>` +
       `<button class="more-pin${s.deeperPinned ? ' is-pinned' : ''}" data-action="deeperPin" aria-pressed="${s.deeperPinned}" aria-label="${pinLabel}" title="${pinLabel}">${icons.pin(13)}</button></div>`,
     );
     if (s.deeperOpen) {
@@ -378,7 +379,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   }
   const gradeChange = s.gradeChanges[p.ply];
   if (local) parts.push(
-    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">Why this grade?${p.boundary ? ' · Borderline' : ''}${gradeChange ? ` · Updated at d${gradeChange.toDepth}` : ''}${s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`,
+    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">${tr('coach.whyThisGrade', { value: p.boundary ? tr('coach.borderline') : '', value2: gradeChange ? tr('coach.updatedAtD', { toDepth: gradeChange.toDepth }) : '', value3: s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14) })}</button>`,
   );
   if (local && s.gradeExplainOpen) {
     parts.push(renderGradeExplainCard(s));
@@ -386,14 +387,14 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
 
   const acts: string[] = [];
   const hasContinuation = local && !!plyPosition(s, s.ply + 1);
-  if (hasContinuation) acts.push(btn('toggleShow', icons.eye(14), 'Show', '', 'Space'));
-  if (p.best_uci && p.best_uci !== p.uci) acts.push(btn('best', icons.star(14), 'Best', '', 'B'));
-  if (local && canRetry(s) && retryEligible(p.class)) acts.push(btn('retry', icons.retry(14), 'Retry', 'data-primary', 'R'));
+  if (hasContinuation) acts.push(btn('toggleShow', icons.eye(14), tr('coach.show'), '', 'Space'));
+  if (p.best_uci && p.best_uci !== p.uci) acts.push(btn('best', icons.star(14), tr('class.best'), '', 'B'));
+  if (local && canRetry(s) && retryEligible(p.class)) acts.push(btn('retry', icons.retry(14), tr('summary.retry'), 'data-primary', 'R'));
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
   // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
-  acts.push(btn('startExplore', icons.explore(14), 'Explore', '', 'E'));
+  acts.push(btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'));
   acts.push(btn('openWhyNot', icons.info(14), 'Why not…', `aria-pressed="${!!s.whyNot}"`, 'Ask why another move is worse'));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.

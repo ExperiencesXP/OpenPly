@@ -3,7 +3,7 @@
  *
  * Two separate questions:
  * - Which *language* the interface text is in: always one of the catalogs in `messages.ts`
- *   (English for now), the best match for the system's preferred languages.
+ *   selected by the user or matched to system preferences.
  * - Which *locale* numbers and dates follow: the system's own, unchanged, so a German system shows
  *   `1.234` and `30. Nov.` even while the text is English. That is what a user's OS settings ask for.
  *
@@ -51,7 +51,7 @@ export function setLocale(tag: string): string {
   if (next === current) return current;
   current = next;
   cache.clear();
-  for (const listener of listeners) listener(current);
+  notify();
   return current;
 }
 
@@ -131,7 +131,43 @@ export function formatDateTime(ms: number): string {
   return dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms);
 }
 
-/** The `<html lang>` value: the interface language actually shown. */
-export function documentLanguage(): string {
-  return 'en';
+
+export const languages = { en: 'English', es: 'Español', de: 'Deutsch' } as const;
+export type Language = keyof typeof languages;
+export type LanguageChoice = Language | 'auto';
+const preferenceKey = 'openply.language';
+
+function readChoice(): LanguageChoice {
+  try {
+    const saved = localStorage.getItem(preferenceKey);
+    if (saved && Object.hasOwn(languages, saved)) return saved as Language;
+  } catch { /* Storage may be disabled in the webview. */ }
+  return 'auto';
+}
+
+let choice = readChoice();
+export const languageChoice = (): LanguageChoice => choice;
+
+export function languageFor(tag: string): Language {
+  const language = tag.split('-')[0].toLowerCase();
+  return Object.hasOwn(languages, language) ? language as Language : 'en';
+}
+
+export function documentLanguage(): Language {
+  return choice === 'auto' ? languageFor(current) : choice;
+}
+
+function notify(): void {
+  if (typeof document !== 'undefined') document.documentElement.lang = documentLanguage();
+  for (const listener of listeners) listener(current);
+}
+
+export function setLanguage(value: string): void {
+  const next = Object.hasOwn(languages, value) ? value as Language : 'auto';
+  if (choice === next) return;
+  choice = next;
+  try {
+    localStorage.setItem(preferenceKey, choice);
+  } catch { /* Keep the choice for this session. */ }
+  notify();
 }
