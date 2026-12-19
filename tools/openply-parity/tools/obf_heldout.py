@@ -28,6 +28,12 @@ LABELS = "studies/brilliant-exchange-2026-11-22/data/chesscom-review-moves.csv.g
 LABELS_SHA = "a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0"
 PGN = "studies/brilliant-selective-2026-11-06/data/seven-accounts-last-12-months-chesscom-brilliants.pgn"
 KEEP = ["Event", "Site", "Date", "Result", "WhiteElo", "BlackElo", "TimeControl"]
+# open-brilly-finder decodes Game Review's numeric classes in the UI's order (9 = miss,
+# 10 = blunder), but Chess.com's labels show those two codes the other way round: its "miss" rows
+# walk into mate from equal positions and its "blunder" rows give up forced mates (see
+# spec/grading/README.md, "Miss and Blunder in open-brilly-finder"). labels.json keeps the
+# upstream text; the fixture stores the class Chess.com showed.
+CHESSCOM_CLASS = {"miss": "blunder", "blunder": "miss"}
 
 
 def fnv(text):
@@ -105,10 +111,12 @@ def freeze(work):
             if moves[ply]["uci"][:4] != row["uci"][:4]:
                 raise SystemExit(f"{name} ply {ply}: label is for {row['uci']}, game has {moves[ply]['uci']}")
         cases.append({"name": name, "game": game, "evals": evals,
-                      "labels": {str(p): r["label"] for p, r in sorted(by_case[name].items())}})
+                      "labels": {str(p): CHESSCOM_CLASS.get(r["label"], r["label"])
+                                 for p, r in sorted(by_case[name].items())}})
     data = {
         "source": "open-brilly-finder (https://github.com/Dash1971/open-brilly-finder, AGPL-3.0) "
                   "Chess.com Game Review labels, chesscom-review-moves.csv.gz SHA-256 " + LABELS_SHA
+                  + " (its miss and blunder codes exchanged, see obf_heldout.py)"
                   + ". All 191 held-out games (FNV-1a-64(game_id) % 5 == 0, never used to fit grading), "
                   "every labelled ply. The games come from Brilliant-gallery accounts, so every game "
                   "contains a Chess.com Brilliant and the sample is strong and fast: Brilliant and Great "

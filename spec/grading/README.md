@@ -158,3 +158,34 @@ CI compares every [expected, predicted] pair in `parity-baseline.json`, includin
 removals. Inspect the printed changes and FENs before acknowledging an intentional change with
 `--update-baseline`. Explain the affected positions in the PR and refresh the published Markdown
 from the committed grader. Preserve the external labels. Never update the baseline just to pass CI.
+
+### Miss and Blunder in open-brilly-finder
+
+open-brilly-finder's `ccjoin.py` decodes Game Review's numeric class with its own table in the
+order of Chess.com's UI (`8: mistake, 9: miss, 10: blunder`); Chess.com publishes no names for
+these codes. Chess.com's own evaluations in the same table show that 9 and 10 are the other way
+round. Over all 1,005 games, scored with those evaluations and the upstream label text:
+
+| Situation | Upstream `miss` | Upstream `blunder` | Chess.com's definition says |
+| --- | ---: | ---: | --- |
+| Walks into a forced mate from −1.00 or better | 61 | 7 | Blunder: nothing was there to miss |
+| Gives up a forced mate and stays at +3.00 or better | 0 | 51 | Miss: a win let go |
+| Gives back an opponent's loss of at least 0.25 EP, ending no more than 0.05 EP below the position before it (Lichess curve) | 102 | 415 | Miss: failing to punish a mistake |
+
+On the training games, 57 % of the upstream `blunder` rows come straight after an opponent's move
+that lost at least 0.10 EP, against 21 % of the upstream `miss` rows. Held-out examples (the
+fixture's own Stockfish lines): `obf-heldout-022` ply 51 Rxe4+ walks into mate in 9 from −0.06
+and `obf-heldout-079` ply 68 Re3 allows mate in one from +2.96 (both upstream `miss`), while
+`obf-heldout-006` ply 17 9.fxe5 hands back the gift of 8...g6 (+0.65 → +1.78 for White), ending
+at +0.46 (upstream `blunder`).
+
+The held-out fixture (`obf_heldout.py freeze`) and the label-table sweep (`parity_sweep --obf`)
+therefore exchange the two names when reading upstream labels; every other class is used as
+published. The upstream file and its SHA-256 are unchanged. Not yet corrected: `obf_data.py`,
+`fit_parity_curve.py` and `obf_evidence.py` (which pin `grading-6` counts on the uncorrected
+labels), `tools/openply-ml` and its committed models, and the Miss and Blunder counts quoted in
+`docs/review-spec.md` §3.5 and §3.7.
+
+The baseline change that brought this in touched exactly the 727 held-out rows labelled Miss or
+Blunder (291 + 436): only their `expected` class changed, and no prediction did. Held-out
+agreement went from 8,371 to 8,641 of 14,904.
