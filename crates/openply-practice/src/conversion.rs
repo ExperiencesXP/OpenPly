@@ -302,9 +302,27 @@ mod tests {
             depth: 12,
             plies: vec![
                 // Ply 3: only +2.5 thrown -> excluded (< +3.0).
-                ply_analysis(3, Color::White, "Nf3", "g1f3", Score::Cp(250), Score::Cp(0), 0.78, 0.48),
+                ply_analysis(
+                    3,
+                    Color::White,
+                    "Nf3",
+                    "g1f3",
+                    Score::Cp(250),
+                    Score::Cp(0),
+                    0.78,
+                    0.48,
+                ),
                 // Ply 5: +3.8 thrown away -> included! Pre-ply clocks are after ply 4: White 42_000, Black 75_000.
-                ply_analysis(5, Color::White, "Bc4", "f1c4", Score::Cp(380), Score::Cp(-20), 0.88, 0.45),
+                ply_analysis(
+                    5,
+                    Color::White,
+                    "Bc4",
+                    "f1c4",
+                    Score::Cp(380),
+                    Score::Cp(-20),
+                    0.88,
+                    0.45,
+                ),
             ],
             accuracy,
             alt_accuracy: AccuracyReport {

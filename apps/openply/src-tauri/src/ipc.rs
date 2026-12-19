@@ -965,9 +965,7 @@ pub async fn practice_predict_human_moves(
     fen: String,
     target_elo: u16,
 ) -> Result<HumanMovePrediction, AppError> {
-    practice
-        .predict_human_moves(&state, &fen, target_elo)
-        .await
+    practice.predict_human_moves(&state, &fen, target_elo).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

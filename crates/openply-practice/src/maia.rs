@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use shakmaty::fen::Fen;
 use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
-use shakmaty::{CastlingMode, Chess, Color as ShakmatyColor, File, FromSetup, Position, Rank, Role, Square};
+use shakmaty::{
+    CastlingMode, Chess, Color as ShakmatyColor, File, FromSetup, Position, Rank, Role, Square,
+};
 
 use crate::PracticeError;
 use crate::strength::{MoveChoice, move_probabilities, sample_index};
@@ -248,8 +250,16 @@ pub fn encode_position(fen_str: &str) -> Result<EncodedBoard, PracticeError> {
             ShakmatyColor::Black => Square::E8,
         };
         castles.has(color, side)
-            && board.piece_at(king_sq) == Some(shakmaty::Piece { color, role: Role::King })
-            && board.piece_at(rook_sq) == Some(shakmaty::Piece { color, role: Role::Rook })
+            && board.piece_at(king_sq)
+                == Some(shakmaty::Piece {
+                    color,
+                    role: Role::King,
+                })
+            && board.piece_at(rook_sq)
+                == Some(shakmaty::Piece {
+                    color,
+                    role: Role::Rook,
+                })
     };
     let rights = if mirrored {
         [
@@ -330,7 +340,10 @@ pub fn decode_legal_moves(
         .iter()
         .map(|(_, _, l)| *l)
         .fold(f64::NEG_INFINITY, f64::max);
-    let mut weights: Vec<f64> = scored.iter().map(|(_, _, l)| (l - max_logit).exp()).collect();
+    let mut weights: Vec<f64> = scored
+        .iter()
+        .map(|(_, _, l)| (l - max_logit).exp())
+        .collect();
     let total: f64 = weights.iter().sum();
     if total > 0.0 {
         for w in &mut weights {
@@ -546,9 +559,18 @@ mod tests {
         assert_eq!(vocab[21], "a1b3");
         assert_eq!(vocab[22], "a1c2");
         assert_eq!(vocab.last().map(String::as_str), Some("h7g8n"));
-        assert_eq!(move_index("e2e4"), Some(vocab.iter().position(|m| m == "e2e4").unwrap()));
-        assert_eq!(move_index("e1g1"), Some(vocab.iter().position(|m| m == "e1g1").unwrap()));
-        assert_eq!(move_index("a7a8q"), Some(vocab.iter().position(|m| m == "a7a8q").unwrap()));
+        assert_eq!(
+            move_index("e2e4"),
+            Some(vocab.iter().position(|m| m == "e2e4").unwrap())
+        );
+        assert_eq!(
+            move_index("e1g1"),
+            Some(vocab.iter().position(|m| m == "e1g1").unwrap())
+        );
+        assert_eq!(
+            move_index("a7a8q"),
+            Some(vocab.iter().position(|m| m == "a7a8q").unwrap())
+        );
         // Every entry is unique.
         let unique: std::collections::HashSet<&str> = vocab.iter().map(String::as_str).collect();
         assert_eq!(unique.len(), MAIA_NUM_MOVES);
@@ -576,7 +598,11 @@ mod tests {
         assert!(white.planes[12 * 64..13 * 64].iter().all(|&v| v == 1.0));
         // All four castling planes all ones.
         for ch in 13..=16 {
-            assert!(white.planes[ch * 64..(ch + 1) * 64].iter().all(|&v| v == 1.0));
+            assert!(
+                white.planes[ch * 64..(ch + 1) * 64]
+                    .iter()
+                    .all(|&v| v == 1.0)
+            );
         }
 
         let black = encode_position(AFTER_E4).unwrap();

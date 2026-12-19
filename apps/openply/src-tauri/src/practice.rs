@@ -9,15 +9,14 @@ use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachNote, coach_notes_with_addressing};
 use openply_core::archive::{Archive, GameQuery, GameSort};
 use openply_core::{
-    Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId,
-    GameOrigin, GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval,
-    Source, SpeedOrigin, TimeControl,
+    Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId, GameOrigin,
+    GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval, Source,
+    SpeedOrigin, TimeControl,
 };
 use openply_practice::conversion::{ConversionChallenge, extract_conversion_challenges};
 use openply_practice::lessons::{Lesson, lessons};
 use openply_practice::maia::{
-    HumanMovePrediction, MaiaPolicy, predict_human_moves_from_eval,
-    predict_human_moves_with_policy,
+    HumanMovePrediction, MaiaPolicy, predict_human_moves_from_eval, predict_human_moves_with_policy,
 };
 use openply_practice::repertoire::{
     MoveStat, Repertoire, ReviewSchedule, position_stats, repertoire_from_pgn,
@@ -685,11 +684,10 @@ pub fn grade_coach_move(
         now_ms,
     )
     .map_err(|error| AppError::Grading(format!("could not grade practice coach move: {error}")))?;
-    let ply = analysis
-        .plies
-        .first()
-        .cloned()
-        .ok_or_else(|| AppError::Grading("practice coach grading returned no ply".to_string()))?;
+    let ply =
+        analysis.plies.first().cloned().ok_or_else(|| {
+            AppError::Grading("practice coach grading returned no ply".to_string())
+        })?;
     let note = coach_notes_with_addressing(&game, &analysis, settings.coach_addressing)
         .into_iter()
         .next();
@@ -1128,7 +1126,7 @@ mod tests {
             .map(|(idx, fen)| {
                 let score = match idx {
                     4 => openply_core::Score::Cp(420), // White is +4.2 before ply 5
-                    5 => openply_core::Score::Cp(50),  // Throws it away (Black +0.5 -> White ep_after < 0.50)
+                    5 => openply_core::Score::Cp(50), // Throws it away (Black +0.5 -> White ep_after < 0.50)
                     _ => openply_core::Score::Cp(20),
                 };
                 openply_core::PositionEval {

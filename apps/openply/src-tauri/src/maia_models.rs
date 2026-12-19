@@ -257,9 +257,9 @@ impl MaiaModels {
         done_before: u64,
         url: &str,
     ) -> Result<(), AppError> {
-        let target = self
-            .file_path(&file.path)
-            .ok_or_else(|| AppError::Invalid(format!("not a Maia catalogue path: {}", file.path)))?;
+        let target = self.file_path(&file.path).ok_or_else(|| {
+            AppError::Invalid(format!("not a Maia catalogue path: {}", file.path))
+        })?;
         let partial = partial_of(&target);
         if let Some(parent) = target.parent() {
             tokio::fs::create_dir_all(parent).await?;
@@ -483,7 +483,11 @@ mod tests {
     fn only_catalogue_paths_resolve_or_serve() {
         let dir = tempfile::tempdir().unwrap();
         let models = MaiaModels::new(dir.path().to_path_buf());
-        assert!(models.file_path("maia2-rapid/maia2-rapid.fp16.onnx").is_some());
+        assert!(
+            models
+                .file_path("maia2-rapid/maia2-rapid.fp16.onnx")
+                .is_some()
+        );
         assert!(models.file_path("../openply.sqlite").is_none());
         assert_eq!(serve(&models, "/../openply.sqlite").status(), 404);
         assert_eq!(
