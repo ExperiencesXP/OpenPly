@@ -227,3 +227,48 @@ fn a_reader_without_revisions_is_never_served_from_the_cache() {
     }
     assert_eq!(cache.stats().facts_hits + cache.stats().report_hits, 0);
 }
+
+#[test]
+fn cache_rules_version_is_bumped_and_legacy_v1_reports_deserialize_with_defaults() {
+    assert!(
+        crate::FACTS_RULES_VERSION >= 2,
+        "FACTS_RULES_VERSION must be bumped when derived facts or report schema change"
+    );
+
+    // Build a real report, strip all v2 fields from its JSON to simulate a persisted v1 payload,
+    // and verify serde migrates it cleanly with default values.
+    let archive = archive_of(12, 17);
+    let report = fresh(
+        &archive,
+        &InsightsFilter::default(),
+        AccuracyMethod::Lichess,
+    );
+    assert!(report.skill_profile.is_some());
+    assert!(report.cohort.is_some());
+    assert!(report.coach_brief.is_some());
+
+    let mut value = serde_json::to_value(&report).expect("serialize");
+    let obj = value.as_object_mut().expect("json object");
+    for v2_key in [
+        "skill_profile",
+        "cohort",
+        "tactics_motifs",
+        "conversion_ladder",
+        "game_bands",
+        "coach_brief",
+    ] {
+        assert!(obj.remove(v2_key).is_some(), "expected field {v2_key}");
+    }
+
+    let migrated: InsightsReport =
+        serde_json::from_value(value).expect("v1 report JSON must deserialize cleanly");
+    assert!(migrated.skill_profile.is_none());
+    assert!(migrated.cohort.is_none());
+    assert!(migrated.tactics_motifs.is_empty());
+    assert!(migrated.conversion_ladder.ahead.is_empty());
+    assert!(migrated.conversion_ladder.behind.is_empty());
+    assert!(migrated.game_bands.is_empty());
+    assert!(migrated.coach_brief.is_none());
+    assert_eq!(migrated.games_considered, report.games_considered);
+    assert_eq!(migrated.claims, report.claims);
+}

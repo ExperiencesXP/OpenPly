@@ -190,3 +190,72 @@ export function intervalBar(effect: number, low: number, high: number): string {
   const r = Math.max(pos(low), pos(high));
   return `<span class="ci" aria-hidden="true"><i class="ci-zero" style="left:50%"></i><i class="ci-range" style="left:${l.toFixed(1)}%;width:${Math.max(r - l, 1).toFixed(1)}%"></i><i class="ci-dot" style="left:${pos(effect).toFixed(1)}%"></i></span>`;
 }
+
+export interface RadarAxisInput {
+  label: string;
+  score: number | null;
+  cohort_score?: number | null;
+}
+
+/**
+ * Pure 5-axis SVG radar chart for the Skill Profile (Chess DNA).
+ * Draws concentric rings at 25/50/75/100, an optional dashed peer-cohort reference polygon,
+ * and the player's polygon with axis vertex markers. Uses CSS tokens exclusively.
+ */
+export function drawSkillRadar(axes: RadarAxisInput[], cohortLabel?: string | null): string {
+  const n = axes.length;
+  if (n < 3) return '';
+  const width = 340;
+  const height = 260;
+  const cx = width / 2;
+  const cy = height / 2 + 8;
+  const radius = 78;
+  const angleAt = (i: number): number => -Math.PI / 2 + (i * 2 * Math.PI) / n;
+  const pointAt = (i: number, pct: number): [number, number] => {
+    const a = angleAt(i);
+    const r = (Math.max(0, Math.min(100, pct)) / 100) * radius;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  };
+  const poly = (pts: [number, number][]): string => pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+
+  const rings = [25, 50, 75, 100]
+    .map((lvl) => `<polygon class="dna-ring" points="${poly(axes.map((_, i) => pointAt(i, lvl)))}"/>`)
+    .join('');
+  const spokes = axes
+    .map((_, i) => {
+      const [x, y] = pointAt(i, 100);
+      return `<line class="dna-spoke" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
+    })
+    .join('');
+
+  const hasCohort = axes.some((a) => a.cohort_score != null);
+  const cohortPoly = hasCohort
+    ? `<polygon class="dna-cohort" points="${poly(axes.map((a, i) => pointAt(i, a.cohort_score ?? 50)))}"/>`
+    : '';
+
+  const playerPts = axes.map((a, i) => pointAt(i, a.score ?? 0));
+  const playerPoly = `<polygon class="dna-poly" points="${poly(playerPts)}"/>`;
+  const dots = axes
+    .map((a, i) => {
+      if (a.score == null) return '';
+      const [x, y] = playerPts[i]!;
+      return `<circle class="dna-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6"/>`;
+    })
+    .join('');
+
+  const labels = axes
+    .map((a, i) => {
+      const ang = angleAt(i);
+      const labelR = radius + 22;
+      const lx = cx + labelR * Math.cos(ang);
+      const ly = cy + labelR * Math.sin(ang);
+      const cos = Math.cos(ang);
+      const anchor = Math.abs(cos) < 0.2 ? 'middle' : cos > 0 ? 'start' : 'end';
+      const valText = a.score != null ? `${Math.round(a.score)}` : '\u2013';
+      return `<text class="dna-lbl" x="${lx.toFixed(1)}" y="${(ly - 2).toFixed(1)}" text-anchor="${anchor}">${esc(a.label)}</text><text class="dna-val" x="${lx.toFixed(1)}" y="${(ly + 11).toFixed(1)}" text-anchor="${anchor}">${valText}</text>`;
+    })
+    .join('');
+
+  const aria = `5-axis Skill Profile: ${axes.map((a) => `${a.label} ${a.score != null ? Math.round(a.score) : 'unavailable'}`).join(', ')}${cohortLabel ? `, compared to typical ${cohortLabel}s` : ''}`;
+  return `<svg class="dna-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(aria)}">${rings}${spokes}${cohortPoly}${playerPoly}${dots}${labels}</svg>`;
+}

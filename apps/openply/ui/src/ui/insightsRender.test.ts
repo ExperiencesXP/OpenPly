@@ -3,7 +3,28 @@ import { buildPreviewInsights, type PreviewFact } from '../data/previewInsights'
 import type { BrilliantMove, InsightsReport, PrincipleInsight } from '../data/insightsTypes';
 import { PRINCIPLE_IDS, PRINCIPLE_LABELS } from '../data/types';
 import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind, wireFilter } from '../logic/insightsModel';
-import { insightsSections, renderAccuracyMethod, renderAnalysedBar, renderBody, renderBrilliants, renderFilters, renderFindings, renderFocus, renderGate, renderOpenings, renderOverview, renderPrinciples, renderProgress, renderTime, type RenderState } from './insightsRender';
+import {
+  insightsSections,
+  renderAccuracyMethod,
+  renderAnalysedBar,
+  renderBody,
+  renderBrilliants,
+  renderCoachBrief,
+  renderConversionLadder,
+  renderFilters,
+  renderFindings,
+  renderFocus,
+  renderGameBands,
+  renderGate,
+  renderOpenings,
+  renderOverview,
+  renderPrinciples,
+  renderProgress,
+  renderSkillProfile,
+  renderTacticsMotifs,
+  renderTime,
+  type RenderState,
+} from './insightsRender';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -628,5 +649,82 @@ describe('section sidebar and overview', () => {
       expect(html).toContain('data-ins-jump="focus"');
     }
     expect(html).not.toContain('<img src=x');
+  });
+});
+
+describe('cross-game supercoach sections', () => {
+  it('renders the 5-axis Skill Profile, Peer Cohort benchmark, and Coach Brief at the top of Insights', () => {
+    const r = report(120);
+    const html = renderBody(state(r));
+    expect(html).toContain('5-Axis Skill Profile');
+    expect(html).toContain('class="dna-svg"');
+    expect(html).toContain('You vs typical');
+    expect(html).toContain('Coach brief');
+    expect(html.indexOf('id="insBriefH"')).toBeLessThan(html.indexOf('id="insOverH"'));
+    expect(html.indexOf('id="insDnaH"')).toBeLessThan(html.indexOf('id="insOverH"'));
+    for (const axis of ['Openings', 'Tactics', 'Blunder Control', 'Conversion', 'Clock']) {
+      expect(html).toContain(axis);
+    }
+  });
+
+  it('marks the 5-axis Skill Profile and Coach Brief provisional for 5..19 analysed games', () => {
+    const r = report(12, 'few');
+    expect(r.games_analysed).toBeGreaterThanOrEqual(5);
+    expect(r.games_analysed).toBeLessThan(20);
+    const briefHtml = renderCoachBrief(r);
+    const dnaHtml = renderSkillProfile(r);
+    expect(briefHtml).toContain('data-provisional="true"');
+    expect(briefHtml).toContain('Provisional');
+    expect(dnaHtml).toContain('data-provisional="true"');
+    expect(dnaHtml).toContain(`${r.games_analysed}/20 games`);
+  });
+
+  it('renders the Tactics Motif Collection with Found / Missed / Allowed counts and clickable ply links', () => {
+    const r = report(120);
+    const html = renderTacticsMotifs(r, state(r));
+    expect(html).toContain('Tactics motif collection');
+    expect(html).toContain('data-motif="fork"');
+    expect(html).toContain('Found');
+    expect(html).toContain('Missed');
+    expect(html).toContain('Allowed');
+    expect(html).toMatch(/#\/review\/[^"]+\?ply=\d+/);
+    expect(html).not.toContain('<img src=x');
+  });
+
+  it('renders the Conversion Ladder and reveals clickable boards behind these numbers when expanded', () => {
+    const r = report(120);
+    const closed = renderConversionLadder(r, state(r));
+    expect(closed).toContain('Conversion ladder');
+    expect(closed).toContain('+3 pawns ahead');
+    expect(closed).toContain('+5 pawns ahead');
+    expect(closed).toContain('+8 pawns ahead');
+    expect(closed).toContain('-3 pawns behind');
+    expect(closed).toContain('Boards behind these numbers');
+    expect(closed).not.toContain('class="lad-boards"');
+
+    const open = renderConversionLadder(r, state(r, { expanded: new Set(['ladder:3']) }));
+    expect(open).toContain('class="lad-boards"');
+    expect(open).toContain('Hide boards');
+    expect(open).toMatch(/#\/review\/[^"]+\?ply=\d+/);
+  });
+
+  it('renders Game Quality Bands with the stacked bar and four bands', () => {
+    const r = report(120);
+    const html = renderGameBands(r, state(r));
+    expect(html).toContain('Game quality bands');
+    expect(html).toContain('class="qband-bar"');
+    for (const band of ['Spotless', 'Clean', 'Had a blunder', 'Thrown by one move']) {
+      expect(html).toContain(band);
+    }
+    expect(html).toContain('class="gchip"');
+  });
+
+  it('leaves analysis-only supercoach sections out when nothing is analysed', () => {
+    const r = report(30, 'unanalysed');
+    const ids = insightsSections(state(r)).map((x) => x.id);
+    expect(ids).not.toContain('tactics');
+    expect(ids).not.toContain('ladders');
+    expect(ids).not.toContain('quality');
+    expect(renderBody(state(r))).not.toContain('5-Axis Skill Profile');
   });
 });

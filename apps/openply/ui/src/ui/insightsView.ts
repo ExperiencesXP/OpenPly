@@ -594,6 +594,15 @@ export class InsightsView {
       case 'toggle-brilliants':
         this.toggle('brilliants:all');
         break;
+      case 'toggle-motif':
+        this.toggle(`motif:${el.dataset['key']}`);
+        break;
+      case 'toggle-ladder':
+        this.toggle(`ladder:${el.dataset['key']}`);
+        break;
+      case 'toggle-band':
+        this.toggle(`band:${el.dataset['key']}`);
+        break;
       case 'claim-filter':
         this.claimFilter = (el.dataset['filter'] as ClaimFilter) ?? 'all';
         this.render();
