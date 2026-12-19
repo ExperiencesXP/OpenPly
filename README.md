@@ -37,10 +37,16 @@ cargo build --locked -p openply-app
 cargo run --locked -p openply-app
 ```
 
-The Python research suites use Python 3.12 in CI. In a virtual environment, run the following commands from the repository root.
+### Verify a pull request locally
+
+Run `bash tools/ci/verify-local.sh` or `.\tools\ci\verify-local.ps1` in PowerShell. Both use Bash (Git for Windows on Windows) and GNU `sha256sum`. The script checks formatting and release assets, installs UI dependencies from the lockfile, tests and builds the UI, then runs Clippy, workspace tests and the Python suites. It stops at the first failure. Platform packaging stays in GitHub Actions.
+
+Add `--a11y` to install Playwright's headless Chromium and audit the built UI. On Linux, install the browser's system dependencies first with `npx --prefix apps/openply/ui playwright install-deps chromium` after `npm ci`.
+
+The local script reports a skip if Python or its dependencies are missing. To include all five suites, activate a Python 3.12 virtual environment and install the CI requirements. You can also run each suite independently.
 
 ```sh
-python -m pip install python-chess==1.999 chess==1.11.2 numpy==2.4.3 scikit-learn==1.9.0
+python -m pip install -r tools/ci/requirements.txt
 python -m unittest discover -s tools/openply-accuracy/tests
 python -m unittest discover -s tools/data/tests
 python -m unittest discover -s tools/openply-ml/tests
