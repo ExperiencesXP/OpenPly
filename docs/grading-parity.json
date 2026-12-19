@@ -1,0 +1,2335 @@
+{
+  "commit": "04076a8a5fd992d5a77c7b9dd5d09147f9891b97",
+  "grading_inputs_modified": false,
+  "rules_version": "openply-grading-13",
+  "sha256": {
+    "chesscom-reference-games.json": "15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09",
+    "real-brilliant-cases.json": "c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7",
+    "great-only-move-corpus.json": "e0f932c51762a024f7edb2aaca8efcb1f7c9e2b61835cf467cb59f6a351cdfbd",
+    "chesscom-parity-kjsdiweh.json": "4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402",
+    "chesscom-reference-labels.json": "cbd95ff56061434bf5287e964b02ad13c7707516ba70d4bf3ffa89011731e2e2"
+  },
+  "engines": {
+    "missed-brilliant-bxf7": {
+      "id": "stockfish",
+      "version": "19",
+      "weightsHash": "7cb8b1aa3503053484c9cc933a9df546",
+      "backend": "desktop",
+      "threads": 2,
+      "hashMb": 512,
+      "epCurveVersion": "1",
+      "protocolVersion": 1
+    },
+    "chessigma-bf7-already-winning": {
+      "id": "stockfish",
+      "version": "19",
+      "weightsHash": "7cb8b1aa3503053484c9cc933a9df546",
+      "backend": "desktop",
+      "threads": 2,
+      "hashMb": 256,
+      "epCurveVersion": "1",
+      "protocolVersion": 1
+    },
+    "brilliant-bg5-ignored-threat": {
+      "id": "stockfish",
+      "version": "19",
+      "weightsHash": "7cb8b1aa3503053484c9cc933a9df546",
+      "backend": "desktop",
+      "threads": 2,
+      "hashMb": 512,
+      "epCurveVersion": "1",
+      "protocolVersion": 1
+    }
+  },
+  "classifier_source": "open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched Best controls, local Stockfish depth 18 MultiPV 3, two threads. Only the 94 rows with a local best-to-second gap of at least 0.10 EP are included.",
+  "graded": 263,
+  "positions": [
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "ply": 1,
+      "predicted": "book",
+      "san": "e4",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "ply": 2,
+      "predicted": "book",
+      "san": "e5",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "ply": 3,
+      "predicted": "book",
+      "san": "Nf3",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+      "ply": 4,
+      "predicted": "book",
+      "san": "Nc6",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+      "ply": 5,
+      "predicted": "book",
+      "san": "Nc3",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R b KQkq - 3 3",
+      "ply": 6,
+      "predicted": "book",
+      "san": "Nf6",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4",
+      "ply": 7,
+      "predicted": "book",
+      "san": "Bc4",
+      "expected": "book",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R b KQkq - 5 4",
+      "ply": 8,
+      "predicted": "good",
+      "san": "a6",
+      "expected": "good",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/1ppp1ppp/p1n2n2/4p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5",
+      "ply": 9,
+      "predicted": "best",
+      "san": "d4",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/1ppp1ppp/p1n2n2/4p3/2BPP3/2N2N2/PPP2PPP/R1BQK2R b KQkq - 0 5",
+      "ply": 10,
+      "predicted": "excellent",
+      "san": "exd4",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/1ppp1ppp/p1n2n2/8/2BpP3/2N2N2/PPP2PPP/R1BQK2R w KQkq - 0 6",
+      "ply": 11,
+      "predicted": "best",
+      "san": "Nxd4",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/1ppp1ppp/p1n2n2/8/2BNP3/2N5/PPP2PPP/R1BQK2R b KQkq - 0 6",
+      "ply": 12,
+      "predicted": "mistake",
+      "san": "b5",
+      "expected": "blunder",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/2pp1ppp/p1n2n2/1p6/2BNP3/2N5/PPP2PPP/R1BQK2R w KQkq - 0 7",
+      "ply": 13,
+      "predicted": "great",
+      "san": "Nxc6",
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/2pp1ppp/p1N2n2/1p6/2B1P3/2N5/PPP2PPP/R1BQK2R b KQkq - 0 7",
+      "ply": 14,
+      "predicted": "best",
+      "san": "dxc6",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bqkb1r/2p2ppp/p1p2n2/1p6/2B1P3/2N5/PPP2PPP/R1BQK2R w KQkq - 0 8",
+      "ply": 15,
+      "predicted": "miss",
+      "san": "Qxd8+",
+      "expected": "miss",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bQkb1r/2p2ppp/p1p2n2/1p6/2B1P3/2N5/PPP2PPP/R1B1K2R b KQkq - 0 8",
+      "ply": 16,
+      "predicted": "forced",
+      "san": "Kxd8",
+      "expected": "forced",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2ppp/p1p2n2/1p6/2B1P3/2N5/PPP2PPP/R1B1K2R w KQ - 0 9",
+      "ply": 17,
+      "predicted": "best",
+      "san": "Bxf7",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2n2/1p6/4P3/2N5/PPP2PPP/R1B1K2R b KQ - 0 9",
+      "ply": 18,
+      "predicted": "best",
+      "san": "b4",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2n2/8/1p2P3/2N5/PPP2PPP/R1B1K2R w KQ - 0 10",
+      "ply": 19,
+      "predicted": "excellent",
+      "san": "e5",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2n2/4P3/1p6/2N5/PPP2PPP/R1B1K2R b KQ - 0 10",
+      "ply": 20,
+      "predicted": "good",
+      "san": "bxc3",
+      "expected": "inaccuracy",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2n2/4P3/8/2p5/PPP2PPP/R1B1K2R w KQ - 0 11",
+      "ply": 21,
+      "predicted": "great",
+      "san": "exf6",
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2P2/8/8/2p5/PPP2PPP/R1B1K2R b KQ - 0 11",
+      "ply": 22,
+      "predicted": "mistake",
+      "san": "cxb2",
+      "expected": "mistake",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2P2/8/8/8/PpP2PPP/R1B1K2R w KQ - 0 12",
+      "ply": 23,
+      "predicted": "best",
+      "san": "Bxb2",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2Bpp/p1p2P2/8/8/8/PBP2PPP/R3K2R b KQ - 0 12",
+      "ply": 24,
+      "predicted": "good",
+      "san": "gxf6",
+      "expected": "mistake",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2B1p/p1p2p2/8/8/8/PBP2PPP/R3K2R w KQ - 0 13",
+      "ply": 25,
+      "predicted": "excellent",
+      "san": "O-O-O+",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1bk1b1r/2p2B1p/p1p2p2/8/8/8/PBP2PPP/2KR3R b - - 1 13",
+      "ply": 26,
+      "predicted": "excellent",
+      "san": "Ke7",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1b2b1r/2p1kB1p/p1p2p2/8/8/8/PBP2PPP/2KR3R w - - 2 14",
+      "ply": 27,
+      "predicted": "excellent",
+      "san": "Bc4",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1b2b1r/2p1k2p/p1p2p2/8/2B5/8/PBP2PPP/2KR3R b - - 3 14",
+      "ply": 28,
+      "predicted": "best",
+      "san": "Bh6+",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1b4r/2p1k2p/p1p2p1b/8/2B5/8/PBP2PPP/2KR3R w - - 4 15",
+      "ply": 29,
+      "predicted": "best",
+      "san": "Kb1",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r1b4r/2p1k2p/p1p2p1b/8/2B5/8/PBP2PPP/1K1R3R b - - 5 15",
+      "ply": 30,
+      "predicted": "good",
+      "san": "Bg4",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r6r/2p1k2p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1R3R w - - 6 16",
+      "ply": 31,
+      "predicted": "good",
+      "san": "Rhe1+",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r6r/2p1k2p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1RR3 b - - 7 16",
+      "ply": 32,
+      "predicted": "best",
+      "san": "Kf8",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1r/2p4p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1RR3 w - - 8 17",
+      "ply": 33,
+      "predicted": "inaccuracy",
+      "san": "Bxf6",
+      "expected": "inaccuracy",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1r/2p4p/p1p2B1b/8/2B3b1/8/P1P2PPP/1K1RR3 b - - 0 17",
+      "ply": 34,
+      "predicted": "best",
+      "san": "Bxd1",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1r/2p4p/p1p2B1b/8/2B5/8/P1P2PPP/1K1bR3 w - - 0 18",
+      "ply": 35,
+      "predicted": "great",
+      "san": "Bxh8",
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p4p/p1p4b/8/2B5/8/P1P2PPP/1K1bR3 b - - 0 18",
+      "ply": 36,
+      "predicted": "excellent",
+      "san": "Bg4",
+      "expected": "good",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p4p/p1p4b/8/2B3b1/8/P1P2PPP/1K2R3 w - - 1 19",
+      "ply": 37,
+      "predicted": "good",
+      "san": "Re4",
+      "expected": "inaccuracy",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p4p/p1p4b/8/2B1R1b1/8/P1P2PPP/1K6 b - - 2 19",
+      "ply": 38,
+      "predicted": "best",
+      "san": "Bf5",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p4p/p1p4b/5b2/2B1R3/8/P1P2PPP/1K6 w - - 3 20",
+      "ply": 39,
+      "predicted": "best",
+      "san": "Re5",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p4p/p1p4b/4Rb2/2B5/8/P1P2PPP/1K6 b - - 4 20",
+      "ply": 40,
+      "predicted": "mistake",
+      "san": "Bg7",
+      "expected": "mistake",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p3bp/p1p5/4Rb2/2B5/8/P1P2PPP/1K6 w - - 5 21",
+      "ply": 41,
+      "predicted": "best",
+      "san": "Rxf5+",
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r4k1B/2p3bp/p1p5/5R2/2B5/8/P1P2PPP/1K6 b - - 0 21",
+      "ply": 42,
+      "predicted": "best",
+      "san": "Ke7",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r6B/2p1k1bp/p1p5/5R2/2B5/8/P1P2PPP/1K6 w - - 1 22",
+      "ply": 43,
+      "predicted": "best",
+      "san": "Bxg7",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "r7/2p1k1Bp/p1p5/5R2/2B5/8/P1P2PPP/1K6 b - - 0 22",
+      "ply": 44,
+      "predicted": "inaccuracy",
+      "san": "Rg8",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "6r1/2p1k1Bp/p1p5/5R2/2B5/8/P1P2PPP/1K6 w - - 1 23",
+      "ply": 45,
+      "predicted": "excellent",
+      "san": "Bxg8",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "6B1/2p1k1Bp/p1p5/5R2/8/8/P1P2PPP/1K6 b - - 0 23",
+      "ply": 46,
+      "predicted": "excellent",
+      "san": "Ke8",
+      "expected": "good",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "4k1B1/2p3Bp/p1p5/5R2/8/8/P1P2PPP/1K6 w - - 1 24",
+      "ply": 47,
+      "predicted": "excellent",
+      "san": "Rf8+",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "4kRB1/2p3Bp/p1p5/8/8/8/P1P2PPP/1K6 b - - 2 24",
+      "ply": 48,
+      "predicted": "excellent",
+      "san": "Ke7",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1Bp/p1p5/8/8/8/P1P2PPP/1K6 w - - 3 25",
+      "ply": 49,
+      "predicted": "best",
+      "san": "f4",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1Bp/p1p5/8/5P2/8/P1P3PP/1K6 b - - 0 25",
+      "ply": 50,
+      "predicted": "excellent",
+      "san": "h5",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1B1/p1p5/7p/5P2/8/P1P3PP/1K6 w - - 0 26",
+      "ply": 51,
+      "predicted": "excellent",
+      "san": "h4",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1B1/p1p5/7p/5P1P/8/P1P3P1/1K6 b - - 0 26",
+      "ply": 52,
+      "predicted": "best",
+      "san": "c5",
+      "expected": "good",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1B1/p7/2p4p/5P1P/8/P1P3P1/1K6 w - - 0 27",
+      "ply": 53,
+      "predicted": "best",
+      "san": "f5",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1B1/p7/2p2P1p/7P/8/P1P3P1/1K6 b - - 0 27",
+      "ply": 54,
+      "predicted": "excellent",
+      "san": "c4",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1B1/p7/5P1p/2p4P/8/P1P3P1/1K6 w - - 0 28",
+      "ply": 55,
+      "predicted": "best",
+      "san": "f6+",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p1k1B1/p4P2/7p/2p4P/8/P1P3P1/1K6 b - - 0 28",
+      "ply": 56,
+      "predicted": "best",
+      "san": "Kd6",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "5RB1/2p3B1/p2k1P2/7p/2p4P/8/P1P3P1/1K6 w - - 1 29",
+      "ply": 57,
+      "predicted": "excellent",
+      "san": "Rd8+",
+      "expected": "excellent",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "3R2B1/2p3B1/p2k1P2/7p/2p4P/8/P1P3P1/1K6 b - - 2 29",
+      "ply": 58,
+      "predicted": "best",
+      "san": "Ke5",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "3R2B1/2p3B1/p4P2/4k2p/2p4P/8/P1P3P1/1K6 w - - 3 30",
+      "ply": 59,
+      "predicted": "best",
+      "san": "f7+",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "3R2B1/2p2PB1/p7/4k2p/2p4P/8/P1P3P1/1K6 b - - 0 30",
+      "ply": 60,
+      "predicted": "inaccuracy",
+      "san": "Ke6",
+      "expected": "inaccuracy",
+      "source": "chesscom"
+    },
+    {
+      "case": "missed-brilliant-bxf7",
+      "depth": 24,
+      "fen": "3R2B1/2p2PB1/p3k3/7p/2p4P/8/P1P3P1/1K6 w - - 1 31",
+      "ply": 61,
+      "predicted": "best",
+      "san": "f8=Q#",
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "chessigma-bf7-already-winning",
+      "depth": 20,
+      "fen": "rn1qk1nr/pb4bp/6p1/1pp1Pp2/8/1BN2NB1/PPP2PPP/R2QK2R w KQkq - 0 13",
+      "ply": 25,
+      "predicted": "brilliant",
+      "san": "Bf7+",
+      "expected": "brilliant",
+      "source": "chessigma"
+    },
+    {
+      "case": "brilliant-bg5-ignored-threat",
+      "depth": 24,
+      "fen": "r4rk1/4qppp/p1p2b2/2Pp1b2/1P1P4/P1N1P3/3QB1PP/R4RK1 b - - 0 17",
+      "ply": 34,
+      "predicted": "brilliant",
+      "san": "Bg5",
+      "expected": "brilliant",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-001-cxd5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-002-O-O-O",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-003-Bxd4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-004-Nxe5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-005-Rc1+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-006-bxc6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-007-Nxd3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-008-Kd6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-009-Rd3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-010-Bxc3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-011-Qxe4+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-012-Kg8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-013-cxd5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-014-Nxg6+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-015-Bxf3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-016-Rd1",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-017-Rh4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-018-Qh6+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-019-Bxe5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-020-Bxf7+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-021-Ng3+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-022-Qe3+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-023-a5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-024-Bh7+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-025-gxh4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-026-e6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-027-Bf4+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-028-fxe6+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-029-Bxg7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-030-Qe2",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-031-Qe1+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-032-Rd7+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-033-Rc8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-034-d6+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-035-Qd2+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-036-Ne5+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-037-Nf7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-038-Kd2",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-039-b4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-040-O-O",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-041-Rf7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-042-Qe2",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-043-Kb1",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-044-Ka7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-045-Qxf6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-046-c2",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-047-Na5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-048-d5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-049-e6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-050-Kxf2",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-051-Qc1+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-052-Rh4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-053-Rxa6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-054-Rxd8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-055-Ke2",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-056-Nxc3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-057-Rc2+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-058-Kxg7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-059-Nxg6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-060-Nf8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-061-Nd5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-062-Qxh4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-063-Nf5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-064-Ka3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-065-Re7+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-066-Rg8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-067-Qxd5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-068-Bxb5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-069-Rxd3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-070-Be4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-071-Ne3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-072-Nxe4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-073-Ke8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-074-Qxb7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-075-Bxd3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-076-Bd4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-077-Ne6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-078-Rxd1",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-079-Ke6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-080-Nd5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-081-Nxd4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-082-Qf7+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-083-bxc4",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-084-Nd5+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-085-Nxe6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-086-Bf4+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-087-Bg7",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-088-Bxd6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-089-Qa5+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-090-cxd6",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-091-Rc8",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-092-Bxc3",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-093-Qxc5+",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "best",
+      "san": null,
+      "expected": "best",
+      "source": "chesscom"
+    },
+    {
+      "case": "unique-094-g5",
+      "depth": null,
+      "fen": null,
+      "ply": null,
+      "predicted": "great",
+      "san": null,
+      "expected": "great",
+      "source": "chesscom"
+    }
+  ],
+  "combined": {
+    "matched": 121,
+    "total": 156,
+    "classes": {
+      "brilliant": {
+        "support": 1,
+        "called": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      },
+      "great": {
+        "support": 75,
+        "called": 66,
+        "precision": 0.9090909090909091,
+        "recall": 0.8,
+        "f1": 0.851063829787234,
+        "overcalls_per_1000": 38.46153846153846
+      },
+      "best": {
+        "support": 44,
+        "called": 54,
+        "precision": 0.6666666666666666,
+        "recall": 0.8181818181818182,
+        "f1": 0.7346938775510204,
+        "overcalls_per_1000": 115.38461538461539
+      },
+      "excellent": {
+        "support": 15,
+        "called": 14,
+        "precision": 0.7142857142857143,
+        "recall": 0.6666666666666666,
+        "f1": 0.6896551724137931,
+        "overcalls_per_1000": 25.641025641025642
+      },
+      "good": {
+        "support": 4,
+        "called": 6,
+        "precision": 0.16666666666666666,
+        "recall": 0.25,
+        "f1": 0.2,
+        "overcalls_per_1000": 32.05128205128205
+      },
+      "book": {
+        "support": 7,
+        "called": 7,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      },
+      "inaccuracy": {
+        "support": 4,
+        "called": 3,
+        "precision": 0.6666666666666666,
+        "recall": 0.5,
+        "f1": 0.5714285714285714,
+        "overcalls_per_1000": 6.410256410256411
+      },
+      "mistake": {
+        "support": 3,
+        "called": 3,
+        "precision": 0.6666666666666666,
+        "recall": 0.6666666666666666,
+        "f1": 0.6666666666666666,
+        "overcalls_per_1000": 6.410256410256411
+      },
+      "miss": {
+        "support": 1,
+        "called": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      },
+      "blunder": {
+        "support": 1,
+        "called": 0,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "overcalls_per_1000": 0.0
+      },
+      "forced": {
+        "support": 1,
+        "called": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      }
+    },
+    "confusion": {
+      "brilliant": {
+        "brilliant": 1,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "great": {
+        "brilliant": 0,
+        "great": 60,
+        "best": 15,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "best": {
+        "brilliant": 0,
+        "great": 6,
+        "best": 36,
+        "excellent": 2,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "excellent": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 2,
+        "excellent": 10,
+        "good": 2,
+        "book": 0,
+        "inaccuracy": 1,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "good": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 1,
+        "excellent": 2,
+        "good": 1,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "book": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 7,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "inaccuracy": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 2,
+        "book": 0,
+        "inaccuracy": 2,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "mistake": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 1,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 2,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "miss": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 1,
+        "blunder": 0,
+        "forced": 0
+      },
+      "blunder": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 1,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "forced": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 1
+      }
+    }
+  },
+  "game_replay": {
+    "matched": 47,
+    "total": 62,
+    "classes": {
+      "brilliant": {
+        "support": 1,
+        "called": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      },
+      "great": {
+        "support": 4,
+        "called": 3,
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571428571428571,
+        "overcalls_per_1000": 0.0
+      },
+      "best": {
+        "support": 21,
+        "called": 23,
+        "precision": 0.8260869565217391,
+        "recall": 0.9047619047619048,
+        "f1": 0.8636363636363636,
+        "overcalls_per_1000": 64.51612903225806
+      },
+      "excellent": {
+        "support": 15,
+        "called": 14,
+        "precision": 0.7142857142857143,
+        "recall": 0.6666666666666666,
+        "f1": 0.6896551724137931,
+        "overcalls_per_1000": 64.51612903225806
+      },
+      "good": {
+        "support": 4,
+        "called": 6,
+        "precision": 0.16666666666666666,
+        "recall": 0.25,
+        "f1": 0.2,
+        "overcalls_per_1000": 80.64516129032258
+      },
+      "book": {
+        "support": 7,
+        "called": 7,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      },
+      "inaccuracy": {
+        "support": 4,
+        "called": 3,
+        "precision": 0.6666666666666666,
+        "recall": 0.5,
+        "f1": 0.5714285714285714,
+        "overcalls_per_1000": 16.129032258064516
+      },
+      "mistake": {
+        "support": 3,
+        "called": 3,
+        "precision": 0.6666666666666666,
+        "recall": 0.6666666666666666,
+        "f1": 0.6666666666666666,
+        "overcalls_per_1000": 16.129032258064516
+      },
+      "miss": {
+        "support": 1,
+        "called": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      },
+      "blunder": {
+        "support": 1,
+        "called": 0,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "overcalls_per_1000": 0.0
+      },
+      "forced": {
+        "support": 1,
+        "called": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "overcalls_per_1000": 0.0
+      }
+    },
+    "confusion": {
+      "brilliant": {
+        "brilliant": 1,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "great": {
+        "brilliant": 0,
+        "great": 3,
+        "best": 1,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "best": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 19,
+        "excellent": 2,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "excellent": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 2,
+        "excellent": 10,
+        "good": 2,
+        "book": 0,
+        "inaccuracy": 1,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "good": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 1,
+        "excellent": 2,
+        "good": 1,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "book": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 7,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "inaccuracy": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 2,
+        "book": 0,
+        "inaccuracy": 2,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "mistake": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 1,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 2,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "miss": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 1,
+        "blunder": 0,
+        "forced": 0
+      },
+      "blunder": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 1,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "forced": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 1
+      }
+    }
+  },
+  "classifier_only": {
+    "matched": 74,
+    "total": 94,
+    "classes": {
+      "brilliant": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "great": {
+        "support": 71,
+        "called": 63,
+        "precision": 0.9047619047619048,
+        "recall": 0.8028169014084507,
+        "f1": 0.8507462686567164,
+        "overcalls_per_1000": 63.829787234042556
+      },
+      "best": {
+        "support": 23,
+        "called": 31,
+        "precision": 0.5483870967741935,
+        "recall": 0.7391304347826086,
+        "f1": 0.6296296296296297,
+        "overcalls_per_1000": 148.93617021276594
+      },
+      "excellent": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "good": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "book": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "inaccuracy": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "mistake": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "miss": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "blunder": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      },
+      "forced": {
+        "support": 0,
+        "called": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "overcalls_per_1000": 0.0
+      }
+    },
+    "confusion": {
+      "brilliant": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "great": {
+        "brilliant": 0,
+        "great": 57,
+        "best": 14,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "best": {
+        "brilliant": 0,
+        "great": 6,
+        "best": 17,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "excellent": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "good": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "book": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "inaccuracy": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "mistake": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "miss": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "blunder": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      },
+      "forced": {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "good": 0,
+        "book": 0,
+        "inaccuracy": 0,
+        "mistake": 0,
+        "miss": 0,
+        "blunder": 0,
+        "forced": 0
+      }
+    }
+  }
+}

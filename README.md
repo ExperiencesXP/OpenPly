@@ -2,6 +2,8 @@
 
 OpenPly is a local-first chess review desktop app. Import finished games, run Stockfish analysis, and review move grades and coaching notes. The Rust workspace contains the analysis engine, archive, importers, and Tauri shell. The TypeScript UI lives in `apps/openply/ui`.
 
+[Move classification benchmark](docs/grading-parity.md) · [Download the JSON data](docs/grading-parity.json) · [Reproduce the scores](spec/grading/README.md#public-move-class-benchmark)
+
 <p align="center">
   <img src="docs/images/review.png" alt="Game review: the board, the coach's summary and the evaluation graph" width="720">
 </p>
