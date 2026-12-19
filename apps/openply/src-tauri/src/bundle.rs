@@ -385,7 +385,10 @@ mod tests {
         assert_eq!(first.eco.as_deref(), Some("A00"));
         assert_eq!(first.name, "Barnes Opening");
         assert_eq!(first.family, "Barnes Opening");
-        assert!(bundle.openings[2..].iter().all(Option::is_none));
+        // 1...e5 is an unnamed step on the way to the Hammerschlag and
+        // inherits Barnes Opening. The fixture leaves the book with 2.g4.
+        assert_eq!(bundle.openings[2].as_ref(), Some(first));
+        assert!(bundle.openings[3..].iter().all(Option::is_none));
     }
 
     #[test]
