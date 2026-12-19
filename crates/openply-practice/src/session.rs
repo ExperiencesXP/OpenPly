@@ -24,6 +24,15 @@ pub struct PracticeGameInput {
     /// Set when the practice began from a position in an archived game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<GameOrigin>,
+    /// Restored time control when playing a clock-restored conversion challenge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_control: Option<TimeControl>,
+    /// Display name for the practice opponent (e.g. "Maia-2 1500").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opponent_name: Option<String>,
+    /// Rating for the practice opponent when playing a rated or rating-matched challenge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opponent_rating: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -123,10 +132,24 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
         title: None,
     };
     let engine = Player {
-        name: "OpenPly Engine".to_string(),
-        rating: None,
+        name: input
+            .opponent_name
+            .clone()
+            .unwrap_or_else(|| "OpenPly Engine".to_string()),
+        rating: input.opponent_rating,
         title: None,
     };
+    let time_control = input.time_control.clone().unwrap_or(TimeControl {
+        raw: "-".to_string(),
+        initial_ms: 0,
+        increment_ms: 0,
+        delay_ms: 0,
+        delay_kind: DelayKind::None,
+        periods: Vec::new(),
+        daily_seconds_per_move: None,
+        speed: None,
+        speed_origin: SpeedOrigin::Derived,
+    });
     let mut game = Game {
         id: GameId(format!("practice:{}:{hash:016x}", input.started_at.max(0))),
         alternate_ids: Vec::new(),
@@ -147,17 +170,7 @@ pub fn build_practice_game(input: &PracticeGameInput, now: i64) -> Result<Game, 
         user_color: Some(input.user_color),
         result: input.result,
         termination: Some("Practice session".to_string()),
-        time_control: TimeControl {
-            raw: "-".to_string(),
-            initial_ms: 0,
-            increment_ms: 0,
-            delay_ms: 0,
-            delay_kind: DelayKind::None,
-            periods: Vec::new(),
-            daily_seconds_per_move: None,
-            speed: None,
-            speed_origin: SpeedOrigin::Derived,
-        },
+        time_control,
         rated: Some(false),
         started_at: Some(input.started_at),
         initial_fen,

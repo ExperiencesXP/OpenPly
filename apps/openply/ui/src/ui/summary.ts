@@ -315,7 +315,11 @@ function extras(s: AppState): string {
     const tone = owner ? (m.thrower === owner ? 'missed' : 'saved') : 'neutral';
     const moveNo = `${Math.ceil(m.ply / 2)}${m.thrower === 'w' ? '.' : '\u2026'} ${m.san}`;
     const tip = `${m.thrower === 'w' ? 'White' : 'Black'} went from ${m.before} to ${m.after}${m.recovered ? ', and still won' : ''}. Open this move.`;
-    return `<li><button class="cv-row" data-action="goto" data-ply="${m.ply}" data-review="1" title="${escapeHtml(tip)}"><span class="cv-tag" data-tone="${tone}">${escapeHtml(label)}</span><span class="cv-move">${escapeHtml(moveNo)}</span><span class="cv-eval">${escapeHtml(m.before)} \u2192 ${escapeHtml(m.after)}</span>${icons.chevronRight(14)}</button></li>`;
+    const canConvert = !owner || m.thrower === owner;
+    const convertBtn = canConvert
+      ? `<button class="cv-convert-btn" data-action="convertChallenge" data-ply="${m.ply}" title="Convert this position from before ${escapeHtml(moveNo)} with the exact original clock">Convert under clock</button>`
+      : '';
+    return `<li class="cv-item"><button class="cv-row" data-action="goto" data-ply="${m.ply}" data-review="1" title="${escapeHtml(tip)}"><span class="cv-tag" data-tone="${tone}">${escapeHtml(label)}</span><span class="cv-move">${escapeHtml(moveNo)}</span><span class="cv-eval">${escapeHtml(m.before)} \u2192 ${escapeHtml(m.after)}</span>${icons.chevronRight(14)}</button>${convertBtn}</li>`;
   };
   const momentsHtml = moments.length
     ? `<ol class="cv-list">${moments.map(momentRow).join('')}</ol>`

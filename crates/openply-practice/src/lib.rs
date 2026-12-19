@@ -1,6 +1,8 @@
 //! Practice training: curated endgames, exact tablebase judging, repertoire drills and progress.
 
+pub mod conversion;
 pub mod lessons;
+pub mod maia;
 pub mod repertoire;
 pub mod session;
 pub mod store;

@@ -531,12 +531,18 @@ button.ct-n:hover {
   flex-direction: column;
   gap: 2px;
 }
+.cv-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .cv-row {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) 14px;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 34px;
   padding: 0 6px;
   border-radius: 6px;
@@ -546,6 +552,22 @@ button.ct-n:hover {
 .cv-row:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+.cv-convert-btn {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--primary-text);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cv-convert-btn:hover {
+  border-color: var(--primary);
+  background: var(--surface-hover);
 }
 .cv-tag {
   font-size: var(--fs-2xs);

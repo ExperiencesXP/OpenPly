@@ -11,7 +11,8 @@ import type { ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { createBranchFromExplore } from '../logic/variationTree';
 import { analysisSummary, cloudMarkerAt } from '../logic/refine';
-import type { Route } from '../logic/router';
+import { conversionChallengeFromBundle } from '../logic/conversionChallenge';
+import { formatRoute, type Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
 import { accuracyFor, activeFen, cloudGradeAt, fenAtPly, isJournalBlind, isSpoilerHidden, orientation, plyAnalysis, plyPosition, totalPlies, visiblePreview } from '../state/selectors';
@@ -695,6 +696,28 @@ export class ReviewApp {
         void ctl.addRepertoireReply(el.closest('.repertoire-note')?.querySelector('select')?.value);
         break;
       case 'practiceMove': ctl.practiceMove(Number(d['ply'])); break;
+      case 'convertChallenge': {
+        if (!s.bundle) break;
+        const challenge = conversionChallengeFromBundle(s.bundle, Number(d['ply']));
+        if (!challenge) {
+          ctl.toast('Could not extract that conversion position.');
+          break;
+        }
+        ctl.stopAutoplay();
+        const route = { name: 'train', section: 'practice' } as const;
+        const targetHash = formatRoute(route);
+        const fire = () => window.dispatchEvent(new CustomEvent('openply:practice', { detail: { conversionChallenge: challenge } }));
+        if (location.hash === targetHash) {
+          this.nav.go(route);
+          fire();
+        } else {
+          window.addEventListener('hashchange', () => {
+            if (location.hash === targetHash) fire();
+          }, { once: true });
+          this.nav.go(route);
+        }
+        break;
+      }
       case 'studyLines': {
         const p = plyAnalysis(s);
         const pos = plyPosition(s);

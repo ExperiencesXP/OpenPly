@@ -323,10 +323,22 @@ export class PreviewSource extends FixtureSource implements AppSource {
     private readonly latencyMs = 60,
   ) {
     super();
-    this.practiceBackend = new PracticePreviewStore(async () => {
-      await this.ready;
-      return Promise.all(this.games.map((game) => this.getGame(game.id)));
-    });
+    this.practiceBackend = new PracticePreviewStore(
+      async () => {
+        await this.ready;
+        return Promise.all(this.games.map((game) => this.getGame(game.id)));
+      },
+      async () => {
+        await this.ready;
+        const rows = this.games.slice(0, 24);
+        return Promise.all(
+          rows.map(async (row) => {
+            const bundle = await this.getBundle(row.id).catch(() => null);
+            return { game: bundle?.game ?? (await this.getGame(row.id)), analysis: bundle?.analysis ?? null };
+          }),
+        );
+      },
+    );
     this.ready = this.seed(total);
   }
 
@@ -1624,6 +1636,15 @@ export class PreviewSource extends FixtureSource implements AppSource {
   practiceFromGame(gameId: string, ply: number) { return this.practiceBackend.practiceFromGame(gameId, ply); }
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]) {
     return this.practiceBackend.practiceFinish(input, evaluations);
+  }
+  practicePredictHumanMoves(fen: string, targetElo: number) {
+    return this.practiceBackend.practicePredictHumanMoves(fen, targetElo);
+  }
+  practiceCoachMove(input: Parameters<NonNullable<AppSource['practiceCoachMove']>>[0]) {
+    return this.practiceBackend.practiceCoachMove(input);
+  }
+  practiceConversionChallenges(limit?: number) {
+    return this.practiceBackend.practiceConversionChallenges(limit);
   }
 
   async reviewThreat(input: {

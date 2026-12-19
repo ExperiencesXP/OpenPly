@@ -752,14 +752,16 @@ pub async fn opening_explorer(
 
 // ---- Practice (append-only command surface) ---------------------------------------------------
 use openply_core::Color;
+use openply_practice::conversion::ConversionChallenge;
 use openply_practice::lessons::{Goal, Lesson};
+use openply_practice::maia::HumanMovePrediction;
 use openply_practice::repertoire::{MoveStat, Repertoire, ReviewSchedule};
 use openply_practice::session::{MiniReview, PracticeGameInput};
 use openply_practice::store::{LessonProgress, PracticeOverview, ReviewItem};
 use openply_practice::strength::MoveChoice;
 use openply_practice::tablebase::{MoveJudgement, TablebaseMove, TablebaseResponse};
 
-use crate::practice::PracticeBackend;
+use crate::practice::{PracticeBackend, PracticeCoachFeedback};
 
 type PracticeShared<'a> = State<'a, Arc<PracticeBackend>>;
 
@@ -957,6 +959,43 @@ pub async fn practice_finish(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn practice_predict_human_moves(
+    state: Shared<'_>,
+    practice: PracticeShared<'_>,
+    fen: String,
+    target_elo: u16,
+) -> Result<HumanMovePrediction, AppError> {
+    practice
+        .predict_human_moves(&state, &fen, target_elo)
+        .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_coach_move(
+    state: Shared<'_>,
+    practice: PracticeShared<'_>,
+    fen_before: String,
+    uci: String,
+    user_color: Color,
+    before_eval: Option<PositionEval>,
+) -> Result<PracticeCoachFeedback, AppError> {
+    practice
+        .evaluate_coach_move(&state, &fen_before, &uci, user_color, before_eval)
+        .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_conversion_challenges(
+    practice: PracticeShared<'_>,
+    limit: Option<usize>,
+) -> Result<Vec<ConversionChallenge>, AppError> {
+    blocking(practice.inner(), move |practice| {
+        practice.conversion_challenges(limit)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn puzzle_counts(state: Shared<'_>) -> Result<DatabaseStatus, AppError> {
     blocking(state.inner(), move |backend| backend.puzzle_counts()).await
 }
@@ -1117,6 +1156,35 @@ pub async fn cancel_voice_download(voices: Voices<'_>) -> Result<bool, AppError>
 #[tauri::command(rename_all = "snake_case")]
 pub async fn delete_voice_model(voices: Voices<'_>, id: String) -> Result<u64, AppError> {
     voices.delete(&id)
+}
+
+/* ------------------------------------------------------------------- maia models */
+
+type MaiaShared<'a> = State<'a, Arc<crate::maia_models::MaiaModels>>;
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn maia_models_status(
+    maia: MaiaShared<'_>,
+) -> Result<crate::maia_models::MaiaModelsStatus, AppError> {
+    Ok(maia.status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn download_maia_model(
+    maia: MaiaShared<'_>,
+    id: String,
+) -> Result<crate::maia_models::MaiaModelsStatus, AppError> {
+    maia.download(&id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cancel_maia_download(maia: MaiaShared<'_>) -> Result<bool, AppError> {
+    Ok(maia.cancel())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_maia_model(maia: MaiaShared<'_>, id: String) -> Result<u64, AppError> {
+    maia.delete(&id)
 }
 
 /* ---------------------------------------------------------------------- updater */

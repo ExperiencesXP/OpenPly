@@ -37,20 +37,16 @@ fn fen_hash(fen: &str) -> u64 {
     })
 }
 
-pub fn choose_engine_move(
-    evaluation: &PositionEval,
-    rating: Option<u16>,
-    seed: u64,
-) -> Option<MoveChoice> {
-    let first = evaluation.lines.first()?;
+pub fn move_probabilities(evaluation: &PositionEval, rating: Option<u16>) -> Vec<f64> {
+    if evaluation.lines.is_empty() {
+        return Vec::new();
+    }
     let Some(rating) = rating else {
         let mut probabilities = vec![0.0; evaluation.lines.len()];
         probabilities[0] = 1.0;
-        return Some(MoveChoice {
-            uci: first.uci.clone(),
-            probabilities,
-        });
+        return probabilities;
     };
+    let first = &evaluation.lines[0];
     let rating = rating.clamp(400, 2_800);
     let temperature = 30.0 + f64::from(2_800 - rating) * 0.20;
     let mistake_floor = 0.02 + 0.33 * (f64::from(2_800 - rating) / 2_400.0).powi(2);
@@ -65,14 +61,22 @@ pub fn choose_engine_move(
         })
         .collect();
     let total = probabilities.iter().sum::<f64>();
-    for probability in &mut probabilities {
-        *probability /= total;
+    if total > 0.0 {
+        for probability in &mut probabilities {
+            *probability /= total;
+        }
     }
+    probabilities
+}
 
-    let random = splitmix64(seed ^ fen_hash(&evaluation.fen));
+pub fn sample_index(probabilities: &[f64], fen: &str, seed: u64) -> Option<usize> {
+    if probabilities.is_empty() {
+        return None;
+    }
+    let random = splitmix64(seed ^ fen_hash(fen));
     let sample = (random >> 11) as f64 / (1u64 << 53) as f64;
     let mut cumulative = 0.0;
-    let mut selected = evaluation.lines.len() - 1;
+    let mut selected = probabilities.len() - 1;
     for (index, probability) in probabilities.iter().enumerate() {
         cumulative += probability;
         if sample < cumulative {
@@ -80,6 +84,25 @@ pub fn choose_engine_move(
             break;
         }
     }
+    Some(selected)
+}
+
+pub fn choose_engine_move(
+    evaluation: &PositionEval,
+    rating: Option<u16>,
+    seed: u64,
+) -> Option<MoveChoice> {
+    let first = evaluation.lines.first()?;
+    if rating.is_none() {
+        let mut probabilities = vec![0.0; evaluation.lines.len()];
+        probabilities[0] = 1.0;
+        return Some(MoveChoice {
+            uci: first.uci.clone(),
+            probabilities,
+        });
+    }
+    let probabilities = move_probabilities(evaluation, rating);
+    let selected = sample_index(&probabilities, &evaluation.fen, seed)?;
     Some(MoveChoice {
         uci: evaluation.lines[selected].uci.clone(),
         probabilities,

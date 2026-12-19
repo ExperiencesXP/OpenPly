@@ -156,6 +156,9 @@ export class Shell {
       source,
       go: (r) => this.navigate(r),
       toast,
+      speakText: (text) => this.review.ctl.voice.speak(text, this.review.store.state.settings.voice_options),
+      speakNote: (note) => this.review.ctl.voice.speakNote(note, this.review.store.state.settings),
+      stopSpeech: () => this.review.ctl.voice.cancel(),
     });
     this.analysis = new AnalysisView(this.view('analysis'), {
       source,

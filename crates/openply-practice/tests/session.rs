@@ -18,6 +18,9 @@ fn fixture() -> (PracticeGameInput, Vec<PositionEval>) {
         started_at: 100,
         moves: parsed.moves.clone(),
         origin: None,
+        time_control: None,
+        opponent_name: None,
+        opponent_rating: None,
     };
     let game = build_practice_game(&input, 1_000).unwrap();
     let fens = game_fens(&game).unwrap();

@@ -508,6 +508,12 @@ export interface AppSource extends ReviewSource {
   practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice>;
   practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput>;
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview>;
+  /** Predict human move probabilities at targetElo (800–2200), falling back to Stockfish softmax. */
+  practicePredictHumanMoves?(fen: string, targetElo: number): Promise<HumanMovePrediction>;
+  /** Evaluate a single user move asynchronously with Stockfish + openply-coach motifs/hints. */
+  practiceCoachMove?(input: PracticeCoachMoveInput): Promise<PracticeCoachFeedback>;
+  /** Pull missed wins (+3.0 or higher thrown away) with exact pre-ply clocks from the archive. */
+  practiceConversionChallenges?(limit?: number): Promise<ConversionChallenge[]>;
 
   reviewThreat?(input: {
     gameId?: string | null;
@@ -968,6 +974,64 @@ export interface ReviewItem {
   schedule: ReviewSchedule;
 }
 
+export type HumanPolicySource = 'maia_onnx' | 'mock_policy' | 'engine_fallback';
+
+export interface HumanMoveProb {
+  uci: string;
+  san: string;
+  probability: number;
+}
+
+export interface HumanMovePrediction {
+  fen: string;
+  target_elo: number;
+  moves: HumanMoveProb[];
+  win_probability: number | null;
+  source: HumanPolicySource;
+}
+
+export interface PracticeCoachMoveInput {
+  fenBefore: string;
+  uci: string;
+  userColor: Color;
+  beforeEval?: PositionEvaluation | null;
+}
+
+export interface PracticeCoachFeedback {
+  class: MoveClass;
+  is_nudge: boolean;
+  ep_loss: number;
+  best_uci: string | null;
+  best_san: string | null;
+  note: CoachNote | null;
+  before_eval: PositionEvaluation;
+  after_eval: PositionEvaluation;
+}
+
+export interface ConversionChallenge {
+  id: string;
+  game_id: string;
+  /** 1-based ply of the fatal blunder; practice starts immediately before this ply. */
+  ply: number;
+  fen: string;
+  user_color: Color;
+  played_san: string;
+  best_uci: string | null;
+  eval_before: string;
+  eval_after: string;
+  cp_before: number;
+  white_clock_ms: number | null;
+  black_clock_ms: number | null;
+  increment_ms: number;
+  time_control_raw: string;
+  opponent_rating: number | null;
+  label: string;
+  short_label?: string | null;
+  started_at: number | null;
+  recovered: boolean;
+  origin: GameOrigin;
+}
+
 export interface PracticeGameInput {
   initial_fen: string;
   user_color: Color;
@@ -975,6 +1039,9 @@ export interface PracticeGameInput {
   started_at: number;
   moves: MoveRecord[];
   origin?: GameOrigin | null;
+  time_control?: Game['time_control'] | null;
+  opponent_name?: string | null;
+  opponent_rating?: number | null;
 }
 
 export interface PracticeMistake {
