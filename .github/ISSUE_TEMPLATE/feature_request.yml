@@ -1,0 +1,54 @@
+name: Feature request
+description: Suggest an improvement, training mode, analysis feature, or translation
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing an idea for OpenPly! Keep in mind that OpenPly is **local-first**, has **no telemetry**, and keeps live-game Fair Play boundaries strict (no live-game assistance).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What are you trying to do today, and what is missing or frustrating?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Library / Import / Account sync
+        - Game Review / Coach / Grading
+        - Insights / Principles / Recap card
+        - Train (Today / Puzzles / Woodpecker / Blunder Shield / Practice / Calculation / Clock)
+        - Analysis Board / Multi-Engine Compare / Depth Stability
+        - Board screenshot importer
+        - Offline Neural Voice (TTS)
+        - Ask Coach (optional AI)
+        - Opponent Prep / Deep links / Ply Link (WIP)
+        - Localization / Accessibility / Theme
+        - Engine / Packaging / Updater
+        - Documentation / Other
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working for users.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional — other approaches or workarounds you considered.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Quick checks
+      options:
+        - label: I searched existing issues and this has not already been requested.
+          required: true

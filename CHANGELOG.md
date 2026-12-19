@@ -8,16 +8,63 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [0.1.0] - Unreleased
 
 ### Added
-- Local-first desktop chess game review shell built with Tauri 2 and TypeScript (`apps/openply`).
-- SQLite game archive with PGN import, watched PGN folders, Chess.com and Lichess account sync,
-  tags, collections, and favourites.
-- Progressive multi-pass UCI engine analysis, expected-point move grading, deterministic coaching
-  notes, decision journal, analysis studies, and Insights reports.
-- Local training suite: puzzles (including starter set and optional Lichess puzzle DB import),
-  endgame/repertoire practice, calculation drills, and clock management.
-- Optional local neural read-aloud TTS (verified Hugging Face voice models served via the
-  `openply-voice:` protocol) and optional Ply Link native messaging host (`openply-link`).
-- Signed/checksum-verified in-app updater defaulting to public GitHub Releases (`SHA256SUMS.txt`
-  verification before installer staging and launch) with graceful GitHub API rate-limit handling.
-- Cross-platform desktop installers (Windows NSIS/MSI, Linux `.deb`/AppImage, macOS `.dmg`) with
-  full icon sets, `LICENSE` (`AGPL-3.0-or-later`), and `THIRD_PARTY_NOTICES.md`.
+- **Desktop shell and archive:** Local-first Tauri 2 and TypeScript desktop app (`apps/openply`)
+  backed by a SQLite archive (`openply.sqlite`) with virtualized Library browsing, PGN import and
+  editing, watched PGN folders, Chess.com and Lichess public account sync, tags, collections,
+  favourites, and saved filters.
+- **Game Review and grading:** Progressive multi-pass UCI engine analysis (default depths
+  12 / 18 / 24), parallel Stockfish rechecks for major swings, expected-point move grading (Lichess
+  and chess.com-style accuracy), deterministic coaching notes (`openply-coach`), 8 practical chess
+  principles (`openply-principles`), opening theory and repertoire deviations, resumable review
+  sessions, tricky review stops, decision journal calibration, saved bookmarks/notes/named branches,
+  and annotated PGN export.
+- **Optional Ask Coach (Coach AI):** Opt-in, off-by-default conversational coach supporting local
+  Ollama and OpenAI-compatible endpoints (including environment-variable API keys), model discovery
+  and pinning, per-box model selection, whole-game and archive grounding, and `shakmaty` move
+  verification on every reply across Review, Analysis, and Insights.
+- **Insights:** Archive analytics with Benjamini–Hochberg false-discovery screening (`q = 0.05`),
+  recurring principles, 5-axis skill profile and cohort benchmarks, motif index, ladders, game
+  bands, coach brief, opening explorer, move-classification pie chart, calendar month/year filters,
+  and local 2400 × 1600 PNG recap card export.
+- **Train hub:** Unified **Today** daily plan alongside **Puzzles** (Rated, Puzzle Rush, Themes,
+  Daily, Your mistakes, Stats, Database with 300 CC0 starter puzzles and full Lichess DB import),
+  **Woodpecker Method** fixed repetition cycles, **Blunder Shield** timed mistake drills,
+  **Practice** (curated endgames with optional Lichess Syzygy tablebases, spaced-repetition
+  repertoire drills, clock-restored conversion challenges, Maia-2 ONNX opponent, Play Coach mode),
+  **Calculation** drills, and **Clock** management trainer.
+- **Analysis Board:** Branching variation tree, preview lines, visual board editor, offline
+  screenshot/paste-image board recognition (`board.onnx` with piece-template fallback),
+  Multi-Engine Compare, Depth Stability tracking across passes, infinite position analysis, and
+  saved local studies.
+- **Offline neural voice:** Optional local read-aloud TTS via `onnxruntime-web` and eSpeak NG
+  (`phonemizer`) with 16 pinned, SHA-256-verified English voice downloads (Kokoro 82M, Kitten TTS
+  0.8, and 10 Piper voices) served over the read-only `openply-voice:` scheme.
+- **Opponent prep and deep links:** Player preparation views (`#/player/<platform>/<username>`)
+  and validated `openply://` deep links.
+- **Ply Link (WIP):** Work-in-progress `openply-link` native-messaging host scaffold (currently
+  greyed out and disabled in Settings while browser extension support is under development).
+- **Localization and accessibility:** Complete English, Spanish, and German UI catalogs with
+  independent regional number/date formatting, localized Coach templates, dark/light contrast unit
+  tests, reduced-motion helpers, and automated axe-core WCAG 2.2 A/AA audits in CI.
+- **Engine installer and updater:** One-click SHA-256-verified Stockfish 18 installer (with UCI
+  probe and launch re-verification) plus a checksum-verified GitHub Releases in-app updater
+  (`SHA256SUMS.txt` required before staging) with graceful API rate-limit handling.
+- **Packaging and release gates:** Cross-platform CI and release workflows (`.github/workflows/`),
+  Windows NSIS/MSI, Linux `.deb`/AppImage, opt-in signed/notarized macOS `.dmg` builds, release
+  preflight and asset-gate scripts (`tools/release/`), full icon sets, `LICENSE`
+  (`AGPL-3.0-or-later`), and `THIRD_PARTY_NOTICES.md`.
+
+### Security
+- Hardened desktop shell with least-privilege Tauri capabilities (`core:event:allow-listen` and
+  `allow-unlisten` only), `withGlobalTauri: false`, strict CSP with COOP/COEP isolation, validated
+  `openply://` deep links, strict UCI engine path checks, read-only `openply-voice:` and
+  `openply-maia:` custom schemes, sealed-live analysis gated off by default behind explicit Fair
+  Play acknowledgement, and scrubbed repository paths/captures ahead of public release.
+
+### Fixed
+- Centered Chessground boards cleanly inside Train and Analysis frames and improved matchup/time-control
+  spacing in the Review header.
+- Resolved Train section listener leaks, serialized settings writes, light-theme contrast issues,
+  and Coach AI drawer collapse behaviour.
+- Fixed host-independent link path assertions, Windows test-binary manifest embedding, Insights
+  `until_ms` cache isolation, and late-finishing account sync handling.

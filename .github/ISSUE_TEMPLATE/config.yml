@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability (private report)
+    url: https://github.com/ExperiencesXP/OpenPly/security/advisories/new
+    about: Please report security issues privately through GitHub Security Advisories instead of opening a public issue.
+  - name: Documentation & quickstart
+    url: https://github.com/ExperiencesXP/OpenPly/blob/main/README.md
+    about: Check setup instructions, Stockfish configuration, Fair Play policy, and build steps.
+  - name: Contribute a translation or Coach template
+    url: https://github.com/ExperiencesXP/OpenPly/blob/main/docs/localization.md
+    about: Guide for adding or updating English, Spanish, German, or new UI language catalogs.

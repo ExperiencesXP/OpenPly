@@ -1,0 +1,51 @@
+# Security Policy
+
+## Supported versions
+
+OpenPly is currently in pre-release development (`0.1.x`). Security fixes are applied to the latest state of `main` and the latest tagged release once published.
+
+| Version | Supported |
+| --- | --- |
+| `0.1.x` / `main` | Yes |
+| Older commits / tags | No |
+
+## Reporting a vulnerability
+
+**Please do not report security vulnerabilities through public GitHub issues, pull requests, or discussions.**
+
+Report vulnerabilities privately using [GitHub Security Advisories](https://github.com/ExperiencesXP/OpenPly/security/advisories/new) on `ExperiencesXP/OpenPly`.
+
+Please include as much of the following as you can:
+- A clear description of the vulnerability and its potential impact.
+- Affected OpenPly version or commit SHA, operating system, and CPU architecture.
+- Step-by-step reproduction instructions or a minimal proof of concept.
+- Whether the issue involves the desktop shell, webview UI, `openply-link` native host, engine installer, updater, or a dependency.
+
+Maintainers will acknowledge and triage reports on a best-effort basis, coordinate a fix privately, and credit reporters who wish to be acknowledged once a patch is released.
+
+## Security boundaries
+
+OpenPly is designed as a local-first desktop app with narrow trust boundaries:
+
+- **UCI engine path validation (`apps/openply/src-tauri/src/engine_path.rs` & `engine_install.rs`):**
+  OpenPly accepts only absolute paths to existing regular executable files (`.exe` on Windows, executable bit on Unix). It refuses binaries inside the temporary directory or OpenPly's own data directory, with one exception: managed Stockfish binaries under `managed_engines/` that match compiled-in SHA-256 pins verified on download *and* on every launch. Candidate engines must complete a timed UCI handshake (`uci` / `uciok`, 10 s timeout) before being saved.
+- **Least-privilege Tauri capabilities & strict CSP (`apps/openply/src-tauri/tauri.conf.json`, `capabilities/default.json`):**
+  The `main` window grants only `core:event:allow-listen` and `core:event:allow-unlisten` (omitting `core:default` and `deep-link:default`), sets `withGlobalTauri: false`, and disables Tauri's `asset:` protocol. The CSP restricts scripts to `'self' 'wasm-unsafe-eval'` (no `'unsafe-eval'`), blocks iframes/plugins/form submissions (`frame-src 'none'`, `object-src 'none'`, `form-action 'none'`), locks `base-uri 'self'`, and pairs `Cross-Origin-Opener-Policy: same-origin` with `Cross-Origin-Embedder-Policy: credentialless` for cross-origin-isolated WebAssembly.
+- **Local-only data & zero telemetry:**
+  Games, evaluations, bookmarks, studies, puzzles, and training history stay in your local SQLite archive (`openply.sqlite`). OpenPly ships no telemetry, analytics, or crash-reporting SDKs. Outbound network connections occur only when you initiate them (account sync, optional Lichess cloud eval or Syzygy tablebases, verified asset downloads, optional update checks, or opt-in Ask Coach).
+- **Pinned, read-only model schemes (`voice_models.rs`, `maia_models.rs`):**
+  Optional neural voice models (`openply-voice:`) and Maia-2 weights (`openply-maia:`) are restricted to compiled-in catalogue allow-lists, downloaded over HTTPS from Hugging Face, verified against exact byte size and SHA-256 before retention, and served strictly read-only from OpenPly's data directory.
+- **Verified in-app updater (`updater.rs`):**
+  Release updates default to public GitHub Releases and refuse to stage any installer without a matching checksum from `SHA256SUMS.txt` (or `<asset>.sha256`), and never downgrade or reinstall the running version. Local branch builds disable git hooks via `core.hooksPath` and only operate inside managed checkouts created by OpenPly.
+- **Untrusted inputs & isolated keys:**
+  - `openply://` deep links (`deeplink.rs`) are capped at `16 KiB` and strictly validated in Rust (rejecting control characters, whitespace, quotes, unknown routes, and malformed percent escapes); links only navigate or pre-fill forms and never write to the archive or start analysis automatically.
+  - Ply Link (`crates/openply-link`, currently WIP and disabled in Settings) caps native-messaging frames (`1 MB` host-to-extension) and never sends position-dependent data for sealed live games.
+  - Optional Ask Coach (`coach_ai.rs`) is off by default; API keys stay inside the Rust process (never logged, never returned to the webview, scrubbed from errors), prompts are built from verified Rust facts, and every cited move is re-checked with `shakmaty`.
+- **Fair Play isolation (`sealed_live.rs`):**
+  Sealed during-game analysis (`link.sealed_live`) is disabled by default and cannot be turned on without explicit user acknowledgement (`acknowledged_warning: true`).
+
+## Out of scope
+
+- Findings that require an attacker to already have arbitrary local code execution as your OS user.
+- Attacks against third-party services (Chess.com, Lichess, Hugging Face, GitHub, or user-configured LLM endpoints) outside OpenPly's client code.
+- Voluntarily selecting a malicious local UCI engine binary outside OpenPly's managed installer.

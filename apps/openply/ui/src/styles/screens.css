@@ -630,6 +630,58 @@
   color: var(--text-faint);
   border-style: dashed;
 }
+.lb-badge.is-wip {
+  color: var(--text-muted);
+  background: var(--surface-3);
+  border-style: dashed;
+  border-color: var(--border-strong);
+  letter-spacing: 0.04em;
+}
+.set-nav a.is-wip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  color: var(--text-faint);
+}
+.set-wip {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+  background: var(--surface-2);
+}
+.set-card.is-wip {
+  background: var(--surface-2);
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+.link-wip h3 {
+  color: var(--text-faint);
+}
+.link-wip .set-msg,
+.link-wip .field input:disabled,
+.link-wip .chip-btn:disabled {
+  background: var(--surface-3);
+  color: var(--text-muted);
+  border-color: var(--border-strong);
+}
+.link-wip .field input:disabled,
+.link-wip .chip-btn:disabled {
+  cursor: not-allowed;
+}
+.lb-row.is-wip {
+  background: var(--surface-3);
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+.lb-row.is-wip .lb-name {
+  color: var(--text-muted);
+}
 .lb-detail {
   font-size: var(--fs-xs);
   color: var(--text-muted);
