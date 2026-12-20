@@ -104,13 +104,20 @@ def marked_only(report):
 
 
 def score_development(cases):
+    return score_panels(cases, grading.settings_by_trial())
+
+
+def score_panels(cases, trials):
+    """Use the same paired scoring for returned evidence and the original Colab run."""
+    if next(iter(trials)) != "grading-14" or trials["grading-14"] != grading.BASELINE:
+        raise ValueError("first setting must be grading-14")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         fit_bands.write_cases(root, cases)
         expected = {(c["name"], int(ply)): label for c in cases for ply, label in c["labels"].items()}
-        complete = {c["name"] for c in cases if c["panel"] == "complete"}
+        complete = {c["name"] for c in cases if c.get("panel", "complete") == "complete"}
         results = {}
-        for trial, settings in grading.settings_by_trial().items():
+        for trial, settings in trials.items():
             rows = grading.predict(root, settings)
             if {k: v["expected"] for k, v in rows.items()} != expected:
                 raise ValueError("missing or changed reference plies")
@@ -119,8 +126,9 @@ def score_development(cases):
             if trial == "grading-14":
                 base, marks = full, partial
             report = grading.compare(base, full)
-            results[trial] = dict(settings=settings, complete=report,
-                                  partial=marked_only(grading.compare(marks, partial)))
+            results[trial] = dict(settings=settings, complete=report)
+            if marks:
+                results[trial]["partial"] = marked_only(grading.compare(marks, partial))
             print(trial, report["matched"], "/", report["total"], report["gates"], flush=True)
         return results
 
