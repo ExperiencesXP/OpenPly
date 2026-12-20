@@ -187,6 +187,10 @@ export class TauriSource implements AppSource {
     return call<void>('set_library_favourites', { ids, favourite });
   }
 
+  deleteLibraryGames(ids: readonly string[]): Promise<number> {
+    return call<number>('delete_library_games', { ids });
+  }
+
   listLibraryTags(): Promise<string[]> {
     return call<string[]>('list_library_tags');
   }

@@ -186,6 +186,8 @@ pub enum OwnerResult {
     Draw,
     Both,
     Neither,
+    /// At least one side is the owner: White, Black or Both. The counterpart of `Neither`.
+    Mine,
 }
 
 /// How long a writer waits for the other process's lock before failing.
@@ -1071,6 +1073,27 @@ impl Archive {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Remove games from the archive for good, with everything stored against them: alternate
+    /// ids, tags, evaluations, analyses, the original PGN and the review progress. Any id a game is
+    /// known under is accepted; ids that match no game are skipped. Returns how many were deleted.
+    /// Review bookmarks and the decision journal carry their own copy of the position and are kept.
+    pub fn delete_games(&self, ids: &[GameId]) -> Result<usize> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let mut deleted = 0;
+        for id in ids {
+            let Some(primary) = self.resolve_id(id.as_str())? else {
+                continue;
+            };
+            tx.execute(
+                "DELETE FROM review_progress WHERE game_id = ?1",
+                [primary.as_str()],
+            )?;
+            deleted += tx.execute("DELETE FROM games WHERE id = ?1", [primary.as_str()])?;
+        }
+        tx.commit()?;
+        Ok(deleted)
     }
 
     /// The favourite write itself; the caller holds the transaction.
@@ -2831,6 +2854,7 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
             ),
             OwnerResult::Both => format!("{OWNER_SIDE_SQL} = 'both'"),
             OwnerResult::Neither => format!("{OWNER_SIDE_SQL} = 'neither'"),
+            OwnerResult::Mine => format!("{OWNER_SIDE_SQL} IN ('white', 'black', 'both')"),
         };
         clauses.push(clause);
     }

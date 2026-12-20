@@ -14,6 +14,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Windows and Linux. Releases published after an OpenPly build (Stockfish 20 and later) are found
   through GitHub. Each is verified against GitHub's published SHA-256, and its executable digest
   is recorded at install.
+- **Delete games:** Tick games in the library and choose Delete to remove them from the archive,
+  with their analysis, tags and review progress. A confirmation comes first; running or queued
+  analysis of those games is stopped.
+- **My games filter:** The library's ownership filter now offers "My games" (you played White,
+  Black or both sides), the counterpart of "Not my games".
 
 ## [0.2.0-1] - 2026-12-20
 

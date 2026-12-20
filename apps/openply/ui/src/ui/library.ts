@@ -1010,6 +1010,7 @@ export class LibraryView {
       case 'batchTags': if (!this.busy) void this.tagsEditor.open([...this.selected], null, this.libraryTags); break;
       case 'batchFavourites': void this.favouriteSelected(); break;
       case 'batchExport': void this.exportSelected(); break;
+      case 'batchDelete': void this.deleteSelected(); break;
       case 'toggleFavRow': if (id) void this.toggleFavourite(id); break;
       case 'analyseRow': if (id) void this.analyse(id); break;
       case 'deepenRow': if (id) void this.deepen(id); break;
@@ -1140,6 +1141,30 @@ export class LibraryView {
     }
   }
 
+  private async deleteSelected(): Promise<void> {
+    const source = this.deps.source;
+    if (!source.deleteLibraryGames || this.selected.size === 0 || this.busy) return;
+    const ids = [...this.selected];
+    const what = ids.length === 1 ? `“${this.titleOf(ids[0] as string) || 'this game'}”` : formatLibraryCount(ids.length);
+    if (!window.confirm(`Delete ${what} from your library? Its analysis, tags and review progress are deleted too. This cannot be undone.`)) return;
+    this.busy = true;
+    this.renderBatch();
+    try {
+      const deleted = await source.deleteLibraryGames(ids);
+      this.deps.toast(`Deleted ${formatLibraryCount(deleted)}`);
+      // Closes a deleted game that is open in the review and drops stale insights.
+      for (const id of ids) this.deps.onGameEdited(id);
+      this.selected = new Set();
+      this.anchor = null;
+      this.reload();
+    } catch (error) {
+      this.deps.toast(`Could not delete the games: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.busy = false;
+      this.renderBatch();
+    }
+  }
+
   private async exportSelected(): Promise<void> {
     if (this.selected.size === 0 || this.busy) return;
     const ids = [...this.selected];
@@ -1241,8 +1266,9 @@ export class LibraryView {
       ${source.editLibraryTag ? btn('batchTags', 'Tag', 0, this.busy, 'Add or remove tags on selected games') : ''}
       ${source.setLibraryFavourites ? btn('batchFavourites', favouritesLabel, 0, this.busy, `${favouritesLabel} selected games`) : ''}
       ${btn('batchExport', 'Export PGN', 0, this.busy, 'Download selected games as PGN')}
+      ${source.deleteLibraryGames ? btn('batchDelete', 'Delete', 0, this.busy, 'Delete selected games from the library') : ''}
     </span>`;
-    const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${view.length === 0 ? 'disabled' : ''} aria-label="Select every game in this view" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> selected` : `Select all${view.length > 0 ? ` <em>${formatCount(view.length)}</em>` : ''}`}</span></label>${count > 0 ? '<button class="link lb-clear" data-action="clearSelection">Clear</button>' : '<span class="lb-hint">Tick games to analyse or deepen them together. Shift-click selects a range.</span>'}
+    const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${view.length === 0 ? 'disabled' : ''} aria-label="Select every game in this view" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> selected` : `Select all${view.length > 0 ? ` <em>${formatCount(view.length)}</em>` : ''}`}</span></label>${count > 0 ? '<button class="link lb-clear" data-action="clearSelection">Clear</button>' : '<span class="lb-hint">Tick games to analyse, deepen, tag, export or delete them together. Shift-click selects a range.</span>'}
       ${organizationActions}
       <span class="lb-actions">${btn('batchAnalyseSelected', 'Analyse selected', facts.analyse.length, analyseOff, noSel ? 'Tick the games you want analysed' : analyseOff ? `Everything selected is already analysed to depth ${chosen}` : `Queue ${facts.analyse.length} selected games to depth ${chosen}`, !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', 'Analyse all unanalysed <span class="lb-long">in this view</span>', facts.unanalysed.length, allOff, allOff ? 'Every game in this view is analysed' : `Queue the ${facts.unanalysed.length} games in this view that have no analysis, to depth ${chosen}`, noSel && !allOff)}${btn('batchDeepen', 'Deepen selected <span class="lb-long">to maximum</span>', facts.deepen.length, deepenOff, noSel ? 'Tick analysed games to deepen them' : deepenOff ? `None of the selected games is analysed below depth ${max}` : `Take ${facts.deepen.length} selected games down to depth ${max}`)}</span>`;
     if (html === this.batchHtml) {

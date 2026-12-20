@@ -69,6 +69,16 @@ describe('PreviewSource archive', () => {
     expect([...rated].sort((a, b) => b - a)).toEqual(rated);
   });
 
+  it('deletes games from the library', async () => {
+    const src = new PreviewSource(40, 0);
+    const before = await src.countLibrary({});
+    const ids = (await src.listLibrary({ limit: 2 })).map((r) => r.id);
+    expect(await src.deleteLibraryGames([...ids, 'missing'])).toBe(2);
+    expect(await src.countLibrary({})).toBe(before - 2);
+    const left = await src.listLibrary({ limit: 100 });
+    expect(left.some((r) => ids.includes(r.id))).toBe(false);
+  });
+
   it('derives and filters owner results, including Both and Neither', async () => {
     const src = new PreviewSource(40, 0);
     const all = await src.listLibrary({ limit: 100 });
@@ -88,6 +98,9 @@ describe('PreviewSource archive', () => {
     }
     expect((await src.listLibrary({ owner_result: 'both', limit: 100 })).every((r) => r.owner_side === 'both')).toBe(true);
     expect((await src.listLibrary({ owner_result: 'neither', limit: 100 })).every((r) => r.owner_side === 'neither')).toBe(true);
+    const mine = await src.listLibrary({ owner_result: 'mine', limit: 100 });
+    expect(mine.length).toBe(all.filter((r) => r.owner_side !== 'neither').length);
+    expect(mine.every((r) => ['white', 'black', 'both'].includes(r.owner_side ?? ''))).toBe(true);
     for (const r of await src.listLibrary({ user_color: 'w', limit: 100 })) expect(r.owner_side).toBe('white');
     for (const r of await src.listLibrary({ user_color: 'b', limit: 100 })) expect(r.owner_side).toBe('black');
 

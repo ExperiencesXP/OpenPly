@@ -532,6 +532,32 @@ fn an_opponent_sync_colour_hint_does_not_make_the_game_the_owners() {
 }
 
 #[test]
+fn delete_games_removes_the_games_and_what_is_stored_against_them() {
+    let (_dir, archive) = open_temp();
+    let keep = game("chesscom:keep");
+    let first = game("chesscom:delete-one");
+    let second = game("chesscom:delete-two");
+    for fixture in [&keep, &first, &second] {
+        archive.upsert_game(fixture).unwrap();
+    }
+    archive.set_tags(&first.id, &["opening".into()]).unwrap();
+
+    let deleted = archive
+        .delete_games(&[
+            first.id.clone(),
+            second.id.clone(),
+            GameId("missing".into()),
+        ])
+        .unwrap();
+    assert_eq!(deleted, 2);
+    assert!(archive.get_game(&first.id).unwrap().is_none());
+    assert!(archive.get_game(&second.id).unwrap().is_none());
+    assert!(archive.get_game(&keep.id).unwrap().is_some());
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+    assert!(archive.library_tags().unwrap().is_empty());
+}
+
+#[test]
 fn owner_result_filters_and_colour_filters_use_the_derived_side() {
     let (_dir, archive) = open_temp();
     archive
@@ -580,6 +606,15 @@ fn owner_result_filters_and_colour_filters_use_the_derived_side() {
     assert_eq!(ids(OwnerResult::Draw), ["chesscom:owner-draw"]);
     assert_eq!(ids(OwnerResult::Both), ["chesscom:owner-both-filter"]);
     assert_eq!(ids(OwnerResult::Neither), ["chesscom:owner-neither-filter"]);
+    assert_eq!(
+        ids(OwnerResult::Mine),
+        [
+            "chesscom:owner-both-filter",
+            "chesscom:owner-draw",
+            "chesscom:owner-loss",
+            "chesscom:owner-win",
+        ]
+    );
 
     let colour_ids = |user_color| {
         let mut ids: Vec<String> = archive
