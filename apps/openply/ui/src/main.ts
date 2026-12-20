@@ -21,7 +21,6 @@ import './styles/boardEditor.css';
 import './styles/puzzles.css';
 import './styles/batch.css';
 import type { AppSource } from './data/appTypes';
-import { PreviewSource } from './data/previewSource';
 import { TauriSource, isTauri } from './data/tauriSource';
 import { documentLanguage } from './i18n';
 import { exposeDebugGlobals } from './ui/debugGlobals';
@@ -39,10 +38,17 @@ function previewSize(): number {
   return Number.isFinite(n) && n >= 3 && n <= 20000 ? Math.floor(n) : 240;
 }
 
-const source: AppSource = isTauri() ? new TauriSource() : new PreviewSource(previewSize());
-const shell = new Shell(host, source);
-void shell.start();
+/** The preview archive and its fixtures are for the browser build only: the desktop app never loads them. */
+async function createSource(): Promise<AppSource> {
+  if (isTauri()) return new TauriSource();
+  const { PreviewSource } = await import('./data/previewSource');
+  return new PreviewSource(previewSize());
+}
 
-// Handy for the browser console while reviewing the design; the preview also feeds deep links here.
-// Development and the browser preview only: the desktop app does not publish it.
-if (exposeDebugGlobals()) (window as unknown as { openply: Shell }).openply = shell;
+void createSource().then((source) => {
+  const shell = new Shell(host, source);
+  void shell.start();
+  // Handy for the browser console while reviewing the design; the preview also feeds deep links here.
+  // Development and the browser preview only: the desktop app does not publish it.
+  if (exposeDebugGlobals()) (window as unknown as { openply: Shell }).openply = shell;
+});
