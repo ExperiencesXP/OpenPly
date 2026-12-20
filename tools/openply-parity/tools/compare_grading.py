@@ -76,8 +76,7 @@ def samples(before, after):
                for limit in (2300, 1500)}}
 
 
-def replay(root, *, final=False):
-    baseline = predict(root, BASELINE)
+def settings_by_trial(*, final=False):
     trials = {"grading-14": BASELINE}
     if not final:
         for name, value in DRAFT.items():
@@ -85,8 +84,13 @@ def replay(root, *, final=False):
         trials["curve_and_tolerance"] = {**BASELINE, "scale_cp": 110, "best_raw_tolerance_cp": 8}
         trials["full_refit"] = DRAFT
     trials["defaults"] = {}
+    return trials
+
+
+def replay(root, *, final=False):
+    baseline = predict(root, BASELINE)
     results = {}
-    for name, settings in trials.items():
+    for name, settings in settings_by_trial(final=final).items():
         rows = baseline if name == "grading-14" else predict(root, settings)
         results[name] = {"settings": settings, **samples(baseline, rows)}
         report = results[name]["all"]
