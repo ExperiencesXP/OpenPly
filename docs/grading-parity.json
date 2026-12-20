@@ -1,6 +1,6 @@
 {
-  "commit": "705b554849ccf9e0bc5c3b923c1c9e7a41c37b82",
-  "grading_inputs_modified": false,
+  "commit": "efca5945805310438d09bfc73b6513038fd02555",
+  "grading_inputs_modified": true,
   "rules_version": "openply-grading-14",
   "sha256": {
     "chesscom-reference-games.json": "15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09",
@@ -8,7 +8,7 @@
     "obf-heldout-games.json.gz": "be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba",
     "great-only-move-corpus.json": "70e015afc034615a91762fc2a3589651d8f6ad64209540966636fc656625115c",
     "chesscom-parity-kjsdiweh.json": "4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402",
-    "chesscom-reference-labels.json": "7dda0fc5b90f013c83756f4e5b92fd478d833cd7f5b1c5b4e1fb011c6b1670a7"
+    "chesscom-reference-labels.json": "1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382"
   },
   "engines": {
     "missed-brilliant-bxf7": {
@@ -36738,10 +36738,8 @@
     },
     {
       "case": "obf-heldout-057",
-      "depth": 18,
-      "fen": "2r2rk1/1pR2ppp/p2p1q2/3B1P1Q/P7/5P2/1b5P/4R2K w - - 2 26",
       "ply": 51,
-      "predicted": "brilliant",
+      "predicted": "good",
       "san": "Bxf7+",
       "expected": "excellent",
       "source": "chesscom"
@@ -121411,11 +121409,11 @@
     "classes": {
       "brilliant": {
         "support": 240,
-        "called": 228,
-        "precision": 0.8377192982456141,
+        "called": 227,
+        "precision": 0.8414096916299559,
         "recall": 0.7958333333333333,
-        "f1": 0.8162393162393162,
-        "overcalls_per_1000": 2.456839309428951
+        "f1": 0.8179871520342612,
+        "overcalls_per_1000": 2.3904382470119523
       },
       "great": {
         "support": 742,
@@ -121443,11 +121441,11 @@
       },
       "good": {
         "support": 1150,
-        "called": 1610,
-        "precision": 0.26273291925465836,
+        "called": 1611,
+        "precision": 0.26256983240223464,
         "recall": 0.36782608695652175,
-        "f1": 0.3065217391304348,
-        "overcalls_per_1000": 78.81806108897743
+        "f1": 0.30641072075335024,
+        "overcalls_per_1000": 78.88446215139442
       },
       "book": {
         "support": 1436,
@@ -121539,11 +121537,11 @@
         "forced": 0
       },
       "excellent": {
-        "brilliant": 10,
+        "brilliant": 9,
         "great": 3,
         "best": 618,
         "excellent": 1372,
-        "good": 514,
+        "good": 515,
         "book": 6,
         "inaccuracy": 159,
         "mistake": 2,
@@ -121650,11 +121648,11 @@
     "classes": {
       "brilliant": {
         "support": 239,
-        "called": 227,
-        "precision": 0.8370044052863436,
+        "called": 226,
+        "precision": 0.8407079646017699,
         "recall": 0.7949790794979079,
-        "f1": 0.8154506437768241,
-        "overcalls_per_1000": 2.4825550187869028
+        "f1": 0.8172043010752689,
+        "overcalls_per_1000": 2.4154589371980677
       },
       "great": {
         "support": 667,
@@ -121682,11 +121680,11 @@
       },
       "good": {
         "support": 1146,
-        "called": 1604,
-        "precision": 0.2630922693266833,
+        "called": 1605,
+        "precision": 0.26292834890965733,
         "recall": 0.3682373472949389,
-        "f1": 0.3069090909090909,
-        "overcalls_per_1000": 79.30756843800322
+        "f1": 0.30679752817157396,
+        "overcalls_per_1000": 79.37466451959206
       },
       "book": {
         "support": 1429,
@@ -121778,11 +121776,11 @@
         "forced": 0
       },
       "excellent": {
-        "brilliant": 10,
+        "brilliant": 9,
         "great": 3,
         "best": 616,
         "excellent": 1362,
-        "good": 512,
+        "good": 513,
         "book": 6,
         "inaccuracy": 158,
         "mistake": 2,

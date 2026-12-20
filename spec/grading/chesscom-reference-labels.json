@@ -10,14 +10,11 @@
    "chesscom": {
     "best_move_label": "best"
    },
-   "target": {
-    "best_move_label": "brilliant"
-   },
    "openply_before_fix": {
     "played_label": "mistake",
     "best_move_label": "not shown"
    },
-   "why": "Chess.com called the alternative Best. OpenPly grading-14 credits the checking deflection because Kxf7 removes the sole defender of d8 and Qxd8 wins the queen. Ke7 declining the offer does not undo that threat. The alternative Qxd8+ scores +2.20, short of a decisive win.",
+   "why": "Bxf7+ takes a pawn with check and leaves the bishop en prise. If Kxf7, Qxd8 wins the queen because the king no longer guards d8 (a decoy). Because Black's best defence is Ke7, declining the bishop and allowing an immediate Qxd8+ with no further maneuver, chess.com calls it Best, not Brilliant. The declined-decoy guard keeps OpenPly aligned with chess.com.",
    "reported": "2026-11-25"
   },
   {

@@ -364,10 +364,10 @@ fn every_reference_label_is_reproduced() {
     );
 }
 
-/// The recorded external label is Best. OpenPly credits the legal deflection
-/// on acceptance even when the principal variation declines it.
+/// The recorded external label is Best: 8...Ke7 declines the bishop into an
+/// immediate 9.Qxd8+, so the declined-decoy guard keeps OpenPly aligned with Chess.com.
 #[test]
-fn the_bxf7_alternative_is_a_brilliant_deflection() {
+fn the_declined_bxf7_alternative_stays_best() {
     let case = reference_games()
         .into_iter()
         .find(|case| case.name == "missed-brilliant-bxf7")
@@ -375,7 +375,7 @@ fn the_bxf7_alternative_is_a_brilliant_deflection() {
     let graded = grade("missed-brilliant-bxf7", case.game, case.evals);
     let ply = ply_at(&graded.analysis, 15);
     assert_eq!(ply.best_uci.as_deref(), Some("c4f7"));
-    assert_eq!(ply.best_class, Some(MoveClass::Brilliant));
+    assert_eq!(ply.best_class, None);
     let quiet = ply_at(&graded.analysis, 19);
     assert_eq!(quiet.san, "e5");
     assert_eq!(quiet.class, MoveClass::Excellent);

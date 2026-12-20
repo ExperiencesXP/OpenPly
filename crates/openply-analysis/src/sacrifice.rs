@@ -65,7 +65,7 @@ pub struct Sacrifice {
 /// Whether a decoy fizzles when the opponent declines it. Accepting the offer is a real sacrifice
 /// and is not refuted. When the engine declines, an immediate capture of the decoy's target ends
 /// the idea with no further maneuver. An intervening move keeps it alive.
-/// Only a declined deflection can veto Great. This does not price the offer.
+/// A declined deflection discounts the offer for Brilliant and also vetoes Great.
 pub fn decoy_refuted(offered: &Sacrifice, pv: &[String]) -> bool {
     let capture = match &offered.idea {
         Idea::Decoy { capture, .. } | Idea::Material { capture, .. } => capture,

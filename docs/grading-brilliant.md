@@ -98,6 +98,7 @@ row separates the two changes in the final analysis commit. Every row uses the s
 | Exchanges | 178 | 32 | 61 | 84.76 | 74.48 | 79.29 | 2.15 | 8,779 | 58.90 |
 | First choice | 182 | 33 | 57 | 84.65 | 76.15 | 80.18 | 2.21 | 8,782 | 58.92 |
 | Near-best offers | 190 | 37 | 49 | 83.70 | 79.50 | 81.55 | 2.48 | 8,790 | 58.98 |
+| Declined-decoy guard | 190 | 36 | 49 | 84.07 | 79.50 | 81.72 | 2.42 | 8,790 | 58.98 |
 
 | Other F1 scores (%) | Great | Best | Excellent | Good | Book | Inaccuracy | Mistake | Miss | Blunder | Forced |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -108,11 +109,13 @@ row separates the two changes in the final analysis commit. Every row uses the s
 | Exchanges | 53.36 | 73.37 | 47.77 | 30.56 | 77.76 | 38.12 | 44.83 | 50.55 | 52.11 | 99.74 |
 | First choice | 53.36 | 73.38 | 47.77 | 30.56 | 77.76 | 38.12 | 44.83 | 50.55 | 52.11 | 99.74 |
 | Near-best offers | 53.36 | 73.38 | 47.77 | 30.69 | 77.76 | 38.12 | 44.83 | 50.55 | 52.11 | 99.74 |
+| Declined-decoy guard | 53.36 | 73.38 | 47.77 | 30.67 | 77.76 | 38.12 | 44.83 | 50.55 | 52.11 | 99.74 |
 
-**Calibration.** At the alternatives step, the internal target for the unplayed 8.Bxf7+
-changed from Best to Brilliant and 13.Bf7+ from Brilliant to Best. Both stay there
-through the final step. The original reviewer observations are unchanged. At every
-step 17...Bg5 was Brilliant, 10.e5 Excellent, 8.Qxd8+ Miss and 15.Bxf6+ Inaccuracy
+**Calibration.** `13.Bf7+` moved from Brilliant to Best (matching Chess.com's decisive-alternative
+rule), and restoring the declined-decoy guard keeps unplayed `8.Bxf7+` at Best (matching Chess.com's
+recorded label) while also removing one held-out false positive (`obf-heldout-057/51`, lifting
+held-out precision from 83.70% to 84.07% and F1 from 81.55% to 81.72% with zero recall loss).
+At every step 17...Bg5 was Brilliant, 10.e5 Excellent, 8.Qxd8+ Miss and 15.Bxf6+ Inaccuracy
 with no material offered. The separate calibration sample matches 121/156 labels,
 including 47/62 in game replay and 74/94 on Great/Best classifier inputs.
 
@@ -123,8 +126,8 @@ sound offers, 27 with falling exposure, 22 over the loss limit and 13 above the 
 before-move ceiling. Of 32 over-calls, 22 allowed immediate compensation, 17 involved
 a previous threat, eight were pawn moves and seven showed PV inflation. These flags overlap.
 
-The final diff changes 221 held-out predictions plus the separate Chessigma observation.
-Replaying all 227 final calls confirmed legal acceptance and legal named continuations.
+The final diff changes 220 held-out predictions plus the separate Chessigma observation.
+Replaying all 226 final calls confirmed legal acceptance and legal named continuations.
 No expected label changed. Case numbers below abbreviate `obf-heldout-NNN` followed by ply.
 
 - **188 new calls** include 173 direct offers, 13 ignored threats and two newly exposed

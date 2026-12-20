@@ -611,12 +611,12 @@ fn sacrifice_facts(
                 .on(offered.offer.square)
                 .is_some()
         });
-    let material = if repeated || (offered.preexisting && !engine_choice) {
+    let material = if (decoy && declined) || repeated || (offered.preexisting && !engine_choice) {
         0
     } else {
         offered.material
     };
-    (material, decoy && declined, decoy)
+    (material, decoy && declined, decoy && !declined)
 }
 
 /// What the engine's first choice would have been graded as, had it been played (rules

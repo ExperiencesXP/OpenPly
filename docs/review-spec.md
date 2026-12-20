@@ -234,9 +234,9 @@ Rating still conditions the expected-points curve.
    decisively. Use PV2 for a played PV1 and PV1 for any other move. Without PV2, conservatively
    use PV1. This prevents a forced win found only by the sacrifice from excluding itself
    when a second line is available. The queen cap also works on flatter rating curves.
-4. A decoy passes the same tests. A declined deflection followed immediately by the target
-   capture, or with no continuation recorded, can veto Great if Brilliant fails. Great retains
-   its own 0.02 loss ceiling and critical-move tests.
+4. A decoy passes the same tests, except a declined deflection followed immediately by the
+   target capture (or with no continuation recorded) discounts the offer so it grades neither
+   Brilliant nor Great. Great retains its own 0.02 loss ceiling and critical-move tests.
 
 **What the coach can prove.** A legal offer counts even if there is no immediate payoff
 (`Idea::Sound`). Describe the piece and a possible acceptance. Claim mate only after a legal
@@ -246,12 +246,11 @@ Keep the played and recommended continuations separate. For a non-book move with
 no extra engine call.
 
 The [reference fixtures](../spec/grading/chesscom-reference-labels.json) distinguish quoted
-observations from OpenPly targets. In kjsdiweh, **8.Qxd8+** is still a Miss. Chess.com calls the
-alternative **8.Bxf7+** Best. OpenPly credits the Brilliant threat because **8...Kxf7 9.Qxd8**
-wins the queen, even if Black instead declines with Ke7. In the Chessigma game, **13.Bf7+**
-scores +9.38 but **13.Nb5** already scores +9.04. OpenPly gives Best, while Chessigma's recorded
-Brilliant stays separate from Chess.com parity. On **15.Bxf6+ Nxf6**, d8 remains defended and
-the move offers no net material.
+observations from OpenPly targets. In kjsdiweh, **8.Qxd8+** is still a Miss, and **8.Bxf7+**
+stays Best because **8...Ke7** declines the bishop into an immediate **9.Qxd8+**, matching
+Chess.com's label. In the Chessigma game, **13.Bf7+** scores +9.38 but **13.Nb5** already scores
++9.04. OpenPly gives Best, while Chessigma's recorded Brilliant stays separate from Chess.com
+parity. On **15.Bxf6+ Nxf6**, d8 remains defended and the move offers no net material.
 
 See the [grading-14 experiment](grading-brilliant.md) and [all-class benchmark](grading-parity.md)
 for diagnostic counts, limitations and the held-out results.
