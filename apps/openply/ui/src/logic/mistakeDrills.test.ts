@@ -23,7 +23,7 @@ function source() {
     ply: 1, fen_before: fen,
     lines: [
       { uci: 'e2e4', score: cp(0), pv: ['e2e4'], pv_san: ['e4'] },
-      { uci: 'd2d4', score: cp(-20), pv: ['d2d4'], pv_san: ['d4'] },
+      { uci: 'd2d4', score: cp(-20), pv: ['d2d4', 'd7d5'], pv_san: ['d4', 'd5'] },
     ],
   }] as PlyPosition[];
   return { getBundle: async () => ({ analysis, positions }), analysePosition: vi.fn(async () => ({ lines: [{ score: cp(80) }] })) };
@@ -34,6 +34,7 @@ describe('Your mistakes', () => {
     // Review records this band underneath Book. The two candidate views don't replay opening history.
     const backend = source();
     const bundle = await backend.getBundle();
+    bundle.analysis.grading.white_rating = row.rating;
     const lines = bundle.positions[0]!.lines;
     lines[0]!.score = cp(row.best_cp);
     lines[1]!.score = cp(row.candidate_cp);
@@ -44,6 +45,10 @@ describe('Your mistakes', () => {
     const drill = await playDrill(state, 'd2d4', 'improve', backend);
     expect(why?.class).toBe(row.expected);
     expect(why?.note.class).toBe(row.expected);
+    if (row.candidate_cp === -40) {
+      expect(why?.ep_loss_vs_best).toBeLessThan(0.05);
+      expect(why?.note.buttons[0]?.label).toBe('Show refutation');
+    }
     expect(drill.played[0]?.cls).toBe(row.expected);
   });
 

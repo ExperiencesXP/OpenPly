@@ -515,6 +515,29 @@ pub fn build_candidate_explanation(
     after_played: Option<&PositionEval>,
     depth: u16,
 ) -> Result<CandidateExplanation, AppError> {
+    build_rated_candidate_explanation(
+        fen,
+        played_uci,
+        candidate_uci,
+        before,
+        after_candidate,
+        after_played,
+        depth,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_rated_candidate_explanation(
+    fen: &str,
+    played_uci: Option<&str>,
+    candidate_uci: &str,
+    before: Option<&PositionEval>,
+    after_candidate: Option<&PositionEval>,
+    after_played: Option<&PositionEval>,
+    depth: u16,
+    rating: Option<u16>,
+) -> Result<CandidateExplanation, AppError> {
     let position = parse_chess(fen)?;
     let candidate_mv = uci_to_move(&position, candidate_uci).ok_or_else(|| {
         AppError::Invalid(format!(
@@ -582,12 +605,12 @@ pub fn build_candidate_explanation(
             .and_then(|p| p.ep)
             .map(|ep| candidate_ep - ep)
     };
-    // The bands are defined on the classification curve, not the display curve shown above: grade
-    // the candidate as game review would (no rating is known here, so the unconditioned curve).
+    // Display and comparison text keep the Lichess curve. Grade and refutation use Review's curve.
     let tuning = openply_analysis::GradeTuning::default();
     let class_loss = best_line.as_ref().map_or(0.0, |line| {
-        (tuning.expected_points(line.score, None) - tuning.expected_points(candidate_score, None))
-            .max(0.0)
+        (tuning.expected_points(line.score, rating)
+            - tuning.expected_points(candidate_score, rating))
+        .max(0.0)
     });
     let class = openply_analysis::grade::loss_band(class_loss, is_best);
 
@@ -632,7 +655,10 @@ pub fn build_candidate_explanation(
     });
 
     let loss = ep_loss_vs_best.unwrap_or(0.0);
-    let costly = loss > openply_analysis::grade::GOOD_MAX_EP;
+    let costly = matches!(
+        class,
+        MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder
+    );
     let candidate_span = Span::Move {
         san: candidate_san.clone(),
         uci: candidate_uci.clone(),
@@ -897,7 +923,16 @@ pub async fn explain_candidate_move(
         _ => None,
     };
 
-    build_candidate_explanation(
+    let rating = game_id.and_then(|id| {
+        let archive = backend.archive();
+        let guard = archive.lock().unwrap_or_else(|e| e.into_inner());
+        let game = guard.get_game(&GameId(id.trim().to_owned())).ok()??;
+        match position.turn() {
+            shakmaty::Color::White => game.white.rating,
+            shakmaty::Color::Black => game.black.rating,
+        }
+    });
+    build_rated_candidate_explanation(
         fen,
         played_uci,
         candidate_uci,
@@ -905,6 +940,7 @@ pub async fn explain_candidate_move(
         after_candidate.as_ref(),
         after_played.as_ref(),
         depth,
+        rating,
     )
 }
 
@@ -1959,6 +1995,7 @@ mod candidate_tests {
     fn cached_candidates_use_reviews_plain_band_without_the_book_override() {
         #[derive(Deserialize)]
         struct Case {
+            rating: u16,
             best_cp: i32,
             candidate_cp: i32,
             expected: MoveClass,
@@ -1971,10 +2008,10 @@ mod candidate_tests {
                 START_FEN,
                 vec![
                     line("e2e4", Score::Cp(case.best_cp), &["e2e4"]),
-                    line("d2d4", Score::Cp(case.candidate_cp), &["d2d4"]),
+                    line("d2d4", Score::Cp(case.candidate_cp), &["d2d4", "d7d5"]),
                 ],
             );
-            let report = build_candidate_explanation(
+            let report = build_rated_candidate_explanation(
                 START_FEN,
                 Some("f2f3"),
                 "d2d4",
@@ -1982,9 +2019,15 @@ mod candidate_tests {
                 None,
                 None,
                 14,
+                Some(case.rating),
             )
             .unwrap();
             assert_eq!(report.class, case.expected);
+            if case.candidate_cp == -40 {
+                // A 40 cp slip from equality costs < 0.05 on the display curve.
+                assert!(report.ep_loss_vs_best.unwrap() < 0.05);
+                assert_eq!(report.note.buttons[0].label, "Show refutation");
+            }
             assert_eq!(report.note.class, report.class);
         }
     }
