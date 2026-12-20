@@ -1,5 +1,5 @@
 {
-  "rules_version": "openply-grading-15",
+  "rules_version": "openply-grading-14",
   "source": "open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched Best controls, local Stockfish depth 18 MultiPV 3, two threads. Only the 94 rows with a local best-to-second gap of at least 0.10 EP are included.",
   "selection": "deterministic sample seed 20261125; no owner games; game ids and player names omitted",
   "local_rows": 192,

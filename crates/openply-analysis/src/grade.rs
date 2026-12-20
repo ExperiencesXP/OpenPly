@@ -23,8 +23,9 @@ pub use crate::tuning::{EpCurve, GradeTuning};
 pub const EDGE_EPS: f64 = 1e-9;
 
 /// Retired with rules `openply-grading-3`: an EP tie made near-best moves `Best` (0.005 EP is about
-/// 5 cp near equality), so Excellent almost never appeared. Kept for older callers.
-#[deprecated(note = "Best depends on the raw engine scores, not an EP tie")]
+/// 5 cp near equality), so Excellent almost never appeared. `Best` now needs the engine's choice or
+/// an identical score in the same search; kept only so older references still compile.
+#[deprecated(note = "Best is the engine's choice or an identical same-search score (grading-3)")]
 pub const BEST_TIE_EP: f64 = 0.005;
 /// `Excellent` upper bound (chess.com EP table).
 pub const EXCELLENT_MAX_EP: f64 = 0.02;
@@ -37,7 +38,7 @@ pub const MISTAKE_MAX_EP: f64 = 0.20;
 
 /// Chess.com says "best or nearly best". Allow a verified offer through the
 /// Good edge, while a move that gives up a forced mate cannot be near-best.
-pub const BRILLIANT_MAX_LOSS_EP: f64 = 0.05;
+pub const BRILLIANT_MAX_LOSS_EP: f64 = GOOD_MAX_EP;
 /// `Brilliant`: "You should not be completely winning even if you hadn't found the move"
 /// (chess.com, R3 §1.1). Ceiling on the best available alternative.
 pub const BRILLIANT_MAX_EP_BEFORE: f64 = 0.95;
@@ -229,7 +230,7 @@ pub struct MoveFacts {
     /// defence with few options, a tactic or a decided-game save may still be Great.
     pub in_check: bool,
     pub in_book: bool,
-    /// The engine's first choice or an alternative accepted by [`crate::ties_best`].
+    /// The engine's first choice, or a move its own search scores identically (rules grading-3).
     pub is_engine_best: bool,
     /// The played move is literally the engine's first choice (the mate rules never penalise it:
     /// a disagreement there is the engine's horizon, not the player's error).
@@ -300,7 +301,8 @@ pub fn ep_loss(ep_before: f64, ep_after: f64) -> f64 {
 }
 
 /// The pure loss-band class for an EP loss (no special rules). `Best` is reserved for the engine's
-/// first choice or a verified tie ([`crate::ties_best`]). A tiny EP gap alone is insufficient.
+/// first choice or a move its own search scores identically (chess.com: "Best: the chess engine's
+/// top choice"); any other move is at most `Excellent`, however small its measured loss.
 pub fn loss_band(ep_loss: f64, is_engine_best: bool) -> MoveClass {
     loss_band_with(ep_loss, is_engine_best, &GradeTuning::default())
 }

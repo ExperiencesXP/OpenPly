@@ -612,16 +612,13 @@ fn build_rated_candidate_explanation(
             - tuning.expected_points(candidate_score, rating))
         .max(0.0)
     });
-    // Keep is_best literal for the arrows and text. A cached PV alone can establish
-    // an exact score tie, but a near tie also needs a separate after-move evaluation.
-    let tied = before.is_some_and(|root| {
-        openply_analysis::ties_best(
-            root,
-            &candidate_uci,
-            searched.then_some(candidate_score),
-            &tuning,
-        )
-    });
+    // A same-search tie can earn Best. Only the literal top move gets the arrow.
+    let tied = before
+        .is_some_and(|root| openply_analysis::scored_identically(root, &candidate_uci))
+        && best_line.as_ref().is_some_and(|line| {
+            openply_analysis::grade::mate_change(line.score, candidate_score)
+                == openply_analysis::grade::MateChange::None
+        });
     let class = openply_analysis::grade::loss_band(class_loss, is_best || tied);
 
     let reply: Vec<String> = reply.into_iter().take(REFUTATION_PLIES).collect();
@@ -2147,7 +2144,7 @@ mod candidate_tests {
     }
 
     #[test]
-    fn a_second_search_can_confirm_a_near_tie_without_changing_the_top_choice() {
+    fn a_near_tie_in_both_searches_stays_excellent() {
         let before = start_before(); // e4 +30, d4 +25
         let after = eval(
             "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
@@ -2163,7 +2160,7 @@ mod candidate_tests {
             14,
         )
         .unwrap();
-        assert_eq!(report.class, MoveClass::Best);
+        assert_eq!(report.class, MoveClass::Excellent);
         assert!(!report.is_best);
         assert_eq!(report.best.unwrap().uci, "e2e4");
     }

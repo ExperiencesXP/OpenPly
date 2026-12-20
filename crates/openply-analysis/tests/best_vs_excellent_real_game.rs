@@ -1,10 +1,10 @@
 //! Regression: a real chess.com game (names removed) where moves that were not the engine's
 //! choice, and that Stockfish's own multi-PV ranked a little lower, graded `Best`. chess.com's
 //! definition is "Best: the engine's top choice; Excellent: almost as good" (review-spec §3.1), so a
-//! non-engine move needs an exact root tie or two searches within 8 cp of the top line.
+//! non-engine move is only `Best` when the same search scores it identically.
 
-use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game};
-use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, PlyAnalysis, Score};
+use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
+use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, PlyAnalysis};
 use serde::Deserialize;
 
 const FIXTURE: &str = include_str!("../../../spec/grading/real-near-best.json");
@@ -44,20 +44,20 @@ fn ply(analysis: &GameAnalysis, ply: u16) -> &PlyAnalysis {
 }
 
 #[test]
-fn a_move_the_same_search_ranks_second_is_best_only_within_the_tolerance() {
+fn a_move_the_same_search_ranks_second_is_excellent_not_best() {
     let (analysis, _) = graded();
-    // Ply 4, black Qxd5: Stockfish's second line, 4 cp behind its first: a tie (under the Book label).
+    // Ply 4, black Qxd5: Stockfish's second line, 0.36 points of win chance behind its first.
     let p = ply(&analysis, 4);
     assert_eq!(p.san, "Qxd5");
     assert_ne!(p.best_uci.as_deref(), Some(p.uci.as_str()));
     assert_eq!(p.class, MoveClass::Book, "{p:?}");
-    assert_eq!(p.overridden_band, Some(MoveClass::Best), "{p:?}");
-    // Ply 27, white Bxe6: second line, 1 cp behind.
-    assert_eq!(ply(&analysis, 27).class, MoveClass::Best);
-    // Ply 5, white Nf3: second line, 40 cp behind: Excellent at best.
-    let p = ply(&analysis, 5);
-    assert_eq!(p.san, "Nf3");
-    assert_ne!(p.class, MoveClass::Best, "{p:?}");
+    assert_eq!(p.overridden_band, Some(MoveClass::Excellent), "{p:?}");
+    assert!(
+        p.ep_loss > 0.0,
+        "the loss comes from the same search: {p:?}"
+    );
+    // Ply 27, white Bxe6: second line, 0.09 points behind.
+    assert_eq!(ply(&analysis, 27).class, MoveClass::Excellent);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_move_outside_the_engines_lines_is_never_best() {
 }
 
 #[test]
-fn every_best_move_is_the_engines_choice_or_within_the_tolerance() {
+fn every_best_move_is_the_engines_choice_or_scored_identically() {
     let (analysis, evals) = graded();
     for p in analysis.plies.iter().filter(|p| p.class == MoveClass::Best) {
         if p.best_uci.as_deref() == Some(p.uci.as_str()) {
@@ -84,19 +84,11 @@ fn every_best_move_is_the_engines_choice_or_within_the_tolerance() {
             .iter()
             .find(|line| line.uci == p.uci)
             .map(|line| line.score);
-        let tolerance = GradeTuning::default().best_raw_tolerance_cp;
-        let within = match (best, played) {
-            (Some(Score::Cp(best)), Some(Score::Cp(played))) => {
-                best == played
-                    || matches!(p.score_after, Score::Cp(after)
-                    if f64::from(best) - f64::from(played.min(after)) <= tolerance)
-            }
-            (best, played) => played.is_some() && played == best,
-        };
         assert!(
-            within,
-            "ply {} {} graded Best outside the engine's tolerance",
-            p.ply, p.san
+            played.is_some() && played == best,
+            "ply {} {} graded Best without matching the engine's score",
+            p.ply,
+            p.san
         );
     }
 }
