@@ -2656,13 +2656,14 @@ pub(crate) mod tests {
         let case: Case = serde_json::from_value(fixture["cases"][0].clone()).unwrap();
         let (_dir, backend) = backend();
         lock(&backend.archive).upsert_game(&case.game).unwrap();
-        // Grading-14 credits the deflection on acceptance. After Kxf7 the king
-        // no longer guards d8. The review and the playable branch must agree.
+        // Grading-14's declined-decoy guard keeps Bxf7+ Best rather than Brilliant:
+        // Black declines with Ke7 and allows an immediate Qxd8+. A non-Brilliant
+        // alternative has no `best_class`; playing the branch must report Best too.
         let review = testing::grade(&case.game, &case.evals);
         let played = &review.plies[14];
         assert_eq!(played.san, "Qxd8+");
         assert_eq!(played.class, openply_core::MoveClass::Miss);
-        assert_eq!(played.best_class, Some(openply_core::MoveClass::Brilliant));
+        assert_eq!(played.best_class, None);
         let before = case.evals.positions[14].clone();
         let best = before.lines.first().unwrap();
         assert_eq!(best.uci, "c4f7");
@@ -2703,7 +2704,7 @@ pub(crate) mod tests {
                 after,
             )
             .unwrap();
-        assert_eq!(Some(result.analysis.class), played.best_class);
+        assert_eq!(result.analysis.class, openply_core::MoveClass::Best);
         assert!(
             result.note.is_some(),
             "the coach must explain the branch move"
