@@ -252,6 +252,21 @@ pub fn grade_game_with(
     tuning: &GradeTuning,
     now_ms: i64,
 ) -> Result<GameAnalysis, GradeError> {
+    grade_game_observed(game, evals, context, options, tuning, now_ms, |_| {})
+}
+
+/// Grade with the same pipeline as [`grade_game_with`], observing each played
+/// move's classifier input in ply order. Parity audits need the history guards
+/// and rating-conditioned values, which the displayed win probabilities omit.
+pub fn grade_game_observed(
+    game: &Game,
+    evals: &GameEvals,
+    context: &GradingContext,
+    options: &GradeOptions,
+    tuning: &GradeTuning,
+    now_ms: i64,
+    mut observe: impl FnMut(&grade::MoveFacts),
+) -> Result<GameAnalysis, GradeError> {
     let want = game.moves.len() + 1;
     if evals.positions.len() != want {
         return Err(GradeError::LengthMismatch {
@@ -481,6 +496,7 @@ pub fn grade_game_with(
                 Color::Black => context.black_rating,
             },
         };
+        observe(&facts);
         let classification = grade::classify_with(&facts, tuning);
         let boundary =
             grade::boundary_with(&facts, &classification, tuning, options.boundary_margin_ep);

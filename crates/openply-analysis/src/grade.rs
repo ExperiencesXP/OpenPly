@@ -357,7 +357,7 @@ pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification 
     {
         return mate_rule(mate_created_class(mate_in, before_cp, tuning));
     }
-    if is_brilliant(facts, loss, tuning) {
+    if brilliant_checks(facts, tuning).passed() {
         return overridden(MoveClass::Brilliant);
     }
     if is_great(facts, loss, tuning) {
@@ -455,19 +455,39 @@ pub fn brilliant_sacrifice_threshold(_rating: Option<u16>) -> u32 {
     BRILLIANT_SACRIFICE_BASE
 }
 
-/// A sound offer has to matter even when it deflects a defender.
-fn is_brilliant(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
+/// Independent requirements for Brilliant, after Forced, Book and mate creation.
+/// Several can fail on the same move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrilliantChecks {
+    pub sacrifice: bool,
+    pub near_best: bool,
+    pub safe: bool,
+    pub alternative_wins: bool,
+}
+
+impl BrilliantChecks {
+    pub fn passed(self) -> bool {
+        self.sacrifice && self.near_best && self.safe && !self.alternative_wins
+    }
+}
+
+/// Evaluate every check so an audit can distinguish sole and overlapping failures.
+pub fn brilliant_checks(facts: &MoveFacts, t: &GradeTuning) -> BrilliantChecks {
     // R x pawn, B x R, N x B costs just one pawn overall. Require a losing
     // capture on the exchange square as well as a verified piece offer.
     let exchange = facts.sacrificed_material == 1 && facts.capture_gain < 0;
     // A second search can disagree with PV1. Its score must still clear the
     // safety floor, but the root search established that the move was best.
+    let loss = ep_loss(facts.ep_before, facts.ep_after);
     let near_best = facts.engine_choice
         || (facts.mate_change == MateChange::None && loss <= t.brilliant_max_loss_ep + EDGE_EPS);
-    near_best
-        && (exchange || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating))
-        && not_worse_after(facts.ep_after, t)
-        && !alternative_wins_anyway(facts, t)
+    BrilliantChecks {
+        sacrifice: exchange
+            || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating),
+        near_best,
+        safe: not_worse_after(facts.ep_after, t),
+        alternative_wins: alternative_wins_anyway(facts, t),
+    }
 }
 
 /// With the played move removed, the best remaining line is PV2 for the engine choice
@@ -787,6 +807,10 @@ mod tests {
         ] {
             f.sacrificed_material = material;
             f.ep_second_best = Some(t.expected_points(Score::Cp(other_cp), f.rating));
+            let checks = brilliant_checks(&f, &t);
+            assert_eq!(checks.sacrifice, material == 2);
+            assert_eq!(checks.alternative_wins, other_cp == 1100);
+            assert!(checks.near_best && checks.safe);
             let result = classify(&f);
             assert_eq!(result.class, expected);
             assert_eq!(
