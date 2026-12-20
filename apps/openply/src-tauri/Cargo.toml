@@ -51,6 +51,7 @@ tauri = { workspace = true, features = ["wry"] }
 tauri-plugin-deep-link = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
 keyring-core = { workspace = true }
+minisign-verify = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { workspace = true }

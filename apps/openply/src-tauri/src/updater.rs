@@ -1,7 +1,7 @@
 //! In-app updater with two sources:
 //! * **Releases**: checks GitHub Releases for `ExperiencesXP/OpenPly`, downloads the matching
-//!   platform installer, requires a matching published SHA-256 checksum, and
-//!   stages it ready to launch.
+//!   platform installer, requires a matching published SHA-256 checksum (signed with minisign once
+//!   `tools/release/update-signing-keys.txt` lists a key), and stages it ready to launch.
 //! * **Branch**: lists and checks any branch on GitHub (`main` by default) via `git ls-remote`
 //!   (working for both public and private repositories using local git credentials, with a GitHub
 //!   REST API fallback), builds the UI and Tauri installer locally in a managed checkout, and
@@ -40,6 +40,12 @@ const LOG_EMIT_INTERVAL: Duration = Duration::from_millis(150);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// Upper bound for reading a release checksum manifest (`SHA256SUMS.txt` or `*.sha256`).
 const MAX_CHECKSUM_MANIFEST_BYTES: usize = 1024 * 1024;
+/// Upper bound for reading a minisign signature (`SHA256SUMS.txt.minisig`).
+const MAX_SIGNATURE_BYTES: usize = 16 * 1024;
+/// Minisign public keys trusted for release checksums, one per line (`#` starts a note). While
+/// none is listed, releases are verified by checksum alone.
+const RELEASE_SIGNING_KEYS: &str =
+    include_str!("../../../../tools/release/update-signing-keys.txt");
 /// Marker `ensure_clean_repo` leaves in a checkout it created, so a custom build folder is only
 /// ever one OpenPly made (never, say, the user's own clone of the repository).
 const MANAGED_MARKER: &str = "openply-managed";
@@ -279,6 +285,9 @@ pub struct ReleaseInfo {
     /// manifests like `SHA256SUMS.txt` must always name the installer explicitly.
     #[serde(skip)]
     pub(crate) checksum_is_single_file: bool,
+    /// `<checksum asset>.minisig`, when the release publishes one.
+    #[serde(skip)]
+    pub(crate) signature_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -699,6 +708,53 @@ struct GitHubBranchDetail {
 /// The one branch Branch mode builds without asking GitHub whether it is protected.
 const ALWAYS_BUILDABLE_BRANCH: &str = "main";
 
+/// Parse a list of minisign public keys: one base64 key per line, `#` notes and blank lines ignored.
+fn parse_signing_keys(text: &str) -> Result<Vec<minisign_verify::PublicKey>, AppError> {
+    text.lines()
+        .map(|line| line.split('#').next().unwrap_or("").trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            minisign_verify::PublicKey::from_base64(line).map_err(|error| {
+                AppError::Update(format!("a release signing key is malformed ({error})"))
+            })
+        })
+        .collect()
+}
+
+/// The trusted comment the release workflow signs `SHA256SUMS.txt` with. Naming the tag means a
+/// signed manifest from one release can't be republished under a newer tag.
+fn signed_release_comment(tag: &str) -> String {
+    format!("openply-release {tag}")
+}
+
+/// Check that `signature` signs `manifest` with one of `keys`, for the release tagged `tag`.
+fn verify_signed_manifest(
+    keys: &[minisign_verify::PublicKey],
+    manifest: &[u8],
+    signature: &str,
+    tag: &str,
+) -> Result<(), AppError> {
+    let signature = minisign_verify::Signature::decode(signature).map_err(|error| {
+        AppError::Update(format!(
+            "release {tag} has a malformed signature ({error}); OpenPly will not install it"
+        ))
+    })?;
+    if !keys
+        .iter()
+        .any(|key| key.verify(manifest, &signature, false).is_ok())
+    {
+        return Err(AppError::Update(format!(
+            "release {tag} is not signed by an OpenPly release key; OpenPly will not install it"
+        )));
+    }
+    if signature.trusted_comment().trim() != signed_release_comment(tag) {
+        return Err(AppError::Update(format!(
+            "release {tag} carries a signature made for a different release; OpenPly will not install it"
+        )));
+    }
+    Ok(())
+}
+
 fn select_release_asset<'a>(
     assets: &'a [GitHubAsset],
     target_os: &str,
@@ -941,6 +997,8 @@ pub struct AppUpdater {
     api_base: String,
     git_remote_url: String,
     allow_loopback: bool,
+    /// Minisign public keys release checksums must be signed with ([`RELEASE_SIGNING_KEYS`]).
+    signing_keys: &'static str,
     sink: Arc<dyn UpdaterSink>,
     inner: Mutex<UpdaterInner>,
     cancel: AtomicBool,
@@ -977,6 +1035,7 @@ impl AppUpdater {
             api_base,
             git_remote_url,
             allow_loopback,
+            signing_keys: RELEASE_SIGNING_KEYS,
             sink,
             inner: Mutex::new(UpdaterInner {
                 last_check: None,
@@ -1009,6 +1068,7 @@ impl AppUpdater {
         sink: Arc<dyn UpdaterSink>,
     ) -> AppUpdater {
         let default_repo_dir = updater_root.join("repo");
+        // Tests trust no release key unless they ask for one, whatever the shipped list holds.
         Self::effective_build_dir_init(
             updater_root,
             default_repo_dir,
@@ -1018,6 +1078,18 @@ impl AppUpdater {
             true,
             sink,
         )
+        .with_signing_keys("")
+    }
+
+    /// The same updater, trusting `keys` (one minisign public key per line) for release checksums.
+    #[cfg(test)]
+    fn with_signing_keys(mut self, keys: &'static str) -> AppUpdater {
+        self.signing_keys = keys;
+        self
+    }
+
+    fn release_signing_keys(&self) -> Result<Vec<minisign_verify::PublicKey>, AppError> {
+        parse_signing_keys(self.signing_keys)
     }
 
     fn resolve_build_dir(&self, settings: &Settings) -> PathBuf {
@@ -1288,6 +1360,14 @@ impl AppUpdater {
         let use_api_asset_url = token.is_some();
         let checksum_is_single_file =
             checksum.is_some_and(|c| c.name.to_ascii_lowercase().ends_with(".sha256"));
+        let signature = checksum.and_then(|c| {
+            let name = format!("{}.minisig", c.name.to_ascii_lowercase());
+            release
+                .assets
+                .iter()
+                .find(|a| a.name.to_ascii_lowercase() == name)
+        });
+        let signing_required = !self.release_signing_keys()?.is_empty();
         let release_info = ReleaseInfo {
             tag: release.tag_name.clone(),
             version: version.clone(),
@@ -1317,6 +1397,13 @@ impl AppUpdater {
                 }
             }),
             checksum_is_single_file,
+            signature_url: signature.map(|s| {
+                if use_api_asset_url {
+                    s.url.clone()
+                } else {
+                    s.browser_download_url.clone()
+                }
+            }),
         };
 
         let cmp = compare_semver(&version, &self.build.version);
@@ -1350,6 +1437,14 @@ impl AppUpdater {
                 CheckStatus::AssetUnavailable,
                 format!(
                     "Release {} has no SHA-256 checksum for this installer. It cannot be verified. Check again after the publisher adds the checksum.",
+                    release.tag_name
+                ),
+            )
+        } else if signing_required && release_info.signature_url.is_none() {
+            (
+                CheckStatus::AssetUnavailable,
+                format!(
+                    "Release {} is not signed with an OpenPly release key, so it cannot be verified. Check again after the publisher signs it.",
                     release.tag_name
                 ),
             )
@@ -1730,6 +1825,46 @@ impl AppUpdater {
         true
     }
 
+    /// Download a small release asset (the checksums or their signature) of at most `limit` bytes.
+    async fn fetch_release_text(
+        &self,
+        client: &reqwest::Client,
+        url: &str,
+        token: Option<&str>,
+        what: &str,
+        limit: usize,
+        too_large: &str,
+    ) -> Result<Vec<u8>, AppError> {
+        let mut req = client.get(url);
+        if token.is_some() && url.contains("/releases/assets/") {
+            req = req.header(reqwest::header::ACCEPT, "application/octet-stream");
+        }
+        let mut resp = req
+            .send()
+            .await
+            .map_err(|e| AppError::Update(format!("could not download {what}: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(github_http_error(
+                resp.status(),
+                resp.headers(),
+                token.is_some(),
+                &format!("downloading release {what}"),
+            ));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| AppError::Update(format!("could not read {what}: {e}")))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err(AppError::Update(too_large.to_string()));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+
     async fn run_release_update(&self, settings: &Settings) -> Result<StagedInstaller, AppError> {
         let check = self.check_releases(settings).await?;
         self.mutate_and_emit(|inner| {
@@ -1783,34 +1918,42 @@ impl AppUpdater {
                 inner.job.target_label = Some(release.tag.clone());
                 inner.job.step = Some("Fetching release checksums…".to_string());
             });
-            let mut req = client.get(checksum_url);
-            if token.is_some() && checksum_url.contains("/releases/assets/") {
-                req = req.header(reqwest::header::ACCEPT, "application/octet-stream");
-            }
-            let mut resp = req
-                .send()
-                .await
-                .map_err(|e| AppError::Update(format!("could not download checksums: {e}")))?;
-            if !resp.status().is_success() {
-                return Err(github_http_error(
-                    resp.status(),
-                    resp.headers(),
-                    token.is_some(),
-                    "downloading release checksums",
-                ));
-            }
-            let mut manifest_bytes = Vec::new();
-            while let Some(chunk) = resp
-                .chunk()
-                .await
-                .map_err(|e| AppError::Update(format!("could not read checksums: {e}")))?
-            {
-                if manifest_bytes.len().saturating_add(chunk.len()) > MAX_CHECKSUM_MANIFEST_BYTES {
-                    return Err(AppError::Update(
-                        "release checksum manifest exceeded the 1 MB safety limit".to_string(),
-                    ));
-                }
-                manifest_bytes.extend_from_slice(&chunk);
+            let manifest_bytes = self
+                .fetch_release_text(
+                    &client,
+                    checksum_url,
+                    token,
+                    "checksums",
+                    MAX_CHECKSUM_MANIFEST_BYTES,
+                    "release checksum manifest exceeded the 1 MB safety limit",
+                )
+                .await?;
+            let keys = self.release_signing_keys()?;
+            if !keys.is_empty() {
+                let signature_url = release.signature_url.as_deref().ok_or_else(|| {
+                    AppError::Update(format!(
+                        "release {} is not signed (no SHA256SUMS.txt.minisig), so its installer cannot be verified; OpenPly will not install it",
+                        release.tag
+                    ))
+                })?;
+                validate_download_url(signature_url, self.allow_loopback)?;
+                self.mutate_and_emit(|inner| {
+                    inner.job.step = Some("Checking the release signature…".to_string());
+                });
+                let signature = self
+                    .fetch_release_text(
+                        &client,
+                        signature_url,
+                        token,
+                        "signature",
+                        MAX_SIGNATURE_BYTES,
+                        "release signature exceeded the 16 KB safety limit",
+                    )
+                    .await?;
+                let signature = String::from_utf8(signature).map_err(|_| {
+                    AppError::Update("release signature is not valid UTF-8".to_string())
+                })?;
+                verify_signed_manifest(&keys, &manifest_bytes, &signature, &release.tag)?;
             }
             let manifest = String::from_utf8(manifest_bytes).map_err(|_| {
                 AppError::Update("release checksum manifest is not valid UTF-8".to_string())
@@ -3785,6 +3928,177 @@ mod tests {
         let err = updater.run_release_update(&settings).await.unwrap_err();
         assert!(err.to_string().contains("cannot be verified"), "{err}");
         assert!(!dir.path().join("staged").exists());
+    }
+
+    /// A throwaway minisign key made for these tests (`minisign -G -W`); its secret half is gone.
+    const TEST_SIGNING_KEY: &str = "RWShJybZiE5NRii94SfvOENPTnoEKkwuaIxuJG74VcVydE2aiAN8w4xA";
+    /// Another throwaway key that signed nothing here.
+    const OTHER_SIGNING_KEY: &str = "RWQusa4d+mMHsAOWuH5OAekJ1OIIy0NKXBf1a3WtLbZ+kXYK5+2Y8aSw";
+    /// `SHA256SUMS.txt` for an installer whose bytes are `installer`.
+    const SIGNED_MANIFEST: &str = "9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c  OpenPly_0.2.0_x64-setup.exe\n";
+    /// `SIGNED_MANIFEST` signed by `TEST_SIGNING_KEY` with `-t "openply-release v0.2.0"`.
+    const SIGNED_FOR_V020: &str = "untrusted comment: signature from minisign secret key
+RUShJybZiE5NRrOzT3tFaGTxaR2kgr06slEMRn4XXPcqbZqWyFgRc4AxwSY6ZzsQYXYgqiKt2oT6WDw6BT9rMUryDLkwbZu8NQw=
+trusted comment: openply-release v0.2.0
+KTcQt59+wzyzS66HGPfzh1G5t8Qh+TMVxuSU9ZPavIyM11aRBVrtUdMJIeNwqyXph8nac0OIoGByWLTz/urFBQ==
+";
+    /// The same manifest signed by the same key for an older tag.
+    const SIGNED_FOR_V019: &str = "untrusted comment: signature from minisign secret key
+RUShJybZiE5NRrOzT3tFaGTxaR2kgr06slEMRn4XXPcqbZqWyFgRc4AxwSY6ZzsQYXYgqiKt2oT6WDw6BT9rMUryDLkwbZu8NQw=
+trusted comment: openply-release v0.1.9
+i+14fKKZfAHkVJYYtUR4F0teMlCx1jsuOsP843vYlOMgUjksjMWAX39jDdzmr82eyNRQCUwjx8r5kFz6BHhlAw==
+";
+
+    #[test]
+    fn the_shipped_signing_key_list_parses() {
+        parse_signing_keys(RELEASE_SIGNING_KEYS).unwrap();
+    }
+
+    #[test]
+    fn signing_key_lists_skip_notes_and_refuse_malformed_keys() {
+        let text = format!("# release key\n\n{TEST_SIGNING_KEY}  # 2026\n{OTHER_SIGNING_KEY}\n");
+        assert_eq!(parse_signing_keys(&text).unwrap().len(), 2);
+        assert!(parse_signing_keys("# none yet\n").unwrap().is_empty());
+        assert!(parse_signing_keys("RWnot-a-key\n").is_err());
+    }
+
+    #[test]
+    fn signed_manifests_need_a_trusted_key_and_the_release_tag() {
+        let trusted = parse_signing_keys(TEST_SIGNING_KEY).unwrap();
+        let manifest = SIGNED_MANIFEST.as_bytes();
+        verify_signed_manifest(&trusted, manifest, SIGNED_FOR_V020, "v0.2.0").unwrap();
+
+        let rotated =
+            parse_signing_keys(&format!("{OTHER_SIGNING_KEY}\n{TEST_SIGNING_KEY}")).unwrap();
+        verify_signed_manifest(&rotated, manifest, SIGNED_FOR_V020, "v0.2.0").unwrap();
+
+        let other = parse_signing_keys(OTHER_SIGNING_KEY).unwrap();
+        let err = verify_signed_manifest(&other, manifest, SIGNED_FOR_V020, "v0.2.0").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("not signed by an OpenPly release key"),
+            "{err}"
+        );
+
+        let tampered = SIGNED_MANIFEST.replace("9c0d", "0c0d");
+        let err = verify_signed_manifest(&trusted, tampered.as_bytes(), SIGNED_FOR_V020, "v0.2.0")
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("not signed by an OpenPly release key"),
+            "{err}"
+        );
+
+        let err =
+            verify_signed_manifest(&trusted, manifest, SIGNED_FOR_V019, "v0.2.0").unwrap_err();
+        assert!(err.to_string().contains("different release"), "{err}");
+
+        let forged = SIGNED_FOR_V020.replace("openply-release v0.2.0", "openply-release v0.3.0");
+        let err = verify_signed_manifest(&trusted, manifest, &forged, "v0.3.0").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("not signed by an OpenPly release key"),
+            "{err}"
+        );
+
+        let err =
+            verify_signed_manifest(&trusted, manifest, "not a signature", "v0.2.0").unwrap_err();
+        assert!(err.to_string().contains("malformed signature"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn releases_mode_stages_a_signed_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_0.2.0_x64-setup.exe", b"installer".to_vec()),
+                ("SHA256SUMS.txt", SIGNED_MANIFEST.as_bytes().to_vec()),
+                (
+                    "SHA256SUMS.txt.minisig",
+                    SIGNED_FOR_V020.as_bytes().to_vec(),
+                ),
+            ],
+            5,
+        );
+        let updater = release_updater(dir.path(), base).with_signing_keys(TEST_SIGNING_KEY);
+        let settings = Settings::default();
+        let check = updater.check_releases(&settings).await.unwrap();
+        assert_eq!(
+            check.status,
+            CheckStatus::UpdateAvailable,
+            "{}",
+            check.summary
+        );
+        let staged = updater.run_release_update(&settings).await.unwrap();
+        assert_eq!(std::fs::read(&staged.path).unwrap(), b"installer");
+    }
+
+    #[tokio::test]
+    async fn releases_mode_refuses_unsigned_or_replayed_releases_once_keys_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_0.2.0_x64-setup.exe", b"installer".to_vec()),
+                ("SHA256SUMS.txt", SIGNED_MANIFEST.as_bytes().to_vec()),
+            ],
+            2,
+        );
+        let updater = release_updater(dir.path(), base).with_signing_keys(TEST_SIGNING_KEY);
+        let settings = Settings::default();
+        let check = updater.check_releases(&settings).await.unwrap();
+        assert_eq!(check.status, CheckStatus::AssetUnavailable);
+        assert!(check.summary.contains("not signed"), "{}", check.summary);
+        let err = updater.run_release_update(&settings).await.unwrap_err();
+        assert!(err.to_string().contains("not signed"), "{err}");
+        assert!(!dir.path().join("staged").exists());
+
+        let dir = tempfile::tempdir().unwrap();
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_0.2.0_x64-setup.exe", b"installer".to_vec()),
+                ("SHA256SUMS.txt", SIGNED_MANIFEST.as_bytes().to_vec()),
+                (
+                    "SHA256SUMS.txt.minisig",
+                    SIGNED_FOR_V019.as_bytes().to_vec(),
+                ),
+            ],
+            3,
+        );
+        let updater = release_updater(dir.path(), base).with_signing_keys(TEST_SIGNING_KEY);
+        let err = updater.run_release_update(&settings).await.unwrap_err();
+        assert!(err.to_string().contains("different release"), "{err}");
+        assert!(
+            !dir.path()
+                .join("staged")
+                .join("OpenPly_0.2.0_x64-setup.exe")
+                .exists()
+        );
+    }
+
+    #[tokio::test]
+    async fn releases_mode_ignores_signatures_while_no_key_is_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_0.2.0_x64-setup.exe", b"installer".to_vec()),
+                ("SHA256SUMS.txt", SIGNED_MANIFEST.as_bytes().to_vec()),
+                (
+                    "SHA256SUMS.txt.minisig",
+                    SIGNED_FOR_V019.as_bytes().to_vec(),
+                ),
+            ],
+            3,
+        );
+        let updater = release_updater(dir.path(), base).with_signing_keys("# no keys yet\n");
+        let staged = updater
+            .run_release_update(&Settings::default())
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&staged.path).unwrap(), b"installer");
     }
 
     #[tokio::test]

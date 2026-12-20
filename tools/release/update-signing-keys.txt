@@ -1,0 +1,10 @@
+# Public keys the in-app updater trusts for release checksums (SHA256SUMS.txt.minisig).
+#
+# This file is compiled into OpenPly (apps/openply/src-tauri/src/updater.rs) and read by the
+# release workflow (tools/release/sign-release.sh). One minisign public key per line: the
+# second line of a `minisign -G` .pub file, starting with "RW". Lines starting with # are notes.
+#
+# While no key is listed, the updater checks SHA-256 checksums only, as before. Once a key is
+# listed, every OpenPly built from this file installs a release only if its SHA256SUMS.txt is
+# signed by one of these keys for that release's tag, and the release workflow refuses to
+# publish without the OPENPLY_MINISIGN_SECRET_KEY secret. See apps/openply/src-tauri/README.md.

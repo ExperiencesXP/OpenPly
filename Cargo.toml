@@ -65,6 +65,8 @@ keyring-core = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 windows-native-keyring-store = "1"
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
+# Release signature check for the in-app updater (keys in tools/release/update-signing-keys.txt).
+minisign-verify = "0.3"
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }

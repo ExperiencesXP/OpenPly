@@ -321,6 +321,9 @@ jobs:
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Keep OPENPLY_MINISIGN_SECRET_KEY as a secret of this environment (Settings → Environments),
+    # limited to v* tags, so workflows on other branches can't read it.
+    environment: release
     permissions:
       contents: write
     steps:
@@ -339,6 +342,18 @@ jobs:
         env:
           MAC_RESULT: ${{ needs.build-macos.result }}
         run: bash ../tools/release/release-assets.sh "$MAC_RESULT"
+      - name: Sign SHA256SUMS.txt for the in-app updater
+        working-directory: release-assets
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.OPENPLY_MINISIGN_SECRET_KEY }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$MINISIGN_SECRET_KEY" ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq minisign
+          fi
+          bash ../tools/release/sign-release.sh "$TAG" ../tools/release/update-signing-keys.txt
       - name: Publish GitHub Release
         shell: bash
         env:

@@ -106,6 +106,22 @@ publish again.
 Every release must ship `SHA256SUMS.txt` (or one `<asset>.sha256` per installer): the in-app updater refuses to
 install a release whose installer it cannot verify, and never installs the running version or an older one.
 
+Release checksums can also be signed with [minisign](https://jedisct1.github.io/minisign/). The public keys the
+updater trusts are compiled in from `tools/release/update-signing-keys.txt`. While that file lists none, releases
+are checked by checksum alone. Once it lists a key, every build made from it installs a release only when
+`SHA256SUMS.txt.minisig` verifies against one of the keys with the trusted comment `openply-release <tag>`, so a
+signed manifest can't be republished under another tag. The publish job then signs with the
+`OPENPLY_MINISIGN_SECRET_KEY` secret (`tools/release/sign-release.sh`) and fails without it. To set up signing:
+
+1. On a trusted computer, run `minisign -G -W -p openply-update.pub -s openply-update.key`. `-W` leaves the key
+   unencrypted, which CI needs. Keep an offline copy of both files.
+2. In GitHub, open Settings → Environments → `release`. Limit it to `v*` tags, then add the contents of
+   `openply-update.key` as the secret `OPENPLY_MINISIGN_SECRET_KEY`.
+3. Add the second line of `openply-update.pub` (it starts with `RW`) to `tools/release/update-signing-keys.txt`
+   and release as usual. The updater never installs an older release, so earlier unsigned releases don't matter.
+
+To rotate keys, list the new key next to the old one, switch the secret, and remove the old key a release later.
+
 Branch mode builds a branch on the user's computer, running that branch's npm and cargo build scripts, so it
 builds only `main` and branches GitHub's branches API marks `protected` (`AppUpdater::ensure_branch_buildable`).
 Any other branch needs `updater.allow_unprotected_branches` (Settings → Updates → "Allow unprotected branches");
