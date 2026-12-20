@@ -180,6 +180,7 @@ interface PreviewGame {
 function matchesOwnerResult(row: LibraryRow, wanted: OwnerResult): boolean {
   const side = row.owner_side;
   if (wanted === 'both' || wanted === 'neither') return side === wanted;
+  if (wanted === 'mine') return side === 'white' || side === 'black' || side === 'both';
   if (side !== 'white' && side !== 'black') return false;
   if (wanted === 'draw') return row.result === '1/2-1/2';
   if (wanted === 'win') return (side === 'white' && row.result === '1-0') || (side === 'black' && row.result === '0-1');
@@ -774,6 +775,20 @@ export class PreviewSource extends FixtureSource implements AppSource {
     await this.ready;
     for (const game of ids.map((id) => this.find(id))) game.favourite = favourite;
     this.writeJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
+  }
+
+  async deleteLibraryGames(ids: readonly string[]): Promise<number> {
+    await this.ready;
+    const doomed = new Set(ids);
+    const before = this.games.length;
+    this.games = this.games.filter((g) => !doomed.has(g.id));
+    for (const id of doomed) {
+      this.libraryTags.delete(id);
+      this.passesDone.delete(id);
+    }
+    this.writeJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
+    this.writeJson(LIBRARY_TAGS_KEY, Object.fromEntries(this.libraryTags));
+    return before - this.games.length;
   }
 
   private tagsFor(game: PreviewGame): readonly string[] {

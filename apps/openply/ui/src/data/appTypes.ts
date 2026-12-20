@@ -61,7 +61,7 @@ export type { OwnerSide } from './types';
 import type { OwnerSide } from './types';
 import type { ReviewStatus } from '../logic/reviewProgress';
 export type { ReviewStatus } from '../logic/reviewProgress';
-export type OwnerResult = 'win' | 'loss' | 'draw' | 'both' | 'neither';
+export type OwnerResult = 'win' | 'loss' | 'draw' | 'both' | 'neither' | 'mine';
 
 /** `openply_core::archive::GameQuery`. Every filter is optional and they combine with AND. */
 export interface GameQuery {
@@ -416,6 +416,8 @@ export interface AppSource extends ReviewSource {
   /** Needs the `set_favourite` command; rejects when the backend does not have it yet. */
   setFavourite(id: string, favourite: boolean): Promise<void>;
   setLibraryFavourites?(ids: readonly string[], favourite: boolean): Promise<void>;
+  /** Removes the games from the archive for good. Resolves to how many were deleted. */
+  deleteLibraryGames?(ids: readonly string[]): Promise<number>;
   listLibraryTags?(): Promise<string[]>;
   editLibraryTag?(ids: readonly string[], tag: string, add: boolean): Promise<void>;
   listLibraryCollections?(): Promise<Record<string, Partial<LibraryFilters>>>;

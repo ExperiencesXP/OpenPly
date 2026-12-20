@@ -44,6 +44,16 @@ pub async fn set_library_favourites(
     with_archive(&state, |archive| archive.set_favourites(&ids, favourite))
 }
 
+/// Delete games from the archive, stopping any analysis of them first. Answers how many were
+/// deleted.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_library_games(state: Shared<'_>, ids: Vec<GameId>) -> Result<usize, AppError> {
+    for id in &ids {
+        state.cancel_analysis(id.as_str());
+    }
+    with_archive(&state, |archive| archive.delete_games(&ids))
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn list_library_collections(
     state: Shared<'_>,

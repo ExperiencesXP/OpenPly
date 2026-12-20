@@ -317,6 +317,7 @@ pub fn run() {
             library_organization::list_library_tags,
             library_organization::edit_library_tag,
             library_organization::set_library_favourites,
+            library_organization::delete_library_games,
             library_organization::list_library_collections,
             library_organization::save_library_collection,
             ipc::get_game,

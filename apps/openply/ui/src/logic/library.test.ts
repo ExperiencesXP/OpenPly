@@ -99,6 +99,7 @@ describe('queryFromFilters', () => {
       ['win', 'I won'],
       ['loss', 'I lost'],
       ['draw', 'I drew'],
+      ['mine', 'My games'],
       ['neither', 'Not my games'],
       ['both', 'Both sides mine'],
     ]);
@@ -107,6 +108,9 @@ describe('queryFromFilters', () => {
     expect(queryFromFilters(filters, 0).owner_result).toBe('both');
     expect(activeFilterCount(filters)).toBe(1);
     expect(filterChips(filters)).toEqual([{ label: 'Both sides mine', clear: 'ownerResult' }]);
+    const own = { ...DEFAULT_FILTERS, ownerResult: 'mine' as const };
+    expect(queryFromFilters(own, 0).owner_result).toBe('mine');
+    expect(filterChips(own)).toEqual([{ label: 'My games', clear: 'ownerResult' }]);
   });
 
   it('filters by when the game was played, down to the past day', () => {

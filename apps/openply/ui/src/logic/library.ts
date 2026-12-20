@@ -49,7 +49,7 @@ export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; option
   { key: 'speed', label: 'Speed', options: [['', 'Any speed'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] },
   { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
   { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
-  { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
+  { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['mine', 'My games'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
   { key: 'reviewStatus', label: 'Review', options: [['', 'Any review state'], ['unreviewed', 'Not reviewed'], ['in_review', 'In review'], ['reviewed', 'Reviewed']] },
   { key: 'period', label: 'Played', options: PERIODS.map((p): [string, string] => [p.key, p.key === 'all' ? 'Any date' : p.label]) },
 ];
