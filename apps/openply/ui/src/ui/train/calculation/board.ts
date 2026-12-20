@@ -38,7 +38,7 @@ export class CalculationBoard {
       coordinatesOnSquares: false,
       viewOnly: true,
       animation: { enabled: true, duration: 200 },
-      highlight: { lastMove: true, check: true },
+      highlight: { lastMove: false, check: true },
       movable: { free: false, color: undefined, dests: new Map(), showDests: false },
       premovable: { enabled: false },
       draggable: { enabled: false },
@@ -80,6 +80,7 @@ export class CalculationBoard {
       this.overlay.clearUserShapes();
     }
     this.overlay.setOrientation(state.orientation);
+    this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
     this.overlay.setAutoShapes(
       (state.arrows ?? []).map((arrow) => ({
         orig: arrow.orig as never,

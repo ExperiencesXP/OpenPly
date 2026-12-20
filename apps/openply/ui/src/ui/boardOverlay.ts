@@ -50,6 +50,7 @@ export class BoardOverlay {
   private readonly arrowsSvg: SVGSVGElement;
   private readonly observer: MutationObserver;
   private orientation: Color = 'w';
+  private lastMoveSquares: string[] = [];
   private autoArrows: BoardArrow[] = [];
   private hoverMarks: BoardMark[] = [];
   private userArrows: BoardArrow[] = [];
@@ -88,6 +89,17 @@ export class BoardOverlay {
     if (this.orientation === orientation) return;
     this.orientation = orientation;
     this.render(true);
+  }
+
+  setLastMove(squares: readonly string[] | null | undefined): void {
+    const next: string[] = [];
+    if (squares) {
+      for (const sq of squares) {
+        if (sq && !next.includes(sq)) next.push(sq);
+      }
+    }
+    this.lastMoveSquares = next;
+    this.render();
   }
 
   setAutoShapes(shapes: readonly DrawShape[]): void {
@@ -200,6 +212,7 @@ export class BoardOverlay {
 
     const key = JSON.stringify([
       this.orientation,
+      this.lastMoveSquares,
       this.autoArrows,
       this.hoverMarks,
       this.userArrows,
@@ -221,6 +234,24 @@ export class BoardOverlay {
     activeColor: AnnotationColor | null,
   ): void {
     const frag = document.createDocumentFragment();
+    // Draw last-move highlights inside the 8x8 SVG overlay (the same coordinate space as
+    // right-click tile marks) so they stay locked to the checkerboard at any size or scale.
+    for (const sq of this.lastMoveSquares) {
+      const origin = squareOrigin(sq, this.orientation);
+      if (!origin) continue;
+      frag.appendChild(
+        svgEl('rect', {
+          class: 'op-last-move',
+          x: origin[0],
+          y: origin[1],
+          width: 1,
+          height: 1,
+          fill: '#f6f669',
+          'fill-opacity': 0.55,
+        }),
+      );
+    }
+
     const pendingEraseSquare =
       activeKind === 'mark' && active && activeColor
         ? this.userMarks.find((m) => m.square === active.orig && m.color === activeColor)?.square ?? null

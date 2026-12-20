@@ -45,7 +45,7 @@ export class PuzzleBoard {
       coordinatesOnSquares: false,
       viewOnly: false,
       animation: boardAnimation(220),
-      highlight: { lastMove: true, check: true },
+      highlight: { lastMove: false, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (from, to) => this.userMove(from, to) } },
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
@@ -131,7 +131,7 @@ export class PuzzleBoard {
       draggable: { enabled: active, showGhost: true },
       selectable: { enabled: active },
       highlight: {
-        lastMove: true,
+        lastMove: false,
         check: true,
         custom: new Map(hintSquare ? [[hintSquare, 'hint']] : []) as never,
       },
@@ -145,6 +145,7 @@ export class PuzzleBoard {
     this.cg.set(config);
     if (changed) this.overlay.clearUserShapes();
     this.overlay.setOrientation(orientation === 'black' ? 'b' : 'w');
+    this.overlay.setLastMove(lastMove ? [lastMove.from, lastMove.to] : null);
     this.overlay.setAutoShapes(
       hintMove ? [{ orig: hintMove.slice(0, 2) as never, dest: hintMove.slice(2, 4) as never, brush: 'orange' }] : [],
     );
