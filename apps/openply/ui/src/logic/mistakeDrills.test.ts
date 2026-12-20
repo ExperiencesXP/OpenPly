@@ -52,6 +52,26 @@ describe('Your mistakes', () => {
     expect(drill.played[0]?.cls).toBe(row.expected);
   });
 
+  it('uses Black’s rating for a Black alternative in both views', async () => {
+    const review = await new FixtureSource().getBundle('game-1');
+    const board = new Chess();
+    board.move('e4');
+    const before = board.fen();
+    Object.assign(review.analysis.grading, { white_rating: 2300, black_rating: 800 });
+    Object.assign(review.analysis.plies[1]!, { color: 'b', uci: 'f7f6', san: 'f6', class: 'blunder', best_uci: 'e7e5', ep_loss: 0.3 });
+    Object.assign(review.positions[1]!, { fen_before: before, lines: [
+      { uci: 'e7e5', score: cp(0), pv: ['e7e5'], pv_san: ['e5'] },
+      { uci: 'c7c5', score: cp(-60), pv: ['c7c5', 'g1f3'], pv_san: ['c5', 'Nf3'] },
+    ] });
+    const retry = startPuzzle(puzzle({
+      source: 'game', fen: before, moves: ['e7e5'],
+      origin: { game_id: review.game.id, ply: 2, player_color: 'b', opponent: 'W', mistake_class: 'blunder' },
+    }));
+    expect(fallbackCandidateExplanation(review, 2, 'c7c5')?.class).toBe('good');
+    const result = await playDrill(retry, 'c7c5', 'good', { getBundle: async () => review });
+    expect(result.played[0]?.cls).toBe('good');
+  });
+
   it('uses the post-move band but keeps the MultiPV loss floor when deciding improvement', async () => {
     const backend = source();
     const bundle = await backend.getBundle();
