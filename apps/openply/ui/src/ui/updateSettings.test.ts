@@ -78,6 +78,14 @@ describe('updateSettings', () => {
     expect(html).toContain('data-action="setUpdateMode" data-value="branch" aria-pressed="false"');
     expect(html).not.toContain('data-form="updateBranch"');
     expect(html).toContain('aria-checked="false" aria-label="Check for updates on startup"');
+    expect(html).not.toContain('data-key="update_allow_unprotected"');
+  });
+
+  it('offers the unprotected-branch switch only in Branch mode, off by default', () => {
+    const off = updaterSection(settings({ update_mode: 'branch' }), baseState());
+    expect(off).toContain('aria-checked="false" aria-label="Allow unprotected branches" data-action="toggleSetting" data-key="update_allow_unprotected"');
+    const on = updaterSection(settings({ update_mode: 'branch', update_allow_unprotected: true }), baseState());
+    expect(on).toContain('aria-checked="true" aria-label="Allow unprotected branches"');
   });
 
   it('shows a helpful message and quick switch when no GitHub Releases exist yet', () => {

@@ -106,6 +106,12 @@ publish again.
 Every release must ship `SHA256SUMS.txt` (or one `<asset>.sha256` per installer): the in-app updater refuses to
 install a release whose installer it cannot verify, and never installs the running version or an older one.
 
+Branch mode builds a branch on the user's computer, running that branch's npm and cargo build scripts, so it
+builds only `main` and branches GitHub's branches API marks `protected` (`AppUpdater::ensure_branch_buildable`).
+Any other branch needs `updater.allow_unprotected_branches` (Settings → Updates → "Allow unprotected branches");
+when protection can't be confirmed, offline or rate-limited, the build is refused. Protect a branch on GitHub
+before asking testers to build it.
+
 ## Where state lives
 
 Everything is in the archive both the app and `openply-link` open:

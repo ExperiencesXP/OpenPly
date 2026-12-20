@@ -924,6 +924,8 @@ export const de = {
   'update.verified': "SHA-256 geprüft. ",
 
   'updateSettings.aDifferentInstallerIsReady': "Ein anderer Installer ist bereit ({value}). Ein neues Update ersetzt ihn.",
+  'updateSettings.allowUnprotectedBranches': "Ungeschützte Branches erlauben",
+  'updateSettings.allowUnprotectedHelp': "Standardmäßig aus. OpenPly baut main oder einen Branch, den GitHub als geschützt markiert. Beim Bauen laufen die Build-Skripte dieses Branches auf diesem Computer. Schalte das nur für Branches ein, denen du vertraust.",
   'updateSettings.branch': "Branch",
   'updateSettings.branchHelp': ". Gib einen Branch ein oder lade die Liste von GitHub.",
   'updateSettings.branchModeKeepsAClean': "Der Branch-Modus nutzt hier eine saubere Arbeitskopie mit kurzer Historie und einen inkrementellen Cargo/npm-Cache für schnellere Updates. Leer lassen für den OpenPly-Datenordner.",

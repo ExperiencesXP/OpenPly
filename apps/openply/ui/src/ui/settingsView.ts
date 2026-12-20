@@ -134,6 +134,7 @@ export class SettingsView {
           st().update_mode,
           st().update_branch,
           st().update_check_on_startup,
+          st().update_allow_unprotected,
           st().update_build_dir,
           Boolean(st().update_github_token?.trim()),
         ]),

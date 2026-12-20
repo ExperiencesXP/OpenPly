@@ -5,7 +5,9 @@
 //! * **Branch**: lists and checks any branch on GitHub (`main` by default) via `git ls-remote`
 //!   (working for both public and private repositories using local git credentials, with a GitHub
 //!   REST API fallback), builds the UI and Tauri installer locally in a managed checkout, and
-//!   stages the installer ready to launch.
+//!   stages the installer ready to launch. Only `main` and branches GitHub marks protected are
+//!   built unless the user turns on `updater.allow_unprotected_branches`
+//!   ([`AppUpdater::ensure_branch_buildable`]).
 //!
 //! Nothing runs on startup unless the user opts into `updater.check_on_startup`, and nothing is
 //! downloaded, built or installed until the user triggers it.
@@ -689,7 +691,13 @@ struct GitHubCommitActor {
 #[derive(Debug, Clone, Deserialize)]
 struct GitHubBranchDetail {
     commit: GitHubCommitDetail,
+    /// Whether GitHub marks the branch protected. Missing counts as not protected.
+    #[serde(default)]
+    protected: Option<bool>,
 }
+
+/// The one branch Branch mode builds without asking GitHub whether it is protected.
+const ALWAYS_BUILDABLE_BRANCH: &str = "main";
 
 fn select_release_asset<'a>(
     assets: &'a [GitHubAsset],
@@ -1912,12 +1920,42 @@ impl AppUpdater {
         })
     }
 
+    /// Building a branch runs its own npm and cargo build scripts on this computer, so Branch mode
+    /// builds `main`, a branch GitHub marks protected, or any branch once the user turns on
+    /// "Allow unprotected branches". When protection can't be confirmed (offline, rate-limited,
+    /// a private repository without a token) the build is refused.
+    async fn ensure_branch_buildable(
+        &self,
+        settings: &Settings,
+        branch: &str,
+    ) -> Result<(), AppError> {
+        if branch == ALWAYS_BUILDABLE_BRANCH || settings.update_allow_unprotected_enabled() {
+            return Ok(());
+        }
+        let detail = self
+            .fetch_github_branch(settings.update_github_token.as_deref(), branch)
+            .await
+            .map_err(|error| {
+                AppError::Update(format!(
+                    "could not confirm that branch “{branch}” is protected on GitHub, so it was not built ({error}). Turn on “Allow unprotected branches” to build it anyway."
+                ))
+            })?;
+        if detail.protected == Some(true) {
+            return Ok(());
+        }
+        Err(AppError::Update(format!(
+            "branch “{branch}” is not protected on GitHub, so it was not built: building runs that branch’s own build scripts on this computer. Turn on “Allow unprotected branches” to build it anyway."
+        )))
+    }
+
     async fn run_branch_update(
         &self,
-        _settings: &Settings,
+        settings: &Settings,
         build_dir: &Path,
         branch: &str,
     ) -> Result<StagedInstaller, AppError> {
+        self.ensure_branch_buildable(settings, branch).await?;
+        self.check_cancelled()?;
         let prereqs = self.check_prerequisites().await;
         if !prereqs.ready {
             return Err(AppError::Update(format!(
@@ -3438,6 +3476,117 @@ mod tests {
                 .join("OpenPly_0.2.0_x64-setup.exe")
                 .exists()
         );
+    }
+
+    fn branch_detail(protected: Option<bool>) -> Vec<u8> {
+        let mut body = serde_json::json!({
+            "name": "feature/updater",
+            "commit": {
+                "sha": "0123456789abcdef0123456789abcdef01234567",
+                "commit": {
+                    "message": "Test",
+                    "author": { "name": "Test", "date": "2026-01-01T00:00:00Z" },
+                    "committer": { "name": "Test", "date": "2026-01-01T00:00:00Z" }
+                },
+                "html_url": "https://github.com/ExperiencesXP/OpenPly/commit/0123456"
+            }
+        });
+        if let Some(protected) = protected {
+            body["protected"] = serde_json::json!(protected);
+        }
+        serde_json::to_vec(&body).unwrap()
+    }
+
+    fn branch_route() -> String {
+        format!("/repos/{GITHUB_OWNER}/{GITHUB_REPO}/branches/feature/updater")
+    }
+
+    fn updater_with_api(dir: &Path, api_base: String) -> AppUpdater {
+        AppUpdater::with_overrides(
+            dir.join("updater"),
+            test_build(None, None),
+            api_base,
+            DEFAULT_GIT_REMOTE_URL.into(),
+            Arc::new(NullUpdaterSink),
+        )
+    }
+
+    #[tokio::test]
+    async fn branch_builds_allow_main_and_protected_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        // `main` needs no lookup: nothing listens on port 1.
+        let offline = updater_with_api(dir.path(), "http://127.0.0.1:1".into());
+        offline
+            .ensure_branch_buildable(&Settings::default(), "main")
+            .await
+            .unwrap();
+
+        let base = serve_routes(vec![(branch_route(), 200, branch_detail(Some(true)))], 1);
+        updater_with_api(dir.path(), base)
+            .ensure_branch_buildable(&Settings::default(), "feature/updater")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn branch_builds_refuse_unprotected_or_unconfirmed_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let routes = vec![(branch_route(), 200, branch_detail(Some(false)))];
+        let err = updater_with_api(dir.path(), serve_routes(routes, 1))
+            .ensure_branch_buildable(&Settings::default(), "feature/updater")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("is not protected"), "{err}");
+
+        let routes = vec![(branch_route(), 200, branch_detail(None))];
+        let err = updater_with_api(dir.path(), serve_routes(routes, 1))
+            .ensure_branch_buildable(&Settings::default(), "feature/updater")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("is not protected"), "{err}");
+
+        let routes = vec![(
+            branch_route(),
+            403,
+            br#"{"message":"rate limited"}"#.to_vec(),
+        )];
+        let err = updater_with_api(dir.path(), serve_routes(routes, 1))
+            .ensure_branch_buildable(&Settings::default(), "feature/updater")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("could not confirm"), "{err}");
+
+        let err = updater_with_api(dir.path(), "http://127.0.0.1:1".into())
+            .ensure_branch_buildable(&Settings::default(), "feature/updater")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("could not confirm"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn branch_builds_of_unprotected_branches_can_be_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let allowed = Settings {
+            update_allow_unprotected: Some(true),
+            ..Settings::default()
+        };
+        updater_with_api(dir.path(), "http://127.0.0.1:1".into())
+            .ensure_branch_buildable(&allowed, "feature/updater")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn branch_update_checks_protection_before_touching_the_build_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = updater_with_api(dir.path(), "http://127.0.0.1:1".into());
+        let build_dir = dir.path().join("updater").join("repo");
+        let err = updater
+            .run_branch_update(&Settings::default(), &build_dir, "feature/updater")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("could not confirm"), "{err}");
+        assert!(!build_dir.exists());
     }
 
     #[tokio::test]

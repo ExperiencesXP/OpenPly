@@ -924,6 +924,8 @@ export const en = {
   'update.verified': "SHA-256 verified. ",
 
   'updateSettings.aDifferentInstallerIsReady': "A different installer is ready ({value}). Starting another update will replace it.",
+  'updateSettings.allowUnprotectedBranches': "Allow unprotected branches",
+  'updateSettings.allowUnprotectedHelp': "Off by default. OpenPly builds main, or a branch GitHub marks protected. Building runs that branch’s own build scripts on this computer, so turn this on only for branches you trust.",
   'updateSettings.branch': "Branch",
   'updateSettings.branchHelp': ". Type any branch name or fetch the list from GitHub.",
   'updateSettings.branchModeKeepsAClean': "Branch mode keeps a clean shallow checkout and incremental Cargo/npm cache here so updates rebuild faster. Leave empty for OpenPly’s data folder.",
@@ -950,7 +952,7 @@ export const en = {
   'updateSettings.downloading': "Downloading",
   'updateSettings.failed': "Failed",
   'updateSettings.fetchingBranch': "Fetching branch",
-  'updateSettings.followsAnyBranchOnGitHub': "Follows any branch on GitHub (main by default). Fetches the branch, builds OpenPly locally, and prepares an installer for your approval.",
+  'updateSettings.followsAnyBranchOnGitHub': "Follows a branch on GitHub (main by default). Fetches the branch, builds OpenPly locally, and prepares an installer for your approval.",
   'updateSettings.followsPublishedGitHubReleasesDownloads': "Follows published GitHub Releases. Downloads the installer for this platform and checks its SHA-256 checksum.",
   'updateSettings.ghpOrGithubPat': "ghp_… or github_pat_…",
   'updateSettings.githubToken': "GitHub token",

@@ -924,6 +924,8 @@ export const es = {
   'update.verified': "SHA-256 verificado. ",
 
   'updateSettings.aDifferentInstallerIsReady': "Hay otro instalador listo ({value}). Una nueva actualización lo sustituirá.",
+  'updateSettings.allowUnprotectedBranches': "Permitir ramas sin protección",
+  'updateSettings.allowUnprotectedHelp': "Desactivado por defecto. OpenPly compila main o una rama que GitHub marca como protegida. Compilar ejecuta los scripts de compilación de esa rama en este equipo; actívalo solo para ramas en las que confíes.",
   'updateSettings.branch': "Rama",
   'updateSettings.branchHelp': ". Escribe una rama o solicita la lista a GitHub.",
   'updateSettings.branchModeKeepsAClean': "El modo Rama guarda aquí una copia limpia con historial reducido y una caché incremental de Cargo y npm para acelerar las actualizaciones. Déjalo vacío para usar la carpeta de datos de OpenPly.",

@@ -1137,6 +1137,9 @@ impl Backend {
         next.update_check_on_startup = next
             .update_check_on_startup
             .or(current.update_check_on_startup);
+        next.update_allow_unprotected = next
+            .update_allow_unprotected
+            .or(current.update_allow_unprotected);
         next.update_build_dir = next
             .update_build_dir
             .map(|dir| dir.trim().to_string())
@@ -4661,6 +4664,7 @@ pub(crate) mod tests {
                     update_mode: Some(crate::settings::UpdateMode::Branch),
                     update_branch: Some("feature/test".into()),
                     update_check_on_startup: Some(true),
+                    update_allow_unprotected: Some(true),
                     update_github_token: Some("ghp_token".into()),
                     ..initial
                 },
@@ -4682,6 +4686,7 @@ pub(crate) mod tests {
                     update_mode: None,
                     update_branch: None,
                     update_check_on_startup: None,
+                    update_allow_unprotected: None,
                     update_github_token: None,
                     ..Settings::default()
                 },
@@ -4694,6 +4699,7 @@ pub(crate) mod tests {
         );
         assert_eq!(preserved.effective_update_branch(), "feature/test");
         assert!(preserved.update_check_on_startup_enabled());
+        assert!(preserved.update_allow_unprotected_enabled());
         assert_eq!(preserved.update_github_token.as_deref(), Some("ghp_token"));
 
         // An empty token explicitly clears it; an invalid branch is refused.

@@ -362,6 +362,8 @@ export interface ReviewSettings {
   update_branch?: string | null;
   /** Desktop shell only: check for updates automatically on startup (off by default). */
   update_check_on_startup?: boolean | null;
+  /** Desktop shell only: let Branch mode build branches other than `main` that GitHub does not mark protected (off by default). */
+  update_allow_unprotected?: boolean | null;
   /** Desktop shell only: optional custom directory for the updater's managed checkout and build cache. */
   update_build_dir?: string | null;
   /** Desktop shell only: optional GitHub token (only needed for private Releases or API metadata). */
@@ -452,6 +454,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   update_mode: 'releases',
   update_branch: 'main',
   update_check_on_startup: false,
+  update_allow_unprotected: false,
 };
 
 /* --------------------------------------------------------- principles::lib */
