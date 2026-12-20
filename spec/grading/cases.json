@@ -391,7 +391,7 @@
     },
     {
       "name": "brilliant_three_pawns_at_a_strong_rating",
-      "rationale": "At 2000 and above the sacrifice test needs three pawn units.",
+      "rationale": "Giving up a full minor qualifies at high ratings.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -408,8 +408,8 @@
       "expected_overridden_band": "best"
     },
     {
-      "name": "brilliant_two_pawns_at_two_thousand_is_refused",
-      "rationale": "Exactly 2000 is the strict side of the generosity curve.",
+      "name": "brilliant_two_pawns_at_two_thousand",
+      "rationale": "A rook for a minor still qualifies at the former rating cutoff.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -420,14 +420,53 @@
         "sacrificed_material": 2,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
-        "rating": 2000
+        "rating": 2000,
+        "capture_gain": 0
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_exchange_for_a_minor_and_pawn",
+      "rationale": "A losing capture can offer a rook for a minor and pawn. The verified offer costs only one pawn overall.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 1,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 2000,
+        "capture_gain": -1
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_no_exchange_without_a_piece_offer",
+      "rationale": "A negative capture score alone cannot replace a verified offer.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 2000,
+        "capture_gain": -1
       },
       "expected_class": "best",
       "expected_overridden_band": null
     },
     {
       "name": "brilliant_two_pawns_at_nineteen_ninety_nine",
-      "rationale": "1999 still gets the generous two-pawn test.",
+      "rationale": "The same exchange qualifies below 2000.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,

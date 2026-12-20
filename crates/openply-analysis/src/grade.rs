@@ -45,19 +45,13 @@ pub const BRILLIANT_MAX_EP_BEFORE: f64 = 0.95;
 /// `Brilliant`: "You should not be in a bad position after a Brilliant move" (chess.com). Besides
 /// this absolute floor, a move that stays out of the losing outcome band also passes.
 pub const BRILLIANT_NOT_WORSE_EP: f64 = 0.50;
-/// `Brilliant`: minimum material given up (pawn units) for a rating below
-/// [`BRILLIANT_STRONG_RATING`] or an unknown rating. "We are also more generous in defining a
-/// piece sacrifice for newer players" (chess.com); the *base* of 2 pawn units is the spec's.
+/// An exchange or minor for a pawn costs two units at any playing strength.
 pub const BRILLIANT_SACRIFICE_BASE: u32 = 2;
-/// `Brilliant`: minimum material given up at or above [`BRILLIANT_STRONG_RATING`]. Our choice of a
-/// stricter, rating-scaled threshold, per chess.com's stated generosity curve.
-pub const BRILLIANT_SACRIFICE_STRONG: u32 = 3;
-/// `Brilliant`: the engine's second-best move must not also win this comfortably. chess.com: "you
-/// should not be completely winning even if you hadn't found the move"; WintrChess's
-/// `important-move.ts` rejects a move whose second-best line already wins. Ours: the same 0.95 the
-/// before-gate uses, so the two "already winning" tests agree.
-pub const BRILLIANT_ALT_WINS_ANYWAY_EP: f64 = 0.95;
-/// Rating at and above which the strict sacrifice threshold applies (our choice).
+/// Retained for callers of the old rating bands. Rating still shapes the EP curve.
+pub const BRILLIANT_SACRIFICE_STRONG: u32 = BRILLIANT_SACRIFICE_BASE;
+/// Legacy name for the ceiling on the best alternative.
+pub const BRILLIANT_ALT_WINS_ANYWAY_EP: f64 = BRILLIANT_MAX_EP_BEFORE;
+/// Former boundary for the strong-player material penalty.
 pub const BRILLIANT_STRONG_RATING: u16 = 2000;
 
 /// `Great`: within this much EP of the best move (spec 3.1).
@@ -457,19 +451,18 @@ pub fn boundary_with(
     })
 }
 
-/// Material a sacrifice must give up before it counts, by rating. Unknown rating gets the most
-/// generous test, as chess.com is "more generous … for new players".
-pub fn brilliant_sacrifice_threshold(rating: Option<u16>) -> u32 {
-    match rating {
-        Some(rating) if rating >= BRILLIANT_STRONG_RATING => BRILLIANT_SACRIFICE_STRONG,
-        _ => BRILLIANT_SACRIFICE_BASE,
-    }
+/// Standard net cost. A rook for a minor counts at every rating.
+pub fn brilliant_sacrifice_threshold(_rating: Option<u16>) -> u32 {
+    BRILLIANT_SACRIFICE_BASE
 }
 
 /// A sound offer has to matter even when it deflects a defender.
 fn is_brilliant(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
+    // R x pawn, B x R, N x B costs just one pawn overall. Require a losing
+    // capture on the exchange square as well as a verified piece offer.
+    let exchange = facts.sacrificed_material == 1 && facts.capture_gain < 0;
     loss <= t.brilliant_max_loss_ep + EDGE_EPS
-        && facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating)
+        && (exchange || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating))
         && not_worse_after(facts.ep_after, t)
         && !alternative_wins_anyway(facts, t)
 }
@@ -724,17 +717,23 @@ mod tests {
     }
 
     #[test]
-    fn brilliant_is_more_generous_below_2000() {
+    fn an_exchange_counts_on_both_sides_of_the_old_rating_boundary() {
         let mut f = facts(0.6, 0.6);
         f.is_engine_best = true;
         f.engine_choice = true;
         f.sacrificed_material = 2;
         f.rating = Some(1999);
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
-        f.rating = Some(2000);
+        for rating in [2000, 2001, 2600] {
+            f.rating = Some(rating);
+            assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        }
+        f.sacrificed_material = 1;
         assert_eq!(classify(&f).class, MoveClass::Best);
-        f.sacrificed_material = 3;
+        f.capture_gain = -1;
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        f.sacrificed_material = 0;
+        assert_eq!(classify(&f).class, MoveClass::Best);
     }
 
     #[test]
