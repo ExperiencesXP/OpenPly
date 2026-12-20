@@ -484,7 +484,7 @@
     },
     {
       "name": "brilliant_at_two_hundredths",
-      "rationale": "A sacrifice within 0.02 EP of best is still Brilliant at the edge.",
+      "rationale": "A near-best sacrifice on the Excellent edge overrides Excellent.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -501,21 +501,75 @@
       "expected_overridden_band": "excellent"
     },
     {
-      "name": "brilliant_outside_the_near_best_tolerance",
-      "rationale": "0.03 EP away from best is not 'best or nearly best'.",
+      "name": "brilliant_good_edge",
+      "rationale": "A verified offer at the 0.05 edge is near-best.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.62,
-        "ep_after": 0.59,
+        "ep_after": 0.57,
         "ep_second_best": null,
         "sacrificed_material": 2,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1200
       },
-      "expected_class": "good",
+      "expected_class": "brilliant",
+      "expected_overridden_band": "good"
+    },
+    {
+      "name": "brilliant_outside_the_near_best_tolerance",
+      "rationale": "A loss of 0.051 EP exceeds the Good edge.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.62,
+        "ep_after": 0.569,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_first_choice_search_drift",
+      "rationale": "A fresh search still gives equality after the engine's own move.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.62,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_first_choice_unsafe",
+      "rationale": "Even the first choice fails if the new position falls below the floor.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.62,
+        "ep_after": 0.45,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "best",
       "expected_overridden_band": null
     },
     {

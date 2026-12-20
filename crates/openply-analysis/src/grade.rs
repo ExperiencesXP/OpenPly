@@ -36,15 +36,14 @@ pub const INACCURACY_MAX_EP: f64 = 0.10;
 /// `Mistake` upper bound (chess.com EP table); above it is `Blunder`.
 pub const MISTAKE_MAX_EP: f64 = 0.20;
 
-/// `Brilliant`: "best or nearly best" tolerance, i.e. the move must be within this much EP of the
-/// best move (spec 3.1; chess.com says "the best or nearly best move").
-pub const BRILLIANT_MAX_LOSS_EP: f64 = 0.02;
+/// Chess.com says "best or nearly best". Allow a verified offer through the
+/// Good edge, while a move that gives up a forced mate cannot be near-best.
+pub const BRILLIANT_MAX_LOSS_EP: f64 = GOOD_MAX_EP;
 /// `Brilliant`: "You should not be completely winning even if you hadn't found the move"
 /// (chess.com, R3 §1.1). Ceiling on the best available alternative.
 pub const BRILLIANT_MAX_EP_BEFORE: f64 = 0.95;
-/// `Brilliant`: "You should not be in a bad position after a Brilliant move" (chess.com). Besides
-/// this absolute floor, a move that stays out of the losing outcome band also passes.
-pub const BRILLIANT_NOT_WORSE_EP: f64 = 0.50;
+/// Chess.com's "not in a bad position" floor, about −20 cp on the reference curve.
+pub const BRILLIANT_NOT_WORSE_EP: f64 = 0.46;
 /// An exchange or minor for a pawn costs two units at any playing strength.
 pub const BRILLIANT_SACRIFICE_BASE: u32 = 2;
 /// Retained for callers of the old rating bands. Rating still shapes the EP curve.
@@ -461,7 +460,11 @@ fn is_brilliant(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     // R x pawn, B x R, N x B costs just one pawn overall. Require a losing
     // capture on the exchange square as well as a verified piece offer.
     let exchange = facts.sacrificed_material == 1 && facts.capture_gain < 0;
-    loss <= t.brilliant_max_loss_ep + EDGE_EPS
+    // A second search can disagree with PV1. Its score must still clear the
+    // safety floor, but the root search established that the move was best.
+    let near_best = facts.engine_choice
+        || (facts.mate_change == MateChange::None && loss <= t.brilliant_max_loss_ep + EDGE_EPS);
+    near_best
         && (exchange || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating))
         && not_worse_after(facts.ep_after, t)
         && !alternative_wins_anyway(facts, t)
@@ -480,8 +483,7 @@ fn alternative_wins_anyway(facts: &MoveFacts, t: &GradeTuning) -> bool {
     alternative >= t.brilliant_max_ep_before.min(queen) - EDGE_EPS
 }
 
-/// "You should not be in a bad position after a Brilliant move": either comfortably above the
-/// absolute floor, or at least out of the losing outcome band.
+/// The safety floor applies even to the engine's first choice.
 fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
     ep_after >= t.brilliant_not_worse_ep - EDGE_EPS
 }
@@ -794,12 +796,28 @@ mod tests {
     }
 
     #[test]
-    fn brilliant_tolerance_is_two_hundredths() {
-        let mut f = facts(0.60, 0.58);
+    fn brilliant_tolerance_includes_the_good_edge_but_never_a_missed_mate() {
+        let mut f = facts(0.60, 0.551);
         f.sacrificed_material = 3;
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
-        f.ep_after = 0.57;
-        assert_eq!(classify(&f).class, MoveClass::Good);
+        f.ep_after = 0.55;
+        assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        f.ep_after = 0.549;
+        assert_eq!(classify(&f).class, MoveClass::Inaccuracy);
+        f.ep_after = 0.59;
+        f.mate_change = MateChange::Lost { after_cp: 450 };
+        assert_ne!(classify(&f).class, MoveClass::Brilliant);
+    }
+
+    #[test]
+    fn search_disagreement_cannot_override_the_safety_floor() {
+        let mut f = facts(0.60, 0.50);
+        f.engine_choice = true;
+        f.is_engine_best = true;
+        f.sacrificed_material = 3;
+        assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        f.ep_after = 0.45;
+        assert_eq!(classify(&f).class, MoveClass::Best);
     }
 
     #[test]
