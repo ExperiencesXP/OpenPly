@@ -100,11 +100,16 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
         title: 'Opening book rule',
         detail: 'Position remains in the bundled opening book, overriding loss-band grading.',
       };
-    case 'brilliant':
+    case 'brilliant': {
+      const cost = p.sacrificed_material;
+      const offer = cost && cost > 0
+        ? `The opponent could accept the offer and gain ${cost} pawn${cost === 1 ? '' : 's'} in material.`
+        : 'The move offers material.';
       return {
         title: 'Sound sacrifice (Brilliant rule)',
-        detail: `Sacrificed ${p.sacrificed_material ?? 2}+ pawn units while staying within 2.0% EP of best and not worse afterward.`,
+        detail: `${offer} The engine rates the move best or nearly best, and the position stays playable.`,
       };
+    }
     case 'great':
       return {
         title: 'Critical / only-good-move rule',

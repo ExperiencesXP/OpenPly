@@ -125,8 +125,8 @@ pub struct PlyAnalysis {
     /// Motif tags detected around the move (fork, pin, hanging piece, back-rank ...).
     pub motifs: Vec<String>,
     pub blunder_cause: Option<BlunderCause>,
-    /// Material (pawn units) the mover gives up along the PV and never recovers; >= 2 marks a
-    /// sacrifice (the Brilliant test and the UI's sacrifice marker).
+    /// Net material offered in pawn units if the opponent accepts. The offer
+    /// alone does not determine the grade.
     #[serde(default)]
     pub sacrificed_material: u32,
     /// The class the engine's first choice would have received had it been played (rules
