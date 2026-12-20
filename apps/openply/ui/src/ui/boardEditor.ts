@@ -1,3 +1,4 @@
+import { fitBoard, type BoardFit } from './boardFit';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { recognisedFen, squareKey, type Recognition } from '../logic/boardRecognition';
@@ -63,7 +64,7 @@ const CASTLING_LABELS: { key: 'K' | 'Q' | 'k' | 'q'; text: string }[] = [
 export class BoardEditor {
   private state: EditorState;
   private cg: Api | null = null;
-  private observer: ResizeObserver | null = null;
+  private fit: BoardFit | null = null;
   private dialog: HTMLDialogElement;
   private opener: HTMLElement | null = null;
   private recognition: Recognition | null = null;
@@ -128,8 +129,8 @@ export class BoardEditor {
 
   destroy(): void {
     this.close();
-    this.observer?.disconnect();
-    this.observer = null;
+    this.fit?.dispose();
+    this.fit = null;
     this.cg?.destroy();
     this.cg = null;
     this.dialog.remove();
@@ -237,8 +238,7 @@ export class BoardEditor {
         dropNewPiece: () => this.syncFromBoard(),
       },
     });
-    this.observer = new ResizeObserver(() => this.cg?.redrawAll());
-    this.observer.observe(boardHost);
+    this.fit = fitBoard(this.cg, boardHost);
   }
 
   private wirePalette(): void {

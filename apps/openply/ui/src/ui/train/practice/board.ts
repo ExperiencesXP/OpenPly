@@ -3,6 +3,7 @@ import type { Api } from '@lichess-org/chessground/api';
 import { Chess } from 'chess.js';
 import type { Color } from '../../../data/types';
 import { needsPromotion } from '../../../logic/retry';
+import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 import { boardAnimation } from '../../motion';
 
@@ -20,7 +21,7 @@ export interface PracticeBoardState {
 export class PracticeBoard {
   private readonly cg: Api;
   private readonly overlay: BoardOverlay;
-  private readonly observer: ResizeObserver;
+  private readonly fit: BoardFit;
   private fen = new Chess().fen();
   private lastFen = '';
   private pendingPromotion: { orig: string; dest: string; color: Color } | null = null;
@@ -45,8 +46,7 @@ export class PracticeBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
-    this.observer = new ResizeObserver(() => this.redraw());
-    this.observer.observe(root);
+    this.fit = fitBoard(this.cg, root);
     root.querySelector('.promo-layer')?.addEventListener('click', this.choosePromotion);
   }
 
@@ -124,14 +124,13 @@ export class PracticeBoard {
   }
 
   redraw(): void {
-    this.cg.state.dom.bounds.clear();
-    this.cg.redrawAll();
+    this.fit.redraw();
   }
 
   dispose(): void {
     this.root.querySelector('.promo-layer')?.removeEventListener('click', this.choosePromotion);
     this.overlay.destroy();
-    this.observer.disconnect();
+    this.fit.dispose();
     this.cg.destroy();
   }
 }
