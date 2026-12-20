@@ -5,6 +5,7 @@ import { Chess } from 'chess.js';
 import { legalDests } from '../data/chessutil';
 import type { Color } from '../data/types';
 import { needsPromotion } from '../logic/retry';
+import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
 import { boardAnimation } from './motion';
 
@@ -12,7 +13,7 @@ import { boardAnimation } from './motion';
 export class AnalysisBoard {
   private cg: Api;
   private overlay: BoardOverlay;
-  private observer: ResizeObserver;
+  private fit: BoardFit;
   private fen = '';
   private pending: { from: string; to: string; color: 'w' | 'b' } | null = null;
   private promoEl: HTMLElement;
@@ -35,8 +36,7 @@ export class AnalysisBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
-    this.observer = new ResizeObserver(() => this.redraw());
-    this.observer.observe(root);
+    this.fit = fitBoard(this.cg, root);
     this.promoEl.addEventListener('click', (event) => {
       const piece = (event.target as HTMLElement).closest<HTMLElement>('[data-promo]')?.dataset['promo'];
       const pending = this.pending;
@@ -101,13 +101,12 @@ export class AnalysisBoard {
   }
 
   redraw(): void {
-    this.cg.state.dom.bounds.clear();
-    this.cg.redrawAll();
+    this.fit.redraw();
   }
 
   destroy(): void {
     this.overlay.destroy();
-    this.observer.disconnect();
+    this.fit.dispose();
     this.cg.destroy();
     this.root.innerHTML = '';
   }

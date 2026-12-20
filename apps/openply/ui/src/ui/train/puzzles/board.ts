@@ -6,6 +6,7 @@ import { needsPromotion } from '../../../logic/retry';
 import { legalDests } from '../../../data/chessutil';
 import { moveSquares, type PlayedPuzzleMove, type PuzzleSolveState, type SolveFeedback } from '../../../logic/puzzles';
 import { badgeLayer, boardBadge } from '../../boardBadge';
+import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 import { boardAnimation } from '../../motion';
 
@@ -24,7 +25,7 @@ interface BoardPosition {
 export class PuzzleBoard {
   private cg: Api;
   private overlay: BoardOverlay;
-  private observer: ResizeObserver;
+  private fit: BoardFit;
   private badge = badgeLayer();
   private active = false;
   private currentFen = '';
@@ -54,8 +55,7 @@ export class PuzzleBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
-    this.observer = new ResizeObserver(() => this.redraw());
-    this.observer.observe(root);
+    this.fit = fitBoard(this.cg, root);
     this.promoEl.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('[data-puzzle-promo]');
       const pending = this.pendingPromotion;
@@ -152,13 +152,12 @@ export class PuzzleBoard {
   }
 
   redraw(): void {
-    this.cg.state.dom.bounds.clear();
-    this.cg.redrawAll();
+    this.fit.redraw();
   }
 
   destroy(): void {
     this.overlay.destroy();
-    this.observer.disconnect();
+    this.fit.dispose();
     this.cg.destroy();
     this.root.innerHTML = '';
   }

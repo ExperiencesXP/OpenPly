@@ -7,6 +7,7 @@ import { boardModel, type BoardModel } from '../state/boardModel';
 import type { AppState } from '../state/store';
 import { needsPromotion } from '../logic/retry';
 import { badgeLayer, boardBadge } from './boardBadge';
+import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
 import { boardAnimation } from './motion';
 
@@ -14,6 +15,7 @@ import { boardAnimation } from './motion';
 export class BoardView {
   private cg: Api;
   private overlay: BoardOverlay;
+  private fit: BoardFit;
   private badgeEl: HTMLElement;
   private promoEl: HTMLElement;
   private lastKey = '';
@@ -47,8 +49,8 @@ export class BoardView {
       events: { insert: ({ container }) => container.appendChild(this.badgeEl) },
     });
     this.overlay = new BoardOverlay(host);
-    // Chessground caches the board's pixel size: refresh it whenever the box changes.
-    new ResizeObserver(() => this.redraw()).observe(root);
+    // Keeps Chessground's squares on the painted grid whenever the box or display scale changes.
+    this.fit = fitBoard(this.cg, root);
     this.promoEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-promo]');
       if (btn) this.ctl.choosePromotion(btn.dataset['promo'] as 'q' | 'r' | 'b' | 'n');
@@ -58,8 +60,7 @@ export class BoardView {
 
   /** Called by the layout code after the board box changes size. */
   redraw(): void {
-    this.cg.state.dom.bounds.clear();
-    this.cg.redrawAll();
+    this.fit.redraw();
   }
 
   private onUserMove(orig: string, dest: string): void {

@@ -2,6 +2,7 @@ import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { Chess } from 'chess.js';
 import type { Color } from '../../../data/types';
+import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 
 export interface CalculationBoardArrow {
@@ -27,7 +28,7 @@ export interface CalculationBoardState {
 export class CalculationBoard {
   private readonly cg: Api;
   private readonly overlay: BoardOverlay;
-  private readonly observer: ResizeObserver;
+  private readonly fit: BoardFit;
   private lastFen = '';
 
   constructor(private readonly root: HTMLElement) {
@@ -47,8 +48,7 @@ export class CalculationBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
-    this.observer = new ResizeObserver(() => this.redraw());
-    this.observer.observe(root);
+    this.fit = fitBoard(this.cg, root);
   }
 
   update(state: CalculationBoardState): void {
@@ -92,11 +92,11 @@ export class CalculationBoard {
   }
 
   redraw(): void {
-    this.cg.redrawAll();
+    this.fit.redraw();
   }
 
   dispose(): void {
-    this.observer.disconnect();
+    this.fit.dispose();
     this.overlay.destroy();
     this.cg.destroy();
     this.root.innerHTML = '';
