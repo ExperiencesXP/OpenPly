@@ -95,8 +95,8 @@ light-theme and a dark-theme colour (R3 §10.10).
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
 | Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning); **and** not a recapture; **and** the position before is between 0.37 EP and the decided-position gate (§3.7). A routine check evasion (≥4 legal replies, <0.80 EP, SEE ≤1), a queen-winning capture (SEE ≥9), or a position >0.80 EP whose second-best is >0.50 EP is Best instead. Never punished | no | Critical-only-move phrasing; best arrow shown |
-| Best | star | `#81B64C` | The engine's first choice, or a move the same search scores identically (a transposition or an exactly equal alternative). No EP tie: chess.com defines Best as "the chess engine's top choice" (rules `openply-grading-3`) | no | Usually silent |
-| Excellent | thumbs-up shape | `#81B64C` | Not the engine's move, loss ≤ 0.02. The loss is measured inside the engine's own multi-PV search when the move is among its lines (both scores from one search); otherwise it is at least the loss of the last line the engine kept, since it ranked below all of them | no | |
+| Best | star | `#81B64C` | The engine's first choice, an exact same-search tie, or a near tie confirmed in both searches (§3.9). | no | Usually silent |
+| Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise has a floor at the last retained line. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
 | Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
@@ -174,7 +174,7 @@ not the player's error.
 | Had a forced mate, no mate after | the EP bands while still clearly winning (Good from about +9, Inaccuracy +7); a Mistake-sized loss or more that leaves the mover at least equal is a Miss (`grading-9`), into a losing position a Blunder; never Best | Good 240 / Blunder 113 of 353; none Miss |
 | Still mating, slower than the best line | Excellent | Excellent 367 of 478 |
 | Still mated, sooner than the toughest defence | Inaccuracy for a mate in one reached from 3 or more away (Ke6: M4 → M1), otherwise Excellent | 17 of 17 Inaccuracy; Excellent 323 of 409 |
-| No mate involved, EP saturated, not the engine's move | Excellent at best (no EP tie, §3.1) | n/a |
+| No mate involved, EP saturated, outside Best (§3.9) | Excellent at best (no EP tie, §3.1) | n/a |
 
 These supersede the Lichess rows and the "Blunder, whatever the evaluation before" row of
 `openply-grading-2`; the owner's standing requirement is kept: allowing mate in one is never Good,
@@ -412,7 +412,7 @@ kept behind `miss_give_back_enabled` and off: it explains few of chess.com's Mis
 a forced mate into a clearly worse position is a Blunder in chess.com's labels (15 of 15 below −600
 cp), so the Miss rule skips it (`MateChange::Lost`).
 
-**Best by raw score.** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
+**Best by raw score (grading-6, updated in §3.9).** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
 engine" tie (`best_raw_tolerance_cp`, off) fixes one ply of spec/parity and breaks another (exd4,
 Excellent in chess.com's review): net zero, so it stays off. `Best` remains the engine's first choice
 or an identically scored move of the same search.
@@ -497,57 +497,28 @@ says.
 
 ---
 
-### 3.9 The grading-15 refit (`openply-grading-15`)
+### 3.9 Near ties (`openply-grading-15`)
 
-Grading-15 refits the loss bands, the classification curve and the Best tolerance to chess.com's own
-labels, on the evaluations OpenPly actually grades with: local Stockfish 18, depth 18, MultiPV 3.
-The published bands (0.02 / 0.05 / 0.10 / 0.20) assume chess.com's engine; on local evaluations the
-same labels sit at different losses, so the bands are fitted rather than copied.
+Keep the grading-14 classification curve (125 cp core, 3300 cp tail, rating conditioning
+0.07), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules. The first choice
+and exact same-search ties keep their existing treatment. For another move to tie for
+Best, both its score in the original MultiPV and its evaluation from the position after
+the move must be at most 8 cp behind the original first choice. Compare all three scores
+from the mover's perspective. The tolerance only applies to centipawn scores.
 
-| Knob | grading-14 | grading-15 |
-| --- | ---: | ---: |
-| `scale_cp` (curve core) | 125 | 110 |
-| `excellent_max_ep` | 0.02 | 0.03 |
-| `good_max_ep` | 0.05 | 0.06 |
-| `inaccuracy_max_ep` | 0.10 | 0.10 |
-| `mistake_max_ep` | 0.20 | 0.32 |
-| `best_raw_tolerance_cp` | off (identical score) | 8 |
+A move absent from MultiPV cannot earn this tie. Neither can a mate transition.
+In the real 448-rated fixture, 12.Nxd5+ forces mate in 10. After 12.Bxd5 White still
+has +19.11 but loses 0.028 classification EP, so the move is Good.
 
-Unchanged: the tail (`tail_scale_cp` 3300, `core_weight` 0.85), rating conditioning
-(`rating_scale_per_100` 0.07), and every Great, Miss and Brilliant threshold. `BRILLIANT_MAX_LOSS_EP`
-stays at 0.05 (the published Good edge) instead of following `GOOD_MAX_EP`.
+Why Not and Your Mistakes use the same plain bands and rating curve as Review. A
+single cached search can establish an exact tie. A near tie needs both searches.
+Why Not keeps its displayed point comparisons on the display curve and uses the
+classification curve for the label and refutation. Only the literal top move gets
+the top-choice arrow. Review can override the plain band with Book, Forced, Brilliant,
+Great, Miss or mate rules. Retries reuse the original and best-move grades, apply
+their own mate rules to alternatives, and check improvement against stored loss.
 
-**Data.** 120 open-brilly-finder development games (FNV-1a-64(game_id) % 5 != 0, seeded sample,
-seed 20261220; 8,908 labels), evaluated with exactly the held-out fixture's protocol
-(`tools/openply-parity/colab/dev_evals.ipynb`). A re-evaluation of one held-out game reproduced the
-fixture's engine lines exactly, so the two samples share one engine.
-
-**Method.** Coordinate descent over the knobs above with `parity_sweep`, maximising the mean of
-overall agreement and macro-F1 over the 11 classes. Agreement alone was rejected: it bought its gain
-by nearly dropping Blunder (recall 76% to 37%) and Good (39% to 19%). Fitting on one half of the
-development games and scoring the other gained 2.6 and 2.9 points of agreement with macro-F1 flat
-(+0.9, +0.0).
-
-Two fitted values were not shipped, each decided on development data:
-
-- The fit preferred a much flatter tail (15,000). It is worth 0.3 points on development games and
-  would make mates thrown away into +9..+19 Excellent, so the documented tail stays.
-- The fit preferred no rating conditioning, but only 1.7% of development players are below 2300,
-  where the term acts; it costs nothing measurable there (0.02 points), while dropping it took the
-  owner's 700-rated `spec/parity` game from 75.4% to 67.2%. It stays.
-
-**Result.** Development games: 59.9% to 63.0% agreement. Held-out games, scored after the knobs
-were frozen: **8,790 to 9,173 of 14,904 (59.0% to 61.5%)**, macro-F1 59.1% to 59.5%.
-
-| Held-out F1 (%) | Best | Excellent | Good | Inaccuracy | Mistake | Miss | Blunder | Brilliant |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| grading-14 | 73.4 | 47.8 | 30.7 | 38.1 | 44.8 | 50.5 | 52.1 | 81.7 |
-| grading-15 | 75.3 | 49.6 | 32.0 | 35.1 | 50.9 | 49.4 | 49.7 | 81.9 |
-
-**Known costs.** Inaccuracy, Blunder and Miss lose 1 to 3 points of F1. The wider Excellent band
-grades small slips in decided positions Excellent where chess.com says Good, including a mate thrown
-away into +19 (`mate_rules_real_games.rs`; chess.com: Good in 160 of 202 such cases). A floor for
-thrown-away mates is open work. Further tuning must not be scored on the held-out games again.
+See the [development ablations and evaluation protocol](grading-15.md).
 
 ## 4. The coach
 

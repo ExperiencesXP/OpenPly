@@ -6,14 +6,16 @@ repository imports the other.
 
 | File | What it pins |
 | --- | --- |
-| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 59 cases, every class and every band edge. |
+| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 60 cases, every class and every band edge. |
+| `plain-bands.json` | Shared mover ratings, centipawn scores and plain bands for Review, Why Not and Your Mistakes. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
 | `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
 
 ## Rules the fixtures encode
 
 - **Band edges are upper-bound inclusive** (spec §3.1, chess.com's table overlaps at every seam):
-  Best requires first choice or an identical score, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
+  Best requires first choice, an exact root tie or the two 8 cp checks in [§3.9](../../docs/review-spec.md#39-near-ties-openply-grading-15).
+  `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
   otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
   (`0.60 - 0.58`) does not fall through binary rounding.
 - **Precedence** runs from Forced → Book → mate created → Brilliant → Great → Miss → mate delayed
@@ -41,8 +43,8 @@ ids. Class ids are the canonical lowercase names in `openply_core::MoveClass::id
 
 `real-mate-cases.json` holds two real chess.com games (names removed) with their stored Stockfish
 evaluations, graded end to end by `crates/openply-analysis/tests/mate_rules_real_games.rs`. They pin
-the forced-mate rules of `docs/review-spec.md` §3.5: allowing mate in one from -13.99 is a Blunder,
-throwing away a forced mate is never Best, and a non-engine move that loses raw score beyond the
+the forced-mate rules of `docs/review-spec.md` §3.5. Allowing mate in one from -13.99 is a Mistake,
+12.Bxd5 giving up mate in 10 for +19.11 is Good, and a non-engine move that loses raw score beyond the
 EP ceiling is Excellent, not Best. OpenSkak should replay the same file.
 
 ## The chess.com reference set and calibration

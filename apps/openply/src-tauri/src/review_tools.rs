@@ -612,7 +612,17 @@ fn build_rated_candidate_explanation(
             - tuning.expected_points(candidate_score, rating))
         .max(0.0)
     });
-    let class = openply_analysis::grade::loss_band(class_loss, is_best);
+    // Keep is_best literal for the arrows and text. A cached PV alone can establish
+    // an exact score tie, but a near tie also needs a separate after-move evaluation.
+    let tied = before.is_some_and(|root| {
+        openply_analysis::ties_best(
+            root,
+            &candidate_uci,
+            searched.then_some(candidate_score),
+            &tuning,
+        )
+    });
+    let class = openply_analysis::grade::loss_band(class_loss, is_best || tied);
 
     let reply: Vec<String> = reply.into_iter().take(REFUTATION_PLIES).collect();
     let motifs_created = motif_ids(&openply_coach::motifs::detect(
@@ -2134,6 +2144,28 @@ mod candidate_tests {
         assert_eq!(report.class, MoveClass::Excellent);
         assert_eq!(report.refutation.unwrap().ucis, ["d2d4", "d7d5"]);
         assert!(spans_text(&report.note.why).contains("reasonable alternative"));
+    }
+
+    #[test]
+    fn a_second_search_can_confirm_a_near_tie_without_changing_the_top_choice() {
+        let before = start_before(); // e4 +30, d4 +25
+        let after = eval(
+            "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            vec![line("d7d5", Score::Cp(-22), &["d7d5"])],
+        );
+        let report = build_candidate_explanation(
+            START_FEN,
+            None,
+            "d2d4",
+            Some(&before),
+            Some(&after),
+            None,
+            14,
+        )
+        .unwrap();
+        assert_eq!(report.class, MoveClass::Best);
+        assert!(!report.is_best);
+        assert_eq!(report.best.unwrap().uci, "e2e4");
     }
 
     #[test]

@@ -30,7 +30,7 @@ function source() {
 }
 
 describe('Your mistakes', () => {
-  it.each(bands)('agrees with Why Not and the plain Review band for $candidate_cp cp', async row => {
+  it.each(bands)('agrees with Why Not and the plain Review band for $candidate_cp cp at $rating', async row => {
     // Review records this band underneath Book. The two candidate views don't replay opening history.
     const backend = source();
     const bundle = await backend.getBundle();
@@ -50,6 +50,30 @@ describe('Your mistakes', () => {
       expect(why?.note.buttons[0]?.label).toBe('Show refutation');
     }
     expect(drill.played[0]?.cls).toBe(row.expected);
+  });
+
+  it('uses the post-move band but keeps the MultiPV loss floor when deciding improvement', async () => {
+    const backend = source();
+    const bundle = await backend.getBundle();
+    bundle.analysis.plies[0]!.ep_loss = 0.1;
+    bundle.positions[0]!.lines[1]!.score = cp(-130);
+    backend.analysePosition.mockResolvedValue({ lines: [{ score: cp(20) }] });
+    const retry = await playDrill(state, 'a2a3', 'improve', backend);
+    expect(retry.played[0]?.cls).toBe('good');
+    expect(retry.status).toBe('failed');
+  });
+
+  it('retains the retry mate rule while Why Not shows the plain loss band', async () => {
+    const backend = source();
+    const bundle = await backend.getBundle();
+    const lines = bundle.positions[0]!.lines;
+    lines[0]!.score = cp(-1399);
+    lines[1]!.score = { kind: 'mate', value: -1 };
+    const review = { ...await new FixtureSource().getBundle('game-1'), ...bundle };
+    const why = fallbackCandidateExplanation(review, 1, 'd2d4');
+    const drill = await playDrill(state, 'd2d4', 'improve', backend);
+    expect(why?.class).toBe('good');
+    expect(drill.played[0]?.cls).toBe('mistake');
   });
 
   it('requires a strict upgrade even in the most permissive mode', () => {

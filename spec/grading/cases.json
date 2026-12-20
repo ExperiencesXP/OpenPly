@@ -1,7 +1,7 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
   "rules_version": "openply-grading-15",
-  "boundary_convention": "Best requires the engine choice or a score within best_raw_tolerance_cp (8 cp) of it in the same search. Loss bands keep the upper bound inclusive. Limits are 0.03 for Excellent, 0.06 for Good, 0.10 for Inaccuracy and 0.32 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
+  "boundary_convention": "Best requires the engine choice, an exact root tie, or a move within 8 cp of PV1 in both the root lines and the search after the move. Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
@@ -31,7 +31,7 @@
     },
     {
       "name": "no_ep_tie_for_a_move_that_is_not_the_engines",
-      "rationale": "Since openply-grading-3 there is no EP tie: a move that is not the engine's first choice is at most Excellent however small its loss (spec 3.1, chess.com: 'Best: the chess engine's top choice').",
+      "rationale": "A tiny EP gap alone cannot make a move Best. Without a verified tie the alternative is Excellent (spec 3.1).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -67,13 +67,13 @@
     },
     {
       "name": "excellent_upper_edge",
-      "rationale": "0.03 EP is Excellent: the bands are upper-bound inclusive.",
+      "rationale": "0.02 EP is Excellent: the bands are upper-bound inclusive.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.6,
-        "ep_after": 0.57,
+        "ep_after": 0.58,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -85,13 +85,13 @@
     },
     {
       "name": "good_just_over_excellent",
-      "rationale": "0.0305 EP is past the Excellent edge and inside Good.",
+      "rationale": "0.0205 EP is past the Excellent edge and inside Good.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.6,
-        "ep_after": 0.5695,
+        "ep_after": 0.5795,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -102,14 +102,32 @@
       "expected_overridden_band": null
     },
     {
+      "name": "bxd5_lost_mate_plain_band",
+      "rationale": "The plain band for 12.Bxd5 in real-mate-cases.json at 448 Elo. Mate in 10 to +19.11 loses 0.028 EP. The full-game regression checks the mate transition and alternative Nxd5+.",
+      "facts": {
+        "legal_moves": 43,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.9461662253760387,
+        "ep_after": 0.9181382543431607,
+        "ep_second_best": 0.9461662253760387,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 448
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
       "name": "good_upper_edge",
-      "rationale": "0.06 EP is Good: upper bound inclusive.",
+      "rationale": "0.05 EP is Good: upper bound inclusive.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.6,
-        "ep_after": 0.54,
+        "ep_after": 0.55,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -121,13 +139,13 @@
     },
     {
       "name": "inaccuracy_just_over_good",
-      "rationale": "0.0605 EP is past the Good edge and inside Inaccuracy.",
+      "rationale": "0.0505 EP is past the Good edge and inside Inaccuracy.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.6,
-        "ep_after": 0.5395,
+        "ep_after": 0.5495,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -175,13 +193,13 @@
     },
     {
       "name": "mistake_upper_edge",
-      "rationale": "0.32 EP is a Mistake: upper bound inclusive.",
+      "rationale": "0.20 EP is a Mistake: upper bound inclusive.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.7,
-        "ep_after": 0.38,
+        "ep_after": 0.5,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -193,13 +211,13 @@
     },
     {
       "name": "blunder_just_over_mistake",
-      "rationale": "0.3205 EP is past the Mistake edge, which is a Blunder.",
+      "rationale": "0.2005 EP is past the Mistake edge, which is a Blunder.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.7,
-        "ep_after": 0.3795,
+        "ep_after": 0.4995,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -229,7 +247,7 @@
     },
     {
       "name": "blunder_total_collapse",
-      "rationale": "Throwing away a win down to an equal position is a Blunder like any other loss above 0.32.",
+      "rationale": "Throwing away a win down to an equal position is a Blunder like any other loss above 0.20.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -253,7 +271,7 @@
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.7,
-        "ep_after": 0.35,
+        "ep_after": 0.49,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
@@ -502,7 +520,7 @@
     },
     {
       "name": "brilliant_good_edge",
-      "rationale": "A verified offer at the 0.05 near-best tolerance (the published Good edge) is near-best.",
+      "rationale": "A verified offer at the 0.05 edge is near-best.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -520,7 +538,7 @@
     },
     {
       "name": "brilliant_outside_the_near_best_tolerance",
-      "rationale": "A loss of 0.051 EP exceeds the Brilliant near-best tolerance (0.05, the published Good edge), so the band decides: Good.",
+      "rationale": "A loss of 0.051 EP exceeds the Good edge.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -533,7 +551,7 @@
         "missed_forced_win": false,
         "rating": 1200
       },
-      "expected_class": "good",
+      "expected_class": "inaccuracy",
       "expected_overridden_band": null
     },
     {
@@ -785,7 +803,7 @@
         "missed_forced_win": false,
         "rating": 1500
       },
-      "expected_class": "excellent",
+      "expected_class": "good",
       "expected_overridden_band": null
     },
     {
@@ -808,16 +826,16 @@
     },
     {
       "name": "miss_gift_handed_back",
-      "rationale": "The opponent's previous move gave away 0.35 and this move gives all of it back: a chance missed, not a new error.",
+      "rationale": "The opponent's previous move gave away 0.30 and this move gives all of it back: a chance missed, not a new error.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
-        "ep_before": 0.85,
+        "ep_before": 0.8,
         "ep_after": 0.5,
         "ep_second_best": null,
         "sacrificed_material": 0,
-        "opponent_prev_loss": 0.35,
+        "opponent_prev_loss": 0.3,
         "missed_forced_win": false,
         "rating": 1500
       },
@@ -904,7 +922,7 @@
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.92,
-        "ep_after": 0.55,
+        "ep_after": 0.7,
         "ep_second_best": null,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,

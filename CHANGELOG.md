@@ -16,10 +16,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is recorded at install.
 
 ### Changed
-- **Move grades closer to Chess.com (`openply-grading-15`):** Refit the Excellent (0.03), Good
-  (0.06) and Mistake (0.32) edges, the classification curve and an 8 cp Best tolerance on
-  development games evaluated like the benchmark. Held-out agreement 59.0% to 61.5%; Mistake F1
-  44.8% to 50.9%; Brilliant unchanged. See `docs/review-spec.md` §3.9.
+- **Move grading (`openply-grading-15`)** now accepts close alternatives as Best when
+  both engine searches put them within 8 centipawns of the top move. Existing loss
+  bands stay in place. Why Not and Your Mistakes use Review's rating-adjusted curve.
 
 ## [0.2.0-1] - 2026-12-20
 

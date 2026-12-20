@@ -23,23 +23,20 @@ pub use crate::tuning::{EpCurve, GradeTuning};
 pub const EDGE_EPS: f64 = 1e-9;
 
 /// Retired with rules `openply-grading-3`: an EP tie made near-best moves `Best` (0.005 EP is about
-/// 5 cp near equality), so Excellent almost never appeared. `Best` now needs the engine's choice or
-/// an identical score in the same search; kept only so older references still compile.
-#[deprecated(note = "Best is the engine's choice or an identical same-search score (grading-3)")]
+/// 5 cp near equality), so Excellent almost never appeared. Kept for older callers.
+#[deprecated(note = "Best depends on the raw engine scores, not an EP tie")]
 pub const BEST_TIE_EP: f64 = 0.005;
-/// `Excellent` upper bound. chess.com publishes 0.02; grading-15 fits 0.03 to chess.com's labels on
-/// local Stockfish 18 evaluations, which differ from chess.com's own engine (docs/review-spec.md §3.9).
-pub const EXCELLENT_MAX_EP: f64 = 0.03;
-/// `Good` upper bound (published 0.05, fitted 0.06; see `EXCELLENT_MAX_EP`).
-pub const GOOD_MAX_EP: f64 = 0.06;
-/// `Inaccuracy` upper bound (chess.com EP table; the fit keeps it).
+/// `Excellent` upper bound (chess.com EP table).
+pub const EXCELLENT_MAX_EP: f64 = 0.02;
+/// `Good` upper bound (chess.com EP table).
+pub const GOOD_MAX_EP: f64 = 0.05;
+/// `Inaccuracy` upper bound (chess.com EP table).
 pub const INACCURACY_MAX_EP: f64 = 0.10;
-/// `Mistake` upper bound; above it is `Blunder` (published 0.20, fitted 0.32; see `EXCELLENT_MAX_EP`).
-pub const MISTAKE_MAX_EP: f64 = 0.32;
+/// `Mistake` upper bound (chess.com EP table); above it is `Blunder`.
+pub const MISTAKE_MAX_EP: f64 = 0.20;
 
 /// Chess.com says "best or nearly best". Allow a verified offer through the
 /// Good edge, while a move that gives up a forced mate cannot be near-best.
-/// Kept at the published Good edge (0.05) when grading-15 refit the bands, so Brilliant is unchanged.
 pub const BRILLIANT_MAX_LOSS_EP: f64 = 0.05;
 /// `Brilliant`: "You should not be completely winning even if you hadn't found the move"
 /// (chess.com, R3 §1.1). Ceiling on the best available alternative.
@@ -232,7 +229,7 @@ pub struct MoveFacts {
     /// defence with few options, a tactic or a decided-game save may still be Great.
     pub in_check: bool,
     pub in_book: bool,
-    /// The engine's first choice, or a move its own search scores identically (rules grading-3).
+    /// The engine's first choice or an alternative accepted by [`crate::ties_best`].
     pub is_engine_best: bool,
     /// The played move is literally the engine's first choice (the mate rules never penalise it:
     /// a disagreement there is the engine's horizon, not the player's error).
@@ -303,8 +300,7 @@ pub fn ep_loss(ep_before: f64, ep_after: f64) -> f64 {
 }
 
 /// The pure loss-band class for an EP loss (no special rules). `Best` is reserved for the engine's
-/// first choice or a move its own search scores identically (chess.com: "Best: the chess engine's
-/// top choice"); any other move is at most `Excellent`, however small its measured loss.
+/// first choice or a verified tie ([`crate::ties_best`]). A tiny EP gap alone is insufficient.
 pub fn loss_band(ep_loss: f64, is_engine_best: bool) -> MoveClass {
     loss_band_with(ep_loss, is_engine_best, &GradeTuning::default())
 }
@@ -608,15 +604,15 @@ mod tests {
             let f = facts(before, after);
             boundary_with(&f, &classify_with(&f, &t), &t, margin)
         };
-        // 5.6% loss: Good, 0.4% under the Good/Inaccuracy cutoff.
-        let b = on(0.60, 0.544, BOUNDARY_MARGIN_EP).expect("near 6%");
+        // 4.6% loss: Good, 0.4% under the Good/Inaccuracy cutoff.
+        let b = on(0.60, 0.554, BOUNDARY_MARGIN_EP).expect("near 5%");
         assert_eq!((b.below, b.above), (MoveClass::Good, MoveClass::Inaccuracy));
-        assert!((b.cutoff - 0.06).abs() < 1e-12 && (b.loss - 0.056).abs() < 1e-9);
-        // 8% loss is 2% from both 6% and 10%: outside the default margin, inside a 3% one.
-        assert_eq!(on(0.60, 0.52, BOUNDARY_MARGIN_EP), None);
-        assert!(on(0.60, 0.52, 0.03).is_some());
+        assert!((b.cutoff - 0.05).abs() < 1e-12 && (b.loss - 0.046).abs() < 1e-9);
+        // 7.5% loss is 2.5% from both 5% and 10%: outside the default margin, inside a 3% one.
+        assert_eq!(on(0.60, 0.525, BOUNDARY_MARGIN_EP), None);
+        assert!(on(0.60, 0.525, 0.03).is_some());
         // A margin of zero turns it off.
-        assert_eq!(on(0.60, 0.544, 0.0), None);
+        assert_eq!(on(0.60, 0.554, 0.0), None);
         // The engine's own move has no loss band to sit on.
         let mut best = facts(0.60, 0.585);
         best.is_engine_best = true;
@@ -633,14 +629,14 @@ mod tests {
         assert_eq!(loss_band(0.0, false), MoveClass::Excellent);
         assert_eq!(loss_band(0.005, false), MoveClass::Excellent);
         assert_eq!(loss_band(0.0051, false), MoveClass::Excellent);
-        assert_eq!(loss_band(0.03, false), MoveClass::Excellent);
-        assert_eq!(loss_band(0.031, false), MoveClass::Good);
-        assert_eq!(loss_band(0.06, false), MoveClass::Good);
-        assert_eq!(loss_band(0.061, false), MoveClass::Inaccuracy);
+        assert_eq!(loss_band(0.02, false), MoveClass::Excellent);
+        assert_eq!(loss_band(0.021, false), MoveClass::Good);
+        assert_eq!(loss_band(0.05, false), MoveClass::Good);
+        assert_eq!(loss_band(0.051, false), MoveClass::Inaccuracy);
         assert_eq!(loss_band(0.10, false), MoveClass::Inaccuracy);
         assert_eq!(loss_band(0.101, false), MoveClass::Mistake);
-        assert_eq!(loss_band(0.32, false), MoveClass::Mistake);
-        assert_eq!(loss_band(0.321, false), MoveClass::Blunder);
+        assert_eq!(loss_band(0.20, false), MoveClass::Mistake);
+        assert_eq!(loss_band(0.201, false), MoveClass::Blunder);
         assert_eq!(loss_band(1.0, false), MoveClass::Blunder);
     }
 
@@ -653,13 +649,11 @@ mod tests {
 
     #[test]
     fn decimal_edges_do_not_fall_through() {
-        // 0.60 - 0.57 is 0.030000000000000027 in f64; it must still be Excellent.
-        let loss = ep_loss(0.60, 0.57);
+        // 0.60 - 0.58 is 0.020000000000000018 in f64; it must still be Excellent.
+        let loss = ep_loss(0.60, 0.58);
         assert!(loss > EXCELLENT_MAX_EP);
         assert_eq!(loss_band(loss, false), MoveClass::Excellent);
-        // 0.56 - 0.50 is 0.06000000000000005: still Good.
-        let loss = ep_loss(0.56, 0.50);
-        assert!(loss > GOOD_MAX_EP);
+        let loss = ep_loss(0.55, 0.50);
         assert_eq!(loss_band(loss, false), MoveClass::Good);
         let loss = ep_loss(0.30, 0.10);
         assert_eq!(loss_band(loss, false), MoveClass::Mistake);
@@ -806,9 +800,8 @@ mod tests {
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
         f.ep_after = 0.55;
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
-        // Past the Brilliant tolerance (0.05, the published Good edge) the plain band applies.
         f.ep_after = 0.549;
-        assert_eq!(classify(&f).class, MoveClass::Good);
+        assert_eq!(classify(&f).class, MoveClass::Inaccuracy);
         f.ep_after = 0.59;
         f.mate_change = MateChange::Lost { after_cp: 450 };
         assert_ne!(classify(&f).class, MoveClass::Brilliant);
@@ -874,7 +867,7 @@ mod tests {
     fn great_is_refused_beyond_two_hundredths() {
         let mut f = facts(0.70, 0.67);
         f.ep_second_best = Some(0.50);
-        assert_eq!(classify(&f).class, MoveClass::Excellent);
+        assert_eq!(classify(&f).class, MoveClass::Good);
     }
 
     #[test]
@@ -924,9 +917,9 @@ mod tests {
 
     #[test]
     fn miss_is_an_opponent_gift_handed_back() {
-        // The opponent's error took White from 0.50 to 0.85; the move gives it all back.
-        let mut f = facts(0.85, 0.50);
-        f.opponent_prev_loss = 0.35;
+        // The opponent's error took White from 0.50 to 0.80; the move gives it all back.
+        let mut f = facts(0.80, 0.50);
+        f.opponent_prev_loss = 0.30;
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Miss);
         assert_eq!(c.overridden_band, Some(MoveClass::Blunder));
@@ -969,7 +962,7 @@ mod tests {
 
     #[test]
     fn a_thrown_away_decisive_advantage_is_a_blunder_unless_asked_otherwise() {
-        let mut f = facts(0.92, 0.55);
+        let mut f = facts(0.92, 0.70);
         f.missed_forced_win = true;
         assert_eq!(classify(&f).class, MoveClass::Blunder);
         let tuning = GradeTuning {
@@ -986,7 +979,7 @@ mod tests {
 
     #[test]
     fn a_quiet_good_move_has_no_override() {
-        let f = facts(0.60, 0.555);
+        let f = facts(0.60, 0.57);
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Good);
         assert_eq!(c.overridden_band, None);
@@ -1106,7 +1099,7 @@ mod tests {
         for (after, class) in [
             (Cp(1911), MoveClass::Good),
             (Cp(1000), MoveClass::Good),
-            (Cp(700), MoveClass::Good),
+            (Cp(700), MoveClass::Inaccuracy),
             (Cp(300), MoveClass::Miss),
             (Cp(0), MoveClass::Miss),
             (Cp(-600), MoveClass::Blunder),

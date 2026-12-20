@@ -1,8 +1,7 @@
 //! Regression: a real chess.com game (names removed) where moves that were not the engine's
 //! choice, and that Stockfish's own multi-PV ranked a little lower, graded `Best`. chess.com's
 //! definition is "Best: the engine's top choice; Excellent: almost as good" (review-spec §3.1), so a
-//! non-engine move is only `Best` when the same search scores it within `best_raw_tolerance_cp` of
-//! the top line (identical until grading-15, 8 cp since: search noise between engines).
+//! non-engine move needs an exact root tie or two searches within 8 cp of the top line.
 
 use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game};
 use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, PlyAnalysis, Score};
@@ -88,7 +87,9 @@ fn every_best_move_is_the_engines_choice_or_within_the_tolerance() {
         let tolerance = GradeTuning::default().best_raw_tolerance_cp;
         let within = match (best, played) {
             (Some(Score::Cp(best)), Some(Score::Cp(played))) => {
-                f64::from(best - played) <= tolerance
+                best == played
+                    || matches!(p.score_after, Score::Cp(after)
+                    if f64::from(best) - f64::from(played.min(after)) <= tolerance)
             }
             (best, played) => played.is_some() && played == best,
         };

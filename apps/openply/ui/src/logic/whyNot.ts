@@ -1,9 +1,9 @@
 import type { CandidateExplanation, ThreatLine } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import type { Arrow, CoachNote, MoveClass, ReviewBundle, Score, Span } from '../data/types';
+import type { Arrow, CoachNote, ReviewBundle, Score, Span } from '../data/types';
 import { parseCandidateMove } from './decisionJournal';
 import { scoreToEp } from './evalmath';
-import { classPoints } from './grading';
+import { classPoints, lossBand, sameScore } from './grading';
 import { clampPly } from './nav';
 import { expandThreatLine } from './threat';
 
@@ -164,21 +164,6 @@ export function motifLabel(id: string): string {
 
 /* ------------------------------------------------- offline fallback (preview / no engine) */
 
-// Mirrors openply_analysis::grade (rules openply-grading-15).
-const EXCELLENT_MAX_EP = 0.03;
-const GOOD_MAX_EP = 0.06;
-const INACCURACY_MAX_EP = 0.1;
-const MISTAKE_MAX_EP = 0.32;
-
-function lossBand(loss: number, isBest: boolean): MoveClass {
-  if (isBest) return 'best';
-  if (loss <= EXCELLENT_MAX_EP + 1e-9) return 'excellent';
-  if (loss <= GOOD_MAX_EP + 1e-9) return 'good';
-  if (loss <= INACCURACY_MAX_EP + 1e-9) return 'inaccuracy';
-  if (loss <= MISTAKE_MAX_EP + 1e-9) return 'mistake';
-  return 'blunder';
-}
-
 function scoreLabel(score: Score): string {
   if (score.kind === 'mate') return score.value >= 0 ? `M${score.value}` : `-M${-score.value}`;
   const pawns = score.value / 100;
@@ -214,7 +199,7 @@ export function fallbackCandidateExplanation(
   const grading = bundle.analysis.grading;
   const rating = candidate.move.color === 'w' ? grading.white_rating : grading.black_rating;
   const classLoss = best ? Math.max(0, classPoints(best.score, rating) - classPoints(line.score, rating)) : 0;
-  const cls = lossBand(classLoss, isBest);
+  const cls = isBest || (best && sameScore(best.score, line.score)) ? 'best' : lossBand(classLoss);
   const playedUci = playedMove?.uci ?? playedAnalysis?.uci ?? null;
   const isPlayed = playedUci === uci;
   const playedEp = isPlayed ? candEp : playedAnalysis ? playedAnalysis.ep_after : null;
