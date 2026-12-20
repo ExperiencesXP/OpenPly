@@ -34,6 +34,7 @@ import type { LiveModel } from '../state/live';
 import type { QueueModel } from '../state/queue';
 import { escapeHtml, icons } from './icons';
 import { LibraryTagsDialog } from './libraryTags';
+import { openConfirmModal } from './modal';
 import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
 import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
 import type { ReviewStatus } from '../logic/reviewProgress';
@@ -506,7 +507,13 @@ export class LibraryView {
     const source = this.deps.source;
     const name = this.currentCollection;
     if (!source.saveLibraryCollection || this.savingCollection || !this.collections.has(name)) return;
-    if (!window.confirm(`Delete the saved filters “${name}”?`)) return;
+    const confirmed = await openConfirmModal({
+      title: 'Delete these saved filters?',
+      text: `The saved filters “${name}” are deleted. The games they match stay in your library.`,
+      confirmLabel: 'Delete filters',
+      danger: true,
+    });
+    if (!confirmed || this.savingCollection || !this.collections.has(name)) return;
     this.savingCollection = true;
     this.renderCollectionSelection();
     try {
@@ -1146,7 +1153,13 @@ export class LibraryView {
     if (!source.deleteLibraryGames || this.selected.size === 0 || this.busy) return;
     const ids = [...this.selected];
     const what = ids.length === 1 ? `“${this.titleOf(ids[0] as string) || 'this game'}”` : formatLibraryCount(ids.length);
-    if (!window.confirm(`Delete ${what} from your library? Its analysis, tags and review progress are deleted too. This cannot be undone.`)) return;
+    const confirmed = await openConfirmModal({
+      title: ids.length === 1 ? 'Delete this game?' : 'Delete these games?',
+      text: `Delete ${what} from your library? Its analysis, tags and review progress are deleted too. This cannot be undone.`,
+      confirmLabel: ids.length === 1 ? 'Delete game' : 'Delete games',
+      danger: true,
+    });
+    if (!confirmed || this.busy) return;
     this.busy = true;
     this.renderBatch();
     try {

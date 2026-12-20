@@ -10,6 +10,7 @@ import { escapeHtml } from '../../icons';
 import type { TrainSectionDeps } from '../registry';
 import { PuzzleBoard } from './board';
 import { startPoll, type Poller } from './poll';
+import { openConfirmModal } from '../../modal';
 
 type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats' | 'database';
 const MODES: { id: Mode; label: string }[] = [
@@ -274,7 +275,13 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   async function removeDownload(): Promise<void> {
-    if (!window.confirm('Remove the downloaded Lichess puzzles and archive file? The 300 starter puzzles stay available.')) return;
+    const confirmed = await openConfirmModal({
+      title: 'Remove the downloaded puzzles?',
+      text: 'The downloaded Lichess puzzles and their archive file are removed. The 300 starter puzzles stay available.',
+      confirmLabel: 'Remove puzzles',
+      danger: true,
+    });
+    if (!confirmed || disposed) return;
     const removed = await deps.source.removePuzzleDatabase();
     downloadStatus = await deps.source.puzzleDownloadStatus();
     await refreshStats();

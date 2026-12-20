@@ -22,6 +22,7 @@ import { downloadPgnFile } from './pgnEditDialog';
 import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
+import { openConfirmModal } from './modal';
 import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
@@ -612,7 +613,7 @@ export class AnalysisView {
         t.value = this.tree.current.fen;
       }
     } else if (t.id === 'anStudySelect') {
-      this.openStudy(t.value);
+      void this.openStudy(t.value);
     } else if (t.id === 'anLoadFile') {
       const file = t.files?.[0];
       if (file) void file.text().then(
@@ -680,7 +681,7 @@ export class AnalysisView {
     }
   }
 
-  private openStudy(id: string): void {
+  private async openStudy(id: string): Promise<void> {
     const study = this.studies.find((item) => item.id === id);
     const select = this.$('anStudySelect') as HTMLSelectElement;
     select.value = this.studyId ?? '';
@@ -695,7 +696,15 @@ export class AnalysisView {
     const hasEdits = saved
       ? JSON.stringify({ ...draft, selected: 0 }) !== JSON.stringify({ ...saved.tree, selected: 0 }) || this.studyName() !== saved.name
       : !!(draft.moves.length || draft.comment || this.studyName());
-    if (hasEdits && !window.confirm('Open another study and discard the unsaved changes?')) return;
+    if (hasEdits) {
+      const discard = await openConfirmModal({
+        title: 'Discard unsaved changes?',
+        text: 'Opening another study discards the unsaved changes to this one.',
+        confirmLabel: 'Discard and open',
+        danger: true,
+      });
+      if (!discard) return;
+    }
     this.reset(tree, study.localOnly);
     this.studyId = study.id;
     this.sourceGame = study.sourceGame;
@@ -726,7 +735,14 @@ export class AnalysisView {
 
   private async deleteStudy(): Promise<void> {
     const id = this.studyId;
-    if (!id || !window.confirm('Delete this study?')) return;
+    if (!id) return;
+    const confirmed = await openConfirmModal({
+      title: 'Delete this study?',
+      text: 'The study is deleted from this computer. This cannot be undone.',
+      confirmLabel: 'Delete study',
+      danger: true,
+    });
+    if (!confirmed) return;
     await this.studyStore.remove(id);
     this.studies = this.studies.filter((item) => item.id !== id);
     if (this.studyId === id) {

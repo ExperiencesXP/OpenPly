@@ -60,9 +60,10 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
       resolve(result);
     };
     const onKey = (e: KeyboardEvent) => {
+      // The page behind stays still: shortcuts (board navigation, puzzles) listen on the document.
+      e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation();
         close(false);
         return;
       }
