@@ -497,6 +497,58 @@ says.
 
 ---
 
+### 3.9 The grading-15 refit (`openply-grading-15`)
+
+Grading-15 refits the loss bands, the classification curve and the Best tolerance to chess.com's own
+labels, on the evaluations OpenPly actually grades with: local Stockfish 18, depth 18, MultiPV 3.
+The published bands (0.02 / 0.05 / 0.10 / 0.20) assume chess.com's engine; on local evaluations the
+same labels sit at different losses, so the bands are fitted rather than copied.
+
+| Knob | grading-14 | grading-15 |
+| --- | ---: | ---: |
+| `scale_cp` (curve core) | 125 | 110 |
+| `excellent_max_ep` | 0.02 | 0.03 |
+| `good_max_ep` | 0.05 | 0.06 |
+| `inaccuracy_max_ep` | 0.10 | 0.10 |
+| `mistake_max_ep` | 0.20 | 0.32 |
+| `best_raw_tolerance_cp` | off (identical score) | 8 |
+
+Unchanged: the tail (`tail_scale_cp` 3300, `core_weight` 0.85), rating conditioning
+(`rating_scale_per_100` 0.07), and every Great, Miss and Brilliant threshold. `BRILLIANT_MAX_LOSS_EP`
+stays at 0.05 (the published Good edge) instead of following `GOOD_MAX_EP`.
+
+**Data.** 120 open-brilly-finder development games (FNV-1a-64(game_id) % 5 != 0, seeded sample,
+seed 20261220; 8,908 labels), evaluated with exactly the held-out fixture's protocol
+(`tools/openply-parity/colab/dev_evals.ipynb`). A re-evaluation of one held-out game reproduced the
+fixture's engine lines exactly, so the two samples share one engine.
+
+**Method.** Coordinate descent over the knobs above with `parity_sweep`, maximising the mean of
+overall agreement and macro-F1 over the 11 classes. Agreement alone was rejected: it bought its gain
+by nearly dropping Blunder (recall 76% to 37%) and Good (39% to 19%). Fitting on one half of the
+development games and scoring the other gained 2.6 and 2.9 points of agreement with macro-F1 flat
+(+0.9, +0.0).
+
+Two fitted values were not shipped, each decided on development data:
+
+- The fit preferred a much flatter tail (15,000). It is worth 0.3 points on development games and
+  would make mates thrown away into +9..+19 Excellent, so the documented tail stays.
+- The fit preferred no rating conditioning, but only 1.7% of development players are below 2300,
+  where the term acts; it costs nothing measurable there (0.02 points), while dropping it took the
+  owner's 700-rated `spec/parity` game from 75.4% to 67.2%. It stays.
+
+**Result.** Development games: 59.9% to 63.0% agreement. Held-out games, scored after the knobs
+were frozen: **8,790 to 9,173 of 14,904 (59.0% to 61.5%)**, macro-F1 59.1% to 59.5%.
+
+| Held-out F1 (%) | Best | Excellent | Good | Inaccuracy | Mistake | Miss | Blunder | Brilliant |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| grading-14 | 73.4 | 47.8 | 30.7 | 38.1 | 44.8 | 50.5 | 52.1 | 81.7 |
+| grading-15 | 75.3 | 49.6 | 32.0 | 35.1 | 50.9 | 49.4 | 49.7 | 81.9 |
+
+**Known costs.** Inaccuracy, Blunder and Miss lose 1 to 3 points of F1. The wider Excellent band
+grades small slips in decided positions Excellent where chess.com says Good, including a mate thrown
+away into +19 (`mate_rules_real_games.rs`; chess.com: Good in 160 of 202 such cases). A floor for
+thrown-away mates is open work. Further tuning must not be scored on the held-out games again.
+
 ## 4. The coach
 
 Deterministic, templated, and specific. No LLM is required, and none is bundled (OpenSkak

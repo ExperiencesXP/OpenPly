@@ -582,7 +582,14 @@ pub fn build_candidate_explanation(
             .and_then(|p| p.ep)
             .map(|ep| candidate_ep - ep)
     };
-    let class = openply_analysis::grade::loss_band(ep_loss_vs_best.unwrap_or(0.0), is_best);
+    // The bands are defined on the classification curve, not the display curve shown above: grade
+    // the candidate as game review would (no rating is known here, so the unconditioned curve).
+    let tuning = openply_analysis::GradeTuning::default();
+    let class_loss = best_line.as_ref().map_or(0.0, |line| {
+        (tuning.expected_points(line.score, None) - tuning.expected_points(candidate_score, None))
+            .max(0.0)
+    });
+    let class = openply_analysis::grade::loss_band(class_loss, is_best);
 
     let reply: Vec<String> = reply.into_iter().take(REFUTATION_PLIES).collect();
     let motifs_created = motif_ids(&openply_coach::motifs::detect(

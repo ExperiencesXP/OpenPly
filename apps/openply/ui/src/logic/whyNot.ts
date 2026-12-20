@@ -163,10 +163,19 @@ export function motifLabel(id: string): string {
 
 /* ------------------------------------------------- offline fallback (preview / no engine) */
 
-const EXCELLENT_MAX_EP = 0.02;
-const GOOD_MAX_EP = 0.05;
+// Mirrors openply_analysis::grade (rules openply-grading-15).
+const EXCELLENT_MAX_EP = 0.03;
+const GOOD_MAX_EP = 0.06;
 const INACCURACY_MAX_EP = 0.1;
-const MISTAKE_MAX_EP = 0.2;
+const MISTAKE_MAX_EP = 0.32;
+
+// Classification curve (openply-analysis tuning.rs EpCurve::default, no rating known here). The bands
+// are defined on it, not on the display curve that `scoreToEp` returns.
+function classPoints(score: Score): number {
+  const cp = score.kind === 'cp' ? score.value : score.value > 0 ? 7000 : -7000;
+  const logistic = (scale: number) => 1 / (1 + Math.exp(-cp / scale));
+  return 0.85 * logistic(110) + 0.15 * logistic(3300);
+}
 
 function lossBand(loss: number, isBest: boolean): MoveClass {
   if (isBest) return 'best';
@@ -209,7 +218,8 @@ export function fallbackCandidateExplanation(
   const bestEp = best ? scoreToEp(best.score) : null;
   const loss = bestEp == null ? 0 : Math.max(0, bestEp - candEp);
   const isBest = best?.uci === uci;
-  const cls = lossBand(loss, isBest);
+  const classLoss = best ? Math.max(0, classPoints(best.score) - classPoints(line.score)) : 0;
+  const cls = lossBand(classLoss, isBest);
   const playedUci = playedMove?.uci ?? playedAnalysis?.uci ?? null;
   const isPlayed = playedUci === uci;
   const playedEp = isPlayed ? candEp : playedAnalysis ? playedAnalysis.ep_after : null;

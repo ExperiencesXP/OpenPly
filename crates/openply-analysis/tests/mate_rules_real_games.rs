@@ -72,8 +72,9 @@ fn a_move_that_is_not_the_engines_and_loses_score_is_not_best_beyond_the_ceiling
     // Ply 18, black f6: -10.53 with b8c6, -11.52 after f6. Both clamp to the same EP, but the move
     // is neither the engine's choice nor equal to it: Excellent (the slip is 1 pawn at -10).
     assert_eq!(class_of(&analysis, 18), MoveClass::Excellent);
-    // Ply 20, black Kf8: -11.24 -> -13.13: the flatter curve prices the 1.9 pawn slip (Good).
-    assert_eq!(class_of(&analysis, 20), MoveClass::Good);
+    // Ply 20, black Kf8: -11.24 -> -13.13: the tail still prices the 1.9 pawn slip, but under the
+    // grading-15 Excellent edge (0.03); grading-14 called it Good. Still not Best.
+    assert_eq!(class_of(&analysis, 20), MoveClass::Excellent);
 }
 
 #[test]
@@ -81,10 +82,11 @@ fn throwing_away_a_forced_mate_is_not_best() {
     let analysis = graded("mate-lost");
     // Ply 23, white Bxd5: mate in 10 with Nd5, +19.11 after. Lichess: "Lost forced checkmate
     // sequence". chess.com labels a mate thrown away into +9..+12 a Good (160 of 202); the EP
-    // bands decide, and it is never Best.
+    // bands decide, and it is never Best. Known grading-15 gap: the refit's 0.03 Excellent edge
+    // puts this 0.0225 EP loss in Excellent (grading-14: Good). A thrown-mate floor is open work.
     let ply = analysis.plies.iter().find(|p| p.ply == 23).unwrap();
     assert_eq!(ply.san, "Bxd5");
-    assert_eq!(ply.class, MoveClass::Good, "{ply:?}");
+    assert_eq!(ply.class, MoveClass::Excellent, "{ply:?}");
     // Ply 29, Nd6+: the engine's move, mate in 13 -> mate in 12. Best.
     assert_eq!(class_of(&analysis, 29), MoveClass::Best);
 }

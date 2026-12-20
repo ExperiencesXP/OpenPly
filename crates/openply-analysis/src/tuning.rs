@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-11`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-15`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -52,7 +52,7 @@ pub struct EpCurve {
 impl Default for EpCurve {
     fn default() -> Self {
         EpCurve {
-            scale_cp: 125.0,
+            scale_cp: 110.0,
             tail_scale_cp: 3300.0,
             core_weight: 0.85,
             clamp_cp: 0.0,
@@ -204,7 +204,7 @@ impl Default for GradeTuning {
             mate_blunder_above_cp: -300.0,
             mate_short_moves: 3.0,
             mate_good_below_cp: -1000.0,
-            best_raw_tolerance_cp: -1.0,
+            best_raw_tolerance_cp: 8.0,
             miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
             decisive_ep: crate::DECISIVE_EP,
             missed_win_ep_after: crate::MISSED_WIN_EP_AFTER,
@@ -377,8 +377,10 @@ mod tests {
         let curve = EpCurve::default();
         let five = curve.expected_points(Score::Cp(500), None);
         let ten = curve.expected_points(Score::Cp(1000), None);
-        // chess.com calls a 500 cp slip from +10 a Good (0.02-0.05): the tail must price it.
-        assert!((0.02..0.05).contains(&(ten - five)), "{five} {ten}");
+        // The tail keeps pricing a 500 cp slip from +10 (a single logistic gives it ~0.009). chess.com
+        // calls that slip Good; grading-15's sharper core and wider Excellent band make it Excellent,
+        // a trade the refit accepted for better agreement overall (docs/review-spec.md §3.9).
+        assert!((0.01..0.03).contains(&(ten - five)), "{five} {ten}");
         let eight = curve.expected_points(Score::Cp(800), None);
         // ...and it is symmetric around an even position.
         let down = curve.expected_points(Score::Cp(-800), None);

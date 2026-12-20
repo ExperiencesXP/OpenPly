@@ -82,7 +82,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// one-unit deficit on a losing capture. Trust PV1 or allow up to 0.05 EP loss without
 /// a mate transition. Require at least 0.46 EP after and exclude decisive alternatives
 /// even for deflections (docs/review-spec.md §3.6).
-pub const RULES_VERSION: &str = "openply-grading-14";
+/// `-15`: refit the classification curve, the Excellent, Good and Mistake edges and the Best
+/// tolerance to chess.com labels on local Stockfish 18 evaluations of development games
+/// (docs/review-spec.md §3.9).
+pub const RULES_VERSION: &str = "openply-grading-15";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -94,6 +97,16 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        15,
+        "openply-grading-15",
+        "Move grades closer to Chess.com",
+        &[
+            "Refits the Best, Excellent, Good, Mistake and Blunder boundaries to Chess.com's own labels, raising held-out agreement from 59.0% to 61.5%.",
+            "Counts a move within 8 centipawns of the engine's choice as Best, as Chess.com does.",
+            "Brilliant detection is unchanged.",
+        ],
+    ),
     (
         14,
         "openply-grading-14",
@@ -1061,7 +1074,14 @@ mod tests {
             .iter()
             .map(|note| note.version.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(versions, ["openply-grading-14", "openply-grading-13"]);
+        assert_eq!(
+            versions,
+            [
+                "openply-grading-15",
+                "openply-grading-14",
+                "openply-grading-13"
+            ]
+        );
         assert!(
             notes
                 .iter()
@@ -1312,19 +1332,19 @@ mod tests {
         };
         let analysis = grade_game(&game, &evals, &context, &options(), 0).expect("b5 grades");
         let ply = &analysis.plies[0];
-        assert_eq!(ply.class, MoveClass::Inaccuracy);
+        assert_eq!(ply.class, MoveClass::Mistake);
         assert_eq!(ply.score_before, Score::Cp(-34));
         assert_eq!(ply.score_after, Score::Cp(-220));
         // The before/after fields remain the Lichess display curve (0.469 -> 0.308), but the loss
-        // beside the label is the classification curve's 0.09892, not that curve's 0.16086.
+        // beside the label is the rating-conditioned classification curve's 0.11134, not that
+        // curve's 0.16086. (grading-14's flatter core made it 0.09892, an Inaccuracy.)
         assert!((ply.ep_before - 0.468_743_132_675_129).abs() < 1e-12);
         assert!((ply.ep_after - 0.307_878_221_623_184_73).abs() < 1e-12);
-        assert!((ply.ep_loss - 0.098_920_445_214_825_9).abs() < 1e-12);
-        assert!(ply.ep_loss > grade::GOOD_MAX_EP);
-        assert!(ply.ep_loss <= grade::INACCURACY_MAX_EP);
+        assert!((ply.ep_loss - 0.111_342_509_060_325_2).abs() < 1e-12);
+        assert!(ply.ep_loss > grade::INACCURACY_MAX_EP);
+        assert!(ply.ep_loss <= grade::MISTAKE_MAX_EP);
 
-        // This is the rating term's effect, not a different band interpretation: without it the
-        // same engine scores lose 0.24489 EP, a Blunder (a Miss before grading-9).
+        // This is the rating term's effect: without it the same engine scores lose 0.26063 EP.
         let without_rating = GradeTuning {
             curve: crate::EpCurve {
                 rating_scale_per_100: 0.0,
@@ -1334,7 +1354,8 @@ mod tests {
         };
         let alternate = grade_game_with(&game, &evals, &context, &options(), &without_rating, 0)
             .expect("b5 grades without rating conditioning");
-        assert_eq!(alternate.plies[0].class, MoveClass::Blunder);
+        assert!((alternate.plies[0].ep_loss - 0.260_626_385_718_926_4).abs() < 1e-12);
+        assert_eq!(alternate.plies[0].class, MoveClass::Mistake);
     }
 
     #[test]

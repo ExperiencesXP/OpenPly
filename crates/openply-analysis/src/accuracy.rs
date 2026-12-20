@@ -576,7 +576,7 @@ mod tests {
             chesscom_move_score(0.01, false, false),
             CHESSCOM_EXCELLENT_SCORE,
         );
-        approx(chesscom_move_score(0.03, false, false), CHESSCOM_GOOD_SCORE);
+        approx(chesscom_move_score(0.04, false, false), CHESSCOM_GOOD_SCORE);
         approx(
             chesscom_move_score(0.07, false, false),
             CHESSCOM_INACCURACY_SCORE,
