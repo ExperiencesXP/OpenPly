@@ -1,4 +1,4 @@
-//! The static sacrifice signal (docs/review-spec.md §3.1, rules `openply-grading-4`).
+//! The static sacrifice signal (docs/review-spec.md §3.6, rules `openply-grading-14`).
 //!
 //! A sacrifice risks a piece in a legal exchange now. A direct offer can eliminate
 //! another threat, while a move that simply saves material and leaves a different
@@ -45,7 +45,7 @@ pub enum Idea {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sacrifice {
     /// What the move gives up overall, in pawn units: the largest static gain the opponent can take
-    /// minus the value the move itself captured. A queen trade is 0, Bxf7+ (a pawn taken, a bishop
+    /// less captures and promotion gains. A queen trade is 0, Bxf7+ (a pawn taken, a bishop
     /// offered) is 2. The classifier applies its threshold to this amount.
     pub material: u32,
     /// The value the move captured, in pawn units.
@@ -64,7 +64,8 @@ pub struct Sacrifice {
 
 /// Whether a decoy fizzles when the opponent declines it. Accepting the offer is a real sacrifice
 /// and is not refuted. When the engine declines, an immediate capture of the decoy's target ends
-/// the idea with no further maneuver; a follow-up move (Bh4+ in the Berkcan game) keeps it alive.
+/// the idea with no further maneuver. An intervening move keeps it alive.
+/// Only a declined deflection can veto Great. This does not price the offer.
 pub fn decoy_refuted(offered: &Sacrifice, pv: &[String]) -> bool {
     let capture = match &offered.idea {
         Idea::Decoy { capture, .. } | Idea::Material { capture, .. } => capture,
@@ -342,6 +343,7 @@ mod tests {
 
     #[test]
     fn the_berkcan_bf7_decoy_is_live_with_the_bh4_followup() {
+        // Test a possible continuation. In the stored PV, Bd5 and Nc6 precede Bh4+.
         let position = pos("rn1qk1nr/pb4bp/6p1/1pp1Pp2/8/1BN2NB1/PPP2PPP/R2QK2R w KQkq - 0 13");
         let offered = offered_by(&position, mv(&position, "b3f7")).expect("a sacrifice");
         assert!(matches!(offered.idea, Idea::Decoy { .. }));

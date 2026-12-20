@@ -168,7 +168,7 @@ pub struct GradeTuning {
     pub losing_below_ep: f64,
     /// Outcome bands: above this EP the position is winning.
     pub winning_above_ep: f64,
-    /// `Brilliant`: the move may lose at most this much EP.
+    /// `Brilliant`: maximum EP loss outside the first choice, without a mate transition.
     pub brilliant_max_loss_ep: f64,
     /// `Brilliant`: ceiling on the best alternative, or on EP before without MultiPV.
     pub brilliant_max_ep_before: f64,

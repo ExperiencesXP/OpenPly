@@ -49,7 +49,7 @@
     },
     {
       "name": "excellent_just_over_the_best_tie",
-      "rationale": "0.006 EP is outside the 0.005 Best tie and inside the 0.02 Excellent band.",
+      "rationale": "0.006 EP is inside the Excellent band. The old 0.005 Best tie no longer applies.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -355,7 +355,7 @@
     },
     {
       "name": "brilliant_two_pawn_sacrifice_unknown_rating",
-      "rationale": "An unrated player gets the generous two-pawn sacrifice test.",
+      "rationale": "An unrated player also qualifies with a two-unit piece offer.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,

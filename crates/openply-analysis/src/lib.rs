@@ -12,7 +12,8 @@
 //! 1. **Expected points.** Every position's score is the side-to-move score of its best line (UCI
 //!    native). `ep_before` and `ep_after` use Lichess's win-percentage logistic ([`winprob`]) for
 //!    display and Lichess accuracy. The stored per-move `ep_loss` instead uses the classifier's
-//!    tuned curve, so the number shown beside a move is the same loss that decided its class.
+//!    tuned curve and prefers scores from the same root search. The classifier compares
+//!    tuned before/after scores directly and knows which move headed that search.
 //!    Terminal positions with no engine line get a synthetic score (checkmate, stalemate, dead
 //!    material) instead of failing the whole game.
 //! 2. **Classification** ([`grade`]) from those facts. Legal exchanges measure the
@@ -76,8 +77,11 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// while newly created offers keep the near-best tolerance.
 /// `-12`: Book grading follows every position in the bundled lines and their continuations.
 /// `-13`: a missed opportunity can survive one best-play exchange.
-/// `-14`: count promotion material in exchanges, require a piece at risk and judge an
-/// already-won position by the best line that excludes the played move, even for decoys.
+/// `-14`: measure a piece offer by its legal exchange, credit promotions and filter
+/// repeated or offset threats. A net exchange qualifies at any rating, including a
+/// one-unit deficit on a losing capture. Trust PV1 or allow up to 0.05 EP loss without
+/// a mate transition. Require at least 0.46 EP after and exclude decisive alternatives
+/// even for deflections (docs/review-spec.md §3.6).
 pub const RULES_VERSION: &str = "openply-grading-14";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
@@ -241,8 +245,8 @@ pub fn grade_game_with(
             ep_before,
             ep_after,
         );
-        // Classification EP: the tuned curve, rating-conditioned. Its loss is what the move label
-        // uses, so it is also the per-move loss stored for the UI and chess.com-style accuracy.
+        // Classifier inputs and stored loss use the same rating-conditioned EP curve.
+        // The latter also uses the played move's same-search score when available.
         let curve = |score: Score| tuning.expected_points(score, mover_rating);
         let class_before = curve(score_before);
         let class_after = curve(score_after);
@@ -555,7 +559,7 @@ fn fen_of(position: &Chess) -> String {
     Fen::from_position(position, EnPassantMode::Legal).to_string()
 }
 
-/// The EP a move lost, as used for its class (rules `openply-grading-3`).
+/// Stored EP loss for a given curve (rules `openply-grading-3`).
 ///
 /// - Played move among the engine's lines: best line minus its line, both from the **same search**.
 ///   Comparing against a fresh search of the position after the move mixes two searches; that one is
@@ -563,7 +567,7 @@ fn fen_of(position: &Chess) -> String {
 /// - Played move absent from the lines: the engine ranked it below every line it kept, so it lost at
 ///   least as much as the last line did. Take the larger of that floor and the after-move search.
 ///
-/// Accuracy is unaffected: it keeps Lichess's before/after win percentages.
+/// Lichess accuracy uses its own before/after win percentages.
 fn classification_loss(
     before: &PositionEval,
     played: &str,
@@ -621,8 +625,7 @@ fn sacrifice_facts(
 /// No new search is needed: the engine's line already gives the position's best-play score, so the
 /// move is best by construction (loss 0, no mate transition), and its sacrifice signals, the second
 /// line and the rating all come from the same before-position facts the played move was graded
-/// from. Only the two classes that are *missing* an opportunity are returned — anything else would
-/// add noise to every ply.
+/// from. Only a Brilliant alternative is reported.
 fn counterfactual_class(
     position: &Chess,
     line: &openply_core::Line,
@@ -657,8 +660,6 @@ fn counterfactual_class(
         rating,
     };
     let class = grade::classify_with(&facts, tuning).class;
-    // Only a missed Brilliant is reported. A counterfactual Great is not a chess.com label and
-    // made Bxf7+ look like a missed Great even though chess.com calls it Best.
     matches!(class, MoveClass::Brilliant).then_some(class)
 }
 
