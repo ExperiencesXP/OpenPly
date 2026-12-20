@@ -5,9 +5,11 @@ export const REGRADE_BATCH = 25;
 
 export interface RegradeSummary {
   updated: number;
+  /** Stale games without their own stored evals; these need fresh engine analysis. */
   skipped: number;
   failed: number;
   changedPlies: number;
+  elapsedMs: number;
   /** Net change in Brilliant plies across the archive (positive: more Brilliants). */
   brilliantDelta: number;
   classDeltas: Record<string, number>;
@@ -19,8 +21,8 @@ export function shouldShowGradingNotice(status: GradingStatus | null | undefined
 }
 
 /**
- * Regrade every stale game in batches, reporting `(done, total)` after each. Games that cannot be
- * regraded (no stored evals) are skipped and left to regrade when opened, so the loop always ends.
+ * Regrade every game with stored evals in batches, reporting `(done, total)` after each. Each call
+ * re-reads the current stale set, so concurrent archive changes cannot invalidate a positional cursor.
  */
 export async function regradeAll(
   source: AppSource,
@@ -28,24 +30,32 @@ export async function regradeAll(
   onProgress: (done: number, total: number) => void = () => undefined,
   batch = REGRADE_BATCH,
 ): Promise<RegradeSummary> {
-  const summary: RegradeSummary = { updated: 0, skipped: 0, failed: 0, changedPlies: 0, brilliantDelta: 0, classDeltas: {} };
+  const started = Date.now();
+  const summary: RegradeSummary = {
+    updated: 0,
+    skipped: 0,
+    failed: 0,
+    changedPlies: 0,
+    elapsedMs: 0,
+    brilliantDelta: 0,
+    classDeltas: {},
+  };
   if (!source.regradeStaleGames) return summary;
-  let skip = 0;
   onProgress(0, total);
-  for (;;) {
-    const report: RegradeReport = await source.regradeStaleGames(batch, skip);
+  while (total > 0) {
+    const report: RegradeReport = await source.regradeStaleGames(batch);
     summary.updated += report.updated;
-    summary.skipped += report.skipped;
+    summary.skipped = report.skipped;
     summary.failed += report.failed;
     summary.changedPlies += report.changed_plies;
     for (const [cls, delta] of Object.entries(report.class_deltas)) {
       summary.classDeltas[cls] = (summary.classDeltas[cls] ?? 0) + delta;
     }
-    skip = report.unreachable;
-    onProgress(Math.min(total, summary.updated + summary.skipped + summary.failed), total);
-    const worked = report.updated + report.skipped + report.failed;
+    onProgress(Math.min(total, summary.updated + summary.failed), total);
+    const worked = report.updated + report.failed;
     if (report.remaining <= 0 || worked === 0) break;
   }
   summary.brilliantDelta = summary.classDeltas['brilliant'] ?? 0;
+  summary.elapsedMs = Date.now() - started;
   return summary;
 }

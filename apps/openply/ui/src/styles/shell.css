@@ -544,6 +544,9 @@ button.fchip:hover {
   outline: none;
   animation: pop-in 220ms var(--ease) both;
 }
+.modal [hidden] {
+  display: none;
+}
 .modal-head {
   display: flex;
   align-items: center;

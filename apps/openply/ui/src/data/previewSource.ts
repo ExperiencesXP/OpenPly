@@ -1928,11 +1928,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   /** The browser preview holds no archive graded under older rules. */
   async gradingStatus(): Promise<GradingStatus> {
-    return { current_version: 'preview', stale_count: 0, oldest_version: null, notes: [], notice_seen: true };
+    return { current_version: 'preview', stale_count: 0, regradable_count: 0, oldest_version: null, notes: [], notice_seen: true };
   }
 
   async regradeStaleGames(): Promise<RegradeReport> {
-    return { updated: 0, skipped: 0, failed: 0, changed_plies: 0, class_deltas: {}, remaining: 0, unreachable: 0 };
+    return { updated: 0, skipped: 0, failed: 0, changed_plies: 0, class_deltas: {}, remaining: 0 };
   }
 
   async dismissGradingNotice(): Promise<void> {}

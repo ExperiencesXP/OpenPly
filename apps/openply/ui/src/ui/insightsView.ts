@@ -73,6 +73,7 @@ export class InsightsView {
   private loadedAt = 0;
   private dirty = false;
   private active = false;
+  private pendingReveal: 'brilliants' | null = null;
   private openingFilter = { ...ALL_OPENINGS };
   private openingSort: OpeningSort = { ...DEFAULT_OPENING_SORT };
   private claimFilter: ClaimFilter = 'all';
@@ -199,6 +200,19 @@ export class InsightsView {
     this.dirty = true;
   }
 
+  /** Recompute now when Insights is visible, not only on the next navigation. */
+  refresh(): void {
+    this.dirty = true;
+    if (this.active) void this.load();
+  }
+
+  /** The next navigation to Insights reloads and lands on the Brilliant gallery. */
+  showBrilliants(): void {
+    this.expanded.add('brilliants:all');
+    this.pendingReveal = 'brilliants';
+    this.dirty = true;
+  }
+
   focusTitle(): void {
     this.host.querySelector<HTMLElement>('#insTitle')?.focus({ preventScroll: true });
   }
@@ -241,13 +255,16 @@ export class InsightsView {
 
   /* -------------------------------------------------------------------- data */
 
-  /** The "older grading rules" banner: shown while analysed games predate the current rules. */
+  /** Older grades: offer a local update only where the exact profile has saved evals. */
   private async paintStale(): Promise<void> {
     const el = this.host.querySelector<HTMLElement>('#insStale');
     if (!el) return;
     let count = 0;
+    let regradable = 0;
     try {
-      count = (await this.deps.source.gradingStatus?.())?.stale_count ?? 0;
+      const status = await this.deps.source.gradingStatus?.();
+      count = status?.stale_count ?? 0;
+      regradable = status?.regradable_count ?? 0;
     } catch {
       count = 0;
     }
@@ -256,17 +273,20 @@ export class InsightsView {
       el.innerHTML = '';
       return;
     }
+    if (regradable === 0) {
+      el.innerHTML = `<span>${escapeHtml(tr('grading.needsReanalysis', { count }))}</span>`;
+      return;
+    }
     el.innerHTML = `<span>${escapeHtml(tr('grading.banner', { count }))}</span> <button type="button" class="chip-btn" id="insStaleUpdate">${escapeHtml(tr('grading.bannerUpdate'))}</button>`;
     el.querySelector<HTMLButtonElement>('#insStaleUpdate')!.addEventListener('click', async (e) => {
       const button = e.currentTarget as HTMLButtonElement;
       button.disabled = true;
       try {
-        await regradeAll(this.deps.source, count, (done, total) => {
+        await regradeAll(this.deps.source, regradable, (done, total) => {
           el.querySelector('span')!.textContent = tr('grading.progress', { done, total });
         });
         await this.deps.source.dismissGradingNotice?.();
-        this.dirty = true;
-        void this.load();
+        this.refresh();
       } catch {
         this.deps.toast(tr('grading.error'));
       }
@@ -300,6 +320,10 @@ export class InsightsView {
     this.refreshing = false;
     this.els.body.setAttribute('aria-busy', 'false');
     this.render();
+    if (this.pendingReveal === 'brilliants') {
+      this.pendingReveal = null;
+      this.host.querySelector('[data-section="brilliants"]')?.scrollIntoView({ block: 'start' });
+    }
   }
 
   /** The speed with the most points opens first; a tab that no longer exists falls back to it. */

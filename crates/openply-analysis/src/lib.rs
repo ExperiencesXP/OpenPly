@@ -1050,6 +1050,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn release_notes_cover_the_current_rules_and_only_newer_versions() {
+        assert_eq!(
+            GRADING_HISTORY.first().map(|entry| entry.1),
+            Some(RULES_VERSION)
+        );
+        let notes = grading_notes_since(Some("openply-grading-12"));
+        let versions = notes
+            .iter()
+            .map(|note| note.version.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(versions, ["openply-grading-14", "openply-grading-13"]);
+        assert!(
+            notes
+                .iter()
+                .all(|note| !note.title.is_empty() && !note.highlights.is_empty())
+        );
+
+        let legacy = grading_notes_since(Some("legacy"));
+        assert_eq!(legacy.len(), GRADING_HISTORY.len());
+        assert_eq!(legacy[0].version, RULES_VERSION);
+    }
+
     fn context() -> GradingContext {
         GradingContext {
             white_rating: Some(1500),

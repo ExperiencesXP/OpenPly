@@ -240,6 +240,8 @@ pub struct StaleAnalysisRow {
     pub game_id: GameId,
     pub profile_id: String,
     pub rules_version: String,
+    /// Whether this exact engine profile has stored evals to regrade from.
+    pub has_evals: bool,
 }
 
 /// Filter for the game list. All fields are optional and combine with AND.
@@ -1424,7 +1426,11 @@ impl Archive {
     ) -> Result<Vec<StaleAnalysisRow>> {
         let sql = format!(
             "SELECT a.game_id, a.profile_id,
-                    COALESCE(json_extract(a.json, '$.grading.rules_version'), '') AS rules_version
+                    COALESCE(json_extract(a.json, '$.grading.rules_version'), '') AS rules_version,
+                    EXISTS(
+                        SELECT 1 FROM evals e
+                        WHERE e.game_id = a.game_id AND e.profile_id = a.profile_id
+                    ) AS has_evals
              FROM analyses a
              JOIN games g ON g.id = a.game_id
              WHERE a.profile_id = (
@@ -1442,6 +1448,7 @@ impl Archive {
                 game_id: GameId(row.get(0)?),
                 profile_id: row.get(1)?,
                 rules_version: row.get(2)?,
+                has_evals: row.get(3)?,
             })
         })?;
         let mut out = Vec::new();

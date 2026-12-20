@@ -544,8 +544,8 @@ export interface AppSource extends ReviewSource {
   onUpdaterStatus?(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe>;
   /** Archive vs the current grading rules: how many analysed games are graded under older ones. */
   gradingStatus?(): Promise<GradingStatus>;
-  /** Regrade one batch of stale games from their stored evals (no engine run). */
-  regradeStaleGames?(limit: number, skip: number): Promise<RegradeReport>;
+  /** Regrade one batch of stale games from their own profiles' stored evals (no engine run). */
+  regradeStaleGames?(limit: number): Promise<RegradeReport>;
   /** Remember the update notice for the current grading rules as seen. */
   dismissGradingNotice?(): Promise<void>;
 }
@@ -559,6 +559,8 @@ export interface GradingReleaseNote {
 export interface GradingStatus {
   current_version: string;
   stale_count: number;
+  /** Stale games whose own engine profile has saved evals and can be updated locally. */
+  regradable_count: number;
   oldest_version: string | null;
   notes: GradingReleaseNote[];
   notice_seen: boolean;
@@ -572,7 +574,6 @@ export interface RegradeReport {
   /** Net change in plies per move class, e.g. `{ brilliant: 12, good: -3 }`. */
   class_deltas: Record<string, number>;
   remaining: number;
-  unreachable: number;
 }
 
 export type UpdateInstallKind = 'nsis' | 'msi' | 'appimage' | 'deb' | 'dmg' | 'portable';

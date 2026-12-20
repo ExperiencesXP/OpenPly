@@ -244,10 +244,13 @@ export class Shell {
       if (!status || !shouldShowGradingNotice(status)) return;
       await openGradingUpdateModal(this.source, status, {
         updated: () => {
-          this.insights.invalidate();
+          this.insights.refresh();
           this.library.reload();
         },
-        viewInsights: () => this.navigate({ name: 'insights' }),
+        viewInsights: () => {
+          this.insights.showBrilliants();
+          this.navigate({ name: 'insights' });
+        },
       });
     } catch {
       // The notice is a courtesy; the Insights banner still offers the update.

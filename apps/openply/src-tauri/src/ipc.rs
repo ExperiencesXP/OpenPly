@@ -404,10 +404,9 @@ pub async fn get_grading_status(
 pub async fn regrade_stale_games(
     state: Shared<'_>,
     limit: usize,
-    skip: usize,
 ) -> Result<crate::commands::RegradeReport, AppError> {
     blocking(state.inner(), move |backend| {
-        backend.regrade_stale_games(limit, skip)
+        backend.regrade_stale_games(limit)
     })
     .await
 }

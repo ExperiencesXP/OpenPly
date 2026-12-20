@@ -224,6 +224,8 @@ pub const KEY_GRADING_NOTICE_SEEN: &str = "grading.notice_seen_version";
 pub struct GradingStatus {
     pub current_version: String,
     pub stale_count: usize,
+    /// Stale games whose own engine profile has stored evals and can be regraded locally.
+    pub regradable_count: usize,
     pub oldest_version: Option<String>,
     pub notes: Vec<openply_analysis::GradingReleaseNote>,
     pub notice_seen: bool,
@@ -234,14 +236,13 @@ pub struct GradingStatus {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct RegradeReport {
     pub updated: usize,
+    /// Current stale games without evals for their own profile (an archive total, not a batch delta).
     pub skipped: usize,
     pub failed: usize,
     pub changed_plies: usize,
     pub class_deltas: BTreeMap<String, i64>,
     /// Stale games still regradable after this batch.
     pub remaining: usize,
-    /// Stale games that cannot be regraded (no stored evals); pass back as `skip`.
-    pub unreachable: usize,
 }
 
 fn class_key(class: openply_core::MoveClass) -> String {
@@ -715,7 +716,15 @@ impl Backend {
         let analysis_regraded = edit.invalidated
             && edit.positions_unchanged
             && match archive.get_game(&game.id) {
-                Ok(Some(saved)) => self.regrade_from_stored_evals(&archive, &saved).is_some(),
+                Ok(Some(saved)) => {
+                    let profile = archive
+                        .get_analysis(&saved.id, None)
+                        .ok()
+                        .flatten()
+                        .map(|analysis| analysis.profile.id);
+                    self.regrade_from_stored_evals(&archive, &saved, profile.as_deref())
+                        .is_some()
+                }
                 Ok(None) => false,
                 Err(error) => {
                     tracing::warn!(game = %game.id, %error, "could not reload the edited game");
@@ -1880,7 +1889,7 @@ impl Backend {
             return stored;
         };
         let archive = lock(&self.archive);
-        match self.regrade_from_stored_evals(&archive, &game) {
+        match self.regrade_from_stored_evals(&archive, &game, Some(&stored.profile.id)) {
             Some(regraded) => {
                 tracing::info!(
                     game = %id,
@@ -1894,10 +1903,15 @@ impl Backend {
         }
     }
 
-    /// Grade `game` from its stored evals with the current settings and store the result. `None`
-    /// (logged) when there are no evals, grading fails, or the result cannot be stored.
-    fn regrade_from_stored_evals(&self, archive: &Archive, game: &Game) -> Option<GameAnalysis> {
-        let evals = match archive.get_evals(&game.id, None) {
+    /// Grade `game` from the stored evals for `profile_id` with the current settings and store the
+    /// result. `None` (logged) when there are no evals, grading fails, or the result cannot be stored.
+    fn regrade_from_stored_evals(
+        &self,
+        archive: &Archive,
+        game: &Game,
+        profile_id: Option<&str>,
+    ) -> Option<GameAnalysis> {
+        let evals = match archive.get_evals(&game.id, profile_id) {
             Ok(Some(evals)) => evals,
             Ok(None) => return None,
             Err(error) => {
@@ -1956,6 +1970,7 @@ impl Backend {
         Ok(GradingStatus {
             current_version: RULES_VERSION.to_string(),
             stale_count: stale.len(),
+            regradable_count: stale.iter().filter(|row| row.has_evals).count(),
             notes: if stale.is_empty() {
                 Vec::new()
             } else {
@@ -1966,26 +1981,25 @@ impl Backend {
         })
     }
 
-    /// Regrade up to `limit` stale games from their stored evals (newest first) and report what
-    /// changed. Call repeatedly until `remaining` is 0; the loop lets the UI draw progress without
-    /// an event channel. Games without stored evals are counted as skipped and left lazy.
-    pub fn regrade_stale_games(
-        &self,
-        limit: usize,
-        skip: usize,
-    ) -> Result<RegradeReport, AppError> {
+    /// Regrade up to `limit` stale games from their own profile's stored evals (newest first) and
+    /// report what changed. Call repeatedly until `remaining` is 0; the loop lets the UI draw
+    /// progress without an event channel. Games without evals are reported as skipped and excluded
+    /// from `remaining`: they need fresh engine analysis, not another local regrade attempt.
+    pub fn regrade_stale_games(&self, limit: usize) -> Result<RegradeReport, AppError> {
         let stale = lock(&self.archive).list_stale_analyses(RULES_VERSION)?;
-        let mut report = RegradeReport::default();
-        let mut unreachable = 0usize;
-        for row in stale.iter().skip(skip).take(limit.max(1)) {
+        let regradable = stale.iter().filter(|row| row.has_evals).count();
+        let mut report = RegradeReport {
+            skipped: stale.len().saturating_sub(regradable),
+            ..RegradeReport::default()
+        };
+        for row in stale.iter().filter(|row| row.has_evals).take(limit.max(1)) {
             let archive = lock(&self.archive);
             let Some(game) = archive.get_game(&row.game_id)? else {
-                unreachable += 1;
                 report.failed += 1;
                 continue;
             };
-            let before = archive.get_analysis(&row.game_id, None)?;
-            match self.regrade_from_stored_evals(&archive, &game) {
+            let before = archive.get_analysis(&row.game_id, Some(&row.profile_id))?;
+            match self.regrade_from_stored_evals(&archive, &game, Some(&row.profile_id)) {
                 Some(after) => {
                     report.updated += 1;
                     if let Some(before) = before {
@@ -1999,19 +2013,13 @@ impl Backend {
                         }
                     }
                 }
-                None => {
-                    unreachable += 1;
-                    report.skipped += 1;
-                }
+                None => report.failed += 1,
             }
         }
         report.class_deltas.retain(|_, delta| *delta != 0);
-        // Updated games leave the stale list; games that cannot be regraded (no evals) stay in it
-        // and are passed back as `skip` so a caller looping on `remaining` terminates.
-        report.unreachable = skip + unreachable;
-        report.remaining = stale
-            .len()
-            .saturating_sub(report.updated + report.unreachable);
+        // Re-read on every call instead of passing a positional cursor: another process may regrade
+        // or delete a row between batches without making us skip an unrelated game.
+        report.remaining = regradable.saturating_sub(report.updated + report.failed);
         Ok(report)
     }
 
@@ -2742,23 +2750,55 @@ pub(crate) mod tests {
             let archive = lock(&backend.archive);
             let mut stale = archive.get_analysis(&game.id, None).unwrap().unwrap();
             stale.grading.rules_version = "openply-grading-13".to_string();
+            stale.plies[0].class = openply_core::MoveClass::Brilliant;
             archive.put_analysis(&stale).unwrap();
         }
         let status = backend.grading_status().unwrap();
         assert_eq!(status.stale_count, 1);
+        assert_eq!(status.regradable_count, 1);
         assert!(!status.notice_seen);
         assert_eq!(status.oldest_version.as_deref(), Some("openply-grading-13"));
         assert!(!status.notes.is_empty());
 
-        let report = backend.regrade_stale_games(10, 0).unwrap();
-        assert_eq!(
-            (report.updated, report.remaining, report.unreachable),
-            (1, 0, 0)
-        );
+        let report = backend.regrade_stale_games(10).unwrap();
+        assert_eq!((report.updated, report.remaining), (1, 0));
+        assert_eq!(report.changed_plies, 1);
+        assert_eq!(report.class_deltas.get("brilliant"), Some(&-1));
         assert_eq!(backend.grading_status().unwrap().stale_count, 0);
 
         backend.dismiss_grading_notice().unwrap();
         assert!(backend.grading_status().unwrap().notice_seen);
+    }
+
+    #[test]
+    fn stale_games_can_be_regraded_in_multiple_batches() {
+        let (_dir, backend, game) = with_fixture_game();
+        let (mut other_game, mut other_evals) = testing::analysed_fixture();
+        other_game.id = GameId("pgn:second-regrade-game".to_string());
+        other_game.alternate_ids.clear();
+        other_game.external_id = Some("second-regrade-game".to_string());
+        other_game.url = None;
+        other_game.started_at = game.started_at.map(|started| started + 1);
+        other_evals.game_id = other_game.id.clone();
+        let mut other = testing::grade(&other_game, &other_evals);
+        other.grading.rules_version = "openply-grading-13".to_string();
+        {
+            let archive = lock(&backend.archive);
+            let mut first = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            first.grading.rules_version = "openply-grading-13".to_string();
+            archive.put_analysis(&first).unwrap();
+            archive.upsert_game(&other_game).unwrap();
+            archive.put_evals(&other_evals).unwrap();
+            archive.put_analysis(&other).unwrap();
+        }
+        assert_eq!(backend.grading_status().unwrap().stale_count, 2);
+
+        let first = backend.regrade_stale_games(1).unwrap();
+        assert_eq!((first.updated, first.remaining), (1, 1));
+        assert_eq!(backend.grading_status().unwrap().stale_count, 1);
+        let second = backend.regrade_stale_games(1).unwrap();
+        assert_eq!((second.updated, second.remaining), (1, 0));
+        assert_eq!(backend.grading_status().unwrap().stale_count, 0);
     }
 
     #[test]
@@ -2772,12 +2812,44 @@ pub(crate) mod tests {
             archive.upsert_game(&game).unwrap();
             archive.put_analysis(&stale).unwrap();
         }
-        let report = backend.regrade_stale_games(10, 0).unwrap();
-        assert_eq!(
-            (report.updated, report.skipped, report.unreachable),
-            (0, 1, 1)
-        );
+        let status = backend.grading_status().unwrap();
+        assert_eq!((status.stale_count, status.regradable_count), (1, 0));
+        let report = backend.regrade_stale_games(10).unwrap();
+        assert_eq!((report.updated, report.skipped, report.failed), (0, 1, 0));
         assert_eq!(report.remaining, 0);
+    }
+
+    #[test]
+    fn bulk_regrade_uses_the_stale_analysis_profile() {
+        let (_dir, backend, game) = with_fixture_game();
+        {
+            let archive = lock(&backend.archive);
+            let mut other_evals = archive.get_evals(&game.id, None).unwrap().unwrap();
+            other_evals.profile.id = "other-engine".to_string();
+            for position in &mut other_evals.positions {
+                position.depth = 1;
+            }
+            let mut other = testing::grade(&game, &other_evals);
+            // The stale analysis wins best-row ordering even though its own evals are shallower.
+            other.depth = 99;
+            other.grading.rules_version = "openply-grading-13".to_string();
+            archive.put_evals(&other_evals).unwrap();
+            archive.put_analysis(&other).unwrap();
+        }
+        let status = backend.grading_status().unwrap();
+        assert_eq!((status.stale_count, status.regradable_count), (1, 1));
+
+        let report = backend.regrade_stale_games(10).unwrap();
+        assert_eq!((report.updated, report.remaining), (1, 0));
+        let archive = lock(&backend.archive);
+        let regraded = archive
+            .get_analysis(&game.id, Some("other-engine"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(regraded.profile.id, "other-engine");
+        assert_eq!(regraded.grading.rules_version, RULES_VERSION);
+        drop(archive);
+        assert_eq!(backend.grading_status().unwrap().stale_count, 0);
     }
 
     #[test]
