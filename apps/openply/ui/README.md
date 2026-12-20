@@ -23,7 +23,7 @@ Set `OPENPLY_DATA_DIR` to point the app at a scratch archive.
 
 On Analysis, in the Board Editor or on Import, choose **From screenshot / paste image**,
 drop a PNG or JPEG, or paste a clipboard image with Ctrl+V. Use a straight screenshot with
-the whole 8×8 board visible. Recognition works best with flat boards and cburnett pieces.
+the whole 8×8 board visible. Recognition works best with flat boards and cburnett or Merida pieces.
 Unusual themes, arrows, highlights and small boards can confuse it.
 
 Review the pieces in the editor. Click an amber label to substitute the suggested piece
@@ -36,6 +36,13 @@ Image pixels stay in memory. The UI fetches `src/assets/board.onnx` from its own
 first use, checks its SHA-256, and runs a single batch in ONNX Runtime Web. The desktop
 package includes the model and WASM for offline use. If either is unavailable, the editor
 reports that it used local piece templates. See `tools/train-board.py` to rebuild the model.
+
+To measure recognition after `npm ci`, run `python tools/benchmark-board.py` from this
+directory with Pillow and CairoSVG installed. It generates 96 temporary screenshots from
+two positions, two piece sets, four palettes and six sizes per position. Half pass through
+JPEG compression. The score counts an exact board only when detection, all 64 labels and
+orientation agree. These synthetic cases exercise the ONNX path. Run
+`node tools/board-recap-smoke.mjs` after building to check browser import and fallback.
 
 ## Share an Insights recap
 
