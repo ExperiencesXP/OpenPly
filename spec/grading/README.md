@@ -14,7 +14,7 @@ repository imports the other.
 ## Rules the fixtures encode
 
 - **Band edges are upper-bound inclusive** (spec §3.1, chess.com's table overlaps at every seam):
-  Best requires first choice, an exact root tie or the two 8 cp checks in [§3.9](../../docs/review-spec.md#39-near-ties-openply-grading-15).
+  Best requires the first choice or an identical score from the same search.
   `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
   otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
   (`0.60 - 0.58`) does not fall through binary rounding.
@@ -69,7 +69,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-15` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-14` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 

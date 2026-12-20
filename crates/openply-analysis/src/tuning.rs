@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-15`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-14`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -152,8 +152,10 @@ pub struct GradeTuning {
     pub mate_short_moves: f64,
     /// ...and a longer mate from below this many cp is only a Good.
     pub mate_good_below_cp: f64,
-    /// Largest deficit versus PV1 allowed in both the root MultiPV and the after-move
-    /// search for a near tie. Negative disables this rule. Exact root ties are independent.
+    /// A move the engine did not pick is still `Best` when its own after-move score is within this
+    /// many centipawns of the engine line's (search noise; chess.com's own labels show Best on a
+    /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
+    /// "at least as good".
     pub best_raw_tolerance_cp: f64,
     /// `Miss`: the opponent's previous move must have lost at least this much EP for there to be a
     /// chance to miss (a forced mate the mover had counts as one too).
@@ -202,7 +204,7 @@ impl Default for GradeTuning {
             mate_blunder_above_cp: -300.0,
             mate_short_moves: 3.0,
             mate_good_below_cp: -1000.0,
-            best_raw_tolerance_cp: 8.0,
+            best_raw_tolerance_cp: -1.0,
             miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
             decisive_ep: crate::DECISIVE_EP,
             missed_win_ep_after: crate::MISSED_WIN_EP_AFTER,

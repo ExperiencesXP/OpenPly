@@ -8,8 +8,7 @@ export function classPoints(score: Score, rating: number | null): number {
   return 0.85 * logistic(125) + 0.15 * logistic(3300);
 }
 
-// Candidates only have a single stored search or an after-move search. A near tie
-// requires both (openply_analysis::ties_best). An exact stored tie suffices.
+// Only identical scores from the same search can tie the engine's first choice.
 export function sameScore(a: Score, b: Score): boolean {
   return a.kind === b.kind && a.value === b.value;
 }

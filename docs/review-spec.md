@@ -95,7 +95,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
 | Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning); **and** not a recapture; **and** the position before is between 0.37 EP and the decided-position gate (§3.7). A routine check evasion (≥4 legal replies, <0.80 EP, SEE ≤1), a queen-winning capture (SEE ≥9), or a position >0.80 EP whose second-best is >0.50 EP is Best instead. Never punished | no | Critical-only-move phrasing; best arrow shown |
-| Best | star | `#81B64C` | The engine's first choice, an exact same-search tie, or a near tie confirmed in both searches (§3.9). | no | Usually silent |
+| Best | star | `#81B64C` | The engine's first choice, or an exact same-search tie (§3.9). | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise has a floor at the last retained line. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
 | Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) | no | Shows the opening name and line |
@@ -412,7 +412,7 @@ kept behind `miss_give_back_enabled` and off: it explains few of chess.com's Mis
 a forced mate into a clearly worse position is a Blunder in chess.com's labels (15 of 15 below −600
 cp), so the Miss rule skips it (`MateChange::Lost`).
 
-**Best by raw score (grading-6, updated in §3.9).** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
+**Best by raw score (grading-6, revisited in §3.9).** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
 engine" tie (`best_raw_tolerance_cp`, off) fixes one ply of spec/parity and breaks another (exd4,
 Excellent in chess.com's review): net zero, so it stays off. `Best` remains the engine's first choice
 or an identically scored move of the same search.
@@ -497,28 +497,26 @@ says.
 
 ---
 
-### 3.9 Near ties (`openply-grading-15`)
+### 3.9 Candidate explanations and retries
 
-Keep the grading-14 classification curve (125 cp core, 3300 cp tail, rating conditioning
-0.07), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules. The first choice
-and exact same-search ties keep their existing treatment. For another move to tie for
-Best, both its score in the original MultiPV and its evaluation from the position after
-the move must be at most 8 cp behind the original first choice. Compare all three scores
-from the mover's perspective. The tolerance only applies to centipawn scores.
+Review keeps the grading-14 classification curve (125 cp core, 3300 cp tail, rating
+conditioning 0.07), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules.
+Only the engine choice and exact ties in the same search qualify for Best.
+The proposed grading-15 bands reduced Blunder recall and Inaccuracy F1. Requiring
+two searches within 8 cp retained those scores but failed the calibration floor.
 
-A move absent from MultiPV cannot earn this tie. Neither can a mate transition.
 In the real 448-rated fixture, 12.Nxd5+ forces mate in 10. After 12.Bxd5 White still
 has +19.11 but loses 0.028 classification EP, so the move is Good.
 
 Why Not and Your Mistakes use the same plain bands and rating curve as Review. A
-single cached search can establish an exact tie. A near tie needs both searches.
+single cached search can establish an exact tie.
 Why Not keeps its displayed point comparisons on the display curve and uses the
 classification curve for the label and refutation. Only the literal top move gets
 the top-choice arrow. Review can override the plain band with Book, Forced, Brilliant,
 Great, Miss or mate rules. Retries reuse the original and best-move grades, apply
 their own mate rules to alternatives, and check improvement against stored loss.
 
-See the [development ablations and evaluation protocol](grading-15.md).
+See the [development experiments and final evaluation](grading-15.md).
 
 ## 4. The coach
 

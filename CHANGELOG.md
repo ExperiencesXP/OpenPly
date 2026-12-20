@@ -15,10 +15,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   through GitHub. Each is verified against GitHub's published SHA-256, and its executable digest
   is recorded at install.
 
-### Changed
-- **Move grading (`openply-grading-15`)** now accepts close alternatives as Best when
-  both engine searches put them within 8 centipawns of the top move. Existing loss
-  bands stay in place. Why Not and Your Mistakes use Review's rating-adjusted curve.
+### Fixed
+- **Why Not** now grades alternatives with Review's rating-adjusted curve while
+  keeping the displayed win probabilities. **Your Mistakes** uses the same loss
+  bands and still checks whether a retry actually improves the stored loss.
 
 ## [0.2.0-1] - 2026-12-20
 
