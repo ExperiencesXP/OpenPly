@@ -1418,7 +1418,10 @@ impl Archive {
 
     /// Games whose best stored analysis (the row [`Self::get_analysis`] and Insights read) was
     /// graded under a `rules_version` other than `current_rules_version`, newest games first.
-    pub fn list_stale_analyses(&self, current_rules_version: &str) -> Result<Vec<StaleAnalysisRow>> {
+    pub fn list_stale_analyses(
+        &self,
+        current_rules_version: &str,
+    ) -> Result<Vec<StaleAnalysisRow>> {
         let sql = format!(
             "SELECT a.game_id, a.profile_id,
                     COALESCE(json_extract(a.json, '$.grading.rules_version'), '') AS rules_version

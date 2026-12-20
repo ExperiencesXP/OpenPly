@@ -116,9 +116,7 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
         12,
         "openply-grading-12",
         "Expanded opening theory",
-        &[
-            "Marks Book moves across the expanded opening book and its playable continuations.",
-        ],
+        &["Marks Book moves across the expanded opening book and its playable continuations."],
     ),
     (
         11,
@@ -131,7 +129,10 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
 ];
 
 fn parse_grading_number(version: &str) -> Option<u32> {
-    version.strip_prefix("openply-grading-")?.parse::<u32>().ok()
+    version
+        .strip_prefix("openply-grading-")?
+        .parse::<u32>()
+        .ok()
 }
 
 /// Plain-English release notes for every grading version newer than `oldest_version` (newest

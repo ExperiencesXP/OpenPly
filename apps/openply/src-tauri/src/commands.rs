@@ -2009,7 +2009,9 @@ impl Backend {
         // Updated games leave the stale list; games that cannot be regraded (no evals) stay in it
         // and are passed back as `skip` so a caller looping on `remaining` terminates.
         report.unreachable = skip + unreachable;
-        report.remaining = stale.len().saturating_sub(report.updated + report.unreachable);
+        report.remaining = stale
+            .len()
+            .saturating_sub(report.updated + report.unreachable);
         Ok(report)
     }
 
@@ -2748,7 +2750,10 @@ pub(crate) mod tests {
         assert!(!status.notes.is_empty());
 
         let report = backend.regrade_stale_games(10, 0).unwrap();
-        assert_eq!((report.updated, report.remaining, report.unreachable), (1, 0, 0));
+        assert_eq!(
+            (report.updated, report.remaining, report.unreachable),
+            (1, 0, 0)
+        );
         assert_eq!(backend.grading_status().unwrap().stale_count, 0);
 
         backend.dismiss_grading_notice().unwrap();
@@ -2767,7 +2772,10 @@ pub(crate) mod tests {
             archive.put_analysis(&stale).unwrap();
         }
         let report = backend.regrade_stale_games(10, 0).unwrap();
-        assert_eq!((report.updated, report.skipped, report.unreachable), (0, 1, 1));
+        assert_eq!(
+            (report.updated, report.skipped, report.unreachable),
+            (0, 1, 1)
+        );
         assert_eq!(report.remaining, 0);
     }
 

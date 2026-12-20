@@ -43,6 +43,7 @@ export function openGradingUpdateModal(
         </footer>
       </div>`;
     const q = <T extends HTMLElement>(sel: string) => scrim.querySelector<T>(sel) as T;
+    const dialog = q('.modal');
     const later = q<HTMLButtonElement>('#guLater');
     const update = q<HTMLButtonElement>('#guUpdate');
     const bar = q<HTMLProgressElement>('#guBar');
@@ -67,11 +68,29 @@ export function openGradingUpdateModal(
         e.preventDefault();
         e.stopPropagation();
         void dismiss().then(() => close('later'));
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')].filter(
+        (el) => el.offsetParent !== null,
+      );
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     scrim.addEventListener('keydown', onKey);
-    later.addEventListener('click', () => void dismiss().then(() => close('later')));
-    update.addEventListener('click', async () => {
+    scrim.addEventListener('mousedown', (e) => {
+      if (e.target === scrim && !busy) void dismiss().then(() => close('later'));
+    });
+    later.onclick = () => void dismiss().then(() => close('later'));
+    update.onclick = async () => {
       busy = true;
       later.disabled = true;
       update.disabled = true;
@@ -101,8 +120,8 @@ export function openGradingUpdateModal(
       } finally {
         busy = false;
       }
-    });
+    };
     document.body.appendChild(scrim);
-    update.focus();
+    dialog.focus();
   });
 }
