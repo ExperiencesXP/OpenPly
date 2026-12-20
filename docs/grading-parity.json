@@ -1,14 +1,14 @@
 {
-  "commit": "2f0c9e375ffa2dcc0191dbdee2111953046c9320",
+  "commit": "705b554849ccf9e0bc5c3b923c1c9e7a41c37b82",
   "grading_inputs_modified": false,
-  "rules_version": "openply-grading-13",
+  "rules_version": "openply-grading-14",
   "sha256": {
     "chesscom-reference-games.json": "15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09",
     "real-brilliant-cases.json": "c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7",
     "obf-heldout-games.json.gz": "be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba",
-    "great-only-move-corpus.json": "e0f932c51762a024f7edb2aaca8efcb1f7c9e2b61835cf467cb59f6a351cdfbd",
+    "great-only-move-corpus.json": "70e015afc034615a91762fc2a3589651d8f6ad64209540966636fc656625115c",
     "chesscom-parity-kjsdiweh.json": "4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402",
-    "chesscom-reference-labels.json": "cbd95ff56061434bf5287e964b02ad13c7707516ba70d4bf3ffa89011731e2e2"
+    "chesscom-reference-labels.json": "7dda0fc5b90f013c83756f4e5b92fd478d833cd7f5b1c5b4e1fb011c6b1670a7"
   },
   "engines": {
     "missed-brilliant-bxf7": {
@@ -665,7 +665,7 @@
       "depth": 20,
       "fen": "rn1qk1nr/pb4bp/6p1/1pp1Pp2/8/1BN2NB1/PPP2PPP/R2QK2R w KQkq - 0 13",
       "ply": 25,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Bf7+",
       "expected": "brilliant",
       "source": "chessigma"
@@ -924,8 +924,10 @@
     },
     {
       "case": "obf-heldout-001",
+      "depth": 18,
+      "fen": "r2q2k1/pb3Rb1/1pn3pp/2pn4/4p2Q/1B1P4/PPP3PP/R1B3K1 w - - 0 16",
       "ply": 31,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxg7+",
       "expected": "best",
       "source": "chesscom"
@@ -1841,7 +1843,7 @@
       "depth": 18,
       "fen": "r3r1k1/pp1q1pp1/2np3p/3np3/P7/1P1P1NP1/1BPQRPK1/R7 b - - 2 18",
       "ply": 36,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Nf4+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -2179,7 +2181,7 @@
       "depth": 18,
       "fen": "r4rk1/ppp2ppp/5n2/1B6/1b1P2b1/2N5/PPPB1PqP/R1Q1KR2 b Q - 3 11",
       "ply": 22,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rfe8+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -2735,7 +2737,7 @@
       "depth": 18,
       "fen": "1q1r1k2/p1nRp1bp/bp2Ppp1/8/2N5/1P4P1/PB2QPBP/6K1 w - - 4 24",
       "ply": 47,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -2857,7 +2859,7 @@
       "depth": 18,
       "fen": "rnbqkbnr/pp2pppp/2p5/8/3pP3/2N2Q2/PPPP1PPP/R1B1KBNR w KQkq - 0 4",
       "ply": 7,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bc4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -3083,7 +3085,7 @@
       "depth": 18,
       "fen": "r1b2rk1/pp5p/1n1bp1p1/2p5/3p2n1/1B1P1NN1/PPPB2PP/4RRK1 w - - 6 18",
       "ply": 35,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -3989,7 +3991,7 @@
       "depth": 18,
       "fen": "r3k2r/pb3qb1/2np4/3Q3p/1p2P2P/5N2/PP2N3/R1B1K1R1 w Qkq - 0 21",
       "ply": 41,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxg7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -4023,7 +4025,7 @@
       "depth": 18,
       "fen": "r3k2r/pb3q2/2np4/3Q2Bp/1p2P2P/5N2/PP2N3/R3K3 w Qkq - 2 23",
       "ply": 45,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxd6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -4041,7 +4043,7 @@
       "depth": 18,
       "fen": "r3k2r/pb6/2nQ4/6Bp/1p2P2P/5q2/PP2N3/R3K3 w Qkq - 0 24",
       "ply": 47,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "O-O-O",
       "expected": "brilliant",
       "source": "chesscom"
@@ -4531,7 +4533,7 @@
       "depth": 18,
       "fen": "r3r1k1/1b1q4/p2N2p1/1pP2p1p/1P1b3P/N2B1PP1/P1Q4K/5R2 w - - 2 26",
       "ply": 51,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Naxb5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -4677,7 +4679,7 @@
       "depth": 18,
       "fen": "r1bqkb1r/pppp3p/2n3pn/4N2Q/2B1pP2/8/PPPP2PP/RNB1K2R w KQkq - 0 7",
       "ply": 13,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxg6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -5719,7 +5721,7 @@
       "depth": 18,
       "fen": "2r2rk1/6pp/1p2p3/2qb4/2pN4/4QP2/1PP3PP/R3R1K1 w - - 0 23",
       "ply": 45,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Nxe6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -6715,7 +6717,7 @@
       "depth": 18,
       "fen": "5rk1/2p5/p3qBp1/2pp3P/P4QP1/1P6/2b2R2/6K1 b - - 0 34",
       "ply": 68,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "d4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -6890,10 +6892,8 @@
     },
     {
       "case": "obf-heldout-011",
-      "depth": 18,
-      "fen": "8/2p2r2/p4Bk1/2p3P1/P7/1P6/2bp1K2/7R b - - 3 45",
       "ply": 90,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "d1=Q",
       "expected": "best",
       "source": "chesscom"
@@ -7575,7 +7575,7 @@
       "depth": 18,
       "fen": "2rr2k1/p2q2p1/2pPp3/4Qn1p/7P/5BP1/P4P2/2RR2K1 w - - 1 34",
       "ply": 67,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxc6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -8321,7 +8321,7 @@
       "depth": 18,
       "fen": "2r1r1k1/pp2q1bp/2n1p1p1/2p2p2/2P2N1P/1P2P1P1/P3QPBK/2RR4 w - - 2 24",
       "ply": 47,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxe6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -8787,7 +8787,7 @@
       "depth": 18,
       "fen": "2kr2nr/pp2ppb1/2np2p1/5q2/Q2P2b1/2P2NP1/PP1N1P2/R1B1R1KB b - - 4 15",
       "ply": 30,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh1+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -8946,10 +8946,8 @@
     },
     {
       "case": "obf-heldout-014",
-      "depth": 18,
-      "fen": "2k4r/pp1q1pb1/2np1np1/6P1/3P4/2P1BQ2/PP6/R3R1K1 b - - 0 25",
       "ply": 50,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rh3",
       "expected": "best",
       "source": "chesscom"
@@ -9614,8 +9612,10 @@
     },
     {
       "case": "obf-heldout-016",
+      "depth": 18,
+      "fen": "3rr1k1/pp2q1pp/2pB1pb1/2P5/1P1N4/2QpP3/P4PPP/5RK1 b - - 1 22",
       "ply": 44,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxd6",
       "expected": "inaccuracy",
       "source": "chesscom"
@@ -10374,8 +10374,10 @@
     },
     {
       "case": "obf-heldout-017",
+      "depth": 18,
+      "fen": "1r3rk1/Q1p3pp/P1p1bp2/4p3/4Pn1N/1P1P2qP/2PN2P1/R4RK1 w - - 3 20",
       "ply": 39,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Rxf4",
       "expected": "great",
       "source": "chesscom"
@@ -10832,10 +10834,8 @@
     },
     {
       "case": "obf-heldout-017",
-      "depth": 18,
-      "fen": "6k1/2p3pp/6r1/8/5K2/5Np1/6P1/8 b - - 5 48",
       "ply": 96,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rf6+",
       "expected": "best",
       "source": "chesscom"
@@ -10850,8 +10850,10 @@
     },
     {
       "case": "obf-heldout-017",
+      "depth": 18,
+      "fen": "6k1/2p3pp/5r2/8/6K1/5Np1/6P1/8 b - - 7 49",
       "ply": 98,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf3",
       "expected": "best",
       "source": "chesscom"
@@ -11445,7 +11447,7 @@
       "depth": 18,
       "fen": "1r1r2k1/4bppb/n1pq3p/p1p1pPP1/P1PpP2P/1P1P1N2/4Q1B1/1RB2RK1 w - - 1 26",
       "ply": 51,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxe5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -11478,8 +11480,10 @@
     },
     {
       "case": "obf-heldout-018",
+      "depth": 18,
+      "fen": "1r1r2k1/5ppb/n1pq4/p1p1NPb1/P1PpP3/1P1P4/4Q1B1/1RB2RK1 w - - 0 28",
       "ply": 55,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Nxf7",
       "expected": "excellent",
       "source": "chesscom"
@@ -11689,7 +11693,7 @@
       "depth": 18,
       "fen": "4q1k1/4rr1b/2p2Pp1/p1p1P3/P1Pp1Q2/1P1P2RB/7K/6R1 w - - 1 41",
       "ply": 81,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxg6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -11720,10 +11724,8 @@
     },
     {
       "case": "obf-heldout-018",
-      "depth": 18,
-      "fen": "5q1k/4rr1b/2p2P2/p1p1P1R1/P1Pp1Q2/1P1P3B/7K/6R1 w - - 3 43",
       "ply": 85,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "fxe7",
       "expected": "best",
       "source": "chesscom"
@@ -13057,7 +13059,7 @@
       "depth": 18,
       "fen": "r1kr4/3p1Q2/qpnBp3/6p1/8/8/P4PPP/2R1R1K1 w - - 1 30",
       "ply": 59,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxc6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -13563,7 +13565,7 @@
       "depth": 18,
       "fen": "2r4k/1b1p1p2/p3pPp1/1p3qNp/3n1P1Q/1B4R1/PP4PP/7K w - - 0 27",
       "ply": 53,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Qxh5+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -14185,7 +14187,7 @@
       "depth": 18,
       "fen": "rn1qk2r/pp2bppp/2p1pn2/5bN1/2BP4/2N1P3/PPP3PP/R1BQ1RK1 w kq - 2 9",
       "ply": 17,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -14416,8 +14418,10 @@
     },
     {
       "case": "obf-heldout-023",
+      "depth": 18,
+      "fen": "2k2r2/pp2bNpp/2p2n2/5P2/2BP3q/8/PPP1KN2/3R4 b - - 2 23",
       "ply": 46,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bd6",
       "expected": "excellent",
       "source": "chesscom"
@@ -15043,7 +15047,7 @@
       "depth": 18,
       "fen": "3r2k1/1b3r1p/1q3ppB/pBnnp3/Pp3N2/6QP/1PP2PP1/3RR1K1 w - - 0 26",
       "ply": 51,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxg6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -15365,7 +15369,7 @@
       "depth": 18,
       "fen": "3rr1k1/ppp1q1pp/2n5/8/1P6/P1B2B2/1Q3PPP/2R3K1 b - - 0 20",
       "ply": 40,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nd4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -15743,7 +15747,7 @@
       "depth": 18,
       "fen": "rq1r2k1/pp1P1pbp/2n3p1/2B2pN1/5P1P/8/PPQ3P1/3R1RK1 w - - 1 23",
       "ply": 45,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxf7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -15993,7 +15997,7 @@
       "depth": 18,
       "fen": "r2qk2r/pp1n1pp1/2pbpnp1/6N1/2BP4/8/PPP1QPPP/R1B1K2R w KQkq - 0 11",
       "ply": 21,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxf7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -17181,7 +17185,7 @@
       "depth": 18,
       "fen": "r1bqr1k1/pppn1ppp/2nbp3/3pN3/3P1B2/2PBP3/PP1N1PPP/R2QK2R w KQ - 5 9",
       "ply": 17,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -18599,7 +18603,7 @@
       "depth": 18,
       "fen": "r2qrbk1/pppn1pp1/3p1n1p/3P4/3N1B2/P7/BPP2PPP/R2QR1K1 w - - 5 15",
       "ply": 29,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Ne6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -19393,7 +19397,7 @@
       "depth": 18,
       "fen": "r1bqr1k1/pp1n2p1/2p1p2p/3nP2Q/8/3B4/PPP2PPP/R1B1R1K1 w - - 3 14",
       "ply": 27,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -19411,7 +19415,7 @@
       "depth": 18,
       "fen": "r1b1r1k1/pp1nq1p1/2p1p2B/3nP2Q/8/3B4/PPP2PPP/R3R1K1 w - - 1 15",
       "ply": 29,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Bxg7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -21419,7 +21423,7 @@
       "depth": 18,
       "fen": "7k/1N2b3/4b2p/P1p3pP/4pp2/2P1N3/1P3PP1/6K1 w - - 0 46",
       "ply": 91,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "a6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -21725,7 +21729,7 @@
       "depth": 18,
       "fen": "3r2k1/1bp2pbp/pp4p1/3n4/P7/2P4P/1PB2PP1/R1B1N1K1 b - - 0 19",
       "ply": 38,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxc3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -22463,7 +22467,7 @@
       "depth": 18,
       "fen": "2kr1b1r/ppp2ppp/2n1b3/q3P3/2p5/P3P1B1/1PQN1PPP/2KR1B1R b - - 2 13",
       "ply": 26,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bxa3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -22561,7 +22565,7 @@
       "depth": 18,
       "fen": "2kr4/ppp2ppp/4b3/2q1P3/1np5/2N1P1B1/1Q3PPP/2K2B1R b - - 4 19",
       "ply": 38,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rd3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -22579,7 +22583,7 @@
       "depth": 18,
       "fen": "2k5/ppp2ppp/4b3/2q1P3/1np5/2NrP1B1/1Q3PPP/1K3B1R b - - 6 20",
       "ply": 40,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxc3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -23101,7 +23105,7 @@
       "depth": 18,
       "fen": "r4rk1/1p1b2p1/p2qpnQp/3p2p1/3P4/2P3N1/PP2RPBP/4R1K1 w - - 1 23",
       "ply": 45,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nf5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -23135,7 +23139,7 @@
       "depth": 18,
       "fen": "r3nrk1/1p1bR1p1/p2q2Qp/3p1pp1/3P4/2P5/PP3PBP/4R1K1 w - - 2 25",
       "ply": 49,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxg7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -23801,7 +23805,7 @@
       "depth": 18,
       "fen": "2k3rr/ppp2p2/2p1bq2/8/1PP1P1p1/P5Pp/4QP1P/1B1R1RK1 b - - 0 23",
       "ply": 46,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxc4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -24600,10 +24604,8 @@
     },
     {
       "case": "obf-heldout-039",
-      "depth": 18,
-      "fen": "r2qk2r/3nppb1/p5pp/1p1P4/3BB1PP/2Q2P1N/P1P5/1K1R4 b kq - 0 20",
       "ply": 40,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rc8",
       "expected": "great",
       "source": "chesscom"
@@ -25100,10 +25102,8 @@
     },
     {
       "case": "obf-heldout-040",
-      "depth": 18,
-      "fen": "2k3r1/1p2bNpp/p1p5/8/4nB2/1r6/1P3PPP/2R1R1K1 b - - 1 22",
       "ply": 44,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rf8",
       "expected": "best",
       "source": "chesscom"
@@ -25281,7 +25281,7 @@
       "depth": 18,
       "fen": "2kBR1R1/1p1r4/2p4p/8/8/6P1/p4PKP/1r6 b - - 0 33",
       "ply": 66,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxd8",
       "expected": "brilliant",
       "source": "chesscom"
@@ -25536,10 +25536,8 @@
     },
     {
       "case": "obf-heldout-040",
-      "depth": 18,
-      "fen": "6Rr/7P/6P1/8/1p6/1kp5/5PK1/8 b - - 1 49",
       "ply": 98,
-      "predicted": "brilliant",
+      "predicted": "great",
       "san": "c2",
       "expected": "great",
       "source": "chesscom"
@@ -26410,8 +26408,10 @@
     },
     {
       "case": "obf-heldout-041",
+      "depth": 18,
+      "fen": "1q2Br1k/6p1/p3pr1p/1p2b3/2nP4/P2Q1N2/1P4PP/R3R2K b - - 0 32",
       "ply": 64,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh2",
       "expected": "best",
       "source": "chesscom"
@@ -26429,7 +26429,7 @@
       "depth": 18,
       "fen": "1q3r1k/6p1/p3pr1p/1B6/2nP4/P2Q1N2/1P4Pb/R3R2K b - - 0 33",
       "ply": 66,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -28885,7 +28885,7 @@
       "depth": 18,
       "fen": "3r3r/pk2bp2/Np2bp2/nP1p2p1/P2P4/2N1P1P1/2R2PB1/1R4K1 w - - 5 28",
       "ply": 55,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -29092,8 +29092,10 @@
     },
     {
       "case": "obf-heldout-045",
+      "depth": 18,
+      "fen": "2r4r/pkN5/1p1P1R2/1P6/P5p1/4PnP1/5PK1/1R6 w - - 3 41",
       "ply": 81,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxf3",
       "expected": "excellent",
       "source": "chesscom"
@@ -30731,7 +30733,7 @@
       "depth": 18,
       "fen": "2r2rk1/4Rppp/p2p4/1pnQ4/3N1P2/P1Bq4/1P1p2PP/5RK1 b - - 0 25",
       "ply": 50,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxf1+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -31077,7 +31079,7 @@
       "depth": 18,
       "fen": "r2q1rk1/1b1nppb1/2p3pp/1p1p2B1/p2PP3/N1P3P1/PPQ2PBP/3RR1K1 w - - 0 16",
       "ply": 31,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "exd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -31764,8 +31766,10 @@
     },
     {
       "case": "obf-heldout-048",
+      "depth": 18,
+      "fen": "8/5R2/3K2p1/3P1b2/p1k2P1P/8/1P6/8 w - - 1 59",
       "ply": 117,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf5",
       "expected": "best",
       "source": "chesscom"
@@ -32455,7 +32459,7 @@
       "depth": 18,
       "fen": "2r3k1/2q3pp/QB2p3/N2b1p2/8/7P/3n2P1/1R4K1 b - - 2 31",
       "ply": 62,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nf3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -33536,10 +33540,8 @@
     },
     {
       "case": "obf-heldout-051",
-      "depth": 18,
-      "fen": "2r1r1k1/1R3p1p/pp2p1p1/4b3/nPP5/B5PP/P3NP2/3R2K1 w - - 0 30",
       "ply": 59,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rdd7",
       "expected": "best",
       "source": "chesscom"
@@ -34383,7 +34385,7 @@
       "depth": 18,
       "fen": "2r1nk2/1bq3b1/pp2Pp2/4pN2/2p1p2Q/P1P3RP/1PBr1PP1/R5K1 w - - 4 28",
       "ply": 55,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxg7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -35017,7 +35019,7 @@
       "depth": 18,
       "fen": "r4r1k/4qpb1/2p1b1Pp/2n1p3/p1B1P3/2P2NN1/PP1Q2P1/2K2R1R w - - 1 24",
       "ply": 47,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -35219,7 +35221,7 @@
       "depth": 18,
       "fen": "r2q1rk1/pp1bbpp1/2n1pn1p/6B1/3P4/2NB1N2/PP1Q1PPP/R3R1K1 w - - 0 13",
       "ply": 25,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -35517,7 +35519,7 @@
       "depth": 18,
       "fen": "rn1q1b1r/pp4pk/5n1p/2p2b2/2B4P/5N2/PP2QPP1/R1B1K2R w KQ - 1 15",
       "ply": 29,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Ng5+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -36279,7 +36281,7 @@
       "depth": 18,
       "fen": "8/1p1rr3/pRp1bk2/P1Pp1p1p/3P2pP/2KBP1P1/1R3P2/8 w - - 23 47",
       "ply": 93,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxa6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -36736,8 +36738,10 @@
     },
     {
       "case": "obf-heldout-057",
+      "depth": 18,
+      "fen": "2r2rk1/1pR2ppp/p2p1q2/3B1P1Q/P7/5P2/1b5P/4R2K w - - 2 26",
       "ply": 51,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Bxf7+",
       "expected": "excellent",
       "source": "chesscom"
@@ -37319,7 +37323,7 @@
       "depth": 18,
       "fen": "r2r4/1pn2pk1/pN3bp1/1qB1pR2/8/1BR3Q1/PP4PP/6K1 w - - 1 29",
       "ply": 57,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -37633,7 +37637,7 @@
       "depth": 18,
       "fen": "r1bq1r1k/1p1nb1p1/p3p2p/3pPp1Q/7P/P2BBN2/1P3PP1/2R2RK1 w - f6 0 19",
       "ply": 37,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -37901,7 +37905,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/p3bp1p/1pn1p1p1/2ppP1Nn/3P4/2PB2B1/PP1N1PPP/R2QK2R w KQ - 0 12",
       "ply": 23,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nxh7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -37983,7 +37987,7 @@
       "depth": 18,
       "fen": "r1bq2kr/p3bp1N/1pn1p1pQ/2ppP3/3P4/2PB2P1/PP1N1PP1/R3K2R w KQ - 7 17",
       "ply": 33,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxg6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -38297,7 +38301,7 @@
       "depth": 18,
       "fen": "r5k1/1bqnrppp/1p1bpn2/2p1N1N1/3P3P/p1PB2R1/PP1BQPP1/1K2R3 w - - 0 18",
       "ply": 35,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxh7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -38589,7 +38593,7 @@
       "depth": 18,
       "fen": "r1bqr1k1/pppn1ppp/2nbp3/3pN3/3P1B2/3BP3/PPPN1PPP/R2Q1RK1 w - - 11 9",
       "ply": 17,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -39191,7 +39195,7 @@
       "depth": 18,
       "fen": "r2qkb1r/1b1pnppp/p1n1p3/1p6/4PB2/2N1QN2/PPP2PPP/2KR1B1R w kq - 6 9",
       "ply": 17,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxb5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -39798,10 +39802,8 @@
     },
     {
       "case": "obf-heldout-064",
-      "depth": 18,
-      "fen": "2k2r2/1p6/2p1R3/p4PpB/3Rn3/2P1r3/P1P5/2K5 b - - 5 34",
       "ply": 68,
-      "predicted": "brilliant",
+      "predicted": "great",
       "san": "Rh3",
       "expected": "great",
       "source": "chesscom"
@@ -40285,7 +40287,7 @@
       "depth": 18,
       "fen": "2r1k2r/3n1pb1/pq2p1p1/1p1pP3/3N1P1p/P2Q1KP1/1PP1N2P/3R3R b k - 7 24",
       "ply": 48,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxe5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -40527,7 +40529,7 @@
       "depth": 18,
       "fen": "2r5/8/p3pk2/1p1p4/3Nn2q/P2KQ3/1PP2r2/3R2R1 b - - 8 39",
       "ply": 78,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rc3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -40833,7 +40835,7 @@
       "depth": 18,
       "fen": "r4rk1/p2p2p1/1pn1p2p/2p1P3/2P5/3P1B2/P4PPP/R4RK1 b - - 0 18",
       "ply": 36,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxf3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -41651,7 +41653,7 @@
       "depth": 18,
       "fen": "rnb2rk1/pp1n2pp/3qpp2/2ppN3/3P1P2/2PBP3/PP1N2PP/R2QK2R w KQ - 0 11",
       "ply": 21,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Qh5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -42820,8 +42822,10 @@
     },
     {
       "case": "obf-heldout-069",
+      "depth": 18,
+      "fen": "r2q1rk1/pp3pp1/1b3n1p/2p1nP2/3p4/P1N1BP2/BPPQ2PP/2KR3R w - - 0 15",
       "ply": 29,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "great",
       "source": "chesscom"
@@ -42932,10 +42936,8 @@
     },
     {
       "case": "obf-heldout-069",
-      "depth": 18,
-      "fen": "r5rk/pp3p1n/1bq5/2pN1P1Q/3p1P2/P7/BPP3PP/2KR3R w - - 5 22",
       "ply": 43,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rd3",
       "expected": "best",
       "source": "chesscom"
@@ -43475,7 +43477,7 @@
       "depth": 18,
       "fen": "r4rk1/pp4np/1n1q2p1/4p3/6bN/1P1BP3/PBQP1P2/R3K2R w KQ - 0 20",
       "ply": 39,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxg6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -44293,7 +44295,7 @@
       "depth": 18,
       "fen": "3r4/8/1ppPN2p/2Pknpp1/1P6/4R1PP/3K4/8 w - - 6 42",
       "ply": 83,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe5+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -44471,7 +44473,7 @@
       "depth": 18,
       "fen": "2kr3r/ppp2ppp/2nb4/7q/6n1/5NP1/PPPPBP2/RNBQR1K1 b - - 0 11",
       "ply": 22,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxg3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -45073,7 +45075,7 @@
       "depth": 18,
       "fen": "3rr1k1/ppp3pp/1b6/3q1p2/3n1Q2/3PBP2/PPP4P/2RK2NR b - - 2 17",
       "ply": 34,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxe3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -45939,7 +45941,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/pp1nbpp1/2p1pn1p/8/3P3Q/2NB1N2/PPP3PP/R1B2RK1 w - - 0 11",
       "ply": 21,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -46615,7 +46617,7 @@
       "depth": 18,
       "fen": "r3rbk1/3q1p2/1pN3p1/pPpP3p/P1P4P/3BB1P1/2Q2PK1/8 b - - 1 36",
       "ply": 72,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -47297,7 +47299,7 @@
       "depth": 18,
       "fen": "2rq1rk1/1p2bpp1/7p/pNPpNp2/P2P1B2/1P6/3Q1PPP/4R1K1 w - - 0 23",
       "ply": 45,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -47880,8 +47882,10 @@
     },
     {
       "case": "obf-heldout-077",
+      "depth": 18,
+      "fen": "2r1r1k1/n4ppp/b3p3/p1npB3/8/P3PP2/1P3KPP/2RQ3R w - - 8 23",
       "ply": 45,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxc5",
       "expected": "excellent",
       "source": "chesscom"
@@ -47899,7 +47903,7 @@
       "depth": 18,
       "fen": "4r1k1/n4ppp/b3p3/p1rpB3/8/P3PP2/1P3KPP/3Q3R w - - 0 24",
       "ply": 47,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Bxg7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -48493,7 +48497,7 @@
       "depth": 18,
       "fen": "4r1k1/1p1q1pp1/3b1nbp/3P1n2/1pPNp3/r3B1PP/1R1NQPBK/5R2 b - - 2 23",
       "ply": 46,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -49041,7 +49045,7 @@
       "depth": 18,
       "fen": "5k1r/1b2rp2/1p3Nn1/p3n1Q1/3p4/PB1P3P/1PP3P1/6K1 b - - 1 33",
       "ply": 66,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -49715,7 +49719,7 @@
       "depth": 18,
       "fen": "1r4k1/3bbppp/3p1n2/q3pP2/Np6/1P1B3Q/PBr3PP/3R1R1K b - - 5 25",
       "ply": 50,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxb2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -49954,10 +49958,8 @@
     },
     {
       "case": "obf-heldout-080",
-      "depth": 18,
-      "fen": "4r1k1/5pp1/1q3n1p/3p1Pb1/1p5P/1P2p1Q1/6P1/1B1RR2K b - - 0 40",
       "ply": 80,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "e2",
       "expected": "great",
       "source": "chesscom"
@@ -50052,10 +50054,8 @@
     },
     {
       "case": "obf-heldout-080",
-      "depth": 18,
-      "fen": "6k1/5pp1/5n2/3p1PQ1/1p6/1P2r3/3q2P1/1B3R1K b - - 6 46",
       "ply": 92,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rh3+",
       "expected": "best",
       "source": "chesscom"
@@ -50641,7 +50641,7 @@
       "depth": 18,
       "fen": "6r1/1prn1p2/p2npk1p/P2p1p2/3P1N1P/R1P2BP1/1P3P2/1R3K2 w - - 16 36",
       "ply": 71,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -52131,7 +52131,7 @@
       "depth": 18,
       "fen": "1r2kb1r/3b2p1/p2Ppn2/q1p1p1Bp/1pP4P/5R2/PP1QB1P1/1NKR4 w k - 0 21",
       "ply": 41,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -52607,7 +52607,7 @@
       "depth": 18,
       "fen": "r4k2/ppnq1rp1/7p/3pPN2/2pP4/2P1P1Q1/PP5P/5RRK w - - 1 26",
       "ply": 51,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -53867,7 +53867,7 @@
       "depth": 18,
       "fen": "r5k1/2r2p1p/p2R2pB/b7/8/8/5PPP/1R4K1 w - - 0 32",
       "ply": 63,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxa6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -54149,7 +54149,7 @@
       "depth": 18,
       "fen": "r3k1r1/pppb1p2/4pBqp/2p5/4P2Q/5N2/P1P2PP1/2KR1B2 w q - 0 18",
       "ply": 35,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxd7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -54654,10 +54654,8 @@
     },
     {
       "case": "obf-heldout-087",
-      "depth": 18,
-      "fen": "4qk2/p3n2Q/2n1p2p/6p1/3p4/2PB1PB1/P4P1P/5RK1 w - - 3 27",
       "ply": 53,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Re1",
       "expected": "excellent",
       "source": "chesscom"
@@ -54704,8 +54702,10 @@
     },
     {
       "case": "obf-heldout-087",
+      "depth": 18,
+      "fen": "5kn1/p3nq1Q/3BR2p/6p1/3p4/2PB1P2/P4P1P/6K1 w - - 1 30",
       "ply": 59,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe7",
       "expected": "best",
       "source": "chesscom"
@@ -55235,7 +55235,7 @@
       "depth": 18,
       "fen": "1r4k1/2p2ppb/7p/7P/1rpq2P1/pPQP4/P2R1P2/1KR2B2 b - - 1 28",
       "ply": 56,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxb3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -56319,7 +56319,7 @@
       "depth": 18,
       "fen": "r6r/2nk1NpP/4p3/1p2P3/p1pP4/7R/5P2/1R4K1 b - - 0 37",
       "ply": 74,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Kc6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -57041,7 +57041,7 @@
       "depth": 18,
       "fen": "1nkr3r/ppp5/4p1q1/1PP2pb1/3P2R1/4P3/P3N1PN/RQ4K1 b - - 0 24",
       "ply": 48,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxh2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -57296,8 +57296,10 @@
     },
     {
       "case": "obf-heldout-092",
+      "depth": 18,
+      "fen": "r3kb1r/pppq1pp1/2np1n2/5b2/3Pp2N/2N1P1Pp/PPP1BP1P/R1BQR1K1 b kq - 1 11",
       "ply": 22,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxh4",
       "expected": "inaccuracy",
       "source": "chesscom"
@@ -58147,7 +58149,7 @@
       "depth": 18,
       "fen": "5rk1/n4p2/1R2p1p1/3pP2p/r1pP1P2/b3BNP1/6P1/R5K1 b - - 2 25",
       "ply": 50,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Bc5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -58557,7 +58559,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/p3npp1/1p2pn1p/8/1b1P1B2/2NB1N2/PP1Q1PPP/R3R1K1 w - - 2 14",
       "ply": 27,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -59387,7 +59389,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/pp2bpp1/1n2p2p/4P2Q/3p4/1BP3P1/P1P2PK1/R1B4R w - - 0 17",
       "ply": 33,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -60349,7 +60351,7 @@
       "depth": 18,
       "fen": "3R4/5qbk/6p1/3pP2p/3Pp1bP/2N1Q1K1/1r1B4/8 b - - 13 52",
       "ply": 104,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxd2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -60660,10 +60662,8 @@
     },
     {
       "case": "obf-heldout-098",
-      "depth": 18,
-      "fen": "2r1k2r/1b1nqp2/p1pb1n1p/1p1p2p1/2PPp1PP/1PN1P3/PBQNBP2/2KR2R1 w k - 2 15",
       "ply": 29,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Kb1",
       "expected": "excellent",
       "source": "chesscom"
@@ -60833,7 +60833,7 @@
       "depth": 18,
       "fen": "3r1rk1/1b2qp2/pNpN1n1p/2P3n1/1p1Pp1Pp/1P4b1/PBQ1B3/1K1R3R b - - 6 25",
       "ply": 50,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxd6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -62575,7 +62575,7 @@
       "depth": 18,
       "fen": "rn1qkb1r/1p3p2/8/2pp4/p2Pb2N/2P1P1P1/PP2P1BP/R1BQK2R b KQkq - 0 15",
       "ply": 30,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -62641,7 +62641,7 @@
       "depth": 18,
       "fen": "1n2kb2/1p3p2/5r2/2pp4/p2Pb2q/2P1PB2/PP2P2P/R1B1QK1R b - - 5 19",
       "ply": 38,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxf3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -62824,8 +62824,10 @@
     },
     {
       "case": "obf-heldout-101",
+      "depth": 18,
+      "fen": "4k3/1p6/8/2b2p1q/p1P1bB2/3Q1n2/PP5P/R3RK2 w - - 1 31",
       "ply": 61,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe4+",
       "expected": "great",
       "source": "chesscom"
@@ -63517,7 +63519,7 @@
       "depth": 18,
       "fen": "rn1q1rk1/ppp1b1p1/4b2p/3nPp2/7P/2PB1N2/PP1B2P1/RNQ2RK1 w - f6 0 13",
       "ply": 25,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -63663,7 +63665,7 @@
       "depth": 18,
       "fen": "rn2q1rk/ppp1b2b/4P2Q/3n1R2/3N3P/2PB4/PP4P1/RN4K1 w - - 1 22",
       "ply": 43,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxh7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -64907,7 +64909,7 @@
       "depth": 18,
       "fen": "r1b3r1/pp3p1k/2pp3p/4b1n1/3NPp1q/2P4P/PP1QBPPB/3R1R1K b - - 8 23",
       "ply": 46,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -65333,7 +65335,7 @@
       "depth": 18,
       "fen": "r4k1r/1bq3p1/p4pQp/1pp2P1B/3bP3/2N4P/PP1R2P1/3R2K1 w - - 2 26",
       "ply": 51,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxd4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -65851,7 +65853,7 @@
       "depth": 18,
       "fen": "r1bqr1k1/pp4p1/2n1p2p/2pnP2Q/8/2PB4/PP3PPP/R1B1R1K1 w - - 3 15",
       "ply": 29,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -66085,7 +66087,7 @@
       "depth": 18,
       "fen": "r2q1rk1/1b1pnppp/p1n1p3/1pbN2B1/4P3/1B3N2/PP3PPP/R2QR1K1 w - - 8 12",
       "ply": 23,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nf6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -66519,7 +66521,7 @@
       "depth": 18,
       "fen": "r6r/p3qpk1/1p2p1p1/2ppPn2/3P1QP1/2PN1R2/PP3P2/R5K1 b - - 0 25",
       "ply": 50,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qh4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -66534,10 +66536,8 @@
     },
     {
       "case": "obf-heldout-109",
-      "depth": 18,
-      "fen": "r6r/p4pk1/1p2p1p1/2ppPn2/3P1QPq/2PN1R2/PP3P2/R4K2 b - - 2 26",
       "ply": 52,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "g5",
       "expected": "best",
       "source": "chesscom"
@@ -67067,7 +67067,7 @@
       "depth": 18,
       "fen": "5rk1/2b1qr2/4n1b1/2Pp3p/pP1PpPpP/P5P1/1Q1B1P2/R1R2BK1 b - - 0 31",
       "ply": 62,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxf4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -67085,7 +67085,7 @@
       "depth": 18,
       "fen": "5rk1/2b1qr2/6b1/2Pp3p/pP1PpBpP/P5P1/1Q3P2/R1R2BK1 b - - 0 32",
       "ply": 64,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -67135,7 +67135,7 @@
       "depth": 18,
       "fen": "6k1/2b5/6b1/1PPp3p/p2Pprpq/P7/1Q3PB1/R1R3K1 b - - 0 35",
       "ply": 70,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rf3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -68873,7 +68873,7 @@
       "depth": 18,
       "fen": "r4rk1/pq4p1/1p2p1pp/1Pp1P3/P2p4/2nP1N1P/2PQ1PP1/R3R1K1 b - - 0 21",
       "ply": 42,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -69184,8 +69184,10 @@
     },
     {
       "case": "obf-heldout-115",
+      "depth": 18,
+      "fen": "r2q1rk1/pbpnb1pp/1p2pp2/3pN3/3P1P1P/3BP3/PPPNQ1P1/R3K2R w KQ - 0 12",
       "ply": 23,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bxh7+",
       "expected": "inaccuracy",
       "source": "chesscom"
@@ -71397,7 +71399,7 @@
       "depth": 18,
       "fen": "1q6/1r2ppk1/3p2p1/p1pPP2p/PrBbQP1P/1P4P1/2R3K1/4R3 b - - 2 41",
       "ply": 82,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxb3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -72007,7 +72009,7 @@
       "depth": 18,
       "fen": "8/4kp2/5q1p/1r1p1P2/4pP2/1N2P2P/p1P1Q2K/1n4R1 b - - 1 34",
       "ply": 68,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxb3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -72038,10 +72040,8 @@
     },
     {
       "case": "obf-heldout-119",
-      "depth": 18,
-      "fen": "8/4kp2/5q1p/1Q1p1P2/4pP2/1P2P2P/7K/qn4R1 b - - 1 36",
       "ply": 72,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Qaa6",
       "expected": "best",
       "source": "chesscom"
@@ -73347,7 +73347,7 @@
       "depth": 18,
       "fen": "r2qr1k1/pb1p1pp1/n1p2n1p/2b1p3/B3P2B/2NP1N2/PPP2PPP/R2Q1RK1 w - - 2 11",
       "ply": 21,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Nxe5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -73570,10 +73570,8 @@
     },
     {
       "case": "obf-heldout-122",
-      "depth": 18,
-      "fen": "3qr1k1/pb3pp1/3B1n1p/5B2/2Q5/8/PP2rPPP/3R1RK1 w - - 3 25",
       "ply": 49,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Be5",
       "expected": "great",
       "source": "chesscom"
@@ -73679,7 +73677,7 @@
       "depth": 18,
       "fen": "3R4/pb3p1k/5npp/4qr2/1P4P1/5P2/P1Q4P/5RK1 b - - 0 31",
       "ply": 62,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxg4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -74185,7 +74183,7 @@
       "depth": 18,
       "fen": "3rr2k/pp4pp/5p2/4qn2/4p3/P3Q2P/1P3PK1/3RRBN1 w - - 4 30",
       "ply": 59,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxe4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -75275,7 +75273,7 @@
       "depth": 18,
       "fen": "3r1r2/ppqnb1k1/2p2ppp/8/3pP2N/P1PB3Q/1P4PP/R4RK1 w - - 0 21",
       "ply": 41,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxg6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -75677,7 +75675,7 @@
       "depth": 18,
       "fen": "2r2rk1/p3p1bp/3ppnp1/q7/1n2P3/2N1BP2/1PPQ2PP/1K2RB1R b - - 1 16",
       "ply": 32,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxe4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -76462,8 +76460,10 @@
     },
     {
       "case": "obf-heldout-126",
+      "depth": 18,
+      "fen": "8/4r1kp/1p2q1p1/1R2b3/4N3/p1P2pPP/5N2/R6K b - - 1 49",
       "ply": 98,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxg3",
       "expected": "excellent",
       "source": "chesscom"
@@ -78373,7 +78373,7 @@
       "depth": 18,
       "fen": "4r3/1p3pk1/pb3qp1/3pr2p/4n3/P2RPN1P/BPQ2PP1/3R2K1 b - - 1 27",
       "ply": 54,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxf2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -78791,7 +78791,7 @@
       "depth": 18,
       "fen": "1r1qk3/2pn2p1/3b4/QbNp1p1p/3Pp3/1P2P2P/PB2NPr1/2R1K2R b K - 4 21",
       "ply": 42,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxf2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -79198,8 +79198,10 @@
     },
     {
       "case": "obf-heldout-130",
+      "depth": 18,
+      "fen": "r1br2k1/1p2npb1/p1n1p1pp/q3PP2/3p2P1/2NBB2N/PP3Q1P/3R1RK1 w - - 0 19",
       "ply": 37,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "fxg6",
       "expected": "great",
       "source": "chesscom"
@@ -79305,7 +79307,7 @@
       "depth": 18,
       "fen": "r1b3k1/1p2nR2/p1n1p1pp/q3P1N1/3p2P1/2NBB3/PP5P/5RK1 b - - 4 25",
       "ply": 50,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nf5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -79845,7 +79847,7 @@
       "depth": 18,
       "fen": "5rk1/7p/2pqb3/2np2p1/3N4/2N1PB1P/3K1P2/Q6R b - - 0 25",
       "ply": 50,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -80052,8 +80054,10 @@
     },
     {
       "case": "obf-heldout-131",
+      "depth": 18,
+      "fen": "8/R6p/6k1/5bN1/3p2qP/4P3/2pKNP2/8 b - - 1 38",
       "ply": 76,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxe2+",
       "expected": "best",
       "source": "chesscom"
@@ -80705,7 +80709,7 @@
       "depth": 18,
       "fen": "r4rk1/1p1PQp1p/4n1p1/8/p7/P6P/1qB2PP1/3RR1K1 w - - 1 25",
       "ply": 49,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxe6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -80720,10 +80724,8 @@
     },
     {
       "case": "obf-heldout-132",
-      "depth": 18,
-      "fen": "r4rk1/1p1PQ2p/4p1p1/8/p7/P6P/1qB2PP1/3R2K1 w - - 0 26",
       "ply": 51,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "d8=Q",
       "expected": "excellent",
       "source": "chesscom"
@@ -81413,7 +81415,7 @@
       "depth": 18,
       "fen": "4r2k/pp4p1/2b4p/2P2p2/6nN/1Bq3QR/P3rPPP/5RK1 b - - 4 32",
       "ply": 64,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qe1",
       "expected": "brilliant",
       "source": "chesscom"
@@ -81591,7 +81593,7 @@
       "depth": 18,
       "fen": "8/pp5k/2b4p/2P3pB/5pN1/5P2/P2rr2P/5R1K b - - 3 43",
       "ply": 86,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxf3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -81841,7 +81843,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/1p3pb1/p1np1n1p/2p2Pp1/2P1PB2/2NB1N2/PP1Q2PP/R4RK1 w - - 0 15",
       "ply": 29,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nxg5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -83547,7 +83549,7 @@
       "depth": 18,
       "fen": "6k1/5r2/8/1p1p2r1/p2Pn3/2PNR1P1/1P4K1/4R3 w - - 8 52",
       "ply": 103,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxe4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -83762,8 +83764,10 @@
     },
     {
       "case": "obf-heldout-135",
+      "depth": 18,
+      "fen": "6k1/1r6/8/N2P4/6P1/1p1K4/8/8 b - - 3 65",
       "ply": 130,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "b2",
       "expected": "best",
       "source": "chesscom"
@@ -84301,7 +84305,7 @@
       "depth": 18,
       "fen": "r3kb1r/ppqn2p1/2p1bn1p/4pp2/8/3P1NP1/PPPN1PBP/R1BQR1K1 w kq - 0 11",
       "ply": 21,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxe5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -85103,7 +85107,7 @@
       "depth": 18,
       "fen": "2r2k2/3nb1p1/1rN4p/1P2p3/P1ppP1P1/7P/1BR3K1/3R4 b - - 0 40",
       "ply": 80,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rcxc6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -85142,8 +85146,10 @@
     },
     {
       "case": "obf-heldout-137",
+      "depth": 18,
+      "fen": "5k2/3nb1p1/2r4p/P3p3/3pP1P1/2p4P/1BR3K1/3R4 w - - 0 43",
       "ply": 85,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxc3",
       "expected": "best",
       "source": "chesscom"
@@ -85537,7 +85543,7 @@
       "depth": 18,
       "fen": "8/8/8/4b1p1/5pP1/R3k2P/3p4/5K2 b - - 1 67",
       "ply": 134,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bc3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -85843,7 +85849,7 @@
       "depth": 18,
       "fen": "r4r1k/ppp3pp/5n2/5q1b/1BQPp3/7P/PP3PP1/R4RK1 b - - 1 19",
       "ply": 38,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bf3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -85949,7 +85955,7 @@
       "depth": 18,
       "fen": "5r1k/pp4pp/8/7q/3P1n2/5pQP/PP3P2/2R2RK1 w - - 2 26",
       "ply": 51,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxf4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -86318,10 +86324,8 @@
     },
     {
       "case": "obf-heldout-139",
-      "depth": 18,
-      "fen": "r3k2r/ppp2p2/3p4/3Pp2p/1P2P3/3B1q1b/1PPKN3/R5R1 b kq - 1 21",
       "ply": 42,
-      "predicted": "brilliant",
+      "predicted": "excellent",
       "san": "O-O-O",
       "expected": "excellent",
       "source": "chesscom"
@@ -86832,8 +86836,10 @@
     },
     {
       "case": "obf-heldout-140",
+      "depth": 18,
+      "fen": "r4rk1/pbQp2bp/1p2pq1B/5p2/8/1PNP4/1PP3PP/R4R1K b - - 0 19",
       "ply": 38,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxg2+",
       "expected": "great",
       "source": "chesscom"
@@ -86912,10 +86918,8 @@
     },
     {
       "case": "obf-heldout-140",
-      "depth": 18,
-      "fen": "r5rk/p2Q3p/1p2p2q/4bp2/3P4/1PN5/1PP2R1P/R6K b - - 0 24",
       "ply": 48,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Rad8",
       "expected": "best",
       "source": "chesscom"
@@ -86949,7 +86953,7 @@
       "depth": 18,
       "fen": "6rk/p4Q1p/1p2p2q/4bp2/3r4/1PN5/1PP2R1P/4R2K b - - 1 26",
       "ply": 52,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bxh2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -86967,7 +86971,7 @@
       "depth": 18,
       "fen": "6rk/p4Q1p/1p2p2q/5p2/3r4/1PN5/1PP4R/4R2K b - - 0 27",
       "ply": 54,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Qxh2+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -87265,7 +87269,7 @@
       "depth": 18,
       "fen": "r2qk1rb/2pn1p1p/p2p4/1p1PpQn1/B3P3/2N1B3/PPP2P2/2KR3R w q - 0 18",
       "ply": 35,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Nxb5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -88466,10 +88470,8 @@
     },
     {
       "case": "obf-heldout-142",
-      "depth": 18,
-      "fen": "8/qq6/4P1k1/p3Kp2/P1p5/1pP5/1P6/8 b - - 2 61",
       "ply": 122,
-      "predicted": "brilliant",
+      "predicted": "excellent",
       "san": "Qd7",
       "expected": "miss",
       "source": "chesscom"
@@ -88815,7 +88817,7 @@
       "depth": 18,
       "fen": "2kr1b1r/1R2p1pp/p2p2p1/qbpP4/4P3/P4N2/2PN1PP1/3QK2R w K - 1 17",
       "ply": 33,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Rxb5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -89297,7 +89299,7 @@
       "depth": 18,
       "fen": "r3k2r/1b1np1bp/p1ppp3/q2n3p/1p1P4/3BBNN1/PPPQ1PP1/1K1R3R b kq - 3 15",
       "ply": 30,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nc3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -89427,7 +89429,7 @@
       "depth": 18,
       "fen": "1r2k2r/3np2p/p3pb2/q2p3N/2pP1B2/1Bp2P2/P1P2P2/K1QR3R b k - 2 23",
       "ply": 46,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxb3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -89933,7 +89935,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/pp1pb1pp/2n3p1/2pN4/8/3BP3/PPP2PP1/R2QK1NR w KQ - 1 11",
       "ply": 21,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh7",
       "expected": "brilliant",
       "source": "chesscom"
@@ -90473,7 +90475,7 @@
       "depth": 18,
       "fen": "r4bkr/pp1b2p1/2n1p1Np/2pn4/2B2B2/8/PPP2PPP/3RR1K1 w - - 6 17",
       "ply": 33,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Rxd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -90971,7 +90973,7 @@
       "depth": 18,
       "fen": "rr6/2pk4/8/2b1p1p1/1PPpP2p/P2PpP2/2K3P1/1R3B1R b - - 0 26",
       "ply": 52,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxa3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -91277,7 +91279,7 @@
       "depth": 18,
       "fen": "2krr3/pp3p1p/2p2Pp1/2n5/4P3/2P2BP1/PPK4P/RNb1R3 b - - 0 16",
       "ply": 32,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxb2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -91324,8 +91326,10 @@
     },
     {
       "case": "obf-heldout-148",
+      "depth": 18,
+      "fen": "2k1r3/pp3p1p/2pr1Pp1/2n1P3/8/2P2BP1/P1KN3P/R7 b - - 0 19",
       "ply": 38,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxd2+",
       "expected": "best",
       "source": "chesscom"
@@ -92825,7 +92829,7 @@
       "depth": 18,
       "fen": "2rr2k1/1b1pbppp/p3p3/4q3/4P1QP/2NB1PP1/PP6/1K1R3R b - - 0 24",
       "ply": 48,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxc3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -93776,8 +93780,10 @@
     },
     {
       "case": "obf-heldout-151",
+      "depth": 18,
+      "fen": "8/8/pp1b4/1b1Pp1k1/2p1PpPp/2P2P2/3KB1P1/1R6 w - - 20 54",
       "ply": 107,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bxc4",
       "expected": "excellent",
       "source": "chesscom"
@@ -94475,7 +94481,7 @@
       "depth": 18,
       "fen": "rnbqk2r/ppp1p2p/5n1Q/3PN3/8/8/P1P2PP1/1R2K2R w K - 2 19",
       "ply": 37,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Qg6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -94746,10 +94752,8 @@
     },
     {
       "case": "obf-heldout-153",
-      "depth": 18,
-      "fen": "B4rk1/p2nqpb1/1p2pnpp/2P5/4N2Q/1P2P1P1/PB3P1P/RN3bK1 b - - 1 16",
       "ply": 32,
-      "predicted": "brilliant",
+      "predicted": "great",
       "san": "g5",
       "expected": "good",
       "source": "chesscom"
@@ -95004,8 +95008,10 @@
     },
     {
       "case": "obf-heldout-153",
+      "depth": 18,
+      "fen": "8/p4pk1/4p3/2N4p/6pP/1P3nP1/P3KP2/8 b - h3 0 32",
       "ply": 64,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "gxh3",
       "expected": "best",
       "source": "chesscom"
@@ -95353,7 +95359,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/ppp1bpp1/2np1n1p/8/2BPP3/2N1BN2/PP3PPP/R2Q1RK1 b - - 4 9",
       "ply": 18,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nxe4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -95525,7 +95531,7 @@
       "depth": 18,
       "fen": "r2qr2k/pp3p1B/2p1bb1Q/3n4/8/5N2/PP3PPP/3RR1K1 w - - 3 20",
       "ply": 39,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxe6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -96745,7 +96751,7 @@
       "depth": 18,
       "fen": "3r2k1/pp2Bp1p/8/4b1p1/2b2N2/2Pp1RP1/P2P3P/7K b - - 1 24",
       "ply": 48,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "gxf4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -96795,7 +96801,7 @@
       "depth": 18,
       "fen": "3B2k1/pp3p1p/8/3bb3/8/2Pp1RP1/P2P2K1/8 b - - 0 27",
       "ply": 54,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxc3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -97237,7 +97243,7 @@
       "depth": 18,
       "fen": "r2qr1k1/5p1N/3Pb1pQ/p3p2n/1p5R/1B6/PP3PPP/R5K1 w - - 1 22",
       "ply": 43,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -97255,7 +97261,7 @@
       "depth": 18,
       "fen": "r2qr1k1/5p1N/3P2pQ/p3p2R/1p6/1b6/PP3PPP/R5K1 w - - 0 23",
       "ply": 45,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Ng5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -98041,7 +98047,7 @@
       "depth": 18,
       "fen": "r1b2k2/pp3Pb1/4p1Q1/5n2/2p2P2/P6R/1Pn1K3/2B5 w - - 1 24",
       "ply": 47,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rh8+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -98560,10 +98566,8 @@
     },
     {
       "case": "obf-heldout-159",
-      "depth": 18,
-      "fen": "rn2kb1r/ppp1p3/6pp/3qP3/3p4/6N1/PPPPQ1PP/R1B2RK1 w - - 3 16",
       "ply": 31,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Qg4",
       "expected": "best",
       "source": "chesscom"
@@ -99545,7 +99549,7 @@
       "depth": 18,
       "fen": "6k1/q4p2/1rB3p1/1Pp1p1Bp/3b3P/3P2P1/2Q2PK1/8 b - - 1 45",
       "ply": 90,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxc6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -100403,7 +100407,7 @@
       "depth": 18,
       "fen": "r2q1rk1/pp1n1pp1/2p1bn1p/3pp3/1b2P3/1BNP3P/PPPBNPP1/R2Q1RK1 w - - 1 10",
       "ply": 19,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nxd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -101957,7 +101961,7 @@
       "depth": 18,
       "fen": "8/6p1/4P1k1/p7/1b4p1/r5Pp/2p2P1P/B1R2K2 b - - 1 39",
       "ply": 78,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxa1",
       "expected": "brilliant",
       "source": "chesscom"
@@ -103373,7 +103377,7 @@
       "depth": 18,
       "fen": "4R3/4Pppk/6b1/1p1Nr1Pp/2p4P/5PK1/8/8 w - - 3 37",
       "ply": 73,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "f4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -103943,7 +103947,7 @@
       "depth": 18,
       "fen": "2q1rn1k/p1N3p1/1p1p1p1p/4r2Q/2PNb2P/1P2R3/P1P3P1/4R1K1 w - - 1 31",
       "ply": 61,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Qxe8",
       "expected": "brilliant",
       "source": "chesscom"
@@ -104241,7 +104245,7 @@
       "depth": 18,
       "fen": "r3kb1r/ppp2ppb/4pn1p/8/2Bq1NPP/2N2P2/PPP1Q3/R3K2R w KQkq - 0 14",
       "ply": 27,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nxe6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -104529,7 +104533,7 @@
     {
       "case": "obf-heldout-166",
       "ply": 63,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Rf1",
       "expected": "great",
       "source": "chesscom"
@@ -105605,7 +105609,7 @@
       "depth": 18,
       "fen": "rn2kb1r/1bqp1ppp/pp2pn2/8/2P1P3/2NB1N2/PP3PPP/R1BQR1K1 w kq - 2 10",
       "ply": 19,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Nd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -105921,7 +105925,7 @@
       "depth": 18,
       "fen": "5rr1/kb1p4/1pqP4/p1n2N2/2P5/3BQP2/PP4Pb/R3RK2 b - - 0 29",
       "ply": 58,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Rxf5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -106904,8 +106908,10 @@
     },
     {
       "case": "obf-heldout-168",
+      "depth": 18,
+      "fen": "8/2P5/2KNb2p/p1R5/5k2/P6P/3r4/8 w - - 4 57",
       "ply": 113,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rc4+",
       "expected": "best",
       "source": "chesscom"
@@ -107315,7 +107321,7 @@
       "depth": 18,
       "fen": "5rk1/p1pq1p1p/2ppbp2/2b5/4P2N/2PB3P/Pr3PP1/R2Q1RK1 b - - 1 14",
       "ply": 28,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -108601,7 +108607,7 @@
       "depth": 18,
       "fen": "3qk2r/1b3p2/pb2p1p1/1p2PnN1/1PpP1P1p/P7/4Q1PP/R4RBK b k - 1 24",
       "ply": 48,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Ng3+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -108896,10 +108902,8 @@
     },
     {
       "case": "obf-heldout-172",
-      "depth": 18,
-      "fen": "rn1r2k1/pb2q1pp/1p2p3/5p2/2BN4/2P1P2P/P4PP1/R2Q1RK1 w - - 2 16",
       "ply": 31,
-      "predicted": "brilliant",
+      "predicted": "excellent",
       "san": "Nxf5",
       "expected": "excellent",
       "source": "chesscom"
@@ -108917,7 +108921,7 @@
       "depth": 18,
       "fen": "rn1r2k1/pb4pp/1p2pq2/5N2/2B5/2P1P2P/P4PP1/R2Q1RK1 w - - 1 17",
       "ply": 33,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxe6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -110151,7 +110155,7 @@
       "depth": 18,
       "fen": "5k2/8/5BKP/p7/5b2/8/8/8 b - - 0 54",
       "ply": 108,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -110824,10 +110828,8 @@
     },
     {
       "case": "obf-heldout-174",
-      "depth": 18,
-      "fen": "8/2Qb1k1p/5p2/3P4/4P3/5P2/q5rP/2R4K b - - 1 37",
       "ply": 74,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "Kg6",
       "expected": "best",
       "source": "chesscom"
@@ -111165,7 +111167,7 @@
       "depth": 18,
       "fen": "2k4r/1pp1qpb1/2n1b2p/1r2p3/pP1pP1nN/P2P2PN/1BPQ1PB1/1K1R3R b - - 0 18",
       "ply": 36,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nxb4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -111247,7 +111249,7 @@
       "depth": 18,
       "fen": "2k4r/1pp2pb1/4b2p/2q1p3/1r2P1nN/p1pP2PN/2Q2PB1/K1BR3R b - - 1 23",
       "ply": 46,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rb2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -111390,10 +111392,8 @@
     },
     {
       "case": "obf-heldout-175",
-      "depth": 18,
-      "fen": "7r/2pk1pb1/7p/2q1p3/4P1nN/2pP2PN/1p2KPB1/nR5R b - - 1 32",
       "ply": 64,
-      "predicted": "brilliant",
+      "predicted": "best",
       "san": "c2",
       "expected": "excellent",
       "source": "chesscom"
@@ -111779,7 +111779,7 @@
       "depth": 18,
       "fen": "r4rk1/pp1q1ppp/n1pPb2n/4P1N1/4NQ2/P6P/1PP3P1/R4R1K w - - 1 23",
       "ply": 45,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Nf6+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -111930,8 +111930,10 @@
     },
     {
       "case": "obf-heldout-176",
+      "depth": 18,
+      "fen": "7k/pp1q1prp/n1pPbQ2/4P3/5R1R/P6P/1PP4K/6r1 b - - 3 32",
       "ply": 64,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Bf5",
       "expected": "excellent",
       "source": "chesscom"
@@ -112173,7 +112175,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/p1bn1ppp/2p1p3/3pP3/8/3B1N2/PPP1QPPP/R1B2RK1 w - - 3 12",
       "ply": 23,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -113033,7 +113035,7 @@
       "depth": 18,
       "fen": "r1bq1rk1/1p1p1pb1/p1n3p1/2p2nNp/P1B4P/2N5/1PPP2P1/R1BQ1RK1 w - - 0 12",
       "ply": 23,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxf5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -113096,8 +113098,10 @@
     },
     {
       "case": "obf-heldout-179",
+      "depth": 18,
+      "fen": "r4rk1/1pq2p2/p1n3p1/2pR2Np/P1Bb2bP/2N5/1PPP2P1/R1B2Q1K w - - 3 16",
       "ply": 31,
-      "predicted": "excellent",
+      "predicted": "brilliant",
       "san": "Rxd4",
       "expected": "excellent",
       "source": "chesscom"
@@ -113579,7 +113583,7 @@
       "depth": 18,
       "fen": "r1bqr1k1/ppp2ppp/2np1n2/6B1/4P3/P1Q2P2/1PP3PP/2KR1BNR b - - 0 11",
       "ply": 22,
-      "predicted": "brilliant",
+      "predicted": "great",
       "san": "Nxe4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -114653,7 +114657,7 @@
       "depth": 18,
       "fen": "r1b2rk1/1p2bppp/2p5/p1np4/Pq4P1/1BN1BP2/1PPQ1P1P/1K1RR3 w - - 3 16",
       "ply": 31,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxd5",
       "expected": "brilliant",
       "source": "chesscom"
@@ -114796,8 +114800,10 @@
     },
     {
       "case": "obf-heldout-181",
+      "depth": 18,
+      "fen": "r5k1/1p3rpp/2pb4/8/p2B2P1/5P2/1PP1RP1P/1K1R4 w - - 1 25",
       "ply": 49,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxg7",
       "expected": "great",
       "source": "chesscom"
@@ -115172,8 +115178,10 @@
     },
     {
       "case": "obf-heldout-181",
+      "depth": 18,
+      "fen": "8/8/5bk1/1p6/1K6/B1P5/8/8 b - - 2 48",
       "ply": 96,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxc3+",
       "expected": "best",
       "source": "chesscom"
@@ -115543,7 +115551,7 @@
       "depth": 18,
       "fen": "r2q1rk1/pp3ppp/2pbp3/8/3PB2n/2P2QB1/PP3PP1/3RR1K1 w - - 0 23",
       "ply": 45,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -116209,7 +116217,7 @@
       "depth": 18,
       "fen": "r2qkb1r/ppp1pppp/2n5/8/1n1P4/2N2P2/PPP1N1PP/R1BQK2R b KQkq - 4 9",
       "ply": 18,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Nxd4",
       "expected": "brilliant",
       "source": "chesscom"
@@ -117309,7 +117317,7 @@
       "depth": 18,
       "fen": "3r2k1/4rpqp/p7/2p1PBp1/1pP3N1/4P1P1/P1QP3P/5RK1 w - - 4 35",
       "ply": 69,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxh7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -117735,7 +117743,7 @@
       "depth": 18,
       "fen": "r4k2/ppqbr1p1/2p1p2p/3nP2Q/6R1/3P4/PP1B1PPP/R5K1 w - - 3 20",
       "ply": 39,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxh6",
       "expected": "brilliant",
       "source": "chesscom"
@@ -117750,8 +117758,10 @@
     },
     {
       "case": "obf-heldout-185",
+      "depth": 18,
+      "fen": "r3bk2/ppq1r1p1/2p1p2B/3nP2Q/6R1/3P4/PP3PPP/R5K1 w - - 1 21",
       "ply": 41,
-      "predicted": "great",
+      "predicted": "brilliant",
       "san": "Bxg7+",
       "expected": "best",
       "source": "chesscom"
@@ -119175,7 +119185,7 @@
       "depth": 18,
       "fen": "r3r1k1/p2nqpp1/1p4P1/2pp2P1/3P4/2Pp2Q1/P1P2PK1/1R5R w - - 0 24",
       "ply": 47,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rh8+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -119776,8 +119786,10 @@
     },
     {
       "case": "obf-heldout-190",
+      "depth": 18,
+      "fen": "r1bq1rk1/ppp2pbp/2np1np1/8/2P5/1PN1PN2/PB3PPP/R2QKB1R b KQ - 4 9",
       "ply": 18,
-      "predicted": "good",
+      "predicted": "brilliant",
       "san": "Ne4",
       "expected": "best",
       "source": "chesscom"
@@ -120051,7 +120063,7 @@
       "depth": 18,
       "fen": "8/2p2pkp/3pnqp1/5r2/2P5/3NP2P/1R1r1PP1/1Q3RK1 b - - 5 26",
       "ply": 52,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxd3",
       "expected": "brilliant",
       "source": "chesscom"
@@ -120372,10 +120384,8 @@
     },
     {
       "case": "obf-heldout-191",
-      "depth": 18,
-      "fen": "r3q2r/pp2np1Q/2np2p1/2p1Pp2/2b2R1P/2NP2Pk/PPP2K2/R7 b - - 4 20",
       "ply": 40,
-      "predicted": "brilliant",
+      "predicted": "great",
       "san": "Kh2",
       "expected": "great",
       "source": "chesscom"
@@ -120425,7 +120435,7 @@
       "depth": 18,
       "fen": "r3q3/pp2np1r/2np2p1/2p1Pp2/2b2R1P/2NP2Pk/PPP2K2/6R1 b - - 3 23",
       "ply": 46,
-      "predicted": "brilliant",
+      "predicted": "great",
       "san": "Kh2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -121396,48 +121406,48 @@
     }
   ],
   "combined": {
-    "matched": 8762,
+    "matched": 8911,
     "total": 15060,
     "classes": {
       "brilliant": {
         "support": 240,
-        "called": 72,
-        "precision": 0.5555555555555556,
-        "recall": 0.16666666666666666,
-        "f1": 0.2564102564102564,
-        "overcalls_per_1000": 2.1248339973439574
+        "called": 228,
+        "precision": 0.8377192982456141,
+        "recall": 0.7958333333333333,
+        "f1": 0.8162393162393162,
+        "overcalls_per_1000": 2.456839309428951
       },
       "great": {
         "support": 742,
-        "called": 703,
-        "precision": 0.5718349928876245,
-        "recall": 0.5417789757412399,
-        "f1": 0.556401384083045,
-        "overcalls_per_1000": 19.9867197875166
+        "called": 677,
+        "precision": 0.5923190546528804,
+        "recall": 0.5404312668463612,
+        "f1": 0.5651867512332629,
+        "overcalls_per_1000": 18.326693227091635
       },
       "best": {
         "support": 5762,
-        "called": 5581,
-        "precision": 0.7389356746102849,
-        "recall": 0.7157237070461645,
-        "f1": 0.7271444944018337,
-        "overcalls_per_1000": 96.74634794156707
+        "called": 5486,
+        "precision": 0.7522785271600437,
+        "recall": 0.716244359597362,
+        "f1": 0.7338193456614509,
+        "overcalls_per_1000": 90.2390438247012
       },
       "excellent": {
         "support": 2685,
-        "called": 3069,
-        "precision": 0.44835451287064193,
-        "recall": 0.5124767225325885,
-        "f1": 0.478275981925617,
-        "overcalls_per_1000": 112.41699867197875
+        "called": 3046,
+        "precision": 0.45042678923177937,
+        "recall": 0.5109869646182496,
+        "f1": 0.47879951142906996,
+        "overcalls_per_1000": 111.15537848605578
       },
       "good": {
         "support": 1150,
-        "called": 1622,
-        "precision": 0.26078914919852036,
+        "called": 1610,
+        "precision": 0.26273291925465836,
         "recall": 0.36782608695652175,
-        "f1": 0.3051948051948052,
-        "overcalls_per_1000": 79.6148738379814
+        "f1": 0.3065217391304348,
+        "overcalls_per_1000": 78.81806108897743
       },
       "book": {
         "support": 1436,
@@ -121490,11 +121500,11 @@
     },
     "confusion": {
       "brilliant": {
-        "brilliant": 40,
-        "great": 30,
-        "best": 120,
-        "excellent": 32,
-        "good": 13,
+        "brilliant": 191,
+        "great": 6,
+        "best": 19,
+        "excellent": 14,
+        "good": 5,
         "book": 0,
         "inaccuracy": 4,
         "mistake": 1,
@@ -121504,8 +121514,8 @@
       },
       "great": {
         "brilliant": 7,
-        "great": 402,
-        "best": 310,
+        "great": 401,
+        "best": 311,
         "excellent": 11,
         "good": 8,
         "book": 0,
@@ -121516,11 +121526,11 @@
         "forced": 0
       },
       "best": {
-        "brilliant": 15,
-        "great": 256,
-        "best": 4124,
-        "excellent": 1068,
-        "good": 227,
+        "brilliant": 16,
+        "great": 254,
+        "best": 4127,
+        "excellent": 1067,
+        "good": 226,
         "book": 22,
         "inaccuracy": 49,
         "mistake": 0,
@@ -121529,11 +121539,11 @@
         "forced": 0
       },
       "excellent": {
-        "brilliant": 7,
+        "brilliant": 10,
         "great": 3,
-        "best": 615,
-        "excellent": 1376,
-        "good": 516,
+        "best": 618,
+        "excellent": 1372,
+        "good": 514,
         "book": 6,
         "inaccuracy": 159,
         "mistake": 2,
@@ -121542,8 +121552,8 @@
         "forced": 0
       },
       "good": {
-        "brilliant": 1,
-        "great": 3,
+        "brilliant": 0,
+        "great": 4,
         "best": 126,
         "excellent": 260,
         "good": 423,
@@ -121568,11 +121578,11 @@
         "forced": 1
       },
       "inaccuracy": {
-        "brilliant": 0,
+        "brilliant": 3,
         "great": 1,
-        "best": 26,
-        "excellent": 68,
-        "good": 244,
+        "best": 25,
+        "excellent": 67,
+        "good": 243,
         "book": 7,
         "inaccuracy": 429,
         "mistake": 110,
@@ -121594,10 +121604,10 @@
         "forced": 0
       },
       "miss": {
-        "brilliant": 1,
+        "brilliant": 0,
         "great": 0,
         "best": 0,
-        "excellent": 13,
+        "excellent": 14,
         "good": 14,
         "book": 11,
         "inaccuracy": 47,
@@ -121635,48 +121645,48 @@
     }
   },
   "heldout": {
-    "matched": 8641,
+    "matched": 8790,
     "total": 14904,
     "classes": {
       "brilliant": {
         "support": 239,
-        "called": 71,
-        "precision": 0.5492957746478874,
-        "recall": 0.16317991631799164,
-        "f1": 0.25161290322580643,
-        "overcalls_per_1000": 2.147074610842727
+        "called": 227,
+        "precision": 0.8370044052863436,
+        "recall": 0.7949790794979079,
+        "f1": 0.8154506437768241,
+        "overcalls_per_1000": 2.4825550187869028
       },
       "great": {
         "support": 667,
-        "called": 637,
-        "precision": 0.5368916797488226,
-        "recall": 0.512743628185907,
-        "f1": 0.5245398773006135,
-        "overcalls_per_1000": 19.79334406870639
+        "called": 611,
+        "precision": 0.55810147299509,
+        "recall": 0.5112443778110944,
+        "f1": 0.5336463223787168,
+        "overcalls_per_1000": 18.115942028985508
       },
       "best": {
         "support": 5718,
-        "called": 5527,
-        "precision": 0.7396417586394065,
-        "recall": 0.7149352920601609,
-        "f1": 0.7270787016451756,
-        "overcalls_per_1000": 96.55126140633386
+        "called": 5432,
+        "precision": 0.7531296023564065,
+        "recall": 0.7154599510318294,
+        "f1": 0.7338116591928251,
+        "overcalls_per_1000": 89.97584541062803
       },
       "excellent": {
         "support": 2670,
-        "called": 3055,
-        "precision": 0.4471358428805237,
-        "recall": 0.5116104868913858,
-        "f1": 0.4772052401746725,
-        "overcalls_per_1000": 113.32528180354268
+        "called": 3032,
+        "precision": 0.4492084432717678,
+        "recall": 0.5101123595505618,
+        "f1": 0.4777271132935812,
+        "overcalls_per_1000": 112.05045625335481
       },
       "good": {
         "support": 1146,
-        "called": 1616,
-        "precision": 0.26113861386138615,
+        "called": 1604,
+        "precision": 0.2630922693266833,
         "recall": 0.3682373472949389,
-        "f1": 0.3055756698044895,
-        "overcalls_per_1000": 80.11272141706924
+        "f1": 0.3069090909090909,
+        "overcalls_per_1000": 79.30756843800322
       },
       "book": {
         "support": 1429,
@@ -121729,11 +121739,11 @@
     },
     "confusion": {
       "brilliant": {
-        "brilliant": 39,
-        "great": 30,
-        "best": 120,
-        "excellent": 32,
-        "good": 13,
+        "brilliant": 190,
+        "great": 6,
+        "best": 19,
+        "excellent": 14,
+        "good": 5,
         "book": 0,
         "inaccuracy": 4,
         "mistake": 1,
@@ -121743,8 +121753,8 @@
       },
       "great": {
         "brilliant": 7,
-        "great": 342,
-        "best": 295,
+        "great": 341,
+        "best": 296,
         "excellent": 11,
         "good": 8,
         "book": 0,
@@ -121755,11 +121765,11 @@
         "forced": 0
       },
       "best": {
-        "brilliant": 15,
-        "great": 250,
-        "best": 4088,
-        "excellent": 1066,
-        "good": 227,
+        "brilliant": 16,
+        "great": 248,
+        "best": 4091,
+        "excellent": 1065,
+        "good": 226,
         "book": 22,
         "inaccuracy": 49,
         "mistake": 0,
@@ -121768,11 +121778,11 @@
         "forced": 0
       },
       "excellent": {
-        "brilliant": 7,
+        "brilliant": 10,
         "great": 3,
-        "best": 613,
-        "excellent": 1366,
-        "good": 514,
+        "best": 616,
+        "excellent": 1362,
+        "good": 512,
         "book": 6,
         "inaccuracy": 158,
         "mistake": 2,
@@ -121781,8 +121791,8 @@
         "forced": 0
       },
       "good": {
-        "brilliant": 1,
-        "great": 3,
+        "brilliant": 0,
+        "great": 4,
         "best": 125,
         "excellent": 258,
         "good": 422,
@@ -121807,11 +121817,11 @@
         "forced": 1
       },
       "inaccuracy": {
-        "brilliant": 0,
+        "brilliant": 3,
         "great": 1,
-        "best": 26,
-        "excellent": 68,
-        "good": 242,
+        "best": 25,
+        "excellent": 67,
+        "good": 241,
         "book": 7,
         "inaccuracy": 427,
         "mistake": 110,
@@ -121833,10 +121843,10 @@
         "forced": 0
       },
       "miss": {
-        "brilliant": 1,
+        "brilliant": 0,
         "great": 0,
         "best": 0,
-        "excellent": 13,
+        "excellent": 14,
         "good": 14,
         "book": 11,
         "inaccuracy": 47,
