@@ -13,7 +13,7 @@
 //! Comparisons carry [`EDGE_EPS`] of slack so that an intended exact edge (0.60 - 0.58 = 0.02000…)
 //! lands in the band it reads as, instead of the next one down because of binary rounding.
 
-use openply_core::{GradeBoundary, MoveClass, Score};
+use openply_core::{GradeBoundary, MoveClass, PositionEval, Score};
 
 pub use crate::tuning::{EpCurve, GradeTuning};
 
@@ -332,6 +332,26 @@ pub fn classify(facts: &MoveFacts) -> Classification {
 
 /// Classify one move with explicit thresholds (a parity sweep varies them).
 pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification {
+    classify_checked(facts, tuning, brilliant_checks(facts, tuning))
+}
+
+/// Grade with the raw pre-move search. Expected points alone cannot distinguish
+/// two forced mates from two large centipawn scores.
+pub fn classify_with_root(
+    facts: &MoveFacts,
+    tuning: &GradeTuning,
+    root: &PositionEval,
+    played: &str,
+) -> Classification {
+    let checks = brilliant_checks(facts, tuning).with_root(root, played);
+    classify_checked(facts, tuning, checks)
+}
+
+fn classify_checked(
+    facts: &MoveFacts,
+    tuning: &GradeTuning,
+    brilliant: BrilliantChecks,
+) -> Classification {
     let loss = ep_loss(facts.ep_before, facts.ep_after);
     let band = loss_band_with(loss, facts.is_engine_best, tuning);
     let overridden = |class: MoveClass| Classification {
@@ -357,7 +377,7 @@ pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification 
     {
         return mate_rule(mate_created_class(mate_in, before_cp, tuning));
     }
-    if brilliant_checks(facts, tuning).passed() {
+    if brilliant.passed() {
         return overridden(MoveClass::Brilliant);
     }
     if is_great(facts, loss, tuning) {
@@ -466,6 +486,27 @@ pub struct BrilliantChecks {
 }
 
 impl BrilliantChecks {
+    /// Two winning mate lines may represent different ways to finish a
+    /// combination. Only the fastest recorded mate (including a tie) qualifies.
+    pub fn with_root(mut self, root: &PositionEval, played: &str) -> Self {
+        if self.alternative_wins
+            && let Some(best) = root.best()
+            && matches!(best.score, Score::Mate(m) if m > 0)
+        {
+            let pair = if played == best.uci {
+                root.lines.get(1).is_some_and(|other| {
+                    other.uci != played && matches!(other.score, Score::Mate(m) if m > 0)
+                })
+            } else {
+                crate::scored_identically(root, played)
+            };
+            if pair {
+                self.alternative_wins = false;
+            }
+        }
+        self
+    }
+
     pub fn passed(self) -> bool {
         self.sacrifice && self.near_best && self.safe && !self.alternative_wins
     }

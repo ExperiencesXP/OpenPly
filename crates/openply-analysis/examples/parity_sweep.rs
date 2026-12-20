@@ -299,7 +299,8 @@ fn brilliant_audit(
     facts: &MoveFacts,
     t: &GradeTuning,
 ) -> serde_json::Value {
-    let checks = grade::brilliant_checks(facts, t);
+    let checks = grade::brilliant_checks(facts, t)
+        .with_root(&case.evals.positions[i], &case.game.moves[i].uci);
     let earlier_rule = facts.legal_moves <= 1
         || facts.in_book
         || (!facts.engine_choice && matches!(facts.mate_change, grade::MateChange::Created { .. }));
@@ -317,6 +318,7 @@ fn brilliant_audit(
         t,
     );
     serde_json::json!({
+        "rules_version": RULES_VERSION,
         "sacrifice": checks.sacrifice, "alternative_wins": checks.alternative_wins,
         "safe": checks.safe, "near_best": checks.near_best, "precedence": earlier_rule,
         "fallback": fallback.class.id(), "material": facts.sacrificed_material,

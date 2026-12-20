@@ -92,6 +92,8 @@ def trace(root, grader):
         r = json.loads(line)
         key = r["case"], r["ply"]
         c = r["checks"]
+        if c.get("rules_version", "openply-grading-14") != "openply-grading-14":
+            raise ValueError("use --grader with the grading-14 parity_sweep from 9a884c7")
         if (key in rows or classify(c) != r["predicted"]
                 or (r["predicted"] == BR) != (not failures(c))):
             raise ValueError(f"inconsistent grading trace at {key}")
@@ -120,8 +122,17 @@ def frozen(rows):
     return {"mate_pair": replay(rows, alt="mate_pair")}
 
 
-def study(root, experiments, grader):
+def study(root, experiments, grader, verify=False):
     rows = trace(root, grader)
+    if verify:
+        actual = grading.predict(root, {})
+        if rows.keys() != actual.keys():
+            raise ValueError("candidate and baseline labels differ")
+        for key, r in rows.items():
+            expected = classify(r["checks"], alternative="mate_pair")
+            if (actual[key]["predicted"] != expected or actual[key]["expected"] != r["expected"]
+                    or actual[key]["rating"] != r["rating"]):
+                raise ValueError(f"compiled candidate differs from the frozen replay at {key}")
     return dict(attribution=attribution(rows),
                 disagreements=[r for r in rows.values() if (r["expected"] == BR) != (r["predicted"] == BR)],
                 results={CONTROL: replay(rows), **experiments(rows)})
@@ -161,6 +172,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--grader", type=Path, default=fit_bands.SWEEP,
                         help="grading-14 parity_sweep built at 9a884c7")
+    parser.add_argument("--verify", action="store_true",
+                        help="also check every frozen prediction against the current release example")
     parser.add_argument("--extra", type=Path)
     parser.add_argument("--colab", type=Path)
     parser.add_argument("--cache", type=Path)
@@ -176,18 +189,21 @@ def main():
     for panel, cases in panels(args):
         with tempfile.TemporaryDirectory() as work:
             fit_bands.write_cases(Path(work), cases)
-            results[panel] = study(Path(work), (lambda rows: {}) if args.historical else experiments, args.grader)
+            results[panel] = study(Path(work), (lambda rows: {}) if args.historical else experiments,
+                                   args.grader, args.verify)
             if panel == "external":
                 for result in results[panel]["results"].values():
                     result["windows"] = result["games"]
                     result["games"] = len({c["name"].split("-")[1] for c in cases})
         print(panel, results[panel]["attribution"], flush=True)
     if args.final:
-        results["calibration"] = study(fit_bands.ROOT / "spec/parity", frozen, args.grader)
+        results["calibration"] = study(fit_bands.ROOT / "spec/parity", frozen, args.grader, args.verify)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fit_bands.ROOT, text=True).strip()
     primary = obf_heldout.FIXTURE if args.historical or args.final else fit_bands.FIXTURE
     inputs = [primary] if args.historical else [primary, args.extra, args.colab]
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in [args.grader, *inputs] if p}
+    if args.verify:
+        hashes["verified_candidate"] = hashlib.sha256(fit_bands.SWEEP.read_bytes()).hexdigest()
     metadata = dict(commit=sha, inputs=hashes, external=disjoint_replay.REV if args.obf else None)
     args.out.write_text(json.dumps(dict(**metadata, panels=results), indent=2) + "\n")
 

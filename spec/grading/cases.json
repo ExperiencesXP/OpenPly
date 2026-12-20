@@ -1,6 +1,6 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-14",
+  "rules_version": "openply-grading-15",
   "boundary_convention": "Best requires the engine choice or an identical score. Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {

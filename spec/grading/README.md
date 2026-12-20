@@ -10,6 +10,7 @@ repository imports the other.
 | `plain-bands.json` | Shared mover ratings, centipawn scores and plain bands for Review, Why Not and Your Mistakes. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
 | `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
+| `mating-sacrifices.json` | Two real development positions with multiple winning mate lines. One rook sacrifice is fastest and the other ties for fastest. |
 
 ## Rules the fixtures encode
 
@@ -69,7 +70,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-14` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-15` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -87,7 +88,17 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
 
-### Brilliant in `openply-grading-14`
+### Brilliant in `openply-grading-15`
+
+Grading-15 changes only the decisive alternative test. A verified sacrifice can still
+qualify when it finds the fastest forced mate and another move also mates. Use two
+distinct moves from the original pre-move search. For the first choice, require a
+positive mate on the second line as well. A different move must tie the first line's
+exact positive mate distance. Apply this to both the played move and the recommended
+move. Without raw lines, retain the usual alternative test. The pure `MoveFacts`
+interface has no evidence of a second mate.
+
+### Grading-14 rules retained outside the mating exception
 
 - Price a piece offer with legal static exchanges, including promotion gains and the move's
   capture. A pawn loss, even a pawn that just promoted, cannot qualify on its own. A static
@@ -95,7 +106,7 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - A direct offer can save another piece. A stationary offer must preserve total exposure and
   cannot have been available on the opponent's previous turn. Ignoring an existing threat
   requires the literal first choice. Check evasions can offer only the moved piece. Exclude
-  trapped pieces and immediate material offsets as described in [§3.6](../../docs/review-spec.md#36-brilliant-moves-openply-grading-14).
+  trapped pieces and immediate material offsets as described in [§3.6](../../docs/review-spec.md#36-brilliant-moves-openply-grading-15).
 - Require two net pawn units at every rating, or one with a losing capture on the exchange
   square. The first choice tolerates disagreement between searches. Other moves must lose at
   most 0.05 classification EP with no mate transition. All need at least 0.46 EP after.

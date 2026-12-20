@@ -1,9 +1,9 @@
 # Brilliant detection in openply-grading-14
 
 On the frozen 191-game sample, OpenPly found **190 of 239** Chess.com Brilliants
-with **37 false positives**. The previous rules found 39 with 32 false positives.
+with **36 false positives** after the declined-decoy guard. The previous rules found 39 with 32 false positives.
 The largest improvement came from recognizing exchanges across rating bands after
-removing false offers. See the [rules](review-spec.md#36-brilliant-moves-openply-grading-14)
+removing false offers. See the [current rules](review-spec.md#36-brilliant-moves-openply-grading-15)
 and the [full benchmark](grading-parity.md).
 
 ## Development sample
@@ -152,9 +152,9 @@ Checking the gates in order gives eight decisive alternatives, two unsafe outcom
 five excessive losses, 14 non-first choices ignoring danger, six repeated offers, two
 unqualified one-unit offers and 12 positions without an eligible offer.
 
-Of **37 false positives**, 22 were first choice for both engines. In 001/31 **Rxg7+**
+Of **36 false positives** in the final grading-14 replay, 22 were first choice for both engines. In 001/31 **Rxg7+**
 the review gave Best. In 016/44 **Rxd6**, Stockfish chose the move and the review
 gave Inaccuracy. Ranking differences alone cannot identify the cause of an error.
-At this sample size, one additional false positive would exceed 2.5 per 1,000.
+At this sample size, two additional false positives would exceed 2.5 per 1,000.
 Every game comes from a Brilliant gallery. These results do not estimate the
 frequency or precision of Brilliant in an ordinary game archive.

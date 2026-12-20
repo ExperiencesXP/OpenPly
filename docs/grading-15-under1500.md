@@ -1,6 +1,7 @@
 # Grading-15 below 1500
 
-**Keep grading-14.** The frozen 0.045 Good cutoff improved Inaccuracy F1 on
+**Keep the grading-14 loss bands.** The subsequent [mating sacrifice rule](review-spec.md#36-brilliant-moves-openply-grading-15)
+changed no grades in the 16 complete games. The frozen 0.045 Good cutoff improved Inaccuracy F1 on
 the five new complete test games, but it lowered that metric on the calibration
 game and failed its 75% agreement floor. The candidate-explanation curve
 correction and the Bxd5 regression remain in place.

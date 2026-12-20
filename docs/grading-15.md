@@ -1,6 +1,10 @@
 # Grading-15 evaluation
 
-**Keep grading-14 for Review.** The original draft detected 109 of 194 Blunders on
+**Keep the grading-14 curve and loss bands.** Grading-15 changes only the
+[mating sacrifice rule](review-spec.md#36-brilliant-moves-openply-grading-15).
+This report covers the earlier curve and band experiments.
+
+The original draft detected 109 of 194 Blunders on
 development, down from 147, and reduced Inaccuracy F1. The single frozen alternative
 kept all three gates but dropped below the repository's 75% calibration floor.
 There was no further tuning after the freeze. The explanation and retry fixes

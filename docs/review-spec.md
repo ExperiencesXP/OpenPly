@@ -185,7 +185,7 @@ into mate from a position that was not lost created the mate, so it is a Blunder
 labelled cases, so parity wins and the open question is recorded in the lane report. Accuracy is
 unchanged. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).
 
-### 3.6 Brilliant moves (`openply-grading-14`)
+### 3.6 Brilliant moves (`openply-grading-15`)
 
 Chess.com [describes a Brilliant](https://support.chess.com/en/articles/8572705) as a best or
 nearly best piece sacrifice that leaves the player in a playable position and matters to the
@@ -234,7 +234,14 @@ Rating still conditions the expected-points curve.
    decisively. Use PV2 for a played PV1 and PV1 for any other move. Without PV2, conservatively
    use PV1. This prevents a forced win found only by the sacrifice from excluding itself
    when a second line is available. The queen cap also works on flatter rating curves.
-4. A decoy passes the same tests, except a declined deflection followed immediately by the
+4. Grading-15 makes one exception to step 3. When the pre-move search reports two distinct
+   moves that force mate, the fastest mate can qualify, including an exact tie. For PV1,
+   PV2 must also be a positive mate. For any other move its own line must have the same
+   positive mate distance as PV1. A slower mate, a centipawn evaluation at the mate ceiling,
+   a single line or equal expected points alone cannot establish this exception. All offer,
+   safety and quality tests still apply. The rule also applies to the unplayed first choice.
+   The [development positions](../spec/grading/mating-sacrifices.json) cover both cases.
+5. A decoy passes the same tests, except a declined deflection followed immediately by the
    target capture (or with no continuation recorded) discounts the offer so it grades neither
    Brilliant nor Great. Great retains its own 0.02 loss ceiling and critical-move tests.
 
