@@ -52,7 +52,7 @@ pub struct EpCurve {
 impl Default for EpCurve {
     fn default() -> Self {
         EpCurve {
-            scale_cp: 110.0,
+            scale_cp: 125.0,
             tail_scale_cp: 3300.0,
             core_weight: 0.85,
             clamp_cp: 0.0,
@@ -152,10 +152,8 @@ pub struct GradeTuning {
     pub mate_short_moves: f64,
     /// ...and a longer mate from below this many cp is only a Good.
     pub mate_good_below_cp: f64,
-    /// A move the engine did not pick is still `Best` when its own after-move score is within this
-    /// many centipawns of the engine line's (search noise; chess.com's own labels show Best on a
-    /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
-    /// "at least as good".
+    /// Largest deficit versus PV1 allowed in both the root MultiPV and the after-move
+    /// search for a near tie. Negative disables this rule. Exact root ties are independent.
     pub best_raw_tolerance_cp: f64,
     /// `Miss`: the opponent's previous move must have lost at least this much EP for there to be a
     /// chance to miss (a forced mate the mover had counts as one too).
@@ -377,10 +375,8 @@ mod tests {
         let curve = EpCurve::default();
         let five = curve.expected_points(Score::Cp(500), None);
         let ten = curve.expected_points(Score::Cp(1000), None);
-        // The tail keeps pricing a 500 cp slip from +10 (a single logistic gives it ~0.009). chess.com
-        // calls that slip Good; grading-15's sharper core and wider Excellent band make it Excellent,
-        // a trade the refit accepted for better agreement overall (docs/review-spec.md §3.9).
-        assert!((0.01..0.03).contains(&(ten - five)), "{five} {ten}");
+        // chess.com calls a 500 cp slip from +10 a Good (0.02-0.05): the tail must price it.
+        assert!((0.02..0.05).contains(&(ten - five)), "{five} {ten}");
         let eight = curve.expected_points(Score::Cp(800), None);
         // ...and it is symmetric around an even position.
         let down = curve.expected_points(Score::Cp(-800), None);

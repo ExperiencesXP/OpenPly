@@ -82,9 +82,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// one-unit deficit on a losing capture. Trust PV1 or allow up to 0.05 EP loss without
 /// a mate transition. Require at least 0.46 EP after and exclude decisive alternatives
 /// even for deflections (docs/review-spec.md §3.6).
-/// `-15`: refit the classification curve, the Excellent, Good and Mistake edges and the Best
-/// tolerance to chess.com labels on local Stockfish 18 evaluations of development games
-/// (docs/review-spec.md §3.9).
+/// `-15`: accept a near tie only when both the root MultiPV and the after-move evaluation
+/// support it. Keep grading-14's curve, loss bands and special rules (review-spec §3.9).
 pub const RULES_VERSION: &str = "openply-grading-15";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -100,11 +99,10 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
     (
         15,
         "openply-grading-15",
-        "Move grades closer to Chess.com",
+        "Best moves and close alternatives",
         &[
-            "Refits the Best, Excellent, Good, Mistake and Blunder boundaries to Chess.com's own labels, raising held-out agreement from 59.0% to 61.5%.",
-            "Counts a move within 8 centipawns of the engine's choice as Best, as Chess.com does.",
-            "Brilliant detection is unchanged.",
+            "A close alternative can earn Best when both engine searches put it within 8 centipawns of the top move.",
+            "The loss bands and the rules for missed chances, blunders and sacrifices stay the same.",
         ],
     ),
     (
@@ -351,13 +349,9 @@ pub fn grade_game_with(
         let best_pv = best_line.map(|line| line.pv.clone()).unwrap_or_default();
         let engine_choice = best_uci.as_deref() == Some(record.uci.as_str());
         let mate_change = grade::mate_change(score_before, score_after);
-        // Kept for the saturated-tie record; with grading-3 a non-engine move can only tie through
-        // an identical same-search score, so this no longer decides Best on its own.
         let tie_refused = grade::tie_refused_with(score_before, score_after, tuning);
-        let is_engine_best = engine_choice
-            || (mate_change == grade::MateChange::None
-                && (scored_identically(before_eval, &record.uci)
-                    || raw_tie(best_line, score_after, tuning)));
+        let is_engine_best =
+            engine_choice || ties_best(before_eval, &record.uci, Some(score_after), tuning);
         let ep_second_best = before_eval.lines.get(1).map(|line| curve(line.score));
 
         let forced_win_available = matches!(best_line.map(|line| line.score), Some(Score::Mate(m)) if m > 0)
@@ -753,31 +747,35 @@ fn counterfactual_class(
     matches!(class, MoveClass::Brilliant).then_some(class)
 }
 
-/// Search noise, not a worse move: the played move's own after-move score reaches the engine line's
-/// to within `best_raw_tolerance_cp` (centipawn scores only; a mate is never a tie).
-fn raw_tie(best: Option<&openply_core::Line>, score_after: Score, tuning: &GradeTuning) -> bool {
-    if tuning.best_raw_tolerance_cp < 0.0 {
-        return false;
-    }
-    match (best.map(|line| line.score), score_after) {
-        (Some(Score::Cp(best)), Score::Cp(played)) => {
-            f64::from(best) - f64::from(played) <= tuning.best_raw_tolerance_cp
-        }
-        _ => false,
-    }
-}
-
-/// A non-engine move ties for `Best` only when the same search scores it exactly like the first
-/// line (a transposition or an equal alternative), never on a small EP gap.
-fn scored_identically(before: &PositionEval, played: &str) -> bool {
-    let Some(best) = before.lines.first() else {
+/// Can an alternative tie the top move? An identical root score suffices as in grading-14.
+/// For a near tie, both the root line and a separate search after the move (mover POV)
+/// must support it. A later search alone cannot rescue a move ranked outside MultiPV.
+/// Pass `None` if only the root lines are available, as in a cached explanation.
+pub fn ties_best(
+    before: &PositionEval,
+    played: &str,
+    after: Option<Score>,
+    tuning: &GradeTuning,
+) -> bool {
+    let Some(best) = before.best() else {
         return false;
     };
-    before
-        .lines
-        .iter()
-        .find(|line| line.uci == played)
-        .is_some_and(|line| line.score == best.score)
+    let Some(line) = before.lines.iter().find(|line| line.uci == played) else {
+        return false;
+    };
+    if after.is_some_and(|score| grade::mate_change(best.score, score) != grade::MateChange::None) {
+        return false;
+    }
+    if best.score == line.score {
+        return true;
+    }
+    let (Score::Cp(top), Score::Cp(root), Some(Score::Cp(played))) =
+        (best.score, line.score, after)
+    else {
+        return false;
+    };
+    tuning.best_raw_tolerance_cp >= 0.0
+        && f64::from(top) - f64::from(root.min(played)) <= tuning.best_raw_tolerance_cp
 }
 
 /// Side-to-move score of a position: the board's own verdict when the game is over (checkmate,
@@ -1299,6 +1297,31 @@ mod tests {
     }
 
     #[test]
+    fn near_best_needs_two_centipawn_scores_within_the_inclusive_limit() {
+        let tuning = GradeTuning::default();
+        assert_eq!(tuning.best_raw_tolerance_cp, 8.0);
+        let mut before = PositionEval {
+            fen: openply_core::START_FEN.into(),
+            depth: 18,
+            lines: vec![
+                line("e2e4", 30, &["e2e4"], 18),
+                line("d2d4", 22, &["d2d4"], 18),
+            ],
+            source: None,
+        };
+        // At the limit, one cp past it, and missing evidence in either search.
+        assert!(ties_best(&before, "d2d4", Some(Score::Cp(22)), &tuning));
+        assert!(!ties_best(&before, "d2d4", Some(Score::Cp(21)), &tuning));
+        assert!(!ties_best(&before, "d2d4", None, &tuning));
+        assert!(!ties_best(&before, "a2a3", Some(Score::Cp(31)), &tuning));
+        before.lines[1].score = Score::Cp(21);
+        assert!(!ties_best(&before, "d2d4", Some(Score::Cp(31)), &tuning));
+        before.lines[1].score = Score::Cp(30);
+        assert!(ties_best(&before, "d2d4", None, &tuning));
+        assert!(!ties_best(&before, "d2d4", Some(Score::Mate(-1)), &tuning));
+    }
+
+    #[test]
     fn review_records_the_plain_band_under_the_book_override() {
         #[derive(serde::Deserialize)]
         struct Case {
@@ -1369,19 +1392,19 @@ mod tests {
         };
         let analysis = grade_game(&game, &evals, &context, &options(), 0).expect("b5 grades");
         let ply = &analysis.plies[0];
-        assert_eq!(ply.class, MoveClass::Mistake);
+        assert_eq!(ply.class, MoveClass::Inaccuracy);
         assert_eq!(ply.score_before, Score::Cp(-34));
         assert_eq!(ply.score_after, Score::Cp(-220));
         // The before/after fields remain the Lichess display curve (0.469 -> 0.308), but the loss
-        // beside the label is the rating-conditioned classification curve's 0.11134, not that
-        // curve's 0.16086. (grading-14's flatter core made it 0.09892, an Inaccuracy.)
+        // beside the label is the classification curve's 0.09892, not that curve's 0.16086.
         assert!((ply.ep_before - 0.468_743_132_675_129).abs() < 1e-12);
         assert!((ply.ep_after - 0.307_878_221_623_184_73).abs() < 1e-12);
-        assert!((ply.ep_loss - 0.111_342_509_060_325_2).abs() < 1e-12);
-        assert!(ply.ep_loss > grade::INACCURACY_MAX_EP);
-        assert!(ply.ep_loss <= grade::MISTAKE_MAX_EP);
+        assert!((ply.ep_loss - 0.098_920_445_214_825_9).abs() < 1e-12);
+        assert!(ply.ep_loss > grade::GOOD_MAX_EP);
+        assert!(ply.ep_loss <= grade::INACCURACY_MAX_EP);
 
-        // This is the rating term's effect: without it the same engine scores lose 0.26063 EP.
+        // This is the rating term's effect, not a different band interpretation: without it the
+        // same engine scores lose 0.24489 EP, a Blunder (a Miss before grading-9).
         let without_rating = GradeTuning {
             curve: crate::EpCurve {
                 rating_scale_per_100: 0.0,
@@ -1391,8 +1414,7 @@ mod tests {
         };
         let alternate = grade_game_with(&game, &evals, &context, &options(), &without_rating, 0)
             .expect("b5 grades without rating conditioning");
-        assert!((alternate.plies[0].ep_loss - 0.260_626_385_718_926_4).abs() < 1e-12);
-        assert_eq!(alternate.plies[0].class, MoveClass::Mistake);
+        assert_eq!(alternate.plies[0].class, MoveClass::Blunder);
     }
 
     #[test]
