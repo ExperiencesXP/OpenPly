@@ -54,8 +54,8 @@ pub struct PlyPosition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<openply_core::Backend>,
     pub legal_moves: u32,
-    /// Whether the played move gives up at least two pawns of material that the PV never recovers
-    /// (`PlyAnalysis::sacrificed_material >= 2`, the same walk the Brilliant test uses).
+    /// Two or more pawn units offered by the played move. The UI also checks
+    /// the appropriate branch's Brilliant grade for smaller exchanges.
     pub sacrifice: bool,
 }
 

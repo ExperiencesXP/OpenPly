@@ -91,7 +91,12 @@ export function moveDifficulty(p: PlyAnalysis, pos: PlyPosition | null): MoveDif
   const goodMoves = lines.filter((l) => best - scoreToEp(l.score) <= GOOD_EP).length;
   const atLeast = goodMoves === lines.length && pos.legal_moves > lines.length;
   const onlyMove = goodMoves === 1;
-  const traits = moveTraits(pos.fen_before, lines[0]!.uci, pos.sacrifice);
+  // The played move may be a near-best offer on a different branch.
+  const first = lines[0]!.uci;
+  const sacrifice = first === p.uci
+    ? pos.sacrifice || p.class === 'brilliant'
+    : first === p.best_uci && p.best_class === 'brilliant';
+  const traits = moveTraits(pos.fen_before, first, sacrifice);
   const hidden = traits.some((t) => t === 'quiet' || t === 'retreat' || t === 'sacrifice' || t === 'underpromotion');
   const tone: DifficultyTone = onlyMove && hidden ? 'hard' : onlyMove || goodMoves === 2 ? 'medium' : 'easy';
   const label = tone === 'hard' ? 'Hard to find' : tone === 'medium' ? 'Precise' : 'Room to choose';

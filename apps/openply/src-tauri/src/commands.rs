@@ -2531,8 +2531,13 @@ pub(crate) mod tests {
         let case: Case = serde_json::from_value(fixture["cases"][0].clone()).unwrap();
         let (_dir, backend) = backend();
         lock(&backend.archive).upsert_game(&case.game).unwrap();
-        // Ply 15 = white's 8th move: the played Qxd8+ was a mistake; the engine's Bxf7+ was the
-        // brilliant decoy. Branching and playing it must say brilliant, not merely best.
+        // Grading-14 credits the deflection on acceptance. After Kxf7 the king
+        // no longer guards d8. The review and the playable branch must agree.
+        let review = testing::grade(&case.game, &case.evals);
+        let played = &review.plies[14];
+        assert_eq!(played.san, "Qxd8+");
+        assert_eq!(played.class, openply_core::MoveClass::Miss);
+        assert_eq!(played.best_class, Some(openply_core::MoveClass::Brilliant));
         let before = case.evals.positions[14].clone();
         let best = before.lines.first().unwrap();
         assert_eq!(best.uci, "c4f7");
@@ -2573,7 +2578,7 @@ pub(crate) mod tests {
                 after,
             )
             .unwrap();
-        assert_eq!(result.analysis.class, openply_core::MoveClass::Best);
+        assert_eq!(Some(result.analysis.class), played.best_class);
         assert!(
             result.note.is_some(),
             "the coach must explain the branch move"

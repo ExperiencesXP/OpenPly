@@ -43,6 +43,18 @@ describe('moveTraits', () => {
 });
 
 describe('moveDifficulty', () => {
+  it('attributes an offer only to the engine line being described', () => {
+    // Rxe5 Bxe5 Nxe5 gives a rook for a bishop and a pawn.
+    const fen = '6k1/8/3b4/4p3/8/5N2/8/4R1K1 w - - 0 1';
+    const position = pos(fen, [['e1e5', 30], ['f3g5', 20]]);
+    const played = { ...ply('brilliant'), uci: 'e1e5', sacrificed_material: 1 };
+    expect(moveDifficulty(played, position)!.traits).toContain('sacrifice');
+    const other = pos(fen, [['f3g5', 30], ['e1e5', 20]], { sacrifice: true });
+    expect(moveDifficulty(played, other)!.traits).not.toContain('sacrifice');
+    const missed = { ...ply(), uci: 'f3g5', best_uci: 'e1e5', best_class: 'brilliant' as const };
+    expect(moveDifficulty(missed, position)!.traits).toContain('sacrifice');
+  });
+
   it('calls a single good quiet move hard to find', () => {
     const d = moveDifficulty(ply(), pos(START, [['g1f3', 30], ['e2e4', -150], ['d2d4', -200]]))!;
     expect(d.onlyMove).toBe(true);
