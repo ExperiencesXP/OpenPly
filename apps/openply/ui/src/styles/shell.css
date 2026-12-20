@@ -583,6 +583,28 @@ button.fchip:hover {
 .modal-text blockquote {
   white-space: pre-wrap;
 }
+.gu-note + .gu-note {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.gu-note h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-lg);
+}
+.gu-note h3 small {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+.gu-note ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-5);
+  list-style: disc;
+}
 .modal-text p + p,
 .modal-text p + blockquote,
 .modal-text blockquote + p,
