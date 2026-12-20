@@ -42,8 +42,10 @@ export async function regradeAll(
   };
   if (!source.regradeStaleGames) return summary;
   onProgress(0, total);
+  const excluded: Array<[string, string]> = [];
   while (total > 0) {
-    const report: RegradeReport = await source.regradeStaleGames(batch);
+    const report: RegradeReport = await source.regradeStaleGames(batch, excluded);
+    excluded.push(...report.failed_keys);
     summary.updated += report.updated;
     summary.skipped = report.skipped;
     summary.failed += report.failed;

@@ -17,7 +17,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   recall 16.3% to 79.5%, F1 25.2% to 81.7%; overall agreement 58.0% to 59.0%. Chess.com parity is
   preserved for `8.Bxf7+` (Best, not Brilliant).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-20
 
 ### Added
 - **Desktop shell and archive:** Local-first Tauri 2 and TypeScript desktop app (`apps/openply`)

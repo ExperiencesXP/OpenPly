@@ -282,9 +282,10 @@ export class InsightsView {
       const button = e.currentTarget as HTMLButtonElement;
       button.disabled = true;
       try {
-        await regradeAll(this.deps.source, regradable, (done, total) => {
+        const summary = await regradeAll(this.deps.source, regradable, (done, total) => {
           el.querySelector('span')!.textContent = tr('grading.progress', { done, total });
         });
+        if (summary.failed > 0) this.deps.toast(tr('grading.failed', { count: summary.failed }));
         await this.deps.source.dismissGradingNotice?.();
         this.refresh();
       } catch {

@@ -1932,7 +1932,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async regradeStaleGames(): Promise<RegradeReport> {
-    return { updated: 0, skipped: 0, failed: 0, changed_plies: 0, class_deltas: {}, remaining: 0 };
+    return { updated: 0, skipped: 0, failed: 0, failed_keys: [], changed_plies: 0, class_deltas: {}, remaining: 0 };
   }
 
   async dismissGradingNotice(): Promise<void> {}

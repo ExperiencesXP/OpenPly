@@ -783,8 +783,8 @@ export class TauriSource implements AppSource {
     return call<GradingStatus>('get_grading_status');
   }
 
-  regradeStaleGames(limit: number): Promise<RegradeReport> {
-    return call<RegradeReport>('regrade_stale_games', { limit });
+  regradeStaleGames(limit: number, exclude: Array<[string, string]>): Promise<RegradeReport> {
+    return call<RegradeReport>('regrade_stale_games', { limit, exclude });
   }
 
   async dismissGradingNotice(): Promise<void> {

@@ -16,6 +16,7 @@ const report = (over: Partial<RegradeReport>): RegradeReport => ({
   updated: 0,
   skipped: 0,
   failed: 0,
+  failed_keys: [],
   changed_plies: 0,
   class_deltas: {},
   remaining: 0,
@@ -68,6 +69,26 @@ describe('regradeAll', () => {
     expect(progress).toEqual([0, 0]);
     expect(summary.skipped).toBe(1);
     expect(summary.updated).toBe(0);
+  });
+
+  it('excludes a failed game once and continues with the remaining archive', async () => {
+    const seen: Array<Array<[string, string]>> = [];
+    const batches = [
+      report({ failed: 1, failed_keys: [['bad-game', 'stockfish']], remaining: 2 }),
+      report({ updated: 2, remaining: 0 }),
+    ];
+    const source = {
+      regradeStaleGames: async (_limit: number, exclude: Array<[string, string]>) => {
+        seen.push(exclude.map((key): [string, string] => [...key]));
+        return batches.shift()!;
+      },
+    } as unknown as AppSource;
+    const progress: number[] = [];
+    const summary = await regradeAll(source, 3, (done) => progress.push(done));
+    expect(seen).toEqual([[], [['bad-game', 'stockfish']]]);
+    expect(progress).toEqual([0, 1, 3]);
+    expect(summary.failed).toBe(1);
+    expect(summary.updated).toBe(2);
   });
 
   it('does not call the backend when no game is regradable', async () => {

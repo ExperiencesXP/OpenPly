@@ -48,7 +48,7 @@ export function openGradingUpdateModal(
         <div class="modal-text" id="guBody">
           <p>${escapeHtml(t('grading.intro'))}</p>
           ${notes}
-          <progress id="guBar" max="${status.regradable_count}" value="0" hidden></progress>
+          <progress id="guBar" max="${status.regradable_count}" value="0" aria-label="${escapeHtml(t('grading.title'))}" hidden></progress>
           <p id="guStatus" role="status" aria-live="polite"></p>
         </div>
         <footer class="modal-foot">

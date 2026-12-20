@@ -17,7 +17,7 @@ use openply_coach::{
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
-    OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, UpsertOutcome,
+    OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow, UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -239,6 +239,9 @@ pub struct RegradeReport {
     /// Current stale games without evals for their own profile (an archive total, not a batch delta).
     pub skipped: usize,
     pub failed: usize,
+    /// `(game_id, profile_id)` rows that failed this batch; callers exclude these keys on the next
+    /// call so a bad row is never retried within the same update run.
+    pub failed_keys: Vec<(String, String)>,
     pub changed_plies: usize,
     pub class_deltas: BTreeMap<String, i64>,
     /// Stale games still regradable after this batch.
@@ -1985,17 +1988,37 @@ impl Backend {
     /// report what changed. Call repeatedly until `remaining` is 0; the loop lets the UI draw
     /// progress without an event channel. Games without evals are reported as skipped and excluded
     /// from `remaining`: they need fresh engine analysis, not another local regrade attempt.
-    pub fn regrade_stale_games(&self, limit: usize) -> Result<RegradeReport, AppError> {
+    pub fn regrade_stale_games(
+        &self,
+        limit: usize,
+        exclude: &[(String, String)],
+    ) -> Result<RegradeReport, AppError> {
         let stale = lock(&self.archive).list_stale_analyses(RULES_VERSION)?;
-        let regradable = stale.iter().filter(|row| row.has_evals).count();
+        let is_excluded = |row: &StaleAnalysisRow| {
+            exclude.iter().any(|(game_id, profile_id)| {
+                game_id == row.game_id.as_str() && profile_id == &row.profile_id
+            })
+        };
+        let without_evals = stale.iter().filter(|row| !row.has_evals).count();
+        let regradable = stale
+            .iter()
+            .filter(|row| row.has_evals && !is_excluded(row))
+            .count();
         let mut report = RegradeReport {
-            skipped: stale.len().saturating_sub(regradable),
+            skipped: without_evals,
             ..RegradeReport::default()
         };
-        for row in stale.iter().filter(|row| row.has_evals).take(limit.max(1)) {
+        for row in stale
+            .iter()
+            .filter(|row| row.has_evals && !is_excluded(row))
+            .take(limit.max(1))
+        {
             let archive = lock(&self.archive);
             let Some(game) = archive.get_game(&row.game_id)? else {
                 report.failed += 1;
+                report
+                    .failed_keys
+                    .push((row.game_id.0.clone(), row.profile_id.clone()));
                 continue;
             };
             let before = archive.get_analysis(&row.game_id, Some(&row.profile_id))?;
@@ -2013,7 +2036,12 @@ impl Backend {
                         }
                     }
                 }
-                None => report.failed += 1,
+                None => {
+                    report.failed += 1;
+                    report
+                        .failed_keys
+                        .push((row.game_id.0.clone(), row.profile_id.clone()));
+                }
             }
         }
         report.class_deltas.retain(|_, delta| *delta != 0);
@@ -2760,7 +2788,7 @@ pub(crate) mod tests {
         assert_eq!(status.oldest_version.as_deref(), Some("openply-grading-13"));
         assert!(!status.notes.is_empty());
 
-        let report = backend.regrade_stale_games(10).unwrap();
+        let report = backend.regrade_stale_games(10, &[]).unwrap();
         assert_eq!((report.updated, report.remaining), (1, 0));
         assert_eq!(report.changed_plies, 1);
         assert_eq!(report.class_deltas.get("brilliant"), Some(&-1));
@@ -2793,12 +2821,59 @@ pub(crate) mod tests {
         }
         assert_eq!(backend.grading_status().unwrap().stale_count, 2);
 
-        let first = backend.regrade_stale_games(1).unwrap();
+        let first = backend.regrade_stale_games(1, &[]).unwrap();
         assert_eq!((first.updated, first.remaining), (1, 1));
         assert_eq!(backend.grading_status().unwrap().stale_count, 1);
-        let second = backend.regrade_stale_games(1).unwrap();
+        let second = backend.regrade_stale_games(1, &[]).unwrap();
         assert_eq!((second.updated, second.remaining), (1, 0));
         assert_eq!(backend.grading_status().unwrap().stale_count, 0);
+    }
+
+    #[test]
+    fn a_failed_regrade_is_excluded_by_key_and_never_retried() {
+        let (_dir, backend, game) = with_fixture_game();
+        let (mut bad_game, mut bad_evals) = testing::analysed_fixture();
+        bad_game.id = GameId("pgn:ungradeable-regrade-game".to_string());
+        bad_game.alternate_ids.clear();
+        bad_game.external_id = Some("ungradeable-regrade-game".to_string());
+        bad_game.url = None;
+        bad_game.started_at = game.started_at.map(|started| started + 1);
+        bad_evals.game_id = bad_game.id.clone();
+        let mut bad = testing::grade(&bad_game, &bad_evals);
+        bad.grading.rules_version = "openply-grading-13".to_string();
+        // `has_evals` is true, but grading cannot succeed with a position-count mismatch.
+        bad_evals.positions.pop();
+        {
+            let archive = lock(&backend.archive);
+            let mut first = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            first.grading.rules_version = "openply-grading-13".to_string();
+            archive.put_analysis(&first).unwrap();
+            archive.upsert_game(&bad_game).unwrap();
+            archive.put_evals(&bad_evals).unwrap();
+            archive.put_analysis(&bad).unwrap();
+        }
+
+        let failed = backend.regrade_stale_games(1, &[]).unwrap();
+        assert_eq!((failed.updated, failed.failed, failed.remaining), (0, 1, 1));
+        assert_eq!(
+            failed.failed_keys,
+            [(bad_game.id.0.clone(), "stockfish".to_string())]
+        );
+        let completed = backend.regrade_stale_games(1, &failed.failed_keys).unwrap();
+        assert_eq!(
+            (completed.updated, completed.failed, completed.remaining),
+            (1, 0, 0)
+        );
+        let not_retried = backend.regrade_stale_games(1, &failed.failed_keys).unwrap();
+        assert_eq!(
+            (
+                not_retried.updated,
+                not_retried.failed,
+                not_retried.remaining
+            ),
+            (0, 0, 0)
+        );
+        assert_eq!(backend.grading_status().unwrap().stale_count, 1);
     }
 
     #[test]
@@ -2814,7 +2889,7 @@ pub(crate) mod tests {
         }
         let status = backend.grading_status().unwrap();
         assert_eq!((status.stale_count, status.regradable_count), (1, 0));
-        let report = backend.regrade_stale_games(10).unwrap();
+        let report = backend.regrade_stale_games(10, &[]).unwrap();
         assert_eq!((report.updated, report.skipped, report.failed), (0, 1, 0));
         assert_eq!(report.remaining, 0);
     }
@@ -2839,7 +2914,7 @@ pub(crate) mod tests {
         let status = backend.grading_status().unwrap();
         assert_eq!((status.stale_count, status.regradable_count), (1, 1));
 
-        let report = backend.regrade_stale_games(10).unwrap();
+        let report = backend.regrade_stale_games(10, &[]).unwrap();
         assert_eq!((report.updated, report.remaining), (1, 0));
         let archive = lock(&backend.archive);
         let regraded = archive

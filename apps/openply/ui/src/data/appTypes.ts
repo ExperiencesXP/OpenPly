@@ -544,8 +544,8 @@ export interface AppSource extends ReviewSource {
   onUpdaterStatus?(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe>;
   /** Archive vs the current grading rules: how many analysed games are graded under older ones. */
   gradingStatus?(): Promise<GradingStatus>;
-  /** Regrade one batch of stale games from their own profiles' stored evals (no engine run). */
-  regradeStaleGames?(limit: number): Promise<RegradeReport>;
+  /** Regrade one batch, excluding `(game_id, profile_id)` failures from earlier batches. */
+  regradeStaleGames?(limit: number, exclude: Array<[string, string]>): Promise<RegradeReport>;
   /** Remember the update notice for the current grading rules as seen. */
   dismissGradingNotice?(): Promise<void>;
 }
@@ -570,6 +570,8 @@ export interface RegradeReport {
   updated: number;
   skipped: number;
   failed: number;
+  /** Failed `(game_id, profile_id)` keys; pass them back as `exclude` on the next batch. */
+  failed_keys: Array<[string, string]>;
   changed_plies: number;
   /** Net change in plies per move class, e.g. `{ brilliant: 12, good: -3 }`. */
   class_deltas: Record<string, number>;
