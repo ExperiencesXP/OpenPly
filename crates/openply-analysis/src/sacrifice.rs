@@ -436,6 +436,17 @@ mod tests {
     }
 
     #[test]
+    fn a_rook_already_hanging_elsewhere_offsets_a_direct_bishop_offer() {
+        // Bxd5 cxd5 costs a bishop for a pawn. With Ra6 present, Nxa6
+        // collects a rook that was available even before the offer.
+        let offer = pos("1N3k2/8/2p5/3p4/8/8/6B1/6K1 w - - 0 1");
+        assert_eq!(offered_by(&offer, mv(&offer, "g2d5")).unwrap().material, 2);
+        let offset = pos("1N3k2/8/r1p5/3p4/8/8/6B1/6K1 w - - 0 1");
+        assert_eq!(see::capture_gain(&offset, mv(&offset, "b8a6")), 5);
+        assert!(offered_by(&offset, mv(&offset, "g2d5")).is_none());
+    }
+
+    #[test]
     fn a_mutual_attack_is_not_an_indirect_sacrifice() {
         // Rh3 attacks the bishop on a3. After ...bxc4, Rxa3 simply trades bishops.
         let mutual = pos("k7/8/8/1p6/2B5/b7/8/4K2R w - - 0 1");

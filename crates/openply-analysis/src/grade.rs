@@ -772,6 +772,31 @@ mod tests {
     }
 
     #[test]
+    fn brilliant_requires_both_a_real_offer_and_a_non_decisive_alternative() {
+        let t = GradeTuning::default();
+        let winning = t.expected_points(Score::Cp(1100), Some(2400));
+        let mut f = facts(winning, winning);
+        f.rating = Some(2400);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        for (material, other_cp, expected) in [
+            (0, 500, MoveClass::Best),
+            (0, 1100, MoveClass::Best),
+            (2, 1100, MoveClass::Best),
+            (2, 500, MoveClass::Brilliant),
+        ] {
+            f.sacrificed_material = material;
+            f.ep_second_best = Some(t.expected_points(Score::Cp(other_cp), f.rating));
+            let result = classify(&f);
+            assert_eq!(result.class, expected);
+            assert_eq!(
+                result.overridden_band,
+                (expected == MoveClass::Brilliant).then_some(MoveClass::Best)
+            );
+        }
+    }
+
+    #[test]
     fn brilliant_is_refused_when_the_move_ends_in_a_bad_position() {
         // chess.com labels no Brilliant below about -20 cp (EP 0.46 on the shipped curve).
         let mut f = facts(0.47, 0.45);
