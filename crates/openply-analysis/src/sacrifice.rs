@@ -408,6 +408,37 @@ mod tests {
     }
 
     #[test]
+    fn taking_a_knight_for_a_rook_is_an_exchange_offer_even_without_a_payoff_in_one() {
+        // After Rxe5 dxe5 the missing exchange is real, whether or not a PV accepts it.
+        let exchange = pos("6k1/8/3p4/4n3/8/8/8/4R1K1 w - - 0 1");
+        let offer = offered_by(&exchange, mv(&exchange, "e1e5")).expect("exchange");
+        assert_eq!(
+            (offer.offer.gain, offer.captured, offer.material),
+            (5, 3, 2)
+        );
+        assert_eq!(offer.idea, Idea::Sound);
+
+        // With the defender gone, Rxe5 simply wins the knight.
+        let free = pos("6k1/8/8/4n3/8/8/8/4R1K1 w - - 0 1");
+        assert_eq!(offered_by(&free, mv(&free, "e1e5")), None);
+    }
+
+    #[test]
+    fn a_piece_offer_can_cost_one_pawn_after_both_captures() {
+        // Rxe5 Bxe5 Nxe5 trades the rook for a bishop and a pawn.
+        let position = pos("6k1/8/3b4/4p3/8/5N2/8/4R1K1 w - - 0 1");
+        let offer = offered_by(&position, mv(&position, "e1e5")).expect("exchange");
+        assert_eq!(
+            (offer.offer.gain, offer.captured, offer.material),
+            (2, 1, 1)
+        );
+        // An ordinary pawn push can have the same net cost without risking a piece.
+        let pawn = pos("6k1/8/3b4/8/4P3/8/8/6K1 w - - 0 1");
+        let after = pawn.clone().play(mv(&pawn, "e4e5")).unwrap();
+        assert_eq!(see::exposure(&after, pawn.turn()).best_gain(), 1);
+    }
+
+    #[test]
     fn an_offer_with_no_static_follow_up_is_still_an_offer() {
         // The knight steps from e2 to d4, where the c5 pawn takes it for free.
         let position = pos("4k3/8/8/2p5/8/8/4N3/4K3 w - - 0 1");
