@@ -2,6 +2,7 @@
 
 **Keep the grading-14 curve and loss bands.** Grading-15 changes only the
 [mating sacrifice rule](review-spec.md#36-brilliant-moves-openply-grading-15).
+See the [independent rule experiments and frozen comparison](grading-15-brilliant.md).
 This report covers the earlier curve and band experiments.
 
 The original draft detected 109 of 194 Blunders on

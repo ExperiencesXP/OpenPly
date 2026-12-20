@@ -259,7 +259,8 @@ Chess.com's label. In the Chessigma game, **13.Bf7+** scores +9.38 but **13.Nb5*
 +9.04. OpenPly gives Best, while Chessigma's recorded Brilliant stays separate from Chess.com
 parity. On **15.Bxf6+ Nxf6**, d8 remains defended and the move offers no net material.
 
-See the [grading-14 experiment](grading-brilliant.md) and [all-class benchmark](grading-parity.md)
+See the [grading-14 experiment](grading-brilliant.md), [grading-15 rule audit](grading-15-brilliant.md)
+and [all-class benchmark](grading-parity.md)
 for diagnostic counts, limitations and the held-out results.
 
 ### 3.7 The grading-6 fit against chess.com's own labels
