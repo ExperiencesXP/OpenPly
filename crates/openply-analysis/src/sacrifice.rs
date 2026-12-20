@@ -134,6 +134,11 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
             .iter()
             .find(|offer| offer.square == mv.to())?,
     };
+    // A pawn push, including one that promotes and is immediately taken, risks only a pawn.
+    // A later swing in a truncated PV cannot turn this into a piece offer.
+    if offer.role == Role::Pawn || offer.gain - see::promotion_gain(mv) < 2 {
+        return None;
+    }
     // "If the moved piece was trapped (desperado), not brilliant": it was already lost, and what it
     // does now is make the best of that, not offer anything new.
     if offer.square == mv.to()
@@ -144,7 +149,7 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     }
     // A capture that offers back the same value is a trade, not a sacrifice.
     let captured = mv.capture().map(see::role_value).unwrap_or(0);
-    let net = offer.gain - captured;
+    let net = offer.gain - captured - see::promotion_gain(mv);
     if net <= 0 {
         return None;
     }
@@ -436,6 +441,18 @@ mod tests {
         let pawn = pos("6k1/8/3b4/8/4P3/8/8/6K1 w - - 0 1");
         let after = pawn.clone().play(mv(&pawn, "e4e5")).unwrap();
         assert_eq!(see::exposure(&after, pawn.turn()).best_gain(), 1);
+        assert_eq!(offered_by(&pawn, mv(&pawn, "e4e5")), None);
+    }
+
+    #[test]
+    fn promoting_into_a_capture_does_not_offer_a_queen() {
+        let position = pos("4k2r/6P1/8/8/8/8/8/4K3 w - - 0 1");
+        for uci in ["g7g8q", "g7g8n"] {
+            assert_eq!(offered_by(&position, mv(&position, uci)), None);
+        }
+        // A queen that was already on the board really does cost nine pawns.
+        let queen = pos("4k2r/6Q1/8/8/8/8/8/4K3 w - - 0 1");
+        assert_eq!(offered_by(&queen, mv(&queen, "g7g8")).unwrap().material, 9);
     }
 
     #[test]

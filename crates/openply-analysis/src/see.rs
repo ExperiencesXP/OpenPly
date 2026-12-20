@@ -41,6 +41,12 @@ pub fn role_value(role: Role) -> i32 {
     i32::try_from(value).unwrap_or(0)
 }
 
+/// Material created by replacing a pawn, before any recapture on the promotion square.
+pub(crate) fn promotion_gain(mv: Move) -> i32 {
+    mv.promotion()
+        .map_or(0, |piece| role_value(piece) - role_value(Role::Pawn))
+}
+
 /// Net material, in pawn units, that the side to move wins by playing the capture `mv` and then
 /// both sides recapturing with their least valuable attacker. Negative when the capture loses
 /// material; a non-capture scores 0.
@@ -60,7 +66,7 @@ pub fn capture_gain(position: &Chess, mv: Move) -> i32 {
                 None => break,
             },
         };
-        sequence.push(capture.capture().map(role_value).unwrap_or(0));
+        sequence.push(capture.capture().map(role_value).unwrap_or(0) + promotion_gain(capture));
         let Ok(next) = position.clone().play(capture) else {
             break;
         };
@@ -283,6 +289,15 @@ mod tests {
         // Black queen on d5 can be taken by the white pawn on c4, undefended.
         let position = pos("4k3/8/8/3q4/2P5/8/8/4K3 w - - 0 1");
         assert_eq!(capture_gain(&position, mv(&position, "c4d5")), 9);
+    }
+
+    #[test]
+    fn a_capture_promotion_credits_the_upgrade_until_the_new_piece_is_taken() {
+        let free = pos("4k2r/6P1/8/8/8/8/8/4K3 w - - 0 1");
+        assert_eq!(capture_gain(&free, mv(&free, "g7h8q")), 5 + 8);
+        assert_eq!(capture_gain(&free, mv(&free, "g7h8n")), 5 + 2);
+        let defended = pos("6kr/6P1/8/8/8/8/8/4K3 w - - 0 1");
+        assert_eq!(capture_gain(&defended, mv(&defended, "g7h8q")), 5 - 1);
     }
 
     #[test]

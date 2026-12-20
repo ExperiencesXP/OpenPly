@@ -76,7 +76,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// while newly created offers keep the near-best tolerance.
 /// `-12`: Book grading follows every position in the bundled lines and their continuations.
 /// `-13`: a missed opportunity can survive one best-play exchange.
-pub const RULES_VERSION: &str = "openply-grading-13";
+/// `-14`: count promotion material in exchanges and require a piece at risk for Brilliant.
+pub const RULES_VERSION: &str = "openply-grading-14";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
