@@ -91,6 +91,11 @@ staples the `.dmg` itself and checks both with `spctl`, `codesign --verify --dee
 before uploading. DMG names carry the arch token the updater matches (`select_release_asset`). The publish job waits
 for the macOS job when it runs and goes ahead without it when it is skipped.
 
+Both workflows pin every action to a full commit SHA, with the release tag in a trailing comment; Dependabot's
+`github-actions` updates move the SHA and the comment together. Release jobs restore no cache (no `rust-cache`, no npm
+cache), so a cache entry written by another run can never end up in a published or signed installer. Cold builds are
+slower, which is why the Windows and Linux release jobs have 75-minute timeouts.
+
 A manual run (`workflow_dispatch`) builds a tag that already exists on the remote: push the `v*` tag first, then
 start the run with it (or from it). The tag's version must match `Cargo.toml` and `tauri.conf.json`, and it must
 still point at the built commit when the publish job runs. Only a draft release has its assets replaced; the assets of
