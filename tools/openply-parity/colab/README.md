@@ -1,6 +1,6 @@
 # Under-1500 review sample
 
-Both PGN Elo tags must be positive and below 1500. The sample is disjoint by Chess.com live game ID and by the full sequence of UCI moves. Players can recur, including across splits. This is a convenience sample with many games from the same few accounts.
+Both PGN Elo tags must be positive and below 1500. The sample is disjoint by Chess.com live game ID and by the full sequence of UCI moves. The 16 complete reviews involve nine accounts. One appears in 13 games, including games on both sides of the split. The partial sample involves 26 accounts, two of which recur across splits.
 
 | Source | Split | Games | Plies | Explicit labels | Player Elo |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -18,3 +18,28 @@ Both PGN Elo tags must be positive and below 1500. The sample is disjoint by Che
 - For the additional games, group by whether the higher Elo reaches 1000. Sort each group by SHA-256 of UTF-8 `20261220:<live game ID>` and reserve the first floor(n/3) games for test. No label enters the split. During collection, game IDs and move sequences were checked for overlap with the earlier OpenPly samples, including the independent replay in [grading-15](../../../docs/grading-15.md).
 
 The full-label gates cover a narrow rating range. Treat small changes as tentative and report the two panels separately. Keep test grading sealed until one candidate has been frozen on development data.
+
+## Run and return
+
+Open [under1500.ipynb](under1500.ipynb) in Colab on a CPU runtime and choose **Runtime → Run all**. Enable `SAVE_TO_DRIVE` first for checkpoints that survive runtime replacement. The notebook verifies the pinned source and engine before running. Return only **`openply-under1500-v1.zip`**. Keep the ZIP out of Git.
+
+To reproduce on Linux x86-64 with AVX2, use a checkout of `e34c702f0d113ce6dd8a0d0f6b33d77cf7448e59` with Rust 1.99.1 and Python 3.12. Run from that checkout in a virtual environment.
+
+```sh
+python -m pip install chess==1.11.2
+cargo build --release --locked -p openply-parity --bin openply-parity
+cargo build --release --locked -p openply-analysis --example parity_sweep
+python -u tools/openply-parity/tools/under1500_run.py \
+  --cache "$HOME/.cache/openply/under1500" --work "$HOME/openply-under1500"
+```
+
+The runner uses the same depth-18 MultiPV-3 pass as the app. Each of two workers runs a separate Stockfish 18 AVX2 process per game with one thread and 512 MiB hash. Valid checkpoints are reused only under matching source, manifest, seed and engine settings.
+
+| ZIP member | Contents |
+| --- | --- |
+| `metadata.json` | Commit, manifest digest, seed, split membership, software versions, engine settings and file hashes |
+| `development.json` | Baseline, five isolated changes, combinations and defaults. Includes complete-panel metrics, gates and paired transitions plus a separate count of matches and transitions on marked moves |
+| `dev-evals.json` | Anonymous game records, reference labels and frozen development evaluations for replay |
+| `test-evals.json` | Anonymous game records and frozen test evaluations without labels or predictions |
+
+After freezing a candidate, join test labels from the pinned manifest using the SHA-256 of the space-separated UCI main line (`Review.name`). Check the complete set of game hashes, ratings and plies before scoring. A development failure on any gate cannot be offset by better overall agreement.

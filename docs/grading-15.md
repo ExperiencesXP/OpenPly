@@ -6,6 +6,10 @@ kept all three gates but dropped below the repository's 75% calibration floor.
 There was no further tuning after the freeze. The explanation and retry fixes
 carry forward independently.
 
+A [separate under-1500 follow-up](../tools/openply-parity/colab/README.md)
+reserves new games for a fresh test. Its depth-18 results are pending. The
+decision above describes the earlier samples only.
+
 Why Not previously graded the loss on the display curve. From equality at 2300,
 a 40 cp deficit costs about 0.037 display points (Good) and 0.068 classification
 points (Inaccuracy). Why Not now shows Inaccuracy and offers the refutation.
