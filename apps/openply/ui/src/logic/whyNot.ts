@@ -3,6 +3,7 @@ import { playUci } from '../data/chessutil';
 import type { Arrow, CoachNote, MoveClass, ReviewBundle, Score, Span } from '../data/types';
 import { parseCandidateMove } from './decisionJournal';
 import { scoreToEp } from './evalmath';
+import { classPoints } from './grading';
 import { clampPly } from './nav';
 import { expandThreatLine } from './threat';
 
@@ -169,14 +170,6 @@ const GOOD_MAX_EP = 0.06;
 const INACCURACY_MAX_EP = 0.1;
 const MISTAKE_MAX_EP = 0.32;
 
-// Classification curve (openply-analysis tuning.rs EpCurve::default, no rating known here). The bands
-// are defined on it, not on the display curve that `scoreToEp` returns.
-function classPoints(score: Score): number {
-  const cp = score.kind === 'cp' ? score.value : score.value > 0 ? 7000 : -7000;
-  const logistic = (scale: number) => 1 / (1 + Math.exp(-cp / scale));
-  return 0.85 * logistic(110) + 0.15 * logistic(3300);
-}
-
 function lossBand(loss: number, isBest: boolean): MoveClass {
   if (isBest) return 'best';
   if (loss <= EXCELLENT_MAX_EP + 1e-9) return 'excellent';
@@ -218,7 +211,9 @@ export function fallbackCandidateExplanation(
   const bestEp = best ? scoreToEp(best.score) : null;
   const loss = bestEp == null ? 0 : Math.max(0, bestEp - candEp);
   const isBest = best?.uci === uci;
-  const classLoss = best ? Math.max(0, classPoints(best.score) - classPoints(line.score)) : 0;
+  const grading = bundle.analysis.grading;
+  const rating = candidate.move.color === 'w' ? grading.white_rating : grading.black_rating;
+  const classLoss = best ? Math.max(0, classPoints(best.score, rating) - classPoints(line.score, rating)) : 0;
   const cls = lossBand(classLoss, isBest);
   const playedUci = playedMove?.uci ?? playedAnalysis?.uci ?? null;
   const isPlayed = playedUci === uci;
@@ -231,7 +226,7 @@ export function fallbackCandidateExplanation(
   const reply = expanded.ucis[1];
   if (reply) arrows.push({ from: reply.slice(0, 2), to: reply.slice(2, 4), color: 'red' });
   if (best && !isBest) arrows.push({ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), color: 'green' });
-  const costly = loss > GOOD_MAX_EP;
+  const costly = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder';
   const why: Span[] = costly && reply
     ? [{ kind: 'text', text: 'After ' }, candSpan, { kind: 'text', text: ', the reply ' }, { kind: 'move', san: expanded.sans[1] ?? reply, uci: reply }, { kind: 'text', text: ' is strong and the evaluation drops to ' }, { kind: 'eval', text: scoreLabel(line.score) }, { kind: 'text', text: '.' }]
     : isBest

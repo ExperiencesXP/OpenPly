@@ -1302,6 +1302,7 @@ mod tests {
     fn review_records_the_plain_band_under_the_book_override() {
         #[derive(serde::Deserialize)]
         struct Case {
+            rating: u16,
             best_cp: i32,
             candidate_cp: i32,
             expected: MoveClass,
@@ -1309,11 +1310,11 @@ mod tests {
         let cases: Vec<Case> =
             serde_json::from_str(include_str!("../../../spec/grading/plain-bands.json")).unwrap();
         let game = game(&[("d4", "d2d4")]);
-        let context = GradingContext {
-            white_rating: Some(2300),
-            ..context()
-        };
         for case in cases {
+            let context = GradingContext {
+                white_rating: Some(case.rating),
+                ..context()
+            };
             let evals = evals(
                 &game,
                 vec![

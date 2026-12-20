@@ -23,7 +23,8 @@
 //! Flags: `--grid knob=v1,v2,...` (repeatable; the grid is the cartesian product), `--set knob=v`
 //! (a fixed override), `--top N` (rows shown, default 10), `--detail` (confusion matrix and
 //! per-class recall of the best setting), `--plies` (every mismatching game ply of the best
-//! setting), `--knobs` (list the knob names and defaults).
+//! setting), `--knobs` (list the knob names and defaults). Use `--predictions` with `--set` for
+//! one setting and one JSON line per labelled game ply, including agreements.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -128,6 +129,7 @@ struct Args {
     top: usize,
     detail: bool,
     plies: bool,
+    predictions: bool,
     list_knobs: bool,
 }
 
@@ -143,6 +145,7 @@ fn parse_args() -> Result<Args, String> {
         top: 10,
         detail: false,
         plies: false,
+        predictions: false,
         list_knobs: false,
     };
     let mut it = std::env::args().skip(1);
@@ -158,6 +161,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--detail" => args.detail = true,
             "--plies" => args.plies = true,
+            "--predictions" => args.predictions = true,
             "--knobs" => args.list_knobs = true,
             "--grid" => {
                 let spec = value("--grid")?;
@@ -239,7 +243,7 @@ fn load_games(root: &Path) -> Result<Vec<GameCase>, String> {
     Ok(cases)
 }
 
-fn grade_games(cases: &[GameCase], tuning: &GradeTuning) -> Tally {
+fn grade_games(cases: &[GameCase], tuning: &GradeTuning, predictions: bool) -> Tally {
     let mut tally = Tally::default();
     for case in cases {
         let context = GradingContext {
@@ -260,6 +264,19 @@ fn grade_games(cases: &[GameCase], tuning: &GradeTuning) -> Tally {
         };
         for (ply, expected) in &case.labels {
             if let Some(graded) = analysis.plies.iter().find(|p| p.ply == *ply) {
+                if predictions {
+                    let rating = match graded.color {
+                        openply_core::Color::White => context.white_rating,
+                        openply_core::Color::Black => context.black_rating,
+                    };
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "case": case.name, "ply": ply, "rating": rating,
+                            "expected": expected, "predicted": graded.class.id(),
+                        })
+                    );
+                }
                 tally.add(expected, graded.class.id());
                 if expected != graded.class.id() {
                     tally.misses.push((
@@ -586,7 +603,6 @@ fn main() {
     };
     let points = grid_points(&args.grid);
 
-    println!("rules {RULES_VERSION}; {} grid point(s)", points.len());
     let games = match load_games(&args.root) {
         Ok(games) => games,
         Err(error) => {
@@ -594,6 +610,20 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if args.predictions {
+        if !args.grid.is_empty() || args.obf.is_some() {
+            eprintln!("--predictions takes one game setting without --grid or --obf");
+            std::process::exit(2);
+        }
+        let tally = grade_games(&games, &base, true);
+        let expected = games.iter().map(|g| g.labels.len()).sum::<usize>();
+        if expected == 0 || tally.total != expected {
+            eprintln!("graded {} of {expected} labels", tally.total);
+            std::process::exit(1);
+        }
+        return;
+    }
+    println!("rules {RULES_VERSION}; {} grid point(s)", points.len());
     let table = match &args.obf {
         Some(path) => match load_table(path) {
             Ok(rows) => Some(rows),
@@ -627,7 +657,7 @@ fn main() {
         if !valid {
             std::process::exit(2);
         }
-        let games_rate = grade_games(&games, &tuning).rate();
+        let games_rate = grade_games(&games, &tuning, false).rate();
         let table_rate = table
             .as_ref()
             .map_or(0.0, |rows| grade_table(rows, &tuning).0.rate());
@@ -678,7 +708,7 @@ fn main() {
     }
     let shipped = GradeTuning::default();
     if !points.iter().any(Vec::is_empty) || !args.fixed.is_empty() {
-        let games_rate = grade_games(&games, &shipped).rate();
+        let games_rate = grade_games(&games, &shipped, false).rate();
         let (train, test) = table.as_ref().map_or((None, None), |rows| {
             let (a, b) = grade_table(rows, &shipped);
             (Some(a.rate()), Some(b.rate()))
@@ -697,7 +727,7 @@ fn main() {
 best setting: {}",
             describe(point)
         );
-        let tally = grade_games(&games, tuning);
+        let tally = grade_games(&games, tuning, false);
         print_detail("game corpus", &tally);
         if args.plies {
             println!(

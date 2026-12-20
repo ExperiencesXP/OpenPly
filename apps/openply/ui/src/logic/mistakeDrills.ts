@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, retryEligible, type MoveClass, type ReviewBundle, type Score } from '../data/types';
 import type { Puzzle } from '../data/puzzleTypes';
+import { classPoints } from './grading';
 import { puzzleStep, type PuzzleSolveState } from './puzzles';
 
 export const targets = {
@@ -28,14 +29,6 @@ export function accepts(original: MoveClass, candidate: MoveClass, target: Targe
   const rank = MOVE_CLASSES.indexOf(candidate);
   return rank >= 0 && rank < MOVE_CLASSES.indexOf(original)
     && (target === 'improve' || rank <= MOVE_CLASSES.indexOf(target));
-}
-
-// Mirror openply-analysis/tuning.rs EpCurve::default, not the display win percentage.
-function points(score: Score, rating: number | null): number {
-  const cp = score.kind === 'cp' ? score.value : score.value > 0 ? 7000 : -7000;
-  const factor = Math.exp(0.07 * Math.max(0, 2300 - (rating ?? 2300)) / 100);
-  const logistic = (scale: number) => 1 / (1 + Math.exp(-cp / (scale * factor)));
-  return 0.85 * logistic(110) + 0.15 * logistic(3300);
 }
 
 export function lossBand(loss: number): MoveClass {
@@ -98,7 +91,7 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
     }
     // A move outside MultiPV lost at least as much as the last retained line.
     const floor = stored ? undefined : lines.at(-1)?.score;
-    const loss = points(before, rating) - Math.min(points(after, rating), floor ? points(floor, rating) : 1);
+    const loss = classPoints(before, rating) - Math.min(classPoints(after, rating), floor ? classPoints(floor, rating) : 1);
     // Miss and mate overrides can cross loss bands. A higher label alone must
     // never reward giving up more expected points than the original move.
     improvesLoss = loss < ply.ep_loss || loss <= 1e-9;
