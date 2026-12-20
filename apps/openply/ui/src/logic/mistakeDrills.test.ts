@@ -1,6 +1,9 @@
 import { Chess } from 'chess.js';
 import { describe, expect, it, vi } from 'vitest';
+import bands from '../../../../../spec/grading/plain-bands.json';
+import { FixtureSource } from '../data/fixtureSource';
 import type { GameAnalysis, PlyPosition } from '../data/types';
+import { fallbackCandidateExplanation } from './whyNot';
 import { accepts, asDrill, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
 import { retryPuzzle, startPuzzle } from './puzzles';
 import { puzzle } from './puzzles.test';
@@ -18,12 +21,32 @@ function source() {
   } as GameAnalysis;
   const positions = [{
     ply: 1, fen_before: fen,
-    lines: [{ uci: 'e2e4', score: cp(0) }, { uci: 'd2d4', score: cp(-20) }],
+    lines: [
+      { uci: 'e2e4', score: cp(0), pv: ['e2e4'], pv_san: ['e4'] },
+      { uci: 'd2d4', score: cp(-20), pv: ['d2d4'], pv_san: ['d4'] },
+    ],
   }] as PlyPosition[];
   return { getBundle: async () => ({ analysis, positions }), analysePosition: vi.fn(async () => ({ lines: [{ score: cp(80) }] })) };
 }
 
 describe('Your mistakes', () => {
+  it.each(bands)('agrees with Why Not and the plain Review band for $candidate_cp cp', async row => {
+    // Review records this band underneath Book. The two candidate views don't replay opening history.
+    const backend = source();
+    const bundle = await backend.getBundle();
+    const lines = bundle.positions[0]!.lines;
+    lines[0]!.score = cp(row.best_cp);
+    lines[1]!.score = cp(row.candidate_cp);
+    const review = await new FixtureSource().getBundle('game-1');
+    review.game.moves = [];
+    Object.assign(review, bundle);
+    const why = fallbackCandidateExplanation(review, 1, 'd2d4');
+    const drill = await playDrill(state, 'd2d4', 'improve', backend);
+    expect(why?.class).toBe(row.expected);
+    expect(why?.note.class).toBe(row.expected);
+    expect(drill.played[0]?.cls).toBe(row.expected);
+  });
+
   it('requires a strict upgrade even in the most permissive mode', () => {
     expect(accepts('blunder', 'miss', 'improve')).toBe(true);
     expect(accepts('miss', 'mistake', 'improve')).toBe(true);

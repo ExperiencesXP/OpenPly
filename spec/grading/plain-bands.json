@@ -1,0 +1,7 @@
+[
+  { "best_cp": 0, "candidate_cp": -10, "expected": "excellent" },
+  { "best_cp": 0, "candidate_cp": -22, "expected": "good" },
+  { "best_cp": 0, "candidate_cp": -40, "expected": "inaccuracy" },
+  { "best_cp": 0, "candidate_cp": -80, "expected": "mistake" },
+  { "best_cp": 0, "candidate_cp": -260, "expected": "blunder" }
+]

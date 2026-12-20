@@ -1956,6 +1956,40 @@ mod candidate_tests {
     }
 
     #[test]
+    fn cached_candidates_use_reviews_plain_band_without_the_book_override() {
+        #[derive(Deserialize)]
+        struct Case {
+            best_cp: i32,
+            candidate_cp: i32,
+            expected: MoveClass,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../../../spec/grading/plain-bands.json"))
+                .unwrap();
+        for case in cases {
+            let before = eval(
+                START_FEN,
+                vec![
+                    line("e2e4", Score::Cp(case.best_cp), &["e2e4"]),
+                    line("d2d4", Score::Cp(case.candidate_cp), &["d2d4"]),
+                ],
+            );
+            let report = build_candidate_explanation(
+                START_FEN,
+                Some("f2f3"),
+                "d2d4",
+                Some(&before),
+                None,
+                None,
+                14,
+            )
+            .unwrap();
+            assert_eq!(report.class, case.expected);
+            assert_eq!(report.note.class, report.class);
+        }
+    }
+
+    #[test]
     fn a_bad_candidate_gets_a_refutation_line_and_a_loss_band() {
         let before = start_before();
         let after = eval(
