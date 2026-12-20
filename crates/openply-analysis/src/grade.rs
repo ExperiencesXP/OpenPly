@@ -251,11 +251,9 @@ pub struct MoveFacts {
     pub ep_after: f64,
     /// Expected points after the second-best engine move, if multi-PV gave one.
     pub ep_second_best: Option<f64>,
-    /// Material the mover gives up, in pawn units: the larger of the PV walk (material never
-    /// recovered along the line) and the static exchange offer (a piece left en prise after the
-    /// move, net of what the move captured). Rules `openply-grading-4`; either signal can qualify.
+    /// Net pawn units offered now by a legal exchange, after the move's own gains.
     pub sacrificed_material: u32,
-    /// The decoy was declined and had no follow-up: not Great and not a Brilliant exception.
+    /// Declined decoy without a further maneuver. This vetoes Great only.
     pub refuted_sacrifice: bool,
     /// The move captures on the square the opponent just captured on (a recapture). chess.com
     /// calls essentially none of these Great (6 of 3,027 engine-best recaptures in its own labels).

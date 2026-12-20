@@ -1,24 +1,12 @@
 //! The static sacrifice signal (docs/review-spec.md §3.1, rules `openply-grading-4`).
 //!
-//! A sacrifice is a piece the mover leaves en prise *now*: after the move, one of the mover's
-//! pieces can be taken and the static exchange says the taker wins at least two pawns. What makes
-//! it a *sound* sacrifice — the thing chess.com calls Brilliant — is not visible statically at all
-//! (Bxf7+ offers a bishop that the king can take, and taking it loses the queen). That part is the
-//! engine's: the move must be best or nearly best and the position after it must still be good.
-//! This module only answers "was material offered?", which is the question the PV walk cannot
-//! answer when the line wins the material back (the decoy and deflection cases).
+//! A sacrifice risks a piece in a legal exchange now. A direct offer can eliminate
+//! another threat, while a move that simply saves material and leaves a different
+//! piece en prise cannot claim that piece. The opponent must have a profitable take,
+//! and the engine evaluation establishes whether allowing it is sound.
 //!
-//! Guards ported from WintrChess's `brilliant-move.ts` (MIT-licensed ideas, reimplemented on
-//! shakmaty; see research/R3 §4), each documented where it is applied:
-//!
-//! * a move that leaves *less* material en prise than was already exposed before it is moving a
-//!   piece to safety, not a sacrifice;
-//! * a threat that already existed still counts when another piece ignores it, but only the engine's
-//!   literal first choice can turn that pre-existing offer into Brilliant (rules
-//!   `openply-grading-11`);
-//! * a move of a piece that was trapped where it stood is a desperado, not a sacrifice;
-//! * captures are generated legally, so a piece "hanging" only to a pinned or illegal capture is
-//!   not hanging ([`crate::see`]).
+//! The exposure and desperado guards adapt WintrChess's `brilliant-move.ts`
+//! (MIT-licensed ideas, reimplemented on shakmaty, research/R3 §4).
 
 use shakmaty::{Chess, Move, Position, Role, Square};
 
@@ -58,7 +46,7 @@ pub enum Idea {
 pub struct Sacrifice {
     /// What the move gives up overall, in pawn units: the largest static gain the opponent can take
     /// minus the value the move itself captured. A queen trade is 0, Bxf7+ (a pawn taken, a bishop
-    /// offered) is 2. This is the figure the rating-dependent threshold is applied to.
+    /// offered) is 2. The classifier applies its threshold to this amount.
     pub material: u32,
     /// The value the move captured, in pawn units.
     pub captured: i32,
@@ -104,8 +92,6 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     if after_exposure.is_empty() {
         return None;
     }
-    // "Moving a piece to safety cannot be brilliant, even if there are other hanging pieces."
-    //
     // In check there is no "before" exposure to measure: the opponent cannot be to move while the
     // mover's king is attacked, so the position cannot be turned around. The move is forced to
     // answer the check, so only the piece it moves can be a new offer (an interposition or a
@@ -117,15 +103,6 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
         let before = see::with_turn(position, mover.other())?;
         Some(see::exposure(&before, mover))
     };
-    if let Some(before_exposure) = &before_exposure
-        && after_exposure.total() < before_exposure.total()
-    {
-        return None;
-    }
-    // Any piece left en prise can be the offer, including one that was already exposed before the
-    // move. Ignoring an existing danger with another piece is a sacrifice too: chess.com calls
-    // 17...Bg5 Brilliant while the f5 bishop remains available to Rxf5. The total-exposure guard
-    // above still rejects moving material to safety, and the engine's evaluation gates soundness.
     let offer = match &before_exposure {
         Some(_) => *after_exposure.best()?,
         // A check evasion is different: pieces left loose behind it are not offered by the evasion.
@@ -139,18 +116,34 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     if offer.role == Role::Pawn || offer.gain - see::promotion_gain(mv) < 2 {
         return None;
     }
-    // "If the moved piece was trapped (desperado), not brilliant": it was already lost, and what it
-    // does now is make the best of that, not offer anything new.
-    if offer.square == mv.to()
-        && let Some(from) = mv.from()
-        && see::is_trapped(position, from)
+    let direct = offer.square == mv.to();
+    // A direct sacrifice can remove an attacker or save another piece. With an
+    // indirect offer, reduced exposure instead suggests a routine rescue.
+    if !direct
+        && before_exposure
+            .as_ref()
+            .is_some_and(|before| after_exposure.total() < before.total())
     {
+        return None;
+    }
+    let origin = if direct { mv.from()? } else { offer.square };
+    if see::is_trapped(position, origin) {
         return None;
     }
     // A capture that offers back the same value is a trade, not a sacrifice.
     let captured = mv.capture().map(see::role_value).unwrap_or(0);
     let net = offer.gain - captured - see::promotion_gain(mv);
     if net <= 0 {
+        return None;
+    }
+    let (idea, counter_gain) = idea(&after, &offer);
+    // Recaptures on the offer square are already in SEE. Elsewhere, immediately
+    // collecting a more valuable piece is a material win unless accepting the
+    // sacrifice actually deflected its defender. For a stationary piece even
+    // breaking even on another square is usually a mutual attack.
+    if (direct && counter_gain > see::role_value(offer.role) && !matches!(idea, Idea::Decoy { .. }))
+        || (!direct && counter_gain >= net)
+    {
         return None;
     }
     let material = u32::try_from(net).unwrap_or(0);
@@ -162,27 +155,28 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
             .as_ref()
             .is_some_and(|before| before.on(offer.square).is_some()),
         check: after.is_check(),
-        idea: idea(&after, &offer),
+        idea,
     })
 }
 
-/// What accepting the offer leads to, and whether that makes the offer unsound to call Brilliant.
-fn idea(after: &Chess, offer: &Offer) -> Idea {
+/// Tactical payoff and largest immediate SEE gain away from the exchange square.
+fn idea(after: &Chess, offer: &Offer) -> (Idea, i32) {
     let Some(capture) = after
         .legal_moves()
         .into_iter()
         .find(|mv| mv.to() == offer.square && mv.from() == Some(offer.from))
     else {
-        return Idea::Sound;
+        return (Idea::Sound, 0);
     };
     let Ok(accepted) = after.clone().play(capture) else {
-        return Idea::Sound;
+        return (Idea::Sound, 0);
     };
     // The mover is to move again: mate first, then material.
     if let Some(mate) = mate_in_one(&accepted) {
-        return Idea::Mate { capture: mate };
+        return (Idea::Mate { capture: mate }, 0);
     }
     let taker_color = accepted.turn().other(); // the piece that just captured
+    let mut counter_gain = 0;
     let mut best: Option<(i32, Move, Role)> = None;
     for mv in accepted.legal_moves() {
         let Some(role) = mv.capture() else {
@@ -192,12 +186,15 @@ fn idea(after: &Chess, offer: &Offer) -> Idea {
         if gain <= 0 {
             continue;
         }
+        if mv.to() != offer.square {
+            counter_gain = counter_gain.max(gain);
+        }
         if best.is_none_or(|(top, ..)| gain > top) {
             best = Some((gain, mv, role));
         }
     }
     let Some((_, mv, target_piece)) = best else {
-        return Idea::Sound;
+        return (Idea::Sound, 0);
     };
     let target = mv.to();
     // Was the square the mover now wins defended by the taker alone? Then the capture pulled the
@@ -211,20 +208,26 @@ fn idea(after: &Chess, offer: &Offer) -> Idea {
             .attacks_to(target, taker_color, accepted.board().occupied())
             .any()
     {
-        return Idea::Decoy {
-            piece: offer.role,
-            square: offer.square,
-            taker: offer.taker,
+        return (
+            Idea::Decoy {
+                piece: offer.role,
+                square: offer.square,
+                taker: offer.taker,
+                target,
+                target_piece,
+                capture: mv.to_uci(shakmaty::CastlingMode::Standard).to_string(),
+            },
+            counter_gain,
+        );
+    }
+    (
+        Idea::Material {
+            capture: mv.to_uci(shakmaty::CastlingMode::Standard).to_string(),
             target,
             target_piece,
-            capture: mv.to_uci(shakmaty::CastlingMode::Standard).to_string(),
-        };
-    }
-    Idea::Material {
-        capture: mv.to_uci(shakmaty::CastlingMode::Standard).to_string(),
-        target,
-        target_piece,
-    }
+        },
+        counter_gain,
+    )
 }
 
 /// The mover's mate in one in `position`, if there is one, in UCI.
@@ -325,9 +328,11 @@ mod tests {
     fn a_defender_that_still_guards_the_target_has_not_been_drawn_away() {
         // Bxf3 Rxf3 Rxf7 Rxf7. The rook still guards f7 along the file.
         let position = pos("7k/R4q2/8/8/5r2/5p2/4B3/R6K w - - 0 1");
-        let s = offered_by(&position, mv(&position, "e2f3")).unwrap();
+        let after = position.clone().play(mv(&position, "e2f3")).unwrap();
+        let exposure = see::exposure(&after, position.turn());
+        let (payoff, _) = idea(&after, exposure.on(Square::F3).unwrap());
         assert!(matches!(
-            s.idea,
+            payoff,
             Idea::Material {
                 target: Square::F7,
                 ..
@@ -416,6 +421,25 @@ mod tests {
         // The white bishop is attacked on c4 by the b5 pawn and moves to a safe square.
         let position = pos("4k3/8/8/1p6/2B5/8/8/4K3 w - - 0 1");
         assert_eq!(offered_by(&position, mv(&position, "c4d3")), None);
+    }
+
+    #[test]
+    fn an_exchange_can_remove_a_threat_to_the_queen() {
+        // The knight attacks Qf5. Rxd4 cxd4 saves the queen but offers the exchange.
+        let p = pos("6k1/8/8/2p2Q2/3n4/8/8/3R3K w - - 0 1");
+        assert_eq!(offered_by(&p, mv(&p, "d1d4")).unwrap().material, 2);
+        // Moving the queen to safety and leaving an unrelated bishop loose does not.
+        let p = pos("k7/8/8/1pp2Q2/2Bn4/8/8/3R3K w - - 0 1");
+        assert!(offered_by(&p, mv(&p, "f5f4")).is_none());
+    }
+
+    #[test]
+    fn a_mutual_attack_is_not_an_indirect_sacrifice() {
+        // Rh3 attacks the bishop on a3. After ...bxc4, Rxa3 simply trades bishops.
+        let mutual = pos("k7/8/8/1p6/2B5/b7/8/4K2R w - - 0 1");
+        assert!(offered_by(&mutual, mv(&mutual, "h1h3")).is_none());
+        let quiet = pos("k7/8/8/1p6/2B5/8/8/4K2R w - - 0 1");
+        assert!(offered_by(&quiet, mv(&quiet, "h1h3")).is_some());
     }
 
     #[test]
