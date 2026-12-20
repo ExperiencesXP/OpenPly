@@ -36,14 +36,14 @@ export class BoardView {
       // board is made inert per state through `movable`, `draggable` and `selectable` instead.
       viewOnly: false,
       animation: boardAnimation(190),
-      highlight: { lastMove: true, check: true },
+      highlight: { lastMove: false, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (o, d) => this.onUserMove(o, d) } },
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
       selectable: { enabled: true },
       drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
-      // Use the same pixel-rounded board box as Chessground's last-move squares.
+      // Use the same pixel-rounded board box as Chessground's squares.
       events: { insert: ({ container }) => container.appendChild(this.badgeEl) },
     });
     this.overlay = new BoardOverlay(host);
@@ -110,7 +110,7 @@ export class BoardView {
         rookCastle: false,
       },
       highlight: {
-        lastMove: true,
+        lastMove: false,
         check: true,
         custom: new Map(m.hintSquare ? [[m.hintSquare, 'hint']] : []) as never,
       },
@@ -123,6 +123,7 @@ export class BoardView {
       this.overlay.clearUserShapes();
     }
     this.overlay.setOrientation(m.orientation);
+    this.overlay.setLastMove(m.lastMove);
     this.overlay.setAutoShapes(m.shapes);
     if (m.resetKey !== this.lastKey) {
       this.lastKey = m.resetKey;

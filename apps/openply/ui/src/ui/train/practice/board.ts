@@ -36,7 +36,7 @@ export class PracticeBoard {
       coordinatesOnSquares: false,
       viewOnly: false,
       animation: boardAnimation(190),
-      highlight: { lastMove: true, check: true },
+      highlight: { lastMove: false, check: true },
       movable: { free: false, rookCastle: false, showDests: true, events: { after: (orig, dest) => this.move(orig, dest) } },
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
@@ -115,6 +115,7 @@ export class PracticeBoard {
       this.overlay.clearUserShapes();
     }
     this.overlay.setOrientation(state.orientation);
+    this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
     this.overlay.setAutoShapes(
       state.arrows?.map(({ uci, brush }) => ({ orig: uci.slice(0, 2) as never, dest: uci.slice(2, 4) as never, brush }))
         ?? (state.hintArrow ? [{ orig: state.hintArrow.orig as never, dest: state.hintArrow.dest as never, brush: 'green' }] : []),
