@@ -711,6 +711,82 @@ pub async fn pick_engine_file() -> Option<String> {
         .map(|file| file.path().to_string_lossy().into_owned())
 }
 
+/// Save a copy of the archive where the user chooses. `None` when the dialog was cancelled.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn backup_archive(
+    state: Shared<'_>,
+) -> Result<Option<crate::archive_backup::BackupSaved>, AppError> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Save an OpenPly backup")
+        .set_file_name(openply_core::backup::backup_file_name(crate::now_ms()))
+        .add_filter("OpenPly backup", &["sqlite"])
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let dest = file.path().to_path_buf();
+    blocking(state.inner(), move |backend| {
+        crate::archive_backup::write_backup(&backend.database_path, &dest)
+    })
+    .await
+    .map(Some)
+}
+
+/// Check a backup the user picks and stage it for the next start. `None` when cancelled.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn stage_archive_restore(
+    state: Shared<'_>,
+) -> Result<Option<openply_core::backup::BackupInfo>, AppError> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Restore an OpenPly backup")
+        .add_filter("OpenPly backup", &["sqlite"])
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let source = file.path().to_path_buf();
+    blocking(state.inner(), move |backend| {
+        crate::archive_backup::stage_restore(&backend.database_path, &source)
+    })
+    .await
+    .map(Some)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cancel_archive_restore(state: Shared<'_>) -> Result<(), AppError> {
+    blocking(state.inner(), |backend| {
+        crate::archive_backup::cancel_restore(&backend.database_path)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn archive_backup_status(
+    state: Shared<'_>,
+) -> Result<crate::archive_backup::BackupStatus, AppError> {
+    blocking(state.inner(), |backend| {
+        Ok(crate::archive_backup::status(&backend.database_path))
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn dismiss_restore_result(state: Shared<'_>) -> Result<(), AppError> {
+    blocking(state.inner(), |backend| {
+        crate::archive_backup::dismiss_result(&backend.database_path)
+    })
+    .await
+}
+
+/// Restart OpenPly, e.g. to apply a staged restore. Never returns.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn restart_app(app: tauri::AppHandle) {
+    tracing::info!("restarting at the user's request");
+    app.restart();
+}
+
 /// Multi-PV 3 comparison of one position with two engines at one shared depth.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn compare_engines(

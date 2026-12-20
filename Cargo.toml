@@ -47,7 +47,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "fs"] }
 reqwest = { version = "0.13", features = ["json"] }
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 shakmaty = "0.30"
 pgn-reader = "0.29"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }

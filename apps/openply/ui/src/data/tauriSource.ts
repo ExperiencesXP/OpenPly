@@ -6,6 +6,9 @@ import type {
   AccountPlatform,
   AnalysisProgress,
   AppSource,
+  ArchiveBackupStatus,
+  BackupInfo,
+  BackupSaved,
   BatchReport,
   DeepLinkEvent,
   EditablePgn,
@@ -531,6 +534,30 @@ export class TauriSource implements AppSource {
 
   pickEngineFile(): Promise<string | null> {
     return call<string | null>('pick_engine_file');
+  }
+
+  backupArchive(): Promise<BackupSaved | null> {
+    return call<BackupSaved | null>('backup_archive');
+  }
+
+  stageArchiveRestore(): Promise<BackupInfo | null> {
+    return call<BackupInfo | null>('stage_archive_restore');
+  }
+
+  cancelArchiveRestore(): Promise<void> {
+    return call<void>('cancel_archive_restore');
+  }
+
+  archiveBackupStatus(): Promise<ArchiveBackupStatus> {
+    return call<ArchiveBackupStatus>('archive_backup_status');
+  }
+
+  dismissRestoreResult(): Promise<void> {
+    return call<void>('dismiss_restore_result');
+  }
+
+  restartApp(): Promise<void> {
+    return call<void>('restart_app');
   }
 
   engineStatus(): Promise<EngineStatus> {

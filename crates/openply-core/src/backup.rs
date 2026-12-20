@@ -1,0 +1,249 @@
+//! Whole-archive backups: a consistent single-file copy, a read-only check of a backup, and a
+//! restore that replaces the archive's contents in one transaction.
+//!
+//! Copies use `VACUUM INTO` from a read-only connection, so they are consistent while the app and
+//! the link host keep using the archive. A restore uses SQLite's online backup API into the
+//! archive itself: other connections see the old archive or the new one, never a mix, and a
+//! failed restore leaves the archive as it was.
+
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::{Connection, MAIN_DB, OpenFlags};
+use serde::{Deserialize, Serialize};
+
+use crate::archive::SCHEMA_VERSION;
+use crate::error::{CoreError, Result};
+
+/// How long a restore waits for another connection (the link host) to finish writing.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What a backup holds, read without writing to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupInfo {
+    /// Schema version of the backup. Older ones are migrated when OpenPly next opens them.
+    pub schema_version: i64,
+    pub games: u64,
+}
+
+/// Write a consistent copy of the database at `source` to `dest`, which must not exist yet. The
+/// copy is a single self-contained file (rollback journal, not WAL) that opens anywhere.
+pub fn copy_database(source: &Path, dest: &Path) -> Result<()> {
+    let dest_str = dest.to_str().ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "backup path is not valid UTF-8: {}",
+            dest.display()
+        ))
+    })?;
+    open_read_only(source)?.execute("VACUUM INTO ?1", [dest_str])?;
+    let copy = Connection::open(dest)?;
+    copy.query_row("PRAGMA journal_mode = DELETE", [], |row| {
+        row.get::<_, String>(0)
+    })?;
+    Ok(())
+}
+
+/// Check that `path` is an intact OpenPly archive this build can open, without writing to it.
+pub fn inspect_backup(path: &Path) -> Result<BackupInfo> {
+    let not_archive =
+        || CoreError::Invalid(format!("{} is not an OpenPly archive", path.display()));
+    let conn = open_read_only(path)?;
+    let check: String = conn
+        .query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(|_| not_archive())?;
+    if check != "ok" {
+        return Err(CoreError::Invalid(format!(
+            "{} is damaged ({check})",
+            path.display()
+        )));
+    }
+    let schema_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if schema_version > SCHEMA_VERSION {
+        return Err(CoreError::SchemaTooNew {
+            found: schema_version,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if schema_version < 1 {
+        return Err(not_archive());
+    }
+    let games: i64 = conn
+        .query_row("SELECT COUNT(*) FROM games", [], |row| row.get(0))
+        .map_err(|_| not_archive())?;
+    Ok(BackupInfo {
+        schema_version,
+        games: u64::try_from(games).unwrap_or(0),
+    })
+}
+
+/// Replace the contents of the archive at `archive` with the backup at `backup`, after checking
+/// the backup with [`inspect_backup`]. The archive is migrated the next time it is opened.
+pub fn restore_backup(archive: &Path, backup: &Path) -> Result<BackupInfo> {
+    let info = inspect_backup(backup)?;
+    let mut conn = Connection::open(archive)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.restore(MAIN_DB, backup, rusqlite::backup::NO_PROGRESS)?;
+    Ok(info)
+}
+
+/// File name for the copy of the archive saved before a restore, e.g.
+/// `openply-before-restore-20261220-153000.sqlite` (UTC).
+pub fn safety_copy_name(now_ms: i64) -> String {
+    let (year, month, day, of_day) = utc(now_ms);
+    format!(
+        "openply-before-restore-{year:04}{month:02}{day:02}-{:02}{:02}{:02}.sqlite",
+        of_day / 3600,
+        of_day % 3600 / 60,
+        of_day % 60
+    )
+}
+
+/// A file name to offer for a new backup, e.g. `OpenPly backup 2026-12-20.sqlite` (UTC date).
+pub fn backup_file_name(now_ms: i64) -> String {
+    let (year, month, day, _) = utc(now_ms);
+    format!("OpenPly backup {year:04}-{month:02}-{day:02}.sqlite")
+}
+
+/// Year, month, day and second of the day, in UTC.
+fn utc(now_ms: i64) -> (i64, u32, u32, i64) {
+    let secs = now_ms.div_euclid(1000);
+    let (year, month, day) = crate::ids::civil_from_days(secs.div_euclid(86_400));
+    (year, month, day, secs.rem_euclid(86_400))
+}
+
+fn open_read_only(path: &Path) -> Result<Connection> {
+    if !path.is_file() {
+        return Err(CoreError::NotFound(path.display().to_string()));
+    }
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(conn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::Archive;
+    use serde_json::json;
+
+    fn archive_with(dir: &Path, name: &str, marker: i64) -> std::path::PathBuf {
+        let path = dir.join(name);
+        Archive::open(&path)
+            .unwrap()
+            .set_setting("test.marker", &json!(marker))
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn a_copy_is_a_self_contained_archive_made_while_the_archive_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        let live = Archive::open(&path).unwrap();
+        live.set_setting("test.marker", &json!(2)).unwrap();
+
+        let copy = dir.path().join("backup.sqlite");
+        copy_database(&path, &copy).unwrap();
+        assert!(!dir.path().join("backup.sqlite-wal").exists());
+        let info = inspect_backup(&copy).unwrap();
+        assert_eq!(info.schema_version, SCHEMA_VERSION);
+        assert_eq!(info.games, 0);
+        assert_eq!(
+            Archive::open(&copy)
+                .unwrap()
+                .get_setting("test.marker")
+                .unwrap(),
+            Some(json!(2))
+        );
+        // `VACUUM INTO` never overwrites.
+        assert!(copy_database(&path, &copy).is_err());
+    }
+
+    #[test]
+    fn inspecting_refuses_what_is_not_a_usable_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let garbage = dir.path().join("garbage.sqlite");
+        std::fs::write(&garbage, vec![7_u8; 8192]).unwrap();
+        let err = inspect_backup(&garbage).unwrap_err();
+        assert!(err.to_string().contains("not an OpenPly archive"), "{err}");
+
+        let empty = dir.path().join("empty.sqlite");
+        Connection::open(&empty)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (x)")
+            .unwrap();
+        let err = inspect_backup(&empty).unwrap_err();
+        assert!(err.to_string().contains("not an OpenPly archive"), "{err}");
+
+        let newer = archive_with(dir.path(), "newer.sqlite", 1);
+        Connection::open(&newer)
+            .unwrap()
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        assert!(matches!(
+            inspect_backup(&newer),
+            Err(CoreError::SchemaTooNew { .. })
+        ));
+
+        assert!(matches!(
+            inspect_backup(&dir.path().join("missing.sqlite")),
+            Err(CoreError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn a_restore_replaces_the_archive_seen_by_open_connections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        let backup_source = archive_with(dir.path(), "other.sqlite", 7);
+        let backup = dir.path().join("backup.sqlite");
+        copy_database(&backup_source, &backup).unwrap();
+
+        let other_connection = Archive::open(&path).unwrap();
+        let info = restore_backup(&path, &backup).unwrap();
+        assert_eq!(info.schema_version, SCHEMA_VERSION);
+        assert_eq!(
+            other_connection.get_setting("test.marker").unwrap(),
+            Some(json!(7))
+        );
+        assert_eq!(
+            Archive::open(&path)
+                .unwrap()
+                .get_setting("test.marker")
+                .unwrap(),
+            Some(json!(7))
+        );
+    }
+
+    #[test]
+    fn a_refused_restore_leaves_the_archive_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        let garbage = dir.path().join("garbage.sqlite");
+        std::fs::write(&garbage, b"not a database at all").unwrap();
+        assert!(restore_backup(&path, &garbage).is_err());
+        assert_eq!(
+            Archive::open(&path)
+                .unwrap()
+                .get_setting("test.marker")
+                .unwrap(),
+            Some(json!(1))
+        );
+    }
+
+    #[test]
+    fn safety_copies_are_named_by_utc_time() {
+        // 2026-12-20T15:30:05Z
+        assert_eq!(
+            safety_copy_name(1_797_780_605_000),
+            "openply-before-restore-20261220-153005.sqlite"
+        );
+        assert_eq!(
+            backup_file_name(1_797_780_605_000),
+            "OpenPly backup 2026-12-20.sqlite"
+        );
+    }
+}

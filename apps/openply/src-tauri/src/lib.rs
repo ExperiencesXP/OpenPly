@@ -10,10 +10,13 @@
 //! * [`settings`], [`sealed_live`], [`deeplink`]: settings store, the sealed-live opt-in and the
 //!   link parser.
 //! * [`cloud`]: the opt-in Lichess cloud-eval seed for the queue.
+//! * [`archive_backup`]: Settings → Backup, and the restore a start applies before opening the
+//!   archive.
 //!
 //! The app is single-instance: a second launch (including an `openply://` click) focuses the running
 //! window and the link is delivered to the webview as a `deep-link` event.
 
+pub mod archive_backup;
 pub mod bundle;
 pub mod cloud;
 pub mod coach_ai;
@@ -188,6 +191,8 @@ pub fn run() {
 
             // ---- archive, settings, queue ------------------------------------------------
             let archive_path = commands::archive_path();
+            // A restore chosen in Settings is applied before anything opens the archive.
+            archive_backup::apply_staged_restore(&archive_path, now_ms());
             let (threads, hash_mb) = commands::engine_budget();
             let engine_state = Arc::new(engine::EngineState::new());
             let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
@@ -386,6 +391,12 @@ pub fn run() {
             ipc::stockfish_releases,
             ipc::install_stockfish,
             ipc::pick_engine_file,
+            ipc::backup_archive,
+            ipc::stage_archive_restore,
+            ipc::cancel_archive_restore,
+            ipc::archive_backup_status,
+            ipc::dismiss_restore_result,
+            ipc::restart_app,
             ipc::compare_engines,
             ipc::install_link_host,
             ipc::uninstall_link_host,

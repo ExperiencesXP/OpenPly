@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { escapeHtml, icons } from './icons';
 
 export interface WarningModalOptions {
@@ -5,9 +6,12 @@ export interface WarningModalOptions {
   /** The policy text, shown verbatim. Blank lines separate paragraphs. */
   text: string;
   confirmLabel: string;
+  /** A box the user must tick before confirming. Omit for a plain yes/no question. */
   checkLabel?: string;
   /** Read-only: no checkbox and no cancel, the button just closes. */
   readOnly?: boolean;
+  /** Style the confirm button as a warning (default: whenever there is a box to tick). */
+  danger?: boolean;
   /** Resolve to throw an error message that the dialog shows without closing. */
   onConfirm: () => Promise<void>;
 }
@@ -20,17 +24,19 @@ export interface WarningModalOptions {
 export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
   return new Promise((resolve) => {
     const previous = document.activeElement as HTMLElement | null;
+    const hasCheck = !opts.readOnly && opts.checkLabel !== undefined;
+    const warn = !opts.readOnly && (opts.danger ?? hasCheck);
     const scrim = document.createElement('div');
     scrim.className = 'modal-scrim';
     scrim.innerHTML = `
       <div class="modal modal-warn" role="dialog" aria-modal="true" aria-labelledby="mdTitle" aria-describedby="mdText" tabindex="-1">
-        <header class="modal-head"><span class="modal-ico">${icons.shield(22)}</span><h2 id="mdTitle">${escapeHtml(opts.title)}</h2></header>
+        <header class="modal-head"><span class="modal-ico">${hasCheck || opts.readOnly ? icons.shield(22) : icons.warn(22)}</span><h2 id="mdTitle">${escapeHtml(opts.title)}</h2></header>
         <div class="modal-text" id="mdText" tabindex="0" role="document" aria-label="Warning text"></div>
-        ${opts.readOnly ? '' : `<label class="modal-check"><input type="checkbox" id="mdCheck" /><span>${escapeHtml(opts.checkLabel ?? '')}</span></label>`}
+        ${hasCheck ? `<label class="modal-check"><input type="checkbox" id="mdCheck" /><span>${escapeHtml(opts.checkLabel ?? '')}</span></label>` : ''}
         <p class="modal-err" id="mdErr" role="alert" hidden></p>
         <footer class="modal-foot">
-          ${opts.readOnly ? '' : '<button class="chip-btn" id="mdCancel" type="button">Cancel</button>'}
-          <button class="btn-primary${opts.readOnly ? '' : ' is-warn'}" id="mdOk" type="button" ${opts.readOnly ? '' : 'disabled'}>${escapeHtml(opts.confirmLabel)}</button>
+          ${opts.readOnly ? '' : `<button class="chip-btn" id="mdCancel" type="button">${tr('modal.cancel')}</button>`}
+          <button class="btn-primary${warn ? ' is-warn' : ''}" id="mdOk" type="button" ${hasCheck ? 'disabled' : ''}>${escapeHtml(opts.confirmLabel)}</button>
         </footer>
       </div>`;
     const dialog = scrim.querySelector<HTMLElement>('.modal') as HTMLElement;
@@ -99,4 +105,18 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
     document.body.appendChild(scrim);
     dialog.focus();
   });
+}
+
+export interface ConfirmModalOptions {
+  title: string;
+  /** Shown as text. Blank lines separate paragraphs. */
+  text: string;
+  confirmLabel: string;
+  /** Style the confirm button as a warning, for an action that loses data. */
+  danger?: boolean;
+}
+
+/** A yes/no question in the app's own dialog, instead of `window.confirm`. True when confirmed. */
+export function openConfirmModal(opts: ConfirmModalOptions): Promise<boolean> {
+  return openWarningModal({ ...opts, onConfirm: async () => undefined });
 }

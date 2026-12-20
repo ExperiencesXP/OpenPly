@@ -15,6 +15,7 @@ apps/openply/src-tauri/
   src/bundle.rs             get_bundle in the UI's ReviewBundle shape
   src/settings.rs           settings store (one archive key per field)
   src/secrets.rs            API keys and tokens in the OS credential store (archive fallback)
+  src/archive_backup.rs     Settings → Backup: archive copies, and restores applied at startup
   src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
   src/deeplink.rs           openply:// parsing (untrusted input)
   src/updater.rs            in-app updater (GitHub Releases and local branch builds)
@@ -146,6 +147,15 @@ no store answers within 3 seconds, or `OPENPLY_NO_KEYCHAIN=1` is set, they stay 
 before and `get_settings` reports `secrets_in_keychain: false`. Unit tests never touch the real
 store (`SecretVault::for_app` keeps them in the archive under `cfg(test)`). Several archives on one
 OS account share the same secrets.
+
+Settings → Backup and restore copies the archive with `VACUUM INTO` from a read-only connection
+(`openply_core::backup`), so a backup is consistent while the app and the link host keep writing.
+A restore never swaps files under an open archive: the chosen file is checked (an intact OpenPly
+archive no newer than this build) and copied to `openply.sqlite.restore`. The next start, before
+anything opens the archive, saves the current archive as `openply-before-restore-<UTC time>.sqlite`
+in the same folder and copies the backup in with SQLite's online backup API, so a failed restore
+leaves the archive as it was. The result stays in `restore-result.json` until dismissed in Settings;
+a staged file that fails is renamed `openply.sqlite.restore-failed` and not retried.
 
 ## The analysis queue
 

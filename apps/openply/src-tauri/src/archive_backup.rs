@@ -1,0 +1,303 @@
+//! Backup and restore of the whole archive (Settings → Backup).
+//!
+//! A backup is a consistent single-file copy of `openply.sqlite`, made while OpenPly runs. A
+//! restore never swaps files under an open archive: the chosen backup is checked and copied next
+//! to the archive as `openply.sqlite.restore`, and the next start applies it before anything opens
+//! the archive, after saving the current archive as a safety copy in the same folder. The outcome
+//! is kept in `restore-result.json` until the user dismisses it in Settings.
+
+use std::path::{Path, PathBuf};
+
+use openply_core::CoreError;
+use openply_core::backup::{self, BackupInfo};
+use serde::{Deserialize, Serialize};
+
+use crate::error::AppError;
+
+const RESULT_FILE: &str = "restore-result.json";
+
+/// A backup written by [`write_backup`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupSaved {
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// What the last staged restore did, shown once in Settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreResult {
+    pub ok: bool,
+    pub at_ms: i64,
+    pub games: Option<u64>,
+    /// The archive as it was before the restore.
+    pub safety_copy: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupStatus {
+    /// The backup that the next start will restore.
+    pub restore_pending: Option<BackupInfo>,
+    pub last_restore: Option<RestoreResult>,
+}
+
+/// `name` with `suffix` appended, next to it: `openply.sqlite` → `openply.sqlite.restore`.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+pub fn staged_path(archive: &Path) -> PathBuf {
+    with_suffix(archive, ".restore")
+}
+
+fn result_path(archive: &Path) -> PathBuf {
+    archive.with_file_name(RESULT_FILE)
+}
+
+fn backup_error(error: CoreError) -> AppError {
+    match error {
+        CoreError::NotFound(path) => AppError::Invalid(format!("{path} does not exist")),
+        CoreError::Invalid(reason) => AppError::Invalid(reason),
+        other => AppError::Archive(other.to_string()),
+    }
+}
+
+/// Copy the archive to `dest`, replacing a file the user chose to overwrite only once the copy
+/// is complete.
+pub fn write_backup(archive: &Path, dest: &Path) -> Result<BackupSaved, AppError> {
+    if same_file(archive, dest) {
+        return Err(AppError::Invalid(
+            "choose a different file: that is the archive OpenPly is using".to_string(),
+        ));
+    }
+    let partial = with_suffix(dest, ".partial");
+    let _ = std::fs::remove_file(&partial);
+    if let Err(error) = backup::copy_database(archive, &partial) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(backup_error(error));
+    }
+    std::fs::rename(&partial, dest)?;
+    Ok(BackupSaved {
+        path: dest.display().to_string(),
+        bytes: std::fs::metadata(dest)?.len(),
+    })
+}
+
+/// Check `source` and copy it next to the archive, ready for the next start to restore.
+pub fn stage_restore(archive: &Path, source: &Path) -> Result<BackupInfo, AppError> {
+    if same_file(archive, source) {
+        return Err(AppError::Invalid(
+            "that is the archive OpenPly is using; choose a backup file".to_string(),
+        ));
+    }
+    let info = backup::inspect_backup(source).map_err(backup_error)?;
+    let staged = staged_path(archive);
+    let partial = with_suffix(&staged, ".partial");
+    let _ = std::fs::remove_file(&partial);
+    if let Err(error) = backup::copy_database(source, &partial) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(backup_error(error));
+    }
+    std::fs::rename(&partial, &staged)?;
+    Ok(info)
+}
+
+/// Forget a staged restore.
+pub fn cancel_restore(archive: &Path) -> Result<(), AppError> {
+    match std::fs::remove_file(staged_path(archive)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+pub fn status(archive: &Path) -> BackupStatus {
+    let staged = staged_path(archive);
+    BackupStatus {
+        restore_pending: staged
+            .is_file()
+            .then(|| backup::inspect_backup(&staged).ok())
+            .flatten(),
+        last_restore: std::fs::read(result_path(archive))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
+    }
+}
+
+pub fn dismiss_result(archive: &Path) -> Result<(), AppError> {
+    match std::fs::remove_file(result_path(archive)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Restore a staged backup. Runs at startup before anything opens the archive and never stops the
+/// start: a failed restore leaves the archive as it was and is reported in Settings.
+pub fn apply_staged_restore(archive: &Path, now_ms: i64) -> Option<RestoreResult> {
+    let staged = staged_path(archive);
+    if !staged.is_file() {
+        return None;
+    }
+    let mut safety_copy = None;
+    let outcome = apply(archive, &staged, now_ms, &mut safety_copy);
+    let result = match outcome {
+        Ok(info) => {
+            tracing::info!(games = info.games, "restored the archive from a backup");
+            RestoreResult {
+                ok: true,
+                at_ms: now_ms,
+                games: Some(info.games),
+                safety_copy: safety_copy.map(|p| p.display().to_string()),
+                error: None,
+            }
+        }
+        Err(error) => {
+            tracing::error!(%error, "could not restore the archive from a backup");
+            // Never retry a failed restore on every start.
+            let _ = std::fs::rename(&staged, with_suffix(archive, ".restore-failed"));
+            RestoreResult {
+                ok: false,
+                at_ms: now_ms,
+                games: None,
+                safety_copy: safety_copy.map(|p| p.display().to_string()),
+                error: Some(error.to_string()),
+            }
+        }
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&result)
+        && let Err(error) = std::fs::write(result_path(archive), json)
+    {
+        tracing::warn!(%error, "could not record the restore result");
+    }
+    Some(result)
+}
+
+fn apply(
+    archive: &Path,
+    staged: &Path,
+    now_ms: i64,
+    safety_copy: &mut Option<PathBuf>,
+) -> Result<BackupInfo, AppError> {
+    if archive.is_file() {
+        let path = free_safety_path(archive, now_ms);
+        backup::copy_database(archive, &path).map_err(backup_error)?;
+        *safety_copy = Some(path);
+    }
+    let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
+    std::fs::remove_file(staged)?;
+    Ok(info)
+}
+
+fn free_safety_path(archive: &Path, now_ms: i64) -> PathBuf {
+    let name = backup::safety_copy_name(now_ms);
+    let first = archive.with_file_name(&name);
+    if !first.exists() {
+        return first;
+    }
+    let stem = name.trim_end_matches(".sqlite");
+    (2..)
+        .map(|n| archive.with_file_name(format!("{stem}-{n}.sqlite")))
+        .find(|path| !path.exists())
+        .unwrap_or(first)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openply_core::archive::Archive;
+    use serde_json::json;
+
+    fn archive_with(path: &Path, marker: i64) {
+        Archive::open(path)
+            .unwrap()
+            .set_setting("test.marker", &json!(marker))
+            .unwrap();
+    }
+
+    fn marker(path: &Path) -> Option<serde_json::Value> {
+        Archive::open(path)
+            .unwrap()
+            .get_setting("test.marker")
+            .unwrap()
+    }
+
+    #[test]
+    fn a_backup_restores_on_the_next_start_and_keeps_a_safety_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        let saved = write_backup(&archive, &dir.path().join("backup.sqlite")).unwrap();
+        assert!(saved.bytes > 0);
+        assert!(!dir.path().join("backup.sqlite.partial").exists());
+
+        archive_with(&archive, 2);
+        let info = stage_restore(&archive, Path::new(&saved.path)).unwrap();
+        assert_eq!(info.games, 0);
+        assert!(status(&archive).restore_pending.is_some());
+        // Nothing changes until the next start.
+        assert_eq!(marker(&archive), Some(json!(2)));
+
+        let result = apply_staged_restore(&archive, 1_797_780_605_000).unwrap();
+        assert!(result.ok, "{result:?}");
+        assert_eq!(marker(&archive), Some(json!(1)));
+        let safety = PathBuf::from(result.safety_copy.clone().unwrap());
+        assert_eq!(
+            safety.file_name().unwrap(),
+            "openply-before-restore-20261220-153005.sqlite"
+        );
+        assert_eq!(marker(&safety), Some(json!(2)));
+        assert!(!staged_path(&archive).exists());
+
+        let after = status(&archive);
+        assert_eq!(after.restore_pending, None);
+        assert_eq!(after.last_restore, Some(result));
+        dismiss_result(&archive).unwrap();
+        assert_eq!(status(&archive).last_restore, None);
+        assert_eq!(apply_staged_restore(&archive, 0), None);
+    }
+
+    #[test]
+    fn only_archives_are_staged_and_a_staged_restore_can_be_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "not a backup").unwrap();
+        let err = stage_restore(&archive, &text).unwrap_err();
+        assert!(err.to_string().contains("not an OpenPly archive"), "{err}");
+        assert!(!staged_path(&archive).exists());
+        assert!(stage_restore(&archive, &archive).is_err());
+        assert!(write_backup(&archive, &archive).is_err());
+
+        let backup = dir.path().join("backup.sqlite");
+        write_backup(&archive, &backup).unwrap();
+        stage_restore(&archive, &backup).unwrap();
+        cancel_restore(&archive).unwrap();
+        cancel_restore(&archive).unwrap();
+        assert_eq!(apply_staged_restore(&archive, 0), None);
+    }
+
+    #[test]
+    fn a_failed_restore_is_reported_once_and_leaves_the_archive_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        // A staged file that went bad after it was checked.
+        std::fs::write(staged_path(&archive), b"damaged").unwrap();
+        let result = apply_staged_restore(&archive, 0).unwrap();
+        assert!(!result.ok);
+        assert!(result.error.is_some());
+        assert_eq!(marker(&archive), Some(json!(1)));
+        assert!(with_suffix(&archive, ".restore-failed").exists());
+        assert_eq!(apply_staged_restore(&archive, 0), None);
+        assert_eq!(status(&archive).last_restore, Some(result));
+    }
+}
