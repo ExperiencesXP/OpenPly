@@ -136,7 +136,13 @@ and the pinned Rust toolchain, run `python tools/openply-parity/tools/benchmark.
 The Python job publishes `target/parity/report.md` and `report.json` as the **grading-parity**
 artifact. Use `--out DIR` to choose another directory.
 
-The Rust helper grades all three games, using their original ratings and cached evaluations.
+The headline sample is `obf-heldout-games.json.gz`: all 191 open-brilly-finder games held out of
+every grading fit (FNV-1a-64(game_id) % 5 == 0), with all 14,904 Chess.com labels and frozen
+Stockfish 18 depth-18 MultiPV-3 lines. Every game comes from a Brilliant-gallery account, so
+Brilliant and Great are overrepresented. Rebuild it with `tools/openply-parity/tools/obf_heldout.py`
+(see its docstring); the lines are scored as a separate sample and never pooled into the headline.
+
+The Rust helper grades all three calibration games, using their original ratings and cached evaluations.
 The game sample joins the complete kjsdiweh transcription to `missed-brilliant-bxf7` by ply
 and the additional Bg5 label by case, ply and SAN. Alternative moves, internal targets and
 unlabelled plies are excluded. The Chessigma observation is shown separately. The second sample

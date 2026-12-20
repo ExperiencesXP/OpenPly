@@ -91,3 +91,11 @@ cargo metadata --format-version 1 --locked \
 - **Chess engines.** OpenPly can download [Stockfish 18](https://github.com/official-stockfish/Stockfish/releases/tag/sf_18)
   directly from the Stockfish project on request. [Stockfish source and licence](https://github.com/official-stockfish/Stockfish/tree/sf_18)
   are available under GPL-3.0. Engines run as separate UCI processes under their own licences.
+
+## Repository test data (not shipped in the app)
+
+- **open-brilly-finder held-out games.** `spec/grading/obf-heldout-games.json.gz` holds 191 games
+  and 14,904 Chess.com Game Review labels from [Dash1971/open-brilly-finder](https://github.com/Dash1971/open-brilly-finder)
+  (AGPL-3.0), with player names, game ids and links removed, plus Stockfish 18 lines computed for
+  OpenPly. `tools/openply-parity/tools/obf_heldout.py` rebuilds it. It is used only by the
+  move-class benchmark.

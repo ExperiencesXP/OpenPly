@@ -49,7 +49,7 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 
 ### Game Review
 - **Progressive multi-pass engine analysis** (default depths 12 / 18 / 24, configurable in settings) that opens the review after the fast pass and refines grades, accuracy, and graphs in place.
-- **Expected-point move grading** with both **Lichess** and **chess.com-style** accuracy formulas, plus published [move classification benchmark results](docs/grading-parity.md) ([JSON data](docs/grading-parity.json) · [reproduce](spec/grading/README.md#public-move-class-benchmark)).
+- **Expected-point move grading** with both **Lichess** and **chess.com-style** accuracy formulas, plus published [move classification benchmark results](docs/grading-parity.md) ([JSON data](docs/grading-parity.json) · [reproduce](spec/grading/README.md#public-move-class-benchmark)). On 14,904 Chess.com Game Review labels from 191 held-out games, OpenPly matches 56.2% of labels and finds 39 of 239 Brilliants, with a confusion matrix for every class.
 - **Deterministic coaching (`openply-coach`)** grounded in engine lines and board facts, **8 practical chess principles** (`openply-principles`), opening classification and repertoire deviation tracking, decision journal, replay without spoilers, **Review across games**, saved bookmarks/notes/named branches, and annotated PGN export.
 - **Optional Ask Coach (off by default):** connect a local Ollama server or an OpenAI-compatible endpoint in **Settings → Coach AI** to ask questions about a position, full game, or archive report. Every move in a reply is re-verified with `shakmaty` before display.
 
@@ -157,7 +157,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workspace map, frozen crate 
 | [CHANGELOG.md](CHANGELOG.md) | Release notes following Keep a Changelog |
 | [apps/openply/src-tauri/README.md](apps/openply/src-tauri/README.md) | Desktop shell, IPC commands, deep links, updater, CSP, and capabilities |
 | [apps/openply/ui/README.md](apps/openply/ui/README.md) | Frontend architecture, puzzle/practice flows, TTS, board importer, and a11y |
-| [docs/grading-parity.md](docs/grading-parity.md) | Move classification calibration benchmark and confusion matrix |
+| [docs/grading-parity.md](docs/grading-parity.md) | Move classification benchmark (191 held-out games) and confusion matrix |
 | [docs/principles.md](docs/principles.md) | Eight practical chess principles specification |
 | [docs/review-spec.md](docs/review-spec.md) | Review pipeline, grading, coaching, and sealed-live specification |
 | [docs/localization.md](docs/localization.md) | Translation guide (English, Spanish, German) and Coach template rules |
