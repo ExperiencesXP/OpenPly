@@ -1,11 +1,11 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
   "rules_version": "openply-grading-14",
-  "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
+  "boundary_convention": "Best requires the engine choice or an identical score. Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
-    "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
+    "brilliant": "chess.com's published conditions (R3 1.1/1.2) with legal exchange offers and the best remaining alternative (review-spec 3.6)",
     "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture, not below 0.37 EP, no routine check evasion or queen-winning capture, and no decided position with a playable alternative (review-spec 3.7)",
     "miss": "chess.com's Miss prose, read strictly (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-9: the opponent's previous move lost >= 0.10 (or the mover had a forced mate), the move loses more than 0.10 (exclusive: exactly 0.10 is an Inaccuracy), gives back at least half the gift, and ends no more than 0.05 below where the mover stood before it. A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss."
   },

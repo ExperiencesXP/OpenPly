@@ -345,7 +345,7 @@ fn every_reference_label_is_reproduced() {
             }
             if let Some(sacrifice) = check.sacrifice {
                 assert_eq!(
-                    checked.sacrificed_material >= 2,
+                    checked.sacrificed_material > 0,
                     sacrifice,
                     "{} ply {} ({}): sacrifice should be {sacrifice} (measured {} pawn units). {}",
                     label.name,
