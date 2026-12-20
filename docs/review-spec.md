@@ -513,8 +513,11 @@ single cached search can establish an exact tie.
 Why Not keeps its displayed point comparisons on the display curve and uses the
 classification curve for the label and refutation. Only the literal top move gets
 the top-choice arrow. Review can override the plain band with Book, Forced, Brilliant,
-Great, Miss or mate rules. Retries reuse the original and best-move grades, apply
-their own mate rules to alternatives, and check improvement against stored loss.
+Great, Miss or mate rules. Retries reuse the original and best-move grades and
+check improvement against stored loss. A retry alternative that gives up a winning
+mate for a centipawn evaluation triggers the drill's Miss override. Review considers
+the remaining advantage. A retry allowing mate in one from −13.99 is a Mistake,
+even though Why Not's plain band is Good.
 
 See the [development experiments and final evaluation](grading-15.md).
 
