@@ -67,6 +67,7 @@ import type {
   RemoteBranch,
   UpdateCheckResult,
 } from './appTypes';
+import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions } from './source';
 import type { CoachAddressing, OwnerSide } from './types';
 import { withBookExplanations } from './coachGen';
@@ -776,5 +777,17 @@ export class TauriSource implements AppSource {
 
   async onUpdaterStatus(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe> {
     return listen<UpdaterStatus>('updater-status', (event) => handler(event.payload));
+  }
+
+  gradingStatus(): Promise<GradingStatus> {
+    return call<GradingStatus>('get_grading_status');
+  }
+
+  regradeStaleGames(limit: number, exclude: Array<[string, string]>): Promise<RegradeReport> {
+    return call<RegradeReport>('regrade_stale_games', { limit, exclude });
+  }
+
+  async dismissGradingNotice(): Promise<void> {
+    await call<null>('dismiss_grading_notice');
   }
 }

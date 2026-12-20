@@ -71,6 +71,20 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
+### What a version bump means for users
+
+A `RULES_VERSION` bump is treated like a schema migration: rare, batched and documented.
+
+- Every bump needs an entry in `GRADING_HISTORY` (`crates/openply-analysis/src/lib.rs`) with
+  plain-English highlights; the app shows them in the one-time "Grading updated" dialog.
+- Stored engine evaluations are the source of truth, so regrading never reruns Stockfish. The
+  dialog's "Update N games now" regrades every game with evals for its own analysis profile in
+  batches (`regrade_stale_games`); games without those evals are explicitly marked as needing fresh
+  engine analysis instead of being offered a no-op update. "Later" keeps lazy regrade-on-open and
+  shows an Insights banner.
+- Users with no analysed games under an older version never see the dialog.
+- There are no legacy grading versions and no switch back to old ones.
+
 ### Brilliant in `openply-grading-14`
 
 - Price a piece offer with legal static exchanges, including promotion gains and the move's
@@ -86,9 +100,9 @@ still passes after a rule change without an edit is evidence that the rule did n
 - Exclude a decisive alternative even for a decoy. Use PV2 for the first choice and PV1 otherwise,
   falling back to PV1 when there is only one line. The limit is the lower of 0.95 EP and the
   rating-conditioned value of +900 cp.
-- The internal targets credit **8.Bxf7+** for pulling the king off d8 if accepted and grade
-  **13.Bf7+** Best because 13.Nb5 also wins by a queen. The quoted labels remain unchanged.
-  **17...Bg5** still earns Brilliant and **10.e5** stays Excellent.
+- Declined decoys such as **8.Bxf7+** stay Best when declining the offer immediately ends the
+  idea; accepted decoys can still qualify. **13.Bf7+** is Best because 13.Nb5 also wins by a queen.
+  The quoted labels remain unchanged. **17...Bg5** still earns Brilliant and **10.e5** stays Excellent.
 
 See the [development ablations and held-out audit](../../docs/grading-brilliant.md).
 

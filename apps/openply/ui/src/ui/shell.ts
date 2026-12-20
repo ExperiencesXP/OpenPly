@@ -17,6 +17,8 @@ import { OpeningView } from './openingView';
 import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
 import { TrainView } from './train';
+import { openGradingUpdateModal } from './gradingUpdate';
+import { shouldShowGradingNotice } from '../logic/gradingUpdate';
 import { trainIcon } from './train/icon';
 
 const NAV_BAR_BELOW = 720;
@@ -231,6 +233,27 @@ export class Shell {
     document.documentElement.dataset['ready'] = 'true';
     if (this.review.store.state.settings.update_check_on_startup === true) {
       void this.checkUpdatesOnStartup();
+    }
+    void this.maybeShowGradingNotice();
+  }
+
+  /** First launch after the grading rules changed: offer to regrade the archive (see gradingUpdate). */
+  private async maybeShowGradingNotice(): Promise<void> {
+    try {
+      const status = await this.source.gradingStatus?.();
+      if (!status || !shouldShowGradingNotice(status)) return;
+      await openGradingUpdateModal(this.source, status, {
+        updated: () => {
+          this.insights.refresh();
+          this.library.reload();
+        },
+        viewInsights: () => {
+          this.insights.showBrilliants();
+          this.navigate({ name: 'insights' });
+        },
+      });
+    } catch {
+      // The notice is a courtesy; the Insights banner still offers the update.
     }
   }
 

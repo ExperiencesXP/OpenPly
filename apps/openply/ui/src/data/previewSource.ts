@@ -66,6 +66,7 @@ import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
 } from './puzzleTypes';
+import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
 import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
@@ -1924,6 +1925,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.deepHandlers.add(handler);
     return () => this.deepHandlers.delete(handler);
   }
+
+  /** The browser preview holds no archive graded under older rules. */
+  async gradingStatus(): Promise<GradingStatus> {
+    return { current_version: 'preview', stale_count: 0, regradable_count: 0, oldest_version: null, notes: [], notice_seen: true };
+  }
+
+  async regradeStaleGames(): Promise<RegradeReport> {
+    return { updated: 0, skipped: 0, failed: 0, failed_keys: [], changed_plies: 0, class_deltas: {}, remaining: 0 };
+  }
+
+  async dismissGradingNotice(): Promise<void> {}
 
   async onUpdaterStatus(handler: (status: UpdaterStatus) => void): Promise<Unsubscribe> {
     this.updaterHandlers.add(handler);

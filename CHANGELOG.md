@@ -5,7 +5,19 @@ All notable changes to OpenPly are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and OpenPly adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [Unreleased]
+
+### Added
+- **Grading update notice:** After an update that changes the grading rules, a one-time dialog
+  explains what changed and offers "Update N games now" (regrades from stored engine results, no
+  re-analysis) or "Later", which leaves an Insights banner. New users never see it.
+
+### Changed
+- **Brilliant detection (`openply-grading-14`):** Held-out Brilliant precision 54.9% to 84.1%,
+  recall 16.3% to 79.5%, F1 25.2% to 81.7%; overall agreement 58.0% to 59.0%. Chess.com parity is
+  preserved for `8.Bxf7+` (Best, not Brilliant).
+
+## [0.1.0] - 2026-12-20
 
 ### Added
 - **Desktop shell and archive:** Local-first Tauri 2 and TypeScript desktop app (`apps/openply`)

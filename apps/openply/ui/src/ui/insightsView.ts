@@ -32,6 +32,7 @@ import { CoachChatDrawer } from './coachChat';
 import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 import { scrollBehavior } from './motion';
 import { formatNumber, onLocaleChange, t as tr } from '../i18n';
+import { regradeAll } from '../logic/gradingUpdate';
 
 interface Deps {
   source: AppSource;
@@ -72,6 +73,7 @@ export class InsightsView {
   private loadedAt = 0;
   private dirty = false;
   private active = false;
+  private pendingReveal: 'brilliants' | null = null;
   private openingFilter = { ...ALL_OPENINGS };
   private openingSort: OpeningSort = { ...DEFAULT_OPENING_SORT };
   private claimFilter: ClaimFilter = 'all';
@@ -130,6 +132,7 @@ export class InsightsView {
         <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="${tr('insights.filters')}"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
         <div id="insAnalysed"></div>
       </div>
+      <div class="ins-stale" id="insStale" hidden></div>
       <div class="ins-coach-chat" id="insCoachChat"></div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
@@ -197,6 +200,19 @@ export class InsightsView {
     this.dirty = true;
   }
 
+  /** Recompute now when Insights is visible, not only on the next navigation. */
+  refresh(): void {
+    this.dirty = true;
+    if (this.active) void this.load();
+  }
+
+  /** The next navigation to Insights reloads and lands on the Brilliant gallery. */
+  showBrilliants(): void {
+    this.expanded.add('brilliants:all');
+    this.pendingReveal = 'brilliants';
+    this.dirty = true;
+  }
+
   focusTitle(): void {
     this.host.querySelector<HTMLElement>('#insTitle')?.focus({ preventScroll: true });
   }
@@ -239,7 +255,48 @@ export class InsightsView {
 
   /* -------------------------------------------------------------------- data */
 
+  /** Older grades: offer a local update only where the exact profile has saved evals. */
+  private async paintStale(): Promise<void> {
+    const el = this.host.querySelector<HTMLElement>('#insStale');
+    if (!el) return;
+    let count = 0;
+    let regradable = 0;
+    try {
+      const status = await this.deps.source.gradingStatus?.();
+      count = status?.stale_count ?? 0;
+      regradable = status?.regradable_count ?? 0;
+    } catch {
+      count = 0;
+    }
+    el.hidden = count === 0;
+    if (count === 0) {
+      el.innerHTML = '';
+      return;
+    }
+    if (regradable === 0) {
+      el.innerHTML = `<span>${escapeHtml(tr('grading.needsReanalysis', { count }))}</span>`;
+      return;
+    }
+    el.innerHTML = `<span>${escapeHtml(tr('grading.banner', { count }))}</span> <button type="button" class="chip-btn" id="insStaleUpdate">${escapeHtml(tr('grading.bannerUpdate'))}</button>`;
+    el.querySelector<HTMLButtonElement>('#insStaleUpdate')!.addEventListener('click', async (e) => {
+      const button = e.currentTarget as HTMLButtonElement;
+      button.disabled = true;
+      try {
+        const summary = await regradeAll(this.deps.source, regradable, (done, total) => {
+          el.querySelector('span')!.textContent = tr('grading.progress', { done, total });
+        });
+        if (summary.failed > 0) this.deps.toast(tr('grading.failed', { count: summary.failed }));
+        await this.deps.source.dismissGradingNotice?.();
+        this.refresh();
+      } catch {
+        this.deps.toast(tr('grading.error'));
+      }
+      void this.paintStale();
+    });
+  }
+
   private async load(method = this.deps.getAccuracyMethod()): Promise<void> {
+    void this.paintStale();
     const ticket = ++this.version;
     this.loading = true;
     this.refreshing = this.report != null;
@@ -264,6 +321,10 @@ export class InsightsView {
     this.refreshing = false;
     this.els.body.setAttribute('aria-busy', 'false');
     this.render();
+    if (this.pendingReveal === 'brilliants') {
+      this.pendingReveal = null;
+      this.host.querySelector('[data-section="brilliants"]')?.scrollIntoView({ block: 'start' });
+    }
   }
 
   /** The speed with the most points opens first; a tab that no longer exists falls back to it. */

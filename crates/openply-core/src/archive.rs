@@ -234,6 +234,16 @@ pub struct GameRevision {
     pub analysis: Option<i64>,
 }
 
+/// One game whose best stored analysis predates the current grading rules version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaleAnalysisRow {
+    pub game_id: GameId,
+    pub profile_id: String,
+    pub rules_version: String,
+    /// Whether this exact engine profile has stored evals to regrade from.
+    pub has_evals: bool,
+}
+
 /// Filter for the game list. All fields are optional and combine with AND.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GameQuery {
@@ -1406,6 +1416,46 @@ impl Archive {
             Some(json) => Ok(Some(serde_json::from_str(&json)?)),
             None => Ok(None),
         }
+    }
+
+    /// Games whose best stored analysis (the row [`Self::get_analysis`] and Insights read) was
+    /// graded under a `rules_version` other than `current_rules_version`, newest games first.
+    pub fn list_stale_analyses(
+        &self,
+        current_rules_version: &str,
+    ) -> Result<Vec<StaleAnalysisRow>> {
+        let sql = format!(
+            "SELECT a.game_id, a.profile_id,
+                    COALESCE(json_extract(a.json, '$.grading.rules_version'), '') AS rules_version,
+                    EXISTS(
+                        SELECT 1 FROM evals e
+                        WHERE e.game_id = a.game_id AND e.profile_id = a.profile_id
+                    ) AS has_evals
+             FROM analyses a
+             JOIN games g ON g.id = a.game_id
+             WHERE a.profile_id = (
+                 SELECT a2.profile_id FROM analyses a2
+                 WHERE a2.game_id = a.game_id
+                 ORDER BY {BEST_ANALYSIS_ORDER_A2}
+                 LIMIT 1
+             )
+             AND COALESCE(json_extract(a.json, '$.grading.rules_version'), '') != ?1
+             ORDER BY COALESCE(g.started_at, g.imported_at) DESC, a.game_id ASC"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map([current_rules_version], |row| {
+            Ok(StaleAnalysisRow {
+                game_id: GameId(row.get(0)?),
+                profile_id: row.get(1)?,
+                rules_version: row.get(2)?,
+                has_evals: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub fn list_accounts(&self) -> Result<Vec<LinkedAccount>> {
