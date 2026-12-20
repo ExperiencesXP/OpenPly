@@ -14,6 +14,7 @@ apps/openply/src-tauri/
   src/engine.rs             discovery state + the one engine process (EngineRunner)
   src/bundle.rs             get_bundle in the UI's ReviewBundle shape
   src/settings.rs           settings store (one archive key per field)
+  src/secrets.rs            API keys and tokens in the OS credential store (archive fallback)
   src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
   src/deeplink.rs           openply:// parsing (untrusted input)
   src/updater.rs            in-app updater (GitHub Releases and local branch builds)
@@ -114,6 +115,15 @@ on Windows, `OPENPLY_DATA_DIR` overrides it).
 Settings are one key per field in the archive's `settings` table: the UI's `ReviewSettings` fields,
 plus `class_labels`, `accuracy_method`, `engine.path`, `engine.depths` and `link.sealed_live`
 (default `false`).
+
+Secrets are the exception: `coach_ai.api_key`, `updater.github_token` and `lichess.explorer_token`
+live in the OS credential store under the service `org.openply.app`, with the settings key as the
+account (`src/secrets.rs`). `SettingsCache` reads them at startup, moving any value still in the
+archive into the store and clearing it there, and on save writes only the secrets that changed. When
+no store answers within 3 seconds, or `OPENPLY_NO_KEYCHAIN=1` is set, they stay in the archive as
+before and `get_settings` reports `secrets_in_keychain: false`. Unit tests never touch the real
+store (`SecretVault::for_app` keeps them in the archive under `cfg(test)`). Several archives on one
+OS account share the same secrets.
 
 ## The analysis queue
 

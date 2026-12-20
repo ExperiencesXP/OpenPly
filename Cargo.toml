@@ -60,6 +60,11 @@ tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# OS credential stores for API keys and tokens (see apps/openply/src-tauri/src/secrets.rs).
+keyring-core = "1"
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+windows-native-keyring-store = "1"
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }

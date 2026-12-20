@@ -42,6 +42,8 @@ describe('Settings → Coach AI', () => {
     expect(rem).toContain('name="api_key" type="password"');
     expect(rem).toContain('OPENPLY_COACH_AI_API_KEY');
     expect(rem).toContain('OPENAI_API_KEY');
+    expect(rem).toContain('stored in your local archive because no system keychain is available');
+    expect(coachAiSection({ ...remote, secrets_in_keychain: true }, null, true)).toContain('stored in your system keychain');
   });
 
   it('lists discovered models with pin and default controls', () => {

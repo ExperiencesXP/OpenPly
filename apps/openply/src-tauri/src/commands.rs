@@ -419,20 +419,33 @@ impl StoreCounts {
     }
 }
 
-/// Settings cache: the effective values plus the archive they are stored in.
+/// Settings cache: the effective values plus the archive they are stored in. API keys and tokens
+/// go through the [`SecretVault`](crate::secrets::SecretVault) (the system keychain when there is
+/// one) instead of the archive.
 pub struct SettingsCache {
     archive: Arc<Mutex<Archive>>,
+    vault: crate::secrets::SecretVault,
     inner: RwLock<Settings>,
 }
 
 impl SettingsCache {
     pub fn load(archive: Arc<Mutex<Archive>>) -> SettingsCache {
+        SettingsCache::load_with(archive, crate::secrets::SecretVault::for_app())
+    }
+
+    pub fn load_with(
+        archive: Arc<Mutex<Archive>>,
+        vault: crate::secrets::SecretVault,
+    ) -> SettingsCache {
         let settings = {
             let archive = lock(&archive);
-            Settings::load(&archive)
+            let mut settings = Settings::load(&archive);
+            vault.hydrate(&archive, &mut settings);
+            settings
         };
         SettingsCache {
             archive,
+            vault,
             inner: RwLock::new(settings),
         }
     }
@@ -444,13 +457,16 @@ impl SettingsCache {
             .clone()
     }
 
-    /// Persist and cache. Returns the effective settings read back from the archive.
+    /// Persist and cache. Returns the effective settings read back from the archive, with the
+    /// secrets the keychain holds.
     pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
+        let for_archive = self.vault.persist(&self.get(), &settings)?;
         let stored = {
             let archive = lock(&self.archive);
-            settings.save(&archive)?;
+            for_archive.save(&archive)?;
             Settings::load(&archive)
         };
+        let stored = self.vault.restore(stored, &settings);
         *self
             .inner
             .write()

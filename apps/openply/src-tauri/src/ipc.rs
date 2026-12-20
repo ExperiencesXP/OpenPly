@@ -64,6 +64,8 @@ pub struct WebSettings {
     pub has_update_github_token: bool,
     pub has_lichess_explorer_token: bool,
     pub has_coach_ai_api_key: bool,
+    /// Whether saved keys and tokens are in the system keychain (false: in the local archive).
+    pub secrets_in_keychain: bool,
 }
 
 impl From<Settings> for WebSettings {
@@ -80,6 +82,7 @@ impl From<Settings> for WebSettings {
             has_update_github_token,
             has_lichess_explorer_token,
             has_coach_ai_api_key,
+            secrets_in_keychain: crate::secrets::in_keychain(),
         }
     }
 }

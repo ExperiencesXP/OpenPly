@@ -394,6 +394,11 @@ export interface ReviewSettings {
   coach_ai_api_key?: string | null;
   /** Desktop shell only, read-only: whether a Coach AI API key is saved. */
   has_coach_ai_api_key?: boolean;
+  /**
+   * Desktop shell only, read-only: whether saved keys and tokens are in the system keychain.
+   * `false` means they are in the local archive (no keychain answered).
+   */
+  secrets_in_keychain?: boolean;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */

@@ -50,7 +50,7 @@ Vite build and are not present in the bundled frontend.
 
 ## Rust crates (compiled into the desktop app)
 
-The `openply-app` binary statically links 558 crates from crates.io (normal and build dependencies,
+The `openply-app` binary statically links 579 crates from crates.io (normal and build dependencies,
 all targets, at the versions in `Cargo.lock`). Most of them are `MIT`, `Apache-2.0`, `Unlicense`, or
 a disjunctive choice offering `MIT` or `Apache-2.0` (including `dpi`, `hyper-rustls`, `rustls`,
 `rustls-native-certs`, `r-efi`, `num_enum`, `num_enum_derive`, `miniz_oxide`, `adler2`, `dunce`,

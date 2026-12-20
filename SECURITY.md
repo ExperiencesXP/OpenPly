@@ -41,6 +41,7 @@ OpenPly is designed as a local-first desktop app with narrow trust boundaries:
   - `openply://` deep links (`deeplink.rs`) are capped at `16 KiB` and strictly validated in Rust (rejecting control characters, whitespace, quotes, unknown routes, and malformed percent escapes); links only navigate or pre-fill forms and never write to the archive or start analysis automatically.
   - Ply Link (`crates/openply-link`, currently WIP and disabled in Settings) caps native-messaging frames (`1 MB` host-to-extension) and never sends position-dependent data for sealed live games.
   - Optional Ask Coach (`coach_ai.rs`) is off by default; API keys stay inside the Rust process (never logged, never returned to the webview, scrubbed from errors), prompts are built from verified Rust facts, and every cited move is re-checked with `shakmaty`.
+  - Saved secrets (the Coach AI API key, the updater's GitHub token and the Lichess explorer token) are kept in the operating system's credential store (`secrets.rs`): Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux. Secrets an older version stored in `openply.sqlite` move there on the next start. Where no credential store answers within 3 s, or with `OPENPLY_NO_KEYCHAIN=1`, they stay in the archive and Settings → Coach AI says so.
 - **Fair Play isolation (`sealed_live.rs`):**
   Sealed during-game analysis (`link.sealed_live`) is disabled by default and cannot be turned on without explicit user acknowledgement (`acknowledged_warning: true`).
 

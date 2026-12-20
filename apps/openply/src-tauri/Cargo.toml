@@ -50,6 +50,16 @@ tempfile = { workspace = true }
 tauri = { workspace = true, features = ["wry"] }
 tauri-plugin-deep-link = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
+keyring-core = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { workspace = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus-secret-service-keyring-store = { workspace = true }
 
 [dev-dependencies]
 # Verify the webview command payloads against a real temporary archive without a display.

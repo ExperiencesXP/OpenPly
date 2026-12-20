@@ -36,6 +36,7 @@ pub mod puzzles;
 pub mod queue;
 pub mod review_tools;
 pub mod sealed_live;
+pub mod secrets;
 pub mod settings;
 #[cfg(test)]
 mod testing;

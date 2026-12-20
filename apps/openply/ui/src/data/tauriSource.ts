@@ -163,6 +163,7 @@ export function settingsForShell(settings: ReviewSettings): ReviewSettings {
     if (out[token] === SAVED_TOKEN) out[token] = null;
     delete out[flag];
   }
+  delete out.secrets_in_keychain;
   return out;
 }
 
