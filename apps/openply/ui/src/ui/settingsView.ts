@@ -29,10 +29,11 @@ import { updaterSection, validateBranchName, type UpdateSectionState } from './u
 import { addModelPatch, coachAiPatch, coachAiSection, defaultPatch, pinPatch, type CoachModelsState } from './coachAiSettings';
 import { voicePanelKey } from './voiceSettings';
 import { scrollBehavior } from './motion';
+import type { InstallerLayout } from './engineInstall';
 
 interface Deps {
   source: AppSource;
-  installHtml(): string;
+  installHtml(layout: InstallerLayout): string;
   engineChanged(): void;
   ctl: Controller;
   accounts: AccountsModel;
@@ -280,6 +281,7 @@ export class SettingsView {
             })
             .join('')}</div>`
         : '';
+    const versions = this.deps.installHtml('full');
     const msg = this.engineMsg ? `<p class="set-msg ${this.engineMsg.ok ? 'is-ok' : 'is-warn'}" role="${this.engineMsg.ok ? 'status' : 'alert'}">${this.engineMsg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(this.engineMsg.text)}</span></p>` : '';
     return `<section>
       <h3>${tr('engine.dialog')}</h3>
@@ -287,9 +289,14 @@ export class SettingsView {
       ${status}
       ${e && !this.engineError && health === 'missing' ? `<div class="set-row is-stack"><div class="set-text">
         <span class="set-label">${tr('settings.setUpStockfish')}</span>
-        <div data-engine-install>${this.deps.installHtml()}</div>
+        <div data-engine-install="full">${this.deps.installHtml('full')}</div>
         <span class="set-hint">Manual setup · ${escapeHtml(stockfishSetup(navigator.platform))}</span>
         <span class="set-hint">${tr('settings.pasteTheFullPathBelow')}</span>
+      </div></div>` : ''}
+      ${e && !this.engineError && health !== 'missing' && versions ? `<div class="set-row is-stack"><div class="set-text">
+        <span class="set-label">Stockfish versions</span>
+        <span class="set-hint">Install any official release in one click, or switch between installed ones.</span>
+        <div data-engine-install="full">${versions}</div>
       </div></div>` : ''}
       ${candidates}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.engineFile')}</span><span class="set-hint">${tr('settings.engineFileHelp')}</span></div>
@@ -343,7 +350,7 @@ export class SettingsView {
   showInstalledEngine(status: EngineStatus): void {
     this.engine = status;
     this.engineError = null;
-    this.engineMsg = { ok: true, text: 'Stockfish 18 is ready for analysis.' };
+    this.engineMsg = { ok: true, text: `${status.name ?? 'Stockfish'} is ready for analysis.` };
     this.render();
   }
 

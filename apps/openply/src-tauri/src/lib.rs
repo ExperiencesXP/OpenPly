@@ -380,7 +380,7 @@ pub fn run() {
             ipc::review_find_position,
             ipc::export_annotated_pgn,
             ipc::engine_status,
-            ipc::managed_engine_builds,
+            ipc::stockfish_releases,
             ipc::install_stockfish,
             ipc::pick_engine_file,
             ipc::compare_engines,

@@ -865,6 +865,43 @@ button.fchip:hover {
 .engine-install [role='alert'] {
   overflow-wrap: anywhere;
 }
+.engine-versions {
+  display: grid;
+  gap: var(--sp-1);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.engine-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.engine-version[data-active] {
+  border-color: var(--primary);
+}
+.engine-version > span {
+  display: grid;
+}
+.engine-version-state {
+  color: var(--primary);
+  font-weight: 600;
+}
+.engine-other-versions {
+  width: 100%;
+}
+.engine-other-versions > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.engine-other-versions > .engine-versions {
+  margin-top: var(--sp-2);
+}
 .eng-pop {
   max-height: calc(100dvh - 2 * var(--sp-4));
   overflow-y: auto;

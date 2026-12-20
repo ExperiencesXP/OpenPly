@@ -32,6 +32,7 @@ reqwest = { workspace = true }
 zstd = { workspace = true }
 sha2 = { workspace = true }
 tar = { workspace = true }
+flate2 = { workspace = true }
 rfd = { workspace = true }
 zip = { workspace = true }
 openply-link = { workspace = true }
