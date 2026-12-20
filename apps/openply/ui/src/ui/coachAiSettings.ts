@@ -137,8 +137,8 @@ export function coachAiSection(
   const privacy = provider === 'off'
     ? 'Off. No language model is ever contacted.'
     : provider === 'ollama'
-      ? 'Local. Questions and the verified facts about the position or game (FEN, legal moves, engine lines, grades, motifs and principles) are sent only to the server at the URL below. With the default localhost URL nothing leaves this computer.'
-      : 'Remote. Your question and the verified facts about the position, game or your insights (FEN, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is never shown again, never logged and sent only to that endpoint. A pasted key is stored in your local archive.';
+      ? 'Local. Questions and the verified facts about the position or game (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs and principles) are sent only to the server at the URL below. With the default localhost URL nothing leaves this computer.'
+      : 'Remote. Your question and the verified facts about the position, game or your insights (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is never shown again, never logged and sent only to that endpoint. A pasted key is stored in your local archive.';
   const status = provider !== 'off' && !coachAiConfigured(st)
     ? '<p class="set-hint pad is-wrong">Not ready yet: save a base URL, then discover models and choose a default.</p>'
     : '';
@@ -174,7 +174,7 @@ export function coachAiSection(
   }
   return `<section>
     <h3>Coach AI <span class="set-badge">Optional</span></h3>
-    <p class="set-hint pad">An opt-in chat (“Ask Coach”) in Review, the Analysis board and Insights. It is strictly grounded: the model receives only facts OpenPly verified with the engine and its grading, every move it mentions is re-checked for legality, and engine-verified moves become clickable lines. It never replaces the deterministic coach.</p>
+    <p class="set-hint pad">An opt-in chat (“Ask Coach”) in Review, the Analysis board and Insights. The model uses chess theory to explain board positions, opening book moves and engine lines. Its interpretations can be wrong. OpenPly checks moves for legality and makes engine lines clickable. Insights answers use the selected report. It never replaces the deterministic coach.</p>
     ${desktop ? '' : '<p class="set-hint pad">Coach AI needs the desktop app; the browser preview cannot reach a model.</p>'}
     ${row('Provider', seg(norm, 'coach_ai_provider', [
       { value: 'off', label: 'Off', title: 'No language model (default)' },

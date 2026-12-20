@@ -1,5 +1,5 @@
-//! The optional conversational coach ("Ask Coach"): off by default, opt-in per user, and strictly
-//! grounded in OpenPly's own engine and grading facts.
+//! The optional conversational coach ("Ask Coach"): off by default, opt-in per user, and grounded
+//! in board, opening book, engine and grading facts with model-provided explanations.
 //!
 //! * The model is either a local Ollama server or an OpenAI-compatible endpoint the user supplies
 //!   (base URL, model and API key). Nothing is contacted while the provider is `off`.
@@ -640,7 +640,7 @@ fn archive_facts(
     })
 }
 
-/// Answer one question with the configured model, grounded in verified facts only.
+/// Answer one question with the configured model, grounded in the requested position or archive.
 pub async fn chat(
     backend: &Backend,
     request: CoachChatRequest,
@@ -1211,7 +1211,7 @@ mod tests {
             "the box's model is used: {raw}"
         );
         assert_eq!(reply.model, "picked-model");
-        assert!(raw.contains("Answer ONLY from the FACTS"), "{raw}");
+        assert!(raw.contains("Teach from the position"), "{raw}");
         assert!(raw.contains("legal_moves_san"), "{raw}");
         assert!(raw.contains("What should White play?"), "{raw}");
         let GroundingContext::Position(facts) = &reply.context else {

@@ -80,7 +80,7 @@ export class CoachChatDrawer {
           <select id="ccModel-${opts.box}" class="cc-model" title="Model for this chat (pin more in Settings → Coach AI)" hidden></select>
         </header>
         <div class="cc-body" id="ccBody-${opts.box}" hidden>
-          <p class="cc-privacy">Answers come from the AI model you configured and are grounded only in OpenPly’s engine and grading facts. Engine-verified moves are clickable; illegal moves are struck out. ${settingsLinkHtml()}</p>
+          <p class="cc-privacy">${opts.scope === 'archive' ? 'Your AI model answers from the selected archive report.' : 'Your AI model explains the position using chess theory and OpenPly’s analysis. Plans are suggestions. Click engine moves to replay them. Illegal moves are struck out.'} ${settingsLinkHtml()}</p>
           <ol class="cc-log" aria-live="polite"></ol>
           <p class="cc-status" role="status"></p>
           <form class="cc-form">
