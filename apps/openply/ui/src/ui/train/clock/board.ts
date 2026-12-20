@@ -54,7 +54,7 @@ export class ClockBoard {
       coordinatesOnSquares: false,
       viewOnly: false,
       animation: { enabled: true, duration: 180 },
-      highlight: { lastMove: true, check: true },
+      highlight: { lastMove: false, check: true },
       movable: {
         free: false,
         rookCastle: false,
@@ -143,6 +143,7 @@ export class ClockBoard {
       this.overlay.clearUserShapes();
     }
     this.overlay.setOrientation(state.orientation);
+    this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
     this.overlay.setAutoShapes(
       (state.arrows ?? []).map((arrow) => ({
         orig: arrow.orig as never,

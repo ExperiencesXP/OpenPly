@@ -27,7 +27,7 @@ export class AnalysisBoard {
     this.cg = Chessground(host, {
       coordinates: true,
       animation: boardAnimation(180),
-      highlight: { lastMove: true, check: true },
+      highlight: { lastMove: false, check: true },
       movable: { free: false, showDests: true, rookCastle: false, events: { after: (from, to) => this.userMove(from, to) } },
       premovable: { enabled: false },
       draggable: { enabled: true, showGhost: true },
@@ -86,6 +86,7 @@ export class AnalysisBoard {
     });
     if (changed) this.overlay.clearUserShapes();
     this.overlay.setOrientation(orientation);
+    this.overlay.setLastMove(lastMove);
   }
 
   /** Engine arrows: the best move in green, the next candidates fainter. */
