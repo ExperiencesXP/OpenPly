@@ -47,3 +47,12 @@ class BrilliantStudyTests(unittest.TestCase):
         self.assertEqual(result["matched"], 1)
         self.assertTrue(result["gates"]["inaccuracy_f1"])
         self.assertEqual(result["transitions"]["brilliant->inaccuracy"]["total"], 1)
+
+    def test_freeze_changes_only_the_alternative_check(self):
+        labels = {("game", i): dict(expected="brilliant", predicted="best", rating=1200,
+                                    checks=checks(sacrifice=real, alternative_wins=True,
+                                                  alternative=dict(kind="mate", value=4)))
+                  for i, real in enumerate((True, False), 1)}
+        final = study.frozen(labels)
+        self.assertEqual(list(final), ["mate_pair"])
+        self.assertEqual([r["ply"] for r in final["mate_pair"]["changes"]], [1])

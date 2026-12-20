@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 import compare_grading as grading
+import disjoint_replay
 import fit_bands
 import obf_heldout
 import under1500 as data
@@ -114,6 +115,11 @@ def isolated(rows):
             **{name: replay(rows, alt=name) for name in ALTERNATIVE}}
 
 
+def frozen(rows):
+    """Freeze the mating-line exception alone, with all grading-14 offer filters."""
+    return {"mate_pair": replay(rows, alt="mate_pair")}
+
+
 def study(root, experiments, grader):
     rows = trace(root, grader)
     return dict(attribution=attribution(rows),
@@ -126,22 +132,28 @@ def read(path):
 
 
 def panels(args):
-    if args.historical:
+    if args.historical or args.final:
         yield "historical", read(obf_heldout.FIXTURE)["cases"]
-        return
-    yield "development", read(fit_bands.FIXTURE)["cases"]
+        if args.historical:
+            return
+    else:
+        yield "development", read(fit_bands.FIXTURE)["cases"]
     if args.extra:
         extra = read(args.extra)
-        if extra["split"] != "dev" or len(extra["cases"]) != 339:
-            raise ValueError("use only the extra development games here")
-        yield "extended", extra["cases"]
+        expected = ("check", 354) if args.final else ("dev", 339)
+        if (extra["split"], len(extra["cases"])) != expected:
+            raise ValueError("wrong split or number of games")
+        yield "check" if args.final else "extended", extra["cases"]
     if args.colab:
         if not args.cache:
             raise ValueError("provide --cache for pinned under-1500 inputs")
         metadata, z, _ = low.read_archive(args.colab)
         reviews = data.load(args.cache)
         low.validate_cases(metadata, z, reviews, data.import_games(reviews))
-        yield "under1500", [c for c in z["dev"] if c["panel"] == "complete"]
+        cases = low.test_cases(z["test"], reviews) if args.final else z["dev"]
+        yield "under1500", [c for c in cases if c["panel"] == "complete"]
+    if args.final and args.obf:
+        yield "external", list(disjoint_replay.cases(args.obf))
 
 
 def main():
@@ -152,18 +164,32 @@ def main():
     parser.add_argument("--extra", type=Path)
     parser.add_argument("--colab", type=Path)
     parser.add_argument("--cache", type=Path)
-    parser.add_argument("--historical", action="store_true", help="audit grading-14 only")
+    parser.add_argument("--obf", type=Path, help="also check published Stockfish 18 tactical windows")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--historical", action="store_true", help="audit grading-14 only")
+    mode.add_argument("--final", action="store_true", help="score only the frozen pair on reserved games")
     args = parser.parse_args()
+    if args.obf and not args.final:
+        parser.error("--obf requires --final")
+    experiments = frozen if args.final else isolated
     results = {}
     for panel, cases in panels(args):
         with tempfile.TemporaryDirectory() as work:
             fit_bands.write_cases(Path(work), cases)
-            results[panel] = study(Path(work), (lambda rows: {}) if args.historical else isolated, args.grader)
+            results[panel] = study(Path(work), (lambda rows: {}) if args.historical else experiments, args.grader)
+            if panel == "external":
+                for result in results[panel]["results"].values():
+                    result["windows"] = result["games"]
+                    result["games"] = len({c["name"].split("-")[1] for c in cases})
         print(panel, results[panel]["attribution"], flush=True)
+    if args.final:
+        results["calibration"] = study(fit_bands.ROOT / "spec/parity", frozen, args.grader)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fit_bands.ROOT, text=True).strip()
-    inputs = [obf_heldout.FIXTURE] if args.historical else [fit_bands.FIXTURE, args.extra, args.colab]
+    primary = obf_heldout.FIXTURE if args.historical or args.final else fit_bands.FIXTURE
+    inputs = [primary] if args.historical else [primary, args.extra, args.colab]
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in [args.grader, *inputs] if p}
-    args.out.write_text(json.dumps(dict(commit=sha, inputs=hashes, panels=results), indent=2) + "\n")
+    metadata = dict(commit=sha, inputs=hashes, external=disjoint_replay.REV if args.obf else None)
+    args.out.write_text(json.dumps(dict(**metadata, panels=results), indent=2) + "\n")
 
 
 if __name__ == "__main__":
