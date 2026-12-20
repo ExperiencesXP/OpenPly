@@ -3,8 +3,10 @@
 //! reads as the same expected points. Without explicit mate rules, a move that allows mate in one
 //! from -13.99, and a move that throws away a forced mate, both graded as `Best`.
 
-use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass};
+use openply_analysis::{
+    EpCurve, GradeOptions, GradeTuning, RULES_VERSION, grade_game, grade_game_with,
+};
+use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, Score};
 use serde::Deserialize;
 
 const FIXTURE: &str = include_str!("../../../spec/grading/real-mate-cases.json");
@@ -22,6 +24,10 @@ struct Case {
 }
 
 fn graded(name: &str) -> GameAnalysis {
+    graded_with(name, &GradeTuning::default())
+}
+
+fn graded_with(name: &str, tuning: &GradeTuning) -> GameAnalysis {
     let fixture: Fixture = serde_json::from_str(FIXTURE).expect("fixture parses");
     let case = fixture
         .cases
@@ -33,11 +39,12 @@ fn graded(name: &str) -> GameAnalysis {
         black_rating: case.game.black.rating,
         rules_version: RULES_VERSION.to_string(),
     };
-    grade_game(
+    grade_game_with(
         &case.game,
         &case.evals,
         &context,
         &GradeOptions::default(),
+        tuning,
         0,
     )
     .expect("grades")
@@ -75,6 +82,29 @@ fn a_move_that_is_not_the_engines_and_loses_score_is_not_best_beyond_the_ceiling
     // Ply 20, black Kf8: -11.24 -> -13.13: the tail still prices the 1.9 pawn slip, but under the
     // grading-15 Excellent edge (0.03); grading-14 called it Good. Still not Best.
     assert_eq!(class_of(&analysis, 20), MoveClass::Excellent);
+}
+
+#[test]
+fn bxd5_giving_up_mate_in_ten_is_good_under_grading_14() {
+    // Pin the baseline before deciding which parts of the draft refit to keep.
+    let baseline = GradeTuning {
+        curve: EpCurve {
+            scale_cp: 125.0,
+            ..EpCurve::default()
+        },
+        excellent_max_ep: 0.02,
+        good_max_ep: 0.05,
+        mistake_max_ep: 0.20,
+        best_raw_tolerance_cp: -1.0,
+        ..GradeTuning::default()
+    };
+    let analysis = graded_with("mate-lost", &baseline);
+    let ply = &analysis.plies[22];
+    assert_eq!((ply.ply, ply.san.as_str()), (23, "Bxd5"));
+    assert_eq!(ply.best_uci.as_deref(), Some("c3d5")); // Nd5
+    assert_eq!(ply.score_before, Score::Mate(10));
+    assert_eq!(ply.score_after, Score::Cp(1911));
+    assert_eq!(ply.class, MoveClass::Good, "{ply:?}");
 }
 
 #[test]

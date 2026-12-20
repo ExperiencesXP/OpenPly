@@ -1299,6 +1299,42 @@ mod tests {
     }
 
     #[test]
+    fn review_records_the_plain_band_under_the_book_override() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            best_cp: i32,
+            candidate_cp: i32,
+            expected: MoveClass,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../../spec/grading/plain-bands.json")).unwrap();
+        let game = game(&[("d4", "d2d4")]);
+        let context = GradingContext {
+            white_rating: Some(2300),
+            ..context()
+        };
+        for case in cases {
+            let evals = evals(
+                &game,
+                vec![
+                    (
+                        14,
+                        vec![
+                            line("e2e4", case.best_cp, &["e2e4"], 14),
+                            line("d2d4", case.candidate_cp, &["d2d4"], 14),
+                        ],
+                    ),
+                    (14, vec![line("d7d5", -case.candidate_cp, &["d7d5"], 14)]),
+                ],
+            );
+            let analysis = grade_game(&game, &evals, &context, &options(), 0).unwrap();
+            let ply = &analysis.plies[0];
+            assert_eq!(ply.class, MoveClass::Book);
+            assert_eq!(ply.overridden_band, Some(case.expected), "{ply:?}");
+        }
+    }
+
+    #[test]
     fn b5_stores_the_same_rating_conditioned_loss_that_decides_its_class() {
         // chesscom:187357701396, ply 10 (5...b5), replayed from its stored depth-18 lines.
         let mut game = game(&[("b5", "b7b5")]);
