@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-OpenPly is currently in pre-release development (`0.1.x`). Security fixes are applied to the latest state of `main` and the latest tagged release once published.
+OpenPly is currently in pre-release development (`0.2.x`). Security fixes are applied to the latest state of `main` and the latest tagged release.
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` / `main` | Yes |
+| `0.2.x` / `main` | Yes |
 | Older commits / tags | No |
 
 ## Reporting a vulnerability
@@ -28,7 +28,7 @@ Maintainers will acknowledge and triage reports on a best-effort basis, coordina
 OpenPly is designed as a local-first desktop app with narrow trust boundaries:
 
 - **UCI engine path validation (`apps/openply/src-tauri/src/engine_path.rs` & `engine_install.rs`):**
-  OpenPly accepts only absolute paths to existing regular executable files (`.exe` on Windows, executable bit on Unix). It refuses binaries inside the temporary directory or OpenPly's own data directory, with one exception: managed Stockfish binaries under `managed_engines/` that match compiled-in SHA-256 pins verified on download *and* on every launch. Candidate engines must complete a timed UCI handshake (`uci` / `uciok`, 10 s timeout) before being saved.
+  OpenPly accepts only absolute paths to existing regular executable files (`.exe` on Windows, executable bit on Unix). It refuses binaries inside the temporary directory or OpenPly's own data directory, with one exception: managed Stockfish binaries under `managed_engines/` whose SHA-256 is verified on download *and* on every launch. Releases compiled into OpenPly pin both the archive and the executable digest. Releases published after the build are checked against the archive SHA-256 that GitHub publishes for the asset, and the extracted executable's digest is recorded in `managed_engines/discovered.json` at install; a recorded digest never stands in for a compiled-in pin. Candidate engines must complete a timed UCI handshake (`uci` / `uciok`, 10 s timeout) before being saved.
 - **Least-privilege Tauri capabilities & strict CSP (`apps/openply/src-tauri/tauri.conf.json`, `capabilities/default.json`):**
   The `main` window grants only `core:event:allow-listen` and `core:event:allow-unlisten` (omitting `core:default` and `deep-link:default`), sets `withGlobalTauri: false`, and disables Tauri's `asset:` protocol. The CSP restricts scripts to `'self' 'wasm-unsafe-eval'` (no `'unsafe-eval'`), blocks iframes/plugins/form submissions (`frame-src 'none'`, `object-src 'none'`, `form-action 'none'`), locks `base-uri 'self'`, and pairs `Cross-Origin-Opener-Policy: same-origin` with `Cross-Origin-Embedder-Policy: credentialless` for cross-origin-isolated WebAssembly.
 - **Local-only data & zero telemetry:**
