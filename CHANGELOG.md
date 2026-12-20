@@ -5,6 +5,16 @@ All notable changes to OpenPly are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and OpenPly adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Stockfish versions:** Install any supported Stockfish release (19, 18, 17.1, 17, 16.1, 16)
+  in one click from Settings → Engine, or switch between installed releases without downloading
+  again. Automatic setup now installs Stockfish 19, using its universal builds, which add arm64
+  Windows and Linux. Releases published after an OpenPly build (Stockfish 20 and later) are found
+  through GitHub. Each is verified against GitHub's published SHA-256, and its executable digest
+  is recorded at install.
+
 ## [0.2.0-1] - 2026-12-20
 
 ### Added

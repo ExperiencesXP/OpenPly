@@ -43,18 +43,30 @@ Logs go to stderr; `OPENPLY_LOG=debug` raises the level. Startup logs `archive o
 
 ## Managed Stockfish
 
-The desktop UI calls `managed_engine_builds` for compatible builds in preference order. It sends
-`install_stockfish` a `build_id` and a Tauri progress channel. The command returns the new
-`engine_status` after saving the path. `pick_engine_file` only fills the manual path field.
+The desktop UI calls `stockfish_releases` for every installable release, newest first, each with
+its compatible builds in preference order and the installed executable, if any. It sends
+`install_stockfish` a `version`, a `build_id` and a Tauri progress channel. When that release is
+already installed and still verifies, the command switches to it without downloading. The command
+returns the new `engine_status` after saving the path. `pick_engine_file` only fills the manual
+path field. Each release keeps its own versioned file under `managed_engines/`.
 
-To update the pins in `src/engine_install.rs`, check the official GitHub release asset digests,
-verify the downloaded archives against those digests, and hash the exact regular executable
-member in each archive. Update the versioned filenames and UI copy together. The shell checks
-the installed file against the compiled binary digest before launching it. Removing an old pin
-also revokes permission to run that version under `managed_engines/`. Set
-`OPENPLY_STOCKFISH_ARCHIVES` to a directory containing all six local assets and run
-`cargo test --locked -p openply-app local_release_archives` to check the pins and probe
-compatible builds offline.
+Releases in the `PINS` table of `src/engine_install.rs` pin the archive and executable digests.
+The shell checks an installed executable against its compiled digest before launching it.
+Releases newer than the newest pin are discovered through the GitHub Releases API (cached for an
+hour; a failure only hides them). Only final `sf_X` or `sf_X.Y` releases with assets named for a
+compatible build and a GitHub `sha256:` digest qualify. The download URL is built from the tag and
+build ID, not taken from the API. After the archive matches GitHub's digest and the executable
+answers UCI, the installer records the executable's digest in `managed_engines/discovered.json`.
+That receipt is honoured only for versions newer than every pin, so it can never stand in for a
+compiled digest.
+
+To pin a new release, download its assets, check them against the official GitHub release asset
+digests, and hash the exact regular executable member in each archive. Then add one `PINS` row per
+build. If a release renames its assets, extend `preference()` as well. Removing an old pin also
+revokes permission to run that version under `managed_engines/`. Set
+`OPENPLY_STOCKFISH_ARCHIVES` to a directory of `sf_<version>/<asset>` downloads and run
+`cargo test --locked -p openply-app local_release_archives` to check the pins of the archives found
+and probe compatible builds offline.
 
 ## Platforms and releases
 

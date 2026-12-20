@@ -678,18 +678,21 @@ pub async fn engine_status(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn managed_engine_builds() -> Vec<crate::engine_install::Build> {
-    crate::engine_install::available()
+pub async fn stockfish_releases(
+    state: Shared<'_>,
+) -> Result<Vec<crate::engine_install::Release>, AppError> {
+    Ok(state.stockfish_releases().await)
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_stockfish(
     state: Shared<'_>,
+    version: String,
     build_id: String,
     progress: tauri::ipc::Channel<crate::engine_install::Progress>,
 ) -> Result<EngineReport, AppError> {
     state
-        .install_stockfish(&build_id, |event| {
+        .install_stockfish(&version, &build_id, |event| {
             let _ = progress.send(event);
         })
         .await

@@ -6,7 +6,8 @@
 //!
 //! * an absolute path to an existing regular file;
 //! * not inside OpenPly's own data folder (where downloads land) or the temp folder, except for
-//!   the exact managed Stockfish file, checked against a compiled digest on every start;
+//!   the exact managed Stockfish file, checked on every start against a compiled digest (or, for
+//!   a release newer than the compiled catalog, the digest recorded when it was installed);
 //! * executable as a program on its own (`.exe` on Windows, an exec bit elsewhere), so script
 //!   interpreters are not started through file associations;
 //! * and, before it is saved, it answers the UCI handshake ([`probe`]).

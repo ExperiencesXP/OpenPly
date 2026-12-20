@@ -11,7 +11,7 @@ import type {
   EditablePgn,
   EngineStatus,
   EngineInstallProgress,
-  ManagedEngineBuild,
+  StockfishRelease,
   EngineComparison,
   PgnEditOutcome,
   GameQuery,
@@ -514,14 +514,14 @@ export class TauriSource implements AppSource {
     return call<QueueSnapshot>('analysis_queue');
   }
 
-  managedEngineBuilds(): Promise<ManagedEngineBuild[]> {
-    return call<ManagedEngineBuild[]>('managed_engine_builds');
+  stockfishReleases(): Promise<StockfishRelease[]> {
+    return call<StockfishRelease[]>('stockfish_releases');
   }
 
-  installStockfish(buildId: string, report: (event: EngineInstallProgress) => void): Promise<EngineStatus> {
+  installStockfish(version: string, buildId: string, report: (event: EngineInstallProgress) => void): Promise<EngineStatus> {
     const progress = new Channel<EngineInstallProgress>();
     progress.onmessage = report;
-    return call<EngineStatus>('install_stockfish', { build_id: buildId, progress });
+    return call<EngineStatus>('install_stockfish', { version, build_id: buildId, progress });
   }
 
   pickEngineFile(): Promise<string | null> {

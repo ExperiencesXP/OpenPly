@@ -1677,8 +1677,14 @@ impl Backend {
         chosen
     }
 
+    pub async fn stockfish_releases(&self) -> Vec<crate::engine_install::Release> {
+        crate::engine_install::releases(&self.data_dir()).await
+    }
+
+    /// Install a Stockfish release, or switch to it when it is already installed.
     pub async fn install_stockfish(
         &self,
+        version: &str,
         build_id: &str,
         report: impl Fn(crate::engine_install::Progress),
     ) -> Result<EngineReport, AppError> {
@@ -1686,7 +1692,8 @@ impl Backend {
             .install_gate
             .try_lock()
             .map_err(|_| AppError::Engine("Stockfish installation already in progress".into()))?;
-        let candidate = crate::engine_install::install(&self.data_dir(), build_id, report).await?;
+        let candidate =
+            crate::engine_install::install(&self.data_dir(), version, build_id, report).await?;
         self.activate_installed(candidate)
     }
 
@@ -3998,7 +4005,15 @@ pub(crate) mod tests {
         backend.adopt_engine(vec![original.clone()]);
         assert!(
             backend
-                .install_stockfish("../unknown", |_| panic!("unexpected download"))
+                .install_stockfish("19", "../unknown", |_| panic!("unexpected download"))
+                .await
+                .is_err()
+        );
+        assert!(
+            backend
+                .install_stockfish("../19", "linux-x86-64-universal", |_| panic!(
+                    "unexpected download"
+                ))
                 .await
                 .is_err()
         );
