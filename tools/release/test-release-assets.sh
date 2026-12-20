@@ -35,3 +35,25 @@ echo sample > OpenPly_x64.dmg
 reject skipped
 bash "$script" success
 [[ "$(wc -l < SHA256SUMS.txt)" -eq 6 ]]
+
+# Reproduce the merged Windows and Linux artifacts from the v0.1.0 run.
+mkdir merged
+cd merged
+mkdir nsis msi deb appimage
+exe=OpenPly_0.1.0_x64-setup.exe
+echo setup > "nsis/$exe"
+echo msi > msi/OpenPly_0.1.0_x64_en-US.msi
+echo deb > deb/OpenPly_0.1.0_amd64.deb
+echo appimage > appimage/OpenPly_0.1.0_amd64.AppImage
+echo original > "$exe"
+reject skipped
+[[ "$(cat "$exe")" == original ]]
+rm "$exe"
+echo extra > nsis/.hidden
+reject skipped
+rm nsis/.hidden
+bash "$script" skipped
+[[ "$(wc -l < SHA256SUMS.txt)" -eq 4 ]]
+[[ -f "$exe" && -f OpenPly_0.1.0_x64_en-US.msi ]]
+[[ -f OpenPly_0.1.0_amd64.deb && -f OpenPly_0.1.0_amd64.AppImage ]]
+sha256sum --check --strict SHA256SUMS.txt

@@ -1,7 +1,25 @@
 #!/usr/bin/env bash
-# Run in a flat directory of release assets, before creating SHA256SUMS.txt.
+# Run in the directory containing the downloaded release artifacts.
 set -euo pipefail
 shopt -s nullglob dotglob
+
+# Multi-path uploads preserve subdirectories below bundle/ even when
+# download-artifact merges the archives. Publish and checksum bare filenames.
+for dir in nsis msi deb appimage; do
+  [[ -d "$dir" && ! -L "$dir" ]] || continue
+  files=("$dir"/*)
+  if (( ${#files[@]} != 1 )) || [[ ! -f "${files[0]}" || -L "${files[0]}" ]]; then
+    echo "Expected one regular installer in $dir/" >&2
+    exit 1
+  fi
+  name="${files[0]##*/}"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Duplicate release asset: $name" >&2
+    exit 1
+  fi
+  mv -- "${files[0]}" .
+  rmdir -- "$dir"
+done
 
 require_one() {
   local pattern="$1"
