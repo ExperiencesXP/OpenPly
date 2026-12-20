@@ -71,6 +71,18 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
+### What a version bump means for users
+
+A `RULES_VERSION` bump is treated like a schema migration: rare, batched and documented.
+
+- Every bump needs an entry in `GRADING_HISTORY` (`crates/openply-analysis/src/lib.rs`) with
+  plain-English highlights; the app shows them in the one-time "Grading updated" dialog.
+- Stored engine evaluations are the source of truth, so regrading never reruns Stockfish. The
+  dialog's "Update N games now" regrades every game graded under an older version in batches
+  (`regrade_stale_games`); "Later" keeps the lazy regrade-on-open and shows an Insights banner.
+- Users with no analysed games under an older version never see the dialog.
+- There are no legacy grading versions and no switch back to old ones.
+
 ### Brilliant in `openply-grading-14`
 
 - Price a piece offer with legal static exchanges, including promotion gains and the move's

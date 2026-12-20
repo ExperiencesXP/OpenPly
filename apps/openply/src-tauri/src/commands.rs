@@ -216,6 +216,40 @@ pub struct SyncOutcome {
 /// Archive setting with each linked account's automatic-sync interval in minutes, keyed by
 /// [`auto_sync_key`]. An account without an entry is only synced when asked.
 pub const KEY_AUTO_SYNC: &str = "accounts.auto_sync";
+/// The grading rules version whose update notice the user has already seen.
+pub const KEY_GRADING_NOTICE_SEEN: &str = "grading.notice_seen_version";
+
+/// The archive measured against the current grading rules (see [`Backend::grading_status`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct GradingStatus {
+    pub current_version: String,
+    pub stale_count: usize,
+    pub oldest_version: Option<String>,
+    pub notes: Vec<openply_analysis::GradingReleaseNote>,
+    pub notice_seen: bool,
+}
+
+/// What one batch of [`Backend::regrade_stale_games`] did. `class_deltas` maps a move class to the
+/// net change in plies carrying it (e.g. `brilliant: +12`).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RegradeReport {
+    pub updated: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub changed_plies: usize,
+    pub class_deltas: BTreeMap<String, i64>,
+    /// Stale games still regradable after this batch.
+    pub remaining: usize,
+    /// Stale games that cannot be regraded (no stored evals); pass back as `skip`.
+    pub unreachable: usize,
+}
+
+fn class_key(class: openply_core::MoveClass) -> String {
+    serde_json::to_value(class)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{class:?}").to_lowercase())
+}
 /// Shortest automatic-sync interval accepted, so a typo cannot hammer the platforms' APIs.
 pub const AUTO_SYNC_MIN_MINUTES: u32 = 5;
 /// Longest automatic-sync interval accepted (a week).
@@ -1897,6 +1931,95 @@ impl Backend {
         Some(regraded)
     }
 
+    /// Where the archive stands against the current grading rules: how many analysed games still
+    /// carry an older `rules_version`, what changed since, and whether the user has already seen
+    /// the notice for this version. New users (nothing stale) never get a notice.
+    pub fn grading_status(&self) -> Result<GradingStatus, AppError> {
+        let archive = lock(&self.archive);
+        let stale = archive.list_stale_analyses(RULES_VERSION)?;
+        let oldest = stale
+            .iter()
+            .map(|row| row.rules_version.as_str())
+            .min_by_key(|version| {
+                version
+                    .rsplit('-')
+                    .next()
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .unwrap_or(0)
+            })
+            .map(str::to_string);
+        let seen = archive
+            .get_setting(KEY_GRADING_NOTICE_SEEN)
+            .ok()
+            .flatten()
+            .and_then(|value| value.as_str().map(str::to_string));
+        Ok(GradingStatus {
+            current_version: RULES_VERSION.to_string(),
+            stale_count: stale.len(),
+            notes: if stale.is_empty() {
+                Vec::new()
+            } else {
+                openply_analysis::grading_notes_since(oldest.as_deref())
+            },
+            oldest_version: oldest,
+            notice_seen: seen.as_deref() == Some(RULES_VERSION),
+        })
+    }
+
+    /// Regrade up to `limit` stale games from their stored evals (newest first) and report what
+    /// changed. Call repeatedly until `remaining` is 0; the loop lets the UI draw progress without
+    /// an event channel. Games without stored evals are counted as skipped and left lazy.
+    pub fn regrade_stale_games(
+        &self,
+        limit: usize,
+        skip: usize,
+    ) -> Result<RegradeReport, AppError> {
+        let stale = lock(&self.archive).list_stale_analyses(RULES_VERSION)?;
+        let mut report = RegradeReport::default();
+        let mut unreachable = 0usize;
+        for row in stale.iter().skip(skip).take(limit.max(1)) {
+            let archive = lock(&self.archive);
+            let Some(game) = archive.get_game(&row.game_id)? else {
+                unreachable += 1;
+                report.failed += 1;
+                continue;
+            };
+            let before = archive.get_analysis(&row.game_id, None)?;
+            match self.regrade_from_stored_evals(&archive, &game) {
+                Some(after) => {
+                    report.updated += 1;
+                    if let Some(before) = before {
+                        for (old, new) in before.plies.iter().zip(after.plies.iter()) {
+                            let (old, new) = (class_key(old.class), class_key(new.class));
+                            if old != new {
+                                report.changed_plies += 1;
+                                *report.class_deltas.entry(old).or_insert(0) -= 1;
+                                *report.class_deltas.entry(new).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                }
+                None => {
+                    unreachable += 1;
+                    report.skipped += 1;
+                }
+            }
+        }
+        report.class_deltas.retain(|_, delta| *delta != 0);
+        // Updated games leave the stale list; games that cannot be regraded (no evals) stay in it
+        // and are passed back as `skip` so a caller looping on `remaining` terminates.
+        report.unreachable = skip + unreachable;
+        report.remaining = stale.len().saturating_sub(report.updated + report.unreachable);
+        Ok(report)
+    }
+
+    /// Remember that the user has seen the notice for the current grading rules.
+    pub fn dismiss_grading_notice(&self) -> Result<(), AppError> {
+        let archive = lock(&self.archive);
+        archive.set_setting(KEY_GRADING_NOTICE_SEEN, &serde_json::json!(RULES_VERSION))?;
+        Ok(())
+    }
+
     fn finish_account_sync(
         &self,
         mut account: LinkedAccount,
@@ -2606,6 +2729,46 @@ pub(crate) mod tests {
         assert_eq!(stored.plies.len(), bundle.analysis.plies.len());
         assert_eq!(stored.depth, bundle.analysis.depth);
         assert_eq!(stored.status, bundle.analysis.status);
+    }
+
+    #[test]
+    fn stale_games_are_reported_regraded_in_batches_and_the_notice_is_remembered() {
+        let (_dir, backend, game) = with_fixture_game();
+        assert_eq!(backend.grading_status().unwrap().stale_count, 0);
+        {
+            let archive = lock(&backend.archive);
+            let mut stale = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            stale.grading.rules_version = "openply-grading-13".to_string();
+            archive.put_analysis(&stale).unwrap();
+        }
+        let status = backend.grading_status().unwrap();
+        assert_eq!(status.stale_count, 1);
+        assert!(!status.notice_seen);
+        assert_eq!(status.oldest_version.as_deref(), Some("openply-grading-13"));
+        assert!(!status.notes.is_empty());
+
+        let report = backend.regrade_stale_games(10, 0).unwrap();
+        assert_eq!((report.updated, report.remaining, report.unreachable), (1, 0, 0));
+        assert_eq!(backend.grading_status().unwrap().stale_count, 0);
+
+        backend.dismiss_grading_notice().unwrap();
+        assert!(backend.grading_status().unwrap().notice_seen);
+    }
+
+    #[test]
+    fn a_stale_game_without_evals_is_skipped_and_does_not_loop_forever() {
+        let (_dir, backend) = backend();
+        let (game, evals) = testing::analysed_fixture();
+        let mut stale = testing::grade(&game, &evals);
+        stale.grading.rules_version = "openply-grading-13".to_string();
+        {
+            let archive = lock(&backend.archive);
+            archive.upsert_game(&game).unwrap();
+            archive.put_analysis(&stale).unwrap();
+        }
+        let report = backend.regrade_stale_games(10, 0).unwrap();
+        assert_eq!((report.updated, report.skipped, report.unreachable), (0, 1, 1));
+        assert_eq!(report.remaining, 0);
     }
 
     #[test]

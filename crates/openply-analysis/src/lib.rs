@@ -84,6 +84,82 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// even for deflections (docs/review-spec.md §3.6).
 pub const RULES_VERSION: &str = "openply-grading-14";
 
+/// Plain-English summary of a grading rules version, shown to users when an app update introduces
+/// new move classifications so existing archives can be regraded transparently.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GradingReleaseNote {
+    pub version: String,
+    pub title: String,
+    pub highlights: Vec<String>,
+}
+
+const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        14,
+        "openply-grading-14",
+        "Sharper Brilliant move detection",
+        &[
+            "Recognizes genuine exchange and piece sacrifices across all ratings, lifting held-out Brilliant F1 from 25% to 82%.",
+            "Eliminates false Brilliants on pawn promotions, unrelated loose pawns, repeated threats, and declined decoys.",
+            "Checks whether the second-best move already wins decisively instead of rejecting forcing sacrifices that win on their own.",
+        ],
+    ),
+    (
+        13,
+        "openply-grading-13",
+        "Missed follow-ups after exchanges",
+        &[
+            "Keeps a missed tactical opportunity alive through one engine-confirmed exchange when the original follow-up still applies.",
+        ],
+    ),
+    (
+        12,
+        "openply-grading-12",
+        "Expanded opening theory",
+        &[
+            "Marks Book moves across the expanded opening book and its playable continuations.",
+        ],
+    ),
+    (
+        11,
+        "openply-grading-11",
+        "Ignored-danger Brilliant moves",
+        &[
+            "Credits active moves that deliberately leave a previously threatened piece en prise when the engine confirms them as top choice.",
+        ],
+    ),
+];
+
+fn parse_grading_number(version: &str) -> Option<u32> {
+    version.strip_prefix("openply-grading-")?.parse::<u32>().ok()
+}
+
+/// Plain-English release notes for every grading version newer than `oldest_version` (newest
+/// first). Always includes at least the current version's summary when `oldest_version` is unknown
+/// or already predates the recorded history.
+pub fn grading_notes_since(oldest_version: Option<&str>) -> Vec<GradingReleaseNote> {
+    let floor = oldest_version.and_then(parse_grading_number);
+    let mut notes: Vec<GradingReleaseNote> = GRADING_HISTORY
+        .iter()
+        .filter(|(num, ..)| floor.is_none_or(|old| *num > old))
+        .map(|(_, version, title, highlights)| GradingReleaseNote {
+            version: (*version).to_string(),
+            title: (*title).to_string(),
+            highlights: highlights.iter().map(|line| (*line).to_string()).collect(),
+        })
+        .collect();
+    if notes.is_empty()
+        && let Some((_, version, title, highlights)) = GRADING_HISTORY.first()
+    {
+        notes.push(GradingReleaseNote {
+            version: (*version).to_string(),
+            title: (*title).to_string(),
+            highlights: highlights.iter().map(|line| (*line).to_string()).collect(),
+        });
+    }
+    notes
+}
+
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
 pub const COMPLETE_DEPTH: u16 = 18;

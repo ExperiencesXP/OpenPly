@@ -2721,3 +2721,17 @@ a.oc-profile:focus-visible {
 
 .ins-head { flex-wrap: wrap; }
 #insRecap .share-preview { max-height: 65vh; object-fit: contain; }
+
+.ins-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border, currentColor);
+  border-radius: var(--radius-sm, 6px);
+  font-size: var(--fs-sm);
+}
+.ins-stale[hidden] {
+  display: none;
+}

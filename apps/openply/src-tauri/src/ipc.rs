@@ -394,6 +394,30 @@ pub async fn get_bundle(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn get_grading_status(
+    state: Shared<'_>,
+) -> Result<crate::commands::GradingStatus, AppError> {
+    blocking(state.inner(), |backend| backend.grading_status()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn regrade_stale_games(
+    state: Shared<'_>,
+    limit: usize,
+    skip: usize,
+) -> Result<crate::commands::RegradeReport, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.regrade_stale_games(limit, skip)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn dismiss_grading_notice(state: Shared<'_>) -> Result<(), AppError> {
+    blocking(state.inner(), |backend| backend.dismiss_grading_notice()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn get_settings(state: Shared<'_>) -> Result<WebSettings, AppError> {
     Ok(state.get_settings().into())
 }
