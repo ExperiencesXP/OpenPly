@@ -292,3 +292,59 @@ fn stops_promotion_and_a_checking_fork() {
         "{s}"
     );
 }
+
+#[test]
+fn the_offer_is_visible_even_without_a_verified_follow_up() {
+    for (line, check) in [
+        (&["d3h7", "g8h7", "f3g5"][..], true),
+        (&["d3h7", "g8h7"][..], false),
+        (&["d3h7", "g8h7", "f3g8"][..], false),
+    ] {
+        let n = note(
+            "r1bq1rk1/ppp2ppp/2n1p3/3pP3/1b1P4/3B1N2/PPP2PPP/R1BQ1RK1 w - - 0 1",
+            &["Bxh7+"],
+            &[Script::new(1, Brilliant, 0.7, 0.7).best("d3h7", line)],
+        );
+        let s = plain(&n.why);
+        assert!(s.contains("bishop on h7 can be taken with Kxh7"), "{s}");
+        assert!(!s.contains("draw the") && !s.contains("mate"), "{s}");
+        assert_eq!(n.buttons[0].line, ["d3h7", "g8h7"]);
+        assert_eq!(
+            n.deeper
+                .iter()
+                .any(|row| plain(row).contains("Ng5+ gives check")),
+            check,
+            "{:?}",
+            n.deeper
+        );
+    }
+}
+
+#[test]
+fn ignored_danger_names_the_piece_that_stayed_behind() {
+    let n = note(
+        "r4rk1/4qppp/p1p2b2/2Pp1b2/1P1P4/P1N1P3/3QB1PP/R4RK1 b - - 0 17",
+        &["Bg5"],
+        &[Script::new(1, Brilliant, 0.5, 0.5)],
+    );
+    let s = plain(&n.why);
+    assert!(s.contains("bishop on f5 is left under attack"), "{s}");
+    assert!(s.contains("If Rxf5, Bxe3+"), "{s}");
+    assert_eq!(n.buttons[0].line, ["f6g5", "f1f5", "g5e3"]);
+}
+
+#[test]
+fn an_exchange_recapture_does_not_draw_a_defender_away() {
+    let n = note(
+        "7k/8/3b4/4p3/8/2B5/4R3/6K1 w - - 0 1",
+        &["Rxe5"],
+        &[Script::new(1, Brilliant, 0.6, 0.6)],
+    );
+    let s = plain(&n.why);
+    assert!(
+        s.contains("rook on e5") && s.contains("If Bxe5, Bxe5+ recaptures"),
+        "{s}"
+    );
+    assert!(!s.contains("draw the"), "{s}");
+    assert_eq!(n.buttons[0].line, ["e2e5", "d6e5", "c3e5"]);
+}

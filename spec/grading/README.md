@@ -6,19 +6,21 @@ repository imports the other.
 
 | File | What it pins |
 | --- | --- |
-| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 44 cases, every class and every band edge. |
+| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 59 cases, every class and every band edge. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
 | `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
 
 ## Rules the fixtures encode
 
 - **Band edges are upper-bound inclusive** (spec §3.1, chess.com's table overlaps at every seam):
-  Best is the engine's choice, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
+  Best requires first choice or an identical score, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
   otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
   (`0.60 - 0.58`) does not fall through binary rounding.
-- **Precedence**: Forced → Book → Brilliant → Great → Miss → loss bands. Every special rule records
+- **Precedence** runs from Forced → Book → mate created → Brilliant → Great → Miss → mate delayed
+  or shortened → loss bands. Each override records
   the band it replaced (`expected_overridden_band`).
-- **Expected points** are the mover's, `0..1`, from Lichess's win-percentage logistic.
+- **Expected points** in `MoveFacts` use the rating-conditioned classifier curve from the mover's
+  perspective. The game fixture's displayed position values use Lichess's win-percentage curve.
 - **Forced moves are excluded from accuracy** in both methods; book moves score as best in the
   chess.com-style accuracy (chess.com states both).
 - **Accuracies**: the Lichess method is `(volatility-weighted mean + harmonic mean) / 2` with the
@@ -54,7 +56,7 @@ specific plies of them:
 | `label_source` | Who said it: `chesscom` (the reviewer OpenPly reproduces) or, for a recorded disagreement, another one such as `chessigma`. Default `chesscom`. |
 | `chesscom` / `chessigma` | The quoted labels, with a `note` when the quote needs context. Never asserted for a non-`chesscom` source. |
 | `target` | What OpenPly must produce: `played_label` for the move played, `best_move_label` for the engine's alternative (`PlyAnalysis::best_class`). Defaults to the `chesscom` block. |
-| `checks` | Negative assertions on other plies of the same game: `not` (classes the ply must not get) and `sacrifice` (whether the ply counts as a sacrifice). |
+| `checks` | Other plies in the same game. `not` lists forbidden classes and `sacrifice` checks for any positive offer, including one pawn unit. |
 | `why` | Why the case exists, quoted in the failure message. |
 
 `crates/openply-analysis/tests/chesscom_reference.rs` replays every case and also measures the
@@ -65,9 +67,33 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-13` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-14` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
+
+### Brilliant in `openply-grading-14`
+
+- Price a piece offer with legal static exchanges, including promotion gains and the move's
+  capture. A pawn loss, even a pawn that just promoted, cannot qualify on its own. A static
+  offer survives a declined capture and a line with no immediate payoff (`Idea::Sound`).
+- A direct offer can save another piece. A stationary offer must preserve total exposure and
+  cannot have been available on the opponent's previous turn. Ignoring an existing threat
+  requires the literal first choice. Check evasions can offer only the moved piece. Exclude
+  trapped pieces and immediate material offsets as described in [§3.6](../../docs/review-spec.md#36-brilliant-moves-openply-grading-14).
+- Require two net pawn units at every rating, or one with a losing capture on the exchange
+  square. The first choice tolerates disagreement between searches. Other moves must lose at
+  most 0.05 classification EP with no mate transition. All need at least 0.46 EP after.
+- Exclude a decisive alternative even for a decoy. Use PV2 for the first choice and PV1 otherwise,
+  falling back to PV1 when there is only one line. The limit is the lower of 0.95 EP and the
+  rating-conditioned value of +900 cp.
+- The internal targets credit **8.Bxf7+** for pulling the king off d8 if accepted and grade
+  **13.Bf7+** Best because 13.Nb5 also wins by a queen. The quoted labels remain unchanged.
+  **17...Bg5** still earns Brilliant and **10.e5** stays Excellent.
+
+See the [development ablations and held-out audit](../../docs/grading-brilliant.md).
+
+### Earlier versions
+
 `-13` keeps a missed opportunity alive through one engine-confirmed capture and recapture
 when the original continuation still applies. The opportunity expires after that turn.
 `-11` recognises a pre-existing threat ignored with another piece (Coni35's 17...Bg5 leaves the f5
@@ -86,8 +112,7 @@ into from a position that was not lost, is graded by its loss (usually Blunder).
 with it: the `miss_*` family (rewritten; the loss floor is exclusive, so `miss_floor_is_exclusive`
 stays an Inaccuracy and `miss_just_above_the_floor` is a Miss), `collapse_with_nothing_to_miss_is_a_blunder`, and
 `short-game.json` ply 6 (Nf6, allowing Qxf7#: Miss → Blunder with cause `mate`).
-`-8` stores the tuned classification EP loss on each ply, so the per-move loss shown by the UI is
-exactly the loss that decided its class. Lichess before/after display EP and Lichess accuracy are
+`-8` stores the tuned classification EP loss on each ply for display and accuracy. Lichess before/after display EP and Lichess accuracy are
 unchanged; this is a storage/display correction, not a new label band.
 `-7` excludes Great on routine check evasions (at least four legal replies, below 0.80 EP and at
 most a pawn of SEE gain), queen-winning captures, and positions above 0.80 EP whose second-best is

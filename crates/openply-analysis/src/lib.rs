@@ -12,12 +12,13 @@
 //! 1. **Expected points.** Every position's score is the side-to-move score of its best line (UCI
 //!    native). `ep_before` and `ep_after` use Lichess's win-percentage logistic ([`winprob`]) for
 //!    display and Lichess accuracy. The stored per-move `ep_loss` instead uses the classifier's
-//!    tuned curve, so the number shown beside a move is the same loss that decided its class.
+//!    tuned curve and prefers scores from the same root search. The classifier compares
+//!    tuned before/after scores directly and knows which move headed that search.
 //!    Terminal positions with no engine line get a synthetic score (checkmate, stalemate, dead
 //!    material) instead of failing the whole game.
-//! 2. **Classification** ([`grade`]) from those facts, with two sacrifice signals: the PV walk
-//!    (material never recovered along the line) and the static exchange offer ([`sacrifice`], a
-//!    piece left en prise after the move). Either qualifies.
+//! 2. **Classification** ([`grade`]) from those facts. Legal exchanges measure the
+//!    material offered ([`sacrifice`]) and engine scores establish soundness. A truncated
+//!    principal variation can neither erase a declined offer nor inflate it with later losses.
 //! 3. **Phases.** The opening ends at the first non-book ply, clamped to plies 8..=20; a game still
 //!    in theory at ply 20 leaves the opening at ply 21. The endgame starts at the first later ply
 //!    where both sides' combined non-pawn material is at most 13 pawn units — the same threshold
@@ -76,7 +77,12 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// while newly created offers keep the near-best tolerance.
 /// `-12`: Book grading follows every position in the bundled lines and their continuations.
 /// `-13`: a missed opportunity can survive one best-play exchange.
-pub const RULES_VERSION: &str = "openply-grading-13";
+/// `-14`: measure a piece offer by its legal exchange, credit promotions and filter
+/// repeated or offset threats. A net exchange qualifies at any rating, including a
+/// one-unit deficit on a losing capture. Trust PV1 or allow up to 0.05 EP loss without
+/// a mate transition. Require at least 0.46 EP after and exclude decisive alternatives
+/// even for deflections (docs/review-spec.md §3.6).
+pub const RULES_VERSION: &str = "openply-grading-14";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
 /// depth; the pipeline's progressive passes refine upwards from here.
@@ -196,6 +202,7 @@ pub fn grade_game_with(
     let mut after_fens: Vec<String> = Vec::with_capacity(game.moves.len());
     let mut in_book_run = true;
     let mut previous_loss = 0.0;
+    let mut previous_position = None;
     let mut previous_capture: Option<shakmaty::Square> = None;
 
     for (index, record) in game.moves.iter().enumerate() {
@@ -238,8 +245,8 @@ pub fn grade_game_with(
             ep_before,
             ep_after,
         );
-        // Classification EP: the tuned curve, rating-conditioned. Its loss is what the move label
-        // uses, so it is also the per-move loss stored for the UI and chess.com-style accuracy.
+        // Classifier inputs and stored loss use the same rating-conditioned EP curve.
+        // The latter also uses the played move's same-search score when available.
         let curve = |score: Score| tuning.expected_points(score, mover_rating);
         let class_before = curve(score_before);
         let class_after = curve(score_after);
@@ -269,8 +276,13 @@ pub fn grade_game_with(
             forced_win_available && !is_engine_best && class_after < tuning.missed_win_ep_after;
 
         let pv = pv_of_played(before_eval, &record.uci, after_eval);
-        let (sacrificed_material, refuted_sacrifice, decoy) =
-            sacrifice_facts(&position, played, &pv, engine_choice);
+        let (sacrificed_material, refuted_sacrifice, decoy) = sacrifice_facts(
+            &position,
+            previous_position.as_ref(),
+            played,
+            &pv,
+            engine_choice,
+        );
 
         // A tactic can take two turns to convert. Keep the original gift for one more
         // move only if both sides followed the engine's exchange and the same follow-up
@@ -301,7 +313,7 @@ pub fn grade_game_with(
                     line,
                     class_before,
                     ep_second_best,
-                    previous_loss,
+                    previous_position.as_ref(),
                     mover_rating,
                     tuning,
                 )
@@ -357,6 +369,7 @@ pub fn grade_game_with(
         previous_loss = loss;
         after_fens.push(fen_after);
         after_positions.push(after.clone());
+        previous_position = Some(position);
         position = after;
     }
 
@@ -546,7 +559,7 @@ fn fen_of(position: &Chess) -> String {
     Fen::from_position(position, EnPassantMode::Legal).to_string()
 }
 
-/// The EP a move lost, as used for its class (rules `openply-grading-3`).
+/// Stored EP loss for a given curve (rules `openply-grading-3`).
 ///
 /// - Played move among the engine's lines: best line minus its line, both from the **same search**.
 ///   Comparing against a fresh search of the position after the move mixes two searches; that one is
@@ -554,7 +567,7 @@ fn fen_of(position: &Chess) -> String {
 /// - Played move absent from the lines: the engine ranked it below every line it kept, so it lost at
 ///   least as much as the last line did. Take the larger of that floor and the after-move search.
 ///
-/// Accuracy is unaffected: it keeps Lichess's before/after win percentages.
+/// Lichess accuracy uses its own before/after win percentages.
 fn classification_loss(
     before: &PositionEval,
     played: &str,
@@ -576,45 +589,34 @@ fn classification_loss(
     }
 }
 
-/// Material a move gives up, combining the two signals (rules `openply-grading-5` and `-11`).
-///
-/// The static signal is the gate: a move only sacrifices if it leaves material en prise *now*, with
-/// the opponent able to take it. That is what chess.com describes ("the piece must be sacrificed in
-/// a way that the opponent cannot just take it, or if they do, you gain an advantage"). A piece that
-/// is offered and *refuted* by a concrete follow-up — a decoy, a mate, a winning capture — counts
-/// for the full amount of whichever signal is larger. An offer with no visible refutation only
-/// counts when the engine's own line still never recovers the material: otherwise it is a tactic
-/// that wins the piece back (4...Nxe4 5.Nxe4 d5), not a sacrifice.
-///
-/// A move that offers nothing statically scores 0 however much the PV appears to lose: the PV is a
-/// truncated line, and a quiet move whose line runs into a lost piece later is not a sacrifice.
-/// A declined decoy with no follow-up is refuted (kjsdiweh's Bxf7+); a decoy with a further
-/// maneuver is alive (Berkcan's Bf7+ followed by Bh4+). The second flag marks the live decoy.
+/// The exchange available now prices an offer. The PV may decline it, recover it
+/// through a later tactic, or stop in the middle of an unrelated exchange.
 fn sacrifice_facts(
     position: &Chess,
+    previous: Option<&Chess>,
     mv: shakmaty::Move,
     pv: &[String],
     engine_choice: bool,
 ) -> (u32, bool, bool) {
-    // Share the legal capture scan and skip walking the PV when nothing is offered.
     let Some(offered) = sacrifice::offered_by(position, mv) else {
         return (0, false, false);
     };
     let decoy = matches!(offered.idea, sacrifice::Idea::Decoy { .. });
-    // The refutation also discounts material offers, but only a refuted
-    // decoy disqualifies an otherwise Great move.
-    let refuted = sacrifice::decoy_refuted(&offered, pv);
-    let material = if refuted || (offered.preexisting && !engine_choice) {
+    let declined = sacrifice::decoy_refuted(&offered, pv);
+    // A threat created by the opponent's last move can be deliberately ignored.
+    // Leaving the same piece loose for successive turns earns no repeat credit.
+    let repeated = offered.offer.square != mv.to()
+        && previous.is_some_and(|prev| {
+            see::exposure(prev, position.turn())
+                .on(offered.offer.square)
+                .is_some()
+        });
+    let material = if (decoy && declined) || repeated || (offered.preexisting && !engine_choice) {
         0
     } else {
-        let lost = unrecovered_sacrifice(position, position.turn(), pv);
-        if offered.idea == sacrifice::Idea::Sound {
-            lost
-        } else {
-            lost.max(offered.material)
-        }
+        offered.material
     };
-    (material, decoy && refuted, decoy && !refuted)
+    (material, decoy && declined, decoy && !declined)
 }
 
 /// What the engine's first choice would have been graded as, had it been played (rules
@@ -623,21 +625,20 @@ fn sacrifice_facts(
 /// No new search is needed: the engine's line already gives the position's best-play score, so the
 /// move is best by construction (loss 0, no mate transition), and its sacrifice signals, the second
 /// line and the rating all come from the same before-position facts the played move was graded
-/// from. Only the two classes that are *missing* an opportunity are returned — anything else would
-/// add noise to every ply.
+/// from. Only a Brilliant alternative is reported.
 fn counterfactual_class(
     position: &Chess,
     line: &openply_core::Line,
     ep_before: f64,
     ep_second_best: Option<f64>,
-    opponent_prev_loss: f64,
+    previous: Option<&Chess>,
     rating: Option<u16>,
     tuning: &GradeTuning,
 ) -> Option<MoveClass> {
     let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
     let mv = uci.to_move(position).ok()?;
     let (sacrificed_material, refuted_sacrifice, decoy) =
-        sacrifice_facts(position, mv, &line.pv, true);
+        sacrifice_facts(position, previous, mv, &line.pv, true);
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
@@ -654,13 +655,11 @@ fn counterfactual_class(
         ep_after: ep_before,
         ep_second_best,
         sacrificed_material,
-        opponent_prev_loss,
+        opponent_prev_loss: 0.0, // An engine choice cannot miss a gift.
         missed_forced_win: false,
         rating,
     };
     let class = grade::classify_with(&facts, tuning).class;
-    // Only a missed Brilliant is reported. A counterfactual Great is not a chess.com label and
-    // made Bxf7+ look like a missed Great even though chess.com calls it Best.
     matches!(class, MoveClass::Brilliant).then_some(class)
 }
 
@@ -723,7 +722,7 @@ fn terminal_score(position: &Chess) -> Option<Score> {
     }
 }
 
-/// The PV to walk for the sacrifice test: the line that starts with the played move when multi-PV
+/// The PV to check for a declined decoy: the line that starts with the played move when multi-PV
 /// contains it, else the played move followed by the engine's best continuation in the new position.
 fn pv_of_played(before: &PositionEval, played_uci: &str, after: &PositionEval) -> Vec<String> {
     if let Some(line) = before.lines.iter().find(|line| line.uci == played_uci) {
@@ -737,37 +736,6 @@ fn pv_of_played(before: &PositionEval, played_uci: &str, after: &PositionEval) -
         pv.extend(best.pv.iter().cloned());
     }
     pv
-}
-
-/// Material the mover gives up along `pv` and still has not recovered at its end, in pawn units.
-fn unrecovered_sacrifice(position: &Chess, mover: shakmaty::Color, pv: &[String]) -> u32 {
-    let mut current = position.clone();
-    let start = balance(&current, mover);
-    let mut end = start;
-    for token in pv {
-        let Ok(uci) = UciMove::from_ascii(token.as_bytes()) else {
-            break;
-        };
-        let Ok(mv) = uci.to_move(&current) else {
-            break;
-        };
-        let Ok(next) = current.clone().play(mv) else {
-            break;
-        };
-        current = next;
-        end = balance(&current, mover);
-    }
-    u32::try_from(start.saturating_sub(end)).unwrap_or(0)
-}
-
-/// Mover's material minus the opponent's, in pawn units.
-fn balance(position: &Chess, mover: shakmaty::Color) -> i32 {
-    let mut total = 0i32;
-    for (_, piece) in position.board().iter() {
-        let value = i32::try_from(material_value(piece.role)).unwrap_or(0);
-        total += if piece.color == mover { value } else { -value };
-    }
-    total
 }
 
 fn material_value(role: Role) -> u32 {
@@ -1040,6 +1008,46 @@ mod tests {
             ],
         );
         grade_game(&game, &evals, &context(), &options(), 0).expect("one-move position grades")
+    }
+
+    #[test]
+    fn only_a_freshly_ignored_threat_earns_credit() {
+        // The same position before Rh3. Either ...b5 just attacked the bishop,
+        // or Black could already have played ...bxc4 instead of ...h6.
+        for (fen, san, attack, material) in [
+            ("k7/1p6/7p/8/2B5/8/8/4K2R b - - 0 1", "b5", "b7b5", 3),
+            ("k7/7p/8/1p6/2B5/8/8/4K2R b - - 0 1", "h6", "h7h6", 0),
+        ] {
+            let mut g = game(&[(san, attack), ("Rh3", "h1h3")]);
+            g.initial_fen = fen.into();
+            let e = evals(
+                &g,
+                vec![
+                    (20, vec![line(attack, 0, &[attack], 20)]),
+                    (20, vec![line("h1h3", 0, &["h1h3", "a8b8"], 20)]),
+                    (20, vec![line("a8b8", 0, &["a8b8"], 20)]),
+                ],
+            );
+            let analysis = grade_game(&g, &e, &context(), &options(), 0).unwrap();
+            let ply = &analysis.plies[1];
+            assert_eq!(ply.sacrificed_material, material);
+            assert_eq!(ply.class == MoveClass::Brilliant, material > 0);
+        }
+    }
+
+    #[test]
+    fn a_sound_offer_is_independent_of_where_the_line_stops() {
+        let p = start_position(&{
+            let mut g = game(&[]);
+            g.initial_fen = "6k1/8/3p4/4n3/8/8/8/4R1K1 w - - 0 1".into();
+            g
+        })
+        .unwrap();
+        let mv = "e1e5".parse::<UciMove>().unwrap().to_move(&p).unwrap();
+        for pv in [vec!["e1e5"], vec!["e1e5", "g8f8"], vec!["e1e5", "d6e5"]] {
+            let pv = pv.into_iter().map(String::from).collect::<Vec<_>>();
+            assert_eq!(sacrifice_facts(&p, None, mv, &pv, true).0, 2);
+        }
     }
 
     #[test]

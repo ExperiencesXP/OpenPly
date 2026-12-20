@@ -3,6 +3,20 @@ import { FixtureSource } from '../data/fixtureSource';
 import { explainGrade } from './gradeExplain';
 
 describe('explainGrade', () => {
+  it('describes a conditional offer without inventing a material floor for older reviews', async () => {
+    const bundle = await new FixtureSource().getBundle('game-1');
+    const move = bundle.analysis.plies[0]!;
+    move.class = 'brilliant';
+    move.sacrificed_material = 1;
+    const detail = () => explainGrade(bundle, move.ply, null, null, { engine_depths: { fast: 12, deep: 18, maximum: 24 } })!.ruleDetail;
+    expect(detail()).toContain('The opponent could accept the offer and gain 1 pawn in material');
+    move.sacrificed_material = 3;
+    expect(detail()).toContain('3 pawns in material');
+    delete move.sacrificed_material;
+    expect(detail()).toContain('The move offers material.');
+    expect(detail()).not.toMatch(/\d/);
+  });
+
   it('surfaces evaluation loss, rule, depth, source, and deeper-pass grade changes', async () => {
     const bundle = await new FixtureSource().getBundle('game-1');
     const target = bundle.analysis.plies.find((p) => p.class === 'blunder' || p.class === 'mistake')!;

@@ -194,9 +194,9 @@ export interface PlyAnalysis {
   pressure: Pressure | null;
   motifs: string[];
   blunder_cause: BlunderCause | null;
-  /** Material (pawn units) the mover gives up: PV walk or static exchange offer, whichever is larger. */
+  /** Net material offered in pawn units if the opponent accepts. The offer alone does not determine the grade. */
   sacrificed_material?: number;
-  /** The class the engine's own move would have had, when it was not played (Brilliant or Great only). */
+  /** A Brilliant first choice the mover did not play. Older reviews may also carry a Great alternative. */
   best_class?: MoveClass | null;
   /** Lichess per-move accuracy, 0..100. */
   move_accuracy: number;

@@ -2,6 +2,7 @@
 //! only the recommended first move is playable from the current review position.
 
 use openply_analysis::see::capture_gain;
+use openply_core::MoveClass;
 use shakmaty::{Position, Role};
 
 use crate::brilliant::move_in;
@@ -102,6 +103,11 @@ pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
     let mut line = ctx.pv_text.split_whitespace();
     let reply_san = line.nth(1)?;
     let follow_san = line.next()?;
+    let line_class = if first == &ctx.uci {
+        Some(ctx.class)
+    } else {
+        ctx.best_class
+    };
     let purpose = if follow_san.ends_with('#') {
         "delivers checkmate".to_owned()
     } else if follow_san.contains(['x', '=']) {
@@ -118,6 +124,8 @@ pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
             }
             format!("takes the {} on {}", piece_name(role), finish.to())
         }
+    } else if line_class == Some(MoveClass::Brilliant) && follow_san.ends_with('+') {
+        "gives check".to_owned()
     } else {
         return None;
     };

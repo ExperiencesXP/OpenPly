@@ -36,28 +36,21 @@ pub const INACCURACY_MAX_EP: f64 = 0.10;
 /// `Mistake` upper bound (chess.com EP table); above it is `Blunder`.
 pub const MISTAKE_MAX_EP: f64 = 0.20;
 
-/// `Brilliant`: "best or nearly best" tolerance, i.e. the move must be within this much EP of the
-/// best move (spec 3.1; chess.com says "the best or nearly best move").
-pub const BRILLIANT_MAX_LOSS_EP: f64 = 0.02;
+/// Chess.com says "best or nearly best". Allow a verified offer through the
+/// Good edge, while a move that gives up a forced mate cannot be near-best.
+pub const BRILLIANT_MAX_LOSS_EP: f64 = GOOD_MAX_EP;
 /// `Brilliant`: "You should not be completely winning even if you hadn't found the move"
-/// (chess.com, R3 §1.1). EP before must be at most this.
+/// (chess.com, R3 §1.1). Ceiling on the best available alternative.
 pub const BRILLIANT_MAX_EP_BEFORE: f64 = 0.95;
-/// `Brilliant`: "You should not be in a bad position after a Brilliant move" (chess.com). Besides
-/// this absolute floor, a move that stays out of the losing outcome band also passes.
-pub const BRILLIANT_NOT_WORSE_EP: f64 = 0.50;
-/// `Brilliant`: minimum material given up (pawn units) for a rating below
-/// [`BRILLIANT_STRONG_RATING`] or an unknown rating. "We are also more generous in defining a
-/// piece sacrifice for newer players" (chess.com); the *base* of 2 pawn units is the spec's.
+/// Chess.com's "not in a bad position" floor, about −20 cp on the reference curve.
+pub const BRILLIANT_NOT_WORSE_EP: f64 = 0.46;
+/// An exchange or minor for a pawn costs two units at any playing strength.
 pub const BRILLIANT_SACRIFICE_BASE: u32 = 2;
-/// `Brilliant`: minimum material given up at or above [`BRILLIANT_STRONG_RATING`]. Our choice of a
-/// stricter, rating-scaled threshold, per chess.com's stated generosity curve.
-pub const BRILLIANT_SACRIFICE_STRONG: u32 = 3;
-/// `Brilliant`: the engine's second-best move must not also win this comfortably. chess.com: "you
-/// should not be completely winning even if you hadn't found the move"; WintrChess's
-/// `important-move.ts` rejects a move whose second-best line already wins. Ours: the same 0.95 the
-/// before-gate uses, so the two "already winning" tests agree.
-pub const BRILLIANT_ALT_WINS_ANYWAY_EP: f64 = 0.95;
-/// Rating at and above which the strict sacrifice threshold applies (our choice).
+/// Retained for callers of the old rating bands. Rating still shapes the EP curve.
+pub const BRILLIANT_SACRIFICE_STRONG: u32 = BRILLIANT_SACRIFICE_BASE;
+/// Legacy name for the ceiling on the best alternative.
+pub const BRILLIANT_ALT_WINS_ANYWAY_EP: f64 = BRILLIANT_MAX_EP_BEFORE;
+/// Former boundary for the strong-player material penalty.
 pub const BRILLIANT_STRONG_RATING: u16 = 2000;
 
 /// `Great`: within this much EP of the best move (spec 3.1).
@@ -251,11 +244,9 @@ pub struct MoveFacts {
     pub ep_after: f64,
     /// Expected points after the second-best engine move, if multi-PV gave one.
     pub ep_second_best: Option<f64>,
-    /// Material the mover gives up, in pawn units: the larger of the PV walk (material never
-    /// recovered along the line) and the static exchange offer (a piece left en prise after the
-    /// move, net of what the move captured). Rules `openply-grading-4`; either signal can qualify.
+    /// Net pawn units offered now by a legal exchange, after the move's own gains.
     pub sacrificed_material: u32,
-    /// The decoy was declined and had no follow-up: not Great and not a Brilliant exception.
+    /// Declined decoy without a further maneuver. This vetoes Great only.
     pub refuted_sacrifice: bool,
     /// The move captures on the square the opponent just captured on (a recapture). chess.com
     /// calls essentially none of these Great (6 of 3,027 engine-best recaptures in its own labels).
@@ -263,8 +254,7 @@ pub struct MoveFacts {
     /// Net pawn units won by the played capture under static exchange evaluation. A free piece is
     /// an obvious Best move, not a Great move; non-captures and equal trades score zero.
     pub capture_gain: i32,
-    /// A live decoy with a follow-up (Berkcan's Bf7+ -> Bh4+), which may be Brilliant even when
-    /// the player was already winning.
+    /// The offered piece draws a sole defender away. This never waives the evaluation gates.
     pub decoy: bool,
     /// EP the opponent lost with their previous move (0 if none / first move).
     pub opponent_prev_loss: f64,
@@ -460,36 +450,40 @@ pub fn boundary_with(
     })
 }
 
-/// Material a sacrifice must give up before it counts, by rating. Unknown rating gets the most
-/// generous test, as chess.com is "more generous … for new players".
-pub fn brilliant_sacrifice_threshold(rating: Option<u16>) -> u32 {
-    match rating {
-        Some(rating) if rating >= BRILLIANT_STRONG_RATING => BRILLIANT_SACRIFICE_STRONG,
-        _ => BRILLIANT_SACRIFICE_BASE,
-    }
+/// Standard net cost. A rook for a minor counts at every rating.
+pub fn brilliant_sacrifice_threshold(_rating: Option<u16>) -> u32 {
+    BRILLIANT_SACRIFICE_BASE
 }
 
-/// chess.com's three published conditions for Brilliant, plus the spec's sound-sacrifice test:
-/// (i) best or nearly best, (ii) a sacrifice the PV never recovers, (iii) not worse afterwards,
-/// (iv) not already completely winning.
+/// A sound offer has to matter even when it deflects a defender.
 fn is_brilliant(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
-    loss <= t.brilliant_max_loss_ep + EDGE_EPS
-        && facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating)
+    // R x pawn, B x R, N x B costs just one pawn overall. Require a losing
+    // capture on the exchange square as well as a verified piece offer.
+    let exchange = facts.sacrificed_material == 1 && facts.capture_gain < 0;
+    // A second search can disagree with PV1. Its score must still clear the
+    // safety floor, but the root search established that the move was best.
+    let near_best = facts.engine_choice
+        || (facts.mate_change == MateChange::None && loss <= t.brilliant_max_loss_ep + EDGE_EPS);
+    near_best
+        && (exchange || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating))
         && not_worse_after(facts.ep_after, t)
-        && (facts.decoy
-            || (facts.ep_before <= t.brilliant_max_ep_before + EDGE_EPS
-                && !alternative_wins_anyway(facts, t)))
+        && !alternative_wins_anyway(facts, t)
 }
 
-/// The position was already decided by another move the engine kept: the sacrifice was not needed.
+/// With the played move removed, the best remaining line is PV2 for the engine choice
+/// and PV1 otherwise. Without PV2 we have no evidence the sacrifice was necessary.
+/// A full queen of engine advantage is decisive even on the flatter novice EP curve.
 fn alternative_wins_anyway(facts: &MoveFacts, t: &GradeTuning) -> bool {
-    facts
-        .ep_second_best
-        .is_some_and(|second| second >= t.brilliant_max_ep_before - EDGE_EPS)
+    let alternative = if facts.engine_choice {
+        facts.ep_second_best.unwrap_or(facts.ep_before)
+    } else {
+        facts.ep_before
+    };
+    let queen = t.expected_points(Score::Cp(900), facts.rating);
+    alternative >= t.brilliant_max_ep_before.min(queen) - EDGE_EPS
 }
 
-/// "You should not be in a bad position after a Brilliant move": either comfortably above the
-/// absolute floor, or at least out of the losing outcome band.
+/// The safety floor applies even to the engine's first choice.
 fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
     ep_after >= t.brilliant_not_worse_ep - EDGE_EPS
 }
@@ -725,17 +719,23 @@ mod tests {
     }
 
     #[test]
-    fn brilliant_is_more_generous_below_2000() {
+    fn an_exchange_counts_on_both_sides_of_the_old_rating_boundary() {
         let mut f = facts(0.6, 0.6);
         f.is_engine_best = true;
         f.engine_choice = true;
         f.sacrificed_material = 2;
         f.rating = Some(1999);
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
-        f.rating = Some(2000);
+        for rating in [2000, 2001, 2600] {
+            f.rating = Some(rating);
+            assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        }
+        f.sacrificed_material = 1;
         assert_eq!(classify(&f).class, MoveClass::Best);
-        f.sacrificed_material = 3;
+        f.capture_gain = -1;
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        f.sacrificed_material = 0;
+        assert_eq!(classify(&f).class, MoveClass::Best);
     }
 
     #[test]
@@ -743,10 +743,32 @@ mod tests {
         let mut f = facts(0.97, 0.96);
         f.sacrificed_material = 3;
         assert_eq!(classify(&f).class, MoveClass::Excellent);
-        // 0.95 exactly is still allowed (upper bound inclusive).
-        f.ep_before = 0.95;
-        f.ep_after = 0.95;
-        assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        // A non-first choice cannot use a weak PV2 to hide the winning first line.
+        f.ep_second_best = Some(0.50);
+        assert_ne!(classify(&f).class, MoveClass::Brilliant);
+    }
+
+    #[test]
+    fn only_a_winning_alternative_blocks_a_forcing_sacrifice() {
+        let mut f = facts(0.98, 0.98);
+        f.engine_choice = true;
+        f.is_engine_best = true;
+        f.sacrificed_material = 3;
+        let t = GradeTuning::default();
+        for rating in [None, Some(500), Some(2400)] {
+            f.rating = rating;
+            f.ep_second_best = None;
+            assert_ne!(classify(&f).class, MoveClass::Brilliant);
+            for (cp, allowed) in [(899, true), (900, false), (901, false)] {
+                f.ep_second_best = Some(t.expected_points(Score::Cp(cp), rating));
+                assert_eq!(classify(&f).class == MoveClass::Brilliant, allowed);
+            }
+            f.decoy = true;
+            f.ep_second_best = Some(t.expected_points(Score::Mate(3), rating));
+            assert_ne!(classify(&f).class, MoveClass::Brilliant);
+            f.ep_second_best = Some(0.50);
+            assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        }
     }
 
     #[test]
@@ -768,18 +790,34 @@ mod tests {
         f.sacrificed_material = 3;
         f.ep_second_best = Some(0.96);
         assert_eq!(classify(&f).class, MoveClass::Best);
-        // A second line that only draws is no excuse not to find the sacrifice.
+        // A playable alternative can still fall short of a decisive win.
         f.ep_second_best = Some(0.80);
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
     }
 
     #[test]
-    fn brilliant_tolerance_is_two_hundredths() {
-        let mut f = facts(0.60, 0.58);
+    fn brilliant_tolerance_includes_the_good_edge_but_never_a_missed_mate() {
+        let mut f = facts(0.60, 0.551);
         f.sacrificed_material = 3;
         assert_eq!(classify(&f).class, MoveClass::Brilliant);
-        f.ep_after = 0.57;
-        assert_eq!(classify(&f).class, MoveClass::Good);
+        f.ep_after = 0.55;
+        assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        f.ep_after = 0.549;
+        assert_eq!(classify(&f).class, MoveClass::Inaccuracy);
+        f.ep_after = 0.59;
+        f.mate_change = MateChange::Lost { after_cp: 450 };
+        assert_ne!(classify(&f).class, MoveClass::Brilliant);
+    }
+
+    #[test]
+    fn search_disagreement_cannot_override_the_safety_floor() {
+        let mut f = facts(0.60, 0.50);
+        f.engine_choice = true;
+        f.is_engine_best = true;
+        f.sacrificed_material = 3;
+        assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        f.ep_after = 0.45;
+        assert_eq!(classify(&f).class, MoveClass::Best);
     }
 
     #[test]

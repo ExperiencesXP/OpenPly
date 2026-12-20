@@ -168,11 +168,11 @@ pub struct GradeTuning {
     pub losing_below_ep: f64,
     /// Outcome bands: above this EP the position is winning.
     pub winning_above_ep: f64,
-    /// `Brilliant`: the move may lose at most this much EP.
+    /// `Brilliant`: maximum EP loss outside the first choice, without a mate transition.
     pub brilliant_max_loss_ep: f64,
-    /// `Brilliant`: not already completely winning (EP before at most this).
+    /// `Brilliant`: ceiling on the best alternative, or on EP before without MultiPV.
     pub brilliant_max_ep_before: f64,
-    /// `Brilliant`: not a bad position afterwards (EP after at least this, or not losing).
+    /// `Brilliant`: not a bad position afterwards (EP after at least this).
     pub brilliant_not_worse_ep: f64,
     /// A non-engine move only ties for `Best` when the raw engine score drops by at most this many
     /// centipawns where EP saturates.
@@ -212,7 +212,7 @@ impl Default for GradeTuning {
             winning_above_ep: grade::WINNING_ABOVE_EP,
             brilliant_max_loss_ep: grade::BRILLIANT_MAX_LOSS_EP,
             brilliant_max_ep_before: grade::BRILLIANT_MAX_EP_BEFORE,
-            brilliant_not_worse_ep: 0.46,
+            brilliant_not_worse_ep: grade::BRILLIANT_NOT_WORSE_EP,
             saturated_tie_cp: grade::SATURATED_TIE_CP as f64,
             tie_from_cp: crate::winprob::CP_CEILING,
         }

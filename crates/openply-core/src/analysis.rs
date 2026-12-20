@@ -125,14 +125,12 @@ pub struct PlyAnalysis {
     /// Motif tags detected around the move (fork, pin, hanging piece, back-rank ...).
     pub motifs: Vec<String>,
     pub blunder_cause: Option<BlunderCause>,
-    /// Material (pawn units) the mover gives up along the PV and never recovers; >= 2 marks a
-    /// sacrifice (the Brilliant test and the UI's sacrifice marker).
+    /// Net material offered in pawn units if the opponent accepts. The offer
+    /// alone does not determine the grade.
     #[serde(default)]
     pub sacrificed_material: u32,
-    /// The class the engine's first choice would have received had it been played (rules
-    /// `openply-grading-4`), when that differs from the class of the move actually played. A
-    /// `Brilliant` or `Great` value is a missed opportunity: the review marks the best-move arrow
-    /// with it and the coach says what the move would have achieved.
+    /// A Brilliant first choice the mover did not play. Older reviews may
+    /// also carry a Great alternative.
     #[serde(default)]
     pub best_class: Option<MoveClass>,
     /// Lichess per-move accuracy (0..100) for this move.

@@ -1,11 +1,11 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-13",
-  "boundary_convention": "upper bound inclusive: loss <= 0.005 Best, <= 0.02 Excellent, <= 0.05 Good, <= 0.10 Inaccuracy, <= 0.20 Mistake, else Blunder; comparisons allow 1e-9 of slack",
+  "rules_version": "openply-grading-14",
+  "boundary_convention": "Best requires the engine choice or an identical score. Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
-    "brilliant": "chess.com's published conditions (R3 1.1/1.2) with the spec's PV-walk sacrifice test (spec 3.1)",
+    "brilliant": "chess.com's published conditions (R3 1.1/1.2) with legal exchange offers and the best remaining alternative (review-spec 3.6)",
     "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture, not below 0.37 EP, no routine check evasion or queen-winning capture, and no decided position with a playable alternative (review-spec 3.7)",
     "miss": "chess.com's Miss prose, read strictly (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-9: the opponent's previous move lost >= 0.10 (or the mover had a forced mate), the move loses more than 0.10 (exclusive: exactly 0.10 is an Inaccuracy), gives back at least half the gift, and ends no more than 0.05 below where the mover stood before it. A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss."
   },
@@ -49,7 +49,7 @@
     },
     {
       "name": "excellent_just_over_the_best_tie",
-      "rationale": "0.006 EP is outside the 0.005 Best tie and inside the 0.02 Excellent band.",
+      "rationale": "0.006 EP is inside the Excellent band. The old 0.005 Best tie no longer applies.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -355,7 +355,7 @@
     },
     {
       "name": "brilliant_two_pawn_sacrifice_unknown_rating",
-      "rationale": "An unrated player gets the generous two-pawn sacrifice test.",
+      "rationale": "An unrated player also qualifies with a two-unit piece offer.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -391,7 +391,7 @@
     },
     {
       "name": "brilliant_three_pawns_at_a_strong_rating",
-      "rationale": "At 2000 and above the sacrifice test needs three pawn units.",
+      "rationale": "Giving up a full minor qualifies at high ratings.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -408,8 +408,8 @@
       "expected_overridden_band": "best"
     },
     {
-      "name": "brilliant_two_pawns_at_two_thousand_is_refused",
-      "rationale": "Exactly 2000 is the strict side of the generosity curve.",
+      "name": "brilliant_two_pawns_at_two_thousand",
+      "rationale": "A rook for a minor still qualifies at the former rating cutoff.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -420,14 +420,53 @@
         "sacrificed_material": 2,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
-        "rating": 2000
+        "rating": 2000,
+        "capture_gain": 0
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_exchange_for_a_minor_and_pawn",
+      "rationale": "A losing capture can offer a rook for a minor and pawn. The verified offer costs only one pawn overall.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 1,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 2000,
+        "capture_gain": -1
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_no_exchange_without_a_piece_offer",
+      "rationale": "A negative capture score alone cannot replace a verified offer.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.55,
+        "ep_after": 0.55,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 2000,
+        "capture_gain": -1
       },
       "expected_class": "best",
       "expected_overridden_band": null
     },
     {
       "name": "brilliant_two_pawns_at_nineteen_ninety_nine",
-      "rationale": "1999 still gets the generous two-pawn test.",
+      "rationale": "The same exchange qualifies below 2000.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -445,7 +484,7 @@
     },
     {
       "name": "brilliant_at_two_hundredths",
-      "rationale": "A sacrifice within 0.02 EP of best is still Brilliant at the edge.",
+      "rationale": "A near-best sacrifice on the Excellent edge overrides Excellent.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -462,21 +501,75 @@
       "expected_overridden_band": "excellent"
     },
     {
-      "name": "brilliant_outside_the_near_best_tolerance",
-      "rationale": "0.03 EP away from best is not 'best or nearly best'.",
+      "name": "brilliant_good_edge",
+      "rationale": "A verified offer at the 0.05 edge is near-best.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": false,
         "ep_before": 0.62,
-        "ep_after": 0.59,
+        "ep_after": 0.57,
         "ep_second_best": null,
         "sacrificed_material": 2,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1200
       },
-      "expected_class": "good",
+      "expected_class": "brilliant",
+      "expected_overridden_band": "good"
+    },
+    {
+      "name": "brilliant_outside_the_near_best_tolerance",
+      "rationale": "A loss of 0.051 EP exceeds the Good edge.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.62,
+        "ep_after": 0.569,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "inaccuracy",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_first_choice_search_drift",
+      "rationale": "A fresh search still gives equality after the engine's own move.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.62,
+        "ep_after": 0.5,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "brilliant",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_first_choice_unsafe",
+      "rationale": "Even the first choice fails if the new position falls below the floor.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.62,
+        "ep_after": 0.45,
+        "ep_second_best": null,
+        "sacrificed_material": 2,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1200
+      },
+      "expected_class": "best",
       "expected_overridden_band": null
     },
     {
@@ -498,22 +591,58 @@
       "expected_overridden_band": null
     },
     {
-      "name": "brilliant_allowed_at_ninety_five_hundredths",
-      "rationale": "0.95 EP before is the inclusive edge of 'not completely winning'.",
+      "name": "brilliant_only_winning_line",
+      "rationale": "A forced win is available only through the offered piece.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": true,
-        "ep_before": 0.95,
-        "ep_after": 0.95,
-        "ep_second_best": null,
-        "sacrificed_material": 2,
+        "ep_before": 0.98,
+        "ep_after": 0.98,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 3,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1500
       },
       "expected_class": "brilliant",
       "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_decisive_alternative",
+      "rationale": "The alternative also wins decisively, so the sacrifice is unnecessary.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.98,
+        "ep_after": 0.98,
+        "ep_second_best": 0.97,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_single_line_decisive",
+      "rationale": "Without a second line, a decisive score cannot prove the offer was necessary.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.98,
+        "ep_after": 0.98,
+        "ep_second_best": null,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
     },
     {
       "name": "brilliant_refused_when_the_move_ends_losing",

@@ -41,6 +41,12 @@ pub fn role_value(role: Role) -> i32 {
     i32::try_from(value).unwrap_or(0)
 }
 
+/// Material created by replacing a pawn, before any recapture on the promotion square.
+pub(crate) fn promotion_gain(mv: Move) -> i32 {
+    mv.promotion()
+        .map_or(0, |piece| role_value(piece) - role_value(Role::Pawn))
+}
+
 /// Net material, in pawn units, that the side to move wins by playing the capture `mv` and then
 /// both sides recapturing with their least valuable attacker. Negative when the capture loses
 /// material; a non-capture scores 0.
@@ -60,7 +66,7 @@ pub fn capture_gain(position: &Chess, mv: Move) -> i32 {
                 None => break,
             },
         };
-        sequence.push(capture.capture().map(role_value).unwrap_or(0));
+        sequence.push(capture.capture().map(role_value).unwrap_or(0) + promotion_gain(capture));
         let Ok(next) = position.clone().play(capture) else {
             break;
         };
@@ -210,6 +216,8 @@ pub fn with_turn(position: &Chess, turn: Color) -> Option<Chess> {
     }
     let mut setup = position.to_setup(EnPassantMode::Legal);
     setup.turn = turn;
+    // En passant belongs only to the side whose turn we have just skipped.
+    setup.ep_square = None;
     Chess::from_setup(setup, CastlingMode::Standard).ok()
 }
 
@@ -241,7 +249,8 @@ pub fn is_trapped(position: &Chess, square: Square) -> bool {
         if after.is_game_over() {
             return false;
         }
-        if best_gain_on(&after, piece.color, mv.to()) <= 0 {
+        let credit = mv.capture().map(role_value).unwrap_or(0) + promotion_gain(mv);
+        if best_gain_on(&after, piece.color, mv.to()) <= credit {
             return false;
         }
     }
@@ -283,6 +292,15 @@ mod tests {
         // Black queen on d5 can be taken by the white pawn on c4, undefended.
         let position = pos("4k3/8/8/3q4/2P5/8/8/4K3 w - - 0 1");
         assert_eq!(capture_gain(&position, mv(&position, "c4d5")), 9);
+    }
+
+    #[test]
+    fn a_capture_promotion_credits_the_upgrade_until_the_new_piece_is_taken() {
+        let free = pos("4k2r/6P1/8/8/8/8/8/4K3 w - - 0 1");
+        assert_eq!(capture_gain(&free, mv(&free, "g7h8q")), 5 + 8);
+        assert_eq!(capture_gain(&free, mv(&free, "g7h8n")), 5 + 2);
+        let defended = pos("6kr/6P1/8/8/8/8/8/4K3 w - - 0 1");
+        assert_eq!(capture_gain(&defended, mv(&defended, "g7h8q")), 5 - 1);
     }
 
     #[test]
@@ -337,6 +355,9 @@ mod tests {
         // bishop on d3), and it has nothing to capture: anywhere it goes it is lost.
         let position = pos("7k/8/8/8/8/r2b4/8/N3K3 w - - 0 1");
         assert!(is_trapped(&position, Square::A1));
+        // Nxc2 Bxc2 exchanges the knight for a bishop even though neither exit is safe.
+        let trade = pos("7k/8/8/8/8/r2b4/2b5/N3K3 w - - 0 1");
+        assert!(!is_trapped(&trade, Square::A1));
         // The same position without the bishop: c2 is safe, so the knight is not trapped.
         let position = pos("7k/8/8/8/8/r7/8/N3K3 w - - 0 1");
         assert!(!is_trapped(&position, Square::A1));
@@ -347,6 +368,13 @@ mod tests {
         let position = pos("4r1k1/8/8/8/8/8/8/4K3 w - - 0 1");
         assert!(position.is_check());
         assert!(with_turn(&position, Color::Black).is_none());
+    }
+
+    #[test]
+    fn switching_sides_clears_an_en_passant_right() {
+        let p = pos("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1");
+        let flipped = with_turn(&p, Color::Black).unwrap();
+        assert_eq!(flipped.legal_ep_square(), None);
     }
 
     #[test]

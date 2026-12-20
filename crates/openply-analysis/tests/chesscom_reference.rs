@@ -345,7 +345,7 @@ fn every_reference_label_is_reproduced() {
             }
             if let Some(sacrifice) = check.sacrifice {
                 assert_eq!(
-                    checked.sacrificed_material >= 2,
+                    checked.sacrificed_material > 0,
                     sacrifice,
                     "{} ply {} ({}): sacrifice should be {sacrifice} (measured {} pawn units). {}",
                     label.name,
@@ -364,10 +364,10 @@ fn every_reference_label_is_reproduced() {
     );
 }
 
-/// chess.com calls Bxf7+ Best, not Brilliant: Black declines with Ke7, and accepting it leaves
-/// the taker's own queen hanging. The decoy signal must therefore not produce a missed brilliant.
+/// The recorded external label is Best: 8...Ke7 declines the bishop into an
+/// immediate 9.Qxd8+, so the declined-decoy guard keeps OpenPly aligned with Chess.com.
 #[test]
-fn the_bxf7_decoy_is_best_not_brilliant() {
+fn the_declined_bxf7_alternative_stays_best() {
     let case = reference_games()
         .into_iter()
         .find(|case| case.name == "missed-brilliant-bxf7")
@@ -375,10 +375,10 @@ fn the_bxf7_decoy_is_best_not_brilliant() {
     let graded = grade("missed-brilliant-bxf7", case.game, case.evals);
     let ply = ply_at(&graded.analysis, 15);
     assert_eq!(ply.best_uci.as_deref(), Some("c4f7"));
-    assert_eq!(
-        ply.best_class, None,
-        "Bxf7+ is Best, not a missed Brilliant or Great"
-    );
+    assert_eq!(ply.best_class, None);
+    let quiet = ply_at(&graded.analysis, 19);
+    assert_eq!(quiet.san, "e5");
+    assert_eq!(quiet.class, MoveClass::Excellent);
 }
 
 /// The over-call measurement. Prints the report (run with `--nocapture`) and fails when a class

@@ -14,7 +14,7 @@
     "played_label": "mistake",
     "best_move_label": "not shown"
    },
-   "why": "Bxf7+ takes a pawn with check and leaves the bishop en prise. If Kxf7, Qxd8 wins the queen because the king no longer guards d8 (a decoy). But Black's best defence is Ke7, declining the bishop, and accepting it leaves the taker's own queen hanging, so chess.com calls it Best, not Brilliant. OpenPly's earlier decoy rule over-called it; the WintrChess dangerLevels guard now rejects it.",
+   "why": "Bxf7+ takes a pawn with check and leaves the bishop en prise. If Kxf7, Qxd8 wins the queen because the king no longer guards d8 (a decoy). Because Black's best defence is Ke7, declining the bishop and allowing an immediate Qxd8+ with no further maneuver, chess.com calls it Best, not Brilliant. The declined-decoy guard keeps OpenPly aligned with chess.com.",
    "reported": "2026-11-25"
   },
   {
@@ -28,7 +28,7 @@
     "note": "Chessigma's coach said \"Brilliant idea: you leave your bishop hanging and stay no worse\". chess.com's label for this move is unknown to us; its published rule excludes moves where the player was already completely winning, and here the second-best move wins by the same margin, so a chess.com review would not call it brilliant."
    },
    "target": {
-    "played_label": "brilliant"
+    "played_label": "best"
    },
    "checks": [
     {
@@ -41,7 +41,7 @@
      "sacrifice": false
     }
    ],
-   "why": "Bf7+ (the engine's own move, +9.26 at depth 20) offers the bishop and is a decoy: after Kxf7 the queen falls on d8. But White was already completely winning (EP before 0.99 > 0.95) and the second-best move also wins (c3b5 +8.96), so chess.com's published rule refuses Brilliant and it is a plain Best. Chessigma called it brilliant; this case records the disagreement instead of forcing it. Ply 29 (15.Bxf6+) is the failed version of the same lure: it is not in the engine's top three, Nxf6 recaptures, and the h8 rook still guards d8, so it must never count as a sacrifice or a brilliant.",
+   "why": "Even though Kxf7 abandons d8, 13.Bf7+ (+9.38) has a decisive alternative in 13.Nb5 (+9.04). OpenPly therefore grades it Best. On ply 29, Nxf6 recaptures and the h8 rook still guards d8. No sacrifice is available.",
    "reported": "2026-11-25"
   },
   {
