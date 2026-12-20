@@ -308,13 +308,30 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
         .capture_moves()
         .into_iter()
         .find(|mv| mv.from() == Some(s.offer.from) && mv.to() == s.offer.square)?;
-    let after = c.after.clone().play(accept).ok()?;
+    let reply = uci_of(accept);
+    let san = san_of(c.after, &reply)?.0;
     let mut spans = vec![
         text(format!("the {} on ", piece_name(s.offer.role))),
         square(s.offer.square),
-        text(" is offered"),
     ];
-    let mut line = vec![uci_of(c.played)];
+    let mut line = vec![uci_of(c.played), reply];
+    // The engine can support an offer without an immediate tactical payoff.
+    // Show the legal acceptance and leave any later moves to the verified PV.
+    if brilliant && s.idea == Idea::Sound {
+        let still = if s.preexisting { "still " } else { "" };
+        spans.push(text(format!(" can {still}be taken with {san}.")));
+        return Some(
+            Candidate::new("sacrifice", 94, spans)
+                .mark(s.offer.from, s.offer.square)
+                .replay(line),
+        );
+    }
+    let after = c.after.clone().play(accept).ok()?;
+    spans.push(text(if s.preexisting {
+        " is left under attack"
+    } else {
+        " is offered"
+    }));
     let (capture, target) = match s.idea {
         Idea::Decoy {
             capture,
@@ -347,9 +364,7 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
     if !is_mate && (target.is_none() || capture_gain(&after, follow) <= 0) {
         return None;
     }
-    let reply = uci_of(accept);
     let forced = c.after.legal_moves().len() == 1;
-    let san = san_of(c.after, &reply)?.0;
     let finish = san_of(&after, &capture)?.0;
     let opens = shakmaty::attacks::between(follow.from()?, follow.to()).contains(s.offer.from);
     if opens && forced {
@@ -389,7 +404,7 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
             text("."),
         ])
     }
-    line.extend([reply, capture]);
+    line.push(capture);
     Some(
         Candidate::new("sacrifice", if is_mate { 105 } else { 94 }, spans)
             .mark(s.offer.from, s.offer.square)
