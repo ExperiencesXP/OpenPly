@@ -46,8 +46,12 @@ GRID = {
 def unpack(work):
     """Write the fixture as a parity_sweep game corpus; return the case names."""
     data = json.loads(gzip.decompress(FIXTURE.read_bytes()))
+    return write_cases(work, data["cases"])
+
+
+def write_cases(work, cases):
     names = []
-    for case in data["cases"]:
+    for case in cases:
         folder = work / case["name"]
         folder.mkdir(parents=True)
         (folder / "game.json").write_text(json.dumps(case["game"]), encoding="utf-8")

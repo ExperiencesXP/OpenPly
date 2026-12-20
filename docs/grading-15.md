@@ -67,3 +67,31 @@ The two samples overlap. Neither supports estimating a separate rating curve.
 | Mistake | 47 | 31.58% | 10 |
 | Curve and 8 cp | 46 | 22.22% | 11 |
 | Original draft | 47 | 15.38% | 11 |
+
+## Final evaluation protocol
+
+Freeze a single candidate after development. Compare its defaults with grading-14 on all
+available labelled targets from the upstream November 3 study outside the 1,005 games in
+the November 22 label CSV. Exclude by original game ID before replay. Both upstream
+splits are eligible because neither was used to fit this change. The resulting 339 games
+also have no identical move sequences among the 120 development and 191 benchmark games.
+The 2,553 labels come from explicit review annotations and visible Game Review labels.
+Use them directly. The separate November 22 numeric Miss/Blunder correction does not apply.
+
+This is a test of selected positions, enriched for Brilliant examples and their controls.
+The frozen Stockfish 18 searches use 300,000 nodes, up to two PVs, one thread and 64 MiB
+hash. Use the latest complete depth at each position. The 1,498 contiguous sequences
+include at least the preceding move, so a gift returned immediately can be detected.
+Opening history and longer tactical follow-ups can be missing. Count each labelled
+game/ply once. Keep these results separate from the depth-18 full-game benchmark,
+which serves only as a regression check. No parameter selection uses either sample.
+
+The following commands validate the frozen inputs without scoring. The repository
+should contain commit `2b9ce539d27187beb23a8a7f785713da0e1e903f`. The loader reads
+that revision directly and needs no engine.
+
+```sh
+python3 -m pip install -r tools/ci/requirements.txt
+git clone --filter=blob:none --no-checkout https://github.com/Dash1971/open-brilly-finder ../obf
+python3 tools/openply-parity/tools/disjoint_replay.py --obf ../obf
+```
