@@ -6,8 +6,9 @@ kept all three gates but dropped below the repository's 75% calibration floor.
 There was no further tuning after the freeze. The explanation and retry fixes
 carry forward independently.
 
-The [under-1500 follow-up](grading-15-under1500.md) uses new development
-and test games. The results below describe the earlier samples only.
+The [under-1500 follow-up](grading-15-under1500.md) reached the same decision
+with new games. Its narrower Good band improved Inaccuracy F1 on five reserved
+games but failed calibration. The results below cover the earlier samples.
 
 Why Not previously graded the loss on the display curve. From equality at 2300,
 a 40 cp deficit costs about 0.037 display points (Good) and 0.068 classification
