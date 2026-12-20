@@ -86,3 +86,19 @@ In the earlier games, 132 Goods became Inaccuracies, gaining 40 correct
 Inaccuracies and losing 36 correct Goods. Good F1 fell from 31.56% to 29.64%
 and macro-F1 from 59.63% to 59.60%. No Blunder or Miss predictions changed
 in either sample with this adjustment.
+
+## Frozen comparison
+
+Select one alternative for the five complete test games and six additional
+marked games. Change only the inclusive Good cutoff from 0.050 to 0.045 EP.
+Leave Brilliant eligibility at 0.050, the core at 125 cp and Best restricted
+to the engine choice or an identical score in the same search. Retain all
+other grading-14 settings and special rules. This change moves the Good
+boundary toward stricter detection, the opposite direction from the original
+0.060 proposal. It is the only development improvement in the follow-up
+that keeps all three gates in both samples.
+
+Compare the frozen pair on the reserved games once. Check Blunder and Miss
+recall and Inaccuracy F1 on complete labels separately from the historical
+regression replay. Check the existing 75% agreement floor on the calibration
+game. Keep grading-14 if a gate falls. No tuning on any of these samples.

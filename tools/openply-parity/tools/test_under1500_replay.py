@@ -38,3 +38,37 @@ class ReturnedRunTests(unittest.TestCase):
                     replay.validate_cases(meta, bad, reviews, games)
             with self.assertRaises(ValueError):
                 replay.validate_cases(meta, cases, list(reviews[:1]), games)
+
+    def test_only_the_frozen_pair_can_run_on_the_exact_test_split(self):
+        self.assertEqual(list(replay.FINAL), ["grading-14", "good_045"])
+        self.assertEqual(replay.FINAL["good_045"], {
+            **replay.grading.BASELINE, "good_max_ep": .045, "brilliant_max_loss_ep": .05,
+        })
+        dev = data.Review("complete", "dev", "1", (700, 800), ["e2e4"], "", {1: "best"})
+        test = data.Review("complete", "test", "2", (900, 850), ["d2d4"], "", {1: "good"})
+        source = [dev, test]
+        reserved = {"name": test.name}
+        joined = replay.test_cases([reserved], source)
+        self.assertEqual(joined, [{"name": test.name, "labels": test.labels}])
+        self.assertNotIn("labels", reserved)
+        for group in ([], [reserved, reserved], [{"name": dev.name}]):
+            with self.assertRaisesRegex(ValueError, "reserved"):
+                replay.test_cases(group, source)
+
+    @patch.object(replay.grading, "predict")
+    def test_trace_keeps_partial_changes_out_of_the_gate_counts(self, predict):
+        cases = [dict(name=p, panel=p, labels={1: "inaccuracy"}, game={}, evals={})
+                 for p in ("complete", "partial")]
+        predict.side_effect = [
+            {(c["name"], 1): dict(expected="inaccuracy", predicted=grade, rating=780)
+             for c in cases} for grade in ("good", "inaccuracy")
+        ]
+        with patch("builtins.print"):
+            results = replay.runner.score_panels(cases, replay.FINAL, trace=True)
+        self.assertEqual(predict.call_count, 2)
+        r = results["good_045"]
+        self.assertEqual(r["complete"]["total"], 1)
+        self.assertEqual(r["partial"]["marked"], 1)
+        self.assertEqual([x["panel"] for x in r["changed_plies"]], ["complete", "partial"])
+        self.assertTrue(all(x["before"] == "good" and x["after"] == "inaccuracy"
+                            for x in r["changed_plies"]))

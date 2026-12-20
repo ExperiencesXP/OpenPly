@@ -24,6 +24,12 @@ PROBES = {
     "good_045": {**grading.BASELINE, "good_max_ep": .045},
 }
 
+# Freeze one independent change. The Brilliant eligibility ceiling stays at 0.05.
+FINAL = {
+    "grading-14": grading.BASELINE,
+    "good_045": {**grading.BASELINE, "good_max_ep": .045, "brilliant_max_loss_ep": .05},
+}
+
 
 def read_archive(path):
     with zipfile.ZipFile(path) as archive:
@@ -67,8 +73,30 @@ def development(cases, original):
     if replay != original:
         raise ValueError("Colab development results differ from the local replay")
     prior = json.loads(gzip.decompress(fit_bands.FIXTURE.read_bytes()))["cases"]
-    return dict(colab=replay, probes=runner.score_panels(cases, PROBES), prior_dev=runner.score_panels(prior, PROBES),
+    return dict(colab=replay, probes=runner.score_panels(cases, PROBES, trace=True),
+                prior_dev=runner.score_panels(prior, PROBES, trace=True),
                 prior_sha256=data.sha(fit_bands.FIXTURE.read_bytes()))
+
+
+def test_cases(cases, reviews):
+    labels = {r.name: r.labels for r in reviews if r.split == "test"}
+    if len(cases) != len(labels) or {c["name"] for c in cases} != labels.keys():
+        raise ValueError("test cases must match the complete reserved split")
+    return [dict(c, labels=labels[c["name"]]) for c in cases]
+
+
+def final(cases, reviews):
+    """No fitting, sweep or command-line overrides on these games."""
+    test = runner.score_panels(test_cases(cases, reviews), FINAL, trace=True)
+    historical = fit_bands.ROOT / "spec/grading/obf-heldout-games.json.gz"
+    prior = json.loads(gzip.decompress(historical.read_bytes()))["cases"]
+    calibration = fit_bands.ROOT / "spec/parity"
+    before = grading.predict(calibration, FINAL["grading-14"])
+    after = grading.predict(calibration, FINAL["good_045"])
+    return dict(test=test, historical=runner.score_panels(prior, FINAL, trace=True),
+                historical_sha256=data.sha(historical.read_bytes()),
+                calibration={"grading-14": grading.compare(before, before),
+                             "good_045": grading.compare(before, after)})
 
 
 def main():
@@ -76,11 +104,12 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--cache", type=Path, required=True, help="Pinned source downloads")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--final", action="store_true", help="Only the frozen pair on reserved games and regressions")
     args = parser.parse_args()
     meta, cases, original = read_archive(args.archive)
     reviews = data.load(args.cache)
     validate_cases(meta, cases, reviews, data.import_games(reviews))
-    results = development(cases["dev"], original)
+    results = final(cases["test"], reviews) if args.final else development(cases["dev"], original)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(runner.encode(dict(run=meta, results=results)) + b"\n")
 

@@ -107,7 +107,7 @@ def score_development(cases):
     return score_panels(cases, grading.settings_by_trial())
 
 
-def score_panels(cases, trials):
+def score_panels(cases, trials, *, trace=False):
     """Use the same paired scoring for returned evidence and the original Colab run."""
     if next(iter(trials)) != "grading-14" or trials["grading-14"] != grading.BASELINE:
         raise ValueError("first setting must be grading-14")
@@ -129,6 +129,14 @@ def score_panels(cases, trials):
             results[trial] = dict(settings=settings, complete=report)
             if marks:
                 results[trial]["partial"] = marked_only(grading.compare(marks, partial))
+            if trace:
+                results[trial]["changed_plies"] = [
+                    dict(case=key[0], ply=key[1], reference=row["expected"],
+                         panel="complete" if key in full else "partial",
+                         before=old[key]["predicted"], after=row["predicted"])
+                    for old, new in ((base, full), (marks, partial))
+                    for key, row in new.items() if old[key]["predicted"] != row["predicted"]
+                ]
             print(trial, report["matched"], "/", report["total"], report["gates"], flush=True)
         return results
 
