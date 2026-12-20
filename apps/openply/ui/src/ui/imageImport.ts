@@ -36,32 +36,63 @@ function surface(width: number, height: number): CanvasRenderingContext2D {
   return ctx;
 }
 
+const merida = import.meta.glob<string>('../assets/pieces/merida/*.svg', {
+  eager: true, query: '?url', import: 'default',
+});
+const sizes = [48, 41];
+const styles = [PIECES, Object.fromEntries([...LABELS].slice(1).map(piece => {
+  const name = (piece === piece.toUpperCase() ? 'w' : 'b') + piece.toUpperCase();
+  return [piece, merida[`../assets/pieces/merida/${name}.svg`]];
+}))];
+
 // Template distance catches unfamiliar shapes even when softmax is confident.
 // The same templates provide a conservative fallback on webviews without WASM.
 async function templates(): Promise<Float32Array> {
   const ctx = surface(384, 384);
   ctx.fillStyle = '#aaa';
   ctx.fillRect(0, 0, 384, 384);
-  await Promise.all([...LABELS].slice(1).map(async (piece, i) => {
+  // Pack four variants into one board, leaving each empty reference blank.
+  await Promise.all(styles.flatMap((style, s) => [...LABELS].slice(1).map(async (piece, i) => {
     const img = new Image();
-    img.src = PIECES[piece];
+    img.src = style[piece];
     await img.decode();
-    ctx.drawImage(img, (i + 1) % 8 * 48, Math.floor((i + 1) / 8) * 48, 48, 48);
-  }));
+    sizes.forEach((size, k) => {
+      const index = (s * sizes.length + k) * LABELS.length + i + 1;
+      const inset = (48 - size) / 2;
+      ctx.drawImage(img, index % 8 * 48 + inset, Math.floor(index / 8) * 48 + inset, size, size);
+    });
+  })));
   return tileFeatures(ctx.getImageData(0, 0, 384, 384), { x: 0, y: 0, size: 384 });
 }
 
 function match(features: Float32Array, reference: Float32Array, guesses: Guess[] | null): Guess[] {
   return Array.from({ length: 64 }, (_, i) => {
     const distances = [...LABELS].map((piece, index) => {
-      let error = 0;
-      for (let j = 0; j < 256; j++) error += (features[i * 256 + j] - reference[index * 256 + j]) ** 2;
-      return { piece, error: error / 256 };
+      // Minimise across variants before choosing the runner-up so the
+      // alternative is always a different piece.
+      let error = Infinity;
+      for (let variant = 0; variant < styles.length * sizes.length; variant++) {
+        const start = (variant * LABELS.length + index) * 256;
+        // An edge displaced by two screenshot pixels can move a small
+        // piece by one feature cell. Compare the same inner 14×14 at
+        // each alignment, excluding grid lines and corner labels.
+        for (const shift of [-17, -16, -15, -1, 0, 1, 15, 16, 17]) {
+          let sum = 0;
+          for (let y = 1; y < 15 && sum < error; y++) {
+            for (let j = y * 16 + 1; j < y * 16 + 15; j++) {
+              sum += (features[i * 256 + j] - reference[start + j + shift]) ** 2;
+            }
+          }
+          error = Math.min(sum, error);
+        }
+      }
+      return { piece, error: error / (14 * 14) };
     }).sort((a, b) => a.error - b.error);
     const [best, next] = distances;
     const guess = guesses?.[i];
     const uncertain = best.error > (best.piece === '.' ? 0.012 : 0.065) || next.error < best.error * 1.25;
-    if (!guess) return { piece: best.piece, alternative: next.piece, uncertain };
+    // Without a classifier to corroborate a match, flag looser fits.
+    if (!guess) return { piece: best.piece, alternative: next.piece, uncertain: uncertain || best.error > 0.04 };
     if (guess.piece !== best.piece) return { ...guess, alternative: best.piece, uncertain: true };
     return { ...guess, uncertain: uncertain || guess.uncertain };
   });

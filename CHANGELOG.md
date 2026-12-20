@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Stockfish versions:** Install any supported Stockfish release (19, 18, 17.1, 17, 16.1, 16)
+  in one click from Settings → Engine, or switch between installed releases without downloading
+  again. Automatic setup now installs Stockfish 19, using its universal builds, which add arm64
+  Windows and Linux. Releases published after an OpenPly build (Stockfish 20 and later) are found
+  through GitHub. Each is verified against GitHub's published SHA-256, and its executable digest
+  is recorded at install.
+
 ### Changed
 - **Move grades closer to Chess.com (`openply-grading-15`):** Refit the Excellent (0.03), Good
   (0.06) and Mistake (0.32) edges, the classification curve and an 8 cp Best tolerance on

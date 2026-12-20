@@ -67,7 +67,7 @@ export class Shell {
     private readonly host: HTMLElement,
     readonly source: AppSource,
   ) {
-    this.installer = new EngineInstaller(source, () => this.renderInstaller());
+    this.installer = new EngineInstaller(source, () => this.renderInstaller(), () => this.engine?.path);
     this.live = new LiveModel(source);
     this.queue = new QueueModel(source, this.live);
     this.accounts = new AccountsModel(source);
@@ -170,7 +170,7 @@ export class Shell {
       saveExplorerToken: async (token) => this.review.ctl.updateSettings({ lichess_explorer_token: token }),
     });
     this.settings = new SettingsView(this.view('settings'), {
-      installHtml: () => this.installer.html(),
+      installHtml: (layout) => this.installer.html(layout),
       engineChanged: () => void this.refreshEngine(),
       source,
       ctl: this.review.ctl,
@@ -371,23 +371,34 @@ export class Shell {
   /* ------------------------------------------------------------------ engine */
 
   private renderInstaller(): void {
-    const html = this.installer.html();
-    this.library.showEngineSetup(this.engine && engineHealth(this.engine) === 'missing' ? html : '');
+    const missing = !!this.engine && engineHealth(this.engine) === 'missing';
+    const library = this.host.querySelector<HTMLElement>('.lib-engine-setup [data-engine-install]');
+    const keepOpen = (slot: HTMLElement | null, render: () => void) => {
+      // Progress re-renders the slot; keep "Other versions" open while it does.
+      const open = !!slot?.querySelector('details[open]');
+      render();
+      if (open) slot?.querySelector('details')?.setAttribute('open', '');
+    };
+    keepOpen(library, () => this.library.showEngineSetup(missing ? this.installer.html() : ''));
     for (const slot of this.host.querySelectorAll<HTMLElement>('#engPop [data-engine-install], #view-settings [data-engine-install]')) {
-      slot.innerHTML = html;
+      keepOpen(slot, () => {
+        slot.innerHTML = this.installer.html(slot.dataset['engineInstall'] === 'full' ? 'full' : 'compact');
+      });
     }
   }
 
   private installEngine = async (event: Event): Promise<void> => {
-    if (!(event.target as HTMLElement).closest('[data-install-stockfish]')) return;
-    const status = await this.installer.install();
+    const button = (event.target as HTMLElement).closest<HTMLElement>('[data-install-stockfish]');
+    if (!button) return;
+    const status = await this.installer.install(button.dataset['version']);
     if (!status) return;
     // The command has already persisted the path. Subsequent settings saves must retain it.
     const store = this.review.store;
     store.set({ settings: { ...store.state.settings, engine_path: status.path } });
     this.engine = status;
     this.settings.showInstalledEngine(status);
-    this.review.ctl.toast('Stockfish 18 is ready for analysis.');
+    this.review.ctl.toast(`${status.name ?? 'Stockfish'} is ready for analysis.`);
+    this.renderInstaller();
     await this.refreshEngine();
   };
 

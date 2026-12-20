@@ -186,11 +186,23 @@ export interface EngineCandidate {
 }
 
 export interface ManagedEngineBuild {
+  version: string;
   id: string;
   url: string;
   member: string;
   archive_sha256: string;
-  binary_sha256: string;
+  /** Absent for a release discovered after this OpenPly build until it is installed. */
+  binary_sha256: string | null;
+}
+
+/** An official Stockfish release with builds for this machine, fastest first. */
+export interface StockfishRelease {
+  version: string;
+  /** Digests compiled into OpenPly; otherwise discovered on GitHub after this build. */
+  pinned: boolean;
+  builds: ManagedEngineBuild[];
+  /** The managed executable when this release is installed. */
+  installed: string | null;
 }
 
 export interface EngineInstallProgress {
@@ -473,8 +485,10 @@ export interface AppSource extends ReviewSource {
   resumeAnalysis(): Promise<void>;
   analysisQueue(): Promise<QueueSnapshot>;
   engineStatus(): Promise<EngineStatus>;
-  managedEngineBuilds?(): Promise<ManagedEngineBuild[]>;
-  installStockfish?(buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
+  /** Installable Stockfish releases, newest first. */
+  stockfishReleases?(): Promise<StockfishRelease[]>;
+  /** Install a release, or switch to it when it is already installed. */
+  installStockfish?(version: string, buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
   pickEngineFile?(): Promise<string | null>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;

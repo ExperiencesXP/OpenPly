@@ -81,6 +81,13 @@ try {
   await page.reload();
   await page.goto(base + '#/analysis');
   await page.click('[data-an=editBoard]');
+  const merida = page.waitForEvent('filechooser');
+  await page.click('[data-be=image]');
+  await (await merida).setFiles('fixtures/board-merida.png');
+  await ready();
+  assert.match(await page.locator('#beStatus').innerText(), /templates/);
+  assert.equal(await fen(), 'r1bqk2r/pppp1ppp/2n2n2/4p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w - - 0 1');
+
   const tile = PNG.sync.read(await readFile('fixtures/board-empty.png'));
   for (let y = 101; y < 115; y++) {
     for (let x = 81; x < 87; x++) tile.data.set([0, 0, 0, 255], (y * tile.width + x) * 4);

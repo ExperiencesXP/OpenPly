@@ -16,6 +16,7 @@ file to match.
 | What | Where | Source | Licence |
 | --- | --- | --- | --- |
 | cburnett chess pieces (Colin M.L. Burnett) | `apps/openply/ui/src/assets/pieces/cburnett/` | lichess (`public/piece/cburnett` in lichess-org/lila) | GPL-2.0-or-later (author tri-licensed GPLv2+/BSD/GFDL; OpenPly uses the GPLv2+ terms). See the [LICENSE.md](apps/openply/ui/src/assets/pieces/cburnett/LICENSE.md) there. |
+| Merida chess pieces (Armando Hernandez Marroquin) | `apps/openply/ui/src/assets/pieces/merida/` | Lichess, for board recognition training, fixtures and template matching | GPL-2.0-or-later. See [source and licence](apps/openply/ui/src/assets/pieces/merida/LICENSE.md). |
 | Chess opening names (ECO, name, line) | `crates/openply-analysis/data/openings/` | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) at commit `48a8c0e7` | CC0-1.0. See [COPYING.txt](crates/openply-analysis/data/openings/COPYING.txt) and [PROVENANCE.md](crates/openply-analysis/data/openings/PROVENANCE.md). |
 | Starter puzzle set (300 rows) | `crates/openply-puzzles/data/lichess-starter.csv` | [Lichess puzzle database](https://database.lichess.org/#puzzles) | CC0-1.0 ("Database exports are released under the Creative Commons CC0 license") |
 
@@ -88,9 +89,9 @@ cargo metadata --format-version 1 --locked \
   are Apache-2.0. Piper voices follow each voice's model card; for example, `en_US-ryan-high` voice
   data is CC BY-NC-SA 4.0 (non-commercial), while `ljspeech` and `cori` are public domain.
 - **Lichess puzzle database (full).** This is downloaded when you import it. It is CC0-1.0.
-- **Chess engines.** OpenPly can download [Stockfish 18](https://github.com/official-stockfish/Stockfish/releases/tag/sf_18)
-  directly from the Stockfish project on request. [Stockfish source and licence](https://github.com/official-stockfish/Stockfish/tree/sf_18)
-  are available under GPL-3.0. Engines run as separate UCI processes under their own licences.
+- **Chess engines.** OpenPly can download official [Stockfish releases](https://github.com/official-stockfish/Stockfish/releases)
+  directly from the Stockfish project on request. [Stockfish source and licence](https://github.com/official-stockfish/Stockfish)
+  are available under GPL-3.0, and each release archive includes its source. Engines run as separate UCI processes under their own licences.
 
 ## Repository test data (not shipped in the app)
 
