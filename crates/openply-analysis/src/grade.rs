@@ -200,8 +200,8 @@ pub fn tie_refused_with(before: Score, after: Score, tuning: &GradeTuning) -> bo
 
 /// Class of a move that walks into a forced mate from a centipawn score. From a position that was
 /// not lost it is a `Blunder`: the move created the mate, it did not merely miss something (rules
-/// `openply-grading-9`; chess.com labels most of these Miss, which reads a self-inflicted loss as
-/// a missed chance). From a lost one (`openply-grading-6`, fitted on chess.com's own labels,
+/// `openply-grading-9`; chess.com labels these Blunder too: the open-brilly-finder table that once
+/// suggested Miss has the two labels exchanged, see `spec/grading/README.md`). From a lost one (`openply-grading-6`, fitted on chess.com's own labels,
 /// `docs/review-spec.md` section 3.7) a mate in `mate_short_moves` or fewer is a `Mistake`, a
 /// longer one an `Inaccuracy`, and from deep in the lost zone only a `Good`. A mate the mover had
 /// and walks into the other side's is a `Blunder`.
@@ -553,8 +553,8 @@ fn changes_outcome_band(facts: &MoveFacts, t: &GradeTuning) -> bool {
 ///
 /// A move that fails any of these is graded by its loss: collapsing a sound position, hanging a
 /// piece or walking into mate is a Blunder, not a Miss. (`openply-grading-6` through `-8` called
-/// every collapse into a losing position a Miss, matching chess.com's labels; most of those are
-/// blunders.)
+/// every collapse into a losing position a Miss, fitted on open-brilly-finder labels that have
+/// Miss and Blunder exchanged; with the names corrected, chess.com calls those Blunders too.)
 fn is_miss(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     if facts.is_engine_best || loss <= t.miss_min_loss_ep + EDGE_EPS {
         return false;

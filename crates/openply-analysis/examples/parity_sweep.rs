@@ -71,8 +71,12 @@ struct MoveFactsInput {
     engine_best: bool,
     recapture: bool,
     rating: Option<u16>,
-    prev_loss_inputs: Option<(Score, Score, bool)>,
+    prev_loss_inputs: Option<PrevMove>,
 }
+
+/// The opponent's previous move: its best and played scores (the opponent's view), whether it was
+/// the engine's move, and the opponent's rating.
+type PrevMove = (Score, Score, bool, Option<u16>);
 
 #[derive(Default, Clone)]
 struct Tally {
@@ -320,6 +324,19 @@ fn table_score(cp: &str, mate: &str, mover_sign: i32, before: bool) -> Option<Sc
     Some(Score::Cp((cp as i32) * mover_sign))
 }
 
+/// The chess.com class a label-table row really carries. open-brilly-finder decodes Game Review's
+/// numeric class with a table in the UI's order (9 = miss, 10 = blunder), but chess.com's own
+/// labels show the two codes the other way round: the table's "miss" rows walk into mate from
+/// equal positions and its "blunder" rows throw away forced mates (spec/grading/README.md,
+/// "Miss and Blunder in open-brilly-finder"). Every other class is used as published.
+fn chesscom_class(label: &str) -> &str {
+    match label {
+        "miss" => "blunder",
+        "blunder" => "miss",
+        other => other,
+    }
+}
+
 fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
     let raw = if path.extension().is_some_and(|e| e == "gz") {
         let output = Command::new("gzip")
@@ -361,8 +378,8 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
     );
 
     let mut rows = Vec::new();
-    // previous ply of the same game: (uci, was_capture, before, after) for recapture + opponent loss
-    let mut previous: Option<(String, u32, String, bool, Score, Score, bool)> = None;
+    // previous ply of the same game: (game, ply, uci, was_capture, move) for recapture + opponent loss
+    let mut previous: Option<(String, u32, String, bool, PrevMove)> = None;
     for line in lines {
         let f = split_csv(line);
         if f.len() <= c_cap.max(c_elo) {
@@ -388,16 +405,17 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
             && prev.is_some_and(|(_, _, uci, was_capture, ..)| {
                 *was_capture && uci.get(2..4) == f[c_uci].get(2..4)
             });
-        let prev_loss_inputs = prev.map(|(_, _, _, _, b, a, best)| (*b, *a, *best));
+        let prev_loss_inputs = prev.map(|(.., inputs)| *inputs);
+        let rating = f[c_elo].parse().ok();
         rows.push(TableRow {
             game_hash: fnv(&f[c_game]),
-            label: f[c_label].clone(),
+            label: chesscom_class(&f[c_label]).to_owned(),
             facts: MoveFactsInput {
                 before,
                 after,
                 engine_best,
                 recapture,
-                rating: f[c_elo].parse().ok(),
+                rating,
                 prev_loss_inputs,
             },
         });
@@ -406,9 +424,7 @@ fn load_table(path: &Path) -> Result<Vec<TableRow>, String> {
             ply,
             f[c_uci].clone(),
             capture,
-            before,
-            after,
-            engine_best,
+            (before, after, engine_best, rating),
         ));
     }
     Ok(rows)
@@ -429,13 +445,21 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
     let rating = row.rating;
     let ep = |score: Score| tuning.expected_points(score, rating);
     let (ep_before, ep_after) = (ep(row.before), ep(row.after));
-    let opponent_prev_loss = row.prev_loss_inputs.map_or(0.0, |(b, a, best)| {
+    // What the opponent's move cost the opponent, in the opponent's own view and on the opponent's
+    // rating curve, as grade_game computes it.
+    let opponent_prev_loss = row.prev_loss_inputs.map_or(0.0, |(b, a, best, elo)| {
         if best {
             0.0
         } else {
-            grade::ep_loss(ep(b.negate()), ep(a.negate()))
+            let ep = |score: Score| tuning.expected_points(score, elo);
+            grade::ep_loss(ep(b), ep(a))
         }
     });
+    // As grade_game: a forced mate or a decisive advantage was there and the move let it go.
+    let forced_win_available =
+        matches!(row.before, Score::Mate(m) if m > 0) || ep_before >= tuning.decisive_ep;
+    let missed_forced_win =
+        forced_win_available && !row.engine_best && ep_after < tuning.missed_win_ep_after;
     MoveFacts {
         legal_moves: 20,
         in_check: false,
@@ -453,7 +477,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         capture_gain: 0,
         decoy: false,
         opponent_prev_loss,
-        missed_forced_win: false,
+        missed_forced_win,
         rating,
     }
 }

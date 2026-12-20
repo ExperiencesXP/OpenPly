@@ -463,8 +463,12 @@ was a Miss, and so was walking into mate from a position that was not lost. That
 (Miss recall 72.5 %), but it named blunders as misses: in the owner's game, 20.Qe3 from a winning
 position allowed Qh2# and was labelled Miss, with the coach saying only that it "falls short of
 what the engine found". chess.com's own definition is narrower: "fail to capitalize on your
-opponent's mistake" (R3 §1.2). Its labels do not follow it (72 % of its Misses follow no opponent
-error), so `grading-9` follows the definition, not the labels.
+opponent's mistake" (R3 §1.2). The labels seemed not to follow it (72 % of the table's Misses
+follow no opponent error), so `grading-9` follows the definition. That gap was a decoding error:
+the open-brilly-finder table has Miss and Blunder exchanged (`spec/grading/README.md`, "Miss and
+Blunder in open-brilly-finder"). With the names corrected, chess.com's labels agree with
+`grading-9`, and every Miss or Blunder count quoted from the table in §3.5 and §3.7 reads with the
+two classes swapped.
 
 A Miss is an omission, never a fresh error. All of these hold (`grade::is_miss`):
 
@@ -481,11 +485,14 @@ Everything else is graded by its loss band. A collapse with nothing to miss, a m
 more than the gift (equal → opponent's error → you hang a piece and stand worse than before), and
 any mate walked into from a position that was not lost are Blunders (or Mistakes, by size).
 `miss_on_missed_win` (off) also counts a thrown-away decisive advantage without a forced mate as a
-chance; chess.com labels those Blunders and so does OpenPly by default.
+chance. On the corrected label table it does not help (89.59 % training agreement either way at
+every `decisive_ep` 0.80-0.95 and `missed_win_ep_after` 0.60-0.80 tried): chess.com labels most of
+those drops Mistake, so it stays off.
 
 Effect on parity: the committed chess.com game is unchanged (45/61; its one chess.com Miss was
-already graded Mistake). The chess.com label table (§3.7) has not been re-run; since most of its
-Misses follow no opponent error, expect most of them to grade Blunder now, by design.
+already graded Mistake). On the corrected label table (`parity_sweep --obf`, 2026-12-19, which
+also fixed the sweep's opponent loss, previously always 0), `grading-13` agrees on 89.59 % of
+training and 89.95 % of held-out moves; Miss recall is 47.1 % and Blunder 81.4 % on training.
 
 The coach follows the class: a Miss names the chance (the mate, or that the opponent's last move left
 something to punish); a move that allows mate in one names the mate (`this allows Qh2#, which is
