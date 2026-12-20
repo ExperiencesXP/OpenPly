@@ -4,7 +4,7 @@ import { decodeScores, type Guess } from './boardRecognition';
 
 // tools/train-board.py builds this asset. The desktop package serves the same
 // immutable file offline that the browser downloads from its own origin.
-const SHA256 = 'f85cdd218aec5434bafb619ce07cf9ff3bceab47197e388e72e480d754a60559';
+const SHA256 = '86ce7a83c6cd103c358ce45a3777c9b8d59896501836800bcb2159647c80bbe0';
 
 export async function verifyModel(bytes: ArrayBuffer): Promise<void> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));

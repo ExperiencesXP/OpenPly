@@ -7,8 +7,25 @@ import { parseEditorFen, validateEditor } from './boardEditor';
 import { START_FEN } from './analysisTree';
 
 function fixture(name: string): Pixels {
-  const { width, height, data } = PNG.sync.read(readFileSync(`fixtures/${name}.png`));
+  const { width, height, data } = PNG.sync.read(readFileSync(name));
   return { width, height, data: new Uint8ClampedArray(data) };
+}
+
+async function recognise(image: Pixels) {
+  const crop = detectBoard(image);
+  expect(crop).not.toBeNull();
+  const bytes = new Uint8Array(readFileSync('src/assets/board.onnx'));
+  await verifyModel(bytes.buffer);
+  const ort = await import('onnxruntime-web/wasm');
+  ort.env.wasm.numThreads = 1;
+  const session = await ort.InferenceSession.create(bytes);
+  try {
+    const tiles = new ort.Tensor('float32', tileFeatures(image, crop!), [64, 256]);
+    const squares = decodeScores((await session.run({ tiles })).scores.data as Float32Array);
+    return { squares, flipped: blackAtBottom(squares), fallback: false };
+  } finally {
+    await session.release();
+  }
 }
 
 describe('local board recognition', () => {
@@ -19,8 +36,17 @@ describe('local board recognition', () => {
     await expect(verifyModel(new ArrayBuffer(16))).rejects.toThrow('checksum');
   });
 
+  it('rejects a seven-file crop even with a strong border beside it', () => {
+    const image = fixture('fixtures/board-empty.png');
+    for (let y = 0; y < image.height; y++) {
+      const row = y * image.width * 4;
+      image.data.fill(0, row, row + 24 * 4);
+    }
+    expect(detectBoard(image)).toBeNull();
+  });
+
   it('finds a board inside a larger PNG and runs the pinned ONNX classifier', async () => {
-    const image = fixture('board-start');
+    const image = fixture('fixtures/board-start.png');
     // A blue analysis arrow crossing d3 above the pawn. Round-trip the
     // annotated fixture through PNG too, like a pasted board screenshot.
     const png = new PNG({ width: image.width, height: image.height });
@@ -33,27 +59,33 @@ describe('local board recognition', () => {
     image.data.set(PNG.sync.read(PNG.sync.write(png)).data);
     const crop = detectBoard(image);
     expect(crop).toEqual({ x: 43, y: 29, size: 384 });
-    const bytes = new Uint8Array(readFileSync('src/assets/board.onnx'));
-    await verifyModel(bytes.buffer);
-    const ort = await import('onnxruntime-web/wasm');
-    ort.env.wasm.numThreads = 1;
-    const session = await ort.InferenceSession.create(bytes);
-    try {
-      const tiles = new ort.Tensor('float32', tileFeatures(image, crop!), [64, 256]);
-      const squares = decodeScores((await session.run({ tiles })).scores.data as Float32Array);
-      const position = { squares, flipped: blackAtBottom(squares), fallback: false };
-      const expected = START_FEN.replace('KQkq', '-');
-      expect(recognisedFen(position)).toBe(expected);
-      expect(validateEditor(parseEditorFen(expected)!)).toEqual([]);
-      squares.reverse();
-      expect(recognisedFen({ ...position, flipped: blackAtBottom(squares) })).toBe(expected);
-    } finally {
-      await session.release();
-    }
+    const position = await recognise(image);
+    const expected = START_FEN.replace('KQkq', '-');
+    expect(recognisedFen(position)).toBe(expected);
+    expect(validateEditor(parseEditorFen(expected)!)).toEqual([]);
+    position.squares.reverse();
+    expect(recognisedFen({ ...position, flipped: blackAtBottom(position.squares) })).toBe(expected);
+  });
+
+  // Same position at 192px with rank labels and at 263px with Merida
+  // pieces, nearly equal-luminance squares and JPEG compression.
+  it.each([
+    ['fixtures/board-small.png', false],
+    ['fixtures/board-merida.png', true],
+  ] as const)('reads the full position in %s', async (path, flipped) => {
+    const position = await recognise(fixture(path));
+    expect(position.flipped).toBe(flipped);
+    expect(recognisedFen(position)).toBe('r1bqk2r/pppp1ppp/2n2n2/4p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w - - 0 1');
+  });
+
+  it('ignores clocks, sidebars and highlights in the full Review screenshot', async () => {
+    const position = await recognise(fixture('../../../docs/images/review.png'));
+    expect(position.flipped).toBe(true);
+    expect(recognisedFen(position)).toBe('r6r/p1Q1bkpp/4pp2/5P2/1p6/2P5/PP1P2PP/nNB1qBK1 w - - 0 1');
   });
 
   it('flags ambiguous tiles and preserves illegal positions for correction', () => {
-    const image = fixture('board-empty');
+    const image = fixture('fixtures/board-empty.png');
     expect(detectBoard(image)).toEqual({ x: 0, y: 0, size: 192 });
     const scores = new Float32Array(64 * 13);
     scores[0] = 0.6;
