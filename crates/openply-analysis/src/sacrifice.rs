@@ -204,7 +204,13 @@ fn idea(after: &Chess, offer: &Offer) -> Idea {
     // defender away, which is what makes this a decoy rather than a plain material win.
     let board = after.board();
     let defenders = board.attacks_to(target, taker_color, board.occupied());
-    if defenders == shakmaty::Bitboard::from(offer.from) {
+    if target != offer.square
+        && defenders == shakmaty::Bitboard::from(offer.from)
+        && !accepted
+            .board()
+            .attacks_to(target, taker_color, accepted.board().occupied())
+            .any()
+    {
         return Idea::Decoy {
             piece: offer.role,
             square: offer.square,
@@ -313,6 +319,20 @@ mod tests {
             },
             "the king is pulled off d8, so Qxd8 wins the queen"
         );
+    }
+
+    #[test]
+    fn a_defender_that_still_guards_the_target_has_not_been_drawn_away() {
+        // Bxf3 Rxf3 Rxf7 Rxf7. The rook still guards f7 along the file.
+        let position = pos("7k/R4q2/8/8/5r2/5p2/4B3/R6K w - - 0 1");
+        let s = offered_by(&position, mv(&position, "e2f3")).unwrap();
+        assert!(matches!(
+            s.idea,
+            Idea::Material {
+                target: Square::F7,
+                ..
+            }
+        ));
     }
 
     #[test]

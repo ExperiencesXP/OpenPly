@@ -498,22 +498,58 @@
       "expected_overridden_band": null
     },
     {
-      "name": "brilliant_allowed_at_ninety_five_hundredths",
-      "rationale": "0.95 EP before is the inclusive edge of 'not completely winning'.",
+      "name": "brilliant_only_winning_line",
+      "rationale": "A forced win is available only through the offered piece.",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": true,
-        "ep_before": 0.95,
-        "ep_after": 0.95,
-        "ep_second_best": null,
-        "sacrificed_material": 2,
+        "ep_before": 0.98,
+        "ep_after": 0.98,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 3,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1500
       },
       "expected_class": "brilliant",
       "expected_overridden_band": "best"
+    },
+    {
+      "name": "brilliant_decisive_alternative",
+      "rationale": "The alternative also wins decisively, so the sacrifice is unnecessary.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.98,
+        "ep_after": 0.98,
+        "ep_second_best": 0.97,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "brilliant_single_line_decisive",
+      "rationale": "Without a second line, a decisive score cannot prove the offer was necessary.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.98,
+        "ep_after": 0.98,
+        "ep_second_best": null,
+        "sacrificed_material": 3,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
     },
     {
       "name": "brilliant_refused_when_the_move_ends_losing",

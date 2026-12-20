@@ -76,7 +76,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// while newly created offers keep the near-best tolerance.
 /// `-12`: Book grading follows every position in the bundled lines and their continuations.
 /// `-13`: a missed opportunity can survive one best-play exchange.
-/// `-14`: count promotion material in exchanges and require a piece at risk for Brilliant.
+/// `-14`: count promotion material in exchanges, require a piece at risk and judge an
+/// already-won position by the best line that excludes the played move, even for decoys.
 pub const RULES_VERSION: &str = "openply-grading-14";
 
 /// A game counts as `Complete` when every position with an engine line reached at least this
@@ -589,8 +590,8 @@ fn classification_loss(
 ///
 /// A move that offers nothing statically scores 0 however much the PV appears to lose: the PV is a
 /// truncated line, and a quiet move whose line runs into a lost piece later is not a sacrifice.
-/// A declined decoy with no follow-up is refuted (kjsdiweh's Bxf7+); a decoy with a further
-/// maneuver is alive (Berkcan's Bf7+ followed by Bh4+). The second flag marks the live decoy.
+/// A decline followed by a routine capture can rule out Great. A verified deflection
+/// on acceptance still qualifies for the independent Brilliant test.
 fn sacrifice_facts(
     position: &Chess,
     mv: shakmaty::Move,
@@ -602,10 +603,8 @@ fn sacrifice_facts(
         return (0, false, false);
     };
     let decoy = matches!(offered.idea, sacrifice::Idea::Decoy { .. });
-    // The refutation also discounts material offers, but only a refuted
-    // decoy disqualifies an otherwise Great move.
-    let refuted = sacrifice::decoy_refuted(&offered, pv);
-    let material = if refuted || (offered.preexisting && !engine_choice) {
+    let declined = sacrifice::decoy_refuted(&offered, pv);
+    let material = if (declined && !decoy) || (offered.preexisting && !engine_choice) {
         0
     } else {
         let lost = unrecovered_sacrifice(position, position.turn(), pv);
@@ -615,7 +614,7 @@ fn sacrifice_facts(
             lost.max(offered.material)
         }
     };
-    (material, decoy && refuted, decoy && !refuted)
+    (material, decoy && declined, decoy)
 }
 
 /// What the engine's first choice would have been graded as, had it been played (rules

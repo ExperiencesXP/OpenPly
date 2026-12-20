@@ -70,6 +70,11 @@ a threshold, the precedence or a formula bumps both, and the fixtures change wit
 still passes after a rule change without an edit is evidence that the rule did not change.
 `-14` credits the material created by promotion. Losing the new piece immediately costs
 only the pawn, and a lone pawn offer cannot qualify through a later loss in the engine line.
+Check the best alternative for a decisive win, using PV2 when the move heads PV1 and PV1
+otherwise (also the conservative fallback for a single line). An alternative worth a queen
+(+900 cp on the rating-conditioned curve) or at least 0.95 EP blocks even a decoy.
+The internal targets now credit 8.Bxf7+ for pulling the king off d8 if accepted and grade
+13.Bf7+ Best because 13.Nb5 also wins by a queen. The quoted labels remain unchanged.
 `-13` keeps a missed opportunity alive through one engine-confirmed capture and recapture
 when the original continuation still applies. The opportunity expires after that turn.
 `-11` recognises a pre-existing threat ignored with another piece (Coni35's 17...Bg5 leaves the f5
