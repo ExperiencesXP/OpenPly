@@ -1072,6 +1072,8 @@ mod tests {
         encoder.finish().unwrap()
     }
 
+    // Only the Unix-only release test uses it; without the cfg, Windows fails on dead code.
+    #[cfg(unix)]
     fn archive_fixture(build: &Build, data: &[u8]) -> Vec<u8> {
         match build.extension() {
             "zip" => zip_fixture(&build.member, data),
