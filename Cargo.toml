@@ -54,7 +54,7 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"
 directories = "6"
 regex = "1"
 tempfile = "3"
-zstd = "0.13"
+zstd = "0.14"
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
