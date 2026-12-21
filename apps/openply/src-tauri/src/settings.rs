@@ -59,6 +59,9 @@ pub const KEY_UPDATE_MODE: &str = "updater.mode";
 pub const KEY_UPDATE_BRANCH: &str = "updater.branch";
 /// Opt-in automatic update check when OpenPly starts (off by default).
 pub const KEY_UPDATE_CHECK_ON_STARTUP: &str = "updater.check_on_startup";
+/// Let Branch mode build branches GitHub does not mark protected (off by default; `main` is
+/// always allowed). Building runs the branch's own npm and cargo build scripts on this computer.
+pub const KEY_UPDATE_ALLOW_UNPROTECTED: &str = "updater.allow_unprotected_branches";
 /// Optional custom directory for the updater's managed checkout and build cache.
 pub const KEY_UPDATE_BUILD_DIR: &str = "updater.build_dir";
 /// Optional GitHub token for private Releases or authenticated GitHub API metadata.
@@ -319,6 +322,10 @@ pub struct Settings {
     /// Check for updates automatically when OpenPly starts (off by default).
     #[serde(default)]
     pub update_check_on_startup: Option<bool>,
+    /// Let Branch mode build a branch other than `main` that GitHub does not mark protected (off by
+    /// default). `None` in an incoming payload means "unchanged".
+    #[serde(default)]
+    pub update_allow_unprotected: Option<bool>,
     /// Optional custom directory for the updater's managed git checkout and build cache.
     #[serde(default)]
     pub update_build_dir: Option<String>,
@@ -385,6 +392,7 @@ impl Default for Settings {
             update_mode: Some(UpdateMode::Releases),
             update_branch: Some("main".to_string()),
             update_check_on_startup: Some(false),
+            update_allow_unprotected: Some(false),
             update_build_dir: None,
             update_github_token: None,
             coach_ai_provider: Some(CoachAiProvider::Off),
@@ -435,6 +443,7 @@ impl std::fmt::Debug for Settings {
             .field("update_mode", &self.update_mode)
             .field("update_branch", &self.update_branch)
             .field("update_check_on_startup", &self.update_check_on_startup)
+            .field("update_allow_unprotected", &self.update_allow_unprotected)
             .field("update_build_dir", &self.update_build_dir)
             .field(
                 "update_github_token",
@@ -527,6 +536,8 @@ impl Settings {
         );
         settings.update_check_on_startup =
             Some(read(archive, KEY_UPDATE_CHECK_ON_STARTUP).unwrap_or(false));
+        settings.update_allow_unprotected =
+            Some(read(archive, KEY_UPDATE_ALLOW_UNPROTECTED).unwrap_or(false));
         settings.update_build_dir = read::<String>(archive, KEY_UPDATE_BUILD_DIR)
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty());
@@ -657,6 +668,10 @@ impl Settings {
                 serde_json::to_value(self.update_check_on_startup_enabled())?,
             ),
             (
+                KEY_UPDATE_ALLOW_UNPROTECTED,
+                serde_json::to_value(self.update_allow_unprotected_enabled())?,
+            ),
+            (
                 KEY_UPDATE_BUILD_DIR,
                 serde_json::to_value(&self.update_build_dir)?,
             ),
@@ -778,6 +793,11 @@ impl Settings {
     /// Whether automatic update checks on startup are enabled (default off).
     pub fn update_check_on_startup_enabled(&self) -> bool {
         self.update_check_on_startup.unwrap_or(false)
+    }
+
+    /// Whether Branch mode may build branches GitHub does not mark protected (default off).
+    pub fn update_allow_unprotected_enabled(&self) -> bool {
+        self.update_allow_unprotected.unwrap_or(false)
     }
 }
 
@@ -1234,6 +1254,7 @@ mod tests {
         assert_eq!(default.effective_update_mode(), UpdateMode::Releases);
         assert_eq!(default.effective_update_branch(), "main");
         assert!(!default.update_check_on_startup_enabled());
+        assert!(!default.update_allow_unprotected_enabled());
         assert_eq!(default.update_build_dir, None);
         assert_eq!(default.update_github_token, None);
 
@@ -1241,6 +1262,7 @@ mod tests {
             update_mode: Some(UpdateMode::Branch),
             update_branch: Some("feature/updater".to_string()),
             update_check_on_startup: Some(true),
+            update_allow_unprotected: Some(true),
             update_build_dir: Some("D:/OpenPlyBuild".to_string()),
             update_github_token: Some("ghp_secret_value".to_string()),
             ..Settings::default()
@@ -1251,6 +1273,7 @@ mod tests {
         assert_eq!(loaded.effective_update_mode(), UpdateMode::Branch);
         assert_eq!(loaded.effective_update_branch(), "feature/updater");
         assert!(loaded.update_check_on_startup_enabled());
+        assert!(loaded.update_allow_unprotected_enabled());
         assert_eq!(loaded.update_build_dir.as_deref(), Some("D:/OpenPlyBuild"));
         assert_eq!(
             loaded.update_github_token.as_deref(),

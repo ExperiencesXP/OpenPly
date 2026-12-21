@@ -8,6 +8,7 @@
 
 pub mod analysis;
 pub mod archive;
+pub mod backup;
 pub mod class;
 pub mod engine_profile;
 pub mod envelope;

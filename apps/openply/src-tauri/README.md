@@ -14,6 +14,8 @@ apps/openply/src-tauri/
   src/engine.rs             discovery state + the one engine process (EngineRunner)
   src/bundle.rs             get_bundle in the UI's ReviewBundle shape
   src/settings.rs           settings store (one archive key per field)
+  src/secrets.rs            API keys and tokens in the OS credential store (archive fallback)
+  src/archive_backup.rs     Settings → Backup: archive copies, and restores applied at startup
   src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
   src/deeplink.rs           openply:// parsing (untrusted input)
   src/updater.rs            in-app updater (GitHub Releases and local branch builds)
@@ -91,6 +93,11 @@ staples the `.dmg` itself and checks both with `spctl`, `codesign --verify --dee
 before uploading. DMG names carry the arch token the updater matches (`select_release_asset`). The publish job waits
 for the macOS job when it runs and goes ahead without it when it is skipped.
 
+Both workflows pin every action to a full commit SHA, with the release tag in a trailing comment; Dependabot's
+`github-actions` updates move the SHA and the comment together. Release jobs restore no cache (no `rust-cache`, no npm
+cache), so a cache entry written by another run can never end up in a published or signed installer. Cold builds are
+slower, which is why the Windows and Linux release jobs have 75-minute timeouts.
+
 A manual run (`workflow_dispatch`) builds a tag that already exists on the remote: push the `v*` tag first, then
 start the run with it (or from it). The tag's version must match `Cargo.toml` and `tauri.conf.json`, and it must
 still point at the built commit when the publish job runs. Only a draft release has its assets replaced; the assets of
@@ -99,6 +106,28 @@ publish again.
 
 Every release must ship `SHA256SUMS.txt` (or one `<asset>.sha256` per installer): the in-app updater refuses to
 install a release whose installer it cannot verify, and never installs the running version or an older one.
+
+Release checksums can also be signed with [minisign](https://jedisct1.github.io/minisign/). The public keys the
+updater trusts are compiled in from `tools/release/update-signing-keys.txt`. While that file lists none, releases
+are checked by checksum alone. Once it lists a key, every build made from it installs a release only when
+`SHA256SUMS.txt.minisig` verifies against one of the keys with the trusted comment `openply-release <tag>`, so a
+signed manifest can't be republished under another tag. The publish job then signs with the
+`OPENPLY_MINISIGN_SECRET_KEY` secret (`tools/release/sign-release.sh`) and fails without it. To set up signing:
+
+1. On a trusted computer, run `minisign -G -W -p openply-update.pub -s openply-update.key`. `-W` leaves the key
+   unencrypted, which CI needs. Keep an offline copy of both files.
+2. In GitHub, open Settings → Environments → `release`. Limit it to `v*` tags, then add the contents of
+   `openply-update.key` as the secret `OPENPLY_MINISIGN_SECRET_KEY`.
+3. Add the second line of `openply-update.pub` (it starts with `RW`) to `tools/release/update-signing-keys.txt`
+   and release as usual. The updater never installs an older release, so earlier unsigned releases don't matter.
+
+To rotate keys, list the new key next to the old one, switch the secret, and remove the old key a release later.
+
+Branch mode builds a branch on the user's computer, running that branch's npm and cargo build scripts, so it
+builds only `main` and branches GitHub's branches API marks `protected` (`AppUpdater::ensure_branch_buildable`).
+Any other branch needs `updater.allow_unprotected_branches` (Settings → Updates → "Allow unprotected branches");
+when protection can't be confirmed, offline or rate-limited, the build is refused. Protect a branch on GitHub
+before asking testers to build it.
 
 ## Where state lives
 
@@ -109,6 +138,24 @@ on Windows, `OPENPLY_DATA_DIR` overrides it).
 Settings are one key per field in the archive's `settings` table: the UI's `ReviewSettings` fields,
 plus `class_labels`, `accuracy_method`, `engine.path`, `engine.depths` and `link.sealed_live`
 (default `false`).
+
+Secrets are the exception: `coach_ai.api_key`, `updater.github_token` and `lichess.explorer_token`
+live in the OS credential store under the service `org.openply.app`, with the settings key as the
+account (`src/secrets.rs`). `SettingsCache` reads them at startup, moving any value still in the
+archive into the store and clearing it there, and on save writes only the secrets that changed. When
+no store answers within 3 seconds, or `OPENPLY_NO_KEYCHAIN=1` is set, they stay in the archive as
+before and `get_settings` reports `secrets_in_keychain: false`. Unit tests never touch the real
+store (`SecretVault::for_app` keeps them in the archive under `cfg(test)`). Several archives on one
+OS account share the same secrets.
+
+Settings → Backup and restore copies the archive with `VACUUM INTO` from a read-only connection
+(`openply_core::backup`), so a backup is consistent while the app and the link host keep writing.
+A restore never swaps files under an open archive: the chosen file is checked (an intact OpenPly
+archive no newer than this build) and copied to `openply.sqlite.restore`. The next start, before
+anything opens the archive, saves the current archive as `openply-before-restore-<UTC time>.sqlite`
+in the same folder and copies the backup in with SQLite's online backup API, so a failed restore
+leaves the archive as it was. The result stays in `restore-result.json` until dismissed in Settings;
+a staged file that fails is renamed `openply.sqlite.restore-failed` and not retried.
 
 ## The analysis queue
 

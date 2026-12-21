@@ -138,7 +138,7 @@ export function coachAiSection(
     ? 'Off. No language model is ever contacted.'
     : provider === 'ollama'
       ? 'Local. Questions and the verified facts about the position or game (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs and principles) are sent only to the server at the URL below. With the default localhost URL nothing leaves this computer.'
-      : 'Remote. Your question and the verified facts about the position, game or your insights (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is never shown again, never logged and sent only to that endpoint. A pasted key is stored in your local archive.';
+      : `Remote. Your question and the verified facts about the position, game or your insights (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is never shown again, never logged and sent only to that endpoint. ${st.secrets_in_keychain ? 'A pasted key is stored in your system keychain.' : 'A pasted key is stored in your local archive because no system keychain is available.'}`;
   const status = provider !== 'off' && !coachAiConfigured(st)
     ? '<p class="set-hint pad is-wrong">Not ready yet: save a base URL, then discover models and choose a default.</p>'
     : '';

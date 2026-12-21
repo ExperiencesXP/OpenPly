@@ -19,6 +19,28 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   confirmation comes first; running or queued analysis of those games is stopped.
 - **My games filter:** The library's ownership filter now offers "My games" (you played White,
   Black or both sides), the counterpart of "Not my games".
+- **Backup and restore:** Settings → Backup and restore saves a copy of the archive and restores
+  one. A restore is checked first, applied when OpenPly restarts, and keeps a copy of the archive
+  it replaces.
+- **Signed release checksums:** Release builds can sign `SHA256SUMS.txt` with minisign. When
+  OpenPly is built with release signing keys listed, the in-app updater installs only releases
+  whose checksums carry a valid signature for that release's tag.
+
+### Changed
+- **Credentials in the OS keychain:** The Coach AI API key, the updater's GitHub token and the
+  Lichess explorer token are kept in the system credential store (Keychain on macOS, Credential
+  Manager on Windows, the Secret Service on Linux) instead of the archive. Saved values move there
+  at the next start. Where no credential store answers, they stay in the archive as before.
+- **Branch updates:** The updater's Branch mode builds `main` and branches GitHub marks as
+  protected. Other branches need "Allow unprotected branches" in Settings → Updates.
+- **Confirmations:** Deleting games, collections, studies and downloaded puzzles, and leaving a
+  study with unsaved changes, ask in OpenPly's own dialog instead of the system one.
+- **Smaller desktop bundle:** The browser-preview sample data is no longer part of the desktop
+  app's main script.
+
+### Fixed
+- **Startup errors:** When OpenPly cannot start, for example because the archive cannot be
+  opened, it shows a native error dialog with the reason instead of closing silently.
 
 ## [0.2.0-1] - 2026-12-20
 

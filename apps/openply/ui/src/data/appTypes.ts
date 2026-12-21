@@ -322,6 +322,34 @@ export interface LinkBrowserStatus {
   problem: string | null;
 }
 
+/** A backup written from Settings → Backup. */
+export interface BackupSaved {
+  path: string;
+  bytes: number;
+}
+
+/** What a backup file holds. */
+export interface BackupInfo {
+  schema_version: number;
+  games: number;
+}
+
+/** The outcome of the last restore, shown until dismissed. */
+export interface RestoreResult {
+  ok: boolean;
+  at_ms: number;
+  games: number | null;
+  /** The archive as it was before the restore. */
+  safety_copy: string | null;
+  error: string | null;
+}
+
+export interface ArchiveBackupStatus {
+  /** The backup the next start restores. */
+  restore_pending: BackupInfo | null;
+  last_restore: RestoreResult | null;
+}
+
 export interface LinkHostReport {
   /** The top-level four describe the Firefox registration. */
   installed: boolean;
@@ -492,6 +520,16 @@ export interface AppSource extends ReviewSource {
   /** Install a release, or switch to it when it is already installed. */
   installStockfish?(version: string, buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
   pickEngineFile?(): Promise<string | null>;
+
+  /** Desktop only: save a copy of the archive where the user chooses (null when cancelled). */
+  backupArchive?(): Promise<BackupSaved | null>;
+  /** Desktop only: check a backup the user picks and restore it at the next start (null when cancelled). */
+  stageArchiveRestore?(): Promise<BackupInfo | null>;
+  cancelArchiveRestore?(): Promise<void>;
+  archiveBackupStatus?(): Promise<ArchiveBackupStatus>;
+  dismissRestoreResult?(): Promise<void>;
+  /** Desktop only: restart OpenPly (the promise never settles). */
+  restartApp?(): Promise<void>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
   /** Registers the host for one browser (Firefox when omitted). `extensionId` is the OpenSkak Chromium id. */

@@ -10,10 +10,13 @@
 //! * [`settings`], [`sealed_live`], [`deeplink`]: settings store, the sealed-live opt-in and the
 //!   link parser.
 //! * [`cloud`]: the opt-in Lichess cloud-eval seed for the queue.
+//! * [`archive_backup`]: Settings → Backup, and the restore a start applies before opening the
+//!   archive.
 //!
 //! The app is single-instance: a second launch (including an `openply://` click) focuses the running
 //! window and the link is delivered to the webview as a `deep-link` event.
 
+pub mod archive_backup;
 pub mod bundle;
 pub mod cloud;
 pub mod coach_ai;
@@ -36,6 +39,7 @@ pub mod puzzles;
 pub mod queue;
 pub mod review_tools;
 pub mod sealed_live;
+pub mod secrets;
 pub mod settings;
 #[cfg(test)]
 mod testing;
@@ -146,8 +150,9 @@ pub fn run() {
     let filter = tracing_subscriber::EnvFilter::try_from_env("OPENPLY_LOG")
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,openply_app=debug"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
+    report_startup_panics();
 
-    tauri::Builder::default()
+    let built = tauri::Builder::default()
         // Registered first: the single-instance plugin must see a second launch before anything
         // else does, and it forwards the new arguments to the deep-link plugin itself.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -186,6 +191,8 @@ pub fn run() {
 
             // ---- archive, settings, queue ------------------------------------------------
             let archive_path = commands::archive_path();
+            // A restore chosen in Settings is applied before anything opens the archive.
+            archive_backup::apply_staged_restore(&archive_path, now_ms());
             let (threads, hash_mb) = commands::engine_budget();
             let engine_state = Arc::new(engine::EngineState::new());
             let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
@@ -384,6 +391,12 @@ pub fn run() {
             ipc::stockfish_releases,
             ipc::install_stockfish,
             ipc::pick_engine_file,
+            ipc::backup_archive,
+            ipc::stage_archive_restore,
+            ipc::cancel_archive_restore,
+            ipc::archive_backup_status,
+            ipc::dismiss_restore_result,
+            ipc::restart_app,
             ipc::compare_engines,
             ipc::install_link_host,
             ipc::uninstall_link_host,
@@ -447,15 +460,99 @@ pub fn run() {
             ipc::updater_install_and_restart,
             ipc::take_pending_deep_links,
         ])
-        .run(tauri::generate_context!())
-        .expect("OpenPly could not start");
+        .build(tauri::generate_context!());
+    let app = match built {
+        Ok(app) => app,
+        Err(error) => {
+            tracing::error!(%error, "OpenPly could not start");
+            report_startup_failure(&error.to_string(), &commands::archive_path());
+            std::process::exit(1);
+        }
+    };
+    app.run(|_, event| {
+        if matches!(event, tauri::RunEvent::Ready) {
+            STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
 
     tracing::info!("OpenPly shut down");
+}
+
+/// Set once the window is up and the setup hook has succeeded.
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tauri runs the setup hook inside the event loop and panics when it fails (as it does when the
+/// window can't be created), so a failed start arrives as a panic on the main thread. Show it.
+fn report_startup_panics() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        if STARTED.load(std::sync::atomic::Ordering::Relaxed)
+            || std::thread::current().name() != Some("main")
+        {
+            return;
+        }
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("an unexpected error");
+        report_startup_failure(message, &commands::archive_path());
+        // Unwinding out of the event loop would abort on macOS; the user has been told.
+        std::process::exit(1);
+    }));
+}
+
+/// Release builds on Windows have no console, so without a dialog a failed start (an archive that
+/// can't be opened, a missing WebView2) would show nothing at all.
+fn report_startup_failure(error: &str, archive: &std::path::Path) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("OpenPly could not start")
+        .set_description(startup_failure_message(error, archive))
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+}
+
+fn startup_failure_message(error: &str, archive: &std::path::Path) -> String {
+    let error = error.strip_prefix("Failed to setup app: ").unwrap_or(error);
+    let error = error
+        .strip_prefix("error encountered during setup hook: ")
+        .unwrap_or(error);
+    format!(
+        "{error}\n\nYour games are stored in {}.\n\nIf another program has that file open, close it and start OpenPly again. If this keeps happening, report it at https://github.com/ExperiencesXP/OpenPly/issues and include this message.",
+        archive.display()
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_startup_failure_message_names_the_error_and_the_archive() {
+        let archive = std::path::Path::new("/data/openply.sqlite");
+        let message = startup_failure_message(
+            "error encountered during setup hook: archive: file is not a database",
+            archive,
+        );
+        assert!(
+            message.starts_with("archive: file is not a database\n\n"),
+            "{message}"
+        );
+        assert!(message.contains("/data/openply.sqlite"), "{message}");
+        let message = startup_failure_message(
+            "Failed to setup app: error encountered during setup hook: archive: locked",
+            archive,
+        );
+        assert!(message.starts_with("archive: locked\n\n"), "{message}");
+        let message = startup_failure_message("WebView2 is not installed", archive);
+        assert!(
+            message.starts_with("WebView2 is not installed\n\n"),
+            "{message}"
+        );
+    }
 
     #[test]
     fn now_is_in_unix_milliseconds() {

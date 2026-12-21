@@ -283,6 +283,7 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
   const check = status?.last_check ?? null;
   const matchedCheck = checkMatchesSelection(check, mode, branch) ? check : null;
   const startupOn = settings.update_check_on_startup === true;
+  const unprotectedOn = settings.update_allow_unprotected === true;
   const hasToken = Boolean(settings.update_github_token?.trim());
 
   const modeSeg = `<div class="seg" role="group" aria-label="${tr('updateSettings.updateSource')}">
@@ -317,6 +318,10 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
           <button class="chip-btn" type="button" data-action="listUpdateBranches" ${active || view.loadingBranches ? 'disabled' : ''}>${view.loadingBranches ? '<i class="an-spin"></i>' : icons.gitBranch(14)}<span>${view.loadingBranches ? tr('updateSettings.loading') : tr('updateSettings.listBranches')}</span></button>
         </form>
         ${branchDropdown}
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">${tr('updateSettings.allowUnprotectedBranches')}</span><span class="set-hint">${tr('updateSettings.allowUnprotectedHelp')}</span></div>
+        <button class="switch" role="switch" aria-checked="${unprotectedOn}" aria-label="${tr('updateSettings.allowUnprotectedBranches')}" data-action="toggleSetting" data-key="update_allow_unprotected" ${active ? 'disabled' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></button>
       </div>
       ${prereqsHtml(status?.prerequisites ?? null)}`
     : '';

@@ -11,7 +11,8 @@ import type { LiveModel } from '../state/live';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
 import { emptyLinkState, linkSection, type LinkSectionState } from './linkSettings';
-import { openWarningModal } from './modal';
+import { openConfirmModal, openWarningModal } from './modal';
+import { backupSection, emptyBackupState, type BackupSectionState } from './backupSettings';
 import {
   analysisSection,
   appearanceSection,
@@ -25,7 +26,7 @@ import {
   layersSection,
   voiceSection,
 } from './settings';
-import { updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
+import { formatBytes, updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
 import { addModelPatch, coachAiPatch, coachAiSection, defaultPatch, pinPatch, type CoachModelsState } from './coachAiSettings';
 import { voicePanelKey } from './voiceSettings';
 import { scrollBehavior } from './motion';
@@ -63,6 +64,7 @@ const sections = (): [string, string][] => [
   ['accounts', tr('settings.accounts')],
   ['link', 'Ply Link'],
   ['live', tr('settings.duringGames')],
+  ['backup', tr('settings.backup')],
   ['updates', tr('settings.updates')],
 ];
 
@@ -77,6 +79,7 @@ export class SettingsView {
   private coachAiModels: CoachModelsState | null = null;
   private coachAiModelsTicket = 0;
   private liveError: string | null = null;
+  private backup: BackupSectionState = emptyBackupState();
   private update: UpdateSectionState = {
     status: null,
     branches: [],
@@ -126,6 +129,13 @@ export class SettingsView {
       { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => linkSection(this.link) },
       { id: 'live', title: tr('settings.duringGames'), el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
       {
+        id: 'backup',
+        title: tr('settings.backup'),
+        el: inner('backup'),
+        key: () => JSON.stringify([this.backup, st().secrets_in_keychain]),
+        html: () => backupSection(this.backup, this.backupAvailable(), st().secrets_in_keychain === true),
+      },
+      {
         id: 'updates',
         title: tr('settings.updates'),
         el: inner('updates'),
@@ -134,6 +144,7 @@ export class SettingsView {
           st().update_mode,
           st().update_branch,
           st().update_check_on_startup,
+          st().update_allow_unprotected,
           st().update_build_dir,
           Boolean(st().update_github_token?.trim()),
         ]),
@@ -178,6 +189,7 @@ export class SettingsView {
     void this.refreshEngine();
     void this.refreshLink();
     void this.refreshUpdater();
+    void this.refreshBackup();
     this.render();
     if (route?.section) this.jump(route.section);
   }
@@ -439,6 +451,21 @@ export class SettingsView {
           break;
         case 'readWarning':
           void this.showWarning(false);
+          break;
+        case 'backupArchive':
+          void this.backupArchive();
+          break;
+        case 'restoreArchive':
+          void this.restoreArchive();
+          break;
+        case 'cancelRestore':
+          void this.cancelRestore();
+          break;
+        case 'restartApp':
+          void this.deps.source.restartApp?.();
+          break;
+        case 'dismissRestoreResult':
+          void this.dismissRestoreResult();
           break;
         case 'setUpdateMode': {
           const mode = el.dataset['value'] === 'releases' ? 'releases' : 'branch';
@@ -846,6 +873,73 @@ export class SettingsView {
   dispose(): void {
     this.unlistenUpdater?.();
     this.unlistenUpdater = null;
+  }
+
+  private backupAvailable(): boolean {
+    const source = this.deps.source;
+    return Boolean(source.backupArchive && source.stageArchiveRestore && source.archiveBackupStatus);
+  }
+
+  private async refreshBackup(): Promise<void> {
+    if (!this.backupAvailable()) return;
+    try {
+      const status = await this.deps.source.archiveBackupStatus!();
+      this.backup = { ...this.backup, status };
+    } catch (e) {
+      this.backup = { ...this.backup, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+    }
+    this.render();
+  }
+
+  private async backupArchive(): Promise<void> {
+    this.backup = { ...this.backup, busy: 'backup', msg: null };
+    this.render();
+    try {
+      const saved = await this.deps.source.backupArchive!();
+      const msg = saved ? { ok: true, text: tr('backup.saved', { size: formatBytes(saved.bytes), path: saved.path }) } : null;
+      this.backup = { ...this.backup, busy: null, msg };
+    } catch (e) {
+      this.backup = { ...this.backup, busy: null, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+    }
+    this.render();
+  }
+
+  private async restoreArchive(): Promise<void> {
+    const confirmed = await openConfirmModal({
+      title: tr('backup.confirmTitle'),
+      text: tr('backup.confirmText'),
+      confirmLabel: tr('backup.confirmButton'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    this.backup = { ...this.backup, busy: 'restore', msg: null };
+    this.render();
+    try {
+      await this.deps.source.stageArchiveRestore!();
+      this.backup = { ...this.backup, busy: null };
+    } catch (e) {
+      this.backup = { ...this.backup, busy: null, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+    }
+    await this.refreshBackup();
+  }
+
+  private async cancelRestore(): Promise<void> {
+    try {
+      await this.deps.source.cancelArchiveRestore?.();
+      this.backup = { ...this.backup, msg: { ok: true, text: tr('backup.cancelled') } };
+    } catch (e) {
+      this.backup = { ...this.backup, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+    }
+    await this.refreshBackup();
+  }
+
+  private async dismissRestoreResult(): Promise<void> {
+    try {
+      await this.deps.source.dismissRestoreResult?.();
+    } catch {
+      // Dismissing only hides the notice; it comes back on the next visit.
+    }
+    await this.refreshBackup();
   }
 
   private async refreshLink(): Promise<void> {

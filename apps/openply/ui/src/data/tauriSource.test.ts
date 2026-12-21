@@ -61,4 +61,10 @@ describe('the Coach AI key between the shell and the page', () => {
     expect(settingsForShell({ ...fromShell, coach_ai_api_key: '' }).coach_ai_api_key).toBe('');
     expect(settingsForShell({ ...fromShell, coach_ai_api_key: 'sk-new' }).coach_ai_api_key).toBe('sk-new');
   });
+
+  it('keeps where secrets are stored for the page but never sends it back', () => {
+    const fromShell = settingsFromShell({ ...DEFAULT_SETTINGS, secrets_in_keychain: true });
+    expect(fromShell.secrets_in_keychain).toBe(true);
+    expect('secrets_in_keychain' in settingsForShell(fromShell)).toBe(false);
+  });
 });

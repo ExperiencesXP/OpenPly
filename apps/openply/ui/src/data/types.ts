@@ -362,6 +362,8 @@ export interface ReviewSettings {
   update_branch?: string | null;
   /** Desktop shell only: check for updates automatically on startup (off by default). */
   update_check_on_startup?: boolean | null;
+  /** Desktop shell only: let Branch mode build branches other than `main` that GitHub does not mark protected (off by default). */
+  update_allow_unprotected?: boolean | null;
   /** Desktop shell only: optional custom directory for the updater's managed checkout and build cache. */
   update_build_dir?: string | null;
   /** Desktop shell only: optional GitHub token (only needed for private Releases or API metadata). */
@@ -394,6 +396,11 @@ export interface ReviewSettings {
   coach_ai_api_key?: string | null;
   /** Desktop shell only, read-only: whether a Coach AI API key is saved. */
   has_coach_ai_api_key?: boolean;
+  /**
+   * Desktop shell only, read-only: whether saved keys and tokens are in the system keychain.
+   * `false` means they are in the local archive (no keychain answered).
+   */
+  secrets_in_keychain?: boolean;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */
@@ -447,6 +454,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   update_mode: 'releases',
   update_branch: 'main',
   update_check_on_startup: false,
+  update_allow_unprotected: false,
 };
 
 /* --------------------------------------------------------- principles::lib */
