@@ -497,8 +497,20 @@ fn sha256(path: &Path) -> Result<String, AppError> {
         return Err(AppError::Engine("Invalid Stockfish file or size".into()));
     }
     let mut digest = Sha256::new();
-    io::copy(&mut file, &mut digest)?;
-    Ok(format!("{:x}", digest.finalize()))
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => digest.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(hex(&digest.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn verify(path: &Path, expected: &str) -> Result<(), AppError> {
@@ -1146,7 +1158,7 @@ mod tests {
             }
             .into(),
             archive_sha256: "a".repeat(64),
-            binary_sha256: format!("{:x}", Sha256::digest(binary)),
+            binary_sha256: hex(&Sha256::digest(binary)),
         }
     }
 
@@ -1250,8 +1262,8 @@ mod tests {
     fn fixture(bytes: &[u8]) -> (Build, Vec<u8>) {
         let mut b = pinned("18", "windows", false);
         let archive = zip_fixture(&b.member, bytes);
-        b.archive_sha256 = format!("{:x}", Sha256::digest(&archive));
-        b.binary_sha256 = Some(format!("{:x}", Sha256::digest(bytes)));
+        b.archive_sha256 = hex(&Sha256::digest(&archive));
+        b.binary_sha256 = Some(hex(&Sha256::digest(bytes)));
         (b, archive)
     }
 
@@ -1325,7 +1337,7 @@ mod tests {
         };
         let mut build = Build::new("20", id, extension, "", None);
         let archive = archive_fixture(&build, &engine);
-        build.archive_sha256 = format!("{:x}", Sha256::digest(&archive));
+        build.archive_sha256 = hex(&Sha256::digest(&archive));
 
         let mut corrupt = build.clone();
         corrupt.archive_sha256 = "0".repeat(64);
@@ -1343,10 +1355,7 @@ mod tests {
         let managed = data.canonicalize().unwrap().join(DIRECTORY);
         let receipts = read_receipts(&managed);
         let receipt = &receipts[&build.filename()];
-        assert_eq!(
-            receipt.binary_sha256,
-            format!("{:x}", Sha256::digest(&engine))
-        );
+        assert_eq!(receipt.binary_sha256, hex(&Sha256::digest(&engine)));
         assert_eq!(receipt.archive_sha256, build.archive_sha256);
         engine_path::check_path(&installed.path, data).unwrap();
 
