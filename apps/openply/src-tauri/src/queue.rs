@@ -479,6 +479,24 @@ impl QueueState {
         self.set_status(id, status);
     }
 
+    /// Tell a running job's engine to stop without marking the game cancelled.
+    fn stop(&self, id: &str) {
+        if let Some(cancel) = self.cancels.get(id) {
+            let _ = cancel.send(true);
+        }
+    }
+
+    /// A fresh cancel channel for a job that starts over. `None` when the user cancelled it.
+    fn restart(&mut self, id: &str) -> Option<watch::Receiver<bool>> {
+        if self.status(id) == Some(AnalysisPhase::Cancelled) {
+            return None;
+        }
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        self.cancels.insert(id.to_string(), cancel_tx);
+        self.set_status(id, AnalysisPhase::Running);
+        Some(cancel_rx)
+    }
+
     fn set_plan(&mut self, id: &str, positions: usize, first_rung: usize) {
         if let Some(entry) = self.entries.get_mut(id) {
             entry.positions = positions;
@@ -871,6 +889,9 @@ impl Worker {
         let runner: Arc<dyn Runner> = Arc::from(self.runner);
         let gate = lock(&self.state).pause.clone();
         self.engine.attach_pause(gate.clone());
+        // Jobs restored at startup are queued before the engine scan has found anything to run
+        // them with. Starting now would fail, and forget, every one of them.
+        self.engine.discovery_finished().await;
         let context = Context {
             archive: self.archive,
             events: self.events,
@@ -1038,15 +1059,67 @@ struct Pace {
     last: Option<Instant>,
 }
 
+/// Why a pass could not be stored.
+enum StoreError {
+    /// The game's moves changed in the archive while the job ran.
+    GameChanged,
+    Failed(String),
+}
+
+/// Run one job, starting over when the game itself changed underneath it (an account sync or a
+/// watched PGN completed a truncated copy): results for the old moves are never stored.
 async fn handle_job(
     context: &Context,
     runner: &dyn Runner,
-    job: Job,
+    mut job: Job,
     settings: Settings,
     target: AnalysisDepth,
     progressive: bool,
     max_engines: usize,
 ) {
+    let id = job.id.as_str().to_string();
+    loop {
+        let cancel = job.cancel.clone();
+        let attempt = Job {
+            id: job.id.clone(),
+            cancel,
+        };
+        let changed = run_job(
+            context,
+            runner,
+            attempt,
+            &settings,
+            target,
+            progressive,
+            max_engines,
+        )
+        .await;
+        if !changed {
+            return;
+        }
+        tracing::info!(game = %id, "the game changed during its analysis; starting over");
+        let restarted = lock(&context.state).restart(&id);
+        match restarted {
+            Some(cancel) => job.cancel = cancel,
+            None => {
+                report_cancelled(context, &id, 0, target);
+                return;
+            }
+        }
+    }
+}
+
+/// One attempt at a job. `true` when the game changed meanwhile and the job has to start over;
+/// otherwise the job is finished and its final status reported.
+async fn run_job(
+    context: &Context,
+    runner: &dyn Runner,
+    job: Job,
+    settings: &Settings,
+    target: AnalysisDepth,
+    progressive: bool,
+    max_engines: usize,
+) -> bool {
     let id = job.id.as_str().to_string();
 
     let loaded = {
@@ -1057,7 +1130,7 @@ async fn handle_job(
         Ok(Some(game)) => game,
         Ok(None) => {
             report_failure(context, &id, &format!("game not found: {id}"), Some(target));
-            return;
+            return false;
         }
         Err(error) => {
             report_failure(
@@ -1066,7 +1139,7 @@ async fn handle_job(
                 &format!("archive error: {error}"),
                 Some(target),
             );
-            return;
+            return false;
         }
     };
 
@@ -1074,7 +1147,7 @@ async fn handle_job(
         Ok(fens) => fens,
         Err(error) => {
             report_failure(context, &id, &error.to_string(), Some(target));
-            return;
+            return false;
         }
     };
     let total = fens.len();
@@ -1111,7 +1184,7 @@ async fn handle_job(
             &game,
             &fens,
             &stored,
-            &settings,
+            settings,
         )
         .await;
         let mut merged = crate::cloud::merge_seed(stored, cloud);
@@ -1183,7 +1256,7 @@ async fn handle_job(
                 )
                 .targeted(target),
             );
-            return;
+            return false;
         }
     }
 
@@ -1194,7 +1267,7 @@ async fn handle_job(
 
     let run = Run {
         game: &game,
-        settings: &settings,
+        settings,
         ladder: &ladder,
         offset,
         plan_len: plan.len(),
@@ -1219,11 +1292,20 @@ async fn handle_job(
     tokio::pin!(analyse);
 
     let mut drained = false;
+    // A pass that could not be stored ends the job: stop the engine, but keep the slot until the
+    // runner has let go of it.
+    let mut failure: Option<StoreError> = None;
     let outcome = loop {
         tokio::select! {
             message = progress_rx.recv(), if !drained => {
                 match message {
-                    Some(progress) => on_progress(context, &run, &mut pace, progress).await,
+                    Some(_) if failure.is_some() => {}
+                    Some(progress) => {
+                        failure = on_progress(context, &run, &mut pace, progress).await.err();
+                        if failure.is_some() {
+                            lock(&context.state).stop(&id);
+                        }
+                    }
                     // The runner dropped its sender: stop polling it and wait for the result.
                     None => drained = true,
                 }
@@ -1233,8 +1315,18 @@ async fn handle_job(
     };
 
     // Anything the runner sent before returning is still queued: grade it in order.
-    while let Ok(progress) = progress_rx.try_recv() {
-        on_progress(context, &run, &mut pace, progress).await;
+    while failure.is_none()
+        && let Ok(progress) = progress_rx.try_recv()
+    {
+        failure = on_progress(context, &run, &mut pace, progress).await.err();
+    }
+    match failure {
+        Some(StoreError::GameChanged) => return true,
+        Some(StoreError::Failed(error)) => {
+            report_failure(context, &id, &error, Some(target));
+            return false;
+        }
+        None => {}
     }
 
     match outcome {
@@ -1243,9 +1335,13 @@ async fn handle_job(
                 // Nothing left to search (the seed already covers the target) but nothing stored
                 // yet either: store whatever the runner produced.
                 let depth = stored_depth(&evals);
-                if let Err(error) = store_pass(context, &game, &settings, &evals, depth).await {
-                    report_failure(context, &id, &error, Some(target));
-                    return;
+                match store_pass(context, &game, settings, &evals, depth).await {
+                    Ok(()) => {}
+                    Err(StoreError::GameChanged) => return true,
+                    Err(StoreError::Failed(error)) => {
+                        report_failure(context, &id, &error, Some(target));
+                        return false;
+                    }
                 }
                 context.status(&id, AnalysisPhase::Complete);
                 context.emit(
@@ -1261,7 +1357,7 @@ async fn handle_job(
             } else {
                 // Grades the last pass left on a loss-band boundary get one cold, deeper look
                 // before the job lets go of its slot. Best effort: the passes are stored.
-                recheck_boundaries(
+                let changed = recheck_boundaries(
                     context,
                     runner,
                     &run,
@@ -1270,6 +1366,9 @@ async fn handle_job(
                     recheck_cancel,
                 )
                 .await;
+                if changed {
+                    return true;
+                }
                 // Each pass already announced its status (`mark`); now free the slot with the
                 // last one so the queue moves on.
                 let last = lock(&context.state)
@@ -1284,16 +1383,19 @@ async fn handle_job(
         }
         Err(EngineError::Cancelled) => {
             tracing::info!(game = %id, "analysis cancelled");
-            context.status(&id, AnalysisPhase::Cancelled);
-            context.emit(
-                AnalysisProgress::new(&id, 0, total, 0, AnalysisPhase::Cancelled).targeted(target),
-            );
+            report_cancelled(context, &id, total, target);
         }
         Err(error) => report_failure(context, &id, &error.to_string(), Some(target)),
     }
+    false
 }
 
-async fn on_progress(context: &Context, run: &Run<'_>, pace: &mut Pace, progress: Progress) {
+async fn on_progress(
+    context: &Context,
+    run: &Run<'_>,
+    pace: &mut Pace,
+    progress: Progress,
+) -> Result<(), StoreError> {
     let id = run.game.id.as_str().to_string();
     match progress {
         Progress::Position { pass, index, .. } => {
@@ -1318,21 +1420,18 @@ async fn on_progress(context: &Context, run: &Run<'_>, pace: &mut Pace, progress
             context
                 .local_cache
                 .record(&context.archive, &profile_key, &evals.positions, multipv);
-            match store_pass(context, run.game, run.settings, &evals, depth).await {
-                Ok(()) => {
-                    let complete = pass + 1 >= run.plan_len;
-                    let status = if complete {
-                        AnalysisPhase::Complete
-                    } else {
-                        AnalysisPhase::Partial
-                    };
-                    context.mark(&id, status);
-                    context.emit(run.event(pass, status, depth));
-                }
-                Err(error) => report_failure(context, &id, &error, Some(run.target)),
-            }
+            store_pass(context, run.game, run.settings, &evals, depth).await?;
+            let complete = pass + 1 >= run.plan_len;
+            let status = if complete {
+                AnalysisPhase::Complete
+            } else {
+                AnalysisPhase::Partial
+            };
+            context.mark(&id, status);
+            context.emit(run.event(pass, status, depth));
         }
     }
+    Ok(())
 }
 
 /// Check both sides of borderline grades. Interactive deeper reviews also
@@ -1374,7 +1473,8 @@ fn recheck_indices(
 
 /// The boundary re-check after a run's last pass: re-search the positions behind any grade within
 /// the boundary margin of a cutoff, deeper and with a cleared hash, then grade and store again.
-/// Never fails the job: on an error or a cancel the last pass's stored grades stand.
+/// Never fails the job: on an error or a cancel the last pass's stored grades stand. `true` when
+/// the game changed meanwhile, which makes those grades obsolete too.
 async fn recheck_boundaries(
     context: &Context,
     runner: &dyn Runner,
@@ -1382,13 +1482,13 @@ async fn recheck_boundaries(
     mut evals: GameEvals,
     engine_path: Option<&Path>,
     cancel: watch::Receiver<bool>,
-) {
+) -> bool {
     let Some(last_pass) = run.plan_len.checked_sub(1) else {
-        return;
+        return false;
     };
     let base = run.depth_of(last_pass);
     if base == 0 {
-        return;
+        return false;
     }
     let depth = base + BOUNDARY_RECHECK_EXTRA_DEPTH;
     let multipv = run.multipv_of(last_pass);
@@ -1397,11 +1497,11 @@ async fn recheck_boundaries(
         .ok()
         .flatten();
     let Some(analysis) = analysis else {
-        return;
+        return false;
     };
     let indices = recheck_indices(&analysis, &evals, depth, run.check_turning_point);
     if indices.is_empty() {
-        return;
+        return false;
     }
     let id = run.game.id.as_str().to_string();
     let fens: Vec<String> = indices
@@ -1446,14 +1546,14 @@ async fn recheck_boundaries(
 
     let rechecked = match outcome {
         Ok(rechecked) if rechecked.len() == indices.len() => rechecked,
-        Ok(_) => return,
+        Ok(_) => return false,
         Err(EngineError::Cancelled) => {
             tracing::info!(game = %id, "boundary re-check cancelled; the last pass stands");
-            return;
+            return false;
         }
         Err(error) => {
             tracing::warn!(game = %id, %error, "boundary re-check failed; the last pass stands");
-            return;
+            return false;
         }
     };
     let mut fresh = Vec::with_capacity(rechecked.len());
@@ -1469,18 +1569,23 @@ async fn recheck_boundaries(
     let stored = stored_depth(&evals);
     match store_pass(context, run.game, run.settings, &evals, stored).await {
         Ok(()) => context.emit(run.event(last_pass, AnalysisPhase::Complete, stored)),
-        Err(error) => tracing::warn!(game = %id, %error, "could not store the boundary re-check"),
+        Err(StoreError::GameChanged) => return true,
+        Err(StoreError::Failed(error)) => {
+            tracing::warn!(game = %id, %error, "could not store the boundary re-check");
+        }
     }
+    false
 }
 
-/// Grade one pass on the blocking pool and store evals + analysis in a single SQLite transaction.
+/// Grade one pass on the blocking pool and store evals + analysis in a single SQLite transaction,
+/// unless the archived game no longer has the moves that were analysed.
 async fn store_pass(
     context: &Context,
     game: &Game,
     settings: &Settings,
     evals: &GameEvals,
     depth: u16,
-) -> Result<(), String> {
+) -> Result<(), StoreError> {
     let options = GradeOptions {
         accuracy_method: settings.accuracy_method,
         turning_points: settings.turning_point_layer,
@@ -1497,14 +1602,22 @@ async fn store_pass(
             &options,
             crate::now_ms(),
         )
-        .map_err(|error| format!("grading failed at depth {depth}: {error}"))?;
-        let archive = lock(&archive);
-        archive
-            .put_evals_and_analysis(&evals_cloned, &analysis)
-            .map_err(|error| format!("could not store the analysis: {error}"))
+        .map_err(|error| StoreError::Failed(format!("grading failed at depth {depth}: {error}")))?;
+        match lock(&archive).put_game_analysis(&game_cloned, &evals_cloned, Some(&analysis)) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(StoreError::GameChanged),
+            Err(error) => Err(StoreError::Failed(format!(
+                "could not store the analysis: {error}"
+            ))),
+        }
     })
     .await
-    .map_err(|error| format!("grading task failed: {error}"))?
+    .map_err(|error| StoreError::Failed(format!("grading task failed: {error}")))?
+}
+
+fn report_cancelled(context: &Context, id: &str, total: usize, target: AnalysisDepth) {
+    context.status(id, AnalysisPhase::Cancelled);
+    context.emit(AnalysisProgress::new(id, 0, total, 0, AnalysisPhase::Cancelled).targeted(target));
 }
 
 fn report_failure(context: &Context, id: &str, message: &str, target: Option<AnalysisDepth>) {
@@ -1683,6 +1796,7 @@ mod tests {
         passes: Mutex<Vec<Vec<Pass>>>,
         seeds: Mutex<Vec<usize>>,
         games: Mutex<Vec<String>>,
+        engine_paths: Mutex<Vec<Option<std::path::PathBuf>>>,
         max_engines: Mutex<Vec<usize>>,
     }
 
@@ -1755,6 +1869,7 @@ mod tests {
                 lock(&self.log.passes).push(request.passes.to_vec());
                 lock(&self.log.seeds).push(request.seed.len());
                 lock(&self.log.games).push(request.game.id.as_str().to_string());
+                lock(&self.log.engine_paths).push(request.engine_path.map(Path::to_path_buf));
                 lock(&self.log.max_engines).push(request.max_engines);
                 let total = request.game.moves.len() + 1;
                 let mut evals = if request.passes.is_empty() {
@@ -1821,11 +1936,11 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, fen)| {
-                let terminal = index + 1 == fens.len();
-                let lines = if terminal {
-                    Vec::new()
-                } else {
-                    let uci = game.moves[index].uci.clone();
+                let next = game.moves.get(index).map(|record| record.uci.clone());
+                // A truncated copy of the fixture stops before 2... Qh4#, still a live position.
+                let next = next.or_else(|| (game.moves.len() == 3).then(|| "d8h4".to_string()));
+                let terminal = next.is_none();
+                let lines = if let Some(uci) = next {
                     vec![Line {
                         uci: uci.clone(),
                         score: Score::Cp(25),
@@ -1833,6 +1948,8 @@ mod tests {
                         depth,
                         nodes: None,
                     }]
+                } else {
+                    Vec::new()
                 };
                 PositionEval {
                     fen: fen.clone(),
@@ -2343,6 +2460,108 @@ mod tests {
         harness.idle().await;
         let events = harness.sink.events();
         assert_eq!(depths_of(&pass_events(&events)), vec![12, 18, 24]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn jobs_wait_for_the_startup_engine_scan() {
+        let harness_dir = tempfile::tempdir().expect("temp dir");
+        let archive = Archive::open(&harness_dir.path().join("openply.sqlite")).expect("archive");
+        let game = testing::game();
+        archive.upsert_game(&game).expect("store game");
+        let sink = Arc::new(Sink::default());
+        let (queue, jobs, state) = AnalysisQueue::new(sink.clone());
+        // Restored before the worker exists, as at startup.
+        let saved = ResumeState {
+            paused: false,
+            jobs: vec![resume_job(game.id.as_str(), AnalysisDepth::Fast, true)],
+        };
+        assert_eq!(queue.restore(&saved), 1);
+        let (runner, log) = FakeRunner::new(None);
+        let engine = Arc::new(EngineState::new());
+        let scan = engine.begin_discovery();
+        tokio::spawn(
+            Worker {
+                archive: Arc::new(Mutex::new(archive)),
+                runner: Box::new(runner),
+                events: sink.clone(),
+                settings: Arc::new(FixedSettings(Settings::default())),
+                state: state.clone(),
+                engine: engine.clone(),
+            }
+            .run(jobs),
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            log.calls.load(Ordering::SeqCst),
+            0,
+            "no engine is known yet"
+        );
+        assert_eq!(
+            lock(&state).resume_state(),
+            saved,
+            "the work is still saved"
+        );
+
+        let path = std::path::PathBuf::from("/opt/stockfish");
+        engine.choose(Some(path.clone()));
+        drop(scan);
+        wait_for(AnalysisPhase::Complete, &sink).await;
+        assert_eq!(*lock(&log.engine_paths), vec![Some(path)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_game_completed_by_an_import_mid_run_is_analysed_again_from_its_new_moves() {
+        let h = harness(Settings::default(), Some(Duration::from_millis(15)));
+        let mut cut = h.game.clone();
+        cut.id = GameId("chesscom:42".into());
+        cut.alternate_ids = Vec::new();
+        cut.external_id = Some("42".into());
+        cut.url = None;
+        let mut full = cut.clone();
+        cut.moves.truncate(3);
+        cut.pgn = "[Event \"Test\"]\n\n1. f3 e5 2. g4 0-1\n".into();
+        full.updated_at += 1;
+        lock(&h.archive).upsert_game(&cut).expect("store cut game");
+
+        h.queue.request(cut.id.as_str(), AnalysisDepth::Fast);
+        wait_for(AnalysisPhase::Running, &h.sink).await;
+        lock(&h.archive).upsert_game(&full).expect("complete it");
+        h.idle().await;
+
+        assert_eq!(h.log.calls.load(Ordering::SeqCst), 2, "started over");
+        let archive = lock(&h.archive);
+        let stored = archive.get_game(&cut.id).unwrap().unwrap();
+        assert_eq!(stored.moves.len(), 4, "the import completed the game");
+        let evals = archive.get_evals(&cut.id, None).unwrap().unwrap();
+        assert_eq!(evals.positions.len(), 5);
+        let analysis = archive.get_analysis(&cut.id, None).unwrap().unwrap();
+        assert_eq!(analysis.plies.len(), 4);
+        drop(archive);
+        assert_eq!(
+            lock(&h.state).status(cut.id.as_str()),
+            Some(AnalysisPhase::Complete)
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_pass_that_cannot_be_stored_fails_the_job_once() {
+        let h = harness(Settings::default(), Some(Duration::from_millis(15)));
+        h.queue.request(&h.id(), AnalysisDepth::Deep);
+        wait_for(AnalysisPhase::Running, &h.sink).await;
+        lock(&h.archive)
+            .delete_games(std::slice::from_ref(&h.game.id))
+            .expect("delete");
+        h.idle().await;
+
+        assert_eq!(lock(&h.state).status(&h.id()), Some(AnalysisPhase::Failed));
+        let ends: Vec<_> = h
+            .sink
+            .events()
+            .into_iter()
+            .map(|event| event.status)
+            .filter(|status| !matches!(status, AnalysisPhase::Queued | AnalysisPhase::Running))
+            .collect();
+        assert_eq!(ends, vec![AnalysisPhase::Failed]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

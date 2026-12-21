@@ -14,7 +14,7 @@ use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
 use openply_engine::{EngineError, Result as EngineResult};
 use serde::Serialize;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{RwLockWriteGuard, mpsc, watch};
 
 use crate::queue::{AnalyseRequest, BoxFuture, PauseGate, RecheckRequest, Runner};
 
@@ -99,11 +99,40 @@ struct Inner {
 #[derive(Debug, Default)]
 pub struct EngineState {
     inner: Mutex<Inner>,
+    /// `true` while the startup scan is still looking for engines.
+    discovering: watch::Sender<bool>,
+}
+
+/// Marks the startup engine scan as running for as long as the value lives, so every way out of
+/// the scan (including an early return) lets the analysis queue start.
+#[derive(Debug)]
+pub struct DiscoveryScan(Arc<EngineState>);
+
+impl Drop for DiscoveryScan {
+    fn drop(&mut self) {
+        self.0.discovering.send_replace(false);
+    }
 }
 
 impl EngineState {
     pub fn new() -> EngineState {
         EngineState::default()
+    }
+
+    /// The startup scan is about to run: jobs wait for it instead of failing for want of an engine.
+    pub fn begin_discovery(self: &Arc<Self>) -> DiscoveryScan {
+        self.discovering.send_replace(true);
+        DiscoveryScan(Arc::clone(self))
+    }
+
+    /// Resolves once no startup scan is running (at once when none was started).
+    pub async fn discovery_finished(&self) {
+        // The sender lives in `self`, so the wait can only end because the scan did.
+        let _ = self
+            .discovering
+            .subscribe()
+            .wait_for(|running| !running)
+            .await;
     }
 
     pub(crate) fn set_data_dir(&self, data_dir: PathBuf) {
@@ -425,24 +454,36 @@ impl SharedPool {
             .map(|(identity, threads)| profile_for(identity, *threads, self.hash_mb))
     }
 
+    /// Whether `inner` already runs with the wanted thread budget and engine.
+    fn is_configured(&self, inner: &PoolInner, path: Option<&Path>) -> bool {
+        inner.configured_threads == self.wanted_threads()
+            && (path.is_none() || inner.configured_path.as_deref() == path)
+    }
+
     /// Reconfigure the pool between games whenever the configured thread budget or engine path
     /// changed. Acquiring the write lock naturally waits for in-flight games to finish without
     /// interrupting them.
     async fn reconfigure_if_needed(&self, path: Option<&Path>) {
-        let wanted = self.wanted_threads();
-        let wanted_path = path.map(Path::to_path_buf);
-        {
-            let guard = self.inner.read().await;
-            let path_matches = wanted_path.is_none() || guard.configured_path.as_deref() == path;
-            if guard.configured_threads == wanted && path_matches {
-                return;
-            }
-        }
-        let mut guard = self.inner.write().await;
-        let path_matches = wanted_path.is_none() || guard.configured_path.as_deref() == path;
-        if guard.configured_threads == wanted && path_matches {
+        if self.is_configured(&*self.inner.read().await, path) {
             return;
         }
+        let guard = self.inner.write().await;
+        self.reconfigure(guard, path).await;
+    }
+
+    /// [`Self::reconfigure_if_needed`] for interactive searches: applies the change only when
+    /// nothing is using the pool, so a search never waits for a running game to finish.
+    async fn reconfigure_if_idle(&self, path: Option<&Path>) {
+        if let Ok(guard) = self.inner.try_write() {
+            self.reconfigure(guard, path).await;
+        }
+    }
+
+    async fn reconfigure(&self, mut guard: RwLockWriteGuard<'_, PoolInner>, path: Option<&Path>) {
+        if self.is_configured(&guard, path) {
+            return;
+        }
+        let wanted = self.wanted_threads();
         let old_slots = std::mem::take(&mut guard.slots);
         let mut shut_down_any = false;
         for slot in old_slots {
@@ -460,8 +501,8 @@ impl SharedPool {
         let layout = pool_layout(wanted, self.hash_mb);
         guard.layout = layout;
         guard.configured_threads = wanted;
-        if wanted_path.is_some() {
-            guard.configured_path = wanted_path;
+        if let Some(path) = path {
+            guard.configured_path = Some(path.to_path_buf());
         }
         guard.slots = (0..layout.workers).map(|_| EngineSlot::new()).collect();
         *self
@@ -527,7 +568,12 @@ impl SharedPool {
             // A dead or confused process must not be reused for the next job.
             *slot.engine.lock().await = None;
             let any_alive = {
-                let guard = self.inner.read().await;
+                // Never wait here: a leased slot already holds a read guard, so queueing behind a
+                // reconfiguration that waits for that lease would deadlock. That reconfiguration
+                // resets the identity itself.
+                let Ok(guard) = self.inner.try_read() else {
+                    return;
+                };
                 let mut alive = false;
                 for candidate in &guard.slots {
                     if let Ok(locked) = candidate.engine.try_lock()
@@ -663,11 +709,14 @@ impl SharedPool {
     }
 
     async fn ensure_profile(self: &Arc<Self>, path: Option<&Path>) -> Option<EngineProfile> {
+        let Some(path) = path else {
+            return self.profile();
+        };
+        // First, so a profile left by a previously chosen engine is never handed out.
+        self.reconfigure_if_needed(Some(path)).await;
         if let Some(profile) = self.profile() {
             return Some(profile);
         }
-        let path = path?;
-        self.reconfigure_if_needed(Some(path)).await;
         let guard = self.inner.read().await;
         let slot = guard.slots.first()?.clone();
         let layout = guard.layout;
@@ -948,8 +997,11 @@ impl PoolPositionAnalyser {
     /// One bounded position search through the shared pool. `exact` keeps the requested depth
     /// (1..=40) instead of the responsive branch clamp.
     async fn search(&self, fen: &str, depth: u16, exact: bool) -> EngineResult<PositionEval> {
-        let path = self.pool.state.chosen();
+        let chosen = self.pool.state.chosen();
+        self.pool.reconfigure_if_idle(chosen.as_deref()).await;
         let guard = self.pool.inner.read().await;
+        // While games still run on the previous engine, stay on it: one pool never mixes engines.
+        let path = guard.configured_path.clone().or(chosen);
         if guard.slots.is_empty() {
             return Err(EngineError::NotFound(
                 "no engine worker slot available".to_string(),
@@ -1634,5 +1686,85 @@ mod tests {
                 .iter()
                 .all(|position| !position.fen.is_empty())
         );
+    }
+
+    /// A UCI engine that scores every position `cp`, so a test can tell which one answered.
+    #[cfg(unix)]
+    fn scripted_engine(dir: &Path, name: &str, cp: i32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\nwhile read -r line; do case \"$line\" in\n  uci) echo 'id name {name} 1'; echo uciok ;;\n  isready) echo readyok ;;\n  go*) echo 'info depth 10 multipv 1 score cp {cp} nodes 1 pv e2e4'; echo 'bestmove e2e4' ;;\n  quit) exit 0 ;;\nesac; done\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    async fn score_of(position: &dyn PositionAnalyser) -> openply_core::Score {
+        let eval = position
+            .analyse_position(openply_core::START_FEN, 10)
+            .await
+            .expect("scripted engine answers");
+        eval.best().expect("a line").score
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn position_searches_follow_a_changed_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = scripted_engine(dir.path(), "first", 11);
+        let second = scripted_engine(dir.path(), "second", 22);
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(first));
+        let runner = EngineRunner::new(state.clone(), 2, 32);
+        let position = runner.position_analyser();
+        assert_eq!(score_of(&*position).await, openply_core::Score::Cp(11));
+
+        state.choose(Some(second.clone()));
+        assert_eq!(score_of(&*position).await, openply_core::Score::Cp(22));
+        assert_eq!(runner.profile().unwrap().id, "second");
+
+        // A game holding the pool keeps its engine; the search neither waits nor mixes engines.
+        let (_cancel, mut cancelled) = watch::channel(false);
+        let lease = runner
+            .pool
+            .lease_slots(1, second, &mut cancelled)
+            .await
+            .unwrap();
+        state.choose(Some(scripted_engine(dir.path(), "third", 33)));
+        assert_eq!(score_of(&*position).await, openply_core::Score::Cp(22));
+        drop(lease);
+        assert_eq!(score_of(&*position).await, openply_core::Score::Cp(33));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_profile_key_belongs_to_the_engine_that_was_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = scripted_engine(dir.path(), "first", 11);
+        let second = scripted_engine(dir.path(), "second", 22);
+        let runner = EngineRunner::new(Arc::new(EngineState::new()), 1, 32);
+        let old = runner.profile_key(Some(&first)).await.expect("a profile");
+        let new = runner.profile_key(Some(&second)).await.expect("a profile");
+        assert_ne!(old, new, "cached evals of one engine must not seed another");
+        assert_eq!(runner.profile().unwrap().id, "second");
+    }
+
+    #[tokio::test]
+    async fn every_way_out_of_the_startup_scan_lets_jobs_start() {
+        let state = Arc::new(EngineState::new());
+        state.discovery_finished().await;
+        let scan = state.begin_discovery();
+        let waiting = state.clone();
+        let wait = tokio::spawn(async move { waiting.discovery_finished().await });
+        tokio::task::yield_now().await;
+        assert!(!wait.is_finished());
+        drop(scan);
+        wait.await.unwrap();
     }
 }
