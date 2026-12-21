@@ -1,9 +1,12 @@
 # Grading-15 evaluation
 
-**Keep the grading-14 curve and loss bands.** Grading-15 changes only the
-[mating sacrifice rule](review-spec.md#36-brilliant-moves-openply-grading-15).
-See the [independent rule experiments and frozen comparison](grading-15-brilliant.md).
-This report covers the earlier curve and band experiments.
+**Keep the grading-14 curve core and loss bands.** Grading-15 leaves the 125 cp core and the
+0.02 / 0.05 / 0.10 / 0.20 bands alone. It changes the
+[mating sacrifice rule](review-spec.md#36-brilliant-moves-openply-grading-15)
+([experiments](grading-15-brilliant.md)) and, after this report, the
+[rules around the bands and the rating slope](grading-15-weak-classes.md).
+This report covers the earlier curve and band experiments. Its figures and its
+0.07 slope describe the grader before those rules.
 
 The original draft detected 109 of 194 Blunders on
 development, down from 147, and reduced Inaccuracy F1. The single frozen alternative

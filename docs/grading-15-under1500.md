@@ -10,6 +10,9 @@ The full draft failed all three gates on the new development games. It caught
 four fewer Blunders, missed two more opportunities and lowered Inaccuracy F1.
 It found nine more correct Best moves.
 
+The [later rules for the weak classes](grading-15-weak-classes.md) supersede the figures here. They
+keep these bands and halve the rating slope.
+
 ## Evidence
 
 The [input manifest and attribution](../tools/openply-parity/colab/README.md)

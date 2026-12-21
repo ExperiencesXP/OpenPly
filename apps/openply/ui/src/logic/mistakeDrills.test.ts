@@ -1,10 +1,12 @@
 import { Chess } from 'chess.js';
 import { describe, expect, it, vi } from 'vitest';
+import mateRules from '../../../../../spec/grading/mate-rules.json';
 import bands from '../../../../../spec/grading/plain-bands.json';
 import { FixtureSource } from '../data/fixtureSource';
-import type { GameAnalysis, PlyPosition } from '../data/types';
+import type { GameAnalysis, PlyPosition, Score } from '../data/types';
+import { classPoints } from './grading';
 import { fallbackCandidateExplanation } from './whyNot';
-import { accepts, asDrill, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
+import { accepts, asDrill, grade, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
 import { retryPuzzle, startPuzzle } from './puzzles';
 import { puzzle } from './puzzles.test';
 
@@ -61,7 +63,7 @@ describe('Your mistakes', () => {
     Object.assign(review.analysis.plies[1]!, { color: 'b', uci: 'f7f6', san: 'f6', class: 'blunder', best_uci: 'e7e5', ep_loss: 0.3 });
     Object.assign(review.positions[1]!, { fen_before: before, lines: [
       { uci: 'e7e5', score: cp(0), pv: ['e7e5'], pv_san: ['e5'] },
-      { uci: 'c7c5', score: cp(-60), pv: ['c7c5', 'g1f3'], pv_san: ['c5', 'Nf3'] },
+      { uci: 'c7c5', score: cp(-45), pv: ['c7c5', 'g1f3'], pv_san: ['c5', 'Nf3'] },
     ] });
     const retry = startPuzzle(puzzle({
       source: 'game', fen: before, moves: ['e7e5'],
@@ -72,15 +74,22 @@ describe('Your mistakes', () => {
     expect(result.played[0]?.cls).toBe('good');
   });
 
-  it('uses the post-move band but keeps the MultiPV loss floor when deciding improvement', async () => {
+  it('grades an unlisted move no better than the worst retained line, as Review does', async () => {
     const backend = source();
     const bundle = await backend.getBundle();
     bundle.analysis.plies[0]!.ep_loss = 0.1;
     bundle.positions[0]!.lines[1]!.score = cp(-130);
     backend.analysePosition.mockResolvedValue({ lines: [{ score: cp(20) }] });
     const retry = await playDrill(state, 'a2a3', 'improve', backend);
-    expect(retry.played[0]?.cls).toBe('good');
+    expect(retry.played[0]?.cls).toBe('blunder');
     expect(retry.status).toBe('failed');
+  });
+
+  it('follows the forced-mate table Review uses', () => {
+    for (const { before, after, expected } of mateRules as { before: Score; after: Score; expected: string }[]) {
+      const [a, b] = [classPoints(before, null), classPoints(after, null)];
+      expect(grade(before, after, Math.max(0, a - b), b), JSON.stringify({ before, after })).toBe(expected);
+    }
   });
 
   it('retains the retry mate rule while Why Not shows the plain loss band', async () => {

@@ -72,13 +72,14 @@ fn a_move_that_is_not_the_engines_and_loses_score_is_not_best_beyond_the_ceiling
     // Ply 18, black f6: -10.53 with b8c6, -11.52 after f6. Both clamp to the same EP, but the move
     // is neither the engine's choice nor equal to it: Excellent (the slip is 1 pawn at -10).
     assert_eq!(class_of(&analysis, 18), MoveClass::Excellent);
-    // Ply 20, black Kf8: -11.24 -> -13.13: the flatter curve prices the 1.9 pawn slip (Good).
-    assert_eq!(class_of(&analysis, 20), MoveClass::Good);
+    // Ply 20, black Kf8: -11.24 -> -12.48 in the same search. The narrower grading-15 curve for
+    // low ratings prices that at 0.004 (0.03 with the old one, a Good), and no material goes.
+    assert_eq!(class_of(&analysis, 20), MoveClass::Excellent);
 }
 
 #[test]
 fn bxd5_giving_up_mate_in_ten_is_good() {
-    // At 448 Elo, losing the forced mate but keeping +19.11 costs 0.028 EP.
+    // A mate this long is no Miss while the win is as clear as +19.11.
     let analysis = graded("mate-lost");
     let ply = &analysis.plies[22];
     assert_eq!((ply.ply, ply.san.as_str()), (23, "Bxd5"));

@@ -10,5 +10,8 @@
   { "rating": 2300, "best_cp": 0, "candidate_cp": -80, "expected": "mistake" },
   { "rating": 2300, "best_cp": 0, "candidate_cp": -130, "expected": "blunder" },
   { "rating": 2300, "best_cp": 0, "candidate_cp": -260, "expected": "blunder" },
-  { "rating": 800, "best_cp": 0, "candidate_cp": -60, "expected": "good" }
+  { "rating": 800, "best_cp": 0, "candidate_cp": -45, "expected": "good" },
+  { "rating": 800, "best_cp": 0, "candidate_cp": -60, "expected": "inaccuracy" },
+  { "rating": 800, "best_cp": 0, "candidate_cp": -160, "expected": "mistake" },
+  { "rating": 800, "best_cp": 0, "candidate_cp": -300, "expected": "blunder" }
 ]

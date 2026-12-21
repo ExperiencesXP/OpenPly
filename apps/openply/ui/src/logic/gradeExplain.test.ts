@@ -17,6 +17,23 @@ describe('explainGrade', () => {
     expect(detail()).not.toMatch(/\d/);
   });
 
+  it('names the material and mate rules when they decided the grade', async () => {
+    const bundle = await new FixtureSource().getBundle('game-1');
+    const move = bundle.analysis.plies[0]!;
+    const title = (changes: Partial<typeof move>) => {
+      Object.assign(move, { overridden_band: null, score_before: { kind: 'cp', value: 0 }, score_after: { kind: 'cp', value: 0 } }, changes);
+      return explainGrade(bundle, move.ply, null, null, { engine_depths: { fast: 12, deep: 18, maximum: 24 } })!.ruleTitle;
+    };
+    expect(title({ class: 'mistake', overridden_band: 'blunder' })).toBe('A big loss without losing material');
+    expect(title({ class: 'mistake', overridden_band: 'excellent' })).toBe('Material lost in a lost position');
+    expect(title({ class: 'mistake' })).toContain('Loss band: Mistake');
+    expect(title({ class: 'blunder' })).toContain('Loss band: Blunder');
+    expect(title({ class: 'mistake', score_after: { kind: 'mate', value: -2 } })).toBe('Allows a forced mate');
+    expect(title({ class: 'miss', score_before: { kind: 'mate', value: 2 }, score_after: { kind: 'cp', value: 900 } })).toBe('A forced mate given up');
+    expect(title({ class: 'good', score_before: { kind: 'mate', value: 2 }, score_after: { kind: 'mate', value: 3 } })).toBe('A slower mate');
+    expect(title({ class: 'miss' })).toBe('Missed opportunity');
+  });
+
   it('surfaces evaluation loss, rule, depth, source, and deeper-pass grade changes', async () => {
     const bundle = await new FixtureSource().getBundle('game-1');
     const target = bundle.analysis.plies.find((p) => p.class === 'blunder' || p.class === 'mistake')!;

@@ -94,15 +94,15 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Class | Glyph | Colour | Criterion (EP = expected points, 0..1, mover's view) | Retry | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
-| Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning); **and** not a recapture; **and** the position before is between 0.37 EP and the decided-position gate (§3.7). A routine check evasion (≥4 legal replies, <0.80 EP, SEE ≤1), a queen-winning capture (SEE ≥9), or a position >0.80 EP whose second-best is >0.50 EP is Best instead. Never punished | no | Critical-only-move phrasing; best arrow shown |
+| Great | `!` | `#749BBF` | Within 0.02 of best **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Not a recapture, not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion, and not a decided position (>0.80 EP) whose second-best keeps the win (>0.70 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
 | Best | star | `#81B64C` | The engine's first choice, or an exact same-search tie (§3.9). | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise has a floor at the last retained line. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
-| Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) | no | Shows the opening name and line |
+| Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) and transpositions back into it (grading-15), corrected by the positions Chess.com labels differently (`grading-book.txt`) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
-| Mistake | `?` | `#DD7C2C` | 0.10 < loss ≤ 0.20 | yes | Key move |
-| Miss | X | `#FF7769` | A chance let go, never a fresh error (rules `openply-grading-9`, §3.8): the opponent's previous move gave away ≥ 0.10 EP **or** the mover had a forced mate; the move loses more than 0.10 (a Mistake-sized loss), gives back at least half the gift, **and** leaves the mover no more than 0.05 below where they stood before it (for a mate: not losing). A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss (usually Blunder). Walking into mate from a position that was not lost is a Blunder (§3.5). Checked before the loss bands | yes | Counted separately from Blunder; coach names the chance that was there (the mate, or the opponent's error) |
-| Blunder | `??` | `#FA412D` | Loss > 0.20 | yes | Key move |
+| Mistake | `?` | `#DD7C2C` | 0.10 < loss ≤ 0.20, a larger loss that costs no material, or two units shed in a lost position (§3.10) | yes | Key move |
+| Miss | X | `#FF7769` | A chance let go, never a fresh error (§3.8): the opponent's previous move gave away ≥ 0.10 EP and left the mover at 0.35 EP or better, the move loses more than 0.10, **and** it costs at most 0.10 more than the gift (0.20 when no material goes). A forced mate let go has its own table (§3.5). A collapse with nothing to miss, or a move that does more harm than that, is graded by its loss. Checked before the loss bands | yes | Counted separately from Blunder; coach names the chance that was there (the mate, or the opponent's error) |
+| Blunder | `??` | `#FA412D` | Loss > 0.20 that costs material (§3.10), or allowing mate from a position that was not lost | yes | Key move |
 | Forced | arrow | greyed | Exactly one legal move | no | Excluded from accuracy, shown grey in the table |
 
 Band edges: the published table overlaps at each edge (R3 §1.1). OpenPly uses "upper bound
@@ -131,13 +131,14 @@ inclusive" (as in the Criterion column) and documents it.
   `PlyAnalysis::ep_before/ep_after` keep the Lichess curve for position display, conversion and
   Lichess accuracy. `PlyAnalysis::ep_loss` uses the tuned curve and prefers scores from
   the same MultiPV search. If the played move is absent, its loss is at least the loss of the
-  last line. This stored loss feeds Chess.com-style accuracy. The classifier compares tuned
-  position scores before and after the move and separately tracks the literal first choice.
-  Those searches can disagree. See `classification_loss` in `openply-analysis/src/lib.rs`.
+  last line. This stored loss feeds Chess.com-style accuracy, and since `openply-grading-15` it is
+  also the loss that is graded. The search after the move decides instead when it finds the move
+  more than 0.10 worse, or when a forced mate changed hands. See `graded_loss` in
+  `openply-analysis/src/lib.rs`.
 - The rating used for the curve and for Brilliant/Great/Miss generosity is part of the analysis
   stamp, so an old review stays reproducible (R3 §10.1).
-- Precedence: Forced → Book → mate created → Brilliant → Great → Miss → mate delayed /
-  shortened → loss bands (§3.5). Each override records the band it replaced, so the coach can say
+- Precedence: Forced → Book → mate created → Brilliant → Great → Miss → mate lost / delayed /
+  shortened (§3.5) → material (§3.10) → loss bands. Each override records the band it replaced, so the coach can say
   "technically an inaccuracy, but …"; a mate rule that lands on the same band records nothing.
 - **Benchmarked**: a fixed corpus of positions with expected classes runs in CI, reporting precision
   and the over-call rate per 1,000 moves for Brilliant, Great and Miss (R2 rec 13).
@@ -155,35 +156,34 @@ inclusive" (as in the Criterion column) and documents it.
 - **Game rating**: an estimate per player, anchored to both players' ratings, using a documented
   formula (Chesskit's published shape as the starting point, R3 §10.6) and labelled "estimate".
 
-### 3.5 Forced mates and decided positions (rules `openply-grading-6`)
+### 3.5 Forced mates and decided positions (rules `openply-grading-15`)
 
-`openply-grading-2` ported Lichess's `MateAdvice` and added "allowing mate in 1-3 is a Blunder".
-`openply-grading-6` replaces the numbers with what chess.com's own labels do (§3.7; 77,696 labelled
-moves with chess.com's evaluations). The mate rules sit on top of the curve, mover's view, with
-*before* = the engine's best line and *after* = the played move. None of them applies to the engine's
-own first choice: if its move runs into a mate the next search finds, that is the engine's horizon,
-not the player's error.
+Chess.com does not price a forced mate by evaluation. Its labels follow a small table, so OpenPly
+does too, on top of the curve. Mover's view: *before* is the engine's best line, *after* the played
+move. No row applies to the engine's own first choice: if that runs into a mate the next search
+finds, it is the engine's horizon, not the player's error.
 
-| Transition (non-engine move) | Class | chess.com's labels |
-| --- | --- | --- |
-| Centipawn score ≥ −300 before, mated after (any distance) | Blunder (`grading-9`; was Miss) | Miss 68 of 86 (Blunder 7, Mistake 7, Inaccuracy 4) |
-| Lost (< −300 cp) before, mated in 1-3 after | Mistake, however lost | 212 of 212 |
-| Lost, between −300 and −1000 cp, mated in 4+ after | Inaccuracy | 106 of 156 (50 Good) |
-| Below −1000 cp, mated in 4+ after | Good | 360 of 360 |
-| Had a forced mate, mated after | Blunder | 3 of 3 |
-| Had a forced mate, no mate after | the EP bands while still clearly winning (Good from about +9, Inaccuracy +7); a Mistake-sized loss or more that leaves the mover at least equal is a Miss (`grading-9`), into a losing position a Blunder; never Best | Good 240 / Blunder 113 of 353; none Miss |
-| Still mating, slower than the best line | Excellent | Excellent 367 of 478 |
-| Still mated, sooner than the toughest defence | Inaccuracy for a mate in one reached from 3 or more away (Ke6: M4 → M1), otherwise Excellent | 17 of 17 Inaccuracy; Excellent 323 of 409 |
-| No mate involved, EP saturated, outside Best (§3.9) | Excellent at best (no EP tie, §3.1) | n/a |
+| Transition (non-engine move) | Class |
+| --- | --- |
+| Centipawn score ≥ −150 before, mated after (any distance), or a forced mate turned into being mated | Blunder |
+| Below −150 cp before, mated in 1-3 after | Mistake, however lost |
+| Between −150 and −900 cp before, mated in 4+ after | Inaccuracy |
+| Below −900 cp before, mated in 4+ after | Good |
+| Had mate in 3 or less, no mate after | Miss, whatever remains |
+| Had a longer mate, no mate after | Good while still winning (EP ≥ 0.76), otherwise Miss |
+| Still mating, slower than the best line | From mate in 1: Miss. From 2: Good one move slower, Miss beyond. From 3: Excellent one move slower, Good beyond. From 4+: Excellent |
+| Still mated, sooner than the toughest defence | Inaccuracy when it becomes mate in 1 from 3 or more, or mate in 2 from 5 or more; otherwise Excellent |
+| No mate involved, EP saturated, outside Best (§3.9) | Excellent at best |
 
-These supersede the Lichess rows and the "Blunder, whatever the evaluation before" row of
-`openply-grading-2`; the owner's standing requirement is kept: allowing mate in one is never Good,
-Excellent or Best. `openply-grading-9` departs from chess.com on the first row: a move that walks
-into mate from a position that was not lost created the mate, so it is a Blunder, not a Miss
-(owner, 2026-12-02, on 20.Qe3 allowing Qh2# from a winning position). The earlier "Blunder" was the owner's reading of 1.Nxc6 allowing mate from
-−13.99 (spec/grading/real-mate-cases.json); chess.com labels that exact situation Mistake in all 212
-labelled cases, so parity wins and the open question is recorded in the lane report. Accuracy is
-unchanged. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).
+The two rows for a mate that was let go match all 150 development labels and the slower mates all 206
+up to mate in three. `spec/grading/mate-rules.json` pins the table for Review (Rust) and Your Mistakes
+(TypeScript).
+
+History: `openply-grading-2` ported Lichess's `MateAdvice`. `openply-grading-6` fitted chess.com's
+labels, whose Miss and Blunder names turned out to be exchanged. `openply-grading-9` called walking
+into mate from a position that was not lost a Blunder. Until `-15` a lost mate went through the loss
+bands. The owner's standing requirement is kept: allowing mate in one is never Good, Excellent or Best.
+Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).
 
 ### 3.6 Brilliant moves (`openply-grading-15`)
 
@@ -307,7 +307,9 @@ rejected.
 
 **Rating.** The table spans 2300-3500 and prefers one curve throughout (best scale 123 in every
 rating bucket), so the rating term is anchored at 2300: `scale · exp(0.07 · max(0, 2300 − rating) /
-100)`. The slope is **not** fitted on this table. Conditioning below the public table's 2300-3500
+100)`. **`openply-grading-15` uses 0.035**, chosen on reviewed games between players rated 368 to 1207
+([report](grading-15-weak-classes.md)); the rest of this paragraph and the review below record why 0.07
+was chosen before. The slope is **not** fitted on this table. Conditioning below the public table's 2300-3500
 range is an **extrapolation**, not a validated low-rating fit. The heuristic 0.07 slope was previously
 chosen from chess.com's statement that the same eval costs a weaker player less and R9's +1000 /
 +2000 Elo experiment. The owner's 763 / 670 game is only a separate domain sanity check, never a
@@ -406,6 +408,22 @@ corpus, Great over-calls fall **41.8 → 31.6 per 1,000 moves** (135 → 102 of 
 unchanged at 3.1. The Best coach text now names a check evasion and its balancing defence without
 calling it Great.
 
+**Great in grading-15.** The labels of the development games led to these changes, in
+`grade::is_great`:
+
+| Rule | Knob | Default |
+| --- | --- | --- |
+| The engine's first choice after an error of at least this much is Great... | `great_punish_min_gift_ep` | 0.20 |
+| ...if it beats the runner-up by this much | `great_punish_gap_ep` | 0.02 |
+| ...and the position is worth between these two | `great_punish_min_ep`, `great_punish_max_ep` | 0.60, 0.95 |
+| A change of outcome band needs this gap to the runner-up | `great_band_change_gap_ep` | 0.07 |
+| Above 0.80 EP, a runner-up above this keeps the win: Best (was 0.50) | `great_decided_alternative_ep` | 0.70 |
+| A capture winning this much by static exchange is plain to see: Best (was 9) | `great_obvious_capture_min` | 1 |
+| Below this rating such a capture is a find after an opponent's 0.10 error... | `beginner_below_rating` | 1000 |
+| ...or when it wins this much | `beginner_find_gain` | 5 |
+
+Above 0.80 EP, a king step out of check with fewer than four legal moves is Best.
+
 **Brilliant (grading-6, superseded by §3.6).** Always the engine's move, never below −17 cp: the not-worse floor is EP 0.46, a strict
 test (the earlier "or not in the losing band" alternative let 0.35 through). A quarter of chess.com's
 Brilliants are played above +9.5, so the "not completely winning" gate stays a decoy-aware rule rather
@@ -474,15 +492,16 @@ Blunder in open-brilly-finder"). With the names corrected, chess.com's labels ag
 `grading-9`, and every Miss or Blunder count quoted from the table in §3.5 and §3.7 reads with the
 two classes swapped.
 
-A Miss is an omission, never a fresh error. All of these hold (`grade::is_miss`):
+A Miss is an omission, never a fresh error. All of these hold (`grade::is_miss`, revised in
+`openply-grading-15`; a forced mate let go follows §3.5):
 
 | Condition | Knob | Default |
 | --- | --- | --- |
-| A chance existed: the opponent's previous move lost at least this much, **or** the mover had a forced mate | `miss_min_opponent_loss_ep` | 0.10 |
+| A chance existed: the opponent's previous move lost at least this much | `miss_min_opponent_loss_ep` | 0.10 |
+| The mover was not lost even after that error | `losing_below_ep` | 0.35 |
 | The move lost more than this (exclusive, so Mistake-sized or worse: exactly 0.10 is an Inaccuracy) | `miss_min_loss_ep` | 0.10 |
-| For a gift: it gives back at least this share of it (keeping most of it is still capitalising) | `miss_give_back_min` | 0.50 |
-| For a gift: the mover ends no more than this below where they stood before it | `miss_overshoot_max_ep` | 0.05 |
-| For a forced mate: the mover is not left in a losing position | `losing_below_ep` | 0.35 |
+| It costs no more than the gift plus this | `miss_overshoot_max_ep` | 0.20 |
+| The same when the move also sheds material (§3.10) | `miss_overshoot_material_ep` | 0.10 |
 | Not the engine's own move, and not a move that walks into mate | | |
 
 Everything else is graded by its loss band. A collapse with nothing to miss, a move that gives back
@@ -507,14 +526,14 @@ says.
 
 ### 3.9 Candidate explanations and retries
 
-Review keeps the grading-14 classification curve (125 cp core, 3300 cp tail, rating
-conditioning 0.07), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules.
+Review keeps the grading-14 classification curve (125 cp core, 3300 cp tail, with rating
+conditioning 0.035 since grading-15), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules.
 Only the engine choice and exact ties in the same search qualify for Best.
 The proposed grading-15 bands reduced Blunder recall and Inaccuracy F1. Requiring
 two searches within 8 cp retained those scores but failed the calibration floor.
 
 In the real 448-rated fixture, 12.Nxd5+ forces mate in 10. After 12.Bxd5 White still
-has +19.11 but loses 0.028 classification EP, so the move is Good.
+has +19.11, so the mate table (§3.5) calls the move Good.
 
 Why Not and Your Mistakes use the same plain bands and rating curve as Review. A
 single cached search can establish an exact tie.
@@ -522,12 +541,27 @@ Why Not keeps its displayed point comparisons on the display curve and uses the
 classification curve for the label and refutation. Only the literal top move gets
 the top-choice arrow. Review can override the plain band with Book, Forced, Brilliant,
 Great, Miss or mate rules. Retries reuse the original and best-move grades and
-check improvement against stored loss. A retry alternative that gives up a winning
-mate for a centipawn evaluation triggers the drill's Miss override. Review considers
-the remaining advantage. A retry allowing mate in one from −13.99 is a Mistake,
+check improvement against stored loss. Retries use the same mate table as Review. A retry allowing mate in one from −13.99 is a Mistake,
 even though Why Not's plain band is Good.
 
 See the [development experiments and final evaluation](grading-15.md).
+
+### 3.10 Material behind a loss (rules `openply-grading-15`)
+
+Evaluation alone cannot tell a Blunder from a Mistake. `material::shed` plays the move and the
+engine's reply, follows the line for at most seven plies until no exchange is pending, and returns
+the net pawn units the mover is down. `grade::material_class` applies it after the special rules:
+
+| Position before | Loss | Material shed | Class |
+| --- | --- | --- | --- |
+| any | > 0.20 | none | Mistake |
+| any | > 0.20 | at least 1 unit, or no reply line stored | Blunder |
+| lost (EP < 0.15) | > 0.005 | at least 2 units | Mistake |
+| losing (EP < 0.35) | > 0.05 | at least 2 units | Mistake |
+
+The last two rows apply from 1000 up. Knobs: `blunder_min_material`, `shed_max_ep`,
+`shed_min_material`, `shed_min_loss_ep`, `shed_losing_min_loss_ep`. Results are in the
+[weak-class report](grading-15-weak-classes.md).
 
 ## 4. The coach
 

@@ -32,6 +32,7 @@ pub mod accuracy;
 pub mod book;
 pub mod clock;
 pub mod grade;
+pub mod material;
 pub mod rating;
 pub mod sacrifice;
 pub mod see;
@@ -83,7 +84,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// a mate transition. Require at least 0.46 EP after and exclude decisive alternatives
 /// even for deflections (docs/review-spec.md §3.6).
 /// `-15`: a verified sacrifice that finds the fastest mate can earn Brilliant
-/// when another line from the same search also mates.
+/// when another line from the same search also mates. A Blunder has to cost material and material
+/// shed in a lost position is a Mistake; forced mates follow a fixed table; Great can punish a
+/// mistake; Miss needs no minimum give-back; Book follows transpositions; the graded loss comes
+/// from one search and the rating slope is 0.035 (docs/grading-15-weak-classes.md).
 pub const RULES_VERSION: &str = "openply-grading-15";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -99,10 +103,14 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
     (
         15,
         "openply-grading-15",
-        "Mating sacrifices",
+        "Sharper Mistakes, Misses, Blunders and Greats",
         &[
+            "A Blunder now has to cost material or allow mate. A big slip that keeps the material level is a Mistake, and so is giving away a piece in a lost position.",
+            "Letting a mate in three or less slip is always a Miss, and more unused chances after an opponent's error count as one.",
+            "Great now includes the best reply to an opponent's big mistake. Plain winning captures no longer count, except for beginners.",
+            "Book moves are recognised again when a game transposes back into an opening.",
+            "Players rated below 2300 are graded more strictly than before.",
             "A sacrifice that finds or ties the fastest forced mate can earn Brilliant even when another move also forces mate.",
-            "The material requirements and ordinary move grades stay the same.",
         ],
     ),
     (
@@ -303,7 +311,6 @@ pub fn grade_game_observed(
     let mut pending: Vec<PendingPly> = Vec::with_capacity(game.moves.len());
     let mut after_positions: Vec<Chess> = Vec::with_capacity(game.moves.len());
     let mut after_fens: Vec<String> = Vec::with_capacity(game.moves.len());
-    let mut in_book_run = true;
     let mut previous_loss = 0.0;
     let mut previous_position = None;
     let mut previous_capture: Option<shakmaty::Square> = None;
@@ -353,11 +360,17 @@ pub fn grade_game_observed(
         let curve = |score: Score| tuning.expected_points(score, mover_rating);
         let class_before = curve(score_before);
         let class_after = curve(score_after);
-        let loss = classification_loss(before_eval, &record.uci, &curve, class_before, class_after);
+        let loss = graded_loss(
+            before_eval,
+            &record.uci,
+            &curve,
+            class_before,
+            class_after,
+            grade::mate_change(score_before, score_after),
+        );
 
         let fen_after = fen_of(&after);
-        in_book_run &= book.contains(&fen_after);
-        let in_book = in_book_run;
+        let in_book = book.grades_as_book(&fen_after);
 
         let best_line = before_eval.best();
         let best_uci = best_line.map(|line| line.uci.clone());
@@ -436,6 +449,7 @@ pub fn grade_game_observed(
             class_ep_after: class_after,
             legal_moves,
             in_check,
+            king_move: played.role() == Role::King,
             in_book,
             is_engine_best,
             engine_choice,
@@ -447,6 +461,7 @@ pub fn grade_game_observed(
             decoy,
             recapture,
             capture_gain,
+            material_lost: material::shed(&position, &refutation(&record.uci, after_eval)),
             best_class,
             opponent_prev_loss: opportunity,
             missed_forced_win,
@@ -485,6 +500,7 @@ pub fn grade_game_observed(
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
             in_check: item.in_check,
+            king_move: item.king_move,
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
             engine_choice: item.engine_choice,
@@ -500,6 +516,8 @@ pub fn grade_game_observed(
             decoy: item.decoy,
             opponent_prev_loss: item.opponent_prev_loss,
             missed_forced_win: item.missed_forced_win,
+            search_loss: Some(item.class_ep_loss),
+            material_lost: item.material_lost,
             rating: match item.color {
                 Color::White => context.white_rating,
                 Color::Black => context.black_rating,
@@ -606,6 +624,7 @@ struct PendingPly {
     class_ep_after: f64,
     legal_moves: u32,
     in_check: bool,
+    king_move: bool,
     in_book: bool,
     is_engine_best: bool,
     engine_choice: bool,
@@ -617,6 +636,7 @@ struct PendingPly {
     decoy: bool,
     recapture: bool,
     capture_gain: i32,
+    material_lost: Option<u32>,
     best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
@@ -691,6 +711,48 @@ fn classification_loss(
     }
 }
 
+/// Beyond this disagreement the later search wins: it saw a refutation the root search did not.
+const SEARCH_DISAGREEMENT_EP: f64 = 0.10;
+
+/// The loss a move is graded on, and the one stored with it (rules `openply-grading-15`).
+///
+/// The search that ranked the moves scored the best and the played one side by side, so its
+/// difference is steadier than comparing two searches of two positions
+/// ([`classification_loss`]). Two cases still read the position after the move: a forced mate that
+/// changed hands, and a later search that found the move more than
+/// [`SEARCH_DISAGREEMENT_EP`] worse, so a grade never contradicts a drop the graph shows.
+fn graded_loss(
+    before: &PositionEval,
+    played: &str,
+    curve: &dyn Fn(Score) -> f64,
+    ep_before: f64,
+    ep_after: f64,
+    mate_change: grade::MateChange,
+) -> f64 {
+    let after_search = grade::ep_loss(ep_before, ep_after);
+    if matches!(
+        mate_change,
+        grade::MateChange::Created { .. } | grade::MateChange::Lost { .. }
+    ) {
+        return after_search;
+    }
+    let same_search = classification_loss(before, played, curve, ep_before, ep_after);
+    if after_search - same_search > SEARCH_DISAGREEMENT_EP {
+        after_search
+    } else {
+        same_search
+    }
+}
+
+/// The played move followed by the engine's best play in the position it reached.
+fn refutation(played: &str, after: &PositionEval) -> Vec<String> {
+    let mut line = vec![played.to_string()];
+    if let Some(best) = after.best() {
+        line.extend(best.pv.iter().cloned());
+    }
+    line
+}
+
 /// The exchange available now prices an offer. The PV may decline it, recover it
 /// through a later tactic, or stop in the middle of an unrelated exchange.
 fn sacrifice_facts(
@@ -745,6 +807,7 @@ fn counterfactual_class(
     let facts = grade::MoveFacts {
         legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
+        king_move: mv.role() == Role::King,
         in_book: false,
         is_engine_best: true,
         engine_choice: true,
@@ -756,6 +819,8 @@ fn counterfactual_class(
         decoy,
         ep_before,
         ep_after: ep_before,
+        search_loss: None,
+        material_lost: None,
         ep_second_best,
         sacrificed_material,
         opponent_prev_loss: 0.0, // An engine choice cannot miss a gift.
@@ -1118,6 +1183,69 @@ mod tests {
         GradeOptions::default()
     }
 
+    /// The same evaluations, once with a knight lost along the reply and once without.
+    #[test]
+    fn the_reply_line_tells_a_blunder_from_a_mistake() {
+        let grade = |san: &str, uci: &str, reply: &[&str]| {
+            let mut game = game(&[(san, uci)]);
+            game.initial_fen = "3qk3/8/4p3/3p4/8/2N5/8/3QK3 w - - 0 1".to_string();
+            let evals = evals(
+                &game,
+                vec![
+                    (
+                        18,
+                        vec![line("d1d2", 0, &["d1d2"], 18), line(uci, -300, &[uci], 18)],
+                    ),
+                    (18, vec![line(reply[0], 300, reply, 18)]),
+                ],
+            );
+            let analysis = grade_game(&game, &evals, &context(), &options(), 0).unwrap();
+            let ply = &analysis.plies[0];
+            assert!(ply.ep_loss > grade::MISTAKE_MAX_EP);
+            (ply.class, ply.overridden_band)
+        };
+        assert_eq!(
+            grade("Nxd5", "c3d5", &["e6d5", "e1e2", "e8e7"]),
+            (MoveClass::Blunder, None)
+        );
+        assert_eq!(
+            grade("Kf1", "e1f1", &["d8f6", "f1g1", "f6c3", "d1d2", "c3e5"]),
+            (MoveClass::Blunder, None),
+            "the knight falls two plies later"
+        );
+        assert_eq!(
+            grade("Kf1", "e1f1", &["d8f6", "f1g1", "e8e7"]),
+            (MoveClass::Mistake, Some(MoveClass::Blunder))
+        );
+        // One quiet reply is enough to see that nothing hangs.
+        assert_eq!(grade("Kf1", "e1f1", &["d8f6"]).0, MoveClass::Mistake);
+    }
+
+    #[test]
+    fn a_transposition_back_into_the_opening_is_book_again() {
+        // 2...a6 leaves the main road and 5...d6 is the Najdorf after all.
+        let sans = [
+            "e4", "c5", "Nf3", "a6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "d6",
+        ];
+        let ucis = [
+            "e2e4", "c7c5", "g1f3", "a7a6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "d7d6",
+        ];
+        let moves: Vec<_> = sans.into_iter().zip(ucis).collect();
+        let game = game(&moves);
+        let evals = evals(
+            &game,
+            ucis.iter()
+                .chain(["f1e2"].iter())
+                .map(|uci| (18, vec![line(uci, 0, &[uci], 18)]))
+                .collect(),
+        );
+        let analysis = grade_game(&game, &evals, &context(), &options(), 0).unwrap();
+        let classes: Vec<_> = analysis.plies.iter().map(|ply| ply.class).collect();
+        assert_eq!(classes[0], MoveClass::Book);
+        assert!(classes[3..9].iter().any(|class| *class != MoveClass::Book));
+        assert_eq!(classes[9], MoveClass::Book, "{classes:?}");
+    }
+
     #[test]
     fn mating_sacrifices_need_two_distinct_raw_mate_lines_and_the_fastest_move() {
         #[derive(serde::Deserialize)]
@@ -1441,16 +1569,17 @@ mod tests {
         };
         let analysis = grade_game(&game, &evals, &context, &options(), 0).expect("b5 grades");
         let ply = &analysis.plies[0];
-        assert_eq!(ply.class, MoveClass::Inaccuracy);
+        assert_eq!(ply.class, MoveClass::Mistake);
         assert_eq!(ply.score_before, Score::Cp(-34));
         assert_eq!(ply.score_after, Score::Cp(-220));
         // The before/after fields remain the Lichess display curve (0.469 -> 0.308), but the loss
-        // beside the label is the classification curve's 0.09892, not that curve's 0.16086.
+        // beside the label is the classification curve's 0.16431, not that curve's 0.16086. (With
+        // the rating slope of grading-6 to -14 it was 0.09892, an Inaccuracy.)
         assert!((ply.ep_before - 0.468_743_132_675_129).abs() < 1e-12);
         assert!((ply.ep_after - 0.307_878_221_623_184_73).abs() < 1e-12);
-        assert!((ply.ep_loss - 0.098_920_445_214_825_9).abs() < 1e-12);
-        assert!(ply.ep_loss > grade::GOOD_MAX_EP);
-        assert!(ply.ep_loss <= grade::INACCURACY_MAX_EP);
+        assert!((ply.ep_loss - 0.164_311_584_198_335_9).abs() < 1e-12);
+        assert!(ply.ep_loss > grade::INACCURACY_MAX_EP);
+        assert!(ply.ep_loss <= grade::MISTAKE_MAX_EP);
 
         // This is the rating term's effect, not a different band interpretation: without it the
         // same engine scores lose 0.24489 EP, a Blunder (a Miss before grading-9).
@@ -1622,6 +1751,7 @@ mod tests {
                 class_ep_after: after,
                 legal_moves: 20,
                 in_check: false,
+                king_move: false,
                 in_book: false,
                 is_engine_best: false,
                 engine_choice: false,
@@ -1633,6 +1763,7 @@ mod tests {
                 decoy: false,
                 recapture: false,
                 capture_gain: 0,
+                material_lost: None,
                 best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,

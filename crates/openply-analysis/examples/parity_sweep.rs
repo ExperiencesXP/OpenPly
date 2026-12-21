@@ -325,7 +325,7 @@ fn brilliant_audit(
         "first": facts.engine_choice, "gain": facts.capture_gain, "decoy": facts.decoy,
         "refuted": facts.refuted_sacrifice, "alternative": other.map(|line| line.score),
         "mate": mate, "tied_best": facts.is_engine_best, "offer": offer_audit(case, i),
-        "loss": grade::ep_loss(facts.ep_before, facts.ep_after),
+        "loss": facts.loss(), "shed": facts.material_lost,
     })
 }
 
@@ -575,6 +575,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
     MoveFacts {
         legal_moves: 20,
         in_check: false,
+        king_move: false,
         in_book: false,
         is_engine_best: row.engine_best,
         engine_choice: row.engine_best,
@@ -582,6 +583,8 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         tie_refused: false,
         ep_before,
         ep_after,
+        search_loss: None,
+        material_lost: None,
         ep_second_best: None,
         sacrificed_material: 0,
         refuted_sacrifice: false,

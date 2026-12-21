@@ -122,7 +122,7 @@ async fn why_not_uses_blacks_archived_rating_for_a_black_candidate() {
     );
     // The reply is +60 for White. Keep the same scores when the rating is unavailable.
     for (id, expected) in [
-        (Some(game.id.as_str()), MoveClass::Good),
+        (Some(game.id.as_str()), MoveClass::Inaccuracy),
         (None, MoveClass::Mistake),
     ] {
         let report = backend

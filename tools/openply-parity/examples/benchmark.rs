@@ -39,6 +39,12 @@ impl Row {
         MoveFacts {
             legal_moves: self.legal_moves,
             in_check: self.in_check,
+            // Row names end in the played move.
+            king_move: self
+                .name
+                .rsplit('-')
+                .next()
+                .is_some_and(|san| san.starts_with('K')),
             in_book: false,
             is_engine_best: self.engine_choice,
             engine_choice: self.engine_choice,
@@ -46,6 +52,8 @@ impl Row {
             tie_refused: false,
             ep_before: self.ep_before,
             ep_after: self.ep_after,
+            search_loss: None,
+            material_lost: None,
             ep_second_best: Some(self.ep_second_best),
             sacrificed_material: 0,
             refuted_sacrifice: false,

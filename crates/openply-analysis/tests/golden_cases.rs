@@ -33,6 +33,8 @@ struct Facts {
     legal_moves: u32,
     #[serde(default)]
     in_check: bool,
+    #[serde(default)]
+    king_move: bool,
     in_book: bool,
     is_engine_best: bool,
     ep_before: f64,
@@ -48,6 +50,9 @@ struct Facts {
     #[serde(default)]
     capture_gain: i32,
     rating: Option<u16>,
+    /// Net pawn units shed along the refutation; absent when nobody looked.
+    #[serde(default)]
+    material_lost: Option<u32>,
 }
 
 impl From<Facts> for MoveFacts {
@@ -55,6 +60,7 @@ impl From<Facts> for MoveFacts {
         MoveFacts {
             legal_moves: facts.legal_moves,
             in_check: facts.in_check,
+            king_move: facts.king_move,
             in_book: facts.in_book,
             is_engine_best: facts.is_engine_best,
             engine_choice: facts.is_engine_best,
@@ -62,6 +68,8 @@ impl From<Facts> for MoveFacts {
             tie_refused: false,
             ep_before: facts.ep_before,
             ep_after: facts.ep_after,
+            search_loss: None,
+            material_lost: facts.material_lost,
             ep_second_best: facts.ep_second_best,
             sacrificed_material: facts.sacrificed_material,
             refuted_sacrifice: false,

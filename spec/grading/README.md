@@ -6,10 +6,11 @@ repository imports the other.
 
 | File | What it pins |
 | --- | --- |
-| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 60 cases, every class and every band edge. |
+| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. Every class and every band edge. |
 | `plain-bands.json` | Shared mover ratings, centipawn scores and plain bands for Review, Why Not and Your Mistakes. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
 | `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
+| `mate-rules.json` | Raw score before and after → class, for every forced-mate transition. Review (Rust) and Your Mistakes (TypeScript) both run it. |
 | `mating-sacrifices.json` | Two real development positions with multiple winning mate lines. One rook sacrifice is fastest and the other ties for fastest. |
 
 ## Rules the fixtures encode
@@ -19,8 +20,8 @@ repository imports the other.
   `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
   otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
   (`0.60 - 0.58`) does not fall through binary rounding.
-- **Precedence** runs from Forced → Book → mate created → Brilliant → Great → Miss → mate delayed
-  or shortened → loss bands. Each override records
+- **Precedence** runs from Forced → Book → mate created → Brilliant → Great → Miss → mate lost,
+  delayed or shortened → material → loss bands. Each override records
   the band it replaced (`expected_overridden_band`).
 - **Expected points** in `MoveFacts` use the rating-conditioned classifier curve from the mover's
   perspective. The game fixture's displayed position values use Lichess's win-percentage curve.
@@ -157,8 +158,8 @@ and the `best_class` counterfactual (docs/review-spec.md §3.6).
 
 - Bands and special-class criteria: chess.com's published help pages (research/R3 §1.1, §1.2), which
   are quoted with their URLs in the rationale of every case.
-- Miss give-back floor: WintrChess uses 70–140 % (`wintrchess-lib`, R3 §4.1); OpenPly uses at least
-  50 % and an absolute 0.05 EP overshoot ceiling (grading-9).
+- Miss: WintrChess wants 70–140 % of the gift returned (`wintrchess-lib`, R3 §4.1). OpenPly has no
+  floor since grading-15, and a ceiling of the gift plus 0.10 EP (0.20 when no material goes).
 - Sacrifice guards (moving to safety, desperadoes, already-winning): WintrChess
   `classify/lib/classifications/brilliant-move.ts`, `lib/important-move.ts` and
   `utils/analysis/exchanges.ts`, reimplemented on shakmaty; static exchange evaluation per
