@@ -95,8 +95,8 @@ light-theme and a dark-theme colour (R3 §10.10).
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
 | Great | `!` | `#749BBF` | Within 0.02 of best **and** either the only good move (the next-best loses at least 0.10 EP) or it changes the outcome band (losing → equal, equal → winning); **and** not a recapture; **and** the position before is between 0.37 EP and the decided-position gate (§3.7). A routine check evasion (≥4 legal replies, <0.80 EP, SEE ≤1), a queen-winning capture (SEE ≥9), or a position >0.80 EP whose second-best is >0.50 EP is Best instead. Never punished | no | Critical-only-move phrasing; best arrow shown |
-| Best | star | `#81B64C` | The engine's first choice, or a move the same search scores identically (a transposition or an exactly equal alternative). No EP tie: chess.com defines Best as "the chess engine's top choice" (rules `openply-grading-3`) | no | Usually silent |
-| Excellent | thumbs-up shape | `#81B64C` | Not the engine's move, loss ≤ 0.02. The loss is measured inside the engine's own multi-PV search when the move is among its lines (both scores from one search); otherwise it is at least the loss of the last line the engine kept, since it ranked below all of them | no | |
+| Best | star | `#81B64C` | The engine's first choice, or an exact same-search tie (§3.9). | no | Usually silent |
+| Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise has a floor at the last retained line. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
 | Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
@@ -174,7 +174,7 @@ not the player's error.
 | Had a forced mate, no mate after | the EP bands while still clearly winning (Good from about +9, Inaccuracy +7); a Mistake-sized loss or more that leaves the mover at least equal is a Miss (`grading-9`), into a losing position a Blunder; never Best | Good 240 / Blunder 113 of 353; none Miss |
 | Still mating, slower than the best line | Excellent | Excellent 367 of 478 |
 | Still mated, sooner than the toughest defence | Inaccuracy for a mate in one reached from 3 or more away (Ke6: M4 → M1), otherwise Excellent | 17 of 17 Inaccuracy; Excellent 323 of 409 |
-| No mate involved, EP saturated, not the engine's move | Excellent at best (no EP tie, §3.1) | n/a |
+| No mate involved, EP saturated, outside Best (§3.9) | Excellent at best (no EP tie, §3.1) | n/a |
 
 These supersede the Lichess rows and the "Blunder, whatever the evaluation before" row of
 `openply-grading-2`; the owner's standing requirement is kept: allowing mate in one is never Good,
@@ -185,7 +185,7 @@ into mate from a position that was not lost created the mate, so it is a Blunder
 labelled cases, so parity wins and the open question is recorded in the lane report. Accuracy is
 unchanged. Regression fixture: `spec/grading/real-mate-cases.json` (two real games, names removed).
 
-### 3.6 Brilliant moves (`openply-grading-14`)
+### 3.6 Brilliant moves (`openply-grading-15`)
 
 Chess.com [describes a Brilliant](https://support.chess.com/en/articles/8572705) as a best or
 nearly best piece sacrifice that leaves the player in a playable position and matters to the
@@ -234,7 +234,14 @@ Rating still conditions the expected-points curve.
    decisively. Use PV2 for a played PV1 and PV1 for any other move. Without PV2, conservatively
    use PV1. This prevents a forced win found only by the sacrifice from excluding itself
    when a second line is available. The queen cap also works on flatter rating curves.
-4. A decoy passes the same tests, except a declined deflection followed immediately by the
+4. Grading-15 makes one exception to step 3. When the pre-move search reports two distinct
+   moves that force mate, the fastest mate can qualify, including an exact tie. For PV1,
+   PV2 must also be a positive mate. For any other move its own line must have the same
+   positive mate distance as PV1. A slower mate, a centipawn evaluation at the mate ceiling,
+   a single line or equal expected points alone cannot establish this exception. All offer,
+   safety and quality tests still apply. The rule also applies to the unplayed first choice.
+   The [development positions](../spec/grading/mating-sacrifices.json) cover both cases.
+5. A decoy passes the same tests, except a declined deflection followed immediately by the
    target capture (or with no continuation recorded) discounts the offer so it grades neither
    Brilliant nor Great. Great retains its own 0.02 loss ceiling and critical-move tests.
 
@@ -252,7 +259,8 @@ Chess.com's label. In the Chessigma game, **13.Bf7+** scores +9.38 but **13.Nb5*
 +9.04. OpenPly gives Best, while Chessigma's recorded Brilliant stays separate from Chess.com
 parity. On **15.Bxf6+ Nxf6**, d8 remains defended and the move offers no net material.
 
-See the [grading-14 experiment](grading-brilliant.md) and [all-class benchmark](grading-parity.md)
+See the [grading-14 experiment](grading-brilliant.md), [grading-15 rule audit](grading-15-brilliant.md)
+and [all-class benchmark](grading-parity.md)
 for diagnostic counts, limitations and the held-out results.
 
 ### 3.7 The grading-6 fit against chess.com's own labels
@@ -412,7 +420,7 @@ kept behind `miss_give_back_enabled` and off: it explains few of chess.com's Mis
 a forced mate into a clearly worse position is a Blunder in chess.com's labels (15 of 15 below −600
 cp), so the Miss rule skips it (`MateChange::Lost`).
 
-**Best by raw score.** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
+**Best by raw score (grading-6, revisited in §3.9).** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
 engine" tie (`best_raw_tolerance_cp`, off) fixes one ply of spec/parity and breaks another (exd4,
 Excellent in chess.com's review): net zero, so it stays off. `Best` remains the engine's first choice
 or an identically scored move of the same search.
@@ -496,6 +504,30 @@ mate.`) and, from a winning position, says the win was thrown away, whatever an 
 says.
 
 ---
+
+### 3.9 Candidate explanations and retries
+
+Review keeps the grading-14 classification curve (125 cp core, 3300 cp tail, rating
+conditioning 0.07), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules.
+Only the engine choice and exact ties in the same search qualify for Best.
+The proposed grading-15 bands reduced Blunder recall and Inaccuracy F1. Requiring
+two searches within 8 cp retained those scores but failed the calibration floor.
+
+In the real 448-rated fixture, 12.Nxd5+ forces mate in 10. After 12.Bxd5 White still
+has +19.11 but loses 0.028 classification EP, so the move is Good.
+
+Why Not and Your Mistakes use the same plain bands and rating curve as Review. A
+single cached search can establish an exact tie.
+Why Not keeps its displayed point comparisons on the display curve and uses the
+classification curve for the label and refutation. Only the literal top move gets
+the top-choice arrow. Review can override the plain band with Book, Forced, Brilliant,
+Great, Miss or mate rules. Retries reuse the original and best-move grades and
+check improvement against stored loss. A retry alternative that gives up a winning
+mate for a centipawn evaluation triggers the drill's Miss override. Review considers
+the remaining advantage. A retry allowing mate in one from −13.99 is a Mistake,
+even though Why Not's plain band is Good.
+
+See the [development experiments and final evaluation](grading-15.md).
 
 ## 4. The coach
 

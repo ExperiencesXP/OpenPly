@@ -1,12 +1,12 @@
 {
-  "commit": "efca5945805310438d09bfc73b6513038fd02555",
-  "grading_inputs_modified": true,
-  "rules_version": "openply-grading-14",
+  "commit": "af5ca2edf49f6a96b01cea8d7323bd9cb02a0bdb",
+  "grading_inputs_modified": false,
+  "rules_version": "openply-grading-15",
   "sha256": {
     "chesscom-reference-games.json": "15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09",
     "real-brilliant-cases.json": "c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7",
     "obf-heldout-games.json.gz": "be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba",
-    "great-only-move-corpus.json": "70e015afc034615a91762fc2a3589651d8f6ad64209540966636fc656625115c",
+    "great-only-move-corpus.json": "94eb4716487368dbeb9ee2f1b4325af91793d97e65c7b602247ecd4577cba701",
     "chesscom-parity-kjsdiweh.json": "4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402",
     "chesscom-reference-labels.json": "1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382"
   },
@@ -14033,7 +14033,7 @@
       "depth": 18,
       "fen": "3k2r1/1p1b3p/3B4/p2P4/P2QR3/8/1PP2qrP/R6K b - - 2 27",
       "ply": 54,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxh2+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -72515,7 +72515,7 @@
       "depth": 18,
       "fen": "r3Rb1r/pp5k/2q3pp/5b2/3B1P2/3Q4/PP4PP/4R1K1 w - - 2 26",
       "ply": 51,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "R1e7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -121404,15 +121404,15 @@
     }
   ],
   "combined": {
-    "matched": 8911,
+    "matched": 8913,
     "total": 15060,
     "classes": {
       "brilliant": {
         "support": 240,
-        "called": 227,
-        "precision": 0.8414096916299559,
-        "recall": 0.7958333333333333,
-        "f1": 0.8179871520342612,
+        "called": 229,
+        "precision": 0.8427947598253275,
+        "recall": 0.8041666666666667,
+        "f1": 0.8230277185501066,
         "overcalls_per_1000": 2.3904382470119523
       },
       "great": {
@@ -121425,11 +121425,11 @@
       },
       "best": {
         "support": 5762,
-        "called": 5486,
-        "precision": 0.7522785271600437,
+        "called": 5484,
+        "precision": 0.7525528811086798,
         "recall": 0.716244359597362,
-        "f1": 0.7338193456614509,
-        "overcalls_per_1000": 90.2390438247012
+        "f1": 0.7339498488351414,
+        "overcalls_per_1000": 90.1062416998672
       },
       "excellent": {
         "support": 2685,
@@ -121498,9 +121498,9 @@
     },
     "confusion": {
       "brilliant": {
-        "brilliant": 191,
+        "brilliant": 193,
         "great": 6,
-        "best": 19,
+        "best": 17,
         "excellent": 14,
         "good": 5,
         "book": 0,
@@ -121643,15 +121643,15 @@
     }
   },
   "heldout": {
-    "matched": 8790,
+    "matched": 8792,
     "total": 14904,
     "classes": {
       "brilliant": {
         "support": 239,
-        "called": 226,
-        "precision": 0.8407079646017699,
-        "recall": 0.7949790794979079,
-        "f1": 0.8172043010752689,
+        "called": 228,
+        "precision": 0.8421052631578947,
+        "recall": 0.803347280334728,
+        "f1": 0.8222698072805139,
         "overcalls_per_1000": 2.4154589371980677
       },
       "great": {
@@ -121664,11 +121664,11 @@
       },
       "best": {
         "support": 5718,
-        "called": 5432,
-        "precision": 0.7531296023564065,
+        "called": 5430,
+        "precision": 0.7534069981583794,
         "recall": 0.7154599510318294,
-        "f1": 0.7338116591928251,
-        "overcalls_per_1000": 89.97584541062803
+        "f1": 0.7339433082167205,
+        "overcalls_per_1000": 89.84165324745035
       },
       "excellent": {
         "support": 2670,
@@ -121737,9 +121737,9 @@
     },
     "confusion": {
       "brilliant": {
-        "brilliant": 190,
+        "brilliant": 192,
         "great": 6,
-        "best": 19,
+        "best": 17,
         "excellent": 14,
         "good": 5,
         "book": 0,

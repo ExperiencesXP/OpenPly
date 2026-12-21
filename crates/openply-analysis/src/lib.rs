@@ -82,7 +82,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// one-unit deficit on a losing capture. Trust PV1 or allow up to 0.05 EP loss without
 /// a mate transition. Require at least 0.46 EP after and exclude decisive alternatives
 /// even for deflections (docs/review-spec.md §3.6).
-pub const RULES_VERSION: &str = "openply-grading-14";
+/// `-15`: a verified sacrifice that finds the fastest mate can earn Brilliant
+/// when another line from the same search also mates.
+pub const RULES_VERSION: &str = "openply-grading-15";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -94,6 +96,15 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        15,
+        "openply-grading-15",
+        "Mating sacrifices",
+        &[
+            "A sacrifice that finds or ties the fastest forced mate can earn Brilliant even when another move also forces mate.",
+            "The material requirements and ordinary move grades stay the same.",
+        ],
+    ),
     (
         14,
         "openply-grading-14",
@@ -252,6 +263,21 @@ pub fn grade_game_with(
     tuning: &GradeTuning,
     now_ms: i64,
 ) -> Result<GameAnalysis, GradeError> {
+    grade_game_observed(game, evals, context, options, tuning, now_ms, |_| {})
+}
+
+/// Grade with the same pipeline as [`grade_game_with`], observing each played
+/// move's classifier input in ply order. Parity audits need the history guards
+/// and rating-conditioned values, which the displayed win probabilities omit.
+pub fn grade_game_observed(
+    game: &Game,
+    evals: &GameEvals,
+    context: &GradingContext,
+    options: &GradeOptions,
+    tuning: &GradeTuning,
+    now_ms: i64,
+    mut observe: impl FnMut(&grade::MoveFacts),
+) -> Result<GameAnalysis, GradeError> {
     let want = game.moves.len() + 1;
     if evals.positions.len() != want {
         return Err(GradeError::LengthMismatch {
@@ -384,17 +410,15 @@ pub fn grade_game_with(
         let best_class = if engine_choice || in_book || legal_moves <= 1 {
             None
         } else {
-            best_line.and_then(|line| {
-                counterfactual_class(
-                    &position,
-                    line,
-                    class_before,
-                    ep_second_best,
-                    previous_position.as_ref(),
-                    mover_rating,
-                    tuning,
-                )
-            })
+            counterfactual_class(
+                &position,
+                before_eval,
+                class_before,
+                ep_second_best,
+                previous_position.as_ref(),
+                mover_rating,
+                tuning,
+            )
         };
 
         pending.push(PendingPly {
@@ -457,7 +481,7 @@ pub fn grade_game_with(
     let turning_points = turning_point_plies(&pending);
 
     let mut plies = Vec::with_capacity(pending.len());
-    for item in &pending {
+    for (item, root) in pending.iter().zip(&evals.positions) {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
             in_check: item.in_check,
@@ -481,7 +505,8 @@ pub fn grade_game_with(
                 Color::Black => context.black_rating,
             },
         };
-        let classification = grade::classify_with(&facts, tuning);
+        observe(&facts);
+        let classification = grade::classify_with_root(&facts, tuning, root, &item.uci);
         let boundary =
             grade::boundary_with(&facts, &classification, tuning, options.boundary_margin_ep);
         let blunder_cause = if classification.class == MoveClass::Blunder {
@@ -705,13 +730,14 @@ fn sacrifice_facts(
 /// from. Only a Brilliant alternative is reported.
 fn counterfactual_class(
     position: &Chess,
-    line: &openply_core::Line,
+    root: &PositionEval,
     ep_before: f64,
     ep_second_best: Option<f64>,
     previous: Option<&Chess>,
     rating: Option<u16>,
     tuning: &GradeTuning,
 ) -> Option<MoveClass> {
+    let line = root.best()?;
     let uci = UciMove::from_ascii(line.uci.as_bytes()).ok()?;
     let mv = uci.to_move(position).ok()?;
     let (sacrificed_material, refuted_sacrifice, decoy) =
@@ -736,7 +762,7 @@ fn counterfactual_class(
         missed_forced_win: false,
         rating,
     };
-    let class = grade::classify_with(&facts, tuning).class;
+    let class = grade::classify_with_root(&facts, tuning, root, &line.uci).class;
     matches!(class, MoveClass::Brilliant).then_some(class)
 }
 
@@ -756,7 +782,7 @@ fn raw_tie(best: Option<&openply_core::Line>, score_after: Score, tuning: &Grade
 
 /// A non-engine move ties for `Best` only when the same search scores it exactly like the first
 /// line (a transposition or an equal alternative), never on a small EP gap.
-fn scored_identically(before: &PositionEval, played: &str) -> bool {
+pub fn scored_identically(before: &PositionEval, played: &str) -> bool {
     let Some(best) = before.lines.first() else {
         return false;
     };
@@ -1061,7 +1087,14 @@ mod tests {
             .iter()
             .map(|note| note.version.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(versions, ["openply-grading-14", "openply-grading-13"]);
+        assert_eq!(
+            versions,
+            [
+                "openply-grading-15",
+                "openply-grading-14",
+                "openply-grading-13"
+            ]
+        );
         assert!(
             notes
                 .iter()
@@ -1083,6 +1116,65 @@ mod tests {
 
     fn options() -> GradeOptions {
         GradeOptions::default()
+    }
+
+    #[test]
+    fn mating_sacrifices_need_two_distinct_raw_mate_lines_and_the_fastest_move() {
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            rules_version: String,
+            cases: Vec<Case>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Case {
+            san: String,
+            uci: String,
+            rating: u16,
+            before: PositionEval,
+            after: PositionEval,
+            expected: String,
+            overridden_band: String,
+        }
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../spec/grading/mating-sacrifices.json"))
+                .unwrap();
+        assert_eq!(fixture.rules_version, RULES_VERSION);
+        assert_eq!(fixture.cases.len(), 2);
+        for case in fixture.cases {
+            let mut g = game(&[(&case.san, &case.uci)]);
+            g.initial_fen = case.before.fen.clone();
+            let mut ctx = context();
+            ctx.black_rating = Some(case.rating);
+            let replay = |root: PositionEval| {
+                let mut stored = evals(&g, vec![]);
+                stored.positions = vec![root, case.after.clone()];
+                grade_game(&g, &stored, &ctx, &options(), 0)
+                    .unwrap()
+                    .plies
+                    .remove(0)
+            };
+            let p = replay(case.before.clone());
+            assert_eq!(p.class.id(), case.expected);
+            assert_eq!(p.overridden_band.unwrap().id(), case.overridden_band);
+            let mut changed = case.before.clone();
+            if changed.lines[0].uci == case.uci {
+                // 23...Rf1+ is mate in two. A large cp value has the same
+                // EP as mate but cannot supply the evidence for this exception.
+                changed.lines[1].score = Score::Cp(7000);
+                assert_eq!(replay(changed.clone()).class, MoveClass::Best);
+                changed.lines[1] = changed.lines[0].clone();
+                assert_eq!(replay(changed.clone()).class, MoveClass::Best);
+                changed.lines.truncate(1);
+                assert_eq!(replay(changed).class, MoveClass::Best);
+            } else {
+                // 31...Rxf2 ties ...Rxg3+ for mate in two. Both are offers.
+                assert_eq!(p.best_class, Some(MoveClass::Brilliant));
+                changed.lines[1].score = Score::Mate(3);
+                assert_ne!(replay(changed.clone()).class, MoveClass::Brilliant);
+                changed.lines[1].score = Score::Cp(7000);
+                assert_eq!(replay(changed).best_class, None);
+            }
+        }
     }
 
     fn one_move_analysis(
@@ -1276,6 +1368,43 @@ mod tests {
         assert_eq!(analysis.grading.rules_version, RULES_VERSION);
         assert!(analysis.plies[0].motifs.is_empty());
         assert!(analysis.ratings.white.is_some());
+    }
+
+    #[test]
+    fn review_records_the_plain_band_under_the_book_override() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            rating: u16,
+            best_cp: i32,
+            candidate_cp: i32,
+            expected: MoveClass,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../../spec/grading/plain-bands.json")).unwrap();
+        let game = game(&[("d4", "d2d4")]);
+        for case in cases {
+            let context = GradingContext {
+                white_rating: Some(case.rating),
+                ..context()
+            };
+            let evals = evals(
+                &game,
+                vec![
+                    (
+                        14,
+                        vec![
+                            line("e2e4", case.best_cp, &["e2e4"], 14),
+                            line("d2d4", case.candidate_cp, &["d2d4"], 14),
+                        ],
+                    ),
+                    (14, vec![line("d7d5", -case.candidate_cp, &["d7d5"], 14)]),
+                ],
+            );
+            let analysis = grade_game(&game, &evals, &context, &options(), 0).unwrap();
+            let ply = &analysis.plies[0];
+            assert_eq!(ply.class, MoveClass::Book);
+            assert_eq!(ply.overridden_band, Some(case.expected), "{ply:?}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-14",
+  "rules_version": "openply-grading-15",
   "boundary_convention": "Best requires the engine choice or an identical score. Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
   "sources": {
@@ -31,7 +31,7 @@
     },
     {
       "name": "no_ep_tie_for_a_move_that_is_not_the_engines",
-      "rationale": "Since openply-grading-3 there is no EP tie: a move that is not the engine's first choice is at most Excellent however small its loss (spec 3.1, chess.com: 'Best: the chess engine's top choice').",
+      "rationale": "A tiny EP gap alone cannot make a move Best. Without a verified tie the alternative is Excellent (spec 3.1).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -97,6 +97,24 @@
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1500
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "bxd5_lost_mate_plain_band",
+      "rationale": "The plain band for 12.Bxd5 in real-mate-cases.json at 448 Elo. Mate in 10 to +19.11 loses 0.028 EP. The full-game regression checks the mate transition and alternative Nxd5+.",
+      "facts": {
+        "legal_moves": 43,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.9461662253760387,
+        "ep_after": 0.9181382543431607,
+        "ep_second_best": 0.9461662253760387,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 448
       },
       "expected_class": "good",
       "expected_overridden_band": null

@@ -13,7 +13,7 @@
 //! Comparisons carry [`EDGE_EPS`] of slack so that an intended exact edge (0.60 - 0.58 = 0.02000…)
 //! lands in the band it reads as, instead of the next one down because of binary rounding.
 
-use openply_core::{GradeBoundary, MoveClass, Score};
+use openply_core::{GradeBoundary, MoveClass, PositionEval, Score};
 
 pub use crate::tuning::{EpCurve, GradeTuning};
 
@@ -332,6 +332,26 @@ pub fn classify(facts: &MoveFacts) -> Classification {
 
 /// Classify one move with explicit thresholds (a parity sweep varies them).
 pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification {
+    classify_checked(facts, tuning, brilliant_checks(facts, tuning))
+}
+
+/// Grade with the raw pre-move search. Expected points alone cannot distinguish
+/// two forced mates from two large centipawn scores.
+pub fn classify_with_root(
+    facts: &MoveFacts,
+    tuning: &GradeTuning,
+    root: &PositionEval,
+    played: &str,
+) -> Classification {
+    let checks = brilliant_checks(facts, tuning).with_root(root, played);
+    classify_checked(facts, tuning, checks)
+}
+
+fn classify_checked(
+    facts: &MoveFacts,
+    tuning: &GradeTuning,
+    brilliant: BrilliantChecks,
+) -> Classification {
     let loss = ep_loss(facts.ep_before, facts.ep_after);
     let band = loss_band_with(loss, facts.is_engine_best, tuning);
     let overridden = |class: MoveClass| Classification {
@@ -357,7 +377,7 @@ pub fn classify_with(facts: &MoveFacts, tuning: &GradeTuning) -> Classification 
     {
         return mate_rule(mate_created_class(mate_in, before_cp, tuning));
     }
-    if is_brilliant(facts, loss, tuning) {
+    if brilliant.passed() {
         return overridden(MoveClass::Brilliant);
     }
     if is_great(facts, loss, tuning) {
@@ -455,19 +475,60 @@ pub fn brilliant_sacrifice_threshold(_rating: Option<u16>) -> u32 {
     BRILLIANT_SACRIFICE_BASE
 }
 
-/// A sound offer has to matter even when it deflects a defender.
-fn is_brilliant(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
+/// Independent requirements for Brilliant, after Forced, Book and mate creation.
+/// Several can fail on the same move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrilliantChecks {
+    pub sacrifice: bool,
+    pub near_best: bool,
+    pub safe: bool,
+    pub alternative_wins: bool,
+}
+
+impl BrilliantChecks {
+    /// Two winning mate lines may represent different ways to finish a
+    /// combination. Only the fastest recorded mate (including a tie) qualifies.
+    pub fn with_root(mut self, root: &PositionEval, played: &str) -> Self {
+        if self.alternative_wins
+            && let Some(best) = root.best()
+            && matches!(best.score, Score::Mate(m) if m > 0)
+        {
+            let pair = if played == best.uci {
+                root.lines.get(1).is_some_and(|other| {
+                    other.uci != played && matches!(other.score, Score::Mate(m) if m > 0)
+                })
+            } else {
+                crate::scored_identically(root, played)
+            };
+            if pair {
+                self.alternative_wins = false;
+            }
+        }
+        self
+    }
+
+    pub fn passed(self) -> bool {
+        self.sacrifice && self.near_best && self.safe && !self.alternative_wins
+    }
+}
+
+/// Evaluate every check so an audit can distinguish sole and overlapping failures.
+pub fn brilliant_checks(facts: &MoveFacts, t: &GradeTuning) -> BrilliantChecks {
     // R x pawn, B x R, N x B costs just one pawn overall. Require a losing
     // capture on the exchange square as well as a verified piece offer.
     let exchange = facts.sacrificed_material == 1 && facts.capture_gain < 0;
     // A second search can disagree with PV1. Its score must still clear the
     // safety floor, but the root search established that the move was best.
+    let loss = ep_loss(facts.ep_before, facts.ep_after);
     let near_best = facts.engine_choice
         || (facts.mate_change == MateChange::None && loss <= t.brilliant_max_loss_ep + EDGE_EPS);
-    near_best
-        && (exchange || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating))
-        && not_worse_after(facts.ep_after, t)
-        && !alternative_wins_anyway(facts, t)
+    BrilliantChecks {
+        sacrifice: exchange
+            || facts.sacrificed_material >= brilliant_sacrifice_threshold(facts.rating),
+        near_best,
+        safe: not_worse_after(facts.ep_after, t),
+        alternative_wins: alternative_wins_anyway(facts, t),
+    }
 }
 
 /// With the played move removed, the best remaining line is PV2 for the engine choice
@@ -768,6 +829,35 @@ mod tests {
             assert_ne!(classify(&f).class, MoveClass::Brilliant);
             f.ep_second_best = Some(0.50);
             assert_eq!(classify(&f).class, MoveClass::Brilliant);
+        }
+    }
+
+    #[test]
+    fn brilliant_requires_both_a_real_offer_and_a_non_decisive_alternative() {
+        let t = GradeTuning::default();
+        let winning = t.expected_points(Score::Cp(1100), Some(2400));
+        let mut f = facts(winning, winning);
+        f.rating = Some(2400);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        for (material, other_cp, expected) in [
+            (0, 500, MoveClass::Best),
+            (0, 1100, MoveClass::Best),
+            (2, 1100, MoveClass::Best),
+            (2, 500, MoveClass::Brilliant),
+        ] {
+            f.sacrificed_material = material;
+            f.ep_second_best = Some(t.expected_points(Score::Cp(other_cp), f.rating));
+            let checks = brilliant_checks(&f, &t);
+            assert_eq!(checks.sacrifice, material == 2);
+            assert_eq!(checks.alternative_wins, other_cp == 1100);
+            assert!(checks.near_best && checks.safe);
+            let result = classify(&f);
+            assert_eq!(result.class, expected);
+            assert_eq!(
+                result.overridden_band,
+                (expected == MoveClass::Brilliant).then_some(MoveClass::Best)
+            );
         }
     }
 

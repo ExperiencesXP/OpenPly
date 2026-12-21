@@ -83,6 +83,14 @@ pub fn decoy_refuted(offered: &Sacrifice, pv: &[String]) -> bool {
 /// The sacrifice the move `mv` offers, or `None` when it offers nothing (or offers something that
 /// the guards above rule out).
 pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
+    let (offer, offset) = offer_before_offset(position, mv)?;
+    (!offset).then_some(offer)
+}
+
+/// Return the legal offer and whether an immediate material gain disqualifies it.
+/// Used by parity diagnostics to distinguish a rejected offer from no offer.
+/// Consumers awarding credit should use [`offered_by`].
+pub fn offer_before_offset(position: &Chess, mv: Move) -> Option<(Sacrifice, bool)> {
     let mover = position.turn();
     let after = position.clone().play(mv).ok()?;
     // A move that ends the game offers nothing: there is no reply to punish it with.
@@ -142,13 +150,12 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
     // collecting a more valuable piece is a material win unless accepting the
     // sacrifice actually deflected its defender. For a stationary piece even
     // breaking even on another square is usually a mutual attack.
-    if (direct && counter_gain > see::role_value(offer.role) && !matches!(idea, Idea::Decoy { .. }))
-        || (!direct && counter_gain >= net)
-    {
-        return None;
-    }
+    let offset = (direct
+        && counter_gain > see::role_value(offer.role)
+        && !matches!(idea, Idea::Decoy { .. }))
+        || (!direct && counter_gain >= net);
     let material = u32::try_from(net).unwrap_or(0);
-    Some(Sacrifice {
+    let sacrifice = Sacrifice {
         material,
         captured,
         offer,
@@ -157,7 +164,8 @@ pub fn offered_by(position: &Chess, mv: Move) -> Option<Sacrifice> {
             .is_some_and(|before| before.on(offer.square).is_some()),
         check: after.is_check(),
         idea,
-    })
+    };
+    Some((sacrifice, offset))
 }
 
 /// Tactical payoff and largest immediate SEE gain away from the exchange square.
@@ -433,6 +441,18 @@ mod tests {
         // Moving the queen to safety and leaving an unrelated bishop loose does not.
         let p = pos("k7/8/8/1pp2Q2/2Bn4/8/8/3R3K w - - 0 1");
         assert!(offered_by(&p, mv(&p, "f5f4")).is_none());
+    }
+
+    #[test]
+    fn a_rook_already_hanging_elsewhere_offsets_a_direct_bishop_offer() {
+        // Bxd5 cxd5 costs a bishop for a pawn. With Ra6 present, Nxa6
+        // collects a rook that was available even before the offer.
+        let offer = pos("1N3k2/8/2p5/3p4/8/8/6B1/6K1 w - - 0 1");
+        assert_eq!(offered_by(&offer, mv(&offer, "g2d5")).unwrap().material, 2);
+        let offset = pos("1N3k2/8/r1p5/3p4/8/8/6B1/6K1 w - - 0 1");
+        assert_eq!(see::capture_gain(&offset, mv(&offset, "b8a6")), 5);
+        assert!(offer_before_offset(&offset, mv(&offset, "g2d5")).unwrap().1);
+        assert!(offered_by(&offset, mv(&offset, "g2d5")).is_none());
     }
 
     #[test]

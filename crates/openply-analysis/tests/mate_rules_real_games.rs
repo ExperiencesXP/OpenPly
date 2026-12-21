@@ -4,7 +4,7 @@
 //! from -13.99, and a move that throws away a forced mate, both graded as `Best`.
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass};
+use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, Score};
 use serde::Deserialize;
 
 const FIXTURE: &str = include_str!("../../../spec/grading/real-mate-cases.json");
@@ -77,13 +77,14 @@ fn a_move_that_is_not_the_engines_and_loses_score_is_not_best_beyond_the_ceiling
 }
 
 #[test]
-fn throwing_away_a_forced_mate_is_not_best() {
+fn bxd5_giving_up_mate_in_ten_is_good() {
+    // At 448 Elo, losing the forced mate but keeping +19.11 costs 0.028 EP.
     let analysis = graded("mate-lost");
-    // Ply 23, white Bxd5: mate in 10 with Nd5, +19.11 after. Lichess: "Lost forced checkmate
-    // sequence". chess.com labels a mate thrown away into +9..+12 a Good (160 of 202); the EP
-    // bands decide, and it is never Best.
-    let ply = analysis.plies.iter().find(|p| p.ply == 23).unwrap();
-    assert_eq!(ply.san, "Bxd5");
+    let ply = &analysis.plies[22];
+    assert_eq!((ply.ply, ply.san.as_str()), (23, "Bxd5"));
+    assert_eq!(ply.best_uci.as_deref(), Some("c3d5")); // Nxd5+
+    assert_eq!(ply.score_before, Score::Mate(10));
+    assert_eq!(ply.score_after, Score::Cp(1911));
     assert_eq!(ply.class, MoveClass::Good, "{ply:?}");
     // Ply 29, Nd6+: the engine's move, mate in 13 -> mate in 12. Best.
     assert_eq!(class_of(&analysis, 29), MoveClass::Best);
