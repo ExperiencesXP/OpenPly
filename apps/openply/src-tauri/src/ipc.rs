@@ -42,7 +42,7 @@ type Shared<'a> = State<'a, Arc<Backend>>;
 
 /// Run synchronous work (SQLite, parsing, grading) on the blocking pool so it never stalls the
 /// async workers the engine readers, the analysis queue and every other command share.
-async fn blocking<S, T, F>(state: &Arc<S>, work: F) -> Result<T, AppError>
+pub(crate) async fn blocking<S, T, F>(state: &Arc<S>, work: F) -> Result<T, AppError>
 where
     S: Send + Sync + 'static,
     T: Send + 'static,

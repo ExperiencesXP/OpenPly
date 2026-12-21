@@ -37,6 +37,8 @@ import { LibraryTagsDialog } from './libraryTags';
 import { openConfirmModal } from './modal';
 import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
 import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
+import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/reviewBookmarks';
+import { flushDecisionJournal, forgetDecisionEntriesOfGames } from '../data/decisionJournal';
 import type { ReviewStatus } from '../logic/reviewProgress';
 
 export const ROW_HEIGHT = 68;
@@ -1155,7 +1157,7 @@ export class LibraryView {
     const what = ids.length === 1 ? `“${this.titleOf(ids[0] as string) || 'this game'}”` : formatLibraryCount(ids.length);
     const confirmed = await openConfirmModal({
       title: ids.length === 1 ? 'Delete this game?' : 'Delete these games?',
-      text: `Delete ${what} from your library? Its analysis, tags and review progress are deleted too. This cannot be undone.`,
+      text: `Delete ${what} from your library? Its analysis, tags, review progress, saved positions and decision-journal entries are deleted too. This cannot be undone.`,
       confirmLabel: ids.length === 1 ? 'Delete game' : 'Delete games',
       danger: true,
     });
@@ -1163,7 +1165,11 @@ export class LibraryView {
     this.busy = true;
     this.renderBatch();
     try {
+      // A save still on its way could reach the archive after the delete and bring notes back.
+      await Promise.all([flushReviewBookmarks(), flushDecisionJournal()]);
       const deleted = await source.deleteLibraryGames(ids);
+      // The archive deleted their saved positions and journal entries; drop the copies held here.
+      await Promise.all([forgetReviewBookmarksOfGames(ids), forgetDecisionEntriesOfGames(ids)]);
       this.deps.toast(`Deleted ${formatLibraryCount(deleted)}`);
       // Closes a deleted game that is open in the review and drops stale insights.
       for (const id of ids) this.deps.onGameEdited(id);
