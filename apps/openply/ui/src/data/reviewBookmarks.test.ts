@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   connectReviewBookmarks,
   flushReviewBookmarks,
+  forgetReviewBookmarksOfGames,
   readReviewBookmarks,
   resetReviewBookmarkStore,
   reviewBookmarksReady,
@@ -89,6 +90,45 @@ it('reports a failed save without losing the in-memory list', async () => {
   await flushReviewBookmarks();
   expect(errors).toHaveLength(1);
   expect(readReviewBookmarks()).toEqual([bm('g', 1)]);
+});
+
+it('forgets deleted games so the next save cannot send their positions back', async () => {
+  stubStorage();
+  let stored = [bm('keep', 1), bm('gone', 2), bm('other-alt-id', 3)];
+  const saved: ReviewBookmark[][] = [];
+  await connectReviewBookmarks({
+    list: async () => stored,
+    save: async (next) => {
+      stored = next;
+      saved.push(next);
+    },
+  });
+  // The archive deletes the games' positions, the one kept under another id of 'other' included.
+  stored = [bm('keep', 1)];
+  await forgetReviewBookmarksOfGames(['gone', 'other']);
+  expect(readReviewBookmarks()).toEqual([bm('keep', 1)]);
+  writeReviewBookmarks([bm('keep', 1, 'edited')]);
+  await flushReviewBookmarks();
+  expect(saved).toEqual([[bm('keep', 1, 'edited')]]);
+});
+
+it('keeps a write made while the archive is read again after a delete', async () => {
+  stubStorage();
+  const archive = memoryArchive([bm('keep', 1), bm('gone', 2)]);
+  await connectReviewBookmarks(archive);
+  const forgotten = forgetReviewBookmarksOfGames(['gone']);
+  expect(readReviewBookmarks()).toEqual([bm('keep', 1)]);
+  writeReviewBookmarks([bm('new', 5), bm('keep', 1)]);
+  await forgotten;
+  await flushReviewBookmarks();
+  expect(readReviewBookmarks()).toEqual([bm('new', 5), bm('keep', 1)]);
+  expect(archive.saved.at(-1)).toEqual([bm('new', 5), bm('keep', 1)]);
+});
+
+it('forgets deleted games in localStorage without an archive', async () => {
+  const values = stubStorage({ [KEY]: JSON.stringify([bm('keep', 1), bm('gone', 2)]) });
+  await forgetReviewBookmarksOfGames(['gone']);
+  expect(JSON.parse(values.get(KEY) ?? '[]')).toEqual([bm('keep', 1)]);
 });
 
 it('sets an unreadable localStorage value aside instead of throwing', async () => {
