@@ -438,7 +438,8 @@ WHERE platform = 'otb'
 
 /// Review bookmarks: saved positions with the user's note and named variation branches. They are
 /// the user's own analysis, so they live in the archive of record rather than in the webview.
-/// `game_id` is kept as given (no foreign key) so a bookmark survives a re-import of its game.
+/// `game_id` is kept as given (no foreign key) so a bookmark survives a re-import of its game;
+/// deleting the game ([`Archive::delete_games`]) removes it.
 const SCHEMA_V5: &str = r#"
 CREATE TABLE IF NOT EXISTS review_bookmarks (
     game_id TEXT NOT NULL,
@@ -1076,9 +1077,9 @@ impl Archive {
     }
 
     /// Remove games from the archive for good, with everything stored against them: alternate
-    /// ids, tags, evaluations, analyses, the original PGN and the review progress. Any id a game is
-    /// known under is accepted; ids that match no game are skipped. Returns how many were deleted.
-    /// Review bookmarks and the decision journal carry their own copy of the position and are kept.
+    /// ids, tags, evaluations, analyses, the original PGN, the review progress, the saved review
+    /// positions and the decision-journal entries. Any id a game is known under is accepted; ids
+    /// that match no game are skipped. Returns how many were deleted.
     pub fn delete_games(&self, ids: &[GameId]) -> Result<usize> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut deleted = 0;
@@ -1090,6 +1091,18 @@ impl Archive {
                 "DELETE FROM review_progress WHERE game_id = ?1",
                 [primary.as_str()],
             )?;
+            // Bookmarks and journal entries have no foreign key (a bookmark survives a re-import)
+            // and keep the game id as it was given, so match the alternate ids too. This has to
+            // run before the game row is deleted, which deletes its `game_alt_ids` rows as well.
+            for table in ["review_bookmarks", "decision_journal"] {
+                tx.execute(
+                    &format!(
+                        "DELETE FROM {table} WHERE game_id = ?1
+                            OR game_id IN (SELECT alt_id FROM game_alt_ids WHERE game_id = ?1)"
+                    ),
+                    [primary.as_str()],
+                )?;
+            }
             deleted += tx.execute("DELETE FROM games WHERE id = ?1", [primary.as_str()])?;
         }
         tx.commit()?;

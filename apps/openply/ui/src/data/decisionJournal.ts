@@ -30,6 +30,8 @@ let cache: DecisionEntry[] = [];
 let ready: Promise<void> = Promise.resolve();
 let saving: Promise<void> = Promise.resolve();
 let reportError: (error: unknown) => void = () => {};
+/** Counts writes, so a re-read of the archive never replaces entries changed after it was asked for. */
+let writes = 0;
 
 function readLocal(): DecisionEntry[] {
   if (typeof localStorage === 'undefined') return [];
@@ -72,6 +74,7 @@ export function writeDecisionEntry(entry: DecisionEntry): DecisionEntry[] {
   }
   const store = archive;
   cache = sortNewest([copy, ...cache.filter((e) => e.id !== copy.id)]);
+  writes += 1;
   saving = saving.then(() => store.save(copy)).catch((error: unknown) => reportError(error));
   return cache.slice();
 }
@@ -84,8 +87,37 @@ export function removeDecisionEntry(id: string): DecisionEntry[] {
   }
   const store = archive;
   cache = cache.filter((e) => e.id !== id);
+  writes += 1;
   saving = saving.then(() => store.remove(id)).catch((error: unknown) => reportError(error));
   return cache.slice();
+}
+
+/**
+ * Forget the journal entries of games that were just deleted. The archive deletes them with the
+ * games, so this drops them from the in-memory copy (they would keep counting in the history and
+ * calibration) and then reads the archive again, which also drops any saved under another id of
+ * the same game. Without an archive they are removed from localStorage.
+ */
+export function forgetDecisionEntriesOfGames(gameIds: readonly string[]): Promise<void> {
+  const deleted = new Set(gameIds);
+  const kept = (items: DecisionEntry[]) => items.filter((e) => !deleted.has(e.gameId));
+  if (!archive) {
+    const local = readLocal();
+    const rest = kept(local);
+    if (rest.length !== local.length) writeLocal(rest);
+    return Promise.resolve();
+  }
+  const store = archive;
+  cache = kept(cache);
+  const asked = writes;
+  saving = saving
+    .then(async () => {
+      const stored = kept((await store.list()).filter(isDecisionEntry));
+      if (writes === asked) cache = sortNewest(stored);
+    })
+    // The copy has already dropped the games' entries by id; the archive no longer has them.
+    .catch(() => {});
+  return saving;
 }
 
 export function connectDecisionJournal(
@@ -141,4 +173,5 @@ export function resetDecisionJournalStore(): void {
   ready = Promise.resolve();
   saving = Promise.resolve();
   reportError = () => {};
+  writes = 0;
 }

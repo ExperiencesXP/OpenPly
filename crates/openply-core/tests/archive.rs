@@ -2,8 +2,8 @@
 //! two handles on one file.
 
 use openply_core::archive::{
-    AnalysisStudy, Archive, GameQuery, GameSort, OwnerResult, OwnerSide, SCHEMA_VERSION, StudyMove,
-    StudySourceGame, StudyTree, UpsertOutcome,
+    AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSort, OwnerResult, OwnerSide,
+    ReviewBookmark, SCHEMA_VERSION, StudyMove, StudySourceGame, StudyTree, UpsertOutcome,
 };
 use openply_core::{
     AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Platform, Speed,
@@ -536,11 +536,44 @@ fn delete_games_removes_the_games_and_what_is_stored_against_them() {
     let (_dir, archive) = open_temp();
     let keep = game("chesscom:keep");
     let first = game("chesscom:delete-one");
-    let second = game("chesscom:delete-two");
+    let mut second = game("chesscom:delete-two");
+    second.alternate_ids = vec!["lichess:delete-two".into()];
     for fixture in [&keep, &first, &second] {
         archive.upsert_game(fixture).unwrap();
     }
     archive.set_tags(&first.id, &["opening".into()]).unwrap();
+    // Saved positions and journal entries keep the id they were saved under, alternates included.
+    let bookmark = |game_id: &str| ReviewBookmark {
+        game_id: game_id.into(),
+        ply: 3,
+        position: "Ply 3".into(),
+        game: "Alice – Bob".into(),
+        note: "Why not Nf3?".into(),
+        branches: None,
+    };
+    archive
+        .replace_review_bookmarks(
+            &[
+                bookmark("chesscom:keep"),
+                bookmark("chesscom:delete-one"),
+                bookmark("lichess:delete-two"),
+            ],
+            1,
+        )
+        .unwrap();
+    for (id, game_id) in [
+        ("kept", "chesscom:keep"),
+        ("first", "chesscom:delete-one"),
+        ("second", "lichess:delete-two"),
+    ] {
+        let entry: DecisionEntry = serde_json::from_value(serde_json::json!({
+            "id": id, "gameId": game_id, "ply": 3, "fen": openply_core::START_FEN, "color": "w",
+            "userEval": "equal", "candidateUci": "g1f3", "candidateSan": "Nf3", "confidence": 3,
+            "reasoning": "Develop first.",
+        }))
+        .unwrap();
+        archive.save_decision_entry(&entry, 1).unwrap();
+    }
 
     let deleted = archive
         .delete_games(&[
@@ -555,6 +588,17 @@ fn delete_games_removes_the_games_and_what_is_stored_against_them() {
     assert!(archive.get_game(&keep.id).unwrap().is_some());
     assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
     assert!(archive.library_tags().unwrap().is_empty());
+    assert_eq!(
+        archive.review_bookmarks().unwrap(),
+        [bookmark("chesscom:keep")]
+    );
+    let journal: Vec<String> = archive
+        .list_decision_entries(None)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect();
+    assert_eq!(journal, ["kept"]);
 }
 
 #[test]

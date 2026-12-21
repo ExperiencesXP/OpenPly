@@ -77,6 +77,8 @@ let cache: ReviewBookmark[] = [];
 let ready: Promise<void> = Promise.resolve();
 let saving: Promise<void> = Promise.resolve();
 let reportError: (error: unknown) => void = () => {};
+/** Counts writes, so a re-read of the archive never replaces a list written after it was asked for. */
+let writes = 0;
 
 function readLocal(): ReviewBookmark[] {
   const raw = localStorage.getItem(KEY);
@@ -115,8 +117,41 @@ export function writeReviewBookmarks(items: ReviewBookmark[]): void {
   const store = archive;
   const snapshot = items.slice();
   cache = snapshot;
+  writes += 1;
   // Saves run one after another, so the archive always ends with the latest list.
   saving = saving.then(() => store.save(snapshot)).catch((error: unknown) => reportError(error));
+}
+
+/**
+ * Forget the saved positions of games that were just deleted. The archive deletes them with the
+ * games, so this drops them from the in-memory copy (the next save sends the whole list and would
+ * bring them back) and then reads the archive again, which also drops any saved under another id
+ * of the same game. Without an archive they are removed from localStorage.
+ */
+export function forgetReviewBookmarksOfGames(gameIds: readonly string[]): Promise<void> {
+  const deleted = new Set(gameIds);
+  const kept = (items: ReviewBookmark[]) => items.filter((item) => !deleted.has(item.gameId));
+  if (!archive) {
+    try {
+      const local = readLocal();
+      const rest = kept(local);
+      if (rest.length !== local.length) localStorage.setItem(KEY, JSON.stringify(rest));
+    } catch {
+      /* storage blocked: the games are deleted all the same */
+    }
+    return Promise.resolve();
+  }
+  const store = archive;
+  cache = kept(cache);
+  const asked = writes;
+  saving = saving
+    .then(async () => {
+      const stored = kept((await store.list()).filter(isBookmark));
+      if (writes === asked) cache = stored;
+    })
+    // The copy has already dropped the games' positions by id; the archive no longer has them.
+    .catch(() => {});
+  return saving;
 }
 
 /**
@@ -182,4 +217,5 @@ export function resetReviewBookmarkStore(): void {
   ready = Promise.resolve();
   saving = Promise.resolve();
   reportError = () => {};
+  writes = 0;
 }
