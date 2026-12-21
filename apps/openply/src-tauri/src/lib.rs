@@ -217,6 +217,8 @@ pub fn run() {
                 hash_mb,
                 "OpenPly shell starting"
             );
+            // Before the worker starts: jobs restored from the last session wait for an engine.
+            let scan = engine_state.begin_discovery();
             if let Some(worker) = backend.worker() {
                 tauri::async_runtime::spawn(worker);
             }
@@ -250,6 +252,8 @@ pub fn run() {
             let (done, ready) = tokio::sync::watch::channel(false);
             app.manage(ready);
             tauri::async_runtime::spawn(async move {
+                // Dropped on every way out of this task.
+                let _scan = scan;
                 let exe_dir = std::env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(|parent| parent.to_path_buf()));

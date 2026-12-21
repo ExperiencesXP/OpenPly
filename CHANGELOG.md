@@ -42,6 +42,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Startup errors:** When OpenPly cannot start, for example because the archive cannot be
   opened, it shows a native error dialog with the reason instead of closing silently.
 
+### Fixed
+- **Resumed analysis queue:** Games still queued when OpenPly closed are analysed after a restart.
+  They used to start before the engine scan had finished, fail for want of an engine and be dropped.
+- **Games that change during analysis:** When an account sync or watched PGN adds moves to a game
+  that is being analysed, the analysis starts over instead of storing grades for the old moves. A
+  pass that cannot be stored now ends as failed, never as complete.
+- **Switching engines:** The analysis board, coach and practice use a newly chosen engine or thread
+  count right away (or once running games finish), and one engine's cached evaluations no longer
+  seed another's analysis after a switch.
+
 ## [0.2.0-1] - 2026-12-20
 
 ### Added
