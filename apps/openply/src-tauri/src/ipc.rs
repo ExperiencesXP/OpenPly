@@ -9,6 +9,7 @@ use std::sync::Arc;
 use openply_coach::{CoachNote, Span};
 use openply_core::archive::{
     AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
+    TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals,
 };
 use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
@@ -330,6 +331,43 @@ pub async fn save_decision_entry(state: Shared<'_>, entry: DecisionEntry) -> Res
 pub async fn delete_decision_entry(state: Shared<'_>, id: String) -> Result<(), AppError> {
     blocking(state.inner(), move |backend| {
         backend.delete_decision_entry(&id)
+    })
+    .await
+}
+
+/// Store one finished Clock, Calculation or Blunder Shield drill. Safe to send again.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn record_training_result(
+    state: Shared<'_>,
+    result: TrainingResult,
+) -> Result<bool, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.record_training_result(&result)
+    })
+    .await
+}
+
+/// Carry over the totals the webview kept before results were stored in the archive.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn import_training_baseline(
+    state: Shared<'_>,
+    section: TrainingSection,
+    baseline: TrainingBaseline,
+) -> Result<bool, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.import_training_baseline(section, &baseline)
+    })
+    .await
+}
+
+/// What one Train section adds up to.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn training_totals(
+    state: Shared<'_>,
+    section: TrainingSection,
+) -> Result<TrainingTotals, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.training_totals(section)
     })
     .await
 }
