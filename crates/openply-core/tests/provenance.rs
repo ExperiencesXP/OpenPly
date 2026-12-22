@@ -4,8 +4,7 @@
 use std::path::Path;
 
 use openply_core::archive::{
-    AnalysisStudy, Archive, SCHEMA_VERSION, StudyMove, StudyTree, mark_pgn_local_only,
-    pgn_is_local_only,
+    AnalysisStudy, Archive, StudyMove, StudyTree, mark_pgn_local_only, pgn_is_local_only,
 };
 use openply_core::{Game, GameId, MoveRecord, Platform, START_FEN, Source, backup};
 use rusqlite::Connection;
@@ -240,8 +239,7 @@ fn upgrading_from_schema_16_marks_what_can_still_be_identified() {
 
     let upgraded = open(&path);
     // 0.2.0 supports 16 and refuses anything newer.
-    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
-    assert!(SCHEMA_VERSION > 16);
+    assert_eq!(upgraded.schema_version().unwrap(), 17);
     assert_identity_holds(&upgraded);
     assert_eq!(upgraded.count_games(&Default::default()).unwrap(), 2);
 }
