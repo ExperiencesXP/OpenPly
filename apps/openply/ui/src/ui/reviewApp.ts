@@ -116,6 +116,8 @@ const SHELL = `
 
 export interface ReviewNav {
   go(route: Route): void;
+  /** A replay without spoilers was revealed or left. */
+  replayShown?(): void;
   /** The open game was closed (the Review tab goes away). */
   closed?(): void;
   /** A game's saved owner side changed (reload Library and Insights). */
@@ -909,8 +911,8 @@ export class ReviewApp {
       }
       case 'closePlayout': ctl.closePlayout(); break;
       case 'startSpoilerFree': ctl.startSpoilerFree(); break;
-      case 'revealSpoilerFree': ctl.revealSpoilerFree(); break;
-      case 'exitSpoilerFree': ctl.exitSpoilerFree(); break;
+      case 'revealSpoilerFree': ctl.revealSpoilerFree(); this.nav.replayShown?.(); break;
+      case 'exitSpoilerFree': ctl.exitSpoilerFree(); this.nav.replayShown?.(); break;
       case 'toggleTablebase': ctl.toggleTablebase(); break;
       case 'enableTablebase': void ctl.setTablebaseNetwork(true); break;
       case 'playTablebaseMove':

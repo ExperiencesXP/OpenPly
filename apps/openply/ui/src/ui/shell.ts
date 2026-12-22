@@ -1,6 +1,6 @@
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
-import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
+import { formatRoute, parseRoute, routeFromDeepLink, withoutReplayFlag, type Route, type RouteName } from '../logic/router';
 import { formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
@@ -106,6 +106,7 @@ export class Shell {
     const nav = {
       go: (r: Route) => this.navigate(r),
       closed: () => this.onReviewClosed(),
+      replayShown: () => this.onReplayShown(),
       ownershipChanged: () => {
         this.library.reload();
         this.insights.invalidate();
@@ -356,6 +357,15 @@ export class Shell {
       if (on) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
+  }
+
+  /** Rewrites the current history entry; `replaceState` does not fire `hashchange`. */
+  private onReplayShown(): void {
+    const route = withoutReplayFlag(this.route);
+    if (route === this.route) return;
+    this.route = route;
+    history.replaceState(history.state, '', formatRoute(route));
+    this.updateNav();
   }
 
   private onDeepLink(link: DeepLinkEvent): void {

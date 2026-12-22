@@ -100,6 +100,16 @@ export function parseRoute(hash: string): Route {
   }
 }
 
+/**
+ * The same page once its replay without spoilers has been revealed or left. History has to forget
+ * the request, or coming Back (from Train, say) would hide the game again.
+ */
+export function withoutReplayFlag(route: Route): Route {
+  if (route.name !== 'review' || !route.spoilerFree) return route;
+  const { spoilerFree: _shown, ...rest } = route;
+  return rest;
+}
+
 export function formatRoute(route: Route): string {
   switch (route.name) {
     case 'player':
