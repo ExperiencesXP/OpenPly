@@ -271,6 +271,33 @@ describe('Controller navigation scheduling', () => {
     expect(source.requestAnalysis).toHaveBeenCalledWith('game-1');
   });
 
+  it.each(['resolve', 'reject'])('replays the new game’s first pass when an old refresh ends (%s)', async (result) => {
+    const next = { ...bundle, game: { ...bundle.game, id: 'next' } };
+    let finish!: () => void;
+    const stale = new Promise<ReviewBundle>((resolve, reject) => {
+      finish = () => result === 'resolve' ? resolve(bundle) : reject(new Error('stale'));
+    });
+    source.getBundle = vi.fn()
+      .mockReturnValueOnce(stale)
+      .mockRejectedValueOnce(new Error('game next has not been analysed yet'))
+      .mockResolvedValue(next);
+    source.getGame = vi.fn(async () => next.game);
+    source.engineStatus = vi.fn(async () => ({ path: null, name: null, running: false, candidates: [], threads: 2, hash_mb: 32, queued: 0, active: null }));
+
+    const refreshing = ctl.refresh();
+    await ctl.loadGame('next');
+    expect(store.state.bundle?.analysis.plies).toEqual([]);
+    live.push({ gameId: 'next', pass: 0, total: 10, depth: 12, status: 'partial', passes: 2 });
+    await ctl.refresh(); // Coalesce another notification for the same game.
+    finish();
+    await refreshing;
+
+    expect(source.getBundle).toHaveBeenCalledTimes(3);
+    expect(source.getBundle).toHaveBeenLastCalledWith('next', undefined);
+    expect(store.state.bundle).toBe(next);
+    expect(store.state.pending).toBeNull();
+  });
+
   it('opens an unanalysed game immediately, prioritises it and fills grades without moving the ply', async () => {
     const game = bundle.game;
     source.getBundle = vi.fn()
