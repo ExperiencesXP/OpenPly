@@ -191,6 +191,22 @@ export function resultBadge(result: string, ownerSide: OwnerSide): { outcome: Ou
   return { outcome, text, marker };
 }
 
+/** The row with everything that tells how the game went taken out, for the spoiler-free list. */
+export function withoutSpoilers(row: LibraryRow): LibraryRow {
+  return { ...row, result: '*', subtitle: openingFromSubtitle(row.subtitle) ?? 'Game', accuracy: null };
+}
+
+/** The filters without those that give a result away: every game under "I won" was won. */
+export function withoutSpoilerFilters(f: LibraryFilters): LibraryFilters {
+  const outcome = f.ownerResult === 'win' || f.ownerResult === 'loss' || f.ownerResult === 'draw';
+  return {
+    ...f,
+    result: '',
+    ownerResult: outcome ? '' : f.ownerResult,
+    sort: f.sort === 'accuracy_first' ? DEFAULT_FILTERS.sort : f.sort,
+  };
+}
+
 export interface RowFacts {
   side: Color | null;
   ownerSide: OwnerSide;

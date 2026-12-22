@@ -5,6 +5,7 @@ import { formatScore, scoreToWinPct, toWhitePov } from '../logic/evalmath';
 import { moveLabel } from '../logic/insights';
 import { analysisRev } from '../logic/refine';
 import { isSpoilerHidden, previewScoreAt, whiteSeries, totalPlies } from '../state/selectors';
+import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -169,7 +170,7 @@ export class EvalGraph extends Chart {
         ${dots ? `<line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
           <path class="g-line" d="${path}"/>${dots}`
           : `<text class="c-axis" x="12" y="${Math.max(18, h / 2)}">${label}</text>`}
-        <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>
+        ${isReplayHidden(s) ? '' : `<g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>`}
       </svg>`;
       this.cursor = this.svgHost.querySelector('.g-cursor');
       return;
@@ -222,7 +223,8 @@ export class ClockStrip extends Chart {
     this.lastState = s;
     if (!s.bundle) return;
     const game = s.bundle.game;
-    const available = hasClockData(game);
+    // It draws the whole game: who ran short of time, when, and how long the game lasted.
+    const available = hasClockData(game) && !isReplayHidden(s);
     this.el.classList.toggle('is-empty', !available);
     if (!available) return;
     const w = this.svgHost.clientWidth;

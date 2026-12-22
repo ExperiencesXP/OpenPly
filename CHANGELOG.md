@@ -13,7 +13,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   whether it was added or already there, and Open exercise goes to it in Train → Puzzles.
 - **Easier reading:** text is at least 12px (board coordinates stay at 10px on very small boards), and
   secondary labels in the dark theme are brighter.
-- **Library filters:** Search, Platform, Speed, Result and Sort stay on the toolbar. The other filters
+- **Library filters:** Search, Platform, Speed, Result, Spoiler-free and Sort stay on the toolbar. The other filters
   and saved filters open with **More filters**, which shows how many of them are active.
 - **Icon buttons** show their name on hover and on keyboard focus. Escape dismisses it.
 - **Why the blunders happen:** Insights and the game summary now name nine more causes, so few blunders
@@ -41,6 +41,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Narrow windows:** Insights filters no longer cut off their values, and Library names have more room.
 - **Opening a game from the Library:** Each row now has a visible "Open game" control, separate from the
   link to the player's page. Clicking beside the checkbox no longer opens the game.
+- **Replay without spoilers starts before the spoilers:** Spoiler-free in the Library hides results
+  and accuracy, and opens games straight into the replay instead of the summary. Until you choose
+  Reveal game, the clock graph, read-aloud and the shortcuts for the last, best and key moves no
+  longer give the game away, and Back returns to the Library.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.

@@ -33,6 +33,13 @@ describe('Library row links', () => {
     expect(playerLink('pgn', '<b>')).toBe('&lt;b&gt;');
   });
 
+  it('opens the replay without spoilers while the Library is spoiler-free', () => {
+    const hidden = gameLink('game-1', 'result hidden, against rival', true);
+    expect(attr(hidden, 'href')).toBe('#/review/game-1?spoiler-free=1');
+    expect(text(hidden)).toBe('Open game');
+    expect(attr(hidden, 'aria-label')).toBe('Open game: result hidden, against rival');
+  });
+
   it('keeps the checkbox gutter out of the game link', () => {
     const css = (file: string) => readFileSync(new URL(`../styles/${file}`, import.meta.url), 'utf8');
     expect(css('library.css')).toMatch(/\.lr-main::after \{[^}]*inset: 0 0 0 var\(--lr-gutter\);/);

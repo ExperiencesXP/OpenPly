@@ -34,7 +34,7 @@ import { buildPlayoutComparison } from '../logic/playout';
 import { PracticeSession } from '../logic/practice';
 import { targetDepth } from '../logic/queue';
 import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
-import { recordSpoilerChoice } from '../logic/spoilerFree';
+import { isSpoilerHidden as isReplayHidden, recordSpoilerChoice } from '../logic/spoilerFree';
 import { applyThreatTab, defaultThreatTab, fallbackThreatReport, jumpThreatState, stepThreatState, type ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { evaluateRetry } from '../logic/retry';
@@ -92,7 +92,7 @@ import {
   type SessionStop,
 } from '../logic/session';
 import type { LiveModel } from './live';
-import type { ExploreState, PendingGame, Store, Variation } from './store';
+import type { AppState, ExploreState, PendingGame, Store, Variation } from './store';
 
 const AUTOPLAY_MS = 1250;
 const VARIATION_MS = 850;
@@ -387,9 +387,10 @@ export class Controller {
   /**
    * Open a game in the review. A game with an analysis shows its summary at once (and keeps
    * refining when the stored pass is only the fast one); a game without one is queued and the
-   * summary opens as soon as the first pass lands.
+   * summary opens as soon as the first pass lands. With `spoilerFree` the game opens as a replay
+   * without spoilers: hidden from the first frame, and the summary is never shown.
    */
-  async loadGame(id: string, ply: number | null = null): Promise<void> {
+  async loadGame(id: string, ply: number | null = null, spoilerFree = false): Promise<void> {
     this.stopAll();
     this.openPly = ply;
     this.refreshAgain = false;
@@ -421,7 +422,7 @@ export class Controller {
       whyNot: null,
       coachChat: resetCoachChatMessages(this.s.coachChat),
       playout: null,
-      spoilerFree: null,
+      spoilerFree: spoilerFree ? { side: 'both', revealed: false, choices: {} } : null,
       tablebase: { open: false, loading: false, fen: '', report: null, error: null },
       positionMatches: { open: false, loading: false, fen: '', result: null, error: null },
       gradeExplainOpen: false,
@@ -494,14 +495,22 @@ export class Controller {
     });
   }
 
+  /** A replay opened before its game was read takes the owner's side once that is known. */
+  private replayFor(game: ReviewBundle['game']): AppState['spoilerFree'] {
+    const sf = this.s.spoilerFree;
+    return sf && { ...sf, side: game.user_color ?? 'both' };
+  }
+
   private showBundle(id: string, bundle: ReviewBundle, progress: ReviewProgress | null = null): void {
+    const replay = isReplayHidden(this.s);
     this.store.set({
       gameId: id,
       bundle,
       loadError: null,
       pending: null,
-      screen: 'summary',
-      ply: bundle.analysis.plies.length,
+      screen: replay ? 'review' : 'summary',
+      ply: replay ? 0 : bundle.analysis.plies.length,
+      spoilerFree: this.replayFor(bundle.game),
       flipped: false,
       coachCollapsed: false,
       deeperOpen: this.s.deeperPinned,
@@ -512,7 +521,7 @@ export class Controller {
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) {
       this.openAt(this.openPly);
-    } else if (progress?.status === 'in_review' && hasEngineAnalysis(bundle)) {
+    } else if (!replay && progress?.status === 'in_review' && hasEngineAnalysis(bundle)) {
       this.resumeReview();
     }
   }
@@ -731,6 +740,7 @@ export class Controller {
       loadError: null,
       screen: 'review',
       ply,
+      spoilerFree: this.replayFor(game),
       flipped: false,
       coachCollapsed: false,
       deeperOpen: this.s.deeperPinned,
@@ -910,7 +920,7 @@ export class Controller {
 
   /** Try the analysis of a game that failed or was cancelled before it had a first pass. */
   retryAnalysis(): void {
-    void this.loadGame(this.s.gameId);
+    void this.loadGame(this.s.gameId, null, isReplayHidden(this.s));
   }
 
   async prioritiseAnalysis(): Promise<void> {
@@ -2813,7 +2823,7 @@ export class Controller {
   /* -------------------------------------------------------------------- voice */
 
   speakCard(): void {
-    if (!this.s.settings.voice || this.s.screen !== 'review') return;
+    if (!this.s.settings.voice || this.s.screen !== 'review' || isReplayHidden(this.s)) return;
     const note = plyNote(this.s);
     if (!note) return;
     this.voice.speakNote(note, this.s.settings);
@@ -2852,6 +2862,8 @@ export class Controller {
       else if (a === 'next') this.startReview();
       return;
     }
+    // The replay's own controls leave these out: each would give away the engine's view or the ending.
+    if (isReplayHidden(s) && ['last', 'best', 'retry', 'toggleShow', 'nextKey', 'prevKey'].includes(a)) return;
     if (s.compare && (a === 'prev' || a === 'next')) {
       this.stepCompareCandidate(s.compare.activeId, a === 'next' ? 1 : -1);
       return;

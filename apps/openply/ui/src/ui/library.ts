@@ -26,6 +26,8 @@ import {
   rowFacts,
   speedLabel,
   virtualWindow,
+  withoutSpoilerFilters,
+  withoutSpoilers,
   type LibraryFilters,
   type RowAnalysis,
 } from '../logic/library';
@@ -40,6 +42,7 @@ import { escapeHtml, icons } from './icons';
 import { LibraryTagsDialog } from './libraryTags';
 import { openConfirmModal } from './modal';
 import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
+import { readSpoilerFreeLibrary, writeSpoilerFreeLibrary } from '../data/libraryPrefs';
 import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
 import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/reviewBookmarks';
 import { flushDecisionJournal, forgetDecisionEntriesOfGames } from '../data/decisionJournal';
@@ -82,9 +85,12 @@ function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
     .join('')}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
 }
 
-/** Opens the game. Its hit area also covers the row body (`.lr-main::after`), so a row has one game link. */
-export function gameLink(gameId: string, facts: string): string {
-  return `<a class="lr-main" href="${formatRoute({ name: 'review', gameId })}" aria-label="${tr('libraryView.library.openGameFor', { value: escapeHtml(facts) })}">${tr('engine.openGame')}</a>`;
+/**
+ * Opens the game, as a replay without spoilers when asked. Its hit area also covers the row body
+ * (`.lr-main::after`), so a row has one game link.
+ */
+export function gameLink(gameId: string, facts: string, spoilerFree = false): string {
+  return `<a class="lr-main" href="${formatRoute({ name: 'review', gameId, ...(spoilerFree ? { spoilerFree: true } : {}) })}" aria-label="${tr('libraryView.library.openGameFor', { value: escapeHtml(facts) })}">${tr('engine.openGame')}</a>`;
 }
 
 /** Opens the player's page, or plain text for a source without player pages. */
@@ -97,6 +103,8 @@ export function playerLink(platform: string, name: string): string {
 /** The archive's games: filtered, sorted, paged from the backend and windowed in the DOM. */
 export class LibraryView {
   private filters: LibraryFilters = { ...DEFAULT_FILTERS };
+  /** Hide results and open games as a replay without spoilers. */
+  private spoilerFree = readSpoilerFreeLibrary();
   private query = queryFromFilters(this.filters, 0);
   private items: LibraryRow[] = [];
   private total: number | null = null;
@@ -231,6 +239,7 @@ export class LibraryView {
         <div class="lib-primary" id="libPrimary">
           ${SELECTS.filter((s) => isPrimaryFilter(s.key)).map((s) => selectHtml(f, s)).join('')}
         </div>
+        <button class="tgl" data-action="toggleSpoilerFree" aria-pressed="${this.spoilerFree}" ${label('libraryView.library.spoilerFreeHint', 'title')}>${icons.eyeOff(14)}<span ${label('libraryView.library.spoilerFree')}></span></button>
         <label class="sel sel-sort"><span class="sr-only" ${label('libraryView.library.sort')}></span><select data-filter="sort" ${label('libraryView.library.sortGames', 'aria-label')}><option value="newest_first" ${label('libraryView.library.newestFirst')}></option><option value="oldest_first" ${label('libraryView.library.oldestFirst')}></option><option value="accuracy_first" ${label('libraryView.library.highestAccuracy')}></option><option value="rating_first" ${label('libraryView.library.highestRated')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
         <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libPrimary libFilters">${icons.filter(14)}<span ${label('libraryView.library.moreFilters')}></span><b class="badge-n badge-wide" hidden></b><b class="badge-n badge-narrow" hidden></b></button>
         <div class="lib-filters" id="libFilters">
@@ -411,6 +420,17 @@ export class LibraryView {
     this.currentCollection = '';
     this.syncControls();
     if (load) void this.load(true);
+  }
+
+  /** Turning it on also drops the filters and the sort order that would tell the results. */
+  private toggleSpoilerFree(): void {
+    this.spoilerFree = !this.spoilerFree;
+    writeSpoilerFreeLibrary(this.spoilerFree);
+    this.host.querySelector('[data-action="toggleSpoilerFree"]')?.setAttribute('aria-pressed', String(this.spoilerFree));
+    const safe = withoutSpoilerFilters(this.filters);
+    const same = safe.result === this.filters.result && safe.ownerResult === this.filters.ownerResult && safe.sort === this.filters.sort;
+    if (this.spoilerFree && !same) this.setFilters(safe);
+    else this.refreshVisible(true);
   }
 
   private syncControls(): void {
@@ -761,7 +781,7 @@ export class LibraryView {
 
   private signature(row: LibraryRow, i: number, names: ReadonlySet<string>): string {
     const live = this.deps.live.map.get(row.id);
-    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.pass, names.size, this.compact, i, this.selected.has(row.id), this.maximum()]);
+    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.pass, names.size, this.compact, i, this.selected.has(row.id), this.maximum(), this.spoilerFree]);
   }
 
   private renderCount(): void {
@@ -833,7 +853,9 @@ export class LibraryView {
     return '';
   }
 
-  private fill(node: HTMLElement, row: LibraryRow, i: number, names: ReadonlySet<string>): void {
+  private fill(node: HTMLElement, full: LibraryRow, i: number, names: ReadonlySet<string>): void {
+    const hidden = this.spoilerFree;
+    const row = hidden ? withoutSpoilers(full) : full;
     const f = rowFacts(row, names);
     const live = this.deps.live.map.get(row.id);
     const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map(), this.maximum());
@@ -870,7 +892,7 @@ export class LibraryView {
         : '';
     const label = [
       picked ? tr('libraryView.library.selected') : '',
-      OUTCOME_LABEL[out] || row.result,
+      hidden ? tr('libraryView.library.resultHidden') : OUTCOME_LABEL[out] || row.result,
       badge.marker,
       f.me ? tr('libraryView.library.against', { value: opp.name }) : row.title,
       originText ?? opening ?? '',
@@ -892,9 +914,9 @@ export class LibraryView {
     const tagBtn = this.deps.source.editLibraryTag
       ? `<button class="lr-tag" data-action="editTags" data-id="${escapeHtml(row.id)}" aria-label="${tr('libraryView.library.editTagsFor', { value: escapeHtml(row.title) })}" title="${tr('libraryView.library.editTags')}">${icons.tag(16)}</button>` : '';
     const actions = `<div class="lr-actions">${favBtn}${editBtn}${tagBtn}</div>`;
-    const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? tr('libraryView.library.yourAccuracyInThisGame') : tr('libraryView.library.accuracyAppearsOnceTheGameIs')}"><b>${acc || '–'}</b><span>${tr('libraryView.library.accMore')}</span></span>`;
-    const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
-    const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}${gameLink(row.id, label)}</span>`;
+    const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${hidden ? tr('libraryView.library.accuracyHidden') : acc ? tr('libraryView.library.yourAccuracyInThisGame') : tr('libraryView.library.accuracyAppearsOnceTheGameIs')}"><b>${acc || '–'}</b><span>${tr('libraryView.library.accMore')}</span></span>`;
+    const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"${hidden ? ` title="${tr('libraryView.library.resultHidden')}"` : ''}><span>${hidden ? icons.eyeOff(14) : escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
+    const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}${gameLink(row.id, label, hidden)}</span>`;
     const statusHtml = `<span class="lr-status">${this.reviewChip(row)}${this.statusChip(a, row)}</span>`;
     const openInner = origin
       ? `${origin.ply > 0 ? `${tr('libraryView.library.plyFrom', { value: origin.ply })} ` : `${tr('libraryView.library.startPositionOf')} `}<button class="lr-origin-link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="${tr('libraryView.library.openTheGameThisPracticeStarted')}"><span class="lr-origin-full">${escapeHtml(originFull)}</span><span class="lr-origin-short">${escapeHtml(originShort)}</span></button>`
@@ -1033,12 +1055,13 @@ export class LibraryView {
       case 'toggleFilters': this.setFiltersOpen(!this.filtersOpen); break;
       case 'toggleFav': this.setFilters({ favourite: !this.filters.favourite }); break;
       case 'togglePractice': this.setFilters({ practice: !this.filters.practice }); break;
+      case 'toggleSpoilerFree': this.toggleSpoilerFree(); break;
       case 'openSaveCollection': this.openSaveCollection(); break;
       case 'closeSaveCollection': if (!this.savingCollection) this.collectionDialog.close(); break;
       case 'deleteCollection': void this.deleteCollection(); break;
       case 'openOrigin':
         if (el.dataset['game']) {
-          this.deps.go({ name: 'review', gameId: el.dataset['game'], ply: Number(el.dataset['ply'] ?? 0) });
+          this.deps.go({ name: 'review', gameId: el.dataset['game'], ply: Number(el.dataset['ply'] ?? 0), ...(this.spoilerFree ? { spoilerFree: true } : {}) });
         }
         break;
       case 'clearOne': this.clearOne(el.dataset['clear'] as string); break;

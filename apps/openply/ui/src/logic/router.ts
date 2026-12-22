@@ -6,7 +6,8 @@ export type Route =
   | { name: 'library'; player?: string }
   | ({ name: 'player' } & PlayerIdentity)
   | { name: 'opening'; opening: string }
-  | { name: 'review'; gameId: string; ply?: number }
+  // `spoilerFree` opens the replay without spoilers instead of the summary.
+  | { name: 'review'; gameId: string; ply?: number; spoilerFree?: true }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
   // An imported file travels only in the pending navigation, never in the hash.
@@ -43,7 +44,12 @@ export function parseRoute(hash: string): Route {
       if (!id) return DEFAULT_ROUTE;
       // `?ply=N` opens the step-through on that ply (a violation, a key move); plain links do not.
       const ply = parsePly(params.get('ply'));
-      return ply == null ? { name: 'review', gameId: safeDecode(id) } : { name: 'review', gameId: safeDecode(id), ply };
+      return {
+        name: 'review',
+        gameId: safeDecode(id),
+        ...(ply == null ? {} : { ply }),
+        ...(params.get('spoiler-free') === '1' ? { spoilerFree: true as const } : {}),
+      };
     }
     case 'import': {
       const source = params.get('source');
@@ -100,8 +106,10 @@ export function formatRoute(route: Route): string {
       return `#/player/${route.platform}/${encodeURIComponent(route.username)}`;
     case 'opening':
       return `#/opening/${encodeURIComponent(route.opening)}`;
-    case 'review':
-      return `#/review/${encodeURIComponent(route.gameId)}${route.ply != null ? `?ply=${route.ply}` : ''}`;
+    case 'review': {
+      const q = [route.ply != null ? `ply=${route.ply}` : '', route.spoilerFree ? 'spoiler-free=1' : ''].filter(Boolean).join('&');
+      return `#/review/${encodeURIComponent(route.gameId)}${q ? `?${q}` : ''}`;
+    }
     case 'import': {
       const q = new URLSearchParams();
       if (route.source) q.set('source', route.source);
