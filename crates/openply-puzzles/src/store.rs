@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params_from_iter};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -155,8 +155,8 @@ impl PuzzleStore {
     }
 
     pub fn import_puzzles(&self, puzzles: &[Puzzle]) -> Result<ImportSummary> {
-        let conn = self.conn()?;
-        let tx = conn.unchecked_transaction()?;
+        let mut conn = self.conn()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut summary = ImportSummary::default();
         for puzzle in puzzles {
             let json = serde_json::to_string(puzzle)?;
@@ -311,8 +311,10 @@ impl PuzzleStore {
         played_at: i64,
         mode: &str,
     ) -> Result<AttemptOutcome> {
-        let conn = self.conn()?;
-        let tx = conn.unchecked_transaction()?;
+        let mut conn = self.conn()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Reserve the writer before reading the rating. A WAL snapshot cannot be upgraded
+        // after another connection commits, even with a busy timeout.
         let puzzle =
             puzzle_at(&tx, puzzle_id)?.ok_or_else(|| PuzzleError::NotFound(puzzle_id.into()))?;
         let previous = rating_at(&tx)?;
@@ -468,10 +470,10 @@ impl PuzzleStore {
     /// The schema's `ON DELETE CASCADE` would otherwise erase them, so foreign keys are switched
     /// off for this one delete; a later re-import of the same ids re-attaches the history.
     pub fn remove_downloaded(&self) -> Result<usize> {
-        let conn = self.conn()?;
+        let mut conn = self.conn()?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         let removed = (|| -> Result<usize> {
-            let tx = conn.unchecked_transaction()?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute(
                 "DELETE FROM puzzle_themes
                  WHERE puzzle_id IN (SELECT id FROM puzzles WHERE source = 'lichess')
@@ -576,4 +578,35 @@ fn stable_hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf29ce484222325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attempt_waits_for_the_writer_before_looking_up_the_puzzle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.sqlite");
+        let writer = Connection::open(&path).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        let store = PuzzleStore::open(&path).unwrap();
+        // Fail immediately on contention so the test needs no sleeps or worker threads.
+        store
+            .conn()
+            .unwrap()
+            .busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let error = store
+            .record_attempt("missing", true, 1, "rated")
+            .unwrap_err();
+        assert!(matches!(error, PuzzleError::Sqlite(e)
+            if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)));
+        writer.execute_batch("COMMIT").unwrap();
+        assert!(matches!(
+            store.record_attempt("missing", true, 1, "rated"),
+            Err(PuzzleError::NotFound(_))
+        ));
+    }
 }
