@@ -767,7 +767,7 @@ fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
         && facts.other_king_reply
         && facts
             .ep_second_best
-            .is_some_and(|second| facts.ep_before - second > GREAT_CHECK_SAVE_GAP_EP + EDGE_EPS);
+            .is_some_and(|second| facts.ep_before - second > t.great_check_save_gap_ep + EDGE_EPS);
     many_replies && !critical && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 

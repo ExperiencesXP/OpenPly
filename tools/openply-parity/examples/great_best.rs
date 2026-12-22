@@ -29,7 +29,7 @@ fn candidate(f: &MoveFacts, allow_save: bool, require_conversion: bool) -> Grade
         && f.in_check
         && f.engine_choice
         && f.ep_before < t.great_max_ep - 1e-9
-        && f.ep_before - second > 0.20 + 1e-9
+        && f.ep_before - second > t.great_check_save_gap_ep + 1e-9
     {
         t.great_check_min_legal_moves = f64::from(f.legal_moves) + 1.0;
     }
