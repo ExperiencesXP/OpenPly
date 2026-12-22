@@ -27,6 +27,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 
 ### Fixed
+- **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
+  it highlighted instead of Updates, including after the window is resized.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
