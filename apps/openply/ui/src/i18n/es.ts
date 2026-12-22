@@ -1511,6 +1511,7 @@ export const es = {
   'libraryView.library.nothingInTheArchiveFitsThese': "Ninguna partida del archivo coincide con estos filtros.",
   'libraryView.library.nothingToQueue': "No hay partidas para añadir a la cola",
   'libraryView.library.oldestFirst': "Más antiguas primero",
+  'libraryView.library.openGameFor': "Abrir partida: {value}",
   'libraryView.library.openTheGameThisPracticeStarted': "Abrir la partida de origen de esta práctica",
   'libraryView.library.openingECOCode': "Código ECO de la apertura",
   'libraryView.library.openingProfileFor': "Perfil de la apertura {value}",

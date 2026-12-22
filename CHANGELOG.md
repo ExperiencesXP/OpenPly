@@ -27,6 +27,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 
 ### Fixed
+- **Opening a game from the Library:** Each row now has a visible "Open game" control, separate from the
+  link to the player's page. Clicking beside the checkbox no longer opens the game.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.

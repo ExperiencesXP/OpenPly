@@ -43,8 +43,8 @@ import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/revi
 import { flushDecisionJournal, forgetDecisionEntriesOfGames } from '../data/decisionJournal';
 import type { ReviewStatus } from '../logic/reviewProgress';
 
-export const ROW_HEIGHT = 68;
-export const ROW_HEIGHT_COMPACT = 92;
+export const ROW_HEIGHT = 76;
+export const ROW_HEIGHT_COMPACT = 124;
 const CONCURRENCY = 3;
 
 /** What `get_game` / `get_analysis` add to a list row until `list_games` returns it directly. */
@@ -78,6 +78,18 @@ function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
   return `<label class="sel"><span class="sr-only">${s.label}</span><select data-filter="${s.key}" aria-label="${s.label}">${s.options
     .map(([v, l]) => `<option value="${v}"${v === value ? ' selected' : ''}>${l}</option>`)
     .join('')}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
+}
+
+/** Opens the game. Its hit area also covers the row body (`.lr-main::after`), so a row has one game link. */
+export function gameLink(gameId: string, facts: string): string {
+  return `<a class="lr-main" href="${formatRoute({ name: 'review', gameId })}" aria-label="${tr('libraryView.library.openGameFor', { value: escapeHtml(facts) })}">${tr('engine.openGame')}</a>`;
+}
+
+/** Opens the player's page, or plain text for a source without player pages. */
+export function playerLink(platform: string, name: string): string {
+  if (!name.trim() || !isPlayerPlatform(platform)) return escapeHtml(name);
+  const text = tr('libraryView.library.playerPageFor', { value: escapeHtml(name) });
+  return `<a class="lr-player-link" href="${formatRoute({ name: 'player', platform, username: name })}" aria-label="${text}" title="${text}">${escapeHtml(name)}</a>`;
 }
 
 /** The archive's games: filtered, sorted, paged from the backend and windowed in the DOM. */
@@ -824,15 +836,10 @@ export class LibraryView {
     const names2 = f.me
       ? `<span class="lr-me">${colourDot}${escapeHtml(meName)}${f.me.rating != null ? ` ${f.me.rating}` : ''}</span>`
       : `<span class="lr-me">${escapeHtml(row.title)}</span>`;
-    const playerLink = (name: string) => {
-      if (!name.trim() || !isPlayerPlatform(row.platform)) return escapeHtml(name);
-      const url = formatRoute({ name: 'player', platform: row.platform, username: name });
-      return `<a class="lr-player-link" href="${url}" aria-label="${tr('libraryView.library.playerPageFor', { value: escapeHtml(name) })}">${escapeHtml(name)}</a>`;
-    };
     const title = f.me
-      ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${opp.name ? playerLink(opp.name) : tr('libraryView.library.unknownOpponent')}${rating(opp.rating)}`
+      ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${opp.name ? playerLink(row.platform, opp.name) : tr('libraryView.library.unknownOpponent')}${rating(opp.rating)}`
       : row.white?.name && row.black?.name
-        ? `${playerLink(row.white.name)} <span aria-hidden="true">${tr('libraryView.library.vs')}</span> ${playerLink(row.black.name)}`
+        ? `${playerLink(row.platform, row.white.name)} <span aria-hidden="true">${tr('libraryView.library.vs')}</span> ${playerLink(row.platform, row.black.name)}`
         : escapeHtml(row.title);
     const picked = this.selected.has(row.id);
     const reviewLabel = row.review_status === 'reviewed'
@@ -865,9 +872,8 @@ export class LibraryView {
       ? `<button class="lr-tag" data-action="editTags" data-id="${escapeHtml(row.id)}" aria-label="${tr('libraryView.library.editTagsFor', { value: escapeHtml(row.title) })}" title="${tr('libraryView.library.editTags')}">${icons.tag(16)}</button>` : '';
     const actions = `<div class="lr-actions">${favBtn}${editBtn}${tagBtn}</div>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${acc ? tr('libraryView.library.yourAccuracyInThisGame') : tr('libraryView.library.accuracyAppearsOnceTheGameIs')}"><b>${acc || '–'}</b><span>${tr('libraryView.library.accMore')}</span></span>`;
-    const link = `<a class="lr-main" href="${formatRoute({ name: 'review', gameId: row.id })}" aria-label="${escapeHtml(label)}"></a>`;
     const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"><span>${escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
-    const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}</span>`;
+    const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}${gameLink(row.id, label)}</span>`;
     const statusHtml = `<span class="lr-status">${this.reviewChip(row)}${this.statusChip(a, row)}</span>`;
     const openInner = origin
       ? `${origin.ply > 0 ? `${tr('libraryView.library.plyFrom', { value: origin.ply })} ` : `${tr('libraryView.library.startPositionOf')} `}<button class="lr-origin-link" data-action="openOrigin" data-game="${escapeHtml(origin.game_id)}" data-ply="${origin.ply}" title="${tr('libraryView.library.openTheGameThisPracticeStarted')}"><span class="lr-origin-full">${escapeHtml(originFull)}</span><span class="lr-origin-short">${escapeHtml(originShort)}</span></button>`
@@ -876,9 +882,9 @@ export class LibraryView {
         : tr('libraryView.library.openingUnknown');
     const openTitle = originText ?? opening ?? '';
     node.innerHTML = this.compact
-      ? `${link}${selBox}${resHtml}${whoHtml}${accHtml}${actions}
+      ? `${selBox}${resHtml}${whoHtml}${accHtml}${actions}
       <span class="lr-meta"><span class="lr-open-n">${openInner}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
-      : `${link}${selBox}${resHtml}${whoHtml}
+      : `${selBox}${resHtml}${whoHtml}
       <span class="lr-open" title="${escapeHtml(openTitle)}"><span class="lr-open-n">${openInner}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
       <span class="lr-tc"><b>${escapeHtml(tcText || '–')}</b><span>${escapeHtml(speed || platform)}</span></span>
       <span class="lr-date"><span>${escapeHtml(date || '–')}</span><span class="lr-plat">${escapeHtml(platform)}</span></span>
