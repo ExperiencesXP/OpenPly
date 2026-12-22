@@ -54,6 +54,8 @@ pub const BRILLIANT_STRONG_RATING: u16 = 2000;
 
 /// `Great`: within this much EP of the best move (spec 3.1).
 pub const GREAT_MAX_LOSS_EP: f64 = 0.02;
+/// A critical reply to check must beat the runner-up by strictly more than this.
+pub const GREAT_CHECK_SAVE_GAP_EP: f64 = 0.20;
 /// `Great`: "the only good move" — the second-best move must lose at least this much EP
 /// (spec 3.1; R3 §9 row 3, "best alternative drops >= 0.10 EP").
 pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
@@ -310,6 +312,8 @@ pub struct MoveFacts {
     pub in_check: bool,
     /// The played move is a king move.
     pub king_move: bool,
+    /// Another legal king move exists besides the move being graded.
+    pub other_king_reply: bool,
     pub in_book: bool,
     /// The engine's first choice, or a move that ties with it ([`crate::ties_for_best`]).
     pub is_engine_best: bool,
@@ -754,7 +758,14 @@ fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
         // 7 such evasions by another piece and 10 of 16 king moves with more to choose from.
         return facts.king_move && !many_replies;
     }
-    many_replies && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
+    // A long list of legal blocks can disguise a single obvious king escape.
+    // Only lift the routine-evasion veto when there is a real king alternative.
+    let critical = facts.engine_choice
+        && facts.other_king_reply
+        && facts
+            .ep_second_best
+            .is_some_and(|second| facts.ep_before - second > GREAT_CHECK_SAVE_GAP_EP + EDGE_EPS);
+    many_replies && !critical && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 
 fn is_only_good_move(facts: &MoveFacts, t: &GradeTuning) -> bool {
@@ -823,6 +834,7 @@ mod tests {
             legal_moves: 30,
             in_check: false,
             king_move: false,
+            other_king_reply: false,
             in_book: false,
             is_engine_best: false,
             engine_choice: false,

@@ -59,7 +59,7 @@ def main():
             writer.writerows(r for r in all_rows if r["baseline"] != r["save"]
                              or r["baseline"] != r["conversion"])
     print(json.dumps({split: {rule: summarize(rows, rule)
-                              for rule in ("baseline", "save", "conversion", "both")}
+                              for rule in ("baseline", "save", "conversion", "both", "refined")}
                       for split, rows in results.items()}, indent=2))
 
 

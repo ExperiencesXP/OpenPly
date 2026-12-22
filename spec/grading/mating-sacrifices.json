@@ -1,5 +1,5 @@
 {
-  "rules_version": "openply-grading-16",
+  "rules_version": "openply-grading-17",
   "source": "Two development positions from obf-dev-subset-games.json.gz, keeping two root lines and the best reply.",
   "cases": [
     {

@@ -35,6 +35,8 @@ struct Facts {
     in_check: bool,
     #[serde(default)]
     king_move: bool,
+    #[serde(default)]
+    other_king_reply: bool,
     in_book: bool,
     is_engine_best: bool,
     ep_before: f64,
@@ -61,6 +63,7 @@ impl From<Facts> for MoveFacts {
             legal_moves: facts.legal_moves,
             in_check: facts.in_check,
             king_move: facts.king_move,
+            other_king_reply: facts.other_king_reply,
             in_book: facts.in_book,
             is_engine_best: facts.is_engine_best,
             engine_choice: facts.is_engine_best,
