@@ -15,6 +15,7 @@ import {
   guessEvaluation,
   destsFor,
   fenAtPly,
+  trainingKey,
 } from '../state/selectors';
 import type { AppState, CloudGrade } from '../state/store';
 import type { CoachNote, PlyAnalysis } from '../data/types';
@@ -72,6 +73,24 @@ function shell(
   return { html, key };
 }
 
+/**
+ * "Train this position": hands a reviewed error to Train, then says what happened and links to the
+ * exercise. `data-train` marks whichever control is current, so keyboard focus can follow it.
+ */
+function trainHandoff(s: AppState, p: PlyAnalysis, canTrain: boolean): string {
+  if (!canTrain || !retryEligible(p.class)) return '';
+  const added = s.training[trainingKey(s.gameId, p.ply)];
+  if (added === 'busy') {
+    return btn('addToTraining', icons.plus(14), tr('coach.trainAdding'), `data-ply="${p.ply}" data-train aria-disabled="true"`);
+  }
+  if (!added) return btn('addToTraining', icons.plus(14), tr('coach.trainPosition'), `data-ply="${p.ply}" data-train`);
+  if (!added.puzzle_id) return `<span class="train-status">${tr('coach.trainUnavailable')}</span>`;
+  const status = added.status === 'already_there' ? tr('coach.trainAlready') : tr('coach.trainAdded');
+  const rating = (p.color === 'w' ? s.bundle!.game.white.rating : s.bundle!.game.black.rating) ?? 1500;
+  return `<span class="train-status is-done">${icons.check(14)}<span>${status}</span></span>` +
+    btn('openExercise', icons.next(14), tr('coach.trainOpen'), `data-puzzle="${escapeHtml(added.puzzle_id)}" data-rating="${rating}" data-train`);
+}
+
 function repertoireCallout(s: AppState, canAnalyse: boolean): string {
   const d = s.bundle?.repertoire_deviation;
   const pos = plyPosition(s);
@@ -94,7 +113,7 @@ function repertoireCallout(s: AppState, canAnalyse: boolean): string {
     ${choice}${canSave ? `<button class="link" data-action="addRepertoireReply" ${s.savingRepertoireReply ? 'disabled' : ''}>${s.savingRepertoireReply ? 'Saving…' : 'Add reply to repertoire'}</button>` : ''}</div>`;
 }
 
-export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true): { html: string; key: string } {
+export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true, canTrain = false): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
   if (s.variation?.kind === 'preview') {
     const line = s.variation;
@@ -153,7 +172,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
   // Lichess cloud grades arrive before the first local pass: render them as the full coach card.
   const cloudGrade = !s.explore && !s.guess ? cloudGradeAt(s, s.ply) : null;
-  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse);
+  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse, false);
   if (cloudGrade && !s.variation) {
     const p = cloudGrade.analysis;
     return shell(s, p.class,
@@ -249,6 +268,8 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
         actions = `${btn('endRetry', icons.check(14), tr('coach.done'), 'data-primary')}${btn('startExplore', icons.explore(14), tr('coach.explore'))}`;
       }
       if (r.status === 'solved' || r.status === 'revealed') {
+        const handoff = trainHandoff(s, p, canTrain);
+        actions = s.layout.mode === 'stack' ? handoff + actions : actions + handoff;
         actions += btn('studyLines', icons.eye(14), tr('coach.studyLines'));
         const plan = practicePlan(s.bundle, s.retried);
         const current = plan.remaining.findIndex(move => move.ply === p.ply);
@@ -285,14 +306,14 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  return renderNote(s, p, note, null, canAnalyse);
+  return renderNote(s, p, note, null, canAnalyse, canTrain);
 }
 
 /**
  * The coach's card for one graded move. `cloud` is set for a provisional Lichess cloud grade: the
  * same card, tagged as pending, without the pieces that need the local engine's stored lines.
  */
-function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean): { html: string; key: string } {
+function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean, canTrain: boolean): { html: string; key: string } {
   const bundle = s.bundle!;
   const local = !cloud;
   // The badge is the shortest way to "Why this grade?" (it toggles the same card). A cloud grade
@@ -390,6 +411,10 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   if (hasContinuation) acts.push(btn('toggleShow', icons.eye(14), tr('coach.show'), '', 'Space'));
   if (p.best_uci && p.best_uci !== p.uci) acts.push(btn('best', icons.star(14), tr('class.best'), '', 'B'));
   if (local && canRetry(s) && retryEligible(p.class)) acts.push(btn('retry', icons.retry(14), tr('summary.retry'), 'data-primary', 'R'));
+  // A cloud grade has no stored analysis to build a drill from.
+  const handoff = local ? trainHandoff(s, p, canTrain) : '';
+  // The stacked footer is one scrolling row: lead with the handoff so it is never off-screen.
+  if (handoff) acts.splice(s.layout.mode === 'stack' ? 0 : acts.length, 0, handoff);
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
@@ -410,8 +435,8 @@ export class CoachCard {
 
   constructor(private readonly el: HTMLElement) {}
 
-  update(s: AppState, canAnalyse: boolean, canLookupCloud: boolean): void {
-    const { html, key } = renderCoach(s, canAnalyse, canLookupCloud);
+  update(s: AppState, canAnalyse: boolean, canLookupCloud: boolean, canTrain: boolean): void {
+    const { html, key } = renderCoach(s, canAnalyse, canLookupCloud, canTrain);
     const regraded = s.changed.stamp !== this.stamp && s.changed.plies.includes(s.ply);
     this.stamp = s.changed.stamp;
     if (html === this.lastHtml && !regraded) return;
@@ -420,7 +445,9 @@ export class CoachCard {
     this.lastKey = key;
     const body = this.el.querySelector('.coach-body');
     const scroll = body && !noteChanged ? body.scrollTop : 0;
+    const trainFocused = !noteChanged && !!this.el.ownerDocument.activeElement?.matches('[data-train]');
     this.el.innerHTML = html;
+    if (trainFocused) this.el.querySelector<HTMLElement>('[data-train]')?.focus({ preventScroll: true });
     const nb = this.el.querySelector('.coach-body');
     if (nb && scroll) nb.scrollTop = scroll;
     if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');

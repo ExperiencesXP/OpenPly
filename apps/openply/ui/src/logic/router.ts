@@ -6,12 +6,14 @@ export type Route =
   | { name: 'library'; player?: string }
   | ({ name: 'player' } & PlayerIdentity)
   | { name: 'opening'; opening: string }
-  | { name: 'review'; gameId: string; ply?: number }
+  // `spoilerFree` opens the replay without spoilers instead of the summary.
+  | { name: 'review'; gameId: string; ply?: number; spoilerFree?: true }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
   | { name: 'insights' }
   // An imported file travels only in the pending navigation, never in the hash.
   | { name: 'analysis'; image?: File; fen?: string; sourceGameId?: string; sourcePly?: number }
-  | { name: 'train'; section?: string; repertoireId?: string; fen?: string }
+  // `puzzleId` opens that exercise in Puzzles; `rating` is its rating, which narrows the lookup.
+  | { name: 'train'; section?: string; repertoireId?: string; fen?: string; puzzleId?: string; rating?: number }
   | { name: 'settings'; section?: string };
 
 export const ROUTE_NAMES = ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
@@ -42,7 +44,12 @@ export function parseRoute(hash: string): Route {
       if (!id) return DEFAULT_ROUTE;
       // `?ply=N` opens the step-through on that ply (a violation, a key move); plain links do not.
       const ply = parsePly(params.get('ply'));
-      return ply == null ? { name: 'review', gameId: safeDecode(id) } : { name: 'review', gameId: safeDecode(id), ply };
+      return {
+        name: 'review',
+        gameId: safeDecode(id),
+        ...(ply == null ? {} : { ply }),
+        ...(params.get('spoiler-free') === '1' ? { spoilerFree: true as const } : {}),
+      };
     }
     case 'import': {
       const source = params.get('source');
@@ -71,6 +78,11 @@ export function parseRoute(hash: string): Route {
       const section = safeDecode(parts[1]);
       const repertoireId = section === 'practice' ? params.get('repertoire') : null;
       const fen = params.get('fen');
+      const puzzleId = section === 'puzzles' ? params.get('puzzle') : null;
+      if (puzzleId) {
+        const rating = parsePly(params.get('rating'));
+        return { name: 'train', section, puzzleId, ...(rating != null ? { rating } : {}) };
+      }
       return repertoireId ? { name: 'train', section, repertoireId, ...(fen ? { fen } : {}) } : { name: 'train', section };
     }
     case 'puzzles':
@@ -88,14 +100,26 @@ export function parseRoute(hash: string): Route {
   }
 }
 
+/**
+ * The same page once its replay without spoilers has been revealed or left. History has to forget
+ * the request, or coming Back (from Train, say) would hide the game again.
+ */
+export function withoutReplayFlag(route: Route): Route {
+  if (route.name !== 'review' || !route.spoilerFree) return route;
+  const { spoilerFree: _shown, ...rest } = route;
+  return rest;
+}
+
 export function formatRoute(route: Route): string {
   switch (route.name) {
     case 'player':
       return `#/player/${route.platform}/${encodeURIComponent(route.username)}`;
     case 'opening':
       return `#/opening/${encodeURIComponent(route.opening)}`;
-    case 'review':
-      return `#/review/${encodeURIComponent(route.gameId)}${route.ply != null ? `?ply=${route.ply}` : ''}`;
+    case 'review': {
+      const q = [route.ply != null ? `ply=${route.ply}` : '', route.spoilerFree ? 'spoiler-free=1' : ''].filter(Boolean).join('&');
+      return `#/review/${encodeURIComponent(route.gameId)}${q ? `?${q}` : ''}`;
+    }
     case 'import': {
       const q = new URLSearchParams();
       if (route.source) q.set('source', route.source);
@@ -117,7 +141,9 @@ export function formatRoute(route: Route): string {
     case 'train': {
       const repertoire = route.section === 'practice' && route.repertoireId ? `?repertoire=${encodeURIComponent(route.repertoireId)}` : '';
       const fen = repertoire && route.fen ? `&fen=${encodeURIComponent(route.fen)}` : '';
-      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}${fen}` : '#/train';
+      const rating = route.rating != null ? `&rating=${route.rating}` : '';
+      const puzzle = route.section === 'puzzles' && route.puzzleId ? `?puzzle=${encodeURIComponent(route.puzzleId)}${rating}` : '';
+      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}${fen}${puzzle}` : '#/train';
     }
     case 'settings':
       return route.section ? `#/settings?section=${encodeURIComponent(route.section)}` : '#/settings';

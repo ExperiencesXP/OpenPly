@@ -85,6 +85,16 @@ describe.each(Object.entries(themes))('%s theme tokens', (_theme, vars) => {
   });
 });
 
+/** The dark theme's secondary labels carry small text, so they hold more than the 4.5:1 minimum. */
+describe.each([
+  ['text-muted', 7],
+  ['text-faint', 6],
+] as const)('dark --%s', (fg, ratio) => {
+  it.each(SURFACES)(`on --%s reaches ${ratio}:1`, (bg) => {
+    expect(contrast(themes.dark[fg]!, themes.dark[bg]!)).toBeGreaterThanOrEqual(ratio);
+  });
+});
+
 describe('contrast()', () => {
   it('matches the WCAG reference values', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);

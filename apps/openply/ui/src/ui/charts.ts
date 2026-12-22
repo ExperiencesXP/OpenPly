@@ -5,6 +5,7 @@ import { formatScore, scoreToWinPct, toWhitePov } from '../logic/evalmath';
 import { moveLabel } from '../logic/insights';
 import { analysisRev } from '../logic/refine';
 import { isSpoilerHidden, previewScoreAt, whiteSeries, totalPlies } from '../state/selectors';
+import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { classLabel } from './format';
@@ -169,7 +170,7 @@ export class EvalGraph extends Chart {
         ${dots ? `<line class="g-mid" x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}"/>
           <path class="g-line" d="${path}"/>${dots}`
           : `<text class="c-axis" x="12" y="${Math.max(18, h / 2)}">${label}</text>`}
-        <g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>
+        ${isReplayHidden(s) ? '' : `<g class="g-cursor"><line x1="0" x2="0" y1="0" y2="${h}"/></g>`}
       </svg>`;
       this.cursor = this.svgHost.querySelector('.g-cursor');
       return;
@@ -222,7 +223,8 @@ export class ClockStrip extends Chart {
     this.lastState = s;
     if (!s.bundle) return;
     const game = s.bundle.game;
-    const available = hasClockData(game);
+    // It draws the whole game: who ran short of time, when, and how long the game lasted.
+    const available = hasClockData(game) && !isReplayHidden(s);
     this.el.classList.toggle('is-empty', !available);
     if (!available) return;
     const w = this.svgHost.clientWidth;
@@ -271,7 +273,7 @@ export class ClockStrip extends Chart {
     };
     const legend = small
       ? ''
-      : `<g class="c-legend"><circle cx="${w - 182}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 175}" y="13">${tr('summary.white')}</text><circle cx="${w - 116}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 109}" y="13">${tr('summary.black')}</text><line x1="${w - 56}" x2="${w - 44}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 40}" y="13">${tr('summary.evenPace')}</text></g>`;
+      : `<g class="c-legend"><circle cx="${w - 200}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 193}" y="14">${tr('summary.white')}</text><circle cx="${w - 128}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 121}" y="14">${tr('summary.black')}</text><line x1="${w - 68}" x2="${w - 56}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 52}" y="14">${tr('summary.evenPace')}</text></g>`;
     const labels = small
       ? ''
       : `<text class="c-axis" x="6" y="${(pad + 9).toFixed(0)}">${formatClock(init)}</text><text class="c-axis" x="6" y="${h - 4}">0:00</text>`;

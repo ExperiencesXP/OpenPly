@@ -1,6 +1,6 @@
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
-import { formatRoute, parseRoute, routeFromDeepLink, type Route, type RouteName } from '../logic/router';
+import { formatRoute, parseRoute, routeFromDeepLink, withoutReplayFlag, type Route, type RouteName } from '../logic/router';
 import { formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
@@ -106,6 +106,7 @@ export class Shell {
     const nav = {
       go: (r: Route) => this.navigate(r),
       closed: () => this.onReviewClosed(),
+      replayShown: () => this.onReplayShown(),
       ownershipChanged: () => {
         this.library.reload();
         this.insights.invalidate();
@@ -316,7 +317,7 @@ export class Shell {
     shell.dataset['route'] = route.name;
     for (const [name, el] of this.views) el.hidden = name !== route.name;
     this.review.setActive(route.name === 'review');
-    if (route.name === 'review') this.review.open(route.gameId, route.ply);
+    if (route.name === 'review') this.review.open(route.gameId, route.ply, route.spoilerFree);
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);
     this.opening.setActive(route.name === 'opening' ? route.opening : null);
@@ -350,12 +351,21 @@ export class Shell {
     const item = this.host.querySelector<HTMLElement>('#navReviewItem') as HTMLElement;
     const link = this.host.querySelector<HTMLAnchorElement>('#navReview') as HTMLAnchorElement;
     item.hidden = !openId;
-    if (openId) link.href = formatRoute({ name: 'review', gameId: openId });
+    if (openId) link.href = formatRoute({ name: 'review', gameId: openId, ...(this.review.replayHidden ? { spoilerFree: true } : {}) });
     this.host.querySelectorAll<HTMLElement>('[data-nav-route]').forEach((a) => {
       const on = a.dataset['navRoute'] === route.name;
       if (on) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
+  }
+
+  /** Rewrites the current history entry; `replaceState` does not fire `hashchange`. */
+  private onReplayShown(): void {
+    const route = withoutReplayFlag(this.route);
+    if (route === this.route) return;
+    this.route = route;
+    history.replaceState(history.state, '', formatRoute(route));
+    this.updateNav();
   }
 
   private onDeepLink(link: DeepLinkEvent): void {

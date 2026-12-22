@@ -11,6 +11,7 @@ import { LiveSearch } from '../logic/liveSearch';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { targetDepth } from '../logic/queue';
 import type { ThreatTab } from '../logic/threat';
+import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { createBranchFromExplore } from '../logic/variationTree';
 import { analysisSummary, cloudMarkerAt } from '../logic/refine';
@@ -51,7 +52,7 @@ import {
 } from './reviewPanels';
 import { handleLabelChange, handleSettingsAction, handleVoiceChange, handleVoiceInput, renderSettings } from './settings';
 import { SummaryView } from './summary';
-import { renderReviewTools, reviewTools } from './reviewTools';
+import { renderReviewTools } from './reviewTools';
 import { ShareImageDialog } from './shareImage';
 import { shareCardModel } from '../logic/shareCard';
 import type { SessionKind, SessionScope } from '../logic/session';
@@ -115,6 +116,8 @@ const SHELL = `
 
 export interface ReviewNav {
   go(route: Route): void;
+  /** A replay without spoilers was revealed or left. */
+  replayShown?(): void;
   /** The open game was closed (the Review tab goes away). */
   closed?(): void;
   /** A game's saved owner side changed (reload Library and Insights). */
@@ -205,7 +208,8 @@ export class ReviewApp {
     this.board = new BoardView(this.$('board'), ctl);
     this.evalbar = new EvalBar(this.$('evalbar'));
     this.bars = new PlayerBars(this.$('pbarTop'), this.$('pbarBottom'));
-    this.graph = new EvalGraph(this.$('graph'), { onPick: (ply) => ctl.goto(ply) });
+    // The hidden graph is a blank panel: a stray click on it must not jump into the game.
+    this.graph = new EvalGraph(this.$('graph'), { onPick: (ply) => { if (!isReplayHidden(this.store.state)) ctl.goto(ply); } });
     this.strip = new ClockStrip(this.$('strip'), { onPick: (ply) => ctl.goto(ply) });
     this.moveList = new MoveList(this.$('moves'));
     this.moveStrip = new MoveStrip(this.$('mstrip'));
@@ -270,16 +274,22 @@ export class ReviewApp {
     }
   }
 
-  /** Open a game; with `ply` the step-through opens on that move (a link to a violation or key move). */
-  open(id: string, ply?: number): void {
-    if (this.store.state.gameId === id && (this.store.state.bundle || this.store.state.pending)) {
+  /**
+   * Open a game; with `ply` the step-through opens on that move (a link to a violation or key move).
+   * With `spoilerFree` it opens as a replay without spoilers; one already under way carries on.
+   */
+  open(id: string, ply?: number, spoilerFree = false): void {
+    const s = this.store.state;
+    const hide = spoilerFree && !isReplayHidden(s);
+    if (s.gameId === id && (s.bundle || (s.pending && !hide))) {
+      if (hide) this.ctl.startSpoilerFree();
       if (ply != null) this.ctl.openAt(ply);
       // Practice may have imported or replaced a repertoire while this tab was hidden.
       const bundle = this.store.state.bundle;
       if (bundle && hasEngineAnalysis(bundle)) void this.ctl.refresh();
       return;
     }
-    void this.ctl.loadGame(id, ply ?? null);
+    void this.ctl.loadGame(id, ply ?? null, spoilerFree);
   }
 
   /** Close the open game; the shell hides the Review tab and leaves the review screen. */
@@ -293,6 +303,11 @@ export class ReviewApp {
 
   get openGameId(): string {
     return this.store.state.gameId;
+  }
+
+  /** The open game is being replayed without spoilers and has not been revealed. */
+  get replayHidden(): boolean {
+    return isReplayHidden(this.store.state);
   }
 
   private $(id: string): HTMLElement {
@@ -382,7 +397,7 @@ export class ReviewApp {
     this.strip.update(s);
     if (L.mode === 'rail') this.moveList.update(s);
     else this.moveStrip.update(s);
-    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval);
+    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle);
     else this.summary.update(s);
 
     this.pinnedBoard.update(s);
@@ -410,7 +425,7 @@ export class ReviewApp {
       }
       return;
     }
-    const html = renderReviewTools(s, reviewTools(s, { training: !!this.source.addTrainingPuzzle }));
+    const html = renderReviewTools(s);
     if (html !== this.lastTools) {
       this.lastTools = html;
       host.innerHTML = html;
@@ -545,6 +560,8 @@ export class ReviewApp {
     const g = s.bundle?.game ?? s.pending?.game ?? null;
     const review = s.screen === 'review' && !!s.bundle;
     const spoiler = isSpoilerHidden(s);
+    // Back from a hidden replay leads to the library: the summary would tell the result.
+    const toSummary = review && !isReplayHidden(s);
     const acc = !spoiler && s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const tcText = tc ? [describeTimeControl(tc) || tc.raw, speedLabel(tc.speed)].filter(Boolean).join(' ') : '';
@@ -560,7 +577,7 @@ export class ReviewApp {
       : '';
     const html = `
       <div class="tb-left">
-        ${review
+        ${toSummary
           ? `<button class="icon-btn" data-action="backSummary" aria-label="${tr('boardView.reviewApp.backToTheSummary')}" title="${tr('boardView.reviewApp.summary')}">${icons.back(20)}</button>`
           : `<button class="icon-btn" data-action="openLibrary" aria-label="${tr('boardView.reviewApp.backToTheLibrary')}" title="${tr('nav.library')}">${icons.back(20)}</button>`}
         <div class="tb-game">
@@ -894,8 +911,8 @@ export class ReviewApp {
       }
       case 'closePlayout': ctl.closePlayout(); break;
       case 'startSpoilerFree': ctl.startSpoilerFree(); break;
-      case 'revealSpoilerFree': ctl.revealSpoilerFree(); break;
-      case 'exitSpoilerFree': ctl.exitSpoilerFree(); break;
+      case 'revealSpoilerFree': ctl.revealSpoilerFree(); this.nav.replayShown?.(); break;
+      case 'exitSpoilerFree': ctl.exitSpoilerFree(); this.nav.replayShown?.(); break;
       case 'toggleTablebase': ctl.toggleTablebase(); break;
       case 'enableTablebase': void ctl.setTablebaseNetwork(true); break;
       case 'playTablebaseMove':
@@ -937,7 +954,13 @@ export class ReviewApp {
       case 'journalDeleteEntry':
         if (d['id']) ctl.deleteDecisionJournalEntry(d['id']);
         break;
-      case 'addToTraining': void ctl.addToTraining(); break;
+      case 'addToTraining': void ctl.addToTraining(Number(d['ply'])); break;
+      case 'openExercise':
+        if (d['puzzle']) {
+          ctl.stopAutoplay();
+          this.nav.go({ name: 'train', section: 'puzzles', puzzleId: d['puzzle'], rating: Number(d['rating']) });
+        }
+        break;
       case 'shareImage': this.openShare(); break;
       case 'toggleSessionSetup': ctl.toggleSessionSetup(); break;
       case 'sessionKind': ctl.setSessionSpec({ kind: d['value'] as SessionKind }); break;

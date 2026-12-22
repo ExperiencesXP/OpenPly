@@ -72,7 +72,9 @@
   color: var(--text-muted);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
-  letter-spacing: 0.02em;
+  text-align: center;
+  /* A long translation wraps rather than running into its neighbour or off the window. */
+  overflow-wrap: anywhere;
   text-decoration: none;
   transition: background var(--dur-fast), color var(--dur-fast);
 }
@@ -179,14 +181,17 @@
   padding: 0;
   align-items: stretch;
 }
+/* Widths follow the labels, so a long one borrows room from the short ones. */
 .shell[data-nav='bar'] .nav-list li {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
 }
 .shell[data-nav='bar'] .nav-item {
   flex: 1;
+  min-width: 0;
   justify-content: center;
-  margin: 6px 2px;
+  margin: 6px 0;
   padding: 4px 0;
 }
 .shell[data-nav='bar'] .nav-item[aria-current='page']::before {
@@ -197,6 +202,20 @@
   width: auto;
   height: 3px;
   border-radius: 0 0 3px 3px;
+}
+
+/* German and Spanish have one long name each ("Einstellungen", "Estadísticas"): a wider rail. */
+.shell:lang(de),
+.shell:lang(es) {
+  --nav-w: 88px;
+}
+.shell:not([data-nav='bar']):lang(de) .nav-list,
+.shell:not([data-nav='bar']):lang(es) .nav-list {
+  padding: 0 2px;
+}
+.shell:not([data-nav='bar']):lang(de) .nav-item[aria-current='page']::before,
+.shell:not([data-nav='bar']):lang(es) .nav-item[aria-current='page']::before {
+  left: -2px;
 }
 
 /* ---- Screens ---- */
@@ -905,4 +924,26 @@ button.fchip:hover {
 .eng-pop {
   max-height: calc(100dvh - 2 * var(--sp-4));
   overflow-y: auto;
+}
+
+/* ---- Names for icon-only actions (ui/iconTooltips.ts) ---- */
+.icon-tip {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  margin: 0;
+  max-width: min(260px, calc(100vw - 8px));
+  padding: var(--sp-1) var(--sp-2);
+  overflow: visible;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.icon-tip[hidden] {
+  display: none;
 }

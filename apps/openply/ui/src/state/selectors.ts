@@ -111,7 +111,7 @@ export function repertoireReplies(s: AppState) {
   });
 }
 
-/** Key of one move in the "Add to training" results. */
+/** Key of one move in the "Train this position" results. */
 export function trainingKey(gameId: string, ply: number): string {
   return `${gameId}:${ply}`;
 }

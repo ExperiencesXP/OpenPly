@@ -48,7 +48,9 @@ cg-board square.hint {
 .cg-wrap coords {
   font-family: var(--font-ui);
   font-weight: var(--fw-bold);
-  font-size: clamp(9px, calc(var(--board) / 8 * 0.17), 13px);
+  /* The one exception to the 12px floor: 12px from a 320px board up, 10px on tiny boards, where
+     larger letters would cover the pieces. */
+  font-size: clamp(10px, calc(var(--board) / 8 * 0.3), 13px);
   opacity: 1;
   text-transform: none;
   z-index: 2;

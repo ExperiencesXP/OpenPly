@@ -326,7 +326,7 @@
 .c-axis,
 .c-legend text {
   fill: rgba(255, 255, 255, 0.72);
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-family: var(--font-ui);
   font-weight: 600;
   /* A halo in the strip's own colour keeps labels legible where a line passes behind them. */
@@ -594,7 +594,7 @@
   border-radius: 4px;
   padding: 0 4px;
   margin: 0 1px;
-  font-size: 0.95em;
+  font-size: max(var(--fs-2xs), 0.95em);
 }
 .coach-actions {
   flex: none;
@@ -603,6 +603,17 @@
   gap: 6px;
   padding: 8px 10px 10px 12px;
   border-top: 1px solid var(--border);
+}
+.train-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.app[data-layout='stack'] .train-status {
+  flex: none;
 }
 .app[data-layout='stack'] .coach-actions {
   flex-wrap: nowrap;
@@ -617,6 +628,10 @@
 }
 .app[data-layout='stack'] .chip-btn {
   flex: none;
+}
+.chip-btn[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
 }
 .chip-btn {
   display: inline-flex;
@@ -1435,7 +1450,7 @@
   position: absolute;
   right: 88%;
   top: 0;
-  font-size: clamp(10px, calc(var(--board) / 42), 16px);
+  font-size: clamp(var(--fs-2xs), calc(var(--board) / 42), 16px);
   box-shadow: 0 0 0 1px white;
 }
 .tricky-line {
