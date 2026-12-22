@@ -1,8 +1,9 @@
 import type { CandidateExplanation, ThreatLine } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import type { Arrow, CoachNote, MoveClass, ReviewBundle, Score, Span } from '../data/types';
+import type { Arrow, CoachNote, ReviewBundle, Score, Span } from '../data/types';
 import { parseCandidateMove } from './decisionJournal';
 import { scoreToEp } from './evalmath';
+import { classPoints, lossBand, sameScore } from './grading';
 import { clampPly } from './nav';
 import { expandThreatLine } from './threat';
 
@@ -163,20 +164,6 @@ export function motifLabel(id: string): string {
 
 /* ------------------------------------------------- offline fallback (preview / no engine) */
 
-const EXCELLENT_MAX_EP = 0.02;
-const GOOD_MAX_EP = 0.05;
-const INACCURACY_MAX_EP = 0.1;
-const MISTAKE_MAX_EP = 0.2;
-
-function lossBand(loss: number, isBest: boolean): MoveClass {
-  if (isBest) return 'best';
-  if (loss <= EXCELLENT_MAX_EP + 1e-9) return 'excellent';
-  if (loss <= GOOD_MAX_EP + 1e-9) return 'good';
-  if (loss <= INACCURACY_MAX_EP + 1e-9) return 'inaccuracy';
-  if (loss <= MISTAKE_MAX_EP + 1e-9) return 'mistake';
-  return 'blunder';
-}
-
 function scoreLabel(score: Score): string {
   if (score.kind === 'mate') return score.value >= 0 ? `M${score.value}` : `-M${-score.value}`;
   const pawns = score.value / 100;
@@ -209,7 +196,10 @@ export function fallbackCandidateExplanation(
   const bestEp = best ? scoreToEp(best.score) : null;
   const loss = bestEp == null ? 0 : Math.max(0, bestEp - candEp);
   const isBest = best?.uci === uci;
-  const cls = lossBand(loss, isBest);
+  const grading = bundle.analysis.grading;
+  const rating = candidate.move.color === 'w' ? grading.white_rating : grading.black_rating;
+  const classLoss = best ? Math.max(0, classPoints(best.score, rating) - classPoints(line.score, rating)) : 0;
+  const cls = isBest || (best && sameScore(best.score, line.score)) ? 'best' : lossBand(classLoss);
   const playedUci = playedMove?.uci ?? playedAnalysis?.uci ?? null;
   const isPlayed = playedUci === uci;
   const playedEp = isPlayed ? candEp : playedAnalysis ? playedAnalysis.ep_after : null;
@@ -221,7 +211,7 @@ export function fallbackCandidateExplanation(
   const reply = expanded.ucis[1];
   if (reply) arrows.push({ from: reply.slice(0, 2), to: reply.slice(2, 4), color: 'red' });
   if (best && !isBest) arrows.push({ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), color: 'green' });
-  const costly = loss > GOOD_MAX_EP;
+  const costly = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder';
   const why: Span[] = costly && reply
     ? [{ kind: 'text', text: 'After ' }, candSpan, { kind: 'text', text: ', the reply ' }, { kind: 'move', san: expanded.sans[1] ?? reply, uci: reply }, { kind: 'text', text: ' is strong and the evaluation drops to ' }, { kind: 'eval', text: scoreLabel(line.score) }, { kind: 'text', text: '.' }]
     : isBest

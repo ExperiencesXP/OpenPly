@@ -19,7 +19,7 @@
 //! that walk is the caller's job (the import lane names the game), because `lookup` answers for one
 //! position, not for a game.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use openply_core::{MoveRecord, Opening};
@@ -37,6 +37,8 @@ const VOLUME_E: &str = include_str!("../data/openings/e.tsv");
 /// The five ECO volumes, in the order they are indexed (lower volumes win key collisions).
 const VOLUMES: [&str; 5] = [VOLUME_A, VOLUME_B, VOLUME_C, VOLUME_D, VOLUME_E];
 const CONTINUATIONS: &str = include_str!("../data/openings/continuations.pgn");
+/// Where Chess.com's Game Review disagrees with the lines above about what is still book.
+const GRADING_CORRECTIONS: &str = include_str!("../data/openings/grading-book.txt");
 
 /// Revision stored with every game classification. Reopening an archive with an older or missing
 /// value reclassifies its games from their stored positions.
@@ -66,13 +68,25 @@ struct BookLine {
 pub struct OpeningBook {
     positions: HashMap<String, BookPosition>,
     openings: Vec<Opening>,
+    graded_as_book: HashSet<&'static str>,
+    graded_out_of_book: HashSet<&'static str>,
 }
 
 impl OpeningBook {
     /// The bundled book (built once, cached).
     pub fn bundled() -> &'static OpeningBook {
         static BOOK: OnceLock<OpeningBook> = OnceLock::new();
-        BOOK.get_or_init(|| OpeningBook::build(&VOLUMES, CONTINUATIONS))
+        BOOK.get_or_init(|| {
+            let mut book = OpeningBook::build(&VOLUMES, CONTINUATIONS);
+            for row in GRADING_CORRECTIONS.lines() {
+                if let Some(key) = row.strip_prefix('+') {
+                    book.graded_as_book.insert(key);
+                } else if let Some(key) = row.strip_prefix('-') {
+                    book.graded_out_of_book.insert(key);
+                }
+            }
+            book
+        })
     }
 
     /// Opening for a position (EPD key: first four FEN fields), if it is a named book position.
@@ -83,6 +97,25 @@ impl OpeningBook {
     /// Whether the position after a move is still in the book.
     pub fn contains(&self, fen: &str) -> bool {
         self.position(fen).is_some_and(|position| position.reached)
+    }
+
+    /// Whether a move reaching this position is graded `Book`.
+    ///
+    /// The opening data exists to name openings; [`contains`](Self::contains) answers for that, for
+    /// the explorer and for the end of the opening phase. Grading asks what Chess.com's review
+    /// calls Book, so the positions where the two are known to differ are corrected first. The
+    /// position decides alone: a game that leaves the book and transposes back is in it again.
+    pub fn grades_as_book(&self, fen: &str) -> bool {
+        let Some(key) = epd_key(fen) else {
+            return false;
+        };
+        // The corrections use the same "en passant only if legal" keys as the opening data.
+        let normalized = (!key.ends_with(" -"))
+            .then(|| epd_key(&normalize_fen(fen)))
+            .flatten();
+        let key = normalized.as_deref().unwrap_or(&key);
+        !self.graded_out_of_book.contains(key)
+            && (self.graded_as_book.contains(key) || self.contains(fen))
     }
 
     /// Recorded next moves at this position, including through transpositions.
@@ -154,6 +187,8 @@ impl OpeningBook {
         let mut book = OpeningBook {
             positions: HashMap::new(),
             openings: Vec::new(),
+            graded_as_book: HashSet::new(),
+            graded_out_of_book: HashSet::new(),
         };
         let mut lines = Vec::new();
         let start = Chess::default();
@@ -369,6 +404,34 @@ mod tests {
         let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
         assert!(OpeningBook::bundled().contains(fen));
         assert!(OpeningBook::bundled().contains(&normalize_fen(fen)));
+    }
+
+    #[test]
+    fn grading_corrections_are_legal_positions_that_change_the_answer() {
+        let book = OpeningBook::bundled();
+        assert!(book.graded_as_book.len() > 1000 && book.graded_out_of_book.len() > 50);
+        for key in &book.graded_as_book {
+            let fen = format!("{key} 0 1");
+            assert_eq!(epd_key(&normalize_fen(&fen)).as_deref(), Some(*key));
+            assert!(!book.contains(&fen) && book.grades_as_book(&fen), "{key}");
+        }
+        for key in &book.graded_out_of_book {
+            let fen = format!("{key} 0 1");
+            assert!(book.contains(&fen) && !book.grades_as_book(&fen), "{key}");
+        }
+    }
+
+    #[test]
+    fn grading_ignores_a_bogus_en_passant_field() {
+        let book = OpeningBook::bundled();
+        let key = book
+            .graded_out_of_book
+            .iter()
+            .find(|key| key.contains("/4P3/") && key.contains(" b ") && key.ends_with(" -"))
+            .expect("a corrected position with a pawn on e4");
+        assert!(!book.grades_as_book(&format!("{} e3 0 1", key.trim_end_matches(" -"))));
+        assert!(book.grades_as_book("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"));
+        assert!(!book.grades_as_book("not a position"));
     }
 
     #[test]

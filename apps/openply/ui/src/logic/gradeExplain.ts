@@ -83,11 +83,47 @@ function sourceDescription(source: EvaluationSource | null | undefined): { label
   }
 }
 
+/** The rules that decide by forced mates or by material instead of the loss band. */
+function specialRule(p: PlyAnalysis, pct: string): { title: string; detail: string } | null {
+  if (!['good', 'excellent', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(p.class)) return null;
+  const before = p.score_before;
+  const after = p.score_after;
+  if (after.kind === 'mate' && after.value < 0 && !(before.kind === 'mate' && before.value < 0)) {
+    return {
+      title: 'Allows a forced mate',
+      detail: `The move lets the opponent force mate in ${-after.value}. How bad that is depends on the length of the mate and on how lost the position already was.`,
+    };
+  }
+  if (before.kind === 'mate' && before.value > 0 && !(after.kind === 'mate' && after.value > 0 && after.value <= before.value)) {
+    return after.kind === 'mate'
+      ? {
+          title: 'A slower mate',
+          detail: `There was a mate in ${before.value}; the move still wins, with mate in ${after.value}.`,
+        }
+      : {
+          title: 'A forced mate given up',
+          detail: `There was a mate in ${before.value}. Letting a mate in three or less go is always a Miss; a longer one only when the win goes with it.`,
+        };
+  }
+  if (before.kind !== 'cp' || after.kind !== 'cp' || p.class !== 'mistake') return null;
+  if (p.overridden_band === 'blunder') {
+    return {
+      title: 'A big loss without losing material',
+      detail: `Expected-points loss of ${pct}% is beyond the Mistake band, but the engine's reply wins no material. A Blunder does.`,
+    };
+  }
+  return p.overridden_band
+    ? {
+        title: 'Material lost in a lost position',
+        detail: `The position was already lost, so expected points fell only ${pct}%, but the move gives up at least two pawns' worth of material.`,
+      }
+    : null;
+}
+
 function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: string): { title: string; detail: string } {
   const pct = (p.ep_loss * 100).toFixed(1);
-  const second = pos?.lines[1];
-  const gapPct = second ? ((p.ep_before - (p.ep_if_best ?? p.ep_before)) >= 0 ? null : null) : null;
-  void gapPct;
+  const special = specialRule(p, pct);
+  if (special) return special;
 
   switch (p.class) {
     case 'forced':
@@ -98,7 +134,7 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
     case 'book':
       return {
         title: 'Opening book rule',
-        detail: 'Position remains in the bundled opening book, overriding loss-band grading.',
+        detail: 'The move reaches a known opening position, overriding loss-band grading.',
       };
     case 'brilliant': {
       const cost = p.sacrificed_material;
@@ -113,12 +149,12 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
     case 'great':
       return {
         title: 'Critical / only-good-move rule',
-        detail: 'Within 2.0% EP of best while the second-best engine alternative drops significantly or crosses an outcome band.',
+        detail: 'Within 2.0% EP of best, and critical: the alternatives drop significantly or cross an outcome band, or the move punishes a big mistake by the opponent.',
       };
     case 'miss':
       return {
         title: 'Missed opportunity',
-        detail: `The Miss rule overrode the loss band after a ${pct}% expected-points loss (${rulesVersion}).`,
+        detail: `The opponent's error gave you a chance and the move let it go: ${pct}% expected-points loss (${rulesVersion}).`,
       };
     case 'best':
       return {
@@ -148,7 +184,7 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
     case 'blunder':
       return {
         title: 'Loss band: Blunder (> 20.0% EP)',
-        detail: `Expected-points loss of ${pct}% exceeds the 20.0% mistake threshold (or walks into a short forced mate).`,
+        detail: `Expected-points loss of ${pct}% exceeds the 20.0% mistake threshold, and the move costs material.`,
       };
   }
 }

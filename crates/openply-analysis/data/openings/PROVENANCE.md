@@ -20,3 +20,10 @@ Refresh the vendored files from a newer upstream commit and update the commit ha
 Each non-comment line starts from the initial position. These lines add positions and next moves
 while taking their opening names from the vendored data. Run `cargo test -p openply-analysis book`
 to check that the lines can be replayed and that the book indexes their moves.
+
+`grading-book.txt` lists positions where Chess.com's Game Review disagrees with the bundled book
+about the Book label. It is derived from the public labels in
+<https://github.com/Dash1971/open-brilly-finder> (AGPL-3.0) and holds positions only, with no
+players, game ids or links. The 191 held-out benchmark games are excluded. It changes the Book
+grade and nothing else: opening names and explorer moves still come from the files above.
+Regenerate it with `tools/openply-parity/tools/grading_book.py --obf CHECKOUT --write`.

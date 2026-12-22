@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-11`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-15`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -39,10 +39,11 @@ pub struct EpCurve {
     /// curve throughout). Unknown ratings use it too.
     pub rating_ref: f64,
     /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's curve
-    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The term is
-    /// an extrapolation from R9, not a fit to the high-rated label table. Low-rated evidence is
-    /// mixed (the public sub-1500 rows favour 0, the end-to-end owner fixture favours 0.07), so the
-    /// shipped value stays provisional; see `docs/review-spec.md` section 3.7 for the measurements.
+    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. Chosen in
+    /// grading-15 on 23 reviewed games between players rated 368 to 1207, which cannot tell 0.035
+    /// from 0.05, and the calibration game (`docs/grading-15-weak-classes.md`); the
+    /// earlier 0.07 was an extrapolation that graded a whole class too kindly down there. The high-rated
+    /// table does not constrain it.
     pub rating_scale_per_100: f64,
     /// Multiplier from this engine's centipawns to the centipawns the curve was fitted on
     /// (chess.com's Stockfish runs hotter than a local one on tactical positions, R9 section 4.6).
@@ -59,7 +60,7 @@ impl Default for EpCurve {
             mate_base_cp: 7000.0,
             mate_per_move_cp: 0.0,
             rating_ref: 2300.0,
-            rating_scale_per_100: 0.07,
+            rating_scale_per_100: 0.035,
             engine_cp_scale: 1.0,
         }
     }
@@ -130,19 +131,32 @@ pub struct GradeTuning {
     pub great_max_ep: f64,
     /// `Great`: second-best EP that counts as a playable alternative in a decided position.
     pub great_decided_alternative_ep: f64,
+    /// `Great`: smallest gap to the second-best move for a change of outcome band to count.
+    pub great_band_change_gap_ep: f64,
+    /// `Great`: opponent's error (EP) that the engine's move punishes...
+    pub great_punish_min_gift_ep: f64,
+    /// ...when it beats the second move by at least this much EP...
+    pub great_punish_gap_ep: f64,
+    /// ...and the position it is played in is worth at least this much EP...
+    pub great_punish_min_ep: f64,
+    /// ...and at most this much.
+    pub great_punish_max_ep: f64,
     /// `Great`: static-exchange gain that makes a capture obviously Best rather than Great.
     pub great_obvious_capture_min: f64,
+    /// Below this rating an obvious capture can be `Great`, and shed material is no `Mistake`.
+    pub beginner_below_rating: f64,
+    /// Pawn units from which a beginner's winning capture is a find whatever came before it.
+    pub beginner_find_gain: f64,
     /// `Great`: an evasion winning at most this much material is obvious with several legal replies.
     pub great_check_max_capture_gain: f64,
     /// `Great`: a check evasion with at least this many legal replies is routine at low EP.
     pub great_check_min_legal_moves: f64,
-    /// `Miss`: the move must lose more than this much EP (exclusive: a Mistake-sized loss or worse)...
+    /// `Miss`: the move must lose more than this much EP (exclusive)...
     pub miss_min_loss_ep: f64,
-    /// ...must give back at least this share of the opponent's gift (when the chance was a gift)...
-    pub miss_give_back_min: f64,
-    /// ...and may end at most this much EP below where the mover stood before the gift. Any more
-    /// and the move did damage of its own: that is a Blunder (or Mistake), not a Miss.
+    /// ...but at most this much more than the opponent's error gave...
     pub miss_overshoot_max_ep: f64,
+    /// ...or this much more when it also sheds material, or nobody checked.
+    pub miss_overshoot_material_ep: f64,
     /// Count "a decisive advantage was there and the move let it go" as a chance a Miss can waste
     /// (`> 0` enables). Off: a winning position thrown away is graded by its loss, usually Blunder.
     pub miss_on_missed_win: f64,
@@ -152,6 +166,18 @@ pub struct GradeTuning {
     pub mate_short_moves: f64,
     /// ...and a longer mate from below this many cp is only a Good.
     pub mate_good_below_cp: f64,
+    /// Giving up a longer forced mate is a Miss below this EP afterwards, a Good at or above it.
+    pub mate_lost_winning_ep: f64,
+    /// `Blunder`: pawn units a loss beyond the Mistake band must also cost (0 = loss alone).
+    pub blunder_min_material: f64,
+    /// Below this EP before the move, shedding material is a `Mistake` whatever the loss reads...
+    pub shed_max_ep: f64,
+    /// ...from this many pawn units...
+    pub shed_min_material: f64,
+    /// ...when it loses more than this much EP.
+    pub shed_min_loss_ep: f64,
+    /// ...or, below `losing_below_ep`, more than this much.
+    pub shed_losing_min_loss_ep: f64,
     /// A move the engine did not pick is still `Best` when its own after-move score is within this
     /// many centipawns of the engine line's (search noise; chess.com's own labels show Best on a
     /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
@@ -194,16 +220,29 @@ impl Default for GradeTuning {
             great_min_ep: 0.37,
             great_max_ep: grade::GREAT_MAX_EP,
             great_decided_alternative_ep: grade::GREAT_DECIDED_ALTERNATIVE_EP,
+            great_band_change_gap_ep: grade::GREAT_BAND_CHANGE_GAP_EP,
+            great_punish_min_gift_ep: grade::GREAT_PUNISH_MIN_GIFT_EP,
+            great_punish_gap_ep: grade::GREAT_PUNISH_GAP_EP,
+            great_punish_min_ep: grade::GREAT_PUNISH_MIN_EP,
+            great_punish_max_ep: grade::GREAT_PUNISH_MAX_EP,
+            beginner_find_gain: f64::from(grade::BEGINNER_FIND_GAIN),
+            beginner_below_rating: f64::from(grade::BEGINNER_BELOW_RATING),
             great_obvious_capture_min: f64::from(grade::GREAT_OBVIOUS_CAPTURE_MIN),
             great_check_max_capture_gain: f64::from(grade::GREAT_CHECK_MAX_CAPTURE_GAIN),
             great_check_min_legal_moves: f64::from(grade::GREAT_CHECK_MIN_LEGAL_MOVES),
             miss_min_loss_ep: grade::MISS_MIN_LOSS_EP,
-            miss_give_back_min: grade::MISS_GIVE_BACK_MIN,
             miss_overshoot_max_ep: grade::MISS_OVERSHOOT_MAX_EP,
+            miss_overshoot_material_ep: grade::MISS_OVERSHOOT_MATERIAL_EP,
             miss_on_missed_win: 0.0,
-            mate_blunder_above_cp: -300.0,
+            mate_blunder_above_cp: -150.0,
             mate_short_moves: 3.0,
-            mate_good_below_cp: -1000.0,
+            mate_good_below_cp: -900.0,
+            mate_lost_winning_ep: 0.76,
+            blunder_min_material: f64::from(grade::BLUNDER_MIN_MATERIAL),
+            shed_max_ep: grade::SHED_MAX_EP,
+            shed_min_material: f64::from(grade::SHED_MIN_MATERIAL),
+            shed_min_loss_ep: grade::SHED_MIN_LOSS_EP,
+            shed_losing_min_loss_ep: grade::SHED_LOSING_MIN_LOSS_EP,
             best_raw_tolerance_cp: -1.0,
             miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
             decisive_ep: crate::DECISIVE_EP,
@@ -245,16 +284,29 @@ impl GradeTuning {
         "great_min_ep",
         "great_max_ep",
         "great_decided_alternative_ep",
+        "great_band_change_gap_ep",
+        "great_punish_min_gift_ep",
+        "great_punish_gap_ep",
+        "great_punish_min_ep",
+        "great_punish_max_ep",
         "great_obvious_capture_min",
+        "beginner_below_rating",
+        "beginner_find_gain",
         "great_check_max_capture_gain",
         "great_check_min_legal_moves",
         "miss_min_loss_ep",
-        "miss_give_back_min",
         "miss_overshoot_max_ep",
+        "miss_overshoot_material_ep",
         "miss_on_missed_win",
         "mate_blunder_above_cp",
         "mate_short_moves",
         "mate_good_below_cp",
+        "mate_lost_winning_ep",
+        "blunder_min_material",
+        "shed_max_ep",
+        "shed_min_material",
+        "shed_min_loss_ep",
+        "shed_losing_min_loss_ep",
         "best_raw_tolerance_cp",
         "miss_min_opponent_loss_ep",
         "decisive_ep",
@@ -288,16 +340,29 @@ impl GradeTuning {
             "great_min_ep" => &mut self.great_min_ep,
             "great_max_ep" => &mut self.great_max_ep,
             "great_decided_alternative_ep" => &mut self.great_decided_alternative_ep,
+            "great_band_change_gap_ep" => &mut self.great_band_change_gap_ep,
+            "great_punish_min_gift_ep" => &mut self.great_punish_min_gift_ep,
+            "great_punish_gap_ep" => &mut self.great_punish_gap_ep,
+            "great_punish_min_ep" => &mut self.great_punish_min_ep,
+            "great_punish_max_ep" => &mut self.great_punish_max_ep,
+            "beginner_find_gain" => &mut self.beginner_find_gain,
+            "beginner_below_rating" => &mut self.beginner_below_rating,
             "great_obvious_capture_min" => &mut self.great_obvious_capture_min,
             "great_check_max_capture_gain" => &mut self.great_check_max_capture_gain,
             "great_check_min_legal_moves" => &mut self.great_check_min_legal_moves,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
-            "miss_give_back_min" => &mut self.miss_give_back_min,
             "miss_overshoot_max_ep" => &mut self.miss_overshoot_max_ep,
+            "miss_overshoot_material_ep" => &mut self.miss_overshoot_material_ep,
             "miss_on_missed_win" => &mut self.miss_on_missed_win,
             "mate_blunder_above_cp" => &mut self.mate_blunder_above_cp,
             "mate_short_moves" => &mut self.mate_short_moves,
             "mate_good_below_cp" => &mut self.mate_good_below_cp,
+            "mate_lost_winning_ep" => &mut self.mate_lost_winning_ep,
+            "blunder_min_material" => &mut self.blunder_min_material,
+            "shed_max_ep" => &mut self.shed_max_ep,
+            "shed_min_material" => &mut self.shed_min_material,
+            "shed_min_loss_ep" => &mut self.shed_min_loss_ep,
+            "shed_losing_min_loss_ep" => &mut self.shed_losing_min_loss_ep,
             "best_raw_tolerance_cp" => &mut self.best_raw_tolerance_cp,
             "miss_min_opponent_loss_ep" => &mut self.miss_min_opponent_loss_ep,
             "decisive_ep" => &mut self.decisive_ep,

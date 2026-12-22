@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, retryEligible, type MoveClass, type ReviewBundle, type Score } from '../data/types';
 import type { Puzzle } from '../data/puzzleTypes';
+import { classPoints, lossBand, sameScore } from './grading';
 import { puzzleStep, type PuzzleSolveState } from './puzzles';
 
 export const targets = {
@@ -30,29 +31,29 @@ export function accepts(original: MoveClass, candidate: MoveClass, target: Targe
     && (target === 'improve' || rank <= MOVE_CLASSES.indexOf(target));
 }
 
-// Mirror openply-analysis/tuning.rs EpCurve::default, not the display win percentage.
-function points(score: Score, rating: number | null): number {
-  const cp = score.kind === 'cp' ? score.value : score.value > 0 ? 7000 : -7000;
-  const factor = Math.exp(0.07 * Math.max(0, 2300 - (rating ?? 2300)) / 100);
-  const logistic = (scale: number) => 1 / (1 + Math.exp(-cp / (scale * factor)));
-  return 0.85 * logistic(125) + 0.15 * logistic(3300);
-}
+export { lossBand } from './grading';
 
-export function lossBand(loss: number): MoveClass {
-  const adjusted = loss - 1e-9;
-  return adjusted <= 0.02 ? 'excellent' : adjusted <= 0.05 ? 'good'
-    : adjusted <= 0.10 ? 'inaccuracy' : adjusted <= 0.20 ? 'mistake' : 'blunder';
-}
-
-function grade(before: Score, after: Score, loss: number): MoveClass {
+// Mirrors the forced-mate table of openply-analysis/grade.rs (mate_created_class, mate_lost_class,
+// mate_delayed_class, mate_shortened_class). Why Not shows only the plain band, while Review can
+// also apply rules that need the game or the line: Book, a returned gift, material lost.
+export function grade(before: Score, after: Score, loss: number, pointsAfter: number): MoveClass {
   if (after.kind === 'mate' && after.value < 0) {
     if (before.kind === 'mate' && before.value < 0) {
-      return after.value === -1 && before.value <= -3 ? 'inaccuracy' : 'excellent';
+      const sooner = after.value - before.value;
+      return (after.value === -1 && sooner >= 2) || (after.value === -2 && sooner >= 3) ? 'inaccuracy' : 'excellent';
     }
-    if (before.kind !== 'cp' || before.value >= -300) return 'blunder';
-    return after.value >= -3 ? 'mistake' : before.value < -1000 ? 'good' : 'inaccuracy';
+    if (before.kind !== 'cp' || before.value >= -150) return 'blunder';
+    return after.value >= -3 ? 'mistake' : before.value < -900 ? 'good' : 'inaccuracy';
   }
-  if (before.kind === 'mate' && before.value > 0 && after.kind === 'cp') return 'miss';
+  if (before.kind === 'mate' && before.value > 0) {
+    const mate = before.value;
+    if (after.kind === 'cp') return mate <= 3 || pointsAfter < 0.76 - 1e-9 ? 'miss' : 'good';
+    const slower = after.value - mate;
+    if (slower > 0) {
+      if (mate === 1 || (mate === 2 && slower >= 2)) return 'miss';
+      return mate === 2 || (mate === 3 && slower >= 2) ? 'good' : 'excellent';
+    }
+  }
   return lossBand(loss);
 }
 
@@ -96,13 +97,16 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
       if (!reply) throw new Error('No evaluation for this move. Start the local engine or try another move.');
       after = { ...reply, value: -reply.value };
     }
-    // A move outside MultiPV lost at least as much as the last retained line.
+    // Review grades the same-search loss, and an unlisted move at no better than the worst
+    // retained line (classification_loss).
+    const bestPoints = classPoints(before, rating);
+    const bandLoss = Math.max(0, bestPoints - classPoints(after, rating));
     const floor = stored ? undefined : lines.at(-1)?.score;
-    const loss = points(before, rating) - Math.min(points(after, rating), floor ? points(floor, rating) : 1);
+    const loss = floor ? Math.max(bandLoss, bestPoints - classPoints(floor, rating)) : bandLoss;
     // Miss and mate overrides can cross loss bands. A higher label alone must
     // never reward giving up more expected points than the original move.
     improvesLoss = loss < ply.ep_loss || loss <= 1e-9;
-    candidate = stored && before.kind === after.kind && before.value === after.value ? 'best' : grade(before, after, loss);
+    candidate = stored && sameScore(before, after) ? 'best' : grade(before, after, loss, classPoints(after, rating));
   }
   const solved = !original && improvesLoss && accepts(ply.class, candidate, target);
   const comparison = `${ply.san} (${DEFAULT_CLASS_LABELS[ply.class]}) to ${move.san} (${DEFAULT_CLASS_LABELS[candidate]})`;

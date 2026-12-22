@@ -1,7 +1,12 @@
 import { Chess } from 'chess.js';
 import { describe, expect, it, vi } from 'vitest';
-import type { GameAnalysis, PlyPosition } from '../data/types';
-import { accepts, asDrill, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
+import mateRules from '../../../../../spec/grading/mate-rules.json';
+import bands from '../../../../../spec/grading/plain-bands.json';
+import { FixtureSource } from '../data/fixtureSource';
+import type { GameAnalysis, PlyPosition, Score } from '../data/types';
+import { classPoints } from './grading';
+import { fallbackCandidateExplanation } from './whyNot';
+import { accepts, asDrill, grade, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
 import { retryPuzzle, startPuzzle } from './puzzles';
 import { puzzle } from './puzzles.test';
 
@@ -18,12 +23,88 @@ function source() {
   } as GameAnalysis;
   const positions = [{
     ply: 1, fen_before: fen,
-    lines: [{ uci: 'e2e4', score: cp(0) }, { uci: 'd2d4', score: cp(-20) }],
+    lines: [
+      { uci: 'e2e4', score: cp(0), pv: ['e2e4'], pv_san: ['e4'] },
+      { uci: 'd2d4', score: cp(-20), pv: ['d2d4', 'd7d5'], pv_san: ['d4', 'd5'] },
+    ],
   }] as PlyPosition[];
   return { getBundle: async () => ({ analysis, positions }), analysePosition: vi.fn(async () => ({ lines: [{ score: cp(80) }] })) };
 }
 
 describe('Your mistakes', () => {
+  it.each(bands)('agrees with Why Not and the plain Review band for $candidate_cp cp at $rating', async row => {
+    // Review records this band underneath Book. The two candidate views don't replay opening history.
+    const backend = source();
+    const bundle = await backend.getBundle();
+    bundle.analysis.grading.white_rating = row.rating;
+    const lines = bundle.positions[0]!.lines;
+    lines[0]!.score = cp(row.best_cp);
+    lines[1]!.score = cp(row.candidate_cp);
+    const review = await new FixtureSource().getBundle('game-1');
+    review.game.moves = [];
+    Object.assign(review, bundle);
+    const why = fallbackCandidateExplanation(review, 1, 'd2d4');
+    const drill = await playDrill(state, 'd2d4', 'improve', backend);
+    expect(why?.class).toBe(row.expected);
+    expect(why?.note.class).toBe(row.expected);
+    if (row.candidate_cp === -40) {
+      expect(why?.ep_loss_vs_best).toBeLessThan(0.05);
+      expect(why?.note.buttons[0]?.label).toBe('Show refutation');
+    }
+    expect(drill.played[0]?.cls).toBe(row.expected);
+  });
+
+  it('uses Black’s rating for a Black alternative in both views', async () => {
+    const review = await new FixtureSource().getBundle('game-1');
+    const board = new Chess();
+    board.move('e4');
+    const before = board.fen();
+    Object.assign(review.analysis.grading, { white_rating: 2300, black_rating: 800 });
+    Object.assign(review.analysis.plies[1]!, { color: 'b', uci: 'f7f6', san: 'f6', class: 'blunder', best_uci: 'e7e5', ep_loss: 0.3 });
+    Object.assign(review.positions[1]!, { fen_before: before, lines: [
+      { uci: 'e7e5', score: cp(0), pv: ['e7e5'], pv_san: ['e5'] },
+      { uci: 'c7c5', score: cp(-45), pv: ['c7c5', 'g1f3'], pv_san: ['c5', 'Nf3'] },
+    ] });
+    const retry = startPuzzle(puzzle({
+      source: 'game', fen: before, moves: ['e7e5'],
+      origin: { game_id: review.game.id, ply: 2, player_color: 'b', opponent: 'W', mistake_class: 'blunder' },
+    }));
+    expect(fallbackCandidateExplanation(review, 2, 'c7c5')?.class).toBe('good');
+    const result = await playDrill(retry, 'c7c5', 'good', { getBundle: async () => review });
+    expect(result.played[0]?.cls).toBe('good');
+  });
+
+  it('grades an unlisted move no better than the worst retained line, as Review does', async () => {
+    const backend = source();
+    const bundle = await backend.getBundle();
+    bundle.analysis.plies[0]!.ep_loss = 0.1;
+    bundle.positions[0]!.lines[1]!.score = cp(-130);
+    backend.analysePosition.mockResolvedValue({ lines: [{ score: cp(20) }] });
+    const retry = await playDrill(state, 'a2a3', 'improve', backend);
+    expect(retry.played[0]?.cls).toBe('blunder');
+    expect(retry.status).toBe('failed');
+  });
+
+  it('follows the forced-mate table Review uses', () => {
+    for (const { before, after, expected } of mateRules as { before: Score; after: Score; expected: string }[]) {
+      const [a, b] = [classPoints(before, null), classPoints(after, null)];
+      expect(grade(before, after, Math.max(0, a - b), b), JSON.stringify({ before, after })).toBe(expected);
+    }
+  });
+
+  it('retains the retry mate rule while Why Not shows the plain loss band', async () => {
+    const backend = source();
+    const bundle = await backend.getBundle();
+    const lines = bundle.positions[0]!.lines;
+    lines[0]!.score = cp(-1399);
+    lines[1]!.score = { kind: 'mate', value: -1 };
+    const review = { ...await new FixtureSource().getBundle('game-1'), ...bundle };
+    const why = fallbackCandidateExplanation(review, 1, 'd2d4');
+    const drill = await playDrill(state, 'd2d4', 'improve', backend);
+    expect(why?.class).toBe('good');
+    expect(drill.played[0]?.cls).toBe('mistake');
+  });
+
   it('requires a strict upgrade even in the most permissive mode', () => {
     expect(accepts('blunder', 'miss', 'improve')).toBe(true);
     expect(accepts('miss', 'mistake', 'improve')).toBe(true);

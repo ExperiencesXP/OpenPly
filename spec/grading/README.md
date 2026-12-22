@@ -6,18 +6,22 @@ repository imports the other.
 
 | File | What it pins |
 | --- | --- |
-| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. 59 cases, every class and every band edge. |
+| `cases.json` | The classifier alone: `MoveFacts` → `MoveClass` + the band it overrode. Every class and every band edge. |
+| `plain-bands.json` | Shared mover ratings, centipawn scores and plain bands for Review, Why Not and Your Mistakes. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
 | `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
+| `mate-rules.json` | Raw score before and after → class, for every forced-mate transition. Review (Rust) and Your Mistakes (TypeScript) both run it. |
+| `mating-sacrifices.json` | Two real development positions with multiple winning mate lines. One rook sacrifice is fastest and the other ties for fastest. |
 
 ## Rules the fixtures encode
 
 - **Band edges are upper-bound inclusive** (spec §3.1, chess.com's table overlaps at every seam):
-  Best requires first choice or an identical score, `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
+  Best requires the first choice or an identical score from the same search.
+  `<= 0.02` Excellent, `<= 0.05` Good, `<= 0.10` Inaccuracy, `<= 0.20` Mistake,
   otherwise Blunder. Implementations should allow about `1e-9` of slack so that an intended edge
   (`0.60 - 0.58`) does not fall through binary rounding.
-- **Precedence** runs from Forced → Book → mate created → Brilliant → Great → Miss → mate delayed
-  or shortened → loss bands. Each override records
+- **Precedence** runs from Forced → Book → mate created → Brilliant → Great → Miss → mate lost,
+  delayed or shortened → material → loss bands. Each override records
   the band it replaced (`expected_overridden_band`).
 - **Expected points** in `MoveFacts` use the rating-conditioned classifier curve from the mover's
   perspective. The game fixture's displayed position values use Lichess's win-percentage curve.
@@ -41,8 +45,8 @@ ids. Class ids are the canonical lowercase names in `openply_core::MoveClass::id
 
 `real-mate-cases.json` holds two real chess.com games (names removed) with their stored Stockfish
 evaluations, graded end to end by `crates/openply-analysis/tests/mate_rules_real_games.rs`. They pin
-the forced-mate rules of `docs/review-spec.md` §3.5: allowing mate in one from -13.99 is a Blunder,
-throwing away a forced mate is never Best, and a non-engine move that loses raw score beyond the
+the forced-mate rules of `docs/review-spec.md` §3.5. Allowing mate in one from -13.99 is a Mistake,
+12.Bxd5 giving up mate in 10 for +19.11 is Good, and a non-engine move that loses raw score beyond the
 EP ceiling is Excellent, not Best. OpenSkak should replay the same file.
 
 ## The chess.com reference set and calibration
@@ -67,7 +71,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-14` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-15` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -85,7 +89,17 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
 
-### Brilliant in `openply-grading-14`
+### Brilliant in `openply-grading-15`
+
+Grading-15 changes only the decisive alternative test. A verified sacrifice can still
+qualify when it finds the fastest forced mate and another move also mates. Use two
+distinct moves from the original pre-move search. For the first choice, require a
+positive mate on the second line as well. A different move must tie the first line's
+exact positive mate distance. Apply this to both the played move and the recommended
+move. Without raw lines, retain the usual alternative test. The pure `MoveFacts`
+interface has no evidence of a second mate.
+
+### Grading-14 rules retained outside the mating exception
 
 - Price a piece offer with legal static exchanges, including promotion gains and the move's
   capture. A pawn loss, even a pawn that just promoted, cannot qualify on its own. A static
@@ -93,7 +107,7 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - A direct offer can save another piece. A stationary offer must preserve total exposure and
   cannot have been available on the opponent's previous turn. Ignoring an existing threat
   requires the literal first choice. Check evasions can offer only the moved piece. Exclude
-  trapped pieces and immediate material offsets as described in [§3.6](../../docs/review-spec.md#36-brilliant-moves-openply-grading-14).
+  trapped pieces and immediate material offsets as described in [§3.6](../../docs/review-spec.md#36-brilliant-moves-openply-grading-15).
 - Require two net pawn units at every rating, or one with a losing capture on the exchange
   square. The first choice tolerates disagreement between searches. Other moves must lose at
   most 0.05 classification EP with no mate transition. All need at least 0.46 EP after.
@@ -144,8 +158,8 @@ and the `best_class` counterfactual (docs/review-spec.md §3.6).
 
 - Bands and special-class criteria: chess.com's published help pages (research/R3 §1.1, §1.2), which
   are quoted with their URLs in the rationale of every case.
-- Miss give-back floor: WintrChess uses 70–140 % (`wintrchess-lib`, R3 §4.1); OpenPly uses at least
-  50 % and an absolute 0.05 EP overshoot ceiling (grading-9).
+- Miss: WintrChess wants 70–140 % of the gift returned (`wintrchess-lib`, R3 §4.1). OpenPly has no
+  floor since grading-15, and a ceiling of the gift plus 0.10 EP (0.20 when no material goes).
 - Sacrifice guards (moving to safety, desperadoes, already-winning): WintrChess
   `classify/lib/classifications/brilliant-move.ts`, `lib/important-move.ts` and
   `utils/analysis/exchanges.ts`, reimplemented on shakmaty; static exchange evaluation per

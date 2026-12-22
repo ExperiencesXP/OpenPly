@@ -122,6 +122,7 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         // whose result is projected back to its underlying plain band below.
         legal_moves: 30,
         in_check: false,
+        king_move: false,
         in_book: false,
         is_engine_best,
         engine_choice,
@@ -129,6 +130,8 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         tie_refused: grade::tie_refused_with(best, after, tuning),
         ep_before,
         ep_after,
+        search_loss: None,
+        material_lost: None,
         ep_second_best: second.map(ep),
         sacrificed_material: 0,
         refuted_sacrifice: false,

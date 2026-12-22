@@ -86,6 +86,55 @@ fn line(uci: &str, score: Score, pv: &[&str]) -> Line {
 }
 
 #[tokio::test]
+async fn why_not_uses_blacks_archived_rating_for_a_black_candidate() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db(dir.path());
+    let pgn = r#"[Event "Candidate"]
+[White "Alice"]
+[Black "Bob"]
+[WhiteElo "2300"]
+[BlackElo "800"]
+[Result "*"]
+
+1. e4 c5 *"#;
+    let game = parse_pgn(pgn, None, 100).remove(0).unwrap();
+    Archive::open(&path).unwrap().upsert_game(&game).unwrap();
+    let before = &game.moves[0].fen_after;
+    let after = &game.moves[1].fen_after;
+    let position = |fen: &str, lines| PositionEval {
+        fen: fen.to_owned(),
+        depth: 12,
+        lines,
+        source: Some(EvalBackend::Desktop),
+    };
+    let backend = backend_with_fake(
+        &path,
+        HashMap::from([
+            (
+                before.clone(),
+                position(before, vec![line("e7e5", Score::Cp(0), &["e7e5"])]),
+            ),
+            (
+                after.clone(),
+                position(after, vec![line("g1f3", Score::Cp(60), &["g1f3"])]),
+            ),
+        ]),
+    );
+    // The reply is +60 for White. Keep the same scores when the rating is unavailable.
+    for (id, expected) in [
+        (Some(game.id.as_str()), MoveClass::Inaccuracy),
+        (None, MoveClass::Mistake),
+    ] {
+        let report = backend
+            .explain_candidate_move(before, None, "c7c5", Some(12), id, Some(2))
+            .await
+            .unwrap();
+        assert_eq!(report.candidate.score, Some(Score::Cp(-60)));
+        assert_eq!(report.class, expected);
+    }
+}
+
+#[tokio::test]
 async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_defence() {
     let dir = tempfile::tempdir().unwrap();
     // 1. e4 e5 2. Qh5 (attacking e5 and f7). Black plays 2... g6?? allowing Qxe5+ or Black plays 2... Nc6.

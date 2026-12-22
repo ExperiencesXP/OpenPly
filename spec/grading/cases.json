@@ -1,13 +1,14 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-14",
+  "rules_version": "openply-grading-15",
   "boundary_convention": "Best requires the engine choice or an identical score. Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
-  "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate delayed/shortened -> loss bands",
+  "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate lost/delayed/shortened -> material -> loss bands",
   "sources": {
     "bands": "chess.com Expected Points table, https://support.chess.com/en/articles/8572705 (R3 1.1)",
     "brilliant": "chess.com's published conditions (R3 1.1/1.2) with legal exchange offers and the best remaining alternative (review-spec 3.6)",
-    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; no recapture, not below 0.37 EP, no routine check evasion or queen-winning capture, and no decided position with a playable alternative (review-spec 3.7)",
-    "miss": "chess.com's Miss prose, read strictly (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-9: the opponent's previous move lost >= 0.10 (or the mover had a forced mate), the move loses more than 0.10 (exclusive: exactly 0.10 is an Inaccuracy), gives back at least half the gift, and ends no more than 0.05 below where the mover stood before it. A collapse with nothing to miss, or a move that does more harm than the gift, is graded by its loss."
+    "great": "chess.com only-good-move / changes-the-outcome wording (R3 1.1); the 0.10 gap is the spec's; a band change needs a 0.07 gap; the engine's reply to a big mistake counts too (rules openply-grading-15); no recapture, winning capture (with a beginner's exception), routine check evasion, nor below 0.37 EP, and no decided position with an alternative that keeps the win (review-spec 3.7)",
+    "miss": "chess.com's Miss prose (R3 1.2: 'fail to capitalize on your opponent's mistake'); rules openply-grading-15: the opponent's previous move lost >= 0.10 and left the mover at 0.35 EP or better, and the move loses more than 0.10 (exclusive: exactly 0.10 is an Inaccuracy) but at most 0.10 more than the gift, or 0.20 more when it sheds no material. A forced mate given up has its own table (mate-rules.json).",
+    "material": "rules openply-grading-15 (review-spec 3.10): chess.com reserves Blunder for a big loss that costs material and marks material shed in a lost position as a Mistake, measured on its published labels. material_lost is the net pawn units the mover is down after the engine's best reply has settled; absent means unknown."
   },
   "how_to_use": "Build MoveFacts from the facts object, call the classifier, and compare class and overridden_band against the expectation. Every case is a pure function of the facts.",
   "cases": [
@@ -31,7 +32,7 @@
     },
     {
       "name": "no_ep_tie_for_a_move_that_is_not_the_engines",
-      "rationale": "Since openply-grading-3 there is no EP tie: a move that is not the engine's first choice is at most Excellent however small its loss (spec 3.1, chess.com: 'Best: the chess engine's top choice').",
+      "rationale": "A tiny EP gap alone cannot make a move Best. Without a verified tie the alternative is Excellent (spec 3.1).",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
@@ -97,6 +98,24 @@
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1500
+      },
+      "expected_class": "good",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "bxd5_lost_mate_plain_band",
+      "rationale": "The plain band for 12.Bxd5 in real-mate-cases.json at 448 Elo. Mate in 10 to +19.11 loses 0.028 EP. The full-game regression checks the mate transition and alternative Nxd5+.",
+      "facts": {
+        "legal_moves": 43,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.9461662253760387,
+        "ep_after": 0.9181382543431607,
+        "ep_second_best": 0.9461662253760387,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 448
       },
       "expected_class": "good",
       "expected_overridden_band": null
@@ -971,14 +990,14 @@
     },
     {
       "name": "great_refused_in_decided_position_with_playable_alternative",
-      "rationale": "Above 0.80 EP with the second-best above 0.50 EP, the result is already decided and another move is playable: Best, not Great.",
+      "rationale": "Above 0.80 EP with the second-best above 0.70 EP, the result is already decided and another move keeps the win: Best, not Great. (The limit was 0.50 until grading-15; 171 of 235 such moves with an alternative above 0.50 are Great in the development labels.)",
       "facts": {
         "legal_moves": 30,
         "in_book": false,
         "is_engine_best": true,
         "ep_before": 0.81,
         "ep_after": 0.81,
-        "ep_second_best": 0.6,
+        "ep_second_best": 0.71,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
@@ -1082,6 +1101,345 @@
       },
       "expected_class": "great",
       "expected_overridden_band": "best"
+    },
+    {
+      "name": "blunder_needs_material",
+      "rationale": "A loss beyond the Mistake band is a Blunder when the refutation wins material.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.3,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 3
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "big_loss_without_material_is_a_mistake",
+      "rationale": "The same collapse with the material still level is a Mistake, as in chess.com's labels.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.3,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 0
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "big_loss_with_unknown_material_is_a_blunder",
+      "rationale": "Without a reply line to read, the evaluation alone decides.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.6,
+        "ep_after": 0.3,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "shedding_a_piece_when_lost_is_a_mistake",
+      "rationale": "In a lost position expected points have no room left to fall; a piece thrown in is still a Mistake.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.1,
+        "ep_after": 0.09,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 3
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": "excellent"
+    },
+    {
+      "name": "shedding_material_when_losing_needs_an_inaccuracy",
+      "rationale": "A losing position (below 0.35 EP) with an Inaccuracy-sized loss that drops two units is a Mistake.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.3,
+        "ep_after": 0.24,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 2
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": "inaccuracy"
+    },
+    {
+      "name": "shedding_a_pawn_when_lost_is_graded_by_its_loss",
+      "rationale": "One pawn is not enough.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.1,
+        "ep_after": 0.09,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 1
+      },
+      "expected_class": "excellent",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "shedding_a_piece_when_lost_below_1000",
+      "rationale": "Below 1000 chess.com does not single these moves out (7 of 27 are Mistakes).",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.1,
+        "ep_after": 0.09,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 700,
+        "material_lost": 3
+      },
+      "expected_class": "excellent",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_with_material_intact_may_cost_more_than_the_gift",
+      "rationale": "The gift was 0.12 and the move costs 0.30, but drops no material: what was lost is the chance.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.4,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.12,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 0
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "blunder"
+    },
+    {
+      "name": "no_miss_when_the_move_also_sheds_material",
+      "rationale": "The same numbers with a piece lost: the harm is the move's own.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.7,
+        "ep_after": 0.4,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.12,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 3
+      },
+      "expected_class": "blunder",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "miss_for_a_part_of_a_big_gift",
+      "rationale": "Handing back a Mistake-sized part of a big gift is a chance not taken; earlier rules asked for half of it.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.95,
+        "ep_after": 0.8,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.45,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 0
+      },
+      "expected_class": "miss",
+      "expected_overridden_band": "mistake"
+    },
+    {
+      "name": "no_miss_from_a_lost_position",
+      "rationale": "Still below 0.35 EP after the opponent's error: there was no chance to miss.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": false,
+        "ep_before": 0.34,
+        "ep_after": 0.2,
+        "ep_second_best": null,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.14,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "material_lost": 0
+      },
+      "expected_class": "mistake",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_punishes_a_big_mistake",
+      "rationale": "The engine's first choice right after a 0.25 error is Great although the runner-up is only 0.03 behind.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.75,
+        "ep_after": 0.75,
+        "ep_second_best": 0.72,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.25,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "not_great_when_two_moves_punish_alike",
+      "rationale": "With the runner-up within 0.02 there was nothing to find.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.75,
+        "ep_after": 0.75,
+        "ep_second_best": 0.74,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.25,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_refused_on_a_winning_capture",
+      "rationale": "Winning a pawn by static exchange is obvious: 7 % of 1,366 such first choices are Great.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.75,
+        "ep_after": 0.75,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "capture_gain": 1
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_for_a_beginner_who_takes_what_was_left_hanging",
+      "rationale": "Below 1000 a winning capture right after the opponent's mistake is a find.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.75,
+        "ep_after": 0.75,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.2,
+        "missed_forced_win": false,
+        "rating": 700,
+        "capture_gain": 3
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "not_great_for_a_beginner_who_picks_up_a_piece",
+      "rationale": "Without a mistake to punish, winning less than a rook is not.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.75,
+        "ep_after": 0.75,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 700,
+        "capture_gain": 3
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_refused_on_a_king_step_out_of_check_when_winning",
+      "rationale": "Three legal moves and a won position: stepping aside is not a find.",
+      "facts": {
+        "legal_moves": 3,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.85,
+        "ep_after": 0.85,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "in_check": true,
+        "king_move": true
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_refused_on_a_hairline_band_change",
+      "rationale": "0.66 is winning and 0.60 equal, but the gap is under 0.07.",
+      "facts": {
+        "legal_moves": 30,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.66,
+        "ep_after": 0.66,
+        "ep_second_best": 0.6,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
     }
   ]
 }

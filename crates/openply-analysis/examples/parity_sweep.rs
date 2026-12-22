@@ -23,16 +23,21 @@
 //! Flags: `--grid knob=v1,v2,...` (repeatable; the grid is the cartesian product), `--set knob=v`
 //! (a fixed override), `--top N` (rows shown, default 10), `--detail` (confusion matrix and
 //! per-class recall of the best setting), `--plies` (every mismatching game ply of the best
-//! setting), `--knobs` (list the knob names and defaults).
+//! setting), `--knobs` (list the knob names and defaults). Use `--predictions` with `--set` for
+//! one setting and one JSON line per labelled game ply, including agreements.
+//! `--brilliant-audit` adds the classifier checks and grade without Brilliant.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use openply_analysis::grade::{self, MoveFacts};
-use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game_with};
+use openply_analysis::{
+    GradeOptions, GradeTuning, RULES_VERSION, grade_game_observed, sacrifice, see,
+};
 use openply_core::{Game, GameEvals, GradingContext, Score};
 use serde::Deserialize;
+use shakmaty::{CastlingMode, Chess, Position, Square, attacks, fen::Fen, uci::UciMove};
 
 #[derive(Deserialize)]
 struct Labels {
@@ -128,6 +133,8 @@ struct Args {
     top: usize,
     detail: bool,
     plies: bool,
+    predictions: bool,
+    brilliant_audit: bool,
     list_knobs: bool,
 }
 
@@ -143,6 +150,8 @@ fn parse_args() -> Result<Args, String> {
         top: 10,
         detail: false,
         plies: false,
+        predictions: false,
+        brilliant_audit: false,
         list_knobs: false,
     };
     let mut it = std::env::args().skip(1);
@@ -158,6 +167,11 @@ fn parse_args() -> Result<Args, String> {
             }
             "--detail" => args.detail = true,
             "--plies" => args.plies = true,
+            "--predictions" => args.predictions = true,
+            "--brilliant-audit" => {
+                args.predictions = true;
+                args.brilliant_audit = true;
+            }
             "--knobs" => args.list_knobs = true,
             "--grid" => {
                 let spec = value("--grid")?;
@@ -239,7 +253,83 @@ fn load_games(root: &Path) -> Result<Vec<GameCase>, String> {
     Ok(cases)
 }
 
-fn grade_games(cases: &[GameCase], tuning: &GradeTuning) -> Tally {
+/// Inspect legal offers even if the classifier ultimately gave them zero credit.
+fn offer_audit(case: &GameCase, i: usize) -> Option<serde_json::Value> {
+    let position = |index: usize| -> Chess {
+        case.evals.positions[index]
+            .fen
+            .parse::<Fen>()
+            .expect("valid frozen FEN")
+            .into_position(CastlingMode::Standard)
+            .expect("legal position")
+    };
+    let board = position(i);
+    let mv = case.game.moves[i]
+        .uci
+        .parse::<UciMove>()
+        .expect("valid UCI")
+        .to_move(&board)
+        .expect("legal played move");
+    let (candidate, offset) = sacrifice::offer_before_offset(&board, mv)?;
+    let direct = candidate.offer.square == mv.to();
+    let repeated = !direct
+        && i > 0
+        && see::exposure(&position(i - 1), board.turn())
+            .on(candidate.offer.square)
+            .is_some();
+    // Does accepting the sacrifice clear a line to the more valuable piece?
+    let clearance = match &candidate.idea {
+        sacrifice::Idea::Material {
+            capture, target, ..
+        } => {
+            let origin = capture[..2].parse::<Square>().expect("capture origin");
+            attacks::between(origin, *target).contains(candidate.offer.from)
+        }
+        _ => false,
+    };
+    Some(serde_json::json!({
+        "direct": direct, "offset": offset, "clearance": clearance,
+        "preexisting": candidate.preexisting, "repeated": repeated, "net": candidate.material,
+    }))
+}
+
+fn brilliant_audit(
+    case: &GameCase,
+    i: usize,
+    facts: &MoveFacts,
+    t: &GradeTuning,
+) -> serde_json::Value {
+    let checks = grade::brilliant_checks(facts, t)
+        .with_root(&case.evals.positions[i], &case.game.moves[i].uci);
+    let earlier_rule = facts.legal_moves <= 1
+        || facts.in_book
+        || (!facts.engine_choice && matches!(facts.mate_change, grade::MateChange::Created { .. }));
+    let lines = &case.evals.positions[i].lines;
+    let other = lines.get(usize::from(facts.engine_choice));
+    let mate = lines
+        .first()
+        .is_some_and(|line| matches!(line.score, Score::Mate(m) if m > 0));
+    // Keep every other rule active, including Great, Miss and the mate overrides.
+    let fallback = grade::classify_with(
+        &MoveFacts {
+            sacrificed_material: 0,
+            ..facts.clone()
+        },
+        t,
+    );
+    serde_json::json!({
+        "rules_version": RULES_VERSION,
+        "sacrifice": checks.sacrifice, "alternative_wins": checks.alternative_wins,
+        "safe": checks.safe, "near_best": checks.near_best, "precedence": earlier_rule,
+        "fallback": fallback.class.id(), "material": facts.sacrificed_material,
+        "first": facts.engine_choice, "gain": facts.capture_gain, "decoy": facts.decoy,
+        "refuted": facts.refuted_sacrifice, "alternative": other.map(|line| line.score),
+        "mate": mate, "tied_best": facts.is_engine_best, "offer": offer_audit(case, i),
+        "loss": facts.loss(), "shed": facts.material_lost,
+    })
+}
+
+fn grade_games(cases: &[GameCase], tuning: &GradeTuning, output: Option<&Args>) -> Tally {
     let mut tally = Tally::default();
     for case in cases {
         let context = GradingContext {
@@ -247,19 +337,41 @@ fn grade_games(cases: &[GameCase], tuning: &GradeTuning) -> Tally {
             black_rating: case.game.black.rating,
             rules_version: RULES_VERSION.to_string(),
         };
-        let Ok(analysis) = grade_game_with(
+        let audit = output.is_some_and(|o| o.brilliant_audit);
+        let mut inputs = Vec::new();
+        let Ok(analysis) = grade_game_observed(
             &case.game,
             &case.evals,
             &context,
             &GradeOptions::default(),
             tuning,
             0,
+            |facts| {
+                if audit {
+                    inputs.push(facts.clone());
+                }
+            },
         ) else {
             eprintln!("{} does not grade", case.name);
             continue;
         };
         for (ply, expected) in &case.labels {
             if let Some(graded) = analysis.plies.iter().find(|p| p.ply == *ply) {
+                if output.is_some() {
+                    let rating = match graded.color {
+                        openply_core::Color::White => context.white_rating,
+                        openply_core::Color::Black => context.black_rating,
+                    };
+                    let mut row = serde_json::json!({
+                        "case": case.name, "ply": ply, "rating": rating,
+                        "expected": expected, "predicted": graded.class.id(),
+                    });
+                    if audit {
+                        let i = usize::from(*ply) - 1;
+                        row["checks"] = brilliant_audit(case, i, &inputs[i], tuning);
+                    }
+                    println!("{row}");
+                }
                 tally.add(expected, graded.class.id());
                 if expected != graded.class.id() {
                     tally.misses.push((
@@ -463,6 +575,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
     MoveFacts {
         legal_moves: 20,
         in_check: false,
+        king_move: false,
         in_book: false,
         is_engine_best: row.engine_best,
         engine_choice: row.engine_best,
@@ -470,6 +583,8 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         tie_refused: false,
         ep_before,
         ep_after,
+        search_loss: None,
+        material_lost: None,
         ep_second_best: None,
         sacrificed_material: 0,
         refuted_sacrifice: false,
@@ -586,7 +701,6 @@ fn main() {
     };
     let points = grid_points(&args.grid);
 
-    println!("rules {RULES_VERSION}; {} grid point(s)", points.len());
     let games = match load_games(&args.root) {
         Ok(games) => games,
         Err(error) => {
@@ -594,6 +708,20 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if args.predictions {
+        if !args.grid.is_empty() || args.obf.is_some() {
+            eprintln!("--predictions takes one game setting without --grid or --obf");
+            std::process::exit(2);
+        }
+        let tally = grade_games(&games, &base, Some(&args));
+        let expected = games.iter().map(|g| g.labels.len()).sum::<usize>();
+        if expected == 0 || tally.total != expected {
+            eprintln!("graded {} of {expected} labels", tally.total);
+            std::process::exit(1);
+        }
+        return;
+    }
+    println!("rules {RULES_VERSION}; {} grid point(s)", points.len());
     let table = match &args.obf {
         Some(path) => match load_table(path) {
             Ok(rows) => Some(rows),
@@ -627,7 +755,7 @@ fn main() {
         if !valid {
             std::process::exit(2);
         }
-        let games_rate = grade_games(&games, &tuning).rate();
+        let games_rate = grade_games(&games, &tuning, None).rate();
         let table_rate = table
             .as_ref()
             .map_or(0.0, |rows| grade_table(rows, &tuning).0.rate());
@@ -678,7 +806,7 @@ fn main() {
     }
     let shipped = GradeTuning::default();
     if !points.iter().any(Vec::is_empty) || !args.fixed.is_empty() {
-        let games_rate = grade_games(&games, &shipped).rate();
+        let games_rate = grade_games(&games, &shipped, None).rate();
         let (train, test) = table.as_ref().map_or((None, None), |rows| {
             let (a, b) = grade_table(rows, &shipped);
             (Some(a.rate()), Some(b.rate()))
@@ -697,7 +825,7 @@ fn main() {
 best setting: {}",
             describe(point)
         );
-        let tally = grade_games(&games, tuning);
+        let tally = grade_games(&games, tuning, None);
         print_detail("game corpus", &tally);
         if args.plies {
             println!(

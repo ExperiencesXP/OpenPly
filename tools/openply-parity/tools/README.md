@@ -84,3 +84,48 @@ python -m unittest tools/openply-parity/tools/test_local_eval.py -v
 ```
 
 Tests do not start Stockfish. They cover UCI parsing, sign conversion, diagnostic and training sampling determinism and quotas, 6,000-row disjointness and class coverage, low-rating preservation, JSONL append/fsync and resume, malformed/duplicate fail-closed handling, diagnostic overwrite protection, terminal search handling, promotion UCI normalisation and replay, Stockfish EOF diagnostics, safe cleanup and bounded same-row restart, robust/raked calibration, Great gaps, and integrated reporting. Generated JSONL and JSON outputs live outside the repository and must not be committed.
+
+## What the public game and review data expose
+
+The [Published Data API example](https://api.chess.com/pub/player/erik/games/2025/03)
+returned 39 games with moves and clocks, including 38 pairs of game accuracy scores.
+None of those PGNs contained move classifications or engine evaluations. A game accuracy
+percentage cannot identify the grade of a particular move. This is a sample of a public
+archive. The script below uses a different, versioned source.
+
+The [published Game Review export](https://github.com/Dash1971/open-brilly-finder/blob/2b9ce539d27187beb23a8a7f785713da0e1e903f/studies/brilliant-exchange-2026-11-22/METHODS.md)
+contains 77,696 played moves in 1,005 games. It comes from a signed-in review study.
+The replay reads its archived CSV, with no account, cookies, or live review requests.
+
+| Field | What we can recover |
+| --- | --- |
+| `game_id`, `ply`, `uci` | Join to PGN by game and one-based half-move. Check the move, keeping promotion suffixes from the PGN. |
+| `chesscom_class` | Played label. Apply the repository's [Miss/Blunder mapping](../../../spec/grading/README.md) to this numeric-code source only. |
+| `eval_cp_white`, `mate_white`, `depth` | Score after the move, positive for White. Use the preceding score for the position before the move and change sign for Black. Depth is missing on 16 rows. |
+| `played_is_best` | The review's preferred move was played on 42,853 plies, including all 1,254 Brilliants. This says nothing about a local engine's ranking. |
+| `best_uci`, `best_eval_cp_white`, `best_mate_white` | Populated on the other 34,843 plies. This is the preferred move when it differed. All 33,596 comparable centipawn scores matched the previous position's score. |
+
+There is no second-best line for any of the reference Brilliants, no verified
+sacrifice price and no reason code for a failed check. The alternative and exchange
+diagnostics come from OpenPly. The data cannot establish Chess.com's internal cutoffs.
+
+From the OpenPly root with Python 3.12 and `chess==1.11.2`, use a public checkout
+containing commit `2b9ce539d27187beb23a8a7f785713da0e1e903f`.
+
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/Dash1971/open-brilly-finder.git ../obf
+python tools/openply-parity/tools/brilliant_evidence.py --obf ../obf
+python tools/openply-parity/tools/brilliant_evidence.py --obf ../obf --split dev --out ../dev.json.gz
+```
+
+Omit the split for field coverage alone. For the extended sample, exclude the 191
+historical holdouts and the 120 frozen development games. Check full move sequences for
+duplicates. Split the remaining 694 games by FNV-1a-64 of `brilliant-v1:<game_id>`
+modulo two, even for development. One game lacks a complete search. This leaves 339
+development and 354 check games. Reserve `--split check` for one frozen comparison.
+These games are disjoint for this experiment but contributed to earlier grading-14 research.
+
+Use the initial Stockfish 19 smallnet lines before selective confirmations, depth 12
+with a 500 ms cap. The export validates member digests, game identity, lengths, played
+moves and legal PVs. Resource fields of zero stand for unknown thread and hash settings.
+Keep this sample separate from the depth-18 Stockfish 18 fixtures.

@@ -1,0 +1,126 @@
+{
+  "rules_version": "openply-grading-15",
+  "source": "Two development positions from obf-dev-subset-games.json.gz, keeping two root lines and the best reply.",
+  "cases": [
+    {
+      "case": "obf-dev-232",
+      "ply": 46,
+      "san": "Rf1+",
+      "uci": "f3f1",
+      "rating": 2572,
+      "expected": "brilliant",
+      "overridden_band": "best",
+      "before": {
+        "fen": "6k1/ppQ3pp/8/P7/2P1q3/3N1r1b/P6P/R5K1 b - - 0 23",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "f3f1",
+            "score": {
+              "kind": "mate",
+              "value": 2
+            },
+            "pv": [
+              "f3f1",
+              "a1f1",
+              "e4g2"
+            ],
+            "depth": 18
+          },
+          {
+            "uci": "e4d4",
+            "score": {
+              "kind": "mate",
+              "value": 3
+            },
+            "pv": [
+              "e4d4",
+              "d3f2",
+              "d4a1",
+              "f2d1",
+              "a1d1"
+            ],
+            "depth": 18
+          }
+        ]
+      },
+      "after": {
+        "fen": "6k1/ppQ3pp/8/P7/2P1q3/3N3b/P6P/R4rK1 w - - 1 24",
+        "depth": 19,
+        "lines": [
+          {
+            "uci": "a1f1",
+            "score": {
+              "kind": "mate",
+              "value": -1
+            },
+            "pv": [
+              "a1f1",
+              "e4g2"
+            ],
+            "depth": 19
+          }
+        ]
+      }
+    },
+    {
+      "case": "obf-dev-143",
+      "ply": 62,
+      "san": "Rxf2",
+      "uci": "f3f2",
+      "rating": 3144,
+      "expected": "brilliant",
+      "overridden_band": "best",
+      "before": {
+        "fen": "5r1k/pb5p/1p6/2p3p1/2Pbq3/4NrP1/PP2RP1P/2QR2K1 b - - 1 31",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "f3g3",
+            "score": {
+              "kind": "mate",
+              "value": 2
+            },
+            "pv": [
+              "f3g3",
+              "f2g3",
+              "e4h1"
+            ],
+            "depth": 18
+          },
+          {
+            "uci": "f3f2",
+            "score": {
+              "kind": "mate",
+              "value": 2
+            },
+            "pv": [
+              "f3f2",
+              "e2f2",
+              "e4h1"
+            ],
+            "depth": 18
+          }
+        ]
+      },
+      "after": {
+        "fen": "5r1k/pb5p/1p6/2p3p1/2Pbq3/4N1P1/PP2Rr1P/2QR2K1 w - - 0 32",
+        "depth": 18,
+        "lines": [
+          {
+            "uci": "e2f2",
+            "score": {
+              "kind": "mate",
+              "value": -1
+            },
+            "pv": [
+              "e2f2",
+              "e4h1"
+            ],
+            "depth": 18
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -317,6 +317,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
         let facts = MoveFacts {
             legal_moves: 20,
             in_check: false,
+            king_move: false,
             in_book: ply.class == MoveClass::Book,
             is_engine_best: ply.class == MoveClass::Best,
             engine_choice: ply.class == MoveClass::Best,
@@ -324,6 +325,8 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
             tie_refused: false,
             ep_before: ply.ep_before,
             ep_after: ply.ep_after,
+            search_loss: None,
+            material_lost: None,
             ep_second_best: None,
             sacrificed_material: 0,
             refuted_sacrifice: false,

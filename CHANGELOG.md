@@ -52,6 +52,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   count right away (or once running games finish), and one engine's cached evaluations no longer
   seed another's analysis after a switch.
 
+### Fixed
+- **Why Not** now grades alternatives with Review's rating-adjusted curve while
+  keeping the displayed win probabilities. **Your Mistakes** uses the same loss
+  bands and still checks whether a retry actually improves the stored loss.
+
 ## [0.2.0-1] - 2026-12-20
 
 ### Added
@@ -60,6 +65,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   re-analysis) or "Later", which leaves an Insights banner. New users never see it.
 
 ### Changed
+- **Mating sacrifices (`openply-grading-15`)** — A qualifying sacrifice that finds the
+  fastest mate can earn Brilliant when another move also forces mate. Two additional
+  Chess.com Brilliants matched in 191 games.
+- **Mistake, Miss, Blunder, Great and Book (`openply-grading-15`):** Grades now consider the
+  material a move loses, not only the evaluation. Forced mates follow a fixed table, Great
+  recognises moves that punish a mistake, and Book follows transpositions. On 191 held-out games
+  agreement with Chess.com rises from 59.0% to 63.7%, and F1 by 11 to 16 points in each of
+  the five classes. Fewer moves are called Blunders: precision rises from 41.5% to 73.1%, while recall
+  falls from 70.1% to 62.5%. Players below 2300 are graded more strictly
+  ([report](docs/grading-15-weak-classes.md)).
 - **Brilliant detection (`openply-grading-14`):** Held-out Brilliant precision 54.9% to 84.1%,
   recall 16.3% to 79.5%, F1 25.2% to 81.7%; overall agreement 58.0% to 59.0%. Chess.com parity is
   preserved for `8.Bxf7+` (Best, not Brilliant).
