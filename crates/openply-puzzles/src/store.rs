@@ -12,6 +12,9 @@ use crate::starter::starter_puzzles;
 
 const DAY_MS: i64 = 86_400_000;
 const REVIEW_INTERVALS: [i64; 4] = [1, 3, 7, 21];
+/// A theme with fewer puzzles than this is looked up by theme and sorted. A more common one is met
+/// often enough that walking the puzzles in order and stopping at the limit is faster.
+const RARE_THEME: i64 = 20_000;
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS puzzles (
     id TEXT PRIMARY KEY,
@@ -140,6 +143,11 @@ impl PuzzleStore {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
         ensure_speed_rank(&conn)?;
+        // The order `list` serves puzzles in. Created here because older stores gain the
+        // `speed_rank` column just above.
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_puzzles_order ON puzzles(speed_rank, rating, id)",
+        )?;
         conn.execute_batch(openply_core::archive::WOODPECKER_SCHEMA)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -214,12 +222,23 @@ impl PuzzleStore {
         }
         sql.push_str(" WHERE 1 = 1");
         let mut values = Vec::new();
+        let mut rare_theme = false;
         if let Some(source) = query.source {
             sql.push_str(" AND p.source = ?");
             values.push(Value::Text(source_name(source).to_string()));
         }
         if let Some(theme) = &query.theme {
-            sql.push_str(" AND EXISTS (SELECT 1 FROM puzzle_themes t WHERE t.puzzle_id = p.id AND t.theme = ?)");
+            let matching: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM (SELECT 1 FROM puzzle_themes WHERE theme = ?1 LIMIT ?2)",
+                (theme, RARE_THEME),
+                |row| row.get(0),
+            )?;
+            rare_theme = matching < RARE_THEME;
+            sql.push_str(if rare_theme {
+                " AND p.id IN (SELECT t.puzzle_id FROM puzzle_themes t WHERE t.theme = ?)"
+            } else {
+                " AND EXISTS (SELECT 1 FROM puzzle_themes t WHERE t.puzzle_id = p.id AND t.theme = ?)"
+            });
             values.push(Value::Text(theme.clone()));
         }
         if let Some(minimum) = query.min_rating {
@@ -247,8 +266,18 @@ impl PuzzleStore {
         if let Some(rank) = speed_rank {
             sql.push_str(" AND p.speed_rank = ?");
             values.push(Value::Integer(rank));
+        } else if query.source.is_none() && query.due_before.is_none() && !rare_theme {
+            // Every rank there is: this filters nothing, but lets SQLite seek to the rating range
+            // within each rank of `idx_puzzles_order` and stop at the limit without sorting.
+            sql.push_str(" AND p.speed_rank IN (0, 1, 2, 3)");
         }
-        sql.push_str(" ORDER BY p.speed_rank, p.rating, p.id LIMIT ?");
+        // Due puzzles are few and scattered: collect and sort them (the `+` rules the index out)
+        // rather than walk the whole database in order looking for them.
+        sql.push_str(if query.due_before.is_some() {
+            " ORDER BY +p.speed_rank, p.rating, p.id LIMIT ?"
+        } else {
+            " ORDER BY p.speed_rank, p.rating, p.id LIMIT ?"
+        });
         values.push(Value::Integer(
             i64::try_from(query.limit.min(1000)).unwrap_or(1000),
         ));
