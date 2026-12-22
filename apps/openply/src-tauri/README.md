@@ -306,11 +306,19 @@ The updater defaults to stable releases. **Settings → Updates → Include pre-
 `updater.channel` as `prerelease` or `stable`. Both channels select the highest eligible
 published version. A final version takes precedence over its release candidates.
 
+The pinned Tauri CLI 2.13.1 uses tauri-bundler 2.11.1. Its
+[WiX version conversion](https://docs.rs/crate/tauri-bundler/2.11.1/source/src/bundle/windows/msi/mod.rs#339)
+maps `0.2.0-1` to `0.2.0.1` and leaves `0.2.0` unchanged. Windows Installer compares only
+the first three fields, so these versions compare equal. The default
+[WiX template](https://docs.rs/crate/tauri-bundler/2.11.1/source/src/bundle/windows/msi/main.wxs)
+uses `MajorUpgrade` with `AllowDowngrades="yes"` under our current configuration.
+Recheck the generated packages when upgrading the CLI or changing the Windows bundle settings.
+
 Before publishing a final Windows build, test the actual signed MSI upgrade on a clean Windows VM.
 
 1. Install the preceding candidate (for example `0.2.0-1`), launch it, and save a test game and settings.
-2. Inspect both MSI Property tables for ProductVersion, ProductCode and UpgradeCode. Record how WiX
-   mapped the candidate suffix. Windows Installer compares only the first three version fields.
+2. Inspect both MSI Property tables for ProductVersion, ProductCode and UpgradeCode. Confirm the version
+   mapping above, distinct ProductCodes, and a shared UpgradeCode.
 3. Run the final MSI (for example `0.2.0`) with verbose logging. Verify that only one OpenPly
    installation remains, the app reports the final version, and the archive and settings survive.
 4. If the upgrade is refused or installs side by side, fix the MSI upgrade rules and repeat before release.
