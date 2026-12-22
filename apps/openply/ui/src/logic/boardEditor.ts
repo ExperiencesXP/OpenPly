@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Chess } from 'chess.js';
 
 /**
@@ -30,10 +31,10 @@ const ROLES = 'pnbrqk';
 const ROLE_OF: Record<string, EditorRole> = { p: 'p', n: 'n', b: 'b', r: 'r', q: 'q', k: 'k' };
 /** Which rook square each castling right needs, with the king square. */
 const CASTLING_NEEDS: Record<'K' | 'Q' | 'k' | 'q', { king: string; rook: string; label: string }> = {
-  K: { king: 'e1', rook: 'h1', label: "White's kingside castling right needs the king on e1 and a rook on h1." },
-  Q: { king: 'e1', rook: 'a1', label: "White's queenside castling right needs the king on e1 and a rook on a1." },
-  k: { king: 'e8', rook: 'h8', label: "Black's kingside castling right needs the king on e8 and a rook on h8." },
-  q: { king: 'e8', rook: 'a8', label: "Black's queenside castling right needs the king on e8 and a rook on a8." },
+  K: { king: 'e1', rook: 'h1', get label() { return tr('boardView.boardEditor.whiteSKingsideCastlingRightNeeds'); } },
+  Q: { king: 'e1', rook: 'a1', get label() { return tr('boardView.boardEditor.whiteSQueensideCastlingRightNeeds'); } },
+  k: { king: 'e8', rook: 'h8', get label() { return tr('boardView.boardEditor.blackSKingsideCastlingRightNeeds'); } },
+  q: { king: 'e8', rook: 'a8', get label() { return tr('boardView.boardEditor.blackSQueensideCastlingRightNeeds'); } },
 };
 
 function square(file: number, rank: number): string {
@@ -217,26 +218,26 @@ export function editorToFen(state: EditorState): string {
  * The messages are for humans: the editor shows all of them at once.
  */
 export function validateEditor(state: EditorState): string[] {
-  if (state.pieces.size === 0) return ['The board is empty.'];
+  if (state.pieces.size === 0) return [tr('boardView.boardEditor.theBoardIsEmpty')];
   const errors: string[] = [];
-  const names: Record<EditorColor, string> = { w: 'White', b: 'Black' };
+  const names: Record<EditorColor, string> = { w: tr('summary.white'), b: tr('summary.black') };
 
   for (const color of ['w', 'b'] as EditorColor[]) {
     const kings = [...state.pieces.values()].filter((p) => p.color === color && p.role === 'k').length;
-    if (kings === 0) errors.push(`${names[color]} is missing a king.`);
-    if (kings > 1) errors.push(`${names[color]} has more than one king.`);
+    if (kings === 0) errors.push(tr('boardView.boardEditor.isMissingAKing', { value: names[color] }));
+    if (kings > 1) errors.push(tr('boardView.boardEditor.hasMoreThanOneKing', { value: names[color] }));
   }
 
   for (const color of ['w', 'b'] as EditorColor[]) {
     const count = countPieces(state, color);
     const backPawns = countPawnsOnBackRank(state, color);
-    if (backPawns) errors.push(`${names[color]} has a pawn on the first or eighth rank.`);
-    if (count.pawns > 8) errors.push(`${names[color]} has more than 8 pawns.`);
-    if (count.total > 16) errors.push(`${names[color]} has more than 16 pieces.`);
+    if (backPawns) errors.push(tr('boardView.boardEditor.hasAPawnOnTheFirst', { value: names[color] }));
+    if (count.pawns > 8) errors.push(tr('boardView.boardEditor.hasMoreThan8Pawns', { value: names[color] }));
+    if (count.total > 16) errors.push(tr('boardView.boardEditor.hasMoreThan16Pieces', { value: names[color] }));
     // Material feasibility: every piece beyond the starting seven needs a promoted pawn.
     const promotions = Math.max(0, count.q - 1) + Math.max(0, count.r - 2) + Math.max(0, count.b - 2) + Math.max(0, count.n - 2);
     if (promotions > 8 - count.pawns) {
-      errors.push(`${names[color]} has more non-pawn pieces than its pawns allow (too many promotions).`);
+      errors.push(tr('boardView.boardEditor.hasMoreNonPawnPiecesThan', { value: names[color] }));
     }
   }
 
@@ -246,7 +247,7 @@ export function validateEditor(state: EditorState): string[] {
     const [wf, wr] = fileRank(whiteKing) as [number, number];
     const [bf, br] = fileRank(blackKing) as [number, number];
     if (Math.abs(wf - bf) <= 1 && Math.abs(wr - br) <= 1) {
-      errors.push('The kings stand next to each other.');
+      errors.push(tr('boardView.boardEditor.theKingsStandNextToEach'));
     }
   }
 
@@ -254,7 +255,7 @@ export function validateEditor(state: EditorState): string[] {
   const mover: EditorColor = state.turn === 'w' ? 'b' : 'w';
   const moverKing = kingSquare(state, mover);
   if (moverKing && attackedBy(state, moverKing, state.turn)) {
-    errors.push('The side that just moved cannot leave its own king in check.');
+    errors.push(tr('boardView.boardEditor.theSideThatJustMovedCannot'));
   }
 
   for (const right of ['K', 'Q', 'k', 'q'] as const) {
@@ -298,31 +299,31 @@ function epProblems(state: EditorState): string[] {
   if (!ep) return [];
   const errors: string[] = [];
   const at = fileRank(ep);
-  if (!at) return [`The en-passant square ${ep} is not a valid square.`];
+  if (!at) return [tr('boardView.boardEditor.theEnPassantSquareIsNot', { value: ep })];
   const [file, rank] = at;
   const mover: EditorColor = state.turn;
   const pusher: EditorColor = mover === 'w' ? 'b' : 'w';
-  const names = mover === 'w' ? 'White' : 'Black';
-  const pusherName = pusher === 'w' ? 'White' : 'Black';
+  const names = mover === 'w' ? tr('summary.white') : tr('summary.black');
+  const pusherName = pusher === 'w' ? tr('summary.white') : tr('summary.black');
   const expectedRank = mover === 'w' ? 6 : 3;
   const pushedRank = mover === 'w' ? 5 : 4;
   const originRank = mover === 'w' ? 7 : 2;
 
   if (rank !== expectedRank) {
-    const where = mover === 'w' ? 'sixth' : 'third';
-    errors.push(`The en-passant square must be on the ${where} rank when ${names} is to move.`);
+    const where = mover === 'w' ? tr('boardView.boardEditor.sixth') : tr('boardView.boardEditor.third');
+    errors.push(tr('boardView.boardEditor.theEnPassantSquareMustBe', { value: where, value2: names }));
   }
   if (pieceAt(state, ep)) {
-    errors.push(`The en-passant square ${ep} is occupied.`);
+    errors.push(tr('boardView.boardEditor.theEnPassantSquareIsOccupied', { value: ep }));
     return errors;
   }
   const pushed = pieceAt(state, square(file, pushedRank));
   if (!pushed || pushed.color !== pusher || pushed.role !== 'p') {
-    errors.push(`The en-passant square ${ep} needs a ${pusherName.toLowerCase()} pawn on ${square(file, pushedRank)}.`);
+    errors.push(tr('boardView.boardEditor.theEnPassantSquareNeedsA', { value: ep, value2: pusherName.toLowerCase(), value3: square(file, pushedRank) }));
     return errors;
   }
   if (pieceAt(state, square(file, originRank))) {
-    errors.push(`The en-passant square ${ep} needs ${square(file, originRank)} to be empty (the pawn just came from there).`);
+    errors.push(tr('boardView.boardEditor.theEnPassantSquareNeedsTo', { value: ep, value2: square(file, originRank) }));
   }
   const captureSquares = [square(file - 1, pushedRank), square(file + 1, pushedRank)].filter((s) => fileRank(s));
   const canCapture = captureSquares.some((s) => {
@@ -330,8 +331,8 @@ function epProblems(state: EditorState): string[] {
     return p && p.color === mover && p.role === 'p';
   });
   if (!canCapture) {
-    const or = captureSquares.join(' or ');
-    errors.push(`No ${names.toLowerCase()} pawn on ${or} can capture on ${ep}.`);
+    const or = captureSquares.join(` ${tr('boardView.boardEditor.or')} `);
+    errors.push(tr('boardView.boardEditor.noPawnOnCanCaptureOn', { value: names.toLowerCase(), value2: or, value3: ep }));
   }
   return errors;
 }
@@ -339,10 +340,10 @@ function epProblems(state: EditorState): string[] {
 function counterProblems(state: EditorState): string[] {
   const errors: string[] = [];
   if (!Number.isInteger(state.halfmove) || state.halfmove < 0) {
-    errors.push('The halfmove clock must be a non-negative whole number.');
+    errors.push(tr('boardView.boardEditor.theHalfmoveClockMustBeA'));
   }
   if (!Number.isInteger(state.fullmove) || state.fullmove < 1) {
-    errors.push('The fullmove number must be a whole number of at least 1.');
+    errors.push(tr('boardView.boardEditor.theFullmoveNumberMustBeA'));
   }
   return errors;
 }

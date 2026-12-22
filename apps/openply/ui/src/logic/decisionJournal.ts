@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import { Chess } from 'chess.js';
 import { playUci } from '../data/chessutil';
 import type { Color, MoveClass, ReviewBundle, Score, Span } from '../data/types';
@@ -7,27 +8,27 @@ export type ConfidenceLevel = 1 | 2 | 3 | 4 | 5;
 export type DecisionTag = 'defense' | 'tactics' | 'attack' | 'positional' | 'endgame';
 
 export const EVAL_OPTIONS: { id: EvalAssessment; label: string; short: string }[] = [
-  { id: 'winning', label: 'Winning', short: '++' },
-  { id: 'better', label: 'Better', short: '+' },
-  { id: 'equal', label: 'Equal', short: '=' },
-  { id: 'worse', label: 'Worse', short: '−' },
-  { id: 'losing', label: 'Losing', short: '−−' },
+  { id: 'winning', get label() { return tr('boardView.decisionJournal.winning'); }, short: '++' },
+  { id: 'better', get label() { return tr('boardView.decisionJournal.better'); }, short: '+' },
+  { id: 'equal', get label() { return tr('boardView.decisionJournal.equal'); }, short: '=' },
+  { id: 'worse', get label() { return tr('boardView.decisionJournal.worse'); }, short: '−' },
+  { id: 'losing', get label() { return tr('boardView.decisionJournal.losing'); }, short: '−−' },
 ];
 
 export const CONFIDENCE_OPTIONS: { level: ConfidenceLevel; label: string; expected: number }[] = [
-  { level: 1, label: '20% · Guessing', expected: 0.2 },
-  { level: 2, label: '40% · Low', expected: 0.4 },
-  { level: 3, label: '60% · Moderate', expected: 0.6 },
-  { level: 4, label: '80% · High', expected: 0.8 },
-  { level: 5, label: '95% · Certain', expected: 0.95 },
+  { level: 1, get label() { return tr('boardView.decisionJournal.20Guessing'); }, expected: 0.2 },
+  { level: 2, get label() { return tr('boardView.decisionJournal.40Low'); }, expected: 0.4 },
+  { level: 3, get label() { return tr('boardView.decisionJournal.60Moderate'); }, expected: 0.6 },
+  { level: 4, get label() { return tr('boardView.decisionJournal.80High'); }, expected: 0.8 },
+  { level: 5, get label() { return tr('boardView.decisionJournal.95Certain'); }, expected: 0.95 },
 ];
 
 export const DECISION_TAGS: { id: DecisionTag; label: string }[] = [
-  { id: 'defense', label: 'Defense' },
-  { id: 'tactics', label: 'Tactics' },
-  { id: 'attack', label: 'Attack' },
-  { id: 'positional', label: 'Positional' },
-  { id: 'endgame', label: 'Endgame' },
+  { id: 'defense', get label() { return tr('boardView.decisionJournal.defense'); } },
+  { id: 'tactics', get label() { return tr('boardView.decisionJournal.tactics'); } },
+  { id: 'attack', get label() { return tr('boardView.decisionJournal.attack'); } },
+  { id: 'positional', get label() { return tr('boardView.decisionJournal.positional'); } },
+  { id: 'endgame', get label() { return tr('summary.endgame'); } },
 ];
 
 /**
@@ -275,23 +276,23 @@ export function compareDecisionWithCoach(
 
   const summaryParts: string[] = [];
   if (matchedBest) {
-    summaryParts.push(`Your candidate ${draft.candidateSan} matched the engine's best move.`);
+    summaryParts.push(tr('boardView.decisionJournal.yourCandidateMatchedTheEngineS', { value: draft.candidateSan }));
   } else if (engineBestSan) {
-    summaryParts.push(`You chose ${draft.candidateSan}; the engine preferred ${engineBestSan}.`);
+    summaryParts.push(tr('boardView.decisionJournal.youChoseTheEnginePreferred', { value: draft.candidateSan, value2: engineBestSan }));
   }
   if (classified) {
     if (evalAccurate) {
-      summaryParts.push(`Your evaluation (${evalLabelText(draft.userEval)}) matched the engine.`);
+      summaryParts.push(tr('boardView.decisionJournal.yourEvaluationMatchedTheEngine', { value: evalLabelText(draft.userEval) }));
     } else {
-      const dir = evalRank(draft.userEval) > evalRank(classified.label) ? 'too optimistic' : 'too pessimistic';
-      summaryParts.push(`Eval was ${dir}: you assessed ${evalLabelText(draft.userEval)} vs engine ${evalLabelText(classified.label)}.`);
+      const dir = evalRank(draft.userEval) > evalRank(classified.label) ? tr('boardView.decisionJournal.tooOptimistic') : tr('boardView.decisionJournal.tooPessimistic');
+      summaryParts.push(tr('boardView.decisionJournal.evalWasYouAssessedVsEngine', { value: dir, value2: evalLabelText(draft.userEval), value3: evalLabelText(classified.label) }));
     }
   }
   if (missedDefense) {
-    summaryParts.push('Defensive resource missed.');
+    summaryParts.push(tr('boardView.decisionJournal.defensiveResourceMissed'));
   }
   if (coachHeadline) {
-    summaryParts.push(`Coach: ${coachHeadline}`);
+    summaryParts.push(tr('boardView.decisionJournal.coach', { value: coachHeadline }));
   }
 
   return {
@@ -414,22 +415,25 @@ export function computeCalibrationReport(entries: readonly DecisionEntry[]): Cal
     patterns.push({
       id: 'overconfidence',
       tone: 'warn',
-      title: 'Chronic overconfidence',
-      detail: `Average confidence is ${Math.round(expectedConfidence * 100)}% vs ${Math.round(actualAccuracy * 100)}% actual accuracy (${overconfidenceCount} high-confidence miss${overconfidenceCount === 1 ? '' : 'es'}). Pause to check opponent replies before trusting a first instinct.`,
+      title: tr('boardView.decisionJournal.chronicOverconfidence'),
+      detail: tn('boardView.decisionJournal.confidenceGap', overconfidenceCount, {
+        confidence: Math.round(expectedConfidence * 100),
+        accuracy: Math.round(actualAccuracy * 100),
+      }),
     });
   } else if (revealed.length >= 3 && calibrationGap <= -0.15) {
     patterns.push({
       id: 'underconfidence',
       tone: 'info',
-      title: 'Underconfident intuition',
-      detail: `Your actual accuracy (${Math.round(actualAccuracy * 100)}%) exceeds your stated confidence (${Math.round(expectedConfidence * 100)}%). Your candidate selection is stronger than you think.`,
+      title: tr('boardView.decisionJournal.underconfidentIntuition'),
+      detail: tr('boardView.decisionJournal.yourActualAccuracyExceedsYourStated', { value: Math.round(actualAccuracy * 100), value2: Math.round(expectedConfidence * 100) }),
     });
   } else if (revealed.length >= 3 && Math.abs(calibrationGap) < 0.12) {
     patterns.push({
       id: 'well-calibrated',
       tone: 'good',
-      title: 'Well-calibrated judgment',
-      detail: `Stated confidence (${Math.round(expectedConfidence * 100)}%) closely tracks actual accuracy (${Math.round(actualAccuracy * 100)}%).`,
+      title: tr('boardView.decisionJournal.wellCalibratedJudgment'),
+      detail: tr('boardView.decisionJournal.statedConfidenceCloselyTracksActualAccuracy', { value: Math.round(expectedConfidence * 100), value2: Math.round(actualAccuracy * 100) }),
     });
   }
 
@@ -437,8 +441,8 @@ export function computeCalibrationReport(entries: readonly DecisionEntry[]): Cal
     patterns.push({
       id: 'missed-defense',
       tone: 'warn',
-      title: 'Repeatedly missing defensive resources',
-      detail: `${missedDefenseCount} of ${revealed.length} logged decisions (${Math.round(missedDefenseRate * 100)}%) missed a defensive resource or underestimated opponent threats.`,
+      title: tr('boardView.decisionJournal.repeatedlyMissingDefensiveResources'),
+      detail: tr('boardView.decisionJournal.ofLoggedDecisionsMissedADefensive', { value: missedDefenseCount, value2: revealed.length, value3: Math.round(missedDefenseRate * 100) }),
     });
   }
 
@@ -446,15 +450,15 @@ export function computeCalibrationReport(entries: readonly DecisionEntry[]): Cal
     patterns.push({
       id: 'optimism-bias',
       tone: 'warn',
-      title: 'Optimism bias in evaluation',
-      detail: `You rated your position higher than the engine in ${optimismBiasCount} of ${revealed.length} entries. Double-check king safety and loose pieces before claiming an edge.`,
+      title: tr('boardView.decisionJournal.optimismBiasInEvaluation'),
+      detail: tr('boardView.decisionJournal.youRatedYourPositionHigherThan', { value: optimismBiasCount, value2: revealed.length }),
     });
   } else if (pessimismBiasCount >= 2 && pessimismBiasCount >= optimismBiasCount * 2) {
     patterns.push({
       id: 'pessimism-bias',
       tone: 'info',
-      title: 'Pessimism bias in evaluation',
-      detail: `You rated your position lower than the engine in ${pessimismBiasCount} of ${revealed.length} entries.`,
+      title: tr('boardView.decisionJournal.pessimismBiasInEvaluation'),
+      detail: tr('boardView.decisionJournal.youRatedYourPositionLowerThan', { value: pessimismBiasCount, value2: revealed.length }),
     });
   }
 
