@@ -161,7 +161,7 @@ and results change what comes next.
 **Owns:** `crates/openply-link`, `spec/link`, a new `extension/`, `ui/src/ui/linkSettings.ts`,
 `ui/src/logic/linkBrowsers.ts`.
 
-Ply Link only accepts the OpenSkak extension, so nobody can use it and Settings has it disabled.
+Ply Link is built around the OpenSkak extension, and Settings has it disabled, so nobody can use it.
 
 - Add a small first-party extension for Firefox and Chromium (Manifest V3) with its own IDs. It sends
   finished Chess.com and Lichess games to OpenPly, shows whether a game is archived or reviewed, and
