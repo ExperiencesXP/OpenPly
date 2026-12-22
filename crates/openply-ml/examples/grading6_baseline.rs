@@ -122,6 +122,8 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         // whose result is projected back to its underlying plain band below.
         legal_moves: 30,
         in_check: false,
+        other_king_reply: false,
+        delivers_mate: false,
         king_move: false,
         in_book: false,
         is_engine_best,

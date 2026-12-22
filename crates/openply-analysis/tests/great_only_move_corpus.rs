@@ -43,6 +43,8 @@ impl Row {
             legal_moves: self.legal_moves,
             in_check: self.in_check,
             // Row names end in the played move.
+            other_king_reply: false,
+            delivers_mate: false,
             king_move: self
                 .name
                 .rsplit('-')

@@ -96,7 +96,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// 0.05, a piece shed in a lost position is a Mistake even when the curve prices it at nothing, the
 /// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
 /// no longer sets a least loss for the moves outside it (docs/grading-16.md).
-pub const RULES_VERSION: &str = "openply-grading-16";
+/// `-17`: distinguish critical check evasions from the only legal king move. Exclude delivered
+/// checkmate from Great.
+pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -108,6 +110,15 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        17,
+        "openply-grading-17",
+        "Critical replies and checkmate",
+        &[
+            "A reply to check can earn Great when another legal king move exists and every alternative gives up more than 20 percentage points of expected score.",
+            "Delivering checkmate no longer earns Great. Finding the move that sets up mate still can.",
+        ],
+    ),
     (
         16,
         "openply-grading-16",
@@ -350,8 +361,13 @@ pub fn grade_game_observed(
         };
         let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| illegal())?;
         let played = uci.to_move(&position).map_err(|_| illegal())?;
-        let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
+        let replies = position.legal_moves();
+        let legal_moves = u32::try_from(replies.len()).unwrap_or(u32::MAX);
         let in_check = position.is_check();
+        let other_king_reply = in_check
+            && replies
+                .iter()
+                .any(|m| m.role() == Role::King && *m != played);
         let recapture = played.is_capture() && previous_capture == Some(played.to());
         let capture_gain = see::capture_gain(&position, played);
         previous_capture = played.is_capture().then(|| played.to());
@@ -471,6 +487,7 @@ pub fn grade_game_observed(
             class_ep_after: class_after,
             legal_moves,
             in_check,
+            other_king_reply,
             king_move: played.role() == Role::King,
             in_book,
             is_engine_best,
@@ -517,11 +534,18 @@ pub fn grade_game_observed(
     let turning_points = turning_point_plies(&pending);
 
     let mut plies = Vec::with_capacity(pending.len());
-    for (index, (item, root)) in pending.iter().zip(&evals.positions).enumerate() {
+    for (index, ((item, root), after)) in pending
+        .iter()
+        .zip(&evals.positions)
+        .zip(&after_positions)
+        .enumerate()
+    {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
             in_check: item.in_check,
             king_move: item.king_move,
+            other_king_reply: item.other_king_reply,
+            delivers_mate: after.is_checkmate(),
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
             engine_choice: item.engine_choice,
@@ -648,6 +672,7 @@ struct PendingPly {
     legal_moves: u32,
     in_check: bool,
     king_move: bool,
+    other_king_reply: bool,
     in_book: bool,
     is_engine_best: bool,
     engine_choice: bool,
@@ -827,10 +852,14 @@ fn counterfactual_class(
     let mv = uci.to_move(position).ok()?;
     let (sacrificed_material, refuted_sacrifice, decoy) =
         sacrifice_facts(position, previous, mv, &line.pv, true);
+    let replies = position.legal_moves();
     let facts = grade::MoveFacts {
-        legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
+        other_king_reply: position.is_check()
+            && replies.iter().any(|m| m.role() == Role::King && *m != mv),
+        legal_moves: u32::try_from(replies.len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
         king_move: mv.role() == Role::King,
+        delivers_mate: position.clone().play(mv).ok()?.is_checkmate(),
         in_book: false,
         is_engine_best: true,
         engine_choice: true,
@@ -1169,6 +1198,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-17",
                 "openply-grading-16",
                 "openply-grading-15",
                 "openply-grading-14",
@@ -1632,13 +1662,26 @@ mod tests {
     }
 
     #[test]
-    fn a_check_evasion_is_best_not_great_even_when_it_is_the_only_good_move() {
+    fn a_critical_king_move_with_another_legal_escape_can_be_great() {
         let analysis = one_move_analysis(
             "k3r3/8/8/8/8/8/8/4K3 w - - 0 1",
             "Kd1",
             "e1d1",
             "e1f1",
             "a8b7",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Great);
+    }
+
+    #[test]
+    fn a_single_king_escape_among_several_blocks_stays_best() {
+        // obf-heldout-064 ply 60. Kc8 is the sole king move alongside four blocks.
+        let analysis = one_move_analysis(
+            "3k4/pp5R/2p2r2/2n2PpB/8/2P1r3/P1P5/2KR4 b - - 9 30",
+            "Kc8",
+            "d8c8",
+            "c5d3",
+            "h7h8",
         );
         assert_eq!(analysis.plies[0].class, MoveClass::Best);
     }
@@ -1788,6 +1831,7 @@ mod tests {
                 legal_moves: 20,
                 in_check: false,
                 king_move: false,
+                other_king_reply: false,
                 in_book: false,
                 is_engine_best: false,
                 engine_choice: false,

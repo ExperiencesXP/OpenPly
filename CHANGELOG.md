@@ -14,6 +14,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   also counts a defended piece lost to a cheaper one. On 156 rated amateur games "Other" falls from 73%
   of blunders to none. Games already analysed are updated without running the engine again, and no
   grade changes.
+- **Move grading (`openply-grading-17`)** — A critical reply to check can now earn Great
+  when another legal king move exists and the engine's next choice costs more than 0.20
+  expected points. Delivering checkmate no longer earns Great.
+  Existing games can be regraded from saved evaluations.
+
 ### Added
 - **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
   (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
