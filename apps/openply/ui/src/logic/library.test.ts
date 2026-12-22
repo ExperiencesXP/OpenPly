@@ -22,6 +22,8 @@ import {
   rowAnalysis,
   rowFacts,
   virtualWindow,
+  hiddenFilterCount,
+  isPrimaryFilter,
 } from './library';
 
 it('shows full library counts below one million', () => {
@@ -269,5 +271,20 @@ describe('virtual window', () => {
     expect(needsMore(near, 100, false)).toBe(true);
     expect(needsMore(near, 100, true)).toBe(false);
     expect(needsMore(virtualWindow(0, 500, 64, 1000), 1000, false)).toBe(false);
+  });
+});
+
+describe('filter disclosure', () => {
+  const filters = { ...DEFAULT_FILTERS, player: 'anna', platform: 'lichess', speed: 'blitz', colour: 'w', eco: 'B01' } as const;
+
+  it('keeps platform, speed and result on the toolbar', () => {
+    expect(['platform', 'speed', 'result', 'colour', 'period', 'tag'].map((key) => isPrimaryFilter(key as keyof typeof DEFAULT_FILTERS)))
+      .toEqual([true, true, true, false, false, false]);
+  });
+
+  it('counts only the active filters that are out of sight', () => {
+    expect(hiddenFilterCount(filters, true)).toBe(2);
+    expect(hiddenFilterCount(filters, false)).toBe(4);
+    expect(hiddenFilterCount(DEFAULT_FILTERS, true)).toBe(0);
   });
 });

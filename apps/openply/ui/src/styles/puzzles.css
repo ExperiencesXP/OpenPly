@@ -75,7 +75,7 @@
 .puzzles-app .eyebrow {
   margin-bottom: 8px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -163,9 +163,9 @@
 .puzzle-line button:enabled:hover { background: var(--surface-hover); }
 .puzzle-reveal { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; padding-top: 14px; border-top: 1px solid var(--border); }
 .puzzle-reveal > strong { font-size: 23px; }
-.puzzle-reveal > span { color: var(--text-faint); font-size: 11px; }
+.puzzle-reveal > span { color: var(--text-faint); font-size: var(--fs-2xs); }
 .puzzle-reveal > div { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }
-.puzzle-theme-chip { padding: 4px 7px; border-radius: 4px; color: var(--text); background: var(--surface-3); font-size: 11px; }
+.puzzle-theme-chip { padding: 4px 7px; border-radius: 4px; color: var(--text); background: var(--surface-3); font-size: var(--fs-2xs); }
 .puzzle-theme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 16px; }
 .puzzle-theme-grid button.is-active, .rush-lengths button.is-active { color: var(--primary-text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--primary); }
 .puzzle-check { display: flex; align-items: center; gap: 8px; margin: 16px 0; color: var(--text); font-size: 13px; }
@@ -174,20 +174,20 @@
 .rush-score strong { font-size: 52px; }
 .rush-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
 .rush-grid > div { padding: 10px; border-radius: 6px; background: var(--surface-3); }
-.rush-grid span { display: block; color: var(--text-faint); font-size: 11px; }
+.rush-grid span { display: block; color: var(--text-faint); font-size: var(--fs-2xs); }
 .rush-grid strong { display: block; margin-top: 4px; font-size: 19px; font-variant-numeric: tabular-nums; }
 .rush-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 16px; }
 .puzzle-stats-view { padding: 16px; }
 .puzzle-stat-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .puzzle-stat-cards > div { padding: 12px; border-radius: 6px; background: var(--surface-3); }
 .puzzle-stat-cards strong { display: block; font-size: 24px; }
-.puzzle-stat-cards span { color: var(--text-faint); font-size: 11px; }
+.puzzle-stat-cards span { color: var(--text-faint); font-size: var(--fs-2xs); }
 .puzzle-rating-chart, .puzzle-theme-rates { margin-top: 20px; }
 .puzzle-rating-chart h2, .puzzle-theme-rates h2 { font-size: 15px; }
 .puzzle-rating-chart svg { width: 100%; margin-top: 10px; }
 .puzzle-rating-chart .axis { fill: none; stroke: var(--border-strong); stroke-width: 1; }
 .puzzle-rating-chart .rating-line { fill: none; stroke: var(--primary); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.puzzle-theme-rate { display: grid; grid-template-columns: minmax(80px, 1fr) 70px 34px 34px; align-items: center; gap: 6px; margin: 8px 0; font-size: 11px; }
+.puzzle-theme-rate { display: grid; grid-template-columns: minmax(80px, 1fr) 70px 34px 34px; align-items: center; gap: 6px; margin: 8px 0; font-size: var(--fs-2xs); }
 .puzzle-theme-rate > div { height: 5px; overflow: hidden; border-radius: 4px; background: var(--border-strong); }
 .puzzle-theme-rate i { display: block; height: 100%; background: var(--primary); }
 .puzzle-theme-rate small { color: var(--text-faint); }
@@ -209,7 +209,7 @@
 .database-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
 .database-counts > div { padding: 12px; border-radius: 6px; background: var(--surface-3); }
 .database-counts strong { display: block; font-size: 25px; }
-.database-counts span { color: var(--text-faint); font-size: 11px; }
+.database-counts span { color: var(--text-faint); font-size: var(--fs-2xs); }
 .database-progress { margin: 18px 0; }
 .database-progress > div { height: 8px; overflow: hidden; border-radius: 6px; background: var(--surface-hover); }
 .database-progress i { display: block; height: 100%; background: var(--primary); transition: width 200ms; }

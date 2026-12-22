@@ -472,7 +472,7 @@
   margin-left: 4px;
   padding: 0 4px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
 }
 
@@ -490,7 +490,7 @@
   display: inline-block;
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   background: var(--surface-hover);
 }
 
@@ -584,7 +584,7 @@
   display: inline-block;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
   text-transform: uppercase;
 }
@@ -605,7 +605,7 @@
 
 .tb-50,
 .tb-zero {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--text-muted);
 }
 
@@ -645,7 +645,7 @@
 }
 
 .pm-meta {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--text-muted);
 }
 
@@ -680,7 +680,7 @@
 }
 
 .ge-grid dt {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--text-muted);
 }
 

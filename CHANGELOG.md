@@ -11,6 +11,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
   coach card, including after a retry, in place of "Add to training" in the More menu. The card says
   whether it was added or already there, and Open exercise goes to it in Train → Puzzles.
+- **Easier reading:** text is at least 12px (board coordinates stay at 10px on very small boards), and
+  secondary labels in the dark theme are brighter.
+- **Library filters:** Search, Platform, Speed, Result and Sort stay on the toolbar. The other filters
+  and saved filters open with **More filters**, which shows how many of them are active.
+- **Icon buttons** show their name on hover and on keyboard focus. Escape dismisses it.
 - **Why the blunders happen:** Insights and the game summary now name nine more causes, so few blunders
   are left as "Other": a miscounted exchange, a fork, a pin or skewer, a discovered attack, a trapped
   piece, a removed defender, another tactical sequence, a dropped pawn and a promotion. "Hung a piece"
@@ -32,6 +37,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
   it highlighted instead of Updates, including after the window is resized.
+- **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.
+- **Narrow windows:** Insights filters no longer cut off their values, and Library names have more room.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.

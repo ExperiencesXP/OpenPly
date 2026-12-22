@@ -278,6 +278,15 @@
   flex: 1;
   min-height: 0;
 }
+/* Short side-by-side windows: the list keeps its heading and one row, and the coach card (which
+   scrolls) gives up the height. Cards that grow for a principle keep their own sizing. */
+.app[data-layout='rail'][data-tall='no'] .moves {
+  min-height: 72px;
+}
+.app[data-layout='rail'][data-tall='no'] .coach:not(:has(.pr-card, .ge-card)) {
+  flex: 0 1 auto;
+  min-height: min(190px, var(--coach-h));
+}
 .app[data-layout='rail'] .summary {
   flex: 1;
   min-height: 0;

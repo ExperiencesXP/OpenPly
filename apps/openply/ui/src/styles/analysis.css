@@ -155,7 +155,7 @@
   right: 0;
   bottom: 4px;
   text-align: center;
-  font: var(--fw-bold) 9px / 1 var(--font-num);
+  font: var(--fw-bold) var(--fs-2xs) / 1 var(--font-num);
   color: var(--eval-black);
   mix-blend-mode: difference;
   filter: invert(1);

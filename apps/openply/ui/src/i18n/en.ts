@@ -1481,6 +1481,7 @@ export const en = {
   'libraryView.library.everythingSelectedIsAlreadyAnalysedTo': "Everything selected is already analysed to depth {value}",
   'libraryView.library.exportPGN': "Export PGN",
   'libraryView.library.exported': "Exported {value}",
+  'libraryView.library.moreFilters': "More filters",
   'libraryView.library.favourite': "Favourite",
   'libraryView.library.favourited': "Favourited",
   'libraryView.library.favourites': "Favourites",
