@@ -239,7 +239,7 @@ fn upgrading_from_schema_16_marks_what_can_still_be_identified() {
 
     let upgraded = open(&path);
     // 0.2.0 supports 16 and refuses anything newer.
-    assert_eq!(upgraded.schema_version().unwrap(), 17);
+    assert_eq!(upgraded.schema_version().unwrap(), 18);
     assert_identity_holds(&upgraded);
     assert_eq!(upgraded.count_games(&Default::default()).unwrap(), 2);
 }
