@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../../../i18n';
 import type {
   ConversionChallenge,
   OpeningRepertoire,
@@ -38,8 +39,8 @@ function text(value: unknown): string {
 }
 
 function goal(lesson: PracticeLesson): string {
-  if (lesson.goal.kind === 'mate_in') return `Mate in ${lesson.goal.moves}`;
-  return lesson.goal.kind === 'draw' ? 'Draw' : 'Win';
+  if (lesson.goal.kind === 'mate_in') return tr('training.practice.mateIn', { value: lesson.goal.moves });
+  return lesson.goal.kind === 'draw' ? tr('training.practice.draw') : tr('training.practice.win');
 }
 
 function category(value: string): string {
@@ -47,9 +48,9 @@ function category(value: string): string {
 }
 
 function ratingLabel(rating: number | null, maiaReady: boolean): string {
-  if (rating == null) return 'Full strength (Stockfish)';
+  if (rating == null) return tr('training.practice.fullStrengthStockfish');
   if (maiaReady && rating >= 800 && rating <= 2200) return `Maia-2 ${rating} Elo`;
-  return `${rating} rated (Stockfish fallback)`;
+  return tr('training.practice.ratedStockfishFallback', { value: rating });
 }
 
 function fmtMb(bytes: number): string {
@@ -82,7 +83,7 @@ export class PracticeView {
   private playCoachEnabled = false;
   private playCoachVoice = false;
   private statsRepertoire: OpeningRepertoire | null = null;
-  private statsHtml = '<p class="practice-muted">Enter a position to see your frequency and score by move.</p>';
+  private statsHtml = `<p class="practice-muted">${tr('training.practice.enterAPositionToSeeYour')}</p>`;
   private readonly maia: MaiaClient;
   private unsubscribeMaia: (() => void) | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
@@ -119,7 +120,7 @@ export class PracticeView {
   }
 
   private async load(): Promise<void> {
-    this.host.innerHTML = '<section class="practice-home"><p class="practice-loading">Loading Practice…</p></section>';
+    this.host.innerHTML = `<section class="practice-home"><p class="practice-loading">${tr('training.practice.loadingPractice')}</p></section>`;
     try {
       const [lessons, overview, repertoires, enabled, conversions] = await Promise.all([
         this.deps.source.practiceLessons(),
@@ -199,7 +200,7 @@ export class PracticeView {
     const message = error instanceof Error ? error.message : String(error);
     this.deps.toast(message);
     if (!this.session && !this.drill) {
-      this.host.innerHTML = `<section class="practice-home practice-error" role="alert"><h2>Practice could not open</h2><p>${text(message)}</p></section>`;
+      this.host.innerHTML = `<section class="practice-home practice-error" role="alert"><h2>${tr('training.practice.practiceCouldNotOpen')}</h2><p>${text(message)}</p></section>`;
     }
   }
 
@@ -228,38 +229,38 @@ export class PracticeView {
     let body = '';
     if (installed) {
       body = `<div class="practice-maia-head">
-          <div><span class="practice-maia-pill is-ready">Maia-2 ONNX ready</span><strong>${text(model?.label ?? 'Maia-2 Rapid')}</strong>
-          <p class="practice-muted">Local human-like opponent across 800–2200 Elo (${text(sizeText)} verified via SHA-256).</p></div>
-          <button class="btn ghost" data-action="maia-delete">Remove weights</button>
+          <div><span class="practice-maia-pill is-ready">${tr('training.practice.maia2ONNXReady')}</span><strong>${text(model?.label ?? tr('training.practice.maia2Rapid'))}</strong>
+          <p class="practice-muted">${tr('training.practice.localHumanLikeOpponentAcross800', { value: text(sizeText) })}</p></div>
+          <button class="btn ghost" data-action="maia-delete">${tr('training.practice.removeWeights')}</button>
         </div>
         <label class="practice-toggle"><input type="checkbox" data-action="use-maia" ${this.useMaia ? 'checked' : ''}>
-          <span><strong>Use Maia-2 human-like opponent</strong><small>When off or for Full Strength, Practice falls back to Stockfish Multi-PV softmax.</small></span>
+          <span><strong>${tr('training.practice.useMaia2HumanLikeOpponent')}</strong><small>${tr('training.practice.whenOffOrForFullStrength')}</small></span>
         </label>`;
     } else if (downloading && dl) {
       body = `<div class="practice-maia-head">
-          <div><span class="practice-maia-pill is-loading">Downloading ${pct}%</span><strong>${text(model?.label ?? 'Maia-2 Rapid')}</strong>
-          <p class="practice-muted">${fmtMb(dl.downloaded_bytes)} / ${fmtMb(dl.total_bytes)} · SHA-256 verified before activation</p></div>
-          <button class="btn ghost" data-action="maia-cancel">Cancel</button>
+          <div><span class="practice-maia-pill is-loading">${tr('training.practice.downloading', { value: pct })}</span><strong>${text(model?.label ?? tr('training.practice.maia2Rapid'))}</strong>
+          <p class="practice-muted">${tr('training.practice.sha256VerifiedBeforeActivation', { value: fmtMb(dl.downloaded_bytes), value2: fmtMb(dl.total_bytes) })}</p></div>
+          <button class="btn ghost" data-action="maia-cancel">${tr('modal.cancel')}</button>
         </div>
         <div class="practice-progress-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>`;
     } else {
       const err = dl?.phase === 'failed' && dl.error
-        ? `<p class="practice-maia-error">Download failed: ${text(dl.error)}</p>`
+        ? `<p class="practice-maia-error">${tr('training.practice.downloadFailed', { value: text(dl.error) })}</p>`
         : '';
       body = `<div class="practice-maia-head">
-          <div><span class="practice-maia-pill">Zero-download fallback</span><strong>Upgrade to local Maia-2 ONNX (${text(sizeText)})</strong>
-          <p class="practice-muted">Optional one-click download for real human-like 800–2200 Elo play. Without it, Practice uses Stockfish Multi-PV softmax.</p>${err}</div>
-          <button class="btn secondary" data-action="maia-download">Download Maia-2</button>
+          <div><span class="practice-maia-pill">${tr('training.practice.zeroDownloadFallback')}</span><strong>${tr('training.practice.upgradeToLocalMaia2ONNX', { value: text(sizeText) })}</strong>
+          <p class="practice-muted">${tr('training.practice.optionalOneClickDownloadForReal')}</p>${err}</div>
+          <button class="btn secondary" data-action="maia-download">${tr('training.practice.downloadMaia2')}</button>
         </div>`;
     }
     return `<section class="practice-maia-card">${body}</section>`;
   }
 
   private settingsHtml(): string {
-    return `<details class="practice-settings"><summary>Practice settings &amp; Maia-2 model</summary>
+    return `<details class="practice-settings"><summary>${tr('training.practice.practiceSettingsAmpMaia2Model')}</summary>
       ${this.maiaCardHtml()}
       <label class="practice-toggle"><input type="checkbox" data-action="tablebase" ${this.tablebaseEnabled ? 'checked' : ''}>
-        <span><strong>Exact endgame judging over the network</strong><small>Only the current FEN is sent to tablebase.lichess.ovh. When off, the shared local engine is used and judging is labelled approximate. Applies to new lessons.</small></span>
+        <span><strong>${tr('training.practice.exactEndgameJudgingOverTheNetwork')}</strong><small>${tr('training.practice.onlyTheCurrentFENIsSent')}</small></span>
       </label></details>`;
   }
 
@@ -273,11 +274,11 @@ export class PracticeView {
     this.lastSpokenNudgePly = null;
     const convCount = this.conversionChallenges.length;
     const tabs: [HomeTab, string][] = [
-      ['endgames', 'Endgames'],
-      ['openings', 'Openings'],
-      ['conversions', convCount > 0 ? `Conversions (${convCount})` : 'Conversions'],
-      ['position', 'Play from position'],
-      ['progress', 'Progress'],
+      ['endgames', tr('training.practice.endgames')],
+      ['openings', tr('insights.openings')],
+      ['conversions', convCount > 0 ? tr('training.practice.conversions', { value: convCount }) : tr('training.practice.conversionsMore')],
+      ['position', tr('training.practice.playFromPosition')],
+      ['progress', tr('insights.progress')],
     ];
     const content = this.tab === 'endgames'
       ? this.endgamesHtml()
@@ -289,9 +290,9 @@ export class PracticeView {
             ? this.positionHtml()
             : this.progressHtml();
     this.host.innerHTML = `<section class="practice-home">
-      <header class="practice-home-head"><div><p class="practice-kicker">PLAY IT OUT</p><h2 id="practiceTitle">Practice</h2><p>Train endgames, spar with Play Coach against Maia-2 or Stockfish, and convert your own missed wins under their real clocks.</p></div>
-      <div class="practice-streak"><strong>${this.overview?.current_streak ?? 0}</strong><span>best current streak</span></div></header>
-      <nav class="practice-subnav" aria-label="Practice modes">${tabs.map(([id, label]) => `<button class="practice-subtab" data-action="tab" data-tab="${id}" aria-pressed="${id === this.tab}">${text(label)}</button>`).join('')}</nav>
+      <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.practice.playITOUT')}</p><h2 id="practiceTitle">${tr('training.practice.practice')}</h2><p>${tr('training.practice.trainEndgamesSparWithPlayCoach')}</p></div>
+      <div class="practice-streak"><strong>${this.overview?.current_streak ?? 0}</strong><span>${tr('training.practice.bestCurrentStreak')}</span></div></header>
+      <nav class="practice-subnav" aria-label="${tr('training.practice.practiceModes')}">${tabs.map(([id, label]) => `<button class="practice-subtab" data-action="tab" data-tab="${id}" aria-pressed="${id === this.tab}">${text(label)}</button>`).join('')}</nav>
       <div class="practice-home-content">${content}</div>${this.settingsHtml()}</section>`;
   }
 
@@ -302,25 +303,25 @@ export class PracticeView {
       const cards = this.lessons.filter((lesson) => lesson.category === cat).map((lesson) => {
         const done = progress.get(lesson.id);
         return `<button class="practice-lesson-card" data-action="lesson" data-lesson="${lesson.id}">
-          <span class="practice-card-top"><span class="practice-goal">${text(goal(lesson))}</span>${done?.completions ? '<span class="practice-complete">Completed</span>' : ''}</span>
+          <span class="practice-card-top"><span class="practice-goal">${text(goal(lesson))}</span>${done?.completions ? `<span class="practice-complete">${tr('training.practice.completed')}</span>` : ''}</span>
           <strong>${text(lesson.title)}</strong><span class="practice-lesson-copy">${text(lesson.lesson)}</span>
-          <span class="practice-card-foot">${done ? `${done.completions}/${done.attempts} completed · best ${text(done.best_result ?? '—')} · streak ${done.current_streak}` : 'Not attempted'}</span>
+          <span class="practice-card-foot">${done ? tr('training.practice.completedBestStreak', { value: done.completions, value2: done.attempts, value3: text(done.best_result ?? '—'), value4: done.current_streak }) : tr('training.practice.notAttempted')}</span>
         </button>`;
       }).join('');
-      return `<section class="practice-category"><div class="practice-category-head"><h3>${text(category(cat))}</h3><span>${Math.round(mastery.get(cat) ?? 0)}% mastery</span></div><div class="practice-lesson-grid">${cards}</div></section>`;
+      return `<section class="practice-category"><div class="practice-category-head"><h3>${text(category(cat))}</h3><span>${tr('training.practice.mastery', { value: Math.round(mastery.get(cat) ?? 0) })}</span></div><div class="practice-lesson-grid">${cards}</div></section>`;
     }).join('');
   }
 
   private openingsHtml(): string {
-    const rows = this.repertoires.map((repertoire) => `<article class="practice-repertoire-row"><div><strong>${text(repertoire.name)}</strong><span>${repertoire.color === 'w' ? 'White' : 'Black'} · ${repertoire.positions.length} positions · ${text(repertoire.source)}</span></div>
-      <div class="practice-row-actions"><button class="btn secondary" data-action="drill" data-repertoire="${text(repertoire.id)}">Drill</button><button class="btn ghost" data-action="play-opening" data-repertoire="${text(repertoire.id)}">Play the opening</button></div></article>`).join('');
-    return `<div class="practice-opening-grid"><section class="practice-panel"><div class="practice-panel-head"><h3>Your repertoires</h3><button class="btn secondary" data-action="mine">Mine my most-played lines</button></div>${rows || '<p class="practice-muted">Import a PGN or mine your archive to build a repertoire.</p>'}
-      <div class="practice-import"><label>Name<input id="practiceRepName" value="My main lines"></label><label>Colour<select id="practiceRepColor"><option value="w">White</option><option value="b">Black</option></select></label>
+    const rows = this.repertoires.map((repertoire) => `<article class="practice-repertoire-row"><div><strong>${text(repertoire.name)}</strong><span>${tr('training.practice.positions', { value: repertoire.color === 'w' ? tr('summary.white') : tr('summary.black'), value2: repertoire.positions.length, value3: text(repertoire.source) })}</span></div>
+      <div class="practice-row-actions"><button class="btn secondary" data-action="drill" data-repertoire="${text(repertoire.id)}">${tr('training.practice.drill')}</button><button class="btn ghost" data-action="play-opening" data-repertoire="${text(repertoire.id)}">${tr('training.practice.playTheOpening')}</button></div></article>`).join('');
+    return `<div class="practice-opening-grid"><section class="practice-panel"><div class="practice-panel-head"><h3>${tr('training.practice.yourRepertoires')}</h3><button class="btn secondary" data-action="mine">${tr('training.practice.mineMyMostPlayedLines')}</button></div>${rows || `<p class="practice-muted">${tr('training.practice.importAPGNOrMineYour')}</p>`}
+      <div class="practice-import"><label>${tr('training.practice.name')}<input id="practiceRepName" value="My main lines"></label><label>${tr('insights.colour')}<select id="practiceRepColor"><option value="w">${tr('summary.white')}</option><option value="b">${tr('summary.black')}</option></select></label>
       <label>PGN<textarea id="practiceRepPgn" rows="5" placeholder="[Event &quot;Repertoire&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *"></textarea></label>
-      <button class="btn primary" data-action="import-repertoire">Import repertoire</button></div></section>
-      <section class="practice-panel"><h3>Opening explorer-lite</h3><p class="practice-muted">Frequency and your score from your own games, not a public database.</p>
-      <label>Repertoire<select id="practiceStatsRep">${this.repertoires.map((rep) => `<option value="${text(rep.id)}" ${this.statsRepertoire?.id === rep.id ? 'selected' : ''}>${text(rep.name)}</option>`).join('')}</select></label>
-      <label>FEN<input id="practiceStatsFen" value="${START_FEN}"></label><button class="btn secondary" data-action="stats">Show move statistics</button><div class="practice-stats">${this.statsHtml}</div></section></div>`;
+      <button class="btn primary" data-action="import-repertoire">${tr('training.practice.importRepertoire')}</button></div></section>
+      <section class="practice-panel"><h3>${tr('training.practice.openingExplorerLite')}</h3><p class="practice-muted">${tr('training.practice.frequencyAndYourScoreFromYour')}</p>
+      <label>${tr('training.practice.repertoire')}<select id="practiceStatsRep">${this.repertoires.map((rep) => `<option value="${text(rep.id)}" ${this.statsRepertoire?.id === rep.id ? 'selected' : ''}>${text(rep.name)}</option>`).join('')}</select></label>
+      <label>FEN<input id="practiceStatsFen" value="${START_FEN}"></label><button class="btn secondary" data-action="stats">${tr('training.practice.showMoveStatistics')}</button><div class="practice-stats">${this.statsHtml}</div></section></div>`;
   }
 
   private conversionsHtml(): string {
@@ -331,8 +332,8 @@ export class PracticeView {
           const myClock = ch.user_color === 'w' ? ch.white_clock_ms : ch.black_clock_ms;
           const oppClock = ch.user_color === 'w' ? ch.black_clock_ms : ch.white_clock_ms;
           const clockText = myClock != null
-            ? `Your clock ${formatClock(myClock)} (${fmtIncrement(ch.increment_ms)}) · Opp ${formatClock(oppClock)}`
-            : 'No PGN clock · 3:00 fallback';
+            ? tr('training.practice.yourClockOpp', { value: formatClock(myClock), value2: fmtIncrement(ch.increment_ms), value3: formatClock(oppClock) })
+            : tr('training.practice.noPGNClock300Fallback');
           const eloText = ch.opponent_rating ? `~${ch.opponent_rating} Elo` : '1500 Elo';
           return `<article class="practice-conversion-card">
             <div class="practice-card-top">
@@ -340,17 +341,17 @@ export class PracticeView {
               <span class="practice-conversion-elo">${text(eloText)}</span>
             </div>
             <strong>${text(ch.label)}</strong>
-            <span class="practice-lesson-copy">Threw away ${text(ch.eval_before)} with <b>${text(moveNo)}</b>${ch.recovered ? ' (later recovered)' : ''}.</span>
+            <span class="practice-lesson-copy">${tr('training.practice.threwAwayWith', { value: text(ch.eval_before) })} <b>${text(moveNo)}</b>${ch.recovered ? ` ${tr('training.practice.laterRecovered')}` : ''}.</span>
             <span class="practice-conversion-clock">${text(clockText)}</span>
-            <button class="btn primary" data-action="conversion-challenge" data-challenge-id="${text(ch.id)}">Convert under clock</button>
+            <button class="btn primary" data-action="conversion-challenge" data-challenge-id="${text(ch.id)}">${tr('training.practice.convertUnderClock')}</button>
           </article>`;
         }).join('')}</div>`
-      : `<section class="practice-panel"><p class="practice-muted">No missed wins (+3.0 or higher thrown away) found in your analysed games yet. Analyse games in your Library or launch any missed win directly from a game's Summary → Missed wins and swindles section.</p></section>`;
+      : `<section class="practice-panel"><p class="practice-muted">${tr('training.practice.noMissedWins30Or')}</p></section>`;
     return `${this.maiaCardHtml()}
       <section class="practice-category">
         <div class="practice-category-head">
-          <h3>Clock-restored conversion challenges</h3>
-          <span>${items.length} thrown winning ${items.length === 1 ? 'position' : 'positions'} (+3.0 or higher)</span>
+          <h3>${tr('training.practice.clockRestoredConversionChallenges')}</h3>
+          <span>${tn('training.practice.missed', items.length)}</span>
         </div>
         ${cards}
       </section>`;
@@ -359,29 +360,29 @@ export class PracticeView {
   private positionHtml(): string {
     const maiaReady = this.useMaia && this.maia.isInstalled(DEFAULT_MAIA_MODEL_ID);
     const engineSummary = maiaReady
-      ? 'Play against local Maia-2 ONNX (800–2200 Elo) or Stockfish at Full strength.'
-      : 'Play against Stockfish Multi-PV softmax (zero download) or download Maia-2 ONNX below for human-like play.';
+      ? tr('training.practice.playAgainstLocalMaia2ONNX')
+      : tr('training.practice.playAgainstStockfishMultiPVSoftmax');
     return `${this.maiaCardHtml()}
-      <div class="practice-opening-grid"><section class="practice-panel"><h3>Start from a FEN</h3><p class="practice-muted">${text(engineSummary)}</p>
-      <label>FEN<textarea id="practiceFen" rows="3">${START_FEN}</textarea></label><div class="practice-form-row"><label>Your colour<select id="practiceColor"><option value="w">White</option><option value="b">Black</option></select></label>
-      <label>Opponent<select id="practiceRating">${MAIA_RATINGS.map((rating) => `<option value="${rating}" ${rating === 1500 ? 'selected' : ''}>${rating} Elo</option>`).join('')}<option value="full">Full strength</option></select></label></div>
+      <div class="practice-opening-grid"><section class="practice-panel"><h3>${tr('training.practice.startFromAFEN')}</h3><p class="practice-muted">${text(engineSummary)}</p>
+      <label>FEN<textarea id="practiceFen" rows="3">${START_FEN}</textarea></label><div class="practice-form-row"><label>${tr('training.practice.yourColour')}<select id="practiceColor"><option value="w">${tr('summary.white')}</option><option value="b">${tr('summary.black')}</option></select></label>
+      <label>${tr('settings.opponent')}<select id="practiceRating">${MAIA_RATINGS.map((rating) => `<option value="${rating}" ${rating === 1500 ? 'selected' : ''}>${rating} Elo</option>`).join('')}<option value="full">${tr('training.practice.fullStrength')}</option></select></label></div>
       <div class="practice-coach-options">
         <label class="practice-toggle"><input type="checkbox" id="practiceCoachMode" data-action="coach-mode-pref" ${this.playCoachEnabled ? 'checked' : ''}>
-          <span><strong>Play Coach mode</strong><small>Evaluates each move asynchronously with Stockfish; mistakes and blunders pause with a coach nudge (Retry, Hint, or Keep playing).</small></span>
+          <span><strong>${tr('training.practice.playCoachMode')}</strong><small>${tr('training.practice.evaluatesEachMoveAsynchronouslyWithStockfish')}</small></span>
         </label>
         <label class="practice-toggle"><input type="checkbox" id="practiceCoachVoice" data-action="coach-voice-pref" ${this.playCoachVoice ? 'checked' : ''}>
-          <span><strong>Voice commentary (local TTS)</strong><small>Speak Play Coach nudges aloud using your configured OpenPly local voice.</small></span>
+          <span><strong>${tr('training.practice.voiceCommentaryLocalTTS')}</strong><small>${tr('training.practice.speakPlayCoachNudgesAloudUsing')}</small></span>
         </label>
       </div>
-      <button class="btn primary" data-action="start-position">Start practice</button></section>
-      <section class="practice-panel"><h3>From a Library game</h3><p class="practice-muted">Use “practise from move N” without altering the original game.</p><label>Game id<input id="practiceGameId" placeholder="lichess:abcdefgh"></label><label>Start after ply<input id="practiceGamePly" type="number" min="0" value="15"></label><button class="btn secondary" data-action="from-game">Practise this position</button></section></div>`;
+      <button class="btn primary" data-action="start-position">${tr('training.practice.startPractice')}</button></section>
+      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.usePractiseFromMoveNWithout')}</p><label>${tr('training.practice.gameId')}<input id="practiceGameId" placeholder="lichess:abcdefgh"></label><label>${tr('training.practice.startAfterPly')}<input id="practiceGamePly" type="number" min="0" value="15"></label><button class="btn secondary" data-action="from-game">${tr('training.practice.practiseThisPosition')}</button></section></div>`;
   }
 
   private progressHtml(): string {
     const categories = this.overview?.categories ?? [];
     const progress = new Map(this.overview?.progress.map((item) => [item.lesson_id, item]) ?? []);
-    return `<section class="practice-panel"><h3>Category mastery</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(category(item.category))}</strong><span>${item.completed}/${item.lessons} lessons completed</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
-      <section class="practice-panel"><h3>Lesson history</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lesson.title)}</span><span>${item ? `${item.completions} completions · best ${text(item.best_result ?? '—')} · current ${item.current_streak} · best streak ${item.best_streak}` : 'Not attempted'}</span></div>`; }).join('')}</section>`;
+    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(category(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
+      <section class="practice-panel"><h3>${tr('training.practice.lessonHistory')}</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lesson.title)}</span><span>${item ? tr('training.practice.completionsBestCurrentBestStreak', { value: item.completions, value2: text(item.best_result ?? '—'), value3: item.current_streak, value4: item.best_streak }) : tr('training.practice.notAttempted')}</span></div>`; }).join('')}</section>`;
   }
 
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
@@ -402,7 +403,7 @@ export class PracticeView {
 
   private async startLesson(id: string): Promise<void> {
     const lesson = this.lessons.find((candidate) => candidate.id === id);
-    if (!lesson) throw new Error(`Unknown lesson ${id}`);
+    if (!lesson) throw new Error(tr('training.practice.unknownLesson', { value: id }));
     this.stopClockLoop();
     this.deps.stopSpeech?.();
     this.session = new PracticeSession(this.deps.source, {
@@ -412,7 +413,7 @@ export class PracticeView {
       useMaia: this.useMaia,
     });
     this.drill = null;
-    this.buildSessionBoard(lesson.title, `Goal: ${goal(lesson)}`, lesson.success_check, lesson.lesson);
+    this.buildSessionBoard(lesson.title, tr('training.practice.goal', { value: goal(lesson) }), lesson.success_check, lesson.lesson);
     await this.session.start();
     this.paintSession();
     if (this.session.awaitingOpponent) {
@@ -443,15 +444,15 @@ export class PracticeView {
       coachVoice: this.playCoachVoice,
     });
     this.drill = null;
-    const title = coachMode ? 'Play Coach sparring' : 'Play from position';
+    const title = coachMode ? tr('training.practice.playCoachSparring') : tr('training.practice.playFromPosition');
     const copy = coachMode
-      ? 'Play Coach watches each move asynchronously and nudges you if you slip.'
-      : 'Play the position out and open the mini review.';
+      ? tr('training.practice.playCoachWatchesEachMoveAsynchronously')
+      : tr('training.practice.playThePositionOutAndOpen');
     this.buildSessionBoard(
       title,
-      `Play ${userColor === 'w' ? 'White' : 'Black'}`,
+      tr('training.practice.play', { value: userColor === 'w' ? tr('summary.white') : tr('summary.black') }),
       copy,
-      `Opponent: ${ratingLabel(rating, maiaReady)}.`,
+      tr('training.practice.opponent', { value: ratingLabel(rating, maiaReady) }),
     );
     await this.session.start();
     this.paintSession();
@@ -476,10 +477,10 @@ export class PracticeView {
     this.drill = null;
     const moveNo = `${Math.ceil(challenge.ply / 2)}${challenge.user_color === 'w' ? '.' : '…'} ${challenge.played_san}`;
     this.buildSessionBoard(
-      'Conversion challenge',
-      `Convert ${challenge.eval_before} under clock`,
-      `Originally threw away ${challenge.eval_before} → ${challenge.eval_after} with ${moveNo} in ${challenge.label}.`,
-      `Opponent: ${ratingLabel(matchedElo, maiaReady)} · Increment ${fmtIncrement(challenge.increment_ms)}.`,
+      tr('training.practice.conversionChallenge'),
+      tr('training.practice.convertUnderClockMore', { value: challenge.eval_before }),
+      tr('training.practice.originallyThrewAwayWithIn', { value: challenge.eval_before, value2: challenge.eval_after, value3: moveNo, value4: challenge.label }),
+      tr('training.practice.opponentIncrement', { value: ratingLabel(matchedElo, maiaReady), value2: fmtIncrement(challenge.increment_ms) }),
     );
     await this.session.start();
     this.paintSession();
@@ -498,23 +499,23 @@ export class PracticeView {
   private buildSessionBoard(title: string, goalText: string, success: string, lesson: string): void {
     this.board?.dispose();
     const isConversion = !!this.session?.conversionChallenge;
-    const finishLabel = isConversion ? 'Finish &amp; grade' : 'Finish &amp; review';
+    const finishLabel = isConversion ? tr('training.practice.finishAmpGrade') : tr('training.today.finishAmpReview');
     const clockBar = isConversion
-      ? `<div class="practice-clock-bar" aria-label="Restored match clocks">
-          <div class="practice-clock-slot" data-clock-role="opponent"><span class="practice-clock-who">Opponent</span><strong class="practice-clock-time" data-clock="opp">--:--</strong></div>
+      ? `<div class="practice-clock-bar" aria-label="${tr('training.practice.restoredMatchClocks')}">
+          <div class="practice-clock-slot" data-clock-role="opponent"><span class="practice-clock-who">${tr('settings.opponent')}</span><strong class="practice-clock-time" data-clock="opp">--:--</strong></div>
           <span class="practice-clock-inc" data-clock="inc"></span>
-          <div class="practice-clock-slot" data-clock-role="user"><span class="practice-clock-who">You</span><strong class="practice-clock-time" data-clock="you">--:--</strong></div>
+          <div class="practice-clock-slot" data-clock-role="user"><span class="practice-clock-who">${tr('settings.you')}</span><strong class="practice-clock-time" data-clock="you">--:--</strong></div>
         </div>`
       : '';
     const liveCoachToggles = !this.session?.lesson && !isConversion
       ? `<div class="practice-live-coach-toggles">
-          <label><input type="checkbox" data-action="live-coach-mode" ${this.session?.coachMode ? 'checked' : ''}> Play Coach</label>
-          <label><input type="checkbox" data-action="live-coach-voice" ${this.session?.coachVoice ? 'checked' : ''}> Voice TTS</label>
+          <label><input type="checkbox" data-action="live-coach-mode" ${this.session?.coachMode ? 'checked' : ''}> ${tr('training.practice.playCoach')}</label>
+          <label><input type="checkbox" data-action="live-coach-voice" ${this.session?.coachVoice ? 'checked' : ''}> ${tr('training.practice.voiceTTS')}</label>
         </div>`
       : '';
-    const takebackBtn = isConversion ? '' : '<button class="btn secondary" data-action="takeback">Takeback</button>';
-    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${isConversion ? 'CONVERSION CHALLENGE' : 'PRACTICE GOAL'}</p><h2>${text(title)}</h2><strong>${text(goalText)}</strong></div><p>${text(success)}</p><button class="btn ghost" data-action="home">Back to Practice</button></div>
-      <div class="practice-board-layout"><div class="practice-board-column">${clockBar}<div class="practice-board" aria-label="Practice chessboard"></div><div class="practice-controls">${takebackBtn}<button class="btn secondary" data-action="hint">Hint</button><button class="btn secondary" data-action="flip">Flip</button><button class="btn primary" data-action="finish">${finishLabel}</button></div></div>
+    const takebackBtn = isConversion ? '' : `<button class="btn secondary" data-action="takeback">${tr('training.practice.takeback')}</button>`;
+    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${isConversion ? tr('training.practice.conversionCHALLENGE') : tr('training.practice.practiceGOAL')}</p><h2>${text(title)}</h2><strong>${text(goalText)}</strong></div><p>${text(success)}</p><button class="btn ghost" data-action="home">${tr('training.practice.backToPractice')}</button></div>
+      <div class="practice-board-layout"><div class="practice-board-column">${clockBar}<div class="practice-board" aria-label="${tr('training.practice.practiceChessboard')}"></div><div class="practice-controls">${takebackBtn}<button class="btn secondary" data-action="hint">${tr('coach.hint')}</button><button class="btn secondary" data-action="flip">${tr('training.practice.flip')}</button><button class="btn primary" data-action="finish">${finishLabel}</button></div></div>
       <aside class="practice-coach" aria-live="polite"><p class="practice-coach-lesson">${text(lesson)}</p>${liveCoachToggles}<div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playSession(uci));
   }
@@ -573,18 +574,18 @@ export class PracticeView {
     const opponentBadge = session.lastOpponentSource === 'maia_onnx' || session.lastOpponentSource === 'mock_policy'
       ? '<span class="practice-judging is-maia">Maia-2 ONNX</span>'
       : '';
-    const judgingBadge = `<div class="practice-badge-row"><div class="practice-judging" data-judging="${session.judging}">${session.judging === 'exact' ? 'Exact tablebase' : 'Approximate engine'}</div>${opponentBadge}</div>`;
+    const judgingBadge = `<div class="practice-badge-row"><div class="practice-judging" data-judging="${session.judging}">${session.judging === 'exact' ? tr('training.practice.exactTablebase') : tr('training.practice.approximateEngine')}</div>${opponentBadge}</div>`;
 
     const nudge = session.coachNudge;
     const nudgeHtml = nudge
       ? `<section class="practice-coach-nudge" data-class="${text(nudge.class)}" role="status">
           <div class="practice-nudge-head"><span class="practice-nudge-pill">${text(nudge.class)}</span><strong>${text(nudge.headlineText)}</strong></div>
           <p class="practice-nudge-why">${text(nudge.whyText)}</p>
-          ${nudge.hintShown ? `<p class="practice-nudge-hint"><strong>Coach hint:</strong> ${text(nudge.hintText)}</p>` : ''}
+          ${nudge.hintShown ? `<p class="practice-nudge-hint"><strong>${tr('training.practice.coachHint')}</strong> ${text(nudge.hintText)}</p>` : ''}
           <div class="practice-nudge-actions">
-            <button class="btn primary" data-action="coach-retry">Retry move</button>
-            ${nudge.hintShown ? '' : '<button class="btn secondary" data-action="coach-hint">Show hint</button>'}
-            <button class="btn ghost" data-action="coach-keep">Keep playing</button>
+            <button class="btn primary" data-action="coach-retry">${tr('training.practice.retryMove')}</button>
+            ${nudge.hintShown ? '' : `<button class="btn secondary" data-action="coach-hint">${tr('training.practice.showHint')}</button>`}
+            <button class="btn ghost" data-action="coach-keep">${tr('training.practice.keepPlaying')}</button>
           </div>
         </section>`
       : '';
@@ -592,18 +593,18 @@ export class PracticeView {
     const grade = session.conversionGrade;
     const gradeHtml = grade
       ? `<section class="practice-conversion-grade" data-outcome="${text(grade.outcome)}">
-          <p class="practice-kicker">CONVERSION GRADE</p>
-          <strong>${grade.outcome === 'converted' ? 'Converted!' : grade.outcome === 'held_advantage' ? 'Advantage held' : grade.outcome === 'flagged' ? 'Flagged on time' : 'Not converted yet'}</strong>
+          <p class="practice-kicker">${tr('training.practice.conversionGRADE')}</p>
+          <strong>${grade.outcome === 'converted' ? tr('training.practice.converted') : grade.outcome === 'held_advantage' ? tr('training.practice.advantageHeld') : grade.outcome === 'flagged' ? tr('training.practice.flaggedOnTime') : tr('training.practice.notConvertedYet')}</strong>
           <p>${text(grade.summary)}</p>
-          ${grade.timeRemainingMs != null ? `<small>Clock remaining: ${formatClock(grade.timeRemainingMs)}</small>` : ''}
+          ${grade.timeRemainingMs != null ? `<small>${tr('training.practice.clockRemaining', { value: formatClock(grade.timeRemainingMs) })}</small>` : ''}
         </section>`
       : '';
 
     const review = session.review
-      ? `<section class="practice-review"><p class="practice-kicker">MINI REVIEW</p><div class="practice-accuracy"><strong>${session.review.accuracy == null ? '—' : `${session.review.accuracy.toFixed(1)}%`}</strong><span>accuracy</span></div><p>${session.review.mistakes.length} mistakes to revisit · saved as ${text(session.review.game_id)}</p>${session.review.mistakes.map((mistake) => `<div class="practice-mistake"><span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>Best: ${text(mistake.best_uci ?? '—')}</small></div>`).join('')}</section>`
+      ? `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${session.review.accuracy == null ? '—' : `${session.review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tr('training.practice.mistakesToRevisitSavedAs', { value: session.review.mistakes.length, value2: text(session.review.game_id) })}</p>${session.review.mistakes.map((mistake) => `<div class="practice-mistake"><span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>${tr('training.practice.best', { value: text(mistake.best_uci ?? '—') })}</small></div>`).join('')}</section>`
       : '';
 
-    coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">Better: <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;
+    coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">${tr('training.practice.better')} <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;
     this.host.dataset['busy'] = String(this.busy);
     this.speakCoachNudgeIfNeeded();
   }
@@ -656,7 +657,7 @@ export class PracticeView {
 
   private async startDrill(id: string, fen?: string): Promise<void> {
     const repertoire = this.repertoires.find((candidate) => candidate.id === id);
-    if (!repertoire) throw new Error('Repertoire not found');
+    if (!repertoire) throw new Error(tr('training.practice.repertoireNotFound'));
     this.stopClockLoop();
     this.deps.stopSpeech?.();
     const drill = new RepertoireDrill(this.deps.source, repertoire, Date.now(), fen);
@@ -665,8 +666,8 @@ export class PracticeView {
     this.drill = drill;
     this.session = null;
     this.board?.dispose();
-    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">REPERTOIRE DRILL</p><h2>${text(repertoire.name)}</h2><strong>Goal: play your prepared moves</strong></div><p>Mistakes are re-queued automatically.</p><button class="btn ghost" data-action="home">Back to Practice</button></div>
-      <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="Repertoire chessboard"></div><div class="practice-controls"><button class="btn secondary" data-action="restart-drill">Restart drill</button><button class="btn primary" data-action="home">Openings</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">The opponent uses move frequencies from the games in this repertoire.</p><div class="practice-coach-content"></div></aside></div></section>`;
+    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${tr('training.practice.repertoireDRILL')}</p><h2>${text(repertoire.name)}</h2><strong>${tr('training.practice.goalPlayYourPreparedMoves')}</strong></div><p>${tr('training.practice.mistakesAreReQueuedAutomatically')}</p><button class="btn ghost" data-action="home">${tr('training.practice.backToPractice')}</button></div>
+      <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="${tr('training.practice.repertoireChessboard')}"></div><div class="practice-controls"><button class="btn secondary" data-action="restart-drill">${tr('training.practice.restartDrill')}</button><button class="btn primary" data-action="home">${tr('insights.openings')}</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">${tr('training.practice.theOpponentUsesMoveFrequenciesFrom')}</p><div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playDrill(uci));
     this.paintDrill();
   }
@@ -676,7 +677,7 @@ export class PracticeView {
     if (!drill || !this.board) return;
     this.board.update({ fen: drill.fen, orientation: drill.repertoire.color, interactive: !this.busy && !!drill.expected && !drill.awaitingOpponent && !drill.complete, dests: drill.dests, lastMove: drill.lastMove, hintArrow: null });
     const coach = this.host.querySelector<HTMLElement>('.practice-coach-content') as HTMLElement;
-    coach.innerHTML = `<div class="practice-judging">${drill.complete ? 'Line complete' : 'Spaced repetition'}</div><p class="practice-feedback">${text(drill.feedback)}</p><p>${drill.mistakes} ${drill.mistakes === 1 ? 'mistake' : 'mistakes'} re-queued</p><div class="practice-move-strip">${drill.moves.slice(-12).map((move) => `<span>${move.ply}. ${text(move.san)}</span>`).join('')}</div>`;
+    coach.innerHTML = `<div class="practice-judging">${drill.complete ? tr('training.practice.lineComplete') : tr('training.practice.spacedRepetition')}</div><p class="practice-feedback">${text(drill.feedback)}</p><p>${tn('training.practice.requeued', drill.mistakes)}</p><div class="practice-move-strip">${drill.moves.slice(-12).map((move) => `<span>${move.ply}. ${text(move.san)}</span>`).join('')}</div>`;
     this.host.dataset['busy'] = String(this.busy);
   }
 
@@ -736,18 +737,18 @@ export class PracticeView {
         await this.continueAfterCoachKeep();
       } else if (action === 'maia-download') {
         await this.maia.download(DEFAULT_MAIA_MODEL_ID);
-        this.deps.toast('Maia-2 ONNX weights downloaded and verified.');
+        this.deps.toast(tr('training.practice.maia2ONNXWeightsDownloadedAnd'));
         if (!this.session && !this.drill) this.renderHome();
       } else if (action === 'maia-cancel') {
         await this.maia.cancelDownload();
         if (!this.session && !this.drill) this.renderHome();
       } else if (action === 'maia-delete') {
         await this.maia.deleteModel(DEFAULT_MAIA_MODEL_ID);
-        this.deps.toast('Removed Maia-2 weights. Practice uses Stockfish fallback.');
+        this.deps.toast(tr('training.practice.removedMaia2WeightsPracticeUses'));
         if (!this.session && !this.drill) this.renderHome();
       } else if (action === 'conversion-challenge') {
         const challenge = this.conversionChallenges.find((c) => c.id === button.dataset['challengeId']);
-        if (!challenge) throw new Error('Conversion challenge not found');
+        if (!challenge) throw new Error(tr('training.practice.conversionChallengeNotFound'));
         await this.startConversionChallenge(challenge);
       } else if (action === 'start-position') {
         const rating = this.value('#practiceRating');
@@ -767,7 +768,7 @@ export class PracticeView {
       }
       else if (action === 'mine') {
         const color = this.value('#practiceRepColor') as Color;
-        await this.deps.source.practiceMineRepertoire('My most-played lines', color, 24);
+        await this.deps.source.practiceMineRepertoire(tr('training.practice.myMostPlayedLines'), color, 24);
         await this.refreshProgress();
         this.renderHome();
       } else if (action === 'import-repertoire') {
@@ -779,7 +780,7 @@ export class PracticeView {
         this.statsRepertoire = repertoire ?? null;
         if (!repertoire) return;
         const stats = await this.deps.source.practiceOpeningStats(repertoire.id, this.value('#practiceStatsFen'));
-        this.statsHtml = stats.length ? `<table><thead><tr><th>Move</th><th>Games</th><th>Your score</th></tr></thead><tbody>${stats.map((move) => `<tr><td>${text(move.san)}</td><td>${move.games}</td><td>${Math.round(repertoireScore(move) * 100)}%</td></tr>`).join('')}</tbody></table>` : '<p class="practice-muted">No games from this position in the selected repertoire.</p>';
+        this.statsHtml = stats.length ? `<table><thead><tr><th>${tr('insights.move')}</th><th>${tr('insights.gamesHeading')}</th><th>${tr('training.practice.yourScore')}</th></tr></thead><tbody>${stats.map((move) => `<tr><td>${text(move.san)}</td><td>${move.games}</td><td>${Math.round(repertoireScore(move) * 100)}%</td></tr>`).join('')}</tbody></table>` : `<p class="practice-muted">${tr('training.practice.noGamesFromThisPositionIn')}</p>`;
         this.renderHome();
       }
     } catch (error) {

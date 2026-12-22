@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Chess, type Move } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Puzzle } from '../data/puzzleTypes';
@@ -175,8 +176,8 @@ function curatedDrill(spec: {
   const sideToMove = (spec.fen.split(' ')[1] === 'b' ? 'b' : 'w') as Color;
   return {
     id: spec.id,
-    title: spec.title,
-    prompt: spec.prompt,
+    get title() { return spec.title; },
+    get prompt() { return spec.prompt; },
     fen: spec.fen,
     sideToMove,
     category: spec.category,
@@ -193,8 +194,8 @@ function curatedDrill(spec: {
 export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   curatedDrill({
     id: 'curated:calc-back-rank-deflection',
-    title: 'Back-Rank Deflection',
-    prompt: 'Calculate the forcing rook exchange and queen decoy to deliver back-rank checkmate.',
+    get title() { return tr('training.calculationDrills.backRankDeflection'); },
+    get prompt() { return tr('training.calculationDrills.calculateTheForcingRookExchangeAnd'); },
     fen: '3r1rk1/5ppp/8/8/8/8/4QPPP/3RR1K1 w - - 0 1',
     category: 'tactical',
     difficulty: 'club',
@@ -205,8 +206,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-queen-sac-mate',
-    title: 'Smothered & Back-Rank Net',
-    prompt: 'Black has a rook on d8 defending e8, and a queen on c7. Calculate the forcing combination.',
+    get title() { return tr('training.calculationDrills.smotheredBackRankNet'); },
+    get prompt() { return tr('training.calculationDrills.blackHasARookOnD8'); },
     fen: '3r2k1/2q2ppp/8/8/8/4Q3/5PPP/3RR1K1 w - - 0 1',
     category: 'tactical',
     difficulty: 'club',
@@ -217,8 +218,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-greek-gift',
-    title: 'Classic Greek Gift Calculation',
-    prompt: 'White to move. Visualize the bishop sacrifice on h7 and the forcing king hunt.',
+    get title() { return tr('training.calculationDrills.classicGreekGiftCalculation'); },
+    get prompt() { return tr('training.calculationDrills.whiteToMoveVisualizeTheBishop'); },
     fen: 'r1bq1rk1/pppn1ppp/4pn2/3p4/2PP4/2NBPN2/PP3PPP/R2QK2R w KQ - 0 8',
     category: 'tactical',
     difficulty: 'intermediate',
@@ -229,8 +230,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-knight-fork-sequence',
-    title: 'Decoy into Royal Fork',
-    prompt: 'Calculate the exchange sacrifice and knight fork sequence without moving the pieces.',
+    get title() { return tr('training.calculationDrills.decoyIntoRoyalFork'); },
+    get prompt() { return tr('training.calculationDrills.calculateTheExchangeSacrificeAndKnight'); },
     fen: 'r2q1rk1/ppp2ppp/2n1bn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 10',
     category: 'strategic',
     difficulty: 'intermediate',
@@ -241,8 +242,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-pawn-breakthrough',
-    title: 'Three-Pawn Breakthrough',
-    prompt: 'White to move. Calculate the exact pawn breakthrough to force a promotion.',
+    get title() { return tr('training.calculationDrills.threePawnBreakthrough'); },
+    get prompt() { return tr('training.calculationDrills.whiteToMoveCalculateTheExact'); },
     fen: '8/5ppp/8/5PPP/8/8/1k6/4K3 w - - 0 1',
     category: 'tactical',
     difficulty: 'club',
@@ -253,8 +254,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-king-pawn-opposition',
-    title: 'Distant Opposition & Outflanking',
-    prompt: 'White to move. Calculate the king route to seize the key squares and win the pawn endgame.',
+    get title() { return tr('training.calculationDrills.distantOppositionOutflanking'); },
+    get prompt() { return tr('training.calculationDrills.whiteToMoveCalculateTheKing'); },
     fen: '8/8/4k3/8/4P3/4K3/8/8 w - - 0 1',
     category: 'strategic',
     difficulty: 'club',
@@ -265,8 +266,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-lucena-bridge',
-    title: 'Lucena Bridge Precision',
-    prompt: 'White to move. Calculate the exact rook manoeuvre to shelter the king and promote.',
+    get title() { return tr('training.calculationDrills.lucenaBridgePrecision'); },
+    get prompt() { return tr('training.calculationDrills.whiteToMoveCalculateTheExactMore'); },
     fen: '1K1k4/1P6/8/8/8/8/r7/4R3 w - - 0 1',
     category: 'strategic',
     difficulty: 'intermediate',
@@ -277,8 +278,8 @@ export const CURATED_CALCULATION_DRILLS: readonly CalculationDrill[] = [
   }),
   curatedDrill({
     id: 'curated:calc-black-counterstrike',
-    title: 'Black Central Counterstrike',
-    prompt: 'Black to move. Calculate the tactical central recapture and concrete follow-up.',
+    get title() { return tr('training.calculationDrills.blackCentralCounterstrike'); },
+    get prompt() { return tr('training.calculationDrills.blackToMoveCalculateTheTactical'); },
     fen: 'r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 b - - 0 8',
     category: 'strategic',
     difficulty: 'advanced',
@@ -403,14 +404,14 @@ export function validateVariation(
         legal: false,
         skippedAfterIllegal: true,
         fenBefore,
-        error: 'Not reached because an earlier move in your variation was illegal.',
+        error: tr('training.calculationDrills.notReachedBecauseAnEarlierMove'),
       });
       continue;
     }
 
     if (chess.isGameOver()) {
       firstIllegalIndex = i;
-      firstIllegalMessage = `Ply ${i + 1} (${rawToken}): the game has already ended.`;
+      firstIllegalMessage = tr('training.calculationDrills.plyTheGameHasAlreadyEnded', { value: i + 1, value2: rawToken });
       plies.push({
         plyIndex: i,
         rawToken,
@@ -426,7 +427,7 @@ export function validateVariation(
     const move = tryApplyToken(chess, rawToken);
     if (!move) {
       firstIllegalIndex = i;
-      firstIllegalMessage = `Ply ${i + 1} (${rawToken}) is illegal for ${color === 'w' ? 'White' : 'Black'} in that position.`;
+      firstIllegalMessage = tr('training.calculationDrills.plyIsIllegalForInThat', { value: i + 1, value2: rawToken, value3: color === 'w' ? tr('summary.white') : tr('summary.black') });
       plies.push({
         plyIndex: i,
         rawToken,
@@ -774,8 +775,8 @@ async function buildEngineReplay(
         fenAfter: chess.fen(),
         note:
           userPly.cpLoss != null && userPly.cpLoss > ACCURATE_CP_THRESHOLD
-            ? `Your move (${move.san}) lost ~${(userPly.cpLoss / 100).toFixed(2)} pawns${userPly.bestSan ? `; engine preferred ${userPly.bestSan}` : ''}.`
-            : `Your move (${move.san}) keeps the line on track.`,
+            ? tr('training.calculationDrills.yourMoveLostPawns', { value: move.san, value2: (userPly.cpLoss / 100).toFixed(2), value3: userPly.bestSan ? tr('training.calculationDrills.enginePreferred', { value: userPly.bestSan }) : '' })
+            : tr('training.calculationDrills.yourMoveKeepsTheLineOn', { value: move.san }),
       });
     } else {
       const ev = await evalPos(fenBefore);
@@ -815,10 +816,10 @@ async function buildEngineReplay(
         userPlannedSan,
         engineDeviated,
         note: engineDeviated
-          ? `Engine replies ${chosenMove.san} instead of your predicted ${userPlannedSan}.`
+          ? tr('training.calculationDrills.engineRepliesInsteadOfYourPredicted', { value: chosenMove.san, value2: userPlannedSan })
           : userPlannedSan
-            ? `Engine replies ${chosenMove.san} — matching your calculation.`
-            : `Engine continues with ${chosenMove.san}.`,
+            ? tr('training.calculationDrills.engineRepliesMatchingYourCalculation', { value: chosenMove.san })
+            : tr('training.calculationDrills.engineContinuesWith', { value: chosenMove.san }),
       });
     }
   }
@@ -836,21 +837,21 @@ function buildScoreSummary(args: {
   engineReplay: EngineReplayStep[];
 }): string {
   if (args.totalEnteredPlies === 0) {
-    return 'Enter at least one move to score your calculation.';
+    return tr('training.calculationDrills.enterAtLeastOneMoveTo');
   }
   const parts: string[] = [];
   if (args.firstIllegalMessage) {
     parts.push(args.firstIllegalMessage);
   } else {
-    parts.push(`All ${args.legalPlies} plies were legal.`);
+    parts.push(tr('training.calculationDrills.allPliesWereLegal', { value: args.legalPlies }));
   }
   parts.push(
-    `Accurate depth reached: ${args.accuratePlies}/${args.targetDepth} plies (avg loss ${(args.avgUserCpLoss / 100).toFixed(2)} pawns).`,
+    tr('training.calculationDrills.accurateDepthReachedPliesAvgLoss', { value: args.accuratePlies, value2: args.targetDepth, value3: (args.avgUserCpLoss / 100).toFixed(2) }),
   );
   const firstDeviation = args.engineReplay.find((s) => s.engineDeviated);
   if (firstDeviation) {
     parts.push(
-      `On ply ${firstDeviation.plyIndex + 1}, the engine deviated with ${firstDeviation.san} instead of ${firstDeviation.userPlannedSan}.`,
+      tr('training.calculationDrills.onPlyTheEngineDeviatedWith', { value: firstDeviation.plyIndex + 1, value2: firstDeviation.san, value3: firstDeviation.userPlannedSan ?? '—' }),
     );
   }
   return parts.join(' ');
@@ -905,10 +906,10 @@ export function mineCalculationDrillsFromGame(game: Game, analysis: GameAnalysis
 
     drills.push({
       id: `game:${game.id}:ply:${move.ply}`,
-      title: `Move ${moveNum} vs ${opponent}`,
+      title: tr('training.clockTrainer.moveVs', { value: moveNum, value2: opponent }),
       prompt: isTactical
-        ? `Critical tactical moment from your game vs ${opponent}. Calculate the forcing line without moving the pieces.`
-        : `Critical strategic turning point from your game vs ${opponent}. Calculate the strongest continuation.`,
+        ? tr('training.calculationDrills.criticalTacticalMomentFromYourGame', { value: opponent })
+        : tr('training.calculationDrills.criticalStrategicTurningPointFromYour', { value: opponent }),
       fen: fenBefore,
       sideToMove: plyAnalysis.color,
       category,
@@ -955,9 +956,9 @@ export function drillFromPuzzle(puzzle: Puzzle): CalculationDrill | null {
   return {
     id: `puzzle:${puzzle.id}`,
     title: puzzle.origin
-      ? `Game tactic vs ${puzzle.origin.opponent}`
-      : `Tactical calculation (${puzzle.rating})`,
-    prompt: `Visualize the complete ${pvSteps.length}-ply forcing sequence before submitting.`,
+      ? tr('training.calculationDrills.gameTacticVs', { value: puzzle.origin.opponent })
+      : tr('training.calculationDrills.tacticalCalculation', { value: puzzle.rating }),
+    prompt: tr('training.calculationDrills.visualizeTheCompletePlyForcingSequence', { value: pvSteps.length }),
     fen: startFen,
     sideToMove,
     category: 'tactical',

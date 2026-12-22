@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import { Chess, type Move } from 'chess.js';
 import { legalDests } from '../data/chessutil';
 import type { MoveClass } from '../data/types';
@@ -75,7 +76,7 @@ export function puzzleLine(puzzle: Puzzle): PuzzleLine {
     }
     solverToMove = !solverToMove;
   });
-  if (startFen === null || solverMoves.length === 0) throw new Error(`Puzzle ${puzzle.id} has no solver move`);
+  if (startFen === null || solverMoves.length === 0) throw new Error(tr('training.puzzles.puzzleHasNoSolverMove', { value: puzzle.id }));
   return { startFen, solverMoves, opponentMoves, setupMove };
 }
 
@@ -93,7 +94,7 @@ export function startPuzzle(puzzle: Puzzle): PuzzleSolveState {
     opponentMoves: line.opponentMoves,
     index: 0,
     status: 'active',
-    message: `Find the best move for ${board.turn() === 'w' ? 'White' : 'Black'}.`,
+    message: tr('training.puzzles.findTheBestMoveFor', { value: board.turn() === 'w' ? tr('summary.white') : tr('summary.black') }),
     played: [],
     attempts: 0,
     lastMove: line.setupMove,
@@ -133,7 +134,7 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
   try {
     played = move(before, uci);
   } catch {
-    return { ...state, status: 'failed', attempts, feedback: 'wrong', hint: null, message: 'That is not a legal move here. Try again.' };
+    return { ...state, status: 'failed', attempts, feedback: 'wrong', hint: null, message: tr('training.puzzles.thatIsNotALegalMove') };
   }
   const normalized = played.lan;
   const isExpected = normalized === expected;
@@ -148,7 +149,7 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
       played: [...state.played, puzzleStep(played, 'miss')],
       feedback: 'wrong',
       hint: null,
-      message: 'That move misses the solution. Try this position again or review the line.',
+      message: tr('training.puzzles.thatMoveMissesTheSolutionTry'),
     };
   }
 
@@ -169,7 +170,7 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
     fen: before.fen(),
     index,
     status: solved ? 'solved' : 'active',
-    message: solved ? `Solved in ${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}.` : 'Correct. Keep going.',
+    message: solved ? tn('training.puzzles.attempts', attempts) : tr('training.puzzles.correctKeepGoing'),
     played: reply ? [...playedMoves, puzzleStep(reply, null)] : playedMoves,
     attempts,
     lastMove: reply ? { from: reply.from, to: reply.to } : { from: played.from, to: played.to },
@@ -184,7 +185,7 @@ export function retryPuzzle(state: PuzzleSolveState): PuzzleSolveState {
     fen: state.startFen,
     index: 0,
     status: 'active',
-    message: 'Try again from the starting position.',
+    message: tr('training.puzzles.tryAgainFromTheStartingPosition'),
     played: [],
     lastMove: state.setupMove,
     feedback: null,
@@ -199,7 +200,7 @@ export function retryDecision(state: PuzzleSolveState): PuzzleSolveState {
   const reply = played.at(-1)!;
   return {
     ...state, played, status: 'active', hint: null, feedback: null,
-    lastMove: moveSquares(reply.uci), message: 'Try a different continuation from here.',
+    lastMove: moveSquares(reply.uci), message: tr('training.puzzles.tryADifferentContinuationFromHere'),
   };
 }
 
@@ -229,7 +230,7 @@ export function showPuzzleSolution(state: PuzzleSolveState): PuzzleSolveState {
     index: state.solverMoves.length,
     status: 'revealed',
     lastMove: moveSquares(played.at(-1)!.uci),
-    message: 'Solution revealed. Review the line, then try the next puzzle.',
+    message: tr('training.puzzles.solutionRevealedReviewTheLineThen'),
     played,
     feedback: null,
     hint: null,
