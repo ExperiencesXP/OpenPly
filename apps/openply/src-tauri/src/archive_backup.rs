@@ -180,7 +180,7 @@ fn apply(
     safety_copy: &mut Option<PathBuf>,
 ) -> Result<BackupInfo, AppError> {
     if archive.is_file() {
-        let path = free_safety_path(archive, now_ms);
+        let path = free_path(archive, &backup::safety_copy_name(now_ms));
         backup::copy_database(archive, &path).map_err(backup_error)?;
         *safety_copy = Some(path);
     }
@@ -189,9 +189,35 @@ fn apply(
     Ok(info)
 }
 
-fn free_safety_path(archive: &Path, now_ms: i64) -> PathBuf {
-    let name = backup::safety_copy_name(now_ms);
-    let first = archive.with_file_name(&name);
+/// Save a copy of an archive that this version is about to upgrade, because older versions refuse
+/// to open an upgraded one. Runs at startup before anything opens the archive. Like a restore, it
+/// never stops the start: a failure is logged and the upgrade goes ahead.
+pub fn back_up_before_upgrade(archive: &Path, now_ms: i64) -> Option<PathBuf> {
+    let schema_version = match backup::pending_upgrade(archive) {
+        Ok(version) => version?,
+        Err(error) => {
+            tracing::warn!(%error, "could not read the archive version before opening it");
+            return None;
+        }
+    };
+    let path = free_path(archive, &backup::upgrade_copy_name(schema_version, now_ms));
+    // Copied under another name first, so an interrupted copy never looks like a good one.
+    let partial = with_suffix(&path, ".partial");
+    let copied = backup::copy_database(archive, &partial)
+        .map_err(backup_error)
+        .and_then(|()| Ok(std::fs::rename(&partial, &path)?));
+    if let Err(error) = copied {
+        tracing::error!(%error, "could not back up the archive before upgrading it");
+        let _ = std::fs::remove_file(&partial);
+        return None;
+    }
+    tracing::info!(backup = %path.display(), schema_version, "archive backed up before its upgrade");
+    Some(path)
+}
+
+/// `name` next to the archive, numbered when it is taken.
+fn free_path(archive: &Path, name: &str) -> PathBuf {
+    let first = archive.with_file_name(name);
     if !first.exists() {
         return first;
     }
@@ -262,6 +288,39 @@ mod tests {
         dismiss_result(&archive).unwrap();
         assert_eq!(status(&archive).last_restore, None);
         assert_eq!(apply_staged_restore(&archive, 0), None);
+    }
+
+    #[test]
+    fn an_older_archive_is_copied_before_its_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        assert_eq!(back_up_before_upgrade(&archive, 0), None);
+        archive_with(&archive, 1);
+        assert_eq!(back_up_before_upgrade(&archive, 0), None);
+
+        // An archive last opened by 0.2.0.
+        let set_version = |version: i64| {
+            rusqlite::Connection::open(&archive)
+                .unwrap()
+                .pragma_update(None, "user_version", version)
+                .unwrap();
+        };
+        set_version(16);
+        let copy = back_up_before_upgrade(&archive, 1_797_780_605_000).unwrap();
+        assert_eq!(
+            copy.file_name().unwrap(),
+            "openply-before-upgrade-v16-20261220-153005.sqlite"
+        );
+        let info = backup::inspect_backup(&copy).unwrap();
+        assert_eq!(info.schema_version, 16);
+        assert!(!with_suffix(&copy, ".partial").exists());
+        // A second upgrade in the same second does not overwrite the first copy.
+        let again = back_up_before_upgrade(&archive, 1_797_780_605_000).unwrap();
+        assert_ne!(again, copy);
+
+        // An archive from a newer version is not this version's to copy or open.
+        set_version(openply_core::archive::SCHEMA_VERSION + 1);
+        assert_eq!(back_up_before_upgrade(&archive, 0), None);
     }
 
     #[test]

@@ -196,6 +196,8 @@ pub fn run() {
             let archive_path = commands::archive_path();
             // A restore chosen in Settings is applied before anything opens the archive.
             archive_backup::apply_staged_restore(&archive_path, now_ms());
+            // Including a restored one, which may be older than this version.
+            archive_backup::back_up_before_upgrade(&archive_path, now_ms());
             let (threads, hash_mb) = commands::engine_budget();
             let engine_state = Arc::new(engine::EngineState::new());
             let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);

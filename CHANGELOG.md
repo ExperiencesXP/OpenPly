@@ -41,7 +41,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Existing games can be regraded from saved evaluations.
 - **Archive format (schema 17):** The archive is upgraded the first time this version opens it, to
   record which games and positions came from screenshots. 0.2.0 and earlier refuse to open an
-  upgraded archive, so going back means restoring a backup made before the upgrade. Close your
+  upgraded archive. OpenPly first saves a copy next to it, named like
+  `openply-before-upgrade-v16-20261222-180000.sqlite`; to go back, close OpenPly and put that copy in
+  place of `openply.sqlite`. With a large archive the first start takes longer. Close your
   browser and OpenPly before upgrading: a 0.2 link host or app that is already running keeps the
   archive open. Older copies are not changed by this and do not have the protection described under
   Fixed.
