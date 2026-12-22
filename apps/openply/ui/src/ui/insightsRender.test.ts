@@ -344,6 +344,16 @@ describe('a full report', () => {
 });
 
 describe('requested insights UX', () => {
+  it('marks the highlighted speed as pressed, and none once the highlight is cleared', () => {
+    const r = report(40);
+    const on = renderProgress(r, state(r));
+    expect(on).toMatch(/data-action="accuracy-tab" data-speed="blitz" aria-pressed="true"/);
+    expect(on).toMatch(/data-action="rating-tab" data-speed="blitz" aria-pressed="true"/);
+    const off = renderProgress(r, state(r, { speedTab: '', ratingTab: '' }));
+    expect(off).toContain('data-action="accuracy-tab"');
+    expect(off).not.toContain('aria-pressed="true"');
+  });
+
   it('labels the accuracy method and switches every preview accuracy figure and trend', () => {
     const toggle = renderAccuracyMethod('chess_com_style');
     expect(toggle).toContain('data-method="chess_com_style" aria-pressed="true"');

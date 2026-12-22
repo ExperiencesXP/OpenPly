@@ -84,6 +84,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
 - **Evaluation bar and screen readers:** While there is no score to show, as in a spoiler-free replay,
   screen readers now skip the bar instead of meeting a meter without a value.
+### Fixed
+- **Insights progress charts:** Clicking the highlighted time control again now clears the
+  highlight and shows every time control equally. The Rating chart's time controls sit under its
+  text, like the Accuracy chart's. The dashed cursor line no longer stays on the charts when you
+  are not inspecting a game.
 
 ## [0.2.0] - 2026-12-22
 
