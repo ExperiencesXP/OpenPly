@@ -24,6 +24,7 @@ fn game_puzzle(id: &str, rating: i32, speed: Speed, initial_ms: u64, increment_m
             increment_ms,
             speed: Some(speed),
         }),
+        blunder_cause: None,
     });
     puzzle
 }

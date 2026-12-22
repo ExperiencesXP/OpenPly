@@ -1,6 +1,11 @@
+use std::borrow::Cow;
+
+use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::sacrifice::{self, Idea};
 use openply_coach::motifs;
-use openply_core::{Color, Game, GameAnalysis, GameEvals, MoveClass, START_FEN, Score};
+use openply_core::{
+    BlunderCause, Color, Game, GameAnalysis, GameEvals, MoveClass, PlyAnalysis, START_FEN, Score,
+};
 use shakmaty::Position;
 use shakmaty::uci::UciMove;
 
@@ -22,12 +27,13 @@ pub fn generate_from_analysis(
     evals: Option<&GameEvals>,
     include_opponent: bool,
 ) -> Vec<Puzzle> {
+    let analysis = with_current_causes(game, analysis);
     analysis
         .plies
         .iter()
         .filter(|ply| selected_side(game, ply.color, include_opponent))
         .filter(|ply| ply.class.retry_eligible())
-        .filter_map(|ply| puzzle_for_ply(game, analysis, evals, ply))
+        .filter_map(|ply| puzzle_for_ply(game, &analysis, evals, ply))
         .collect()
 }
 
@@ -54,6 +60,7 @@ pub fn puzzle_for_move(
     evals: Option<&GameEvals>,
     ply: u16,
 ) -> Result<Puzzle, NotAPuzzle> {
+    let analysis = with_current_causes(game, analysis);
     let entry = analysis
         .plies
         .iter()
@@ -62,14 +69,46 @@ pub fn puzzle_for_move(
     if !entry.class.retry_eligible() {
         return Err(NotAPuzzle::NotAnError);
     }
-    puzzle_for_ply(game, analysis, evals, entry).ok_or(NotAPuzzle::NoSolution)
+    puzzle_for_ply(game, &analysis, evals, entry).ok_or(NotAPuzzle::NoSolution)
+}
+
+/// The analysis with its causes read as Insights and Review read them: an `Other` stored before the
+/// finer causes existed is read again from the stored lines. Nothing is saved.
+fn with_current_causes<'a>(game: &Game, analysis: &'a GameAnalysis) -> Cow<'a, GameAnalysis> {
+    let unexplained = |ply: &PlyAnalysis| ply.blunder_cause == Some(BlunderCause::Other);
+    if !analysis.plies.iter().any(unexplained) {
+        return Cow::Borrowed(analysis);
+    }
+    let mut refreshed = analysis.clone();
+    refresh_blunder_causes(game, &mut refreshed);
+    Cow::Owned(refreshed)
+}
+
+/// The cause recorded for this ply, if the analysis still describes the game: it is this game's,
+/// and every analysed move up to the ply is the move the game holds there.
+fn recorded_cause(game: &Game, analysis: &GameAnalysis, ply: &PlyAnalysis) -> Option<BlunderCause> {
+    if ply.class != MoveClass::Blunder || analysis.game_id != game.id {
+        return None;
+    }
+    let follows_game = analysis
+        .plies
+        .iter()
+        .filter(|earlier| earlier.ply <= ply.ply)
+        .all(|earlier| {
+            earlier
+                .ply
+                .checked_sub(1)
+                .and_then(|index| game.moves.get(usize::from(index)))
+                .is_some_and(|played| played.uci == earlier.uci)
+        });
+    ply.blunder_cause.filter(|_| follows_game)
 }
 
 fn puzzle_for_ply(
     game: &Game,
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
-    ply: &openply_core::PlyAnalysis,
+    ply: &PlyAnalysis,
 ) -> Option<Puzzle> {
     let winning = clear_win(ply.score_before);
     if ply.best_pv.first().is_none_or(|best| best == &ply.uci) {
@@ -157,6 +196,7 @@ fn puzzle_for_ply(
                 increment_ms: game.time_control.increment_ms,
                 speed: game.time_control.speed,
             }),
+            blunder_cause: recorded_cause(game, analysis, ply),
         }),
         accepted_moves,
         daily_date: None,

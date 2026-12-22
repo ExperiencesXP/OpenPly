@@ -1,5 +1,5 @@
-use openply_core::{Color, MoveClass, Speed};
-use serde::{Deserialize, Serialize};
+use openply_core::{BlunderCause, Color, MoveClass, Speed};
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +53,24 @@ pub struct PuzzleOrigin {
     /// Added later; old archive rows may not carry it, new generated rows always do.
     #[serde(default)]
     pub time_control: Option<PuzzleTimeControl>,
+    /// The cause the analysis recorded for this Blunder when the puzzle was built. `None` for
+    /// other classes, for rows stored before this field, and for a cause this build does not know.
+    /// A stored row can outlive a reanalysis, so select by cause with
+    /// [`crate::generate::generate_for_cause`], not from stored rows.
+    #[serde(
+        default,
+        deserialize_with = "known_cause",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub blunder_cause: Option<BlunderCause>,
+}
+
+/// A newer build's cause reads as no cause, so the rest of the puzzle stays usable.
+fn known_cause<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<BlunderCause>, D::Error> {
+    let stored = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(stored.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
