@@ -115,8 +115,8 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
 
     let mut own_games = Vec::new();
     let mut groups: BTreeMap<String, MoveAggregate> = BTreeMap::new();
-    for summary in archive.list_games(&Default::default())? {
-        let Some(game) = archive.get_game(&summary.id)? else {
+    for id in archive.games_containing_placement(&fields(&normalized, 1))? {
+        let Some(game) = archive.get_game(&id)? else {
             continue;
         };
         let Some(color) = game.user_color else {
