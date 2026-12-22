@@ -27,6 +27,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   whose checksums carry a valid signature for that release's tag.
 
 ### Changed
+- **Move grading (`openply-grading-17`):** Moves are graded on Chess.com's own curve and scale, both
+  measured from its reviews instead of fitted. On 191 held-out games agreement with Chess.com rises
+  from 67.6% to 68.4%, with 74% of its Blunders found instead of 65%. Games between players below
+  1500 do not gain. See the [report](docs/grading-17.md).
 - **Move grading (`openply-grading-16`):** On 191 held-out games agreement with Chess.com rises from
   63.7% to 67.6%. Moves the engine rates as good as its first choice are Best, slips in a decided
   game are graded more gently, slips around a one-pawn edge more strictly, and Book covers 21,535

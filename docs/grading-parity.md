@@ -1,6 +1,6 @@
 # OpenPly move classification · Chess.com parity
 
-**10,079/14,904 Chess.com labels matched (67.6%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.5%, precision 84.1%). These games were never used to fit grading. A smaller hand-picked calibration sample matched 130/156 (game replay 48/62, Great/Best classifier test 82/94). These figures describe these samples only.
+**10,190/14,904 Chess.com labels matched (68.4%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.9%, precision 84.5%). These games were never used to fit grading. A smaller hand-picked calibration sample matched 128/156 (game replay 47/62, Great/Best classifier test 81/94). These figures describe these samples only.
 
 ## Held-out games
 
@@ -12,16 +12,16 @@ Over-calls count false positives per 1,000 labelled moves. A dash means the deno
 
 | Class | Reference | Called | Precision | Recall | F1 | Over-calls / 1,000 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Brilliant | 239 | 226 | 84.1% | 79.5% | 81.7% | 2.42 |
-| Great | 667 | 540 | 73.7% | 59.7% | 65.9% | 9.53 |
-| Best | 5,718 | 6,175 | 75.7% | 81.7% | 78.6% | 100.85 |
-| Excellent | 2,670 | 2,215 | 54.7% | 45.4% | 49.6% | 67.36 |
-| Good | 1,146 | 1,229 | 35.4% | 38.0% | 36.6% | 53.27 |
+| Brilliant | 239 | 226 | 84.5% | 79.9% | 82.2% | 2.35 |
+| Great | 667 | 616 | 68.8% | 63.6% | 66.1% | 12.88 |
+| Best | 5,718 | 6,099 | 75.8% | 80.9% | 78.3% | 98.97 |
+| Excellent | 2,670 | 2,141 | 57.5% | 46.1% | 51.2% | 61.06 |
+| Good | 1,146 | 1,174 | 38.2% | 39.2% | 38.7% | 48.64 |
 | Book | 1,429 | 1,432 | 94.8% | 95.0% | 94.9% | 5.03 |
-| Inaccuracy | 916 | 1,168 | 39.1% | 49.9% | 43.9% | 47.71 |
-| Mistake | 1,197 | 1,070 | 64.7% | 57.8% | 61.0% | 25.36 |
-| Miss | 436 | 395 | 71.9% | 65.1% | 68.4% | 7.45 |
-| Blunder | 291 | 258 | 72.9% | 64.6% | 68.5% | 4.70 |
+| Inaccuracy | 916 | 925 | 45.2% | 45.6% | 45.4% | 34.02 |
+| Mistake | 1,197 | 1,303 | 59.8% | 65.1% | 62.3% | 35.16 |
+| Miss | 436 | 473 | 64.9% | 70.4% | 67.5% | 11.14 |
+| Blunder | 291 | 319 | 67.4% | 73.9% | 70.5% | 6.98 |
 | Forced | 195 | 196 | 99.5% | 100.0% | 99.7% | 0.07 |
 
 ### Confusion matrix
@@ -30,16 +30,16 @@ Rows give Chess.com labels. Columns give OpenPly predictions.
 
 | Reference | Brilliant | Great | Best | Excellent | Good | Book | Inaccuracy | Mistake | Miss | Blunder | Forced |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Brilliant | 190 | 8 | 18 | 14 | 3 | 2 | 3 | 1 | 0 | 0 | 0 |
-| Great | 7 | 398 | 241 | 10 | 4 | 2 | 3 | 1 | 1 | 0 | 0 |
-| Best | 17 | 131 | 4672 | 626 | 171 | 40 | 36 | 24 | 1 | 0 | 0 |
-| Excellent | 9 | 1 | 913 | 1211 | 337 | 12 | 105 | 82 | 0 | 0 | 0 |
-| Good | 0 | 1 | 203 | 206 | 435 | 9 | 267 | 17 | 8 | 0 | 0 |
-| Book | 0 | 1 | 55 | 4 | 6 | 1357 | 4 | 0 | 0 | 1 | 1 |
-| Inaccuracy | 3 | 0 | 52 | 42 | 225 | 1 | 457 | 109 | 27 | 0 | 0 |
-| Mistake | 0 | 0 | 21 | 99 | 41 | 3 | 245 | 692 | 44 | 52 | 0 |
-| Miss | 0 | 0 | 0 | 3 | 7 | 2 | 44 | 79 | 284 | 17 | 0 |
-| Blunder | 0 | 0 | 0 | 0 | 0 | 4 | 4 | 65 | 30 | 188 | 0 |
+| Brilliant | 191 | 7 | 19 | 14 | 3 | 2 | 3 | 0 | 0 | 0 | 0 |
+| Great | 7 | 424 | 215 | 9 | 5 | 2 | 2 | 2 | 1 | 0 | 0 |
+| Best | 17 | 179 | 4624 | 567 | 174 | 40 | 44 | 70 | 3 | 0 | 0 |
+| Excellent | 9 | 2 | 912 | 1231 | 311 | 12 | 64 | 126 | 3 | 0 | 0 |
+| Good | 0 | 3 | 201 | 195 | 449 | 9 | 232 | 42 | 15 | 0 | 0 |
+| Book | 0 | 1 | 55 | 3 | 6 | 1357 | 5 | 0 | 0 | 1 | 1 |
+| Inaccuracy | 2 | 0 | 52 | 37 | 179 | 1 | 418 | 170 | 55 | 2 | 0 |
+| Mistake | 0 | 0 | 21 | 82 | 40 | 3 | 137 | 779 | 59 | 76 | 0 |
+| Miss | 0 | 0 | 0 | 2 | 7 | 2 | 19 | 74 | 307 | 25 | 0 |
+| Blunder | 0 | 0 | 0 | 1 | 0 | 4 | 1 | 40 | 30 | 215 | 0 |
 | Forced | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 195 |
 
 ## Calibration sample
@@ -49,12 +49,12 @@ Hand-picked reference games and a Great/Best classifier test that deliberately o
 | Class | Reference | Called | Precision | Recall | F1 | Over-calls / 1,000 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 1 | 1 | 100.0% | 100.0% | 100.0% | 0.00 |
-| Great | 75 | 67 | 95.5% | 85.3% | 90.1% | 19.23 |
-| Best | 44 | 55 | 72.7% | 90.9% | 80.8% | 96.15 |
-| Excellent | 15 | 17 | 70.6% | 80.0% | 75.0% | 32.05 |
-| Good | 4 | 1 | 0.0% | 0.0% | 0.0% | 6.41 |
+| Great | 75 | 68 | 94.1% | 85.3% | 89.5% | 25.64 |
+| Best | 44 | 54 | 72.2% | 88.6% | 79.6% | 96.15 |
+| Excellent | 15 | 15 | 73.3% | 73.3% | 73.3% | 25.64 |
+| Good | 4 | 4 | 0.0% | 0.0% | 0.0% | 25.64 |
 | Book | 7 | 7 | 100.0% | 100.0% | 100.0% | 0.00 |
-| Inaccuracy | 4 | 4 | 50.0% | 50.0% | 50.0% | 12.82 |
+| Inaccuracy | 4 | 3 | 66.7% | 50.0% | 57.1% | 6.41 |
 | Mistake | 3 | 1 | 100.0% | 33.3% | 50.0% | 0.00 |
 | Miss | 1 | 1 | 100.0% | 100.0% | 100.0% | 0.00 |
 | Blunder | 1 | 1 | 100.0% | 100.0% | 100.0% | 0.00 |
@@ -64,19 +64,19 @@ Hand-picked reference games and a Great/Best classifier test that deliberately o
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Great | 0 | 64 | 11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Best | 0 | 3 | 40 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Excellent | 0 | 0 | 3 | 12 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Best | 0 | 4 | 39 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Excellent | 0 | 0 | 3 | 11 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Good | 0 | 0 | 1 | 2 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | Book | 0 | 0 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 | 0 |
-| Inaccuracy | 0 | 0 | 0 | 1 | 1 | 0 | 2 | 0 | 0 | 0 | 0 |
-| Mistake | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+| Inaccuracy | 0 | 0 | 0 | 0 | 2 | 0 | 2 | 0 | 0 | 0 | 0 |
+| Mistake | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Miss | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
 | Blunder | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
 | Forced | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 
 ## Reproduction
 
-Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `458f0c4f3213ea30f8682ca7f6e7b3a0a831d995` (local grading input changes: no), rules `openply-grading-16`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
+Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `fdd7946c59833f112e232b8d59140e8036d8fd01` (local grading input changes: no), rules `openply-grading-17`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
 
 - **191 held-out games** · `{"backend": "desktop", "epCurveVersion": "1", "hashMb": 512, "id": "stockfish", "protocolVersion": 1, "threads": 1, "version": "18", "weightsHash": "a7345ce8c706c7e72ed5726d82065339"}`
 
@@ -93,7 +93,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | chesscom-reference-games.json | `15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09` |
 | real-brilliant-cases.json | `c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7` |
 | obf-heldout-games.json.gz | `be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba` |
-| great-only-move-corpus.json | `247b4c0714fbe9bc8527ae94de62886efcdd67b316b55c00c89355b80914f296` |
+| great-only-move-corpus.json | `dc61dd05f7c5e00d23a12301aa072401b09a660624ae2ec42336d388449455f4` |
 | chesscom-parity-kjsdiweh.json | `4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402` |
 | chesscom-reference-labels.json | `1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382` |
 
@@ -128,14 +128,12 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | obf-heldout-057 | 40 · Nf3+ | great | brilliant | **≠** | 18 | `r2q1rk1/1p3ppp/p1bp1b2/4nP1Q/P2B1N2/1B6/1P4PP/2R1R1K1 b - - 4 20` |
 | obf-heldout-057 | 53 · Bg6 | brilliant | good | **≠** | 18 | `2r2r1k/1pR2Bpp/p2p1q2/5P1Q/P7/5P2/1b5P/4R2K w - - 1 27` |
 | obf-heldout-060 | 21 · Ng5 | best | brilliant | **≠** | 18 | `r1bq1rk1/p3bppp/1pn1p3/2ppP2n/3P4/2PB1NB1/PP1N1PPP/R2QK2R w KQ - 1 11` |
-| obf-heldout-061 | 41 · Nxg6 | brilliant | great | **≠** | 18 | `r5k1/1bqnrp1N/1p1bpnpB/4N3/3P3P/3B2R1/Pp2QPP1/1K2R3 w - - 0 21` |
+| obf-heldout-061 | 41 · Nxg6 | brilliant | best | **≠** | 18 | `r5k1/1bqnrp1N/1p1bpnpB/4N3/3P3P/3B2R1/Pp2QPP1/1K2R3 w - - 0 21` |
 | obf-heldout-069 | 29 · Bxh6 | great | brilliant | **≠** | 18 | `r2q1rk1/pp3pp1/1b3n1p/2p1nP2/3p4/P1N1BP2/BPPQ2PP/2KR3R w - - 0 15` |
 | obf-heldout-069 | 47 · Qxh7+ | brilliant | excellent | **≠** | 18 | `r3q1rk/pp2N2n/1b3p2/2p2P1Q/3p1P2/P2R4/BPP3PP/2K4R w - - 2 24` |
 | obf-heldout-077 | 45 · Rxc5 | excellent | brilliant | **≠** | 18 | `2r1r1k1/n4ppp/b3p3/p1npB3/8/P3PP2/1P3KPP/2RQ3R w - - 8 23` |
 | obf-heldout-079 | 7 · Bc4 | brilliant | book | **≠** | 18 | `rnbqkbnr/pp2pppp/2p5/8/3pP3/2N2Q2/PPPP1PPP/R1B1KBNR w KQkq - 0 4` |
-| obf-heldout-084 | 47 · Bxf5 | brilliant | mistake | **≠** | 18 | `r5k1/ppnq1rp1/4b2p/3pPp2/2pP3N/2P1P1Q1/PPB4P/5RRK w - - 4 24` |
 | obf-heldout-087 | 59 · Rxe7 | best | brilliant | **≠** | 18 | `5kn1/p3nq1Q/3BR2p/6p1/3p4/2PB1P2/P4P1P/6K1 w - - 1 30` |
-| obf-heldout-092 | 22 · Rxh4 | inaccuracy | brilliant | **≠** | 18 | `r3kb1r/pppq1pp1/2np1n2/5b2/3Pp2N/2N1P1Pp/PPP1BP1P/R1BQR1K1 b kq - 1 11` |
 | obf-heldout-093 | 50 · Bc5 | brilliant | best | **≠** | 18 | `5rk1/n4p2/1R2p1p1/3pP2p/r1pP1P2/b3BNP1/6P1/R5K1 b - - 2 25` |
 | obf-heldout-095 | 58 · Nh5 | brilliant | best | **≠** | 18 | `8/1b2kp2/B3p3/4P3/5nNp/2P2P1P/1P1r2r1/R4R1K b - - 2 29` |
 | obf-heldout-099 | 47 · Rxe5 | brilliant | best | **≠** | 18 | `r7/ppkn1Qp1/2p3p1/2P1nq2/3P1B2/7P/PP3PP1/R3R1K1 w - - 1 24` |
@@ -170,12 +168,12 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | obf-heldout-155 | 55 · gxf6 | brilliant | best | **≠** | 18 | `B4r1k/q5pp/5p2/p1p2PP1/NnPp3P/1P6/P5Q1/2Kb2R1 w - - 0 28` |
 | obf-heldout-157 | 45 · Ng5 | brilliant | best | **≠** | 18 | `r2qr1k1/5p1N/3P2pQ/p3p2R/1p6/1b6/PP3PPP/R5K1 w - - 0 23` |
 | obf-heldout-160 | 68 · Nb4 | brilliant | best | **≠** | 18 | `3r2k1/2qn1pb1/r3p1pp/2pn4/2N5/2PP2PP/2QB1PB1/R3R1K1 b - - 12 34` |
+| obf-heldout-160 | 90 · Rxc6 | brilliant | inaccuracy | **≠** | 18 | `6k1/q4p2/1rB3p1/1Pp1p1Bp/3b3P/3P2P1/2Q2PK1/8 b - - 1 45` |
 | obf-heldout-162 | 80 · Ba3 | brilliant | best | **≠** | 18 | `8/6p1/4P1k1/p7/1b4p1/6Pp/2p2P1P/R4K2 b - - 0 40` |
 | obf-heldout-162 | 82 · Kf6 | brilliant | excellent | **≠** | 18 | `8/6p1/4P1k1/p7/6p1/b5Pp/2p1KP1P/R7 b - - 2 41` |
 | obf-heldout-163 | 49 · bxa6 | brilliant | best | **≠** | 18 | `3qr1k1/1p1b1pb1/p2p1npp/1P2p3/3N4/2PQ3P/1P1BRPP1/R5K1 w - - 0 25` |
 | obf-heldout-166 | 150 · Bc5+ | excellent | brilliant | **≠** | 18 | `4B3/8/3n4/p2N2k1/1b1K4/1P6/8/8 b - - 12 75` |
 | obf-heldout-168 | 113 · Rc4+ | best | brilliant | **≠** | 18 | `8/2P5/2KNb2p/p1R5/5k2/P6P/3r4/8 w - - 4 57` |
-| obf-heldout-174 | 69 · Rc6 | brilliant | inaccuracy | **≠** | 18 | `8/3b1kpp/5p2/3P4/2R1P3/2Q2P2/qr4PP/2R4K w - - 5 35` |
 | obf-heldout-176 | 64 · Bf5 | excellent | brilliant | **≠** | 18 | `7k/pp1q1prp/n1pPbQ2/4P3/5R1R/P6P/1PP4K/6r1 b - - 3 32` |
 | obf-heldout-179 | 31 · Rxd4 | excellent | brilliant | **≠** | 18 | `r4rk1/1pq2p2/p1n3p1/2pR2Np/P1Bb2bP/2N5/1PPP2P1/R1B2Q1K w - - 3 16` |
 | obf-heldout-180 | 22 · Nxe4 | brilliant | great | **≠** | 18 | `r1bqr1k1/ppp2ppp/2np1n2/6B1/4P3/P1Q2P2/1PP3PP/2KR1BNR b - - 0 11` |
@@ -277,6 +275,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | obf-heldout-080 | 50 · Rxb2 | brilliant | brilliant | = | 18 | `1r4k1/3bbppp/3p1n2/q3pP2/Np6/1P1B3Q/PBr3PP/3R1R1K b - - 5 25` |
 | obf-heldout-081 | 71 · Bxd5 | brilliant | brilliant | = | 18 | `6r1/1prn1p2/p2npk1p/P2p1p2/3P1N1P/R1P2BP1/1P3P2/1R3K2 w - - 16 36` |
 | obf-heldout-083 | 41 · Rxf6 | brilliant | brilliant | = | 18 | `1r2kb1r/3b2p1/p2Ppn2/q1p1p1Bp/1pP4P/5R2/PP1QB1P1/1NKR4 w k - 0 21` |
+| obf-heldout-084 | 47 · Bxf5 | brilliant | brilliant | = | 18 | `r5k1/ppnq1rp1/4b2p/3pPp2/2pP3N/2P1P1Q1/PPB4P/5RRK w - - 4 24` |
 | obf-heldout-084 | 51 · Nxh6 | brilliant | brilliant | = | 18 | `r4k2/ppnq1rp1/7p/3pPN2/2pP4/2P1P1Q1/PP5P/5RRK w - - 1 26` |
 | obf-heldout-084 | 63 · Qe7 | brilliant | brilliant | = | 18 | `r1k1n3/pp3R2/4q2N/3pP1Q1/2pP4/2P1P3/PP5P/7K w - - 3 32` |
 | obf-heldout-085 | 63 · Rxa6 | brilliant | brilliant | = | 18 | `r5k1/2r2p1p/p2R2pB/b7/8/8/5PPP/1R4K1 w - - 0 32` |
@@ -352,7 +351,6 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | obf-heldout-157 | 43 · Rxh5 | brilliant | brilliant | = | 18 | `r2qr1k1/5p1N/3Pb1pQ/p3p2n/1p5R/1B6/PP3PPP/R5K1 w - - 1 22` |
 | obf-heldout-158 | 47 · Rh8+ | brilliant | brilliant | = | 18 | `r1b2k2/pp3Pb1/4p1Q1/5n2/2p2P2/P6R/1Pn1K3/2B5 w - - 1 24` |
 | obf-heldout-159 | 37 · Qh7 | brilliant | brilliant | = | 18 | `r2k1b1r/ppp1p3/4P1Qp/3qn3/3p4/6N1/PPPP2PP/R1B2RK1 w - - 1 19` |
-| obf-heldout-160 | 90 · Rxc6 | brilliant | brilliant | = | 18 | `6k1/q4p2/1rB3p1/1Pp1p1Bp/3b3P/3P2P1/2Q2PK1/8 b - - 1 45` |
 | obf-heldout-161 | 19 · Nxd5 | brilliant | brilliant | = | 18 | `r2q1rk1/pp1n1pp1/2p1bn1p/3pp3/1b2P3/1BNP3P/PPPBNPP1/R2Q1RK1 w - - 1 10` |
 | obf-heldout-162 | 78 · Rxa1 | brilliant | brilliant | = | 18 | `8/6p1/4P1k1/p7/1b4p1/r5Pp/2p2P1P/B1R2K2 b - - 1 39` |
 | obf-heldout-164 | 73 · f4 | brilliant | brilliant | = | 18 | `4R3/4Pppk/6b1/1p1Nr1Pp/2p4P/5PK1/8/8 w - - 3 37` |
@@ -367,6 +365,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | obf-heldout-171 | 48 · Ng3+ | brilliant | brilliant | = | 18 | `3qk2r/1b3p2/pb2p1p1/1p2PnN1/1PpP1P1p/P7/4Q1PP/R4RBK b k - 1 24` |
 | obf-heldout-172 | 33 · Bxe6+ | brilliant | brilliant | = | 18 | `rn1r2k1/pb4pp/1p2pq2/5N2/2B5/2P1P2P/P4PP1/R2Q1RK1 w - - 1 17` |
 | obf-heldout-173 | 108 · Bxh6 | brilliant | brilliant | = | 18 | `5k2/8/5BKP/p7/5b2/8/8/8 b - - 0 54` |
+| obf-heldout-174 | 69 · Rc6 | brilliant | brilliant | = | 18 | `8/3b1kpp/5p2/3P4/2R1P3/2Q2P2/qr4PP/2R4K w - - 5 35` |
 | obf-heldout-175 | 36 · Nxb4 | brilliant | brilliant | = | 18 | `2k4r/1pp1qpb1/2n1b2p/1r2p3/pP1pP1nN/P2P2PN/1BPQ1PB1/1K1R3R b - - 0 18` |
 | obf-heldout-175 | 46 · Rb2 | brilliant | brilliant | = | 18 | `2k4r/1pp2pb1/4b2p/2q1p3/1r2P1nN/p1pP2PN/2Q2PB1/K1BR3R b - - 1 23` |
 | obf-heldout-176 | 45 · Nf6+ | brilliant | brilliant | = | 18 | `r4rk1/pp1q1ppp/n1pPb2n/4P1N1/4NQ2/P6P/1PP3P1/R4R1K w - - 1 23` |
@@ -387,12 +386,13 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | --- | --- | --- | --- | --- | --- | --- |
 | 8 · a6 | chesscom | good | inaccuracy | **≠** | 24 | `r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R b KQkq - 5 4` |
 | 10 · exd4 | chesscom | excellent | best | **≠** | 24 | `r1bqkb1r/1ppp1ppp/p1n2n2/4p3/2BPP3/2N2N2/PPP2PPP/R1BQK2R b KQkq - 0 5` |
-| 20 · bxc3 | chesscom | inaccuracy | good | **≠** | 24 | `r1bk1b1r/2p2Bpp/p1p2n2/4P3/1p6/2N5/PPP2PPP/R1B1K2R b KQ - 0 10` |
+| 19 · e5 | chesscom | excellent | good | **≠** | 24 | `r1bk1b1r/2p2Bpp/p1p2n2/8/1p2P3/2N5/PPP2PPP/R1B1K2R w KQ - 0 10` |
 | 21 · exf6 | chesscom | great | best | **≠** | 24 | `r1bk1b1r/2p2Bpp/p1p2n2/4P3/8/2p5/PPP2PPP/R1B1K2R w KQ - 0 11` |
 | 24 · gxf6 | chesscom | mistake | excellent | **≠** | 24 | `r1bk1b1r/2p2Bpp/p1p2P2/8/8/8/PBP2PPP/R3K2R b KQ - 0 12` |
+| 33 · Bxf6 | chesscom | inaccuracy | good | **≠** | 24 | `r4k1r/2p4p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1RR3 w - - 8 17` |
 | 36 · Bg4 | chesscom | good | excellent | **≠** | 24 | `r4k1B/2p4p/p1p4b/8/2B5/8/P1P2PPP/1K1bR3 b - - 0 18` |
-| 37 · Re4 | chesscom | inaccuracy | excellent | **≠** | 24 | `r4k1B/2p4p/p1p4b/8/2B3b1/8/P1P2PPP/1K2R3 w - - 1 19` |
-| 40 · Bg7 | chesscom | mistake | inaccuracy | **≠** | 24 | `r4k1B/2p4p/p1p4b/4Rb2/2B5/8/P1P2PPP/1K6 b - - 4 20` |
+| 37 · Re4 | chesscom | inaccuracy | good | **≠** | 24 | `r4k1B/2p4p/p1p4b/8/2B3b1/8/P1P2PPP/1K2R3 w - - 1 19` |
+| 40 · Bg7 | chesscom | mistake | good | **≠** | 24 | `r4k1B/2p4p/p1p4b/4Rb2/2B5/8/P1P2PPP/1K6 b - - 4 20` |
 | 41 · Rxf5+ | chesscom | great | best | **≠** | 24 | `r4k1B/2p3bp/p1p5/4Rb2/2B5/8/P1P2PPP/1K6 w - - 5 21` |
 | 42 · Ke7 | chesscom | excellent | best | **≠** | 24 | `r4k1B/2p3bp/p1p5/5R2/2B5/8/P1P2PPP/1K6 b - - 0 21` |
 | 43 · Bxg7 | chesscom | excellent | best | **≠** | 24 | `r6B/2p1k1bp/p1p5/5R2/2B5/8/P1P2PPP/1K6 w - - 1 22` |
@@ -415,7 +415,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | 16 · Kxd8 | chesscom | forced | forced | = | 24 | `r1bQkb1r/2p2ppp/p1p2n2/1p6/2B1P3/2N5/PPP2PPP/R1B1K2R b KQkq - 0 8` |
 | 17 · Bxf7 | chesscom | best | best | = | 24 | `r1bk1b1r/2p2ppp/p1p2n2/1p6/2B1P3/2N5/PPP2PPP/R1B1K2R w KQ - 0 9` |
 | 18 · b4 | chesscom | best | best | = | 24 | `r1bk1b1r/2p2Bpp/p1p2n2/1p6/4P3/2N5/PPP2PPP/R1B1K2R b KQ - 0 9` |
-| 19 · e5 | chesscom | excellent | excellent | = | 24 | `r1bk1b1r/2p2Bpp/p1p2n2/8/1p2P3/2N5/PPP2PPP/R1B1K2R w KQ - 0 10` |
+| 20 · bxc3 | chesscom | inaccuracy | inaccuracy | = | 24 | `r1bk1b1r/2p2Bpp/p1p2n2/4P3/1p6/2N5/PPP2PPP/R1B1K2R b KQ - 0 10` |
 | 22 · cxb2 | chesscom | mistake | mistake | = | 24 | `r1bk1b1r/2p2Bpp/p1p2P2/8/8/2p5/PPP2PPP/R1B1K2R b KQ - 0 11` |
 | 23 · Bxb2 | chesscom | best | best | = | 24 | `r1bk1b1r/2p2Bpp/p1p2P2/8/8/8/PpP2PPP/R1B1K2R w KQ - 0 12` |
 | 25 · O-O-O+ | chesscom | excellent | excellent | = | 24 | `r1bk1b1r/2p2B1p/p1p2p2/8/8/8/PBP2PPP/R3K2R w KQ - 0 13` |
@@ -426,7 +426,6 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | 30 · Bg4 | chesscom | excellent | excellent | = | 24 | `r1b4r/2p1k2p/p1p2p1b/8/2B5/8/PBP2PPP/1K1R3R b - - 5 15` |
 | 31 · Rhe1+ | chesscom | excellent | excellent | = | 24 | `r6r/2p1k2p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1R3R w - - 6 16` |
 | 32 · Kf8 | chesscom | best | best | = | 24 | `r6r/2p1k2p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1RR3 b - - 7 16` |
-| 33 · Bxf6 | chesscom | inaccuracy | inaccuracy | = | 24 | `r4k1r/2p4p/p1p2p1b/8/2B3b1/8/PBP2PPP/1K1RR3 w - - 8 17` |
 | 34 · Bxd1 | chesscom | best | best | = | 24 | `r4k1r/2p4p/p1p2B1b/8/2B3b1/8/P1P2PPP/1K1RR3 b - - 0 17` |
 | 35 · Bxh8 | chesscom | great | great | = | 24 | `r4k1r/2p4p/p1p2B1b/8/2B5/8/P1P2PPP/1K1bR3 w - - 0 18` |
 | 38 · Bf5 | chesscom | best | best | = | 24 | `r4k1B/2p4p/p1p4b/8/2B1R1b1/8/P1P2PPP/1K6 b - - 2 19` |
@@ -475,6 +474,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | unique-075-Bxd3 | chesscom | great | best | **≠** |
 | unique-085-Nxe6 | chesscom | great | best | **≠** |
 | unique-090-cxd6 | chesscom | great | best | **≠** |
+| unique-091-Rc8 | chesscom | best | great | **≠** |
 | unique-001-cxd5 | chesscom | best | best | = |
 | unique-002-O-O-O | chesscom | great | great | = |
 | unique-003-Bxd4 | chesscom | great | great | = |
@@ -553,7 +553,6 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | unique-087-Bg7 | chesscom | great | great | = |
 | unique-088-Bxd6 | chesscom | great | great | = |
 | unique-089-Qa5+ | chesscom | great | great | = |
-| unique-091-Rc8 | chesscom | best | best | = |
 | unique-092-Bxc3 | chesscom | best | best | = |
 | unique-093-Qxc5+ | chesscom | best | best | = |
 | unique-094-g5 | chesscom | great | great | = |
