@@ -33,6 +33,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Inline reasoning:** `<think>` blocks some models write into the answer are no longer shown as
   part of it.
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
+- **Evaluation bar and screen readers:** While there is no score to show, as in a spoiler-free replay,
+  screen readers now skip the bar instead of meeting a meter without a value.
 
 ## [0.2.0] - 2026-12-22
 
