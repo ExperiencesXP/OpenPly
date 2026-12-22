@@ -1,8 +1,8 @@
 //! Why a Blunder lost: the cause tag behind "Why the blunders happen".
 //!
 //! A Blunder costs material or allows mate, and the stored engine line shows how. This module finds
-//! the opponent move in that line that wins the most, then names the way it was won from the board
-//! alone. It needs no new search, and it never changes a grade.
+//! the first opponent move in that line that wins material for good, then names the way it was won
+//! from the board alone. It needs no new search, and it never changes a grade.
 
 use openply_core::{BlunderCause, Game, GameAnalysis, MoveClass, Phase, Score};
 use shakmaty::uci::UciMove;
