@@ -142,6 +142,7 @@ export class SettingsView {
         key: () => JSON.stringify([
           this.update,
           st().update_mode,
+          st().update_channel,
           st().update_branch,
           st().update_check_on_startup,
           st().update_allow_unprotected,
@@ -467,6 +468,11 @@ export class SettingsView {
         case 'dismissRestoreResult':
           void this.dismissRestoreResult();
           break;
+        case 'togglePrereleases': {
+          const enabled = this.deps.ctl.store.state.settings.update_channel === 'prerelease';
+          void this.saveUpdateSetting({ update_channel: enabled ? 'stable' : 'prerelease' }, tr('updateSettings.channelSaved'));
+          break;
+        }
         case 'setUpdateMode': {
           const mode = el.dataset['value'] === 'releases' ? 'releases' : 'branch';
           void this.saveUpdateMode(mode);
