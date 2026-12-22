@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { GameQuery, LibraryRow } from '../data/appTypes';
 import type { Color, Game, GameAnalysis, MoveClass } from '../data/types';
 
@@ -42,15 +43,15 @@ export interface SessionSetup {
 export const SESSION_GAMES = 25;
 
 export const KIND_LABEL: Record<SessionKind, string> = {
-  blunders: 'Blunders',
-  errors: 'Mistakes and worse',
-  misses: 'Misses',
+  get blunders() { return tr('boardView.session.blunders'); },
+  get errors() { return tr('boardView.session.mistakesAndWorse'); },
+  get misses() { return tr('boardView.session.misses'); },
 };
 
 export const SCOPE_LABEL: Record<SessionScope, string> = {
-  recent: `Last ${SESSION_GAMES} games`,
-  opening: 'This opening',
-  speed: 'This time control',
+  get recent() { return tr('boardView.session.lastGames', { value: SESSION_GAMES }); },
+  get opening() { return tr('boardView.session.thisOpening'); },
+  get speed() { return tr('boardView.session.thisTimeControl'); },
 };
 
 export function sessionClasses(kind: SessionKind): MoveClass[] {
@@ -78,13 +79,13 @@ export function sessionTitle(spec: SessionSpec, game: Pick<Game, 'opening' | 'ti
       ? game.opening.eco ?? game.opening.name
       : spec.scope === 'speed' && game.time_control.speed
         ? game.time_control.speed
-        : `last ${SESSION_GAMES}`;
+        : tr('boardView.session.last', { value: SESSION_GAMES });
   return `${KIND_LABEL[spec.kind]} · ${where}`;
 }
 
 function opponentOf(row: Pick<LibraryRow, 'white' | 'black' | 'title'>, owner: Color): string {
   const opp = owner === 'w' ? row.black?.name : row.white?.name;
-  return opp ? `vs ${opp}` : row.title;
+  return opp ? tr('boardView.session.vs', { value: opp }) : row.title;
 }
 
 /**

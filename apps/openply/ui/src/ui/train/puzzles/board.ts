@@ -1,3 +1,4 @@
+import { t as tr } from '../../../i18n';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import type { Config } from '@lichess-org/chessground/config';
@@ -85,8 +86,8 @@ export class PuzzleBoard {
     if (!pending) return;
     const color = pending.color === 'w' ? 'white' : 'black';
     const option = (piece: 'q' | 'n' | 'r' | 'b', name: string) =>
-      `<button data-puzzle-promo="${piece}" aria-label="Promote to ${name}"><span class="cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
-    this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-label="Choose a promotion piece">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+      `<button data-puzzle-promo="${piece}" aria-label="${tr(`training.promotion.${piece}`)}"><span class="cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
+    this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-label="${tr('training.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
   }
 
   update(state: PuzzleSolveState, locked: boolean, ply: number): void {

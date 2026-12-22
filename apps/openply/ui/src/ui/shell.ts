@@ -56,6 +56,7 @@ export class Shell {
   private pending: Route | null = null;
   private readonly installer: EngineInstaller;
   private engine: EngineStatus | null = null;
+  private engineWarningShown = false;
   private engineTimer: number | null = null;
   private views = new Map<RouteName, HTMLElement>();
   private first = true;
@@ -413,6 +414,10 @@ export class Shell {
   private async refreshEngine(): Promise<void> {
     try {
       this.engine = await this.source.engineStatus();
+      if (this.engine.configured_unavailable && !this.engineWarningShown) {
+        this.engineWarningShown = true;
+        this.review.ctl.toast(t(this.engine.path ? 'engine.sessionFallback' : 'engine.savedUnavailable'));
+      }
     } catch {
       this.engine = null;
     }

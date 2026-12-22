@@ -301,6 +301,7 @@ export const PAUSE_TYPES = [...DEFAULT_PAUSE_TYPES, 'tricky', 'inaccuracy', 'boo
 export type PauseType = (typeof PAUSE_TYPES)[number];
 export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
 export type ThemeName = 'dark' | 'light';
+export type UpdateChannel = 'stable' | 'prerelease';
 export type UpdateMode = 'releases' | 'branch';
 
 export interface ReviewSettings {
@@ -358,6 +359,7 @@ export interface ReviewSettings {
   boundary_margin_pct?: number | null;
   /** Desktop shell only: update source (`releases` or `branch`). Default `releases`. */
   update_mode?: UpdateMode | null;
+  update_channel?: UpdateChannel | null;
   /** Desktop shell only: branch tracked in `branch` mode. Default `"main"`. */
   update_branch?: string | null;
   /** Desktop shell only: check for updates automatically on startup (off by default). */
@@ -452,6 +454,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_cdb_evals: false,
   cloud_import_evals: false,
   update_mode: 'releases',
+  update_channel: 'stable',
   update_branch: 'main',
   update_check_on_startup: false,
   update_allow_unprotected: false,

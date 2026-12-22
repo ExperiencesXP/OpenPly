@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
@@ -12,7 +13,7 @@ import './today.css';
 function exerciseTitle(exercise: TrainingExercise): string {
   switch (exercise.kind) {
     case 'repertoire': return exercise.repertoire.name;
-    case 'puzzle': return 'Mistake puzzle';
+    case 'puzzle': return tr('training.today.mistakePuzzle');
     case 'lesson': return exercise.lesson.title;
     case 'position': return exercise.title;
   }
@@ -73,7 +74,7 @@ class TodayView {
   };
 
   async load(): Promise<void> {
-    this.host.innerHTML = '<section class="training-today" aria-busy="true"><h2>Today</h2><p>Loading training…</p></section>';
+    this.host.innerHTML = `<section class="training-today" aria-busy="true"><h2>${tr('training.today.today')}</h2><p>${tr('training.today.loadingTraining')}</p></section>`;
     this.plan = undefined;
     this.index = 0;
     this.completed = 0;
@@ -82,25 +83,25 @@ class TodayView {
       const plan = await planToday(this.deps.source, this.focus);
       if (this.disposed) return;
       this.plan = plan;
-      this.host.innerHTML = `<section class="training-today"><header><h2>${this.focus ? escapeHtml(this.focus.title) : 'Today'}</h2>
-        ${this.focus && !plan.focusMatched ? '<p>There are no playable examples for this finding yet. You can still train from your daily queue.</p>' : ''}
+      this.host.innerHTML = `<section class="training-today"><header><h2>${this.focus ? escapeHtml(this.focus.title) : tr('training.today.today')}</h2>
+        ${this.focus && !plan.focusMatched ? `<p>${tr('training.today.thereAreNoPlayableExamplesFor')}</p>` : ''}
         </header><dl class="training-counts">
-        <div><dt>Repertoire moves due</dt><dd>${plan.reviewCount}</dd></div>
-        <div><dt>Mistake puzzles ready</dt><dd>${plan.puzzleCount === 1000 ? '1,000+' : plan.puzzleCount}</dd></div>
-        <div><dt>Endgame lessons to complete</dt><dd>${plan.lessonCount}</dd></div>
+        <div><dt>${tr('training.today.repertoireMovesDue')}</dt><dd>${plan.reviewCount}</dd></div>
+        <div><dt>${tr('training.today.mistakePuzzlesReady')}</dt><dd>${plan.puzzleCount === 1000 ? '1,000+' : plan.puzzleCount}</dd></div>
+        <div><dt>${tr('training.today.endgameLessonsToComplete')}</dt><dd>${plan.lessonCount}</dd></div>
         </dl>
-        ${plan.shieldDue || plan.woodpeckerDue.length ? `<section class="practice-panel"><h3>Daily drills</h3><div class="drill-actions">
-          ${plan.shieldDue ? '<a class="chip-btn" href="#/train/blunder-shield">Blunder Shield · Choose the safe move</a>' : ''}
+        ${plan.shieldDue || plan.woodpeckerDue.length ? `<section class="practice-panel"><h3>${tr('training.today.dailyDrills')}</h3><div class="drill-actions">
+          ${plan.shieldDue ? `<a class="chip-btn" href="#/train/blunder-shield">${tr('training.today.blunderShieldChooseTheSafeMove')}</a>` : ''}
           ${plan.woodpeckerDue.map((set) => {
             const cycle = set.cycles.at(-1)!;
-            return `<button class="chip-btn" data-today-action="woodpecker" data-set="${set.id}">Woodpecker #${set.id} · Cycle ${cycle.cycle} · ${cycle.completed}/${set.options.size}</button>`;
+            return `<button class="chip-btn" data-today-action="woodpecker" data-set="${set.id}">${tr('training.today.woodpeckerCycle', { value: set.id, value2: cycle.cycle, value3: cycle.completed, value4: set.options.size })}</button>`;
           }).join('')}
         </div></section>` : ''}
-        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">Start session · ${plan.exercises.length} ${plan.exercises.length === 1 ? 'exercise' : 'exercises'}</button>` : '<p>New repertoire reviews and mistake puzzles will appear here as they become due.</p>'}
-        <p><a href="#/train/practice">Manage repertoire and lessons</a> · <a href="#/train/puzzles">Find puzzles from your mistakes</a></p></section>`;
+        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">${tn('training.today.start', plan.exercises.length)}</button>` : `<p>${tr('training.today.newRepertoireReviewsAndMistakePuzzles')}</p>`}
+        <p><a href="#/train/practice">${tr('training.today.manageRepertoireAndLessons')}</a> · <a href="#/train/puzzles">${tr('training.today.findPuzzlesFromYourMistakes')}</a></p></section>`;
     } catch (error) {
       if (this.disposed) return;
-      this.host.innerHTML = `<section class="training-today" role="alert"><h2>Today could not load</h2><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="reload">Try again</button></section>`;
+      this.host.innerHTML = `<section class="training-today" role="alert"><h2>${tr('training.today.todayCouldNotLoad')}</h2><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="reload">${tr('insights.tryAgain')}</button></section>`;
     }
   }
 
@@ -119,17 +120,17 @@ class TodayView {
     const exercise = this.exercise;
     if (!exercise) {
       this.finished = true;
-      this.host.innerHTML = `<section class="training-today"><h2>Session complete</h2><p>Attempted ${this.completed} of ${this.index} exercises.</p><button class="btn-primary" data-today-action="reload">Back to Today</button></section>`;
+      this.host.innerHTML = `<section class="training-today"><h2>${tr('training.today.sessionComplete')}</h2><p>${tr('training.today.attemptedOfExercises', { value: this.completed, value2: this.index })}</p><button class="btn-primary" data-today-action="reload">${tr('training.today.backToToday')}</button></section>`;
       return;
     }
-    this.host.innerHTML = `<section class="practice-play training-today"><header><p>Exercise ${this.index + 1} of ${this.plan?.exercises.length}</p><h2>${escapeHtml(exerciseTitle(exercise))}</h2></header>
-      <div class="practice-board-layout"><div class="practice-board" aria-label="Training chessboard"></div>
+    this.host.innerHTML = `<section class="practice-play training-today"><header><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><h2>${escapeHtml(exerciseTitle(exercise))}</h2></header>
+      <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.today.trainingChessboard')}"></div>
         <aside class="practice-coach"><p class="training-instruction"></p><p class="training-feedback" role="status"></p><div class="training-actions"></div></aside></div></section>`;
     await this.run(async () => {
       switch (exercise.kind) {
         case 'repertoire':
           this.chess = new Chess(exercise.reviews[0]!.fen);
-          this.feedback = 'Play a prepared move from this position.';
+          this.feedback = tr('training.today.playAPreparedMoveFromThis');
           break;
         case 'puzzle':
           this.puzzle = startPuzzle(exercise.puzzle);
@@ -177,7 +178,7 @@ class TodayView {
       await this.deps.source.practiceReviewMove(exercise.repertoire.id, review.fen, review.uci, !!match);
       const answer = playUci(review.fen, review.uci);
       this.chess = (match ? move : answer)?.chess ?? this.chess;
-      this.feedback = match ? 'Correct. Your next review has been scheduled.' : `The prepared move was ${answer?.move.san ?? review.uci}. It has been scheduled for another review.`;
+      this.feedback = match ? tr('training.today.correctYourNextReviewHasBeen') : tr('training.today.thePreparedMoveWasItHas', { value: answer?.move.san ?? review.uci });
       this.attempted = true;
     } else if (this.puzzle) {
       const next = playPuzzleMove(this.puzzle, uci);
@@ -225,7 +226,7 @@ class TodayView {
     if (practice) {
       instruction.textContent = practice.lesson
         ? `${practice.lesson.success_check} ${practice.lesson.lesson}`
-        : 'Play out this position against the engine, then save a mini review.';
+        : tr('training.today.playOutThisPositionAgainstThe');
       this.board?.update({ fen: practice.fen, orientation: practice.orientation,
         interactive: !this.busy && !this.attempted && !practice.awaitingOpponent && !practice.isGameOver,
         dests: practice.dests, hintArrow: practice.hintArrow, lastMove: practice.lastMove });
@@ -236,10 +237,10 @@ class TodayView {
         dests: legalDests(chess), hintArrow: null, lastMove: puzzle?.lastMove ? puzzle.lastMove.from + puzzle.lastMove.to : null });
     }
     const disabled = this.busy ? ' disabled' : '';
-    actions.innerHTML = `${practice && !this.attempted && practice.moves.length ? `<button class="chip-btn" data-today-action="finish"${disabled}>Finish &amp; review</button>` : ''}
-      ${puzzle && (puzzle.status === 'active' || puzzle.status === 'failed') ? `<button class="chip-btn" data-today-action="reveal"${disabled}>Show solution</button>` : ''}
-      <button class="${this.attempted ? 'btn-primary' : 'chip-btn'}" data-today-action="next"${disabled}>${this.attempted ? 'Continue' : 'Skip exercise'}</button>`;
+    actions.innerHTML = `${practice && !this.attempted && practice.moves.length ? `<button class="chip-btn" data-today-action="finish"${disabled}>${tr('training.today.finishAmpReview')}</button>` : ''}
+      ${puzzle && (puzzle.status === 'active' || puzzle.status === 'failed') ? `<button class="chip-btn" data-today-action="reveal"${disabled}>${tr('coach.showSolution')}</button>` : ''}
+      <button class="${this.attempted ? 'btn-primary' : 'chip-btn'}" data-today-action="next"${disabled}>${this.attempted ? tr('coach.continue') : tr('training.today.skipExercise')}</button>`;
   }
 }
 
-registerTrainSection({ id: 'today', label: 'Today', icon: trainIcon, mount: mountToday });
+registerTrainSection({ id: 'today', get label() { return tr('training.today.today'); }, icon: trainIcon, mount: mountToday });

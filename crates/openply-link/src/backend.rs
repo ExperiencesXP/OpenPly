@@ -1114,7 +1114,9 @@ impl Backend for LiveBackend {
         for entry in parsed {
             match entry {
                 Ok(game) => {
-                    let upsert = self.with_archive(|archive| archive.upsert_game(&game))?;
+                    let upsert = self.with_archive(|archive| {
+                        archive.import_game(&game, openply_core::archive::ImportMode::Automatic)
+                    })?;
                     results.push(match upsert {
                         Some(result) => PushResult {
                             game_id: Some(result.game_id.to_string()),
@@ -1547,7 +1549,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
     fn live_begin_is_refused_while_the_feature_is_off() {
         let dir = tempfile::tempdir().unwrap();
         let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();
@@ -1646,7 +1647,7 @@ mod tests {
         }
     }
 
-    fn push_one_game(backend: &LiveBackend, id: &str) {
+    fn push_game(backend: &LiveBackend, id: &str) -> protocol::UpsertStatus {
         let envelope = serde_json::json!({
             "format": "openskak.games.v1",
             "exportedAt": 1735689600000_i64,
@@ -1671,12 +1672,25 @@ mod tests {
                 "updatedAt": 1735689600000_i64
             }]
         });
-        let results = backend.push(&envelope).unwrap();
-        assert_eq!(
-            results[0].status,
-            protocol::UpsertStatus::Inserted,
-            "{results:?}"
-        );
+        backend.push(&envelope).unwrap().remove(0).status
+    }
+
+    fn push_one_game(backend: &LiveBackend, id: &str) {
+        assert_eq!(push_game(backend, id), protocol::UpsertStatus::Inserted);
+    }
+
+    #[test]
+    fn a_repeat_push_does_not_restore_a_deleted_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let id = "chesscom:1234";
+        push_one_game(&backend, id);
+        let archive = Archive::open(&dir.path().join("openply.sqlite")).unwrap();
+        archive
+            .delete_games(&[openply_core::GameId(id.into())])
+            .unwrap();
+        assert_eq!(push_game(&backend, id), protocol::UpsertStatus::Duplicate);
+        assert!(archive.resolve_id(id).unwrap().is_none());
     }
 
     #[test]
@@ -1738,7 +1752,6 @@ mod tests {
     /// A host with no config and no usable archive still describes itself: `hello` stays
     /// answerable and the problems are structured records, never a crash.
     #[test]
-    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
     fn describes_an_empty_host_without_panicking() {
         let dir = tempfile::tempdir().unwrap();
         let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();

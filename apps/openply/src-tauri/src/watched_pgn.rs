@@ -269,6 +269,7 @@ impl WatchedPgn {
                                 &self.backend,
                                 BufReader::new(file),
                                 None,
+                                openply_core::archive::ImportMode::Automatic,
                             )
                         })
                         .transpose()
@@ -287,12 +288,21 @@ impl WatchedPgn {
             }
             match result {
                 Ok(Some(result)) => {
+                    let incomplete = result.incomplete;
                     state.last_import = Some(WatchedPgnResult::new(name.clone(), result));
-                    state.config.completed.insert(name, key);
-                    state.error = self
-                        .save(&state.config)
-                        .err()
-                        .map(|error| error.to_string());
+                    if incomplete {
+                        state.failed.insert(name, (key, Instant::now()));
+                        continue;
+                    }
+                    state.config.completed.insert(name.clone(), key);
+                    match self.save(&state.config) {
+                        Ok(()) => state.error = None,
+                        Err(error) => {
+                            state.config.completed.remove(&name);
+                            state.failed.insert(name, (key, Instant::now()));
+                            state.error = Some(error.to_string());
+                        }
+                    }
                 }
                 Ok(None) => {
                     state.seen.remove(&name);
@@ -425,8 +435,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn imports_once_and_reloads_the_configuration_from_the_archive() {
+    fn watching() -> (tempfile::TempDir, PathBuf, WatchedPgn) {
         struct Silent;
         impl crate::queue::EventSink for Silent {
             fn analysis_progress(&self, _: &crate::queue::AnalysisProgress) {}
@@ -449,6 +458,84 @@ mod tests {
         );
         let watcher = WatchedPgn::new(backend.clone());
         watcher.set_folder(Some(inbox.clone())).unwrap();
+        (dir, inbox, watcher)
+    }
+
+    #[test]
+    fn appending_to_a_watched_file_does_not_restore_deleted_games() {
+        let (_dir, inbox, watcher) = watching();
+        let file = inbox.join("games.pgn");
+        let first = "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *";
+        fs::write(&file, first).unwrap();
+        assert!(watcher.scan().is_none());
+        assert!(watcher.scan().unwrap().games_changed);
+        let id = watcher.backend.list_games(None).unwrap().remove(0).id;
+        watcher
+            .backend
+            .archive()
+            .lock()
+            .unwrap()
+            .delete_games(&[openply_core::GameId(id.clone())])
+            .unwrap();
+
+        fs::write(
+            &file,
+            format!("{first}\n\n[White \"C\"]\n[Black \"D\"]\n\n1. d4 d5 *"),
+        )
+        .unwrap();
+        assert!(watcher.scan().is_none());
+        let result = watcher.scan().unwrap().status.last_import.unwrap();
+        assert_eq!((result.inserted, result.duplicates), (1, 1));
+        assert!(watcher.backend.get_game(&id).is_err());
+        assert_eq!(watcher.backend.import_pgn(first, None).unwrap().inserted, 1);
+        assert!(watcher.backend.get_game(&id).is_ok());
+    }
+
+    #[test]
+    fn retries_partial_writes_but_finishes_files_with_only_parse_errors() {
+        let (_dir, inbox, watcher) = watching();
+        let db = rusqlite::Connection::open(&watcher.backend.database_path).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER out_of_space BEFORE INSERT ON games
+            WHEN NEW.white_name = 'C' BEGIN SELECT RAISE(FAIL, 'disk full'); END;",
+        )
+        .unwrap();
+        fs::write(
+            inbox.join("mixed.pgn"),
+            concat!(
+                "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *\n\n",
+                "[White \"C\"]\n[Black \"D\"]\n\n1. d4 d5 *\n\n",
+                "[White \"E\"]\n[Black \"F\"]\n\n1. e5 *\n",
+            ),
+        )
+        .unwrap();
+        assert!(watcher.scan().is_none());
+        let first = watcher.scan().unwrap();
+        assert!(first.games_changed);
+        let result = first.status.last_import.unwrap();
+        assert_eq!((result.inserted, result.errors), (1, 2));
+        assert!(watcher.scan().is_none(), "honour retry delay");
+        db.execute_batch("DROP TRIGGER out_of_space").unwrap();
+        {
+            let mut state = watcher.state.lock().unwrap();
+            assert!(state.config.completed.is_empty());
+            state.failed.get_mut("mixed.pgn").unwrap().1 -= RETRY_DELAY;
+        }
+        let retry = watcher.scan().unwrap().status.last_import.unwrap();
+        assert_eq!((retry.inserted, retry.duplicates, retry.errors), (1, 1, 1));
+        let restarted = WatchedPgn::new(watcher.backend.clone());
+        assert!(restarted.scan().is_none());
+        assert!(restarted.scan().is_none());
+        assert_eq!(
+            restarted.backend.count_games(Default::default()).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn imports_once_and_reloads_the_configuration_from_the_archive() {
+        let (_dir, inbox, watcher) = watching();
+        let backend = watcher.backend.clone();
         let file = inbox.join("new.pgn");
         fs::write(&file, "1. e4").unwrap();
         assert!(watcher.scan().is_none());

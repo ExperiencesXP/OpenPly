@@ -1412,14 +1412,22 @@ async fn on_progress(
             event.index = Some(index);
             context.emit(event);
         }
-        Progress::PassDone { pass, evals } => {
+        Progress::PassDone {
+            pass,
+            evals,
+            searched,
+        } => {
             pace.last = None;
             let depth = stored_depth(&evals);
             let multipv = run.multipv_of(pass);
             let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
-            context
-                .local_cache
-                .record(&context.archive, &profile_key, &evals.positions, multipv);
+            context.local_cache.record(
+                &context.archive,
+                &profile_key,
+                &evals.positions,
+                searched,
+                multipv,
+            );
             store_pass(context, run.game, run.settings, &evals, depth).await?;
             let complete = pass + 1 >= run.plan_len;
             let status = if complete {
@@ -1556,16 +1564,18 @@ async fn recheck_boundaries(
             return false;
         }
     };
-    let mut fresh = Vec::with_capacity(rechecked.len());
     for (&index, mut eval) in indices.iter().zip(rechecked) {
         eval.fen = evals.positions[index].fen.clone();
-        fresh.push(eval.clone());
         evals.positions[index] = eval;
     }
     let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
-    context
-        .local_cache
-        .record(&context.archive, &profile_key, &fresh, multipv);
+    context.local_cache.record(
+        &context.archive,
+        &profile_key,
+        &evals.positions,
+        indices,
+        multipv,
+    );
     let stored = stored_depth(&evals);
     match store_pass(context, run.game, run.settings, &evals, stored).await {
         Ok(()) => context.emit(run.event(last_pass, AnalysisPhase::Complete, stored)),
@@ -1921,6 +1931,7 @@ mod tests {
                     evals = deep_evals(request.game, depth);
                     let _ = progress.send(Progress::PassDone {
                         pass: pass_index,
+                        searched: (0..total).collect(),
                         evals: evals.clone(),
                     });
                 }
@@ -2742,20 +2753,20 @@ mod tests {
             )),
             "{events:?}"
         );
-        // One pass-done event per rung, the last one Complete. (The reported depth is the stored
-        // minimum, which the fixture's deeper seed evals raise, so assert on the passes.)
-        let passes: Vec<(usize, AnalysisPhase)> = pass_events(&events)
+        // A boundary or turning-point recheck can publish a second result for the final
+        // rung, depending on the engine's scores. It must not replace any ladder pass.
+        let passes: Vec<_> = pass_events(&events)
             .iter()
             .map(|event| (event.pass, event.status))
             .collect();
-        assert_eq!(
-            passes.iter().map(|(pass, _)| *pass).collect::<Vec<_>>(),
-            vec![0, 1, 2],
+        use AnalysisPhase::{Complete, Partial};
+        assert!(
+            matches!(
+                passes.as_slice(),
+                [(0, Partial), (1, Partial), (2, Complete)]
+                    | [(0, Partial), (1, Partial), (2, Complete), (2, Complete)]
+            ),
             "{events:?}"
-        );
-        assert_eq!(
-            passes.last().map(|(_, status)| *status),
-            Some(AnalysisPhase::Complete)
         );
         assert_eq!(lock(&state).active(), None);
     }

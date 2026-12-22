@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../../../i18n';
 import { playUci } from '../../../data/chessutil';
 import { spansToText } from '../../../data/coachGen';
 import type { ShieldDrill } from '../../../data/puzzleTypes';
@@ -40,16 +41,16 @@ class ShieldView {
   }
 
   async load(): Promise<void> {
-    this.host.innerHTML = '<p class="practice-loading">Finding traps in your games…</p>';
+    this.host.innerHTML = `<p class="practice-loading">${tr('training.blunderShield.findingTrapsInYourGames')}</p>`;
     try {
       if (!this.deps.source.blunderShield) {
-        this.home('Open the desktop app to practise with your local archive.');
+        this.home(tr('training.blunderShield.openTheDesktopAppToPractise'));
         return;
       }
       const drills = await this.deps.source.blunderShield(100);
       if (this.disposed) return;
       this.drills = drills;
-      this.home(drills.length ? '' : 'No traps ready yet. Analyse games with your colour set in the Library. Each drill needs a mistake or blunder costing at least 0.15 expected points and a saved reply.');
+      this.home(drills.length ? '' : tr('training.blunderShield.noTrapsReadyYetAnalyseGames'));
     } catch (error) {
       if (!this.disposed) this.home(String(error), true);
     }
@@ -59,14 +60,14 @@ class ShieldView {
     this.board?.dispose();
     this.board = undefined;
     this.host.innerHTML = `<section class="practice-home drill-home">
-      <header class="practice-home-head"><div><p class="practice-kicker">FROM YOUR GAMES</p>
-        <h2>Blunder Shield</h2><p>One move led to trouble in your game. Pick the safer move before the clock runs out.</p></div></header>
+      <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.blunderShield.fromYOURGAMES')}</p>
+        <h2>${tr('training.blunderShield.blunderShield')}</h2><p>${tr('training.blunderShield.oneMoveLedToTroubleIn')}</p></div></header>
       <div class="practice-panel">${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}
-        ${retry ? '<button class="chip-btn" data-action="retry">Try again</button>' : ''}
-        ${this.drills.length ? `<h3>Time per position</h3><div class="drill-actions">
-          ${[10, 15, 20].map((s) => `<button class="chip-btn" data-action="time" data-value="${s}" aria-pressed="${s === this.seconds}">${s} seconds</button>`).join('')}
-          </div><div class="drill-actions"><button class="btn-primary" data-action="start">Start · ${this.seconds}s</button>
-          <span class="practice-muted">${this.drills.length} ${this.drills.length === 1 ? 'position' : 'positions'} ready</span></div>` : ''}
+        ${retry ? `<button class="chip-btn" data-action="retry">${tr('insights.tryAgain')}</button>` : ''}
+        ${this.drills.length ? `<h3>${tr('training.blunderShield.timePerPosition')}</h3><div class="drill-actions">
+          ${[10, 15, 20].map((s) => `<button class="chip-btn" data-action="time" data-value="${s}" aria-pressed="${s === this.seconds}">${tr('training.blunderShield.seconds', { value: s })}</button>`).join('')}
+          </div><div class="drill-actions"><button class="btn-primary" data-action="start">${tr('training.blunderShield.startS', { value: this.seconds })}</button>
+          <span class="practice-muted">${tn('training.blunderShield.ready', this.drills.length)}</span></div>` : ''}
       </div></section>`;
   }
 
@@ -96,7 +97,7 @@ class ShieldView {
         this.deps.go({ name: 'review', gameId: drill.game_id, ply: drill.ply });
         break;
       }
-      case 'end': this.home(`Final streak · ${this.streak}`); break;
+      case 'end': this.home(tr('training.blunderShield.finalStreak', { value: this.streak })); break;
     }
   };
 
@@ -105,11 +106,11 @@ class ShieldView {
     this.choices = Math.random() < 0.5 ? [drill.safe, drill.trap] : [drill.trap, drill.safe];
     this.board?.dispose();
     this.host.innerHTML = `<section class="practice-play">
-      <header class="practice-goal-banner drill-banner"><h2>Blunder Shield</h2><strong data-streak>Streak · ${this.streak}</strong>
-        <progress max="${this.seconds}" value="${this.seconds}" aria-label="Time remaining"></progress><span class="drill-clock" role="timer">${this.seconds}s</span></header>
-      <div class="practice-board-layout"><div class="practice-board" aria-label="Candidate moves"></div>
-        <aside class="practice-coach"><h3>${drill.fen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move</h3>
-        <p>Which move avoids the trap?</p><div class="drill-actions">
+      <header class="practice-goal-banner drill-banner"><h2>${tr('training.blunderShield.blunderShield')}</h2><strong data-streak>${tr('training.blunderShield.streak', { value: this.streak })}</strong>
+        <progress max="${this.seconds}" value="${this.seconds}" aria-label="${tr('training.blunderShield.timeRemaining')}"></progress><span class="drill-clock" role="timer">${this.seconds}s</span></header>
+      <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.blunderShield.candidateMoves')}"></div>
+        <aside class="practice-coach"><h3>${tr('training.puzzles.toMove', { value: drill.fen.split(' ')[1] === 'w' ? tr('summary.white') : tr('summary.black') })}</h3>
+        <p>${tr('training.blunderShield.whichMoveAvoidsTheTrap')}</p><div class="drill-actions">
         ${this.choices.map((uci, i) => `<button class="chip-btn drill-choice" style="--arrow:${i ? '#f0a030' : '#5a9bd5'}" data-action="choose" data-value="${i}">${escapeHtml(playUci(drill.fen, uci)!.move.san)}</button>`).join('')}
         </div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board')!, () => {});
@@ -141,20 +142,20 @@ class ShieldView {
     const correct = remaining > 0 && choice === drill.safe;
     this.streak = correct ? this.streak + 1 : 0;
     markShieldPlayed();
-    this.host.querySelector<HTMLElement>('[data-streak]')!.textContent = `Streak · ${this.streak}`;
+    this.host.querySelector<HTMLElement>('[data-streak]')!.textContent = tr('training.blunderShield.streak', { value: this.streak });
     const trap = playUci(drill.fen, drill.trap)!;
     const safe = playUci(drill.fen, drill.safe)!;
     this.position(trap.chess.fen(), drill.trap, [{ uci: drill.refutation[0]!, brush: 'red' }]);
     const line = drill.refutation.map((uci) => trap.chess.move(uci).san).join(' ');
     const note = drill.note;
     const explanation = [note.why, note.missed?.length ? note.missed : note.better].map(spansToText).join(' ');
-    this.host.querySelector<HTMLElement>('.practice-coach')!.innerHTML = `<h3 role="status">${remaining === 0 ? 'Time’s up' : correct ? 'Trap avoided' : 'Caught in the trap'}</h3>
-      <p class="practice-better">Safe move · ${escapeHtml(safe.move.san)}</p>
-      <p class="drill-line">After your ${escapeHtml(trap.move.san)}, the opponent can play <strong>${escapeHtml(line)}</strong></p>
+    this.host.querySelector<HTMLElement>('.practice-coach')!.innerHTML = `<h3 role="status">${remaining === 0 ? tr('training.blunderShield.timeSUp') : correct ? tr('training.blunderShield.trapAvoided') : tr('training.blunderShield.caughtInTheTrap')}</h3>
+      <p class="practice-better">${tr('training.blunderShield.safeMove', { value: escapeHtml(safe.move.san) })}</p>
+      <p class="drill-line">${tr('training.blunderShield.afterYourTheOpponentCanPlay', { value: escapeHtml(trap.move.san) })} <strong>${escapeHtml(line)}</strong></p>
       <p>${escapeHtml(explanation)}</p><div class="drill-actions">
-        <button class="btn-primary" data-action="next">${this.index + 1 === this.drills.length ? 'Repeat drills' : 'Next trap'}</button>
-        <button class="chip-btn" data-action="game">Source game</button>
-        <button class="chip-btn" data-action="end">Finish</button>
+        <button class="btn-primary" data-action="next">${this.index + 1 === this.drills.length ? tr('training.blunderShield.repeatDrills') : tr('training.blunderShield.nextTrap')}</button>
+        <button class="chip-btn" data-action="game">${tr('training.blunderShield.sourceGame')}</button>
+        <button class="chip-btn" data-action="end">${tr('training.blunderShield.finish')}</button>
       </div>`;
   }
 }

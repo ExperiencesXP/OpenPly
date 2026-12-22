@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Chess } from 'chess.js';
 import type {
   AppSource,
@@ -157,17 +158,17 @@ export class PracticeSession {
       try {
         await this.tablebaseAt(this.fen);
         this.judging = 'exact';
-        this.feedback = 'Exact Syzygy judging. The opponent chooses the longest defence.';
+        this.feedback = tr('training.practice.exactSyzygyJudgingTheOpponentChooses');
       } catch {
         this.judging = 'approximate';
-        this.feedback = 'Tablebase unavailable. Engine judging is approximate; no result is presented as exact.';
+        this.feedback = tr('training.practice.tablebaseUnavailableEngineJudgingIsApproximate');
       }
     } else if (this.conversionChallenge) {
-      this.feedback = `Convert this ${this.conversionChallenge.eval_before} position under your original clock.`;
+      this.feedback = tr('training.practice.convertThisPositionUnderYourOriginal', { value: this.conversionChallenge.eval_before });
     } else if (this.coachMode) {
-      this.feedback = 'Play Coach active: Stockfish checks each move and nudges you if you slip.';
+      this.feedback = tr('training.practice.playCoachActiveStockfishChecksEach');
     } else {
-      this.feedback = 'Engine judging is approximate. Use the goal and post-game review to guide your play.';
+      this.feedback = tr('training.practice.engineJudgingIsApproximateUseThe');
     }
   }
 
@@ -217,15 +218,15 @@ export class PracticeSession {
       this.flaggedColor = snap.flagged;
       this.awaitingOpponent = false;
       this.feedback = snap.flagged === this.userColor
-        ? 'Time expired! Your clock hit 0:00.'
-        : 'Opponent flagged on time — you win!';
+        ? tr('training.practice.timeExpiredYourClockHit0')
+        : tr('training.practice.opponentFlaggedOnTimeYouWin');
     }
     return snap;
   }
 
   private markApproximate(): void {
     this.judging = 'approximate';
-    this.feedback = 'Tablebase unavailable. Engine judging is approximate.';
+    this.feedback = tr('training.practice.tablebaseUnavailableEngineJudgingIsApproximateMore');
   }
 
   private async tablebaseAt(fen: string): Promise<TablebaseResponse> {
@@ -268,7 +269,7 @@ export class PracticeSession {
     const beforeFen = this.fen;
     const played = playUci(beforeFen, uci);
     if (!played) {
-      this.feedback = 'That is not a legal move in this position.';
+      this.feedback = tr('training.practice.thatIsNotALegalMove');
       return null;
     }
     this.hintArrow = null;
@@ -283,7 +284,7 @@ export class PracticeSession {
       if (committed.flagged) {
         this.flaggedColor = this.userColor;
         this.awaitingOpponent = false;
-        this.feedback = 'Time expired! Your clock hit 0:00.';
+        this.feedback = tr('training.practice.timeExpiredYourClockHit0');
         return null;
       }
     }
@@ -303,7 +304,7 @@ export class PracticeSession {
 
     if (this.judging === 'approximate' && !this.coachMode) {
       await this.analyse(beforeFen);
-      this.feedback = `Approximate engine judging: ${played.move.san} played.`;
+      this.feedback = tr('training.practice.approximateEngineJudgingPlayed', { value: played.move.san });
     }
 
     this.chess = played.chess;
@@ -311,7 +312,7 @@ export class PracticeSession {
 
     if (this.coachMode && !this.isGameOver) {
       this.coachChecking = true;
-      this.feedback = `Coach is checking ${played.move.san}…`;
+      this.feedback = tr('training.practice.coachIsChecking', { value: played.move.san });
       try {
         const coachFeedback = await this.evaluateCoachMove(beforeFen, uci);
         if (coachFeedback) {
@@ -324,12 +325,12 @@ export class PracticeSession {
             return judgement;
           }
           const headline = spansPlainText(coachFeedback.note?.headline);
-          this.lastCoachStatus = headline || `${played.move.san} looks solid (${coachFeedback.class}).`;
+          this.lastCoachStatus = headline || tr('training.practice.looksSolid', { value: played.move.san, value2: tr(`class.${coachFeedback.class}`) });
           this.feedback = this.lastCoachStatus;
         }
       } catch {
         // Never block play if coach evaluation fails; continue smoothly.
-        this.feedback = `${played.move.san} played.`;
+        this.feedback = tr('training.practice.played', { value: played.move.san });
       } finally {
         this.coachChecking = false;
       }
@@ -390,12 +391,12 @@ export class PracticeSession {
     feedback: PracticeCoachFeedback,
   ): PlayCoachNudge {
     const note = feedback.note;
-    const label = feedback.class === 'blunder' ? 'a blunder' : feedback.class === 'miss' ? 'a missed chance' : 'a mistake';
-    const headlineText = spansPlainText(note?.headline) || `${san} is ${label}.`;
-    const whyText = spansPlainText(note?.why) || 'That move concedes a substantial advantage to your opponent.';
+    const label = feedback.class === 'blunder' ? tr('training.practice.aBlunder') : feedback.class === 'miss' ? tr('training.practice.aMissedChance') : tr('training.practice.aMistake');
+    const headlineText = spansPlainText(note?.headline) || tr('training.practice.is', { value: san, value2: label });
+    const whyText = spansPlainText(note?.why) || tr('training.practice.thatMoveConcedesASubstantialAdvantage');
     const missedText = spansPlainText(note?.missed);
     const betterText = spansPlainText(note?.better);
-    const hintText = missedText || betterText || (feedback.best_san ? `Try ${feedback.best_san} instead.` : 'Look for a stronger move that defends your weaknesses or improves piece activity.');
+    const hintText = missedText || betterText || (feedback.best_san ? tr('training.practice.tryInstead', { value: feedback.best_san }) : tr('training.practice.lookForAStrongerMoveThat'));
     return {
       ply: this.moves.length,
       fenBefore,
@@ -424,7 +425,7 @@ export class PracticeSession {
     this.coachNudge = null;
     this.hintArrow = null;
     this.awaitingOpponent = false;
-    this.feedback = 'Take another look and try a stronger move.';
+    this.feedback = tr('training.practice.takeAnotherLookAndTryA');
   }
 
   /** Play Coach action: reveal the openply-coach hint/motif and draw the best-move arrow. */
@@ -446,7 +447,7 @@ export class PracticeSession {
     this.coachNudge = null;
     this.hintArrow = null;
     this.awaitingOpponent = !this.isGameOver;
-    this.feedback = 'Continuing from your move…';
+    this.feedback = tr('training.practice.continuingFromYourMove');
   }
 
   async respond(): Promise<string | null> {
@@ -490,12 +491,12 @@ export class PracticeSession {
       if (committed.flagged) {
         this.flaggedColor = opponentColor;
         this.awaitingOpponent = false;
-        this.feedback = 'Opponent flagged on time — you win!';
+        this.feedback = tr('training.practice.opponentFlaggedOnTimeYouWin');
         return null;
       }
     }
     const played = playUci(this.fen, uci);
-    if (!played) throw new Error(`The opponent returned an illegal move: ${uci}`);
+    if (!played) throw new Error(tr('training.practice.theOpponentReturnedAnIllegalMove', { value: uci }));
     this.chess = played.chess;
     this.record(uci, played.move.san, true, clockMs, thinkMs);
     if (this.isGameOver && this.clock) {
@@ -503,10 +504,10 @@ export class PracticeSession {
     }
     this.awaitingOpponent = false;
     const actor = this.judging === 'exact'
-      ? 'Longest tablebase defence'
+      ? tr('training.practice.longestTablebaseDefence')
       : this.lastOpponentSource === 'maia_onnx' || this.lastOpponentSource === 'mock_policy'
         ? `Maia-2 (${this.rating ?? 1500})`
-        : 'Engine reply (approximate judging)';
+        : tr('training.practice.engineReplyApproximateJudging');
     this.feedback = `${actor}: ${played.move.san}.`;
     return uci;
   }
@@ -525,7 +526,7 @@ export class PracticeSession {
     this.chess = new Chess(this.initialFen);
     for (const record of this.moves) {
       const replayed = playUci(this.fen, record.uci);
-      if (!replayed) throw new Error(`Could not replay practice move ${record.uci}`);
+      if (!replayed) throw new Error(tr('training.practice.couldNotReplayPracticeMove', { value: record.uci }));
       this.chess = replayed.chess;
     }
     this.resultKept = this.keptHistory.every(Boolean);
@@ -535,7 +536,7 @@ export class PracticeSession {
     this.coachNudge = null;
     this.review = null;
     this.conversionGrade = null;
-    this.feedback = 'Takeback complete. Try a different move.';
+    this.feedback = tr('training.practice.takebackCompleteTryADifferentMove');
   }
 
   async hint(): Promise<void> {
@@ -555,11 +556,11 @@ export class PracticeSession {
       uci = (await this.analyse(this.fen))?.lines[0]?.uci ?? null;
     }
     if (!uci || uci.length < 4) {
-      this.feedback = 'No hint is available in this position.';
+      this.feedback = tr('training.practice.noHintIsAvailableInThis');
       return;
     }
     this.hintArrow = { orig: uci.slice(0, 2), dest: uci.slice(2, 4) };
-    this.feedback = 'Hint shown as an arrow. Make the move when you are ready.';
+    this.feedback = tr('training.practice.hintShownAsAnArrowMake');
   }
 
   flip(): void {
@@ -570,7 +571,7 @@ export class PracticeSession {
     if (this.review) return this.review;
     this.clock?.pause();
     if (this.moves.length === 0 && !this.flaggedColor) {
-      throw new Error('Play at least one move before requesting a review.');
+      throw new Error(tr('training.practice.playAtLeastOneMoveBefore'));
     }
     const opponentName = this.lastOpponentSource === 'maia_onnx' || this.lastOpponentSource === 'mock_policy'
       ? `Maia-2 ${this.rating ?? 1500}`
@@ -630,9 +631,9 @@ export class PracticeSession {
     } else {
       this.feedback = this.lesson
         ? this.succeeded
-          ? 'Lesson complete. Your practice game and mini review are saved.'
-          : 'Goal not met yet. Your practice game and mini review are saved.'
-        : 'Practice game saved. Your mini review is ready.';
+          ? tr('training.practice.lessonCompleteYourPracticeGameAnd')
+          : tr('training.practice.goalNotMetYetYourPractice')
+        : tr('training.practice.practiceGameSavedYourMiniReview');
     }
     return review;
   }

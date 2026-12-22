@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import type { AnalysisLive } from '../state/store';
 import type {
   EvaluationSource,
@@ -69,17 +70,17 @@ function isCloud(source: EvaluationSource | null | undefined): boolean {
 function sourceDescription(source: EvaluationSource | null | undefined): { label: string; detail: string } {
   switch (source) {
     case 'lichess':
-      return { label: 'Lichess cloud', detail: 'Evaluated from Lichess cloud analysis cache.' };
+      return { label: tr('boardView.gradeExplain.lichessCloud'), detail: tr('boardView.gradeExplain.evaluatedFromLichessCloudAnalysisCache') };
     case 'cdb':
-      return { label: 'chessdb.cn', detail: 'Evaluated from chessdb.cn cloud query.' };
+      return { label: 'chessdb.cn', detail: tr('boardView.gradeExplain.evaluatedFromChessdbCnCloudQuery') };
     case 'cloud':
-      return { label: 'Cloud eval', detail: 'Evaluated from a cloud analysis database.' };
+      return { label: tr('boardView.gradeExplain.cloudEval'), detail: tr('boardView.gradeExplain.evaluatedFromACloudAnalysisDatabase') };
     case 'wasm':
-      return { label: 'Browser WASM', detail: 'Evaluated in-browser using Stockfish WASM.' };
+      return { label: tr('boardView.gradeExplain.browserWASM'), detail: tr('boardView.gradeExplain.evaluatedInBrowserUsingStockfishWASM') };
     case 'desktop':
-      return { label: 'Local engine', detail: 'Evaluated locally by your configured UCI engine.' };
+      return { label: tr('boardView.gradeExplain.localEngine'), detail: tr('boardView.gradeExplain.evaluatedLocallyByYourConfiguredUCI') };
     default:
-      return { label: 'Local engine', detail: 'Evaluated locally by the review engine.' };
+      return { label: tr('boardView.gradeExplain.localEngine'), detail: tr('boardView.gradeExplain.evaluatedLocallyByTheReviewEngine') };
   }
 }
 
@@ -90,32 +91,32 @@ function specialRule(p: PlyAnalysis, pct: string): { title: string; detail: stri
   const after = p.score_after;
   if (after.kind === 'mate' && after.value < 0 && !(before.kind === 'mate' && before.value < 0)) {
     return {
-      title: 'Allows a forced mate',
-      detail: `The move lets the opponent force mate in ${-after.value}. How bad that is depends on the length of the mate and on how lost the position already was.`,
+      title: tr('boardView.gradeExplain.allowsAForcedMate'),
+      detail: tr('boardView.gradeExplain.theMoveLetsTheOpponentForce', { value: -after.value }),
     };
   }
   if (before.kind === 'mate' && before.value > 0 && !(after.kind === 'mate' && after.value > 0 && after.value <= before.value)) {
     return after.kind === 'mate'
       ? {
-          title: 'A slower mate',
-          detail: `There was a mate in ${before.value}; the move still wins, with mate in ${after.value}.`,
+          title: tr('boardView.gradeExplain.aSlowerMate'),
+          detail: tr('boardView.gradeExplain.thereWasAMateInThe', { value: before.value, value2: after.value }),
         }
       : {
-          title: 'A forced mate given up',
-          detail: `There was a mate in ${before.value}. Letting a mate in three or less go is always a Miss; a longer one only when the win goes with it.`,
+          title: tr('boardView.gradeExplain.aForcedMateGivenUp'),
+          detail: tr('boardView.gradeExplain.thereWasAMateInLetting', { value: before.value }),
         };
   }
   if (before.kind !== 'cp' || after.kind !== 'cp' || p.class !== 'mistake') return null;
   if (p.overridden_band === 'blunder') {
     return {
-      title: 'A big loss without losing material',
-      detail: `Expected-points loss of ${pct}% is beyond the Mistake band, but the engine's reply wins no material. A Blunder does.`,
+      title: tr('boardView.gradeExplain.aBigLossWithoutLosingMaterial'),
+      detail: tr('boardView.gradeExplain.expectedPointsLossOfIsBeyond', { value: pct }),
     };
   }
   return p.overridden_band
     ? {
-        title: 'Material lost in a lost position',
-        detail: `The position was already lost, so expected points fell only ${pct}%, but the move gives up at least two pawns' worth of material.`,
+        title: tr('boardView.gradeExplain.materialLostInALostPosition'),
+        detail: tr('boardView.gradeExplain.thePositionWasAlreadyLostSo', { value: pct }),
       }
     : null;
 }
@@ -128,63 +129,63 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
   switch (p.class) {
     case 'forced':
       return {
-        title: 'Forced move precedence',
-        detail: `Only ${pos?.legal_moves ?? 1} legal move existed in this position, overriding loss-band grading.`,
+        title: tr('boardView.gradeExplain.forcedMovePrecedence'),
+        detail: tr('boardView.gradeExplain.onlyLegalMoveExistedInThis', { value: pos?.legal_moves ?? 1 }),
       };
     case 'book':
       return {
-        title: 'Opening book rule',
-        detail: 'The move stays in known opening positions, overriding loss-band grading.',
+        title: tr('boardView.gradeExplain.openingBookRule'),
+        detail: tr('boardView.gradeExplain.theMoveReachesAKnownOpening'),
       };
     case 'brilliant': {
       const cost = p.sacrificed_material;
       const offer = cost && cost > 0
-        ? `The opponent could accept the offer and gain ${cost} pawn${cost === 1 ? '' : 's'} in material.`
-        : 'The move offers material.';
+        ? tn('boardView.gradeExplain.offer', cost)
+        : tr('boardView.gradeExplain.theMoveOffersMaterial');
       return {
-        title: 'Sound sacrifice (Brilliant rule)',
-        detail: `${offer} The engine rates the move best or nearly best, and the position stays playable.`,
+        title: tr('boardView.gradeExplain.soundSacrificeBrilliantRule'),
+        detail: tr('boardView.gradeExplain.theEngineRatesTheMoveBest', { value: offer }),
       };
     }
     case 'great':
       return {
-        title: 'Critical / only-good-move rule',
-        detail: 'Within 2.0% EP of best, and critical: the alternatives drop significantly or cross an outcome band, or the move punishes a big mistake by the opponent.',
+        title: tr('boardView.gradeExplain.criticalOnlyGoodMoveRule'),
+        detail: tr('boardView.gradeExplain.within20EPOfBest'),
       };
     case 'miss':
       return {
-        title: 'Missed opportunity',
-        detail: `The opponent's error gave you a chance and the move let it go: ${pct}% expected-points loss (${rulesVersion}).`,
+        title: tr('boardView.gradeExplain.missedOpportunity'),
+        detail: tr('boardView.gradeExplain.theOpponentSErrorGaveYou', { value: pct, value2: rulesVersion }),
       };
     case 'best':
       return {
-        title: 'Engine top choice',
-        detail: `The engine's first choice, or a move it rates as good to within a tenth of a pawn (${pct}% expected-points loss).`,
+        title: tr('boardView.gradeExplain.engineTopChoice'),
+        detail: tr('boardView.gradeExplain.matchesTheEngineSFirstChoice', { value: pct }),
       };
     case 'excellent':
       return {
-        title: 'Loss band: Excellent (≤ 2.0% EP)',
-        detail: `Not the engine's top move, with expected-points loss of ${pct}% (≤ 2.0% threshold).`,
+        title: tr('boardView.gradeExplain.lossBandExcellent20EP'),
+        detail: tr('boardView.gradeExplain.notTheEngineSTopMove', { value: pct }),
       };
     case 'good':
       return {
-        title: 'Loss band: Good (2.0% – 5.0% EP)',
-        detail: `Expected-points loss of ${pct}% falls in the Good band (2.0%–5.0%).`,
+        title: tr('boardView.gradeExplain.lossBandGood205'),
+        detail: tr('boardView.gradeExplain.expectedPointsLossOfFallsIn', { value: pct }),
       };
     case 'inaccuracy':
       return {
-        title: 'Loss band: Inaccuracy (5.0% – 10.0% EP)',
-        detail: `Expected-points loss of ${pct}% falls in the Inaccuracy band (5.0%–10.0%).`,
+        title: tr('boardView.gradeExplain.lossBandInaccuracy5010'),
+        detail: tr('boardView.gradeExplain.expectedPointsLossOfFallsInMore', { value: pct }),
       };
     case 'mistake':
       return {
-        title: 'Loss band: Mistake (10.0% – 20.0% EP)',
-        detail: `Expected-points loss of ${pct}% falls in the Mistake band (10.0%–20.0%).`,
+        title: tr('boardView.gradeExplain.lossBandMistake10020'),
+        detail: tr('boardView.gradeExplain.expectedPointsLossOfFallsInMoreMore', { value: pct }),
       };
     case 'blunder':
       return {
         title: 'Loss band: Blunder (> 20.0% EP)',
-        detail: `Expected-points loss of ${pct}% exceeds the 20.0% mistake threshold, and the move costs material.`,
+        detail: tr('boardView.gradeExplain.expectedPointsLossOfExceedsThe', { value: pct }),
       };
   }
 }
@@ -239,7 +240,7 @@ export function explainGrade(
     analysisDepth: bundle.analysis.depth,
     sourceLabel: src.label,
     sourceDetail: src.detail,
-    cloudNote: isCloud(pos?.source) && positionDepth > bundle.analysis.depth ? `${src.label} evaluation, deeper than the rest of the analysis` : null,
+    cloudNote: isCloud(pos?.source) && positionDepth > bundle.analysis.depth ? tr('boardView.gradeExplain.evaluationDeeperThanTheRestOf', { value: src.label }) : null,
     boundary: p.boundary
       ? {
           lossPct: p.boundary.loss * 100,

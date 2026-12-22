@@ -102,11 +102,12 @@ function checkMatchesSelection(check: UpdateCheckResult | null, mode: UpdateMode
 }
 
 // Active jobs must remain visible and cancellable even if the selection changes.
-function selectedJob(status: UpdaterStatus | null, mode: UpdateMode, branch: string): UpdaterStatus['job'] | null {
+function selectedJob(status: UpdaterStatus | null, mode: UpdateMode, branch: string, channel: ReviewSettings['update_channel']): UpdaterStatus['job'] | null {
   if (!status) return null;
   const { job, last_check: check } = status;
   if (isUpdateJobActive(job.phase)) return job;
   if (job.mode !== mode) return null;
+  if (mode === 'releases' && (job.channel ?? 'stable') !== channel) return null;
   const target = job.target_label;
   if (mode === 'branch' && target && target !== branch && !target.startsWith(`${branch} @ `)) return null;
   if (mode === 'releases' && job.phase === 'ready_to_install' && check?.mode === mode &&
@@ -125,12 +126,12 @@ const phaseLabels: Partial<Record<UpdatePhase, string>> = {
   get launching() { return tr('updateSettings.launching'); },
 };
 
-function buildCardHtml(status: UpdaterStatus | null, checking: boolean, mode: UpdateMode, branch: string, error: string | null): string {
+function buildCardHtml(status: UpdaterStatus | null, checking: boolean, mode: UpdateMode, branch: string, error: string | null, channel: ReviewSettings['update_channel']): string {
   if (!status) {
     return `<p class="muted" role="status">${tr('updateSettings.readingInstalledVersion')}</p>`;
   }
   const b = status.build;
-  const phase = selectedJob(status, mode, branch)?.phase;
+  const phase = selectedJob(status, mode, branch, channel)?.phase;
   const active = checking || isUpdateJobActive(phase);
   const check = checkMatchesSelection(status.last_check, mode, branch) ? status.last_check : null;
 
@@ -203,6 +204,7 @@ function checkSummaryHtml(check: UpdateCheckResult | null, mode: UpdateMode, bra
     const r = check.release;
     const meta = [
       r.tag,
+      r.prerelease ? tr('updateSettings.prerelease') : null,
       formatDate(r.published_at),
       r.asset_name ? `${r.asset_name}${r.asset_size ? ` (${formatBytes(r.asset_size)})` : ''}` : null,
       r.checksum_url ? tr('updateSettings.sha256ChecksumAvailable') : null,
@@ -276,8 +278,14 @@ function jobHtml(job: UpdaterStatus['job'] | null): string {
 export function updaterSection(settings: ReviewSettings, view: UpdateSectionState): string {
   const mode = effectiveMode(settings);
   const branch = effectiveBranch(settings);
-  const status = view.status;
-  const job = selectedJob(status, mode, branch);
+  const channel = settings.update_channel ?? 'stable';
+  const previous = view.status?.last_check;
+  // Only surface a check made for this selection. A staged installer also retains
+  // its original channel even when a later check replaces last_check.
+  const status = view.status && previous?.mode === 'releases' && (previous.channel ?? 'stable') !== channel
+    ? { ...view.status, last_check: null } : view.status;
+  const prereleases = channel === 'prerelease';
+  const job = selectedJob(status, mode, branch, channel);
   const jobPhase = job?.phase ?? 'idle';
   const active = view.checking || isUpdateJobActive(jobPhase);
   const check = status?.last_check ?? null;
@@ -360,12 +368,17 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
   return `<section>
     <h3>${tr('settings.updates')}</h3>
     <p class="set-hint pad">${tr('updateSettings.updateOpenPlyWithoutManuallyReinstalling')}</p>
-    ${buildCardHtml(status, view.checking, mode, branch, view.error)}
+    ${buildCardHtml(status, view.checking, mode, branch, view.error, channel)}
     <div class="set-row is-stack">
       <div class="set-text"><span class="set-label">${tr('updateSettings.updateSource')}</span><span class="set-hint">${esc(modeHint)}</span></div>
       ${modeSeg}
     </div>
+    ${mode === 'releases' ? `<div class="set-row">
+      <div class="set-text"><span class="set-label">${tr('updateSettings.includePrereleases')}</span><span class="set-hint">${tr('updateSettings.prereleaseHelp')}</span></div>
+      <button class="switch" role="switch" aria-checked="${prereleases}" aria-label="${tr('updateSettings.includePrereleases')}" data-action="togglePrereleases" ${active ? 'disabled' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></button>
+    </div>` : ''}
     ${branchControls}
+    ${matchedCheck?.hidden_prerelease && !prereleases ? `<p class="set-hint pad" role="status">${tr('updateSettings.hiddenPrerelease', { tag: esc(matchedCheck.hidden_prerelease) })}</p>` : ''}
     ${matchedCheck ? `<p class="set-hint pad">${tr('updateSettings.lastChecked', { value: esc(formatDateTime(matchedCheck.checked_at_ms)) })}</p>` : ''}
     ${!active && jobPhase !== 'ready_to_install' ? checkSummaryHtml(check, mode, branch) : ''}
     ${!job && status?.job.phase === 'ready_to_install' ? `<p class="set-hint pad">${tr('updateSettings.aDifferentInstallerIsReady', { value: esc(status.job.target_label ?? tr('updateSettings.previousUpdate')) })}</p>` : ''}

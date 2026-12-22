@@ -1,3 +1,5 @@
+import { bindLabels, label } from '../i18n/labels';
+import { t as tr } from '../i18n';
 import type { AppSource, EditablePgn, PgnEditOutcome } from '../data/appTypes';
 
 /**
@@ -41,17 +43,18 @@ export class PgnEditDialog {
     this.dialog.innerHTML = `
       <form>
         <h2 id="libPgnTitle"></h2>
-        <p class="muted" id="libPgnHelp">Changing moves, clocks, time controls or ratings may clear saved analysis.</p>
-        <textarea spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="PGN text" aria-describedby="libPgnHelp"></textarea>
+        <p class="muted" id="libPgnHelp" ${label('libraryView.pgnEditDialog.changingMovesClocksTimeControlsOr')}></p>
+        <textarea spellcheck="false" autocapitalize="off" autocomplete="off" ${label('libraryView.import.pgnText', 'aria-label')} aria-describedby="libPgnHelp"></textarea>
         <p class="muted" role="status" hidden></p>
         <p class="modal-err" role="alert" hidden></p>
         <footer>
-          <button type="button" class="chip-btn" data-pgn="original" hidden>Download original</button>
-          <button type="button" class="chip-btn" data-pgn="download" disabled>Download PGN</button>
-          <button type="button" class="chip-btn" data-pgn="close">Close</button>
-          <button type="submit" class="btn-primary">Save PGN</button>
+          <button type="button" class="chip-btn" data-pgn="original" hidden ${label('libraryView.pgnEditDialog.downloadOriginal')}></button>
+          <button type="button" class="chip-btn" data-pgn="download" disabled ${label('libraryView.pgnEditDialog.downloadPGN')}></button>
+          <button type="button" class="chip-btn" data-pgn="close" ${label('settings.close')}></button>
+          <button type="submit" class="btn-primary" ${label('libraryView.pgnEditDialog.savePGN')}></button>
         </footer>
       </form>`;
+    bindLabels(this.dialog);
     this.title = this.dialog.querySelector('#libPgnTitle')!;
     this.text = this.dialog.querySelector('textarea')!;
     this.status = this.dialog.querySelector('[role="status"]')!;
@@ -84,9 +87,9 @@ export class PgnEditDialog {
     if (this.dialog.open) return;
     const game: { id: string; data: EditablePgn | null } = { id, data: null };
     this.game = game;
-    this.title.textContent = `Edit PGN · ${title}`;
+    this.title.textContent = tr('libraryView.pgnEditDialog.editPGN', { value: title });
     this.text.value = '';
-    this.show(this.status, 'Loading PGN…');
+    this.show(this.status, tr('libraryView.pgnEditDialog.loadingPGN'));
     this.show(this.error, '');
     this.renderControls();
     this.dialog.showModal();
@@ -132,7 +135,7 @@ export class PgnEditDialog {
     this.saving = true;
     this.renderControls();
     this.show(this.error, '');
-    this.show(this.status, 'Saving PGN…');
+    this.show(this.status, tr('libraryView.pgnEditDialog.savingPGN'));
     try {
       const outcome = await this.source.saveGamePgn(game.id, expected, pgn);
       game.data = { pgn, original_pgn: outcome.original_pgn };
@@ -161,10 +164,10 @@ export class PgnEditDialog {
 
 /** The status line after a save: what happened to the game's review. */
 export function savedMessage(outcome: PgnEditOutcome): string {
-  if (outcome.analysis_regraded) return 'PGN saved. The review was regraded with the corrected details.';
-  if (!outcome.analysis_invalidated) return 'PGN saved.';
+  if (outcome.analysis_regraded) return tr('libraryView.pgnEditDialog.pgnSavedTheReviewWasRegraded');
+  if (!outcome.analysis_invalidated) return tr('libraryView.pgnEditDialog.pgnSaved');
   const kept = Math.floor((outcome.preserved_plies ?? 0) / 2);
   return kept > 0
-    ? `PGN saved. Analyse the game again to refresh its review; the unchanged first ${kept === 1 ? 'move is' : `${kept} moves are`} not searched again.`
-    : 'PGN saved. Analyse the game again to refresh its review.';
+    ? kept === 1 ? tr('libraryView.pgnEditDialog.keptFirst') : tr('libraryView.pgnEditDialog.keptMoves', { count: kept })
+    : tr('libraryView.pgnEditDialog.pgnSavedAnalyseTheGameAgain');
 }

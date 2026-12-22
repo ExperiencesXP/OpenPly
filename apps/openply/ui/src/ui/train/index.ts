@@ -1,3 +1,4 @@
+import { onLocaleChange, t as tr } from '../../i18n';
 import type { Route } from '../../logic/router';
 import './today';
 import './puzzles';
@@ -20,12 +21,17 @@ export class TrainView {
     private readonly deps: TrainSectionDeps,
   ) {
     this.build();
+    onLocaleChange(() => {
+      this.host.querySelector('#trainTitle')!.textContent = tr('nav.train');
+      this.host.querySelector('.train-tabs')!.setAttribute('aria-label', tr('training.index.trainingSections'));
+      if (this.active) this.paintTabs();
+    });
   }
 
   private build(): void {
     this.host.innerHTML = `
-      <header class="view-head train-head"><div class="vh-title"><h1 id="trainTitle" tabindex="-1">Train</h1></div></header>
-      <nav class="train-tabs" aria-label="Training sections" role="tablist"></nav>
+      <header class="view-head train-head"><div class="vh-title"><h1 id="trainTitle" tabindex="-1">${tr('nav.train')}</h1></div></header>
+      <nav class="train-tabs" aria-label="${tr('training.index.trainingSections')}" role="tablist"></nav>
       <div class="train-body"></div>`;
     this.body = this.host.querySelector<HTMLElement>('.train-body') as HTMLElement;
     this.host.setAttribute('aria-labelledby', 'trainTitle');

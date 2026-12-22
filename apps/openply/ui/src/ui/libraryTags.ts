@@ -1,3 +1,5 @@
+import { bindLabels, label } from '../i18n/labels';
+import { t as tr } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import { formatLibraryCount, libraryTagKey } from '../logic/library';
 import { escapeHtml, icons } from './icons';
@@ -25,18 +27,19 @@ export class LibraryTagsDialog {
     this.dialog.innerHTML = `
       <form>
         <h2 id="libraryTagsTitle"></h2>
-        <div class="lib-tag-list" aria-label="Current tags"></div>
+        <div class="lib-tag-list" ${label('libraryView.libraryTags.currentTags', 'aria-label')}></div>
         <fieldset>
-          <label for="libraryTagName">Tag name</label>
+          <label for="libraryTagName" ${label('libraryView.libraryTags.tagName')}></label>
           <input id="libraryTagName" list="libraryTagOptions" type="text" autocomplete="off" required />
           <datalist id="libraryTagOptions"></datalist>
-          <button type="submit" class="chip-btn" value="add">Add tag</button>
-          <button type="submit" class="chip-btn" value="remove">Remove tag</button>
+          <button type="submit" class="chip-btn" value="add" ${label('libraryView.libraryTags.addTag')}></button>
+          <button type="submit" class="chip-btn" value="remove" ${label('libraryView.libraryTags.removeTag')}></button>
         </fieldset>
         <p class="muted" role="status" hidden></p>
         <p class="modal-err" role="alert" hidden></p>
-        <footer><button type="button" class="chip-btn" data-close>Done</button></footer>
+        <footer><button type="button" class="chip-btn" data-close ${label('coach.done')}></button></footer>
       </form>`;
+    bindLabels(this.dialog);
     this.controls = this.dialog.querySelector('fieldset')!;
     this.input = this.dialog.querySelector('#libraryTagName')!;
     this.current = this.dialog.querySelector('.lib-tag-list')!;
@@ -70,8 +73,8 @@ export class LibraryTagsDialog {
     const selection: Selection = { ids, single: title != null, tags: [] };
     this.selection = selection;
     this.dialog.querySelector('h2')!.textContent = title == null
-      ? `Tag ${formatLibraryCount(ids.length)}`
-      : `Tags · ${title}`;
+      ? tr('libraryView.libraryTags.tag', { value: formatLibraryCount(ids.length) })
+      : tr('libraryView.libraryTags.tags', { value: title });
     this.controls.querySelector<HTMLButtonElement>('[value="remove"]')!.hidden = selection.single;
     const options = this.dialog.querySelector('datalist')!;
     options.replaceChildren(...tags.map((tag) => {
@@ -81,7 +84,7 @@ export class LibraryTagsDialog {
     }));
     this.input.value = '';
     this.show(this.error, '');
-    this.show(this.status, selection.single ? 'Loading tags…' : '');
+    this.show(this.status, selection.single ? tr('libraryView.libraryTags.loadingTags') : '');
     this.controls.disabled = selection.single;
     this.current.replaceChildren();
     this.dialog.showModal();
@@ -107,8 +110,8 @@ export class LibraryTagsDialog {
 
   private renderTags(selection: Selection): void {
     this.current.innerHTML = selection.tags.length === 0
-      ? '<span class="muted">No tags</span>'
-      : selection.tags.map((tag) => `<button type="button" class="fchip" data-remove-tag="${escapeHtml(tag)}" aria-label="Remove tag ${escapeHtml(tag)}"><span>${escapeHtml(tag)}</span>${icons.close(12)}</button>`).join('');
+      ? `<span class="muted">${tr('libraryView.libraryTags.noTags')}</span>`
+      : selection.tags.map((tag) => `<button type="button" class="fchip" data-remove-tag="${escapeHtml(tag)}" aria-label="${tr('libraryView.libraryTags.removeTagMore', { value: escapeHtml(tag) })}"><span>${escapeHtml(tag)}</span>${icons.close(12)}</button>`).join('');
   }
 
   private show(element: HTMLElement, message: string): void {
@@ -125,7 +128,7 @@ export class LibraryTagsDialog {
     this.closeButton.disabled = true;
     this.current.querySelectorAll('button').forEach((button) => { button.disabled = true; });
     this.show(this.error, '');
-    this.show(this.status, 'Saving tags…');
+    this.show(this.status, tr('libraryView.libraryTags.savingTags'));
     try {
       await this.source.editLibraryTag(selection.ids, tag, add);
       const key = libraryTagKey(tag);
@@ -136,7 +139,7 @@ export class LibraryTagsDialog {
         this.renderTags(selection);
       }
       this.input.value = '';
-      this.show(this.status, add ? 'Tag added.' : 'Tag removed.');
+      this.show(this.status, add ? tr('libraryView.libraryTags.tagAdded') : tr('libraryView.libraryTags.tagRemoved'));
       this.onChanged();
     } catch (error) {
       this.show(this.status, '');

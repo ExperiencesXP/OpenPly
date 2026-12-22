@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 16;
 
 /// Shared with standalone puzzle stores, which can also open without the Library.
 pub const WOODPECKER_SCHEMA: &str = r#"
@@ -193,11 +193,18 @@ pub enum OwnerResult {
 /// How long a writer waits for the other process's lock before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Only an explicit import may restore a game the user removed from the Library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportMode {
+    Manual,
+    Automatic,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UpsertOutcome {
     Inserted,
-    /// Same game already stored, nothing new.
+    /// Already stored, or previously deleted and skipped by an automatic import.
     Duplicate,
     /// Same game already stored; missing fields (clocks, ratings, url, opening) were filled in.
     Updated,
@@ -694,6 +701,11 @@ impl Archive {
     /// Insert or merge a game. Dedupe matches on `id` and on every `alternate_ids` entry in both
     /// directions. On a match the stored record keeps its id and gains missing data.
     pub fn upsert_game(&self, game: &Game) -> Result<UpsertResult> {
+        self.import_game(game, ImportMode::Manual)
+    }
+
+    /// Keep the check for a previous deletion in the same transaction as the insert.
+    pub fn import_game(&self, game: &Game, mode: ImportMode) -> Result<UpsertResult> {
         // IMMEDIATE: this reads (dedupe) before it writes. A deferred transaction would fail with
         // SQLITE_BUSY_SNAPSHOT, without waiting, whenever another connection (the link host, the
         // practice store) committed in between.
@@ -701,7 +713,30 @@ impl Archive {
         let existing = self.find_existing(game)?;
         let result = match existing {
             None => {
-                let stored = normalize_for_insert(game);
+                let mut stored = normalize_for_insert(game);
+                if let Some(deleted) = self.deleted_identity(game)? {
+                    if mode == ImportMode::Automatic {
+                        return Ok(UpsertResult {
+                            game_id: deleted,
+                            outcome: UpsertOutcome::Duplicate,
+                        });
+                    }
+                    // Restore the old aliases too, so another source will recognise this copy.
+                    let mut aliases =
+                        tx.prepare("SELECT id FROM deleted_game_ids WHERE game_id = ?1")?;
+                    for alias in
+                        aliases.query_map([deleted.as_str()], |row| row.get::<_, String>(0))?
+                    {
+                        let alias = alias?;
+                        if alias != stored.id.as_str() && !stored.alternate_ids.contains(&alias) {
+                            stored.alternate_ids.push(alias);
+                        }
+                    }
+                    tx.execute(
+                        "DELETE FROM deleted_game_ids WHERE game_id = ?1",
+                        [deleted.as_str()],
+                    )?;
+                }
                 self.insert_game(&tx, &stored)?;
                 UpsertResult {
                     game_id: stored.id.clone(),
@@ -719,6 +754,14 @@ impl Archive {
                 } else {
                     merge_missing(&mut stored, game)
                 };
+                if !changed {
+                    tx.commit()?;
+                    return Ok(UpsertResult {
+                        game_id: id,
+                        outcome: UpsertOutcome::Duplicate,
+                    });
+                }
+                stored.updated_at = stored.updated_at.max(game.updated_at);
                 self.replace_row(&tx, &stored)?;
                 self.replace_tags(&tx, &stored)?;
                 self.replace_alternates(&tx, &stored)?;
@@ -737,11 +780,7 @@ impl Archive {
                 }
                 UpsertResult {
                     game_id: stored.id.clone(),
-                    outcome: if changed {
-                        UpsertOutcome::Updated
-                    } else {
-                        UpsertOutcome::Duplicate
-                    },
+                    outcome: UpsertOutcome::Updated,
                 }
             }
         };
@@ -1076,8 +1115,8 @@ impl Archive {
         Ok(())
     }
 
-    /// Remove games from the archive for good, with everything stored against them: alternate
-    /// ids, tags, evaluations, analyses, the original PGN, the review progress, the saved review
+    /// Remove games, retaining just their ids to prevent automatic re-import. This deletes
+    /// tags, evaluations, analyses, the original PGN, the review progress, the saved review
     /// positions and the decision-journal entries. Any id a game is known under is accepted; ids
     /// that match no game are skipped. Returns how many were deleted.
     pub fn delete_games(&self, ids: &[GameId]) -> Result<usize> {
@@ -1087,6 +1126,11 @@ impl Archive {
             let Some(primary) = self.resolve_id(id.as_str())? else {
                 continue;
             };
+            tx.execute(
+                "INSERT OR IGNORE INTO deleted_game_ids (id, game_id)
+                 SELECT ?1, ?1 UNION ALL SELECT alt_id, game_id FROM game_alt_ids WHERE game_id = ?1",
+                [primary.as_str()],
+            )?;
             tx.execute(
                 "DELETE FROM review_progress WHERE game_id = ?1",
                 [primary.as_str()],
@@ -1528,9 +1572,9 @@ impl Archive {
         self.conn.execute(
             "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled, is_owner)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(platform, username) DO UPDATE SET
-                 synced_until = excluded.synced_until,
-                 last_sync_at = excluded.last_sync_at,
+             ON CONFLICT(platform, username COLLATE NOCASE) DO UPDATE SET
+                 synced_until = COALESCE(excluded.synced_until, accounts.synced_until),
+                 last_sync_at = COALESCE(excluded.last_sync_at, accounts.last_sync_at),
                  enabled = excluded.enabled",
             rusqlite::params![
                 enum_text(&account.platform)?,
@@ -1552,7 +1596,7 @@ impl Archive {
         let checkpoint: Option<String> = self
             .conn
             .query_row(
-                "SELECT sync_checkpoint FROM accounts WHERE platform = ?1 AND username = ?2",
+                "SELECT sync_checkpoint FROM accounts WHERE platform = ?1 AND username = ?2 COLLATE NOCASE",
                 rusqlite::params![enum_text(&account.platform)?, account.username],
                 |row| row.get::<_, Option<String>>(0),
             )
@@ -1581,7 +1625,7 @@ impl Archive {
                      synced_until = COALESCE(MAX(synced_until, ?3), synced_until, ?3),
                      last_sync_at = ?4,
                      sync_checkpoint = ?5
-                 WHERE platform = ?1 AND username = ?2 AND sync_checkpoint IS ?6",
+                 WHERE platform = ?1 AND username = ?2 COLLATE NOCASE AND sync_checkpoint IS ?6",
                 rusqlite::params![
                     platform,
                     account.username,
@@ -1597,7 +1641,7 @@ impl Archive {
                      (platform, username, synced_until, last_sync_at, enabled, is_owner, sync_checkpoint)
                  SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
                  WHERE NOT EXISTS (
-                     SELECT 1 FROM accounts WHERE platform = ?1 AND lower(username) = lower(?2)
+                     SELECT 1 FROM accounts WHERE platform = ?1 AND username = ?2 COLLATE NOCASE
                  )",
                 rusqlite::params![
                     platform, account.username, account.synced_until, account.last_sync_at,
@@ -1616,7 +1660,7 @@ impl Archive {
     ) -> Result<()> {
         let changed = self.conn.execute(
             "UPDATE accounts SET is_owner = ?3
-             WHERE platform = ?1 AND lower(username) = lower(?2)",
+             WHERE platform = ?1 AND username = ?2 COLLATE NOCASE",
             rusqlite::params![enum_text(&platform)?, username, i64::from(is_owner)],
         )?;
         if changed == 0 {
@@ -1627,7 +1671,7 @@ impl Archive {
 
     pub fn remove_account(&self, platform: Platform, username: &str) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM accounts WHERE platform = ?1 AND username = ?2",
+            "DELETE FROM accounts WHERE platform = ?1 AND username = ?2 COLLATE NOCASE",
             rusqlite::params![enum_text(&platform)?, username],
         )?;
         Ok(())
@@ -2185,6 +2229,23 @@ impl Archive {
 
     /// Primary id the incoming game dedupes to, checking its own id then every alternate in
     /// both directions (`games.id`, `game_alt_ids.alt_id`).
+    /// Match the same incoming identities as find_existing. Do not infer extra matches
+    /// from undated move sequences shared by distinct games between the same players.
+    fn deleted_identity(&self, game: &Game) -> Result<Option<GameId>> {
+        let mut lookup = self
+            .conn
+            .prepare("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
+        for id in std::iter::once(&game.id.0).chain(&game.alternate_ids) {
+            if let Some(deleted) = lookup
+                .query_row([id], |row| row.get(0).map(GameId))
+                .optional()?
+            {
+                return Ok(Some(deleted));
+            }
+        }
+        Ok(None)
+    }
+
     fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
         if let Some(id) = self.resolve_id(game.id.as_str())? {
             return Ok(Some(id));
@@ -2430,6 +2491,55 @@ fn deepest_per_position(positions: Vec<PositionEval>) -> Vec<PositionEval> {
     best
 }
 
+/// Keep the spelling of the first link and combine progress across its case variants.
+/// An unfinished Lichess game may be known to just one of the concurrent scans.
+fn merge_account_variants(tx: &Transaction<'_>) -> Result<()> {
+    let mut statement = tx.prepare(
+        "SELECT MIN(rowid), MAX(synced_until), MAX(last_sync_at), MAX(enabled), MAX(is_owner),
+                json_group_array(sync_checkpoint) FILTER (WHERE sync_checkpoint IS NOT NULL)
+         FROM accounts GROUP BY platform, username COLLATE NOCASE HAVING COUNT(*) > 1",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let checkpoints: Vec<String> = serde_json::from_str(&row.get::<_, String>(5)?)?;
+        let mut merged: Option<AccountSyncCheckpoint> = None;
+        for json in checkpoints {
+            let Ok(next) = serde_json::from_str::<AccountSyncCheckpoint>(&json) else {
+                // A corrupt checkpoint must not prevent startup. Fall back to a full scan.
+                merged = None;
+                break;
+            };
+            if let Some(current) = &mut merged {
+                current.through_ms = current.through_ms.max(next.through_ms);
+                current.pending_game_ids.extend(next.pending_game_ids);
+            } else {
+                merged = Some(next);
+            }
+        }
+        tx.execute(
+            "UPDATE accounts SET synced_until = ?2, last_sync_at = ?3, enabled = ?4,
+             is_owner = ?5, sync_checkpoint = ?6 WHERE rowid = ?1",
+            rusqlite::params![
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, bool>(3)?,
+                row.get::<_, bool>(4)?,
+                merged
+                    .map(|checkpoint| serde_json::to_string(&checkpoint))
+                    .transpose()?
+            ],
+        )?;
+    }
+    tx.execute_batch(
+        "DELETE FROM accounts WHERE rowid NOT IN
+             (SELECT MIN(rowid) FROM accounts GROUP BY platform, username COLLATE NOCASE);
+         CREATE UNIQUE INDEX IF NOT EXISTS accounts_identity
+             ON accounts(platform, username COLLATE NOCASE);",
+    )?;
+    Ok(())
+}
+
 fn migrate(conn: &Connection) -> Result<()> {
     let schema_version = |conn: &Connection| -> Result<i64> {
         let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -2536,6 +2646,17 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 14 {
             tx.execute_batch(WOODPECKER_SCHEMA)?;
+        }
+        if found < 15 && table_exists(&tx, "accounts")? {
+            merge_account_variants(&tx)?;
+        }
+        if found < 16 {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS deleted_game_ids (
+                    id TEXT PRIMARY KEY NOT NULL, game_id TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS deleted_game_lookup ON deleted_game_ids(game_id);",
+            )?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
@@ -2704,12 +2825,6 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     );
     if tags != stored.tags {
         stored.tags = tags;
-        changed = true;
-    }
-
-    let updated_at = stored.updated_at.max(incoming.updated_at);
-    if updated_at != stored.updated_at {
-        stored.updated_at = updated_at;
         changed = true;
     }
 

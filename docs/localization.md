@@ -3,7 +3,7 @@
 Choose **Settings → Appearance → Language**. The selector lists languages by their own names.
 System default uses the language of the active regional locale, such as Spanish for `es-MX`.
 Unsupported languages use English. The explicit choice is saved locally in `openply.language`.
-Changing it refreshes the navigation, settings, review summary, Coach and Insights without
+Changing it refreshes the navigation, Library, Import, settings, review summary, Coach and Insights without
 closing the game. Number and date formats continue to follow the regional locale.
 
 ## Add a catalog

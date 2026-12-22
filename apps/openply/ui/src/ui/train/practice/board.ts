@@ -1,3 +1,4 @@
+import { t as tr } from '../../../i18n';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { Chess } from 'chess.js';
@@ -71,8 +72,8 @@ export class PracticeBoard {
     }
     const color = pending.color === 'w' ? 'white' : 'black';
     const option = (piece: 'q' | 'r' | 'b' | 'n', name: string) =>
-      `<button class="promo-opt" data-practice-promo="${piece}" aria-label="Promote to ${name}"><span class="promo-piece cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
-    layer.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-label="Choose a promotion piece">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+      `<button class="promo-opt" data-practice-promo="${piece}" aria-label="${tr(`training.promotion.${piece}`)}"><span class="promo-piece cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
+    layer.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-label="${tr('training.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
   }
 
   private choosePromotion = (event: Event): void => {

@@ -532,6 +532,82 @@ fn an_opponent_sync_colour_hint_does_not_make_the_game_the_owners() {
 }
 
 #[test]
+fn automatic_imports_respect_deleted_aliases_until_manual_restore() {
+    use openply_core::archive::ImportMode;
+    let (dir, archive) = open_temp();
+    let mut original = game("chesscom:42");
+    original.alternate_ids = vec!["pgn:local".into()];
+    archive.upsert_game(&original).unwrap();
+    drop(archive);
+    let path = dir.path().join("archive.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE deleted_game_ids; PRAGMA user_version = 15;")
+        .unwrap();
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(
+        archive.delete_games(&[GameId("pgn:local".into())]).unwrap(),
+        1
+    );
+    drop(archive);
+    let archive = Archive::open(&path).unwrap();
+    let alternate = game("pgn:local");
+    let mut other = game("pgn:new");
+    other.alternate_ids.push(original.id.0.clone());
+    for incoming in [&original, &alternate, &other] {
+        assert_eq!(
+            archive
+                .import_game(incoming, ImportMode::Automatic)
+                .unwrap()
+                .outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert!(archive.get_game(&incoming.id).unwrap().is_none());
+    }
+    assert_eq!(
+        archive.upsert_game(&alternate).unwrap().outcome,
+        UpsertOutcome::Inserted
+    );
+    assert_eq!(
+        archive.resolve_id(original.id.as_str()).unwrap(),
+        Some(alternate.id)
+    );
+    assert_ne!(
+        archive
+            .import_game(&original, ImportMode::Automatic)
+            .unwrap()
+            .outcome,
+        UpsertOutcome::Inserted
+    );
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+}
+
+#[test]
+fn a_failed_delete_does_not_leave_tombstones() {
+    let (dir, archive) = open_temp();
+    let stored = game("chesscom:retry");
+    archive.upsert_game(&stored).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("archive.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER stop_delete BEFORE DELETE ON games
+        BEGIN SELECT RAISE(FAIL, 'delete failed'); END;",
+    )
+    .unwrap();
+    assert!(
+        archive
+            .delete_games(std::slice::from_ref(&stored.id))
+            .is_err()
+    );
+    assert!(archive.get_game(&stored.id).unwrap().is_some());
+    let count: i64 = db
+        .query_row("SELECT COUNT(*) FROM deleted_game_ids", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
 fn delete_games_removes_the_games_and_what_is_stored_against_them() {
     let (_dir, archive) = open_temp();
     let keep = game("chesscom:keep");
@@ -707,6 +783,44 @@ fn newer_schema_is_rejected() {
         }
         other => panic!("unexpected error: {other}"),
     }
+}
+
+#[test]
+fn a_new_import_timestamp_alone_does_not_write_to_the_archive() {
+    let (dir, archive) = open_temp();
+    let mut incoming = game("chesscom:repeat");
+    archive.upsert_game(&incoming).unwrap();
+    // data_version observes commits from the other connection, including rewrites of tags/ids.
+    let observer = rusqlite::Connection::open(dir.path().join("archive.sqlite")).unwrap();
+    let version = || {
+        observer
+            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = version();
+    for offset in [1, 2] {
+        incoming.updated_at = T0 + offset;
+        incoming.imported_at = T0 + offset;
+        assert_eq!(
+            archive.upsert_game(&incoming).unwrap().outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert_eq!(version(), before);
+    }
+    let stored = archive.get_game(&incoming.id).unwrap().unwrap();
+    assert_eq!(stored.updated_at, T0);
+    assert_eq!(stored.imported_at, T0);
+
+    incoming.tags.push("new".into());
+    assert_eq!(
+        archive.upsert_game(&incoming).unwrap().outcome,
+        UpsertOutcome::Updated
+    );
+    assert_eq!(
+        archive.get_game(&incoming.id).unwrap().unwrap().updated_at,
+        T0 + 2
+    );
+    assert_ne!(version(), before);
 }
 
 #[test]
@@ -1452,6 +1566,57 @@ fn favourite_and_tags_persist_and_show_in_summaries() {
             .is_err()
     );
     assert!(archive.set_tags(&GameId("missing".into()), &[]).is_err());
+}
+
+#[test]
+fn v14_merges_case_variants_per_platform_and_keeps_pending_games() {
+    use openply_core::archive::AccountSyncCheckpoint;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v14.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            r#"
+        CREATE TABLE accounts (
+            platform TEXT NOT NULL, username TEXT NOT NULL, synced_until INTEGER,
+            last_sync_at INTEGER, enabled INTEGER NOT NULL, is_owner INTEGER NOT NULL,
+            sync_checkpoint TEXT, PRIMARY KEY (platform, username));
+        INSERT INTO accounts VALUES
+            ('lichess','Alice',10,40,0,1,'{"through_ms":10,"pending_game_ids":["Ab"]}'),
+            ('lichess','alice',20,30,1,0,'{"through_ms":20,"pending_game_ids":["aB"]}'),
+            ('lichess','ALICE',NULL,NULL,1,0,NULL),
+            ('chesscom','Alice',NULL,NULL,1,1,NULL);
+        PRAGMA user_version = 14;"#,
+        )
+        .unwrap();
+    let expected = AccountSyncCheckpoint {
+        through_ms: 20,
+        pending_game_ids: ["Ab".into(), "aB".into()].into(),
+    };
+    for _ in 0..2 {
+        let archive = Archive::open(&path).unwrap();
+        let accounts = archive.list_accounts().unwrap();
+        assert_eq!(accounts.len(), 2);
+        let mut account = accounts[1].clone();
+        assert_eq!(account.username, "Alice");
+        assert_eq!(account.synced_until, Some(20));
+        assert_eq!(account.last_sync_at, Some(40));
+        assert!(account.enabled && account.is_owner);
+        account.username = "aLiCe".into();
+        account.synced_until = None;
+        account.last_sync_at = None;
+        archive.upsert_account(&account).unwrap();
+        assert_eq!(archive.list_accounts().unwrap(), accounts);
+        assert_eq!(
+            archive.account_sync_checkpoint(&account).unwrap().as_ref(),
+            Some(&expected)
+        );
+    }
+    let archive = Archive::open(&path).unwrap();
+    archive.remove_account(Platform::Lichess, "alICE").unwrap();
+    let remaining = archive.list_accounts().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].platform, Platform::ChessCom);
 }
 
 #[test]

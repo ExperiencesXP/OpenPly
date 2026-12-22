@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { materialBalance } from '../data/chessutil';
 import type { Color, Player } from '../data/types';
 import { formatClock } from '../logic/clock';
@@ -32,8 +33,8 @@ function playerBar(s: AppState, color: Color, player: Player): string {
   const initial = (player.name[0] ?? '?').toUpperCase();
   const title = player.title ? `<span class="pl-title">${escapeHtml(player.title)}</span>` : '';
   const isMe = s.bundle?.game.user_color === color;
-  const sideLabel = color === 'w' ? 'White' : 'Black';
-  const selfBtn = `<button class="pl-self${isMe ? ' is-me' : ''}" data-action="markSelf" data-color="${color}" aria-pressed="${isMe}" title="${isMe ? `You played ${sideLabel}. Click to clear.` : `Mark ${sideLabel} as you`}">${isMe ? 'You' : 'Me?'}</button>`;
+  const sideLabel = color === 'w' ? tr('summary.white') : tr('summary.black');
+  const selfBtn = `<button class="pl-self${isMe ? ' is-me' : ''}" data-action="markSelf" data-color="${color}" aria-pressed="${isMe}" title="${isMe ? tr('boardView.panels.youPlayedClickToClear', { value: sideLabel }) : tr('boardView.panels.markAsYou', { value: sideLabel })}">${isMe ? tr('settings.you') : tr('boardView.panels.me')}</button>`;
   return `
     <span class="pl-avatar" style="--h:${hue(player.name)}" aria-hidden="true">${escapeHtml(initial)}</span>
     <span class="pl-id">
@@ -41,9 +42,9 @@ function playerBar(s: AppState, color: Color, player: Player): string {
       ${title}<span class="pl-name">${escapeHtml(player.name)}</span>
       ${player.rating ? `<span class="pl-rating">(${player.rating})</span>` : ''}
       ${selfBtn}
-      ${lead > 0 ? `<span class="pl-material" title="Material advantage">+${lead}</span>` : ''}
+      ${lead > 0 ? `<span class="pl-material" title="${tr('boardView.panels.materialAdvantage')}">+${lead}</span>` : ''}
     </span>
-    ${showClock ? `<span class="pl-clock${active ? ' is-active' : ''}${low ? ' is-low' : ''}" aria-label="Clock ${formatClock(clock)}">${formatClock(clock)}</span>` : ''}`;
+    ${showClock ? `<span class="pl-clock${active ? ' is-active' : ''}${low ? ' is-low' : ''}" aria-label="${tr('boardView.panels.clock', { value: formatClock(clock) })}">${formatClock(clock)}</span>` : ''}`;
 }
 
 /** Player bars above and below the board (top = opponent of the side at the bottom). */
@@ -83,7 +84,7 @@ export class EvalBar {
 
   constructor(private readonly el: HTMLElement) {
     el.setAttribute('role', 'meter');
-    el.setAttribute('aria-label', 'Evaluation');
+    el.setAttribute('aria-label', tr('summary.evaluation'));
     el.setAttribute('aria-valuemin', '0');
     el.setAttribute('aria-valuemax', '100');
     el.innerHTML = `<div class="eb-fill"></div><div class="eb-label"></div>`;
@@ -92,6 +93,7 @@ export class EvalBar {
   }
 
   update(s: AppState): void {
+    this.el.setAttribute('aria-label', tr('summary.evaluation'));
     const score = displayedScore(s);
     const orient = orientation(s);
     el_hide(this.el, score == null);

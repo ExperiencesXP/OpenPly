@@ -1,3 +1,5 @@
+import { bindLabels, label } from '../i18n/labels';
+import { t as tr, type MessageKey } from '../i18n';
 import { fitBoard, type BoardFit } from './boardFit';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
@@ -28,20 +30,20 @@ export interface BoardEditorOptions {
   validateRemote?(fen: string): Promise<string[]>;
 }
 
-const PALETTE: { color: EditorColor; role: EditorRole; name: string; cgRole: string; cgColor: string }[] = (
+const PALETTE: { color: EditorColor; role: EditorRole; name: MessageKey; cgRole: string; cgColor: string }[] = (
   [
-    ['w', 'p', 'White pawn', 'pawn', 'white'],
-    ['w', 'n', 'White knight', 'knight', 'white'],
-    ['w', 'b', 'White bishop', 'bishop', 'white'],
-    ['w', 'r', 'White rook', 'rook', 'white'],
-    ['w', 'q', 'White queen', 'queen', 'white'],
-    ['w', 'k', 'White king', 'king', 'white'],
-    ['b', 'p', 'Black pawn', 'pawn', 'black'],
-    ['b', 'n', 'Black knight', 'knight', 'black'],
-    ['b', 'b', 'Black bishop', 'bishop', 'black'],
-    ['b', 'r', 'Black rook', 'rook', 'black'],
-    ['b', 'q', 'Black queen', 'queen', 'black'],
-    ['b', 'k', 'Black king', 'king', 'black'],
+    ['w', 'p', 'boardView.boardEditor.whitePawn', 'pawn', 'white'],
+    ['w', 'n', 'boardView.boardEditor.whiteKnight', 'knight', 'white'],
+    ['w', 'b', 'boardView.boardEditor.whiteBishop', 'bishop', 'white'],
+    ['w', 'r', 'boardView.boardEditor.whiteRook', 'rook', 'white'],
+    ['w', 'q', 'boardView.boardEditor.whiteQueen', 'queen', 'white'],
+    ['w', 'k', 'boardView.boardEditor.whiteKing', 'king', 'white'],
+    ['b', 'p', 'boardView.boardEditor.blackPawn', 'pawn', 'black'],
+    ['b', 'n', 'boardView.boardEditor.blackKnight', 'knight', 'black'],
+    ['b', 'b', 'boardView.boardEditor.blackBishop', 'bishop', 'black'],
+    ['b', 'r', 'boardView.boardEditor.blackRook', 'rook', 'black'],
+    ['b', 'q', 'boardView.boardEditor.blackQueen', 'queen', 'black'],
+    ['b', 'k', 'boardView.boardEditor.blackKing', 'king', 'black'],
   ] as const
 ).map(([color, role, name, cgRole, cgColor]) => ({ color, role, name, cgRole, cgColor }));
 
@@ -49,11 +51,11 @@ function palettePiece(letter: string) {
   return PALETTE.find(p => (p.color === 'w' ? p.role.toUpperCase() : p.role) === letter);
 }
 
-const CASTLING_LABELS: { key: 'K' | 'Q' | 'k' | 'q'; text: string }[] = [
-  { key: 'K', text: 'White O-O' },
-  { key: 'Q', text: 'White O-O-O' },
-  { key: 'k', text: 'Black O-O' },
-  { key: 'q', text: 'Black O-O-O' },
+const CASTLING_LABELS: { key: 'K' | 'Q' | 'k' | 'q'; text: MessageKey }[] = [
+  { key: 'K', text: 'boardView.boardEditor.whiteOO' },
+  { key: 'Q', text: 'boardView.boardEditor.whiteOOO' },
+  { key: 'k', text: 'boardView.boardEditor.blackOO' },
+  { key: 'q', text: 'boardView.boardEditor.blackOOO' },
 ];
 
 /**
@@ -66,6 +68,7 @@ export class BoardEditor {
   private cg: Api | null = null;
   private fit: BoardFit | null = null;
   private dialog: HTMLDialogElement;
+  private readonly unbindLabels: () => void;
   private opener: HTMLElement | null = null;
   private recognition: Recognition | null = null;
   private request = 0;
@@ -78,6 +81,11 @@ export class BoardEditor {
     this.state = parseEditorFen(START_FEN) as EditorState;
     this.dialog = this.build();
     this.host.appendChild(this.dialog);
+    this.unbindLabels = bindLabels(this.dialog, () => {
+      this.dialog.setAttribute('aria-label', tr('boardView.boardEditor.editBoardPosition'));
+      delete this.$('#beEp').dataset['turn'];
+      if (this.dialog.open) this.refresh();
+    });
     this.dialog.addEventListener('click', (e) => this.onClick(e));
     this.dialog.addEventListener('change', (e) => this.onChange(e));
     this.dialog.addEventListener('cancel', (e) => {
@@ -106,14 +114,14 @@ export class BoardEditor {
   async importImage(file: File): Promise<void> {
     if (!this.dialog.open) this.open();
     const ticket = ++this.request;
-    this.$('#beStatus').textContent = 'Reading the board on this device…';
+    this.$('#beStatus').textContent = tr('boardView.boardEditor.readingTheBoardOnThisDevice');
     this.$('.be-body').inert = true;
     (this.$('#beApply') as HTMLButtonElement).disabled = true;
     try {
       const result = await recogniseImage(file);
       if (ticket === this.request) this.load(recognisedFen(result), result);
     } catch (error) {
-      if (ticket === this.request) this.$('#beStatus').textContent = error instanceof Error ? error.message : 'Could not read the board.';
+      if (ticket === this.request) this.$('#beStatus').textContent = error instanceof Error ? error.message : tr('boardView.boardEditor.couldNotReadTheBoard');
     } finally {
       if (ticket === this.request) {
         this.$('.be-body').inert = false;
@@ -133,6 +141,7 @@ export class BoardEditor {
     this.fit = null;
     this.cg?.destroy();
     this.cg = null;
+    this.unbindLabels();
     this.dialog.remove();
   }
 
@@ -141,14 +150,14 @@ export class BoardEditor {
   private build(): HTMLDialogElement {
     const dialog = document.createElement('dialog');
     dialog.className = 'be-dialog';
-    dialog.setAttribute('aria-label', 'Edit board position');
+    dialog.setAttribute('aria-label', tr('boardView.boardEditor.editBoardPosition'));
     dialog.tabIndex = -1;
     dialog.innerHTML = `
       <header class="modal-head">
         <span class="modal-ico" aria-hidden="true">${icons.edit(22)}</span>
-        <h2>Edit board</h2>
-        <button class="chip-btn" type="button" data-be="image" title="Choose a PNG or JPEG, drop it here or press Ctrl+V">From screenshot / paste image</button>
-        <button class="icon-btn be-close" type="button" data-be="close" aria-label="Close the board editor">${icons.close(20)}</button>
+        <h2 ${label('boardView.analysis.editBoard')}></h2>
+        <button class="chip-btn" type="button" data-be="image" ${label('boardView.boardEditor.chooseAPNGOrJPEGDrop', 'title')} ${label('boardView.analysis.fromScreenshotPasteImage')}></button>
+        <button class="icon-btn be-close" type="button" data-be="close" ${label('boardView.boardEditor.closeTheBoardEditor', 'aria-label')}>${icons.close(20)}</button>
       </header>
       <p class="be-hint" id="beStatus" role="status"></p>
       <div class="be-body">
@@ -157,43 +166,43 @@ export class BoardEditor {
             <div class="be-board" id="beBoard"></div>
             <div id="beFlags"></div>
           </div>
-          <div class="be-palette" role="group" aria-label="Piece palette">
+          <div class="be-palette" role="group" ${label('boardView.boardEditor.piecePalette', 'aria-label')}>
             ${PALETTE.map((p) => `
-              <button class="be-piece" type="button" data-color="${p.color}" data-role="${p.role}" aria-label="${p.name}" title="${p.name}">
+              <button class="be-piece" type="button" data-color="${p.color}" data-role="${p.role}" ${label(p.name, 'aria-label')} ${label(p.name, 'title')}>
                 <span class="cg-wrap"><piece class="${p.cgRole} ${p.cgColor}"></piece></span>
               </button>`).join('')}
           </div>
-          <p class="be-hint">Drag pieces onto the board; drag a piece off the board to remove it.</p>
+          <p class="be-hint" ${label('boardView.boardEditor.dragPiecesOntoTheBoardDrag')}></p>
         </div>
         <div class="be-side">
           <button type="button" class="chip-btn" data-be="rotate" hidden></button>
           <fieldset class="be-field">
-            <legend>Side to move</legend>
+            <legend ${label('boardView.boardEditor.sideToMove')}></legend>
             <div class="be-seg">
-              <label><input type="radio" name="beTurn" id="beTurnW" value="w"><span>White</span></label>
-              <label><input type="radio" name="beTurn" id="beTurnB" value="b"><span>Black</span></label>
+              <label><input type="radio" name="beTurn" id="beTurnW" value="w"><span ${label('summary.white')}></span></label>
+              <label><input type="radio" name="beTurn" id="beTurnB" value="b"><span ${label('summary.black')}></span></label>
             </div>
           </fieldset>
           <fieldset class="be-field">
-            <legend>Castling rights</legend>
+            <legend ${label('boardView.boardEditor.castlingRights')}></legend>
             <div class="be-castling">
-              ${CASTLING_LABELS.map((c) => `<label class="be-check"><input type="checkbox" data-castling="${c.key}"><span>${c.text}</span></label>`).join('')}
+              ${CASTLING_LABELS.map((c) => `<label class="be-check"><input type="checkbox" data-castling="${c.key}"><span ${label(c.text)}></span></label>`).join('')}
             </div>
           </fieldset>
           <div class="be-field">
-            <label for="beEp">En passant</label>
+            <label for="beEp" ${label('boardView.boardEditor.enPassant')}></label>
             <select id="beEp" aria-describedby="beEpHint"></select>
-            <span class="be-hint" id="beEpHint">The rank follows the side to move.</span>
+            <span class="be-hint" id="beEpHint" ${label('boardView.boardEditor.theRankFollowsTheSideTo')}></span>
           </div>
           <div class="be-counters">
-            <label for="beHalf">Halfmove clock <input type="number" id="beHalf" min="0" step="1"></label>
-            <label for="beFull">Fullmove number <input type="number" id="beFull" min="1" step="1"></label>
+            <label for="beHalf"><span ${label('boardView.boardEditor.halfmoveClock')}></span> <input type="number" id="beHalf" min="0" step="1"></label>
+            <label for="beFull"><span ${label('boardView.boardEditor.fullmoveNumber')}></span> <input type="number" id="beFull" min="1" step="1"></label>
           </div>
           <div class="be-fen">
             <label for="beFen">FEN</label>
             <div class="be-fen-row">
               <input id="beFen" readonly spellcheck="false" autocomplete="off">
-              <button class="chip-btn" type="button" data-be="copy"><span>Copy FEN</span></button>
+              <button class="chip-btn" type="button" data-be="copy"><span ${label('boardView.analysis.copyFEN')}></span></button>
             </div>
           </div>
           <div class="be-valid" id="beValid"></div>
@@ -201,13 +210,13 @@ export class BoardEditor {
       </div>
       <footer class="modal-foot be-foot">
         <div class="be-foot-group">
-          <button class="chip-btn" type="button" data-be="loadCurrent">Load current board</button>
-          <button class="chip-btn" type="button" data-be="start">Start position</button>
-          <button class="chip-btn" type="button" data-be="clear">Clear board</button>
+          <button class="chip-btn" type="button" data-be="loadCurrent" ${label('boardView.boardEditor.loadCurrentBoard')}></button>
+          <button class="chip-btn" type="button" data-be="start" ${label('summary.startPosition')}></button>
+          <button class="chip-btn" type="button" data-be="clear" ${label('boardView.boardEditor.clearBoard')}></button>
         </div>
         <div class="be-foot-group">
-          <button class="chip-btn" type="button" data-be="close">Cancel</button>
-          <button class="btn-primary" type="button" data-be="apply" id="beApply">Use this position</button>
+          <button class="chip-btn" type="button" data-be="close" ${label('modal.cancel')}></button>
+          <button class="btn-primary" type="button" data-be="apply" id="beApply" ${label('boardView.boardEditor.useThisPosition')}></button>
         </div>
       </footer>`;
     return dialog;
@@ -329,7 +338,7 @@ export class BoardEditor {
       input.checked = this.state.castling[right];
     }
     const select = this.$('#beEp') as HTMLSelectElement;
-    const wanted = ['<option value="">None</option>', ...epFilesForTurn(this.state).map((s) => `<option value="${s}">${s}</option>`)].join('');
+    const wanted = [`<option value="">${tr('summary.none')}</option>`, ...epFilesForTurn(this.state).map((s) => `<option value="${s}">${s}</option>`)].join('');
     if (select.dataset['turn'] !== this.state.turn) {
       select.innerHTML = wanted;
       select.dataset['turn'] = this.state.turn;
@@ -348,11 +357,11 @@ export class BoardEditor {
     const result = this.recognition;
     const rotate = this.$('[data-be="rotate"]');
     rotate.hidden = !result;
-    this.$('#beApply').textContent = result ? 'Analyse locally' : 'Use this position';
+    this.$('#beApply').textContent = result ? tr('boardView.boardEditor.analyseLocally') : tr('boardView.boardEditor.useThisPosition');
     const flags = this.$('#beFlags');
     flags.replaceChildren();
     if (!result) return;
-    rotate.textContent = `${result.flipped ? 'Black' : 'White'} at bottom · Switch sides`;
+    rotate.textContent = tr('boardView.boardEditor.atBottomSwitchSides', { value: result.flipped ? tr('summary.black') : tr('summary.white') });
     result.squares.forEach(({ uncertain, alternative }, i) => {
       if (!uncertain) return;
       const key = squareKey(i, result.flipped);
@@ -363,15 +372,15 @@ export class BoardEditor {
       flag.dataset['index'] = String(i);
       const frame = document.createElement('span');
       frame.style.gridArea = `${1 + Math.floor(i / 8)} / ${1 + i % 8}`;
-      flag.title = `Unsure about ${key}. ${piece ? 'Try ' + piece.name : 'Clear square'}`;
+      flag.title = tr('boardView.boardEditor.unsureAbout', { value: key, value2: piece ? `${tr('boardView.boardEditor.try')} ` + tr(piece.name) : tr('boardView.boardEditor.clearSquare') });
       flag.setAttribute('aria-label', flag.title);
       flag.textContent = alternative === '.' ? '×' : alternative;
       frame.append(flag);
       flags.append(frame);
     });
-    const advice = flags.childElementCount ? ' Click an amber label to try its suggestion, or drag a piece.' : '';
-    this.$('#beStatus').textContent = (result.fallback ? 'Using local templates. ' : '') +
-      'Check orientation, turn and castling rights.' + advice;
+    const advice = flags.childElementCount ? ` ${tr('boardView.boardEditor.clickAnAmberLabelToTry')}` : '';
+    this.$('#beStatus').textContent = (result.fallback ? `${tr('boardView.boardEditor.usingLocalTemplates')} ` : '') +
+      tr('boardView.boardEditor.checkOrientationTurnAndCastlingRights') + advice;
   }
 
   private correct(index: number): void {
@@ -405,7 +414,7 @@ export class BoardEditor {
     if (errors.length === 0) {
       box.className = 'be-valid is-ok';
       box.removeAttribute('role');
-      box.innerHTML = `${icons.check(16)}<span>Legal position</span>`;
+      box.innerHTML = `${icons.check(16)}<span>${tr('boardView.boardEditor.legalPosition')}</span>`;
     } else {
       box.className = 'be-valid is-bad';
       box.setAttribute('role', 'alert');
@@ -502,9 +511,9 @@ export class BoardEditor {
     const label = this.dialog.querySelector<HTMLElement>('[data-be="copy"] span');
     const done = (ok: boolean) => {
       if (!label) return;
-      label.textContent = ok ? 'Copied' : 'Press Ctrl+C';
+      label.textContent = ok ? tr('boardView.boardEditor.copied') : tr('boardView.boardEditor.pressCtrlC');
       setTimeout(() => {
-        if (label) label.textContent = 'Copy FEN';
+        if (label) label.textContent = tr('boardView.analysis.copyFEN');
       }, 1500);
     };
     if (navigator.clipboard?.writeText) {

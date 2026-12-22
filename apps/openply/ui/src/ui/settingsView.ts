@@ -142,6 +142,7 @@ export class SettingsView {
         key: () => JSON.stringify([
           this.update,
           st().update_mode,
+          st().update_channel,
           st().update_branch,
           st().update_check_on_startup,
           st().update_allow_unprotected,
@@ -299,6 +300,7 @@ export class SettingsView {
       <h3>${tr('engine.dialog')}</h3>
       <p class="set-hint pad">${tr('settings.enginePrivacy')}</p>
       ${status}
+      ${e?.configured_unavailable ? `<p class="set-msg is-warn" role="status">${icons.warn(15)}<span>${tr(e.path ? 'engine.sessionFallback' : 'engine.savedUnavailable')}</span></p>` : ''}
       ${e && !this.engineError && health === 'missing' ? `<div class="set-row is-stack"><div class="set-text">
         <span class="set-label">${tr('settings.setUpStockfish')}</span>
         <div data-engine-install="full">${this.deps.installHtml('full')}</div>
@@ -467,6 +469,11 @@ export class SettingsView {
         case 'dismissRestoreResult':
           void this.dismissRestoreResult();
           break;
+        case 'togglePrereleases': {
+          const enabled = this.deps.ctl.store.state.settings.update_channel === 'prerelease';
+          void this.saveUpdateSetting({ update_channel: enabled ? 'stable' : 'prerelease' }, tr('updateSettings.channelSaved'));
+          break;
+        }
         case 'setUpdateMode': {
           const mode = el.dataset['value'] === 'releases' ? 'releases' : 'branch';
           void this.saveUpdateMode(mode);

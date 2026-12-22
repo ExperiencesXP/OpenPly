@@ -62,7 +62,13 @@ pub enum Progress {
         total: usize,
     },
     /// A pass completed; the evals are complete at this pass's depth.
-    PassDone { pass: usize, evals: GameEvals },
+    PassDone {
+        pass: usize,
+        evals: GameEvals,
+        /// Original plies searched by this engine in this pass. The full result can also
+        /// contain seeds from other profiles, transpositions and derived forced moves.
+        searched: Vec<usize>,
+    },
 }
 
 pub type SearchFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -142,6 +148,7 @@ pub async fn analyse_game_with<E: GameEngine>(
     let (mut current, mut known) = init_from_seed(&meta, seed);
 
     for (pass_index, pass) in passes.iter().enumerate() {
+        let mut searched = Vec::new();
         let mut completed = 0usize;
         // Walk backwards (endgame -> opening) so position `i + 1` warms the engine's transposition
         // table immediately before position `i` is searched, and forced moves at `i` derive their
@@ -179,6 +186,7 @@ pub async fn analyse_game_with<E: GameEngine>(
                 &mut cancel,
             )
             .await?;
+            searched.push(index);
             remember_eval(&mut known, &meta[index].cache_key, &eval);
             current[index] = Some(eval);
             emit_position(&progress, pass_index, &mut completed, total);
@@ -193,6 +201,7 @@ pub async fn analyse_game_with<E: GameEngine>(
         let _ = progress.send(Progress::PassDone {
             pass: pass_index,
             evals: game_evals,
+            searched,
         });
     }
 
@@ -302,7 +311,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
         }
 
         if to_search.len() <= 1 {
-            for index in to_search.into_iter().rev() {
+            for &index in to_search.iter().rev() {
                 if *cancel.borrow() {
                     return Err(EngineError::Cancelled);
                 }
@@ -450,6 +459,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
             emit_position_atomic(&progress, pass_index, &completed, total);
         }
 
+        let mut searched = to_search;
         // Derive forced moves backwards so chains of consecutive forced moves resolve cleanly.
         for index in forced.into_iter().rev() {
             if *cancel.borrow() {
@@ -467,6 +477,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                     &mut cancel,
                 )
                 .await?;
+                searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 current[index] = Some(eval);
             }
@@ -482,6 +493,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
         let _ = progress.send(Progress::PassDone {
             pass: pass_index,
             evals: game_evals,
+            searched,
         });
     }
 
@@ -1320,6 +1332,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_actual_searches_are_reported_with_mixed_profile_seeds() {
+        let game = game_with(&[("e4", "e2e4"), ("e5", "e7e5")], START_FEN);
+        let seed = [eval_at(START_FEN, 30, true)];
+        let passes = [Pass {
+            limit: SearchLimit::Depth(12),
+            multipv: 1,
+        }];
+        for workers in [1, 2] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (_cancel_tx, cancel) = watch::channel(false);
+            let engines = (0..workers).map(|_| CountingEngine::new(0, 25)).collect();
+            let result =
+                analyse_game_parallel(engines, &profile(), &game, &passes, &seed, tx, cancel)
+                    .await
+                    .unwrap();
+            assert_eq!(result.positions[0].depth, 30);
+            let mut plies = Vec::new();
+            while let Ok(progress) = rx.try_recv() {
+                if let Progress::PassDone { searched, .. } = progress {
+                    plies.extend(searched);
+                }
+            }
+            plies.sort_unstable();
+            assert_eq!(plies, [1, 2]);
+        }
+    }
+
+    #[tokio::test]
     async fn forced_move_is_derived_without_an_engine_search() {
         // Black is in check from Rh1; White's king on g6 covers g7 and h7, leaving Kg8 as the
         // only legal move.
@@ -1555,12 +1595,14 @@ mod tests {
         };
         let a = Progress::PassDone {
             pass: 1,
+            searched: Vec::new(),
             evals: evals.clone(),
         };
         assert_eq!(
             a,
             Progress::PassDone {
                 pass: 1,
+                searched: Vec::new(),
                 evals: evals.clone()
             }
         );

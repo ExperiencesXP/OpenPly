@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { AppSource, EngineCompareSide, EngineComparison, EngineStatus } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import type { ReviewSettings } from '../data/types';
@@ -60,12 +61,12 @@ export function engineSideHtml(fen: string, side: EngineCompareSide): string {
   const bestSan = best ? playUci(fen, best)?.move.san ?? best : '—';
   const pv = line ? sanLine(fen, line.pv, 8) : [];
   const lineHtml = !line
-    ? '<p class="ec-pv ec-empty">No legal moves</p>'
-    : `<p class="ec-pv">${pv.length ? escapeHtml(pv.join(' ')) : 'No PV available'}</p>`;
+    ? `<p class="ec-pv ec-empty">${tr('boardView.engineCompare.noLegalMoves')}</p>`
+    : `<p class="ec-pv">${pv.length ? escapeHtml(pv.join(' ')) : tr('boardView.engineCompare.noPVAvailable')}</p>`;
   return `<article class="ec-side">
-    <header><h3>${escapeHtml(side.name || baseName(side.path) || 'Engine')}</h3><small title="${escapeHtml(side.path)}">${escapeHtml(side.path)}</small></header>
+    <header><h3>${escapeHtml(side.name || baseName(side.path) || tr('engine.fallbackName'))}</h3><small title="${escapeHtml(side.path)}">${escapeHtml(side.path)}</small></header>
     <strong class="ec-score">${score}</strong>
-    <dl><div><dt>Best</dt><dd>${escapeHtml(bestSan)}</dd></div></dl>
+    <dl><div><dt>${tr('class.best')}</dt><dd>${escapeHtml(bestSan)}</dd></div></dl>
     ${lineHtml}
   </article>`;
 }
@@ -209,13 +210,13 @@ export class EngineComparePanel {
     if (this.running || this.destroyed) return;
     const compare = this.deps.source.compareEngines;
     if (!compare) {
-      this.error = 'Engine comparison is available in the desktop app.';
+      this.error = tr('boardView.engineCompare.engineComparisonIsAvailableInThe');
       this.render();
       return;
     }
     const secondaryPath = this.secondaryPath();
     if (!secondaryPath) {
-      this.error = 'No comparison engine is configured. Add one in Settings → Engine.';
+      this.error = tr('boardView.engineCompare.noComparisonEngineIsConfiguredAdd');
       this.render();
       return;
     }
@@ -267,7 +268,7 @@ export class EngineComparePanel {
         this.result = null;
         this.summary = null;
       }
-      this.deps.toast(`Engine comparison failed: ${message}`);
+      this.deps.toast(tr('boardView.engineCompare.engineComparisonFailed', { value: message }));
     } finally {
       if (token === this.runToken && !this.destroyed) {
         this.running = false;
@@ -283,13 +284,13 @@ export class EngineComparePanel {
           const current = entry.fen === this.fen;
           return `<button type="button" class="ec-history-entry${current ? ' is-current' : ''}${entry.summary.material ? ' is-material' : ''}" data-ec="history" data-key="${escapeHtml(entry.key)}"${current ? ' aria-current="true"' : ''}>
             <span>${escapeHtml(entry.summary.headline)}</span>
-            <small>${escapeHtml(entry.aName)} vs ${escapeHtml(entry.bName)} · depth ${entry.depth}</small>
-            ${entry.summary.material ? '<b>Material</b>' : ''}
+            <small>${tr('boardView.engineCompare.vsDepth', { value: escapeHtml(entry.aName), value2: escapeHtml(entry.bName), value3: entry.depth })}</small>
+            ${entry.summary.material ? `<b>${tr('boardView.engineCompare.material')}</b>` : ''}
           </button>`;
         }).join('')}</div>`
-      : `<p class="ec-empty">${this.materialOnly && this.history.length ? 'No material comparisons yet.' : 'No comparisons yet.'}</p>`;
+      : `<p class="ec-empty">${this.materialOnly && this.history.length ? tr('boardView.engineCompare.noMaterialComparisonsYet') : tr('boardView.engineCompare.noComparisonsYet')}</p>`;
     return `<section class="ec-history">
-      <header><h3>History</h3><label><input type="checkbox" data-ec-material ${this.materialOnly ? 'checked' : ''}> Material only</label></header>
+      <header><h3>${tr('boardView.engineCompare.history')}</h3><label><input type="checkbox" data-ec-material ${this.materialOnly ? 'checked' : ''}> ${tr('boardView.engineCompare.materialOnly')}</label></header>
       ${list}
     </section>`;
   }
@@ -299,23 +300,23 @@ export class EngineComparePanel {
     this.host.hidden = !this.visible;
     const secondary = this.secondaryPath();
     const primaryPath = this.primary?.path ?? '';
-    const primaryName = this.primary?.name || (primaryPath ? baseName(primaryPath) : 'Configured engine');
+    const primaryName = this.primary?.name || (primaryPath ? baseName(primaryPath) : tr('boardView.engineCompare.configuredEngine'));
     const supported = typeof this.deps.source.compareEngines === 'function';
     const disabled = this.running || !secondary || !supported;
-    const primaryRow = `<div class="ec-engine-row"><span>Primary</span><b>${escapeHtml(primaryName)}</b>${primaryPath ? `<small>${escapeHtml(primaryPath)}</small>` : ''}</div>`;
+    const primaryRow = `<div class="ec-engine-row"><span>${tr('boardView.engineCompare.primary')}</span><b>${escapeHtml(primaryName)}</b>${primaryPath ? `<small>${escapeHtml(primaryPath)}</small>` : ''}</div>`;
     const secondaryRow = secondary
-      ? `<div class="ec-engine-row"><span>Comparison</span><b>${escapeHtml(baseName(secondary))}</b><small>${escapeHtml(secondary)}</small></div>`
-      : '<div class="ec-engine-row ec-missing"><span>Comparison</span><b>No comparison engine configured</b><button class="chip-btn" type="button" data-ec="settings">Open Settings</button></div>';
-    const unsupported = supported ? '' : '<p class="ec-hint">Engine comparison is available in the desktop app.</p>';
-    const status = this.running ? '<p class="ec-status" role="status">Analysing with both engines…</p>' : '';
+      ? `<div class="ec-engine-row"><span>${tr('boardView.engineCompare.comparison')}</span><b>${escapeHtml(baseName(secondary))}</b><small>${escapeHtml(secondary)}</small></div>`
+      : `<div class="ec-engine-row ec-missing"><span>${tr('boardView.engineCompare.comparison')}</span><b>${tr('boardView.engineCompare.noComparisonEngineConfigured')}</b><button class="chip-btn" type="button" data-ec="settings">${tr('boardView.engineCompare.openSettings')}</button></div>`;
+    const unsupported = supported ? '' : `<p class="ec-hint">${tr('boardView.engineCompare.engineComparisonIsAvailableInThe')}</p>`;
+    const status = this.running ? `<p class="ec-status" role="status">${tr('boardView.engineCompare.analysingWithBothEngines')}</p>` : '';
     const error = this.error ? `<p class="ec-error" role="alert">${escapeHtml(this.error)}</p>` : '';
     const results = this.result && this.summary
       ? `<div class="ec-results">${engineSideHtml(this.result.fen, this.result.a)}${engineSideHtml(this.result.fen, this.result.b)}</div>
          <div class="ec-verdict is-${this.summary.agreement}" role="status"><b>${escapeHtml(this.summary.headline)}</b><p>${escapeHtml(this.summary.detail)}</p></div>`
       : '';
-    this.host.innerHTML = `<header class="an-card-head ec-head"><h2>Engine comparison</h2><button class="icon-btn" type="button" data-ec="close" aria-label="Close engine comparison">${icons.close(18)}</button></header>
+    this.host.innerHTML = `<header class="an-card-head ec-head"><h2>${tr('boardView.engineCompare.engineComparison')}</h2><button class="icon-btn" type="button" data-ec="close" aria-label="${tr('boardView.engineCompare.closeEngineComparison')}">${icons.close(18)}</button></header>
       <div class="ec-engines">${primaryRow}${secondaryRow}</div>
-      <div class="ec-controls"><label>Depth <input type="number" data-ec-depth min="1" max="40" step="1" value="${this.depth}" ${this.running ? 'disabled' : ''}></label><button class="chip-btn" type="button" data-primary data-ec="compare" ${disabled ? 'disabled' : ''}>Compare</button></div>
+      <div class="ec-controls"><label>${tr('settings.depth')} <input type="number" data-ec-depth min="1" max="40" step="1" value="${this.depth}" ${this.running ? 'disabled' : ''}></label><button class="chip-btn" type="button" data-primary data-ec="compare" ${disabled ? 'disabled' : ''}>${tr('boardView.engineCompare.compare')}</button></div>
       ${unsupported}${status}${error}${results}${this.historyHtml()}`;
   }
 }

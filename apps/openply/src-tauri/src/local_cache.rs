@@ -29,7 +29,8 @@ const MAX_MEMORY_ENTRIES: usize = 16_384;
 /// Maximum ply persisted to SQLite L2 (`position_cache`). First 14 full moves cover opening
 /// repertoires and common transpositions without bloating the archive with unique endgames.
 const L2_MAX_PLY: usize = 28;
-const L2_PREFIX: &str = "local:";
+// Older rows may contain another engine's reused evaluations. Never trust their profile.
+const L2_PREFIX: &str = "local-v2:";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct CachedLocalEval {
@@ -182,6 +183,7 @@ impl LocalEvalCache {
         archive: &Arc<Mutex<Archive>>,
         profile_key: &str,
         positions: &[PositionEval],
+        searched: impl IntoIterator<Item = usize>,
         multipv: u16,
     ) {
         if profile_key.is_empty() || positions.is_empty() {
@@ -191,7 +193,10 @@ impl LocalEvalCache {
         let mut l2_writes: Vec<(String, serde_json::Value)> = Vec::new();
         {
             let mut store = self.memory.lock().unwrap_or_else(|e| e.into_inner());
-            for (ply, eval) in positions.iter().enumerate() {
+            for ply in searched {
+                let Some(eval) = positions.get(ply) else {
+                    continue;
+                };
                 if eval.lines.is_empty() || eval.depth == 0 {
                     continue;
                 }
@@ -263,7 +268,7 @@ mod tests {
             eval(&positions[1], 18, 3, Some(Backend::Desktop)),
         ];
 
-        cache.record(&archive, "sf:18:hash1", &computed, 3);
+        cache.record(&archive, "sf:18:hash1", &computed, 0..computed.len(), 3);
 
         // L1 hit with same profile and sufficient depth/multipv.
         let hits = cache.lookup(&archive, "sf:18:hash1", &positions, 18, 3);
@@ -297,13 +302,39 @@ mod tests {
     }
 
     #[test]
+    fn only_the_current_engines_searches_reach_either_cache() {
+        let (_dir, archive) = temp_archive();
+        let cache = LocalEvalCache::new();
+        let other = eval(START_FEN, 30, 3, Some(Backend::Desktop));
+        let fresh = eval(
+            "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+            18,
+            3,
+            Some(Backend::Desktop),
+        );
+        let fens = [other.fen.clone(), fresh.fen.clone()];
+        cache.record(&archive, "A", std::slice::from_ref(&other), [0], 3);
+        cache.record(&archive, "B", &[other.clone(), fresh.clone()], [1], 3);
+        for reader in [cache, LocalEvalCache::new()] {
+            assert_eq!(
+                reader.lookup(&archive, "A", &fens, 12, 3),
+                std::slice::from_ref(&other)
+            );
+            assert_eq!(
+                reader.lookup(&archive, "B", &fens, 12, 3),
+                std::slice::from_ref(&fresh)
+            );
+        }
+    }
+
+    #[test]
     fn cloud_evals_are_not_stored_in_the_local_cache() {
         let (_dir, archive) = temp_archive();
         let cache = LocalEvalCache::new();
         let positions = vec![START_FEN.to_string()];
         let cloud = vec![eval(START_FEN, 40, 3, Some(Backend::Lichess))];
 
-        cache.record(&archive, "sf:18:hash1", &cloud, 3);
+        cache.record(&archive, "sf:18:hash1", &cloud, [0], 3);
         assert!(
             cache
                 .lookup(&archive, "sf:18:hash1", &positions, 12, 1)
@@ -326,7 +357,7 @@ mod tests {
             .collect();
         evals.push(eval(fen, 18, 2, Some(Backend::Desktop)));
 
-        cache.record(&archive, "sf:18:hash1", &evals, 2);
+        cache.record(&archive, "sf:18:hash1", &evals, 0..evals.len(), 2);
 
         // Present in L1 memory.
         let positions = vec![fen.to_string()];
@@ -355,6 +386,7 @@ mod tests {
             &archive,
             "sf:18:hash1",
             &[eval(recorded_fen, 18, 3, Some(Backend::Desktop))],
+            [0],
             3,
         );
         let hits = cache.lookup(&archive, "sf:18:hash1", &[queried_fen.to_string()], 18, 3);

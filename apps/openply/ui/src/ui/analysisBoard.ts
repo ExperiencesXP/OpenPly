@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import type { DrawShape } from '@lichess-org/chessground/draw';
@@ -56,9 +57,9 @@ export class AnalysisBoard {
     if (needsPromotion(piece.type, piece.color, to)) {
       this.pending = { from, to, color: piece.color };
       const color = piece.color === 'w' ? 'white' : 'black';
-      const option = (p: string, name: string) =>
-        `<button data-promo="${p}" aria-label="Promote to ${name}"><span class="cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
-      this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-label="Choose a promotion piece">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+      const option = (p: 'q' | 'n' | 'b' | 'r', name: string) =>
+        `<button data-promo="${p}" aria-label="${tr(`boardView.promotion.${p}`)}"><span class="cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
+      this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-label="${tr('boardView.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
       return;
     }
     this.onMove(`${from}${to}`);
