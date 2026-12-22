@@ -108,7 +108,7 @@ jobs:
       - name: Install desktop dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf stockfish
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -128,7 +128,12 @@ jobs:
       - run: npx --prefix apps/openply/ui playwright install --with-deps --only-shell chromium
       - name: Accessibility audit (axe-core, keyboard focus, reduced motion; both themes)
         run: npm --prefix apps/openply/ui run a11y
-      - run: cargo test --workspace --locked
+      - name: Test the workspace with Stockfish
+        env:
+          OPENPLY_TEST_STOCKFISH: /usr/games/stockfish
+        run: |
+          test -x "$OPENPLY_TEST_STOCKFISH"
+          cargo test --workspace --locked
       - name: Package a .deb (debug) and check it
         working-directory: apps/openply/src-tauri
         env:

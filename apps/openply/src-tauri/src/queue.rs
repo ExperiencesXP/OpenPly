@@ -2740,20 +2740,20 @@ mod tests {
             )),
             "{events:?}"
         );
-        // One pass-done event per rung, the last one Complete. (The reported depth is the stored
-        // minimum, which the fixture's deeper seed evals raise, so assert on the passes.)
-        let passes: Vec<(usize, AnalysisPhase)> = pass_events(&events)
+        // A boundary or turning-point recheck can publish a second result for the final
+        // rung, depending on the engine's scores. It must not replace any ladder pass.
+        let passes: Vec<_> = pass_events(&events)
             .iter()
             .map(|event| (event.pass, event.status))
             .collect();
-        assert_eq!(
-            passes.iter().map(|(pass, _)| *pass).collect::<Vec<_>>(),
-            vec![0, 1, 2],
+        use AnalysisPhase::{Complete, Partial};
+        assert!(
+            matches!(
+                passes.as_slice(),
+                [(0, Partial), (1, Partial), (2, Complete)]
+                    | [(0, Partial), (1, Partial), (2, Complete), (2, Complete)]
+            ),
             "{events:?}"
-        );
-        assert_eq!(
-            passes.last().map(|(_, status)| *status),
-            Some(AnalysisPhase::Complete)
         );
         assert_eq!(lock(&state).active(), None);
     }
