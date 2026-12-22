@@ -861,6 +861,80 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_to_check_is_great_only_when_it_is_a_real_find() {
+        // The engine's choice in check with a runner-up 0.30 worse.
+        let reply = |legal_moves, king_move, other_king_reply| MoveFacts {
+            legal_moves,
+            in_check: true,
+            king_move,
+            other_king_reply,
+            is_engine_best: true,
+            engine_choice: true,
+            ep_second_best: Some(0.4),
+            ..facts(0.7, 0.7)
+        };
+        let class = |facts: &MoveFacts| classify(facts).class;
+        let with_gap = |facts: &MoveFacts, gap: f64| {
+            class(&MoveFacts {
+                ep_second_best: Some(facts.ep_before - gap),
+                ..facts.clone()
+            })
+        };
+
+        // With few replies one king square is no veto: the losing block was a choice too.
+        let sole_escape = reply(2, true, false);
+        assert_eq!(class(&sole_escape), MoveClass::Great);
+        // The same move among many blocks is routine, and so is one whose alternatives are unknown.
+        assert_eq!(class(&reply(4, true, false)), MoveClass::Best);
+        // Another king move lifts that, for a king step and for a block alike.
+        let (step, block) = (reply(4, true, true), reply(4, false, true));
+        assert_eq!(class(&step), MoveClass::Great);
+        assert_eq!(class(&block), MoveClass::Great);
+
+        // More than 0.20 is needed there, beyond the rounding slack.
+        for facts in [&step, &block] {
+            assert_eq!(with_gap(facts, 0.20), MoveClass::Best);
+            assert_eq!(with_gap(facts, 0.20 + EDGE_EPS / 2.0), MoveClass::Best);
+            assert_eq!(with_gap(facts, 0.20 + 1e-6), MoveClass::Great);
+        }
+        // A sole escape with few replies keeps the ordinary 0.10, inclusive of the slack.
+        let level = MoveFacts {
+            ep_before: 0.6,
+            ep_after: 0.6,
+            ..sole_escape.clone()
+        };
+        assert_eq!(with_gap(&level, 0.10), MoveClass::Great);
+        assert_eq!(with_gap(&level, 0.10 - EDGE_EPS / 2.0), MoveClass::Great);
+        assert_eq!(with_gap(&level, 0.10 - 1e-6), MoveClass::Best);
+
+        // A tie with the engine's choice does not lift the routine-evasion rule.
+        let tied = |facts: &MoveFacts| MoveFacts {
+            engine_choice: false,
+            ..facts.clone()
+        };
+        assert_eq!(class(&tied(&step)), MoveClass::Best);
+        assert_eq!(class(&tied(&sole_escape)), MoveClass::Great);
+
+        for facts in [&sole_escape, &step, &block] {
+            let unknown_second = MoveFacts {
+                ep_second_best: None,
+                ..facts.clone()
+            };
+            let recapture = MoveFacts {
+                recapture: true,
+                ..facts.clone()
+            };
+            let wins_a_piece = MoveFacts {
+                capture_gain: 3,
+                ..facts.clone()
+            };
+            for other in [unknown_second, recapture, wins_a_piece] {
+                assert_eq!(class(&other), MoveClass::Best, "{other:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_loss_near_a_cutoff_is_on_the_boundary_within_the_margin() {
         let t = GradeTuning::default();
         let on = |before: f64, after: f64, margin: f64| {

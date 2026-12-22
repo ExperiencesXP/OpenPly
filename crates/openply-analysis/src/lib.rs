@@ -1687,6 +1687,157 @@ mod tests {
     }
 
     #[test]
+    fn a_sole_king_escape_that_alone_saves_the_game_is_still_great() {
+        // The king has one square, but Re1 is legal too and loses the rook. Finding Kg2 is a
+        // choice, so the lack of a second king move must not veto Great by itself.
+        let analysis = one_move_analysis(
+            "8/7k/8/4R3/8/8/5P1P/3q2K1 w - - 0 1",
+            "Kg2",
+            "g1g2",
+            "e5e1",
+            "d1d5",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Great);
+    }
+
+    /// Grading 17 and the recorded causes read the same second pass over the game: one needs the
+    /// position after each move, the other the position before it and the reply. Both must survive
+    /// a regrade of an archive written under the old rules.
+    #[test]
+    fn a_stale_archive_gains_the_new_grades_and_the_blunder_cause_together() {
+        use openply_core::BlunderCause;
+        use openply_core::archive::Archive;
+
+        const BLUNDER: usize = 5;
+        const CRITICAL_REPLY: usize = 10;
+        const MATE: usize = 18;
+        let moves = [
+            ("e4", "e2e4"),
+            ("e5", "e7e5"),
+            ("d4", "d2d4"),
+            ("Nc6", "b8c6"),
+            ("d5", "d4d5"),
+            ("Nd4", "c6d4"),
+            ("c3", "c2c3"),
+            ("Nf6", "g8f6"),
+            ("cxd4", "c3d4"),
+            ("Bb4+", "f8b4"),
+            ("Nc3", "b1c3"),
+            ("h6", "h7h6"),
+            ("d6", "d5d6"),
+            ("Nh7", "f6h7"),
+            ("Qh5", "d1h5"),
+            ("a6", "a7a6"),
+            ("Bc4", "f1c4"),
+            ("a5", "a6a5"),
+            ("Qxf7#", "h5f7"),
+        ];
+        let game = game(&moves);
+        // Every move is the engine's own choice unless replaced below. Scores are side to move.
+        let mut positions: Vec<(u16, Vec<Line>)> = moves
+            .iter()
+            .enumerate()
+            .map(|(index, &(_, uci))| {
+                let white = match index {
+                    0..=5 => 0,
+                    6..=9 => 400,
+                    _ => 150,
+                };
+                let cp = if index % 2 == 0 { white } else { -white };
+                (20, vec![line(uci, cp, &[uci], 20)])
+            })
+            .collect();
+        positions.push((0, Vec::new()));
+        // 3...Nd4 runs into 4. c3 and the knight has no safe square.
+        positions[BLUNDER].1 = vec![line("g8f6", 0, &["g8f6"], 20)];
+        positions[BLUNDER + 1].1 = vec![line("c2c3", 400, &["c2c3", "g8f6", "c3d4", "f8b4"], 20)];
+        // Five legal replies to the check, Ke2 among them, and only one of them is good.
+        positions[CRITICAL_REPLY].1 = vec![
+            line("b1c3", 150, &["b1c3"], 20),
+            line("c1d2", -300, &["c1d2"], 20),
+        ];
+        positions[MATE].1 = vec![
+            Line {
+                score: Score::Mate(1),
+                ..line("h5f7", 0, &["h5f7"], 20)
+            },
+            line("c4f7", 100, &["c4f7"], 20),
+        ];
+        let evals = evals(&game, positions);
+
+        let mut facts = Vec::new();
+        let graded = grade_game_observed(
+            &game,
+            &evals,
+            &context(),
+            &options(),
+            &GradeTuning::default(),
+            0,
+            |seen| facts.push((seen.other_king_reply, seen.delivers_mate)),
+        )
+        .expect("graded");
+        // Each fact belongs to its own ply.
+        let marked = |pick: fn(&(bool, bool)) -> bool| {
+            (0..facts.len())
+                .filter(|index| pick(&facts[*index]))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marked(|fact| fact.0), [CRITICAL_REPLY]);
+        assert_eq!(marked(|fact| fact.1), [MATE]);
+
+        let check = |analysis: &GameAnalysis| {
+            assert_eq!(analysis.grading.rules_version, RULES_VERSION);
+            assert_eq!(analysis.plies[BLUNDER].class, MoveClass::Blunder);
+            assert_eq!(analysis.plies[CRITICAL_REPLY].class, MoveClass::Great);
+            assert_eq!(analysis.plies[MATE].class, MoveClass::Best);
+            let causes: Vec<_> = analysis
+                .plies
+                .iter()
+                .filter_map(|ply| Some((ply.ply, ply.blunder_cause?)))
+                .collect();
+            assert_eq!(causes, [(6, BlunderCause::TrappedPiece)]);
+        };
+        check(&graded);
+
+        // What an older build left behind: no Great for the reply and no named cause.
+        let mut stale = graded;
+        stale.grading.rules_version = "openply-grading-16".to_string();
+        stale.plies[CRITICAL_REPLY].class = MoveClass::Best;
+        stale.plies[BLUNDER].blunder_cause = Some(BlunderCause::Other);
+        let archive = Archive::open_in_memory().unwrap();
+        archive.upsert_game(&game).unwrap();
+        archive.put_evals_and_analysis(&evals, &stale).unwrap();
+
+        // Reading the cause again changes no grade and does not pass for a regrade.
+        let mut read = archive.get_analysis(&game.id, None).unwrap().unwrap();
+        assert!(cause::refresh_blunder_causes(&game, &mut read));
+        assert_eq!(
+            read.plies[BLUNDER].blunder_cause,
+            Some(BlunderCause::TrappedPiece)
+        );
+        assert_eq!(read.plies[CRITICAL_REPLY].class, MoveClass::Best);
+        let waiting = archive.list_stale_analyses(RULES_VERSION).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].has_evals);
+
+        let stored = archive.get_evals(&game.id, None).unwrap().unwrap();
+        let regraded = grade_game(&game, &stored, &context(), &options(), 1).expect("regraded");
+        archive.put_analysis(&regraded).unwrap();
+        let mut kept = archive.get_analysis(&game.id, None).unwrap().unwrap();
+        check(&kept);
+        assert!(
+            !cause::refresh_blunder_causes(&game, &mut kept),
+            "the stored cause is already the named one"
+        );
+        assert!(
+            archive
+                .list_stale_analyses(RULES_VERSION)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn an_obvious_free_piece_capture_is_best_not_great() {
         let analysis = one_move_analysis(
             "k7/8/8/3q4/2P5/8/8/4K3 w - - 0 1",
