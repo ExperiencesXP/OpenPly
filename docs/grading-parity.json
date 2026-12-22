@@ -1,5 +1,5 @@
 {
-  "commit": "e10e910f96758719e93ab7517fac9b78e42f36a9",
+  "commit": "458f0c4f3213ea30f8682ca7f6e7b3a0a831d995",
   "grading_inputs_modified": false,
   "rules_version": "openply-grading-16",
   "sha256": {
@@ -2867,7 +2867,7 @@
     {
       "case": "obf-heldout-006",
       "ply": 8,
-      "predicted": "excellent",
+      "predicted": "book",
       "san": "e6",
       "expected": "best",
       "source": "chesscom"
@@ -2875,7 +2875,7 @@
     {
       "case": "obf-heldout-006",
       "ply": 9,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nce2",
       "expected": "great",
       "source": "chesscom"
@@ -4147,7 +4147,7 @@
     {
       "case": "obf-heldout-008",
       "ply": 3,
-      "predicted": "inaccuracy",
+      "predicted": "book",
       "san": "c3",
       "expected": "book",
       "source": "chesscom"
@@ -6225,7 +6225,7 @@
     {
       "case": "obf-heldout-011",
       "ply": 7,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nf3",
       "expected": "book",
       "source": "chesscom"
@@ -8007,7 +8007,7 @@
     {
       "case": "obf-heldout-013",
       "ply": 8,
-      "predicted": "inaccuracy",
+      "predicted": "book",
       "san": "Bg7",
       "expected": "book",
       "source": "chesscom"
@@ -8015,7 +8015,7 @@
     {
       "case": "obf-heldout-013",
       "ply": 9,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nc3",
       "expected": "book",
       "source": "chesscom"
@@ -15143,7 +15143,7 @@
     {
       "case": "obf-heldout-025",
       "ply": 12,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Bd6",
       "expected": "book",
       "source": "chesscom"
@@ -23459,7 +23459,7 @@
     {
       "case": "obf-heldout-038",
       "ply": 3,
-      "predicted": "inaccuracy",
+      "predicted": "book",
       "san": "Nf3",
       "expected": "book",
       "source": "chesscom"
@@ -24381,7 +24381,7 @@
     {
       "case": "obf-heldout-039",
       "ply": 12,
-      "predicted": "book",
+      "predicted": "best",
       "san": "b5",
       "expected": "book",
       "source": "chesscom"
@@ -26009,7 +26009,7 @@
     {
       "case": "obf-heldout-041",
       "ply": 14,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nge7",
       "expected": "best",
       "source": "chesscom"
@@ -26677,7 +26677,7 @@
     {
       "case": "obf-heldout-042",
       "ply": 9,
-      "predicted": "book",
+      "predicted": "best",
       "san": "d4",
       "expected": "best",
       "source": "chesscom"
@@ -27535,7 +27535,7 @@
     {
       "case": "obf-heldout-043",
       "ply": 11,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Qd2",
       "expected": "best",
       "source": "chesscom"
@@ -28065,7 +28065,7 @@
     {
       "case": "obf-heldout-044",
       "ply": 17,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Qxc3",
       "expected": "best",
       "source": "chesscom"
@@ -28073,7 +28073,7 @@
     {
       "case": "obf-heldout-044",
       "ply": 18,
-      "predicted": "best",
+      "predicted": "book",
       "san": "dxc4",
       "expected": "best",
       "source": "chesscom"
@@ -28081,7 +28081,7 @@
     {
       "case": "obf-heldout-044",
       "ply": 19,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Qxc4",
       "expected": "best",
       "source": "chesscom"
@@ -28089,7 +28089,7 @@
     {
       "case": "obf-heldout-044",
       "ply": 20,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nc6",
       "expected": "best",
       "source": "chesscom"
@@ -32073,7 +32073,7 @@
     {
       "case": "obf-heldout-049",
       "ply": 14,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Nf6",
       "expected": "best",
       "source": "chesscom"
@@ -33173,7 +33173,7 @@
     {
       "case": "obf-heldout-051",
       "ply": 13,
-      "predicted": "book",
+      "predicted": "best",
       "san": "c4",
       "expected": "book",
       "source": "chesscom"
@@ -36941,7 +36941,7 @@
     {
       "case": "obf-heldout-058",
       "ply": 10,
-      "predicted": "book",
+      "predicted": "best",
       "san": "e6",
       "expected": "excellent",
       "source": "chesscom"
@@ -36973,7 +36973,7 @@
     {
       "case": "obf-heldout-058",
       "ply": 14,
-      "predicted": "book",
+      "predicted": "best",
       "san": "d6",
       "expected": "excellent",
       "source": "chesscom"
@@ -37401,7 +37401,7 @@
     {
       "case": "obf-heldout-059",
       "ply": 8,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nf6",
       "expected": "book",
       "source": "chesscom"
@@ -37425,7 +37425,7 @@
     {
       "case": "obf-heldout-059",
       "ply": 11,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Bd3",
       "expected": "book",
       "source": "chesscom"
@@ -38105,7 +38105,7 @@
     {
       "case": "obf-heldout-061",
       "ply": 11,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Bd3",
       "expected": "book",
       "source": "chesscom"
@@ -38121,7 +38121,7 @@
     {
       "case": "obf-heldout-061",
       "ply": 13,
-      "predicted": "best",
+      "predicted": "book",
       "san": "N1f3",
       "expected": "book",
       "source": "chesscom"
@@ -43209,7 +43209,7 @@
     {
       "case": "obf-heldout-070",
       "ply": 6,
-      "predicted": "book",
+      "predicted": "best",
       "san": "d5",
       "expected": "excellent",
       "source": "chesscom"
@@ -48577,7 +48577,7 @@
     {
       "case": "obf-heldout-079",
       "ply": 8,
-      "predicted": "best",
+      "predicted": "book",
       "san": "e6",
       "expected": "best",
       "source": "chesscom"
@@ -48585,7 +48585,7 @@
     {
       "case": "obf-heldout-079",
       "ply": 9,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nce2",
       "expected": "best",
       "source": "chesscom"
@@ -51295,7 +51295,7 @@
     {
       "case": "obf-heldout-082",
       "ply": 8,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nf6",
       "expected": "book",
       "source": "chesscom"
@@ -51319,7 +51319,7 @@
     {
       "case": "obf-heldout-082",
       "ply": 11,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Bd3",
       "expected": "book",
       "source": "chesscom"
@@ -51351,7 +51351,7 @@
     {
       "case": "obf-heldout-082",
       "ply": 15,
-      "predicted": "best",
+      "predicted": "book",
       "san": "O-O",
       "expected": "book",
       "source": "chesscom"
@@ -51359,7 +51359,7 @@
     {
       "case": "obf-heldout-082",
       "ply": 16,
-      "predicted": "best",
+      "predicted": "book",
       "san": "g5",
       "expected": "best",
       "source": "chesscom"
@@ -52257,7 +52257,7 @@
     {
       "case": "obf-heldout-084",
       "ply": 8,
-      "predicted": "best",
+      "predicted": "book",
       "san": "e6",
       "expected": "excellent",
       "source": "chesscom"
@@ -54283,7 +54283,7 @@
     {
       "case": "obf-heldout-087",
       "ply": 7,
-      "predicted": "book",
+      "predicted": "excellent",
       "san": "Nf3",
       "expected": "good",
       "source": "chesscom"
@@ -73779,7 +73779,7 @@
     {
       "case": "obf-heldout-123",
       "ply": 9,
-      "predicted": "book",
+      "predicted": "inaccuracy",
       "san": "exd4",
       "expected": "good",
       "source": "chesscom"
@@ -73827,7 +73827,7 @@
     {
       "case": "obf-heldout-123",
       "ply": 15,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Bd3",
       "expected": "excellent",
       "source": "chesscom"
@@ -73851,7 +73851,7 @@
     {
       "case": "obf-heldout-123",
       "ply": 18,
-      "predicted": "best",
+      "predicted": "book",
       "san": "O-O",
       "expected": "best",
       "source": "chesscom"
@@ -76743,7 +76743,7 @@
     {
       "case": "obf-heldout-127",
       "ply": 11,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nf3",
       "expected": "book",
       "source": "chesscom"
@@ -78981,7 +78981,7 @@
     {
       "case": "obf-heldout-130",
       "ply": 10,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Nc6",
       "expected": "best",
       "source": "chesscom"
@@ -82817,7 +82817,7 @@
     {
       "case": "obf-heldout-135",
       "ply": 12,
-      "predicted": "book",
+      "predicted": "best",
       "san": "O-O",
       "expected": "best",
       "source": "chesscom"
@@ -82833,7 +82833,7 @@
     {
       "case": "obf-heldout-135",
       "ply": 14,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Bxf4",
       "expected": "best",
       "source": "chesscom"
@@ -82841,7 +82841,7 @@
     {
       "case": "obf-heldout-135",
       "ply": 15,
-      "predicted": "best",
+      "predicted": "book",
       "san": "exf4",
       "expected": "best",
       "source": "chesscom"
@@ -84205,7 +84205,7 @@
     {
       "case": "obf-heldout-136",
       "ply": 9,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nxe4",
       "expected": "good",
       "source": "chesscom"
@@ -87547,7 +87547,7 @@
     {
       "case": "obf-heldout-142",
       "ply": 7,
-      "predicted": "book",
+      "predicted": "good",
       "san": "e3",
       "expected": "book",
       "source": "chesscom"
@@ -92561,7 +92561,7 @@
     {
       "case": "obf-heldout-150",
       "ply": 15,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Nxc6",
       "expected": "good",
       "source": "chesscom"
@@ -92569,7 +92569,7 @@
     {
       "case": "obf-heldout-150",
       "ply": 16,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Qxc6",
       "expected": "best",
       "source": "chesscom"
@@ -92577,7 +92577,7 @@
     {
       "case": "obf-heldout-150",
       "ply": 17,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Bd3",
       "expected": "best",
       "source": "chesscom"
@@ -94535,7 +94535,7 @@
     {
       "case": "obf-heldout-153",
       "ply": 5,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Nf3",
       "expected": "excellent",
       "source": "chesscom"
@@ -94567,7 +94567,7 @@
     {
       "case": "obf-heldout-153",
       "ply": 9,
-      "predicted": "book",
+      "predicted": "best",
       "san": "Bg2",
       "expected": "good",
       "source": "chesscom"
@@ -95905,7 +95905,7 @@
     {
       "case": "obf-heldout-155",
       "ply": 8,
-      "predicted": "good",
+      "predicted": "book",
       "san": "Bg4",
       "expected": "book",
       "source": "chesscom"
@@ -101405,7 +101405,7 @@
     {
       "case": "obf-heldout-162",
       "ply": 9,
-      "predicted": "book",
+      "predicted": "best",
       "san": "e3",
       "expected": "excellent",
       "source": "chesscom"
@@ -102395,7 +102395,7 @@
     {
       "case": "obf-heldout-163",
       "ply": 12,
-      "predicted": "book",
+      "predicted": "best",
       "san": "d6",
       "expected": "best",
       "source": "chesscom"
@@ -107189,7 +107189,7 @@
     {
       "case": "obf-heldout-169",
       "ply": 12,
-      "predicted": "mistake",
+      "predicted": "book",
       "san": "Bc5",
       "expected": "mistake",
       "source": "chesscom"
@@ -110281,7 +110281,7 @@
     {
       "case": "obf-heldout-174",
       "ply": 6,
-      "predicted": "best",
+      "predicted": "book",
       "san": "Bf5",
       "expected": "book",
       "source": "chesscom"
@@ -112091,7 +112091,7 @@
     {
       "case": "obf-heldout-177",
       "ply": 13,
-      "predicted": "best",
+      "predicted": "book",
       "san": "O-O",
       "expected": "book",
       "source": "chesscom"
@@ -113475,7 +113475,7 @@
     {
       "case": "obf-heldout-180",
       "ply": 9,
-      "predicted": "book",
+      "predicted": "inaccuracy",
       "san": "e4",
       "expected": "inaccuracy",
       "source": "chesscom"
@@ -120165,7 +120165,7 @@
     {
       "case": "obf-heldout-191",
       "ply": 13,
-      "predicted": "best",
+      "predicted": "book",
       "san": "O-O",
       "expected": "book",
       "source": "chesscom"
@@ -121404,7 +121404,7 @@
     }
   ],
   "combined": {
-    "matched": 10201,
+    "matched": 10209,
     "total": 15060,
     "classes": {
       "brilliant": {
@@ -121425,11 +121425,11 @@
       },
       "best": {
         "support": 5762,
-        "called": 6242,
-        "precision": 0.7556872797180391,
-        "recall": 0.8186393613328705,
-        "f1": 0.7859046984338554,
-        "overcalls_per_1000": 101.26162018592298
+        "called": 6230,
+        "precision": 0.7563402889245586,
+        "recall": 0.8177716070808747,
+        "f1": 0.7858572381587725,
+        "overcalls_per_1000": 100.79681274900399
       },
       "excellent": {
         "support": 2685,
@@ -121449,26 +121449,26 @@
       },
       "book": {
         "support": 1436,
-        "called": 1425,
-        "precision": 0.9480701754385965,
-        "recall": 0.9408077994428969,
-        "f1": 0.9444250262146103,
-        "overcalls_per_1000": 4.913678618857902
+        "called": 1439,
+        "precision": 0.9478804725503822,
+        "recall": 0.9498607242339833,
+        "f1": 0.9488695652173913,
+        "overcalls_per_1000": 4.9800796812749
       },
       "inaccuracy": {
         "support": 920,
-        "called": 1173,
-        "precision": 0.39045183290707586,
-        "recall": 0.49782608695652175,
-        "f1": 0.4376493072145246,
-        "overcalls_per_1000": 47.47675962815405
+        "called": 1172,
+        "precision": 0.3916382252559727,
+        "recall": 0.4989130434782609,
+        "f1": 0.43881453154875716,
+        "overcalls_per_1000": 47.343957503320055
       },
       "mistake": {
         "support": 1200,
-        "called": 1072,
-        "precision": 0.6473880597014925,
-        "recall": 0.5783333333333334,
-        "f1": 0.6109154929577465,
+        "called": 1071,
+        "precision": 0.6470588235294118,
+        "recall": 0.5775,
+        "f1": 0.6103038309114928,
         "overcalls_per_1000": 25.099601593625497
       },
       "miss": {
@@ -121513,10 +121513,10 @@
       "great": {
         "brilliant": 7,
         "great": 462,
-        "best": 253,
+        "best": 252,
         "excellent": 10,
         "good": 4,
-        "book": 1,
+        "book": 2,
         "inaccuracy": 3,
         "mistake": 1,
         "miss": 1,
@@ -121526,10 +121526,10 @@
       "best": {
         "brilliant": 17,
         "great": 134,
-        "best": 4717,
-        "excellent": 628,
+        "best": 4712,
+        "excellent": 627,
         "good": 171,
-        "book": 34,
+        "book": 40,
         "inaccuracy": 36,
         "mistake": 24,
         "miss": 1,
@@ -121539,10 +121539,10 @@
       "excellent": {
         "brilliant": 9,
         "great": 1,
-        "best": 911,
+        "best": 916,
         "excellent": 1223,
         "good": 337,
-        "book": 17,
+        "book": 12,
         "inaccuracy": 105,
         "mistake": 82,
         "miss": 0,
@@ -121552,11 +121552,11 @@
       "good": {
         "brilliant": 0,
         "great": 1,
-        "best": 205,
-        "excellent": 207,
+        "best": 204,
+        "excellent": 208,
         "good": 435,
-        "book": 10,
-        "inaccuracy": 267,
+        "book": 9,
+        "inaccuracy": 268,
         "mistake": 17,
         "miss": 8,
         "blunder": 0,
@@ -121565,11 +121565,11 @@
       "book": {
         "brilliant": 0,
         "great": 1,
-        "best": 65,
+        "best": 55,
         "excellent": 4,
         "good": 6,
-        "book": 1351,
-        "inaccuracy": 7,
+        "book": 1364,
+        "inaccuracy": 4,
         "mistake": 0,
         "miss": 0,
         "blunder": 1,
@@ -121581,8 +121581,8 @@
         "best": 52,
         "excellent": 43,
         "good": 226,
-        "book": 2,
-        "inaccuracy": 458,
+        "book": 1,
+        "inaccuracy": 459,
         "mistake": 109,
         "miss": 27,
         "blunder": 0,
@@ -121594,9 +121594,9 @@
         "best": 21,
         "excellent": 100,
         "good": 41,
-        "book": 2,
+        "book": 3,
         "inaccuracy": 246,
-        "mistake": 694,
+        "mistake": 693,
         "miss": 44,
         "blunder": 52,
         "forced": 0
@@ -121643,7 +121643,7 @@
     }
   },
   "heldout": {
-    "matched": 10071,
+    "matched": 10079,
     "total": 14904,
     "classes": {
       "brilliant": {
@@ -121664,11 +121664,11 @@
       },
       "best": {
         "support": 5718,
-        "called": 6187,
-        "precision": 0.7559398739292064,
-        "recall": 0.8179433368310598,
-        "f1": 0.7857202855942881,
-        "overcalls_per_1000": 101.31508319914117
+        "called": 6175,
+        "precision": 0.7565991902834008,
+        "recall": 0.8170689052116125,
+        "f1": 0.7856722441772471,
+        "overcalls_per_1000": 100.84541062801932
       },
       "excellent": {
         "support": 2670,
@@ -121688,26 +121688,26 @@
       },
       "book": {
         "support": 1429,
-        "called": 1418,
-        "precision": 0.9478138222849083,
-        "recall": 0.940517844646606,
-        "f1": 0.9441517386722866,
-        "overcalls_per_1000": 4.9651100375738055
+        "called": 1432,
+        "precision": 0.9476256983240223,
+        "recall": 0.9496151154653604,
+        "f1": 0.9486193638587906,
+        "overcalls_per_1000": 5.032206119162641
       },
       "inaccuracy": {
         "support": 916,
-        "called": 1169,
-        "precision": 0.3900769888793841,
-        "recall": 0.4978165938864629,
-        "f1": 0.437410071942446,
-        "overcalls_per_1000": 47.839506172839506
+        "called": 1168,
+        "precision": 0.3912671232876712,
+        "recall": 0.49890829694323147,
+        "f1": 0.43857965451055664,
+        "overcalls_per_1000": 47.70531400966183
       },
       "mistake": {
         "support": 1197,
-        "called": 1071,
-        "precision": 0.6470588235294118,
-        "recall": 0.5789473684210527,
-        "f1": 0.6111111111111112,
+        "called": 1070,
+        "precision": 0.6467289719626168,
+        "recall": 0.5781119465329991,
+        "f1": 0.6104984561093957,
         "overcalls_per_1000": 25.36231884057971
       },
       "miss": {
@@ -121752,10 +121752,10 @@
       "great": {
         "brilliant": 7,
         "great": 398,
-        "best": 242,
+        "best": 241,
         "excellent": 10,
         "good": 4,
-        "book": 1,
+        "book": 2,
         "inaccuracy": 3,
         "mistake": 1,
         "miss": 1,
@@ -121765,10 +121765,10 @@
       "best": {
         "brilliant": 17,
         "great": 131,
-        "best": 4677,
-        "excellent": 627,
+        "best": 4672,
+        "excellent": 626,
         "good": 171,
-        "book": 34,
+        "book": 40,
         "inaccuracy": 36,
         "mistake": 24,
         "miss": 1,
@@ -121778,10 +121778,10 @@
       "excellent": {
         "brilliant": 9,
         "great": 1,
-        "best": 908,
+        "best": 913,
         "excellent": 1211,
         "good": 337,
-        "book": 17,
+        "book": 12,
         "inaccuracy": 105,
         "mistake": 82,
         "miss": 0,
@@ -121791,11 +121791,11 @@
       "good": {
         "brilliant": 0,
         "great": 1,
-        "best": 204,
-        "excellent": 205,
+        "best": 203,
+        "excellent": 206,
         "good": 435,
-        "book": 10,
-        "inaccuracy": 266,
+        "book": 9,
+        "inaccuracy": 267,
         "mistake": 17,
         "miss": 8,
         "blunder": 0,
@@ -121804,11 +121804,11 @@
       "book": {
         "brilliant": 0,
         "great": 1,
-        "best": 65,
+        "best": 55,
         "excellent": 4,
         "good": 6,
-        "book": 1344,
-        "inaccuracy": 7,
+        "book": 1357,
+        "inaccuracy": 4,
         "mistake": 0,
         "miss": 0,
         "blunder": 1,
@@ -121820,8 +121820,8 @@
         "best": 52,
         "excellent": 42,
         "good": 225,
-        "book": 2,
-        "inaccuracy": 456,
+        "book": 1,
+        "inaccuracy": 457,
         "mistake": 109,
         "miss": 27,
         "blunder": 0,
@@ -121833,9 +121833,9 @@
         "best": 21,
         "excellent": 99,
         "good": 41,
-        "book": 2,
+        "book": 3,
         "inaccuracy": 245,
-        "mistake": 693,
+        "mistake": 692,
         "miss": 44,
         "blunder": 52,
         "forced": 0

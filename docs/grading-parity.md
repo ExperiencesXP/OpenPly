@@ -1,6 +1,6 @@
 # OpenPly move classification · Chess.com parity
 
-**10,071/14,904 Chess.com labels matched (67.6%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.5%, precision 84.1%). These games were never used to fit grading. A smaller hand-picked calibration sample matched 130/156 (game replay 48/62, Great/Best classifier test 82/94). These figures describe these samples only.
+**10,079/14,904 Chess.com labels matched (67.6%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.5%, precision 84.1%). These games were never used to fit grading. A smaller hand-picked calibration sample matched 130/156 (game replay 48/62, Great/Best classifier test 82/94). These figures describe these samples only.
 
 ## Held-out games
 
@@ -14,12 +14,12 @@ Over-calls count false positives per 1,000 labelled moves. A dash means the deno
 | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 239 | 226 | 84.1% | 79.5% | 81.7% | 2.42 |
 | Great | 667 | 540 | 73.7% | 59.7% | 65.9% | 9.53 |
-| Best | 5,718 | 6,187 | 75.6% | 81.8% | 78.6% | 101.32 |
+| Best | 5,718 | 6,175 | 75.7% | 81.7% | 78.6% | 100.85 |
 | Excellent | 2,670 | 2,215 | 54.7% | 45.4% | 49.6% | 67.36 |
 | Good | 1,146 | 1,229 | 35.4% | 38.0% | 36.6% | 53.27 |
-| Book | 1,429 | 1,418 | 94.8% | 94.1% | 94.4% | 4.97 |
-| Inaccuracy | 916 | 1,169 | 39.0% | 49.8% | 43.7% | 47.84 |
-| Mistake | 1,197 | 1,071 | 64.7% | 57.9% | 61.1% | 25.36 |
+| Book | 1,429 | 1,432 | 94.8% | 95.0% | 94.9% | 5.03 |
+| Inaccuracy | 916 | 1,168 | 39.1% | 49.9% | 43.9% | 47.71 |
+| Mistake | 1,197 | 1,070 | 64.7% | 57.8% | 61.0% | 25.36 |
 | Miss | 436 | 395 | 71.9% | 65.1% | 68.4% | 7.45 |
 | Blunder | 291 | 258 | 72.9% | 64.6% | 68.5% | 4.70 |
 | Forced | 195 | 196 | 99.5% | 100.0% | 99.7% | 0.07 |
@@ -31,13 +31,13 @@ Rows give Chess.com labels. Columns give OpenPly predictions.
 | Reference | Brilliant | Great | Best | Excellent | Good | Book | Inaccuracy | Mistake | Miss | Blunder | Forced |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 190 | 8 | 18 | 14 | 3 | 2 | 3 | 1 | 0 | 0 | 0 |
-| Great | 7 | 398 | 242 | 10 | 4 | 1 | 3 | 1 | 1 | 0 | 0 |
-| Best | 17 | 131 | 4677 | 627 | 171 | 34 | 36 | 24 | 1 | 0 | 0 |
-| Excellent | 9 | 1 | 908 | 1211 | 337 | 17 | 105 | 82 | 0 | 0 | 0 |
-| Good | 0 | 1 | 204 | 205 | 435 | 10 | 266 | 17 | 8 | 0 | 0 |
-| Book | 0 | 1 | 65 | 4 | 6 | 1344 | 7 | 0 | 0 | 1 | 1 |
-| Inaccuracy | 3 | 0 | 52 | 42 | 225 | 2 | 456 | 109 | 27 | 0 | 0 |
-| Mistake | 0 | 0 | 21 | 99 | 41 | 2 | 245 | 693 | 44 | 52 | 0 |
+| Great | 7 | 398 | 241 | 10 | 4 | 2 | 3 | 1 | 1 | 0 | 0 |
+| Best | 17 | 131 | 4672 | 626 | 171 | 40 | 36 | 24 | 1 | 0 | 0 |
+| Excellent | 9 | 1 | 913 | 1211 | 337 | 12 | 105 | 82 | 0 | 0 | 0 |
+| Good | 0 | 1 | 203 | 206 | 435 | 9 | 267 | 17 | 8 | 0 | 0 |
+| Book | 0 | 1 | 55 | 4 | 6 | 1357 | 4 | 0 | 0 | 1 | 1 |
+| Inaccuracy | 3 | 0 | 52 | 42 | 225 | 1 | 457 | 109 | 27 | 0 | 0 |
+| Mistake | 0 | 0 | 21 | 99 | 41 | 3 | 245 | 692 | 44 | 52 | 0 |
 | Miss | 0 | 0 | 0 | 3 | 7 | 2 | 44 | 79 | 284 | 17 | 0 |
 | Blunder | 0 | 0 | 0 | 0 | 0 | 4 | 4 | 65 | 30 | 188 | 0 |
 | Forced | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 195 |
@@ -76,7 +76,7 @@ Hand-picked reference games and a Great/Best classifier test that deliberately o
 
 ## Reproduction
 
-Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `e10e910f96758719e93ab7517fac9b78e42f36a9` (local grading input changes: no), rules `openply-grading-16`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
+Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `458f0c4f3213ea30f8682ca7f6e7b3a0a831d995` (local grading input changes: no), rules `openply-grading-16`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
 
 - **191 held-out games** · `{"backend": "desktop", "epCurveVersion": "1", "hashMb": 512, "id": "stockfish", "protocolVersion": 1, "threads": 1, "version": "18", "weightsHash": "a7345ce8c706c7e72ed5726d82065339"}`
 

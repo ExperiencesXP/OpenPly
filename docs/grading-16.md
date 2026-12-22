@@ -1,9 +1,10 @@
 # Grading-16: the loss curve, near ties, decided games and Book
 
 On the 191 held-out games, agreement with Chess.com rises from 63.7% to 67.6%
-(9,491 → 10,071 of 14,904 labels), scored once after the rules were frozen in
-`feat(analysis): freeze the openply-grading-16 rules`. Resampling whole games puts
-the gain between 3.3 and 4.5 points (95%). 152 games improve, 17 get worse.
+(9,491 → 10,079 of 14,904 labels). They were scored twice, each time after a commit that froze the
+rules: once for everything but the last Book change (10,071), once with it. Neither score was used
+to choose a setting. Resampling whole games puts
+the gain between 3.4 and 4.5 points (95%). 151 games improve, 17 get worse.
 
 | Class | F1, grading-15 | F1, grading-16 |
 | --- | ---: | ---: |
@@ -12,15 +13,15 @@ the gain between 3.3 and 4.5 points (95%). 152 games improve, 17 get worse.
 | Best | 75.8 | 78.6 |
 | Excellent | 47.6 | 49.6 |
 | Good | 34.5 | 36.6 |
-| Book | 88.7 | 94.4 |
-| Inaccuracy | 40.1 | 43.7 |
-| Mistake | 59.2 | 61.1 |
+| Book | 88.7 | 94.9 |
+| Inaccuracy | 40.1 | 43.9 |
+| Mistake | 59.2 | 61.0 |
 | Miss | 66.0 | 68.4 |
 | Blunder | 67.4 | 68.5 |
 | Forced | 99.7 | 99.7 |
 
 The gates from [grading-15](grading-15.md) hold: Blunder recall 62.5 → 64.6, Miss recall
-61.0 → 65.1, Inaccuracy F1 40.1 → 43.7. Brilliant finds 190 of 239 instead of 192.
+61.0 → 65.1, Inaccuracy F1 40.1 → 43.9. Brilliant finds 190 of 239 instead of 192.
 
 ## What changed
 
@@ -51,11 +52,26 @@ rule although it raised agreement, because one move of the calibration game then
 **Excellent is wider in a decided game.** From 0.85 expected points up, or 0.15 down, Excellent ends
 at 0.04 instead of 0.02.
 
-**Book follows tournament practice.** `master-book.txt` adds 14,648 positions that at least 50
+**Book is a move between two theory positions.** Chess.com labels a move Book only when the positions
+before and after it are both in its book. When a game transposes back into theory, the move that lands
+there gets an ordinary label and the next one is Book: in 814 development games none returns to Book
+after a single other move. Of 84 labels on positions reached from a move that was not Book, 25 are
+Book; of 108 on the same positions reached from a Book move, 91 are. Grading-15 looked at the
+position after the move alone.
+
+**Book follows tournament practice.** `master-book.txt` adds 21,535 positions that at least 35
 games in the [Lichess broadcasts dataset](https://huggingface.co/datasets/Lichess/tournament-chess-games)
-reach, and the list learned from reviews now only corrects what is left. On the 354 check
-games, with a list learned without them, Book recall rises from 81% to 94% while precision falls from 98% to 95%.
-Opening names, the explorer and the end of the opening phase do not use this file.
+reach, and the list learned from reviews now only corrects what is left. Opening names, the explorer
+and the end of the opening phase do not use this file. On the check games, with a list learned without
+them:
+
+| Book on the check games | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: |
+| grading-15 | 97.9% | 81.0% | 88.6 |
+| 50 games, position after the move only | 95.2% | 94.1% | 94.6 |
+| 50 games, both positions | 97.1% | 93.6% | 95.3 |
+| **35 games, both positions** | 95.3% | 95.4% | 95.4 |
+| 25 games, both positions | 93.8% | 96.9% | 95.3 |
 
 **Smaller settings.** The rating slope is 0.05 (0.035). A decided position blocks Great when the
 second move keeps 0.75 EP (0.70).
@@ -66,24 +82,24 @@ Removing one part from grading-16, on the 354 check games:
 
 | Without | Agreement | Mostly affects |
 | --- | ---: | --- |
-| nothing (grading-16) | 65.56% | |
-| near ties | 63.72% | Best |
-| the wider Excellent | 64.87% | Excellent |
-| the curve step | 65.15% | Mistake, Good, Excellent |
-| the Great setting | 65.56% | nothing measurable |
+| nothing (grading-16) | 65.70% | |
+| near ties | 63.85% | Best |
+| the wider Excellent | 65.01% | Excellent |
+| the curve step | 65.29% | Mistake, Good, Excellent |
+| the Great setting | 65.70% | nothing measurable |
 
 ## Samples
 
 | Sample | Use | Labels | grading-15 | grading-16 |
 | --- | --- | ---: | ---: | ---: |
-| 120 development games, Stockfish 18 depth 18 | fitting | 8,908 | 66.8% | 70.1% |
+| 120 development games, Stockfish 18 depth 18 | fitting | 8,908 | 66.8% | 70.2% |
 | 339 development games, archived depth-12 lines | fitting | 26,614 | 64.0% | 66.6% |
-| 354 development games, archived depth-12 lines | choosing and validation | 27,200 | 61.4% | 65.6% |
-| 191 held-out games | scored once | 14,904 | 63.7% | 67.6% |
+| 354 development games, archived depth-12 lines | choosing and validation | 27,200 | 61.4% | 65.7% |
+| 191 held-out games | scored twice | 14,904 | 63.7% | 67.6% |
 | Below 1500, development, 11 complete games | rating slope | 661 | 426 | 434 |
 | Below 1500, development, highlights only | rating slope | 160 | 97 | 91 |
-| Below 1500, reserved, 5 complete games | scored once | 617 | 406 | 417 |
-| Below 1500, reserved, highlights only | scored once | 58 | 37 | 33 |
+| Below 1500, reserved, 5 complete games | scored twice | 617 | 406 | 418 |
+| Below 1500, reserved, highlights only | scored twice | 58 | 37 | 33 |
 | Calibration game (763 / 670) | floor of 46 | 61 | 46 | 47 |
 
 - The 354 check games use a Book list learned without them in both columns. They were looked at
@@ -101,6 +117,10 @@ Removing one part from grading-16, on the 354 check games:
 - A step of 20% instead of 12%: better on part of the strong players' fitting games, a few labels
   lower below 1500.
 - Popularity in online games instead of tournament games for Book: a much weaker predictor.
+- Counting only games between players above 2300, or only games up to 2022, or weighting them more:
+  no fewer Book errors in five-fold cross-validation.
+- Growing Book as a tree from each move's share of its position: as good as the plain cutoff (about
+  525 against 515 to 532 errors), with much more machinery.
 - Removing rarely played named lines from Book: almost no effect.
 
 A throwaway gradient-boosted model on the same inputs reached 67.9% on the check games, against 63.3%
