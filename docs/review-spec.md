@@ -46,7 +46,7 @@ Top to bottom in the rail (landscape) or the page (portrait):
 | 5 | Game rating | Estimated performance rating per player, labelled "estimate", with the method one click away | R1 §2, R3 §10.6 |
 | 6 | Phase grades | Opening / middlegame / endgame, each shown as a class icon; hover shows the accuracy | R1 §2 |
 | 7 | Time card | Three numbers: when time pressure started (ply), points lost under 10 s, time spent on trivial moves. Hidden with a reason when the game has no clock data | R4 B.5 |
-| 8 | Key moments | Ordered list, each with its class icon, move and a 5-word gist; "Take the tour" starts the step-through at the first key move | R2 #16 |
+| 8 | Key moments | Ordered list, each with its class icon, move and a 5-word gist; "Take the tour" starts the step-through at the first key move and opens the key-moments guide (§2.3); "My moves" does so for the owner's moves when the settings stop at both sides. A note above the list says when the analysis is unfinished, running or partial | R2 #16 |
 | 9 | Opening report | Name + ECO, book depth (in moves), first deviation, first mistake at move N, eval when leaving theory | R2 rec 7 |
 | 10 | Expandable extras | Principles (8 rules in two phase groups, status and score per side, every violation a button to its ply; see `docs/principles.md`), conversion (winning positions kept, throws), "why the blunders happened" causes, tactics found and missed | R2 recs 3–6 |
 | 11 | Start review | Primary green button, pinned at the bottom of the rail (it is a control) | R1 §2 |
@@ -78,6 +78,14 @@ Brilliant, Great, Mistake, Miss and Blunder for both sides. Tricky, Inaccuracy a
 last Book move) are optional. A ply meeting several criteria is visited once. Clear all types to
 play through. Selecting a Summary row temporarily overrides both filters. The Tricky stop works
 independently of the display layer.
+
+The **key-moments guide** (`logic/guide.ts`, `ui/guideBar.ts`) shows the same stops as a list with the
+position in it. Its side buttons override the side setting until it closes; they never move the
+board. Everything in it is derived on each render from the current analysis, so a deeper pass changes
+the list in place; only the chosen side and the moments seen this session are state. It shows stored
+figures only: the mover's expected score before and after, and which move dropped the most (a tie at
+the displayed precision names every move that shares it). It is hidden, and counts nothing as seen,
+while grades are hidden.
 
 Grounding: R1 §8, R2 §2.6.
 

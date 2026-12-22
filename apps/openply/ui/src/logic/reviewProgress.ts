@@ -267,10 +267,12 @@ export function reviewProgressSummary(
   const examinedKeyMoments = keyPlies.filter((ply) => examinedSet.has(ply)).length;
   const variationsCount = progress?.examinedVariations.length ?? 0;
   const explanationsCount = progress?.examinedExplanations.length ?? 0;
-  const status = progress?.status === 'reviewed'
+  const nextUnexaminedPly = keyPlies.find((ply) => !examinedSet.has(ply)) ?? null;
+  // A review is stored as finished only with every key moment examined. One left over means that a
+  // later analysis pass found it, so the game is not presented as fully reviewed.
+  const status = progress?.status === 'reviewed' && nextUnexaminedPly === null
     ? 'reviewed'
     : deriveReviewStatus(keyPlies, [...examinedSet], progress?.examinedVariations ?? [], progress?.examinedExplanations ?? []);
-  const nextUnexaminedPly = keyPlies.find((ply) => !examinedSet.has(ply)) ?? null;
   return {
     status,
     examinedKeyMoments,

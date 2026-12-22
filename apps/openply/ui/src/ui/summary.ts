@@ -19,7 +19,9 @@ import {
 } from '../logic/insights';
 import { causeLabel } from '../logic/blunderCauses';
 import { practicePlan, practicePrompt } from '../logic/practicePlan';
-import { accuracyFor, trickyAt, reviewTargets } from '../state/selectors';
+import { accuracyFor, guideTargets, trickyAt, reviewTargets } from '../state/selectors';
+import { gameMoveLabel, guideNotice } from '../logic/guide';
+import { guideNoticeText } from './guideBar';
 import type { AppState } from '../state/store';
 import type { Controller } from '../state/actions';
 import { ClockStrip, EvalGraph } from './charts';
@@ -237,19 +239,28 @@ function practiceBlock(s: AppState): string {
     <ol class="practice-list">${rows}</ol>`);
 }
 
-function keyMomentsBlock(s: AppState): string {
+export function keyMomentsBlock(s: AppState): string {
   const km = keyMoments(s.bundle!.analysis);
   const stops = reviewTargets(s, null);
+  // The tour follows the settings. When those stop at both sides, the player's own moves are one press away.
+  const owner = s.bundle!.game.user_color;
+  const mine = owner && s.settings.highlight_key_moves_for === 'both' ? guideTargets(s, owner) : [];
+  const tour = (label: string, count: number, primary: boolean, side = '') =>
+    `<button class="chip-btn" data-action="tour"${side}${primary ? ' data-primary' : ''}>${icons.play(12)}<span>${label} · ${count}</span></button>`;
+  const ownTour = mine.length > 0 && mine.length < stops.length;
   const actionBtn = stops.length
-    ? `<button class="chip-btn" data-action="tour" data-primary>${icons.play(12)}<span>${tr('summary.takeTheTour')} · ${stops.length}</span></button>`
+    ? `<div class="km-actions">${ownTour ? tour(tr('guide.myMoments'), mine.length, true, ` data-side="${owner}"`) : ''}${tour(tr('summary.takeTheTour'), stops.length, !ownTour)}</div>`
     : '';
-  if (km.length === 0) return section(tr('summary.keyMoments'), `<p class="muted">${tr('summary.noKeyMoves')}</p>`, actionBtn);
+  const notice = guideNoticeText(guideNotice(s.bundle!, s.analysis?.status ?? null));
+  const note = notice ? `<p class="muted small km-note">${escapeHtml(notice)}</p>` : '';
+  if (km.length === 0) return section(tr('summary.keyMoments'), `<p class="muted">${notice ? tr('guide.noneSoFar') : tr('summary.noKeyMoves')}</p>${note}`, actionBtn);
   const examined = new Set(s.reviewProgress?.examinedPlies ?? []);
   const nextPly = km.find((k) => !examined.has(k.ply))?.ply ?? null;
   return section(
     tr('summary.keyMoments'),
-    `<ol class="km">${km
+    `${note}<ol class="km">${km
       .map((k) => {
+        const label = gameMoveLabel(s.bundle!, k);
         const done = examined.has(k.ply);
         const isNext = !done && k.ply === nextPly && s.reviewProgress?.status === 'in_review';
         const stateTag = done
@@ -257,7 +268,7 @@ function keyMomentsBlock(s: AppState): string {
           : isNext
             ? `<span class="km-state is-next" title="${tr('summary.resumeHere')}">${tr('summary.next')}</span>`
             : '';
-        return `<li><button class="km-row${done ? ' is-examined' : ''}${isNext ? ' is-next' : ''}" data-action="goto" data-ply="${k.ply}" data-review="1">${classBadge(k.cls, 22)}<span class="km-move">${escapeHtml(k.label)}</span><span class="km-gist">${escapeHtml(k.gist)}</span>${stateTag}${icons.chevronRight(16)}</button></li>`;
+        return `<li><button class="km-row${done ? ' is-examined' : ''}${isNext ? ' is-next' : ''}" data-action="goto" data-ply="${k.ply}" data-review="1">${classBadge(k.cls, 22)}<span class="km-move">${escapeHtml(label)}</span><span class="km-gist">${escapeHtml(k.gist)}</span>${stateTag}${icons.chevronRight(16)}</button></li>`;
       })
       .join('')}</ol>`,
     actionBtn,
@@ -372,6 +383,7 @@ export class SummaryView {
       s.bundle.game.user_color,
       s.settings.theme,
       analysisRev(s.bundle.analysis),
+      guideNotice(s.bundle, s.analysis?.status ?? null),
       s.bundle.game.origin,
       s.bundle.repertoire_deviation,
       s.personal?.gameId === s.gameId ? s.personal?.loadedAt : null,

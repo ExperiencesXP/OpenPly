@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { FixtureSource } from '../data/fixtureSource';
 import { PreviewSource } from '../data/previewSource';
 import {
   clearReviewProgress,
@@ -141,5 +142,21 @@ describe('resumable review sessions', () => {
     expect(queryFromFilters(f, 0).review_status).toBe('in_review');
     expect(activeFilterCount(f)).toBe(1);
     expect(filterChips(f)).toEqual([{ label: 'In review', clear: 'reviewStatus' }]);
+  });
+});
+
+describe('a review finished before a deeper pass', () => {
+  it('reopens a finished review when a later pass finds another key moment', async () => {
+    const b = await new FixtureSource().getBundle('game-1');
+    const done = markReviewComplete(null, 'game-1', b.analysis, 1);
+    expect(reviewProgressSummary(b.analysis, done).status).toBe('reviewed');
+    b.analysis.plies[29]!.class = 'mistake';
+    expect(reviewProgressSummary(b.analysis, done)).toMatchObject({ status: 'in_review', nextUnexaminedPly: 30 });
+    const again = recordExaminedPosition(done, 'game-1', b.analysis, 30, { now: 2 });
+    expect(reviewProgressSummary(b.analysis, again).status).toBe('reviewed');
+    // A moment that disappears does not reopen it.
+    b.analysis.plies[29]!.class = 'good';
+    b.analysis.plies[7]!.class = 'good';
+    expect(reviewProgressSummary(b.analysis, done).status).toBe('reviewed');
   });
 });

@@ -1,4 +1,5 @@
 import { navTargets } from '../logic/nav';
+import { buildGuide, type GuideView } from '../logic/guide';
 import { trickyMove, type TrickyMove } from '../logic/risky';
 import { Chess } from 'chess.js';
 import { accuracyReports } from '../data/derive';
@@ -6,6 +7,7 @@ import { accuracyReportFor } from '../logic/accuracy';
 import { legalDests, playUci } from '../data/chessutil';
 import {
   retryEligible,
+  DEFAULT_PAUSE_TYPES,
   type AccuracyReport,
   type CoachNote,
   type Color,
@@ -118,8 +120,30 @@ export function trainingKey(gameId: string, ply: number): string {
 
 export function reviewTargets(s: AppState, filter = s.filter): number[] {
   if (!s.bundle || isSpoilerHidden(s)) return [];
+  if (!filter && s.guide) return guideTargets(s, s.guide.side);
   return navTargets(s.bundle.analysis, filter, s.settings.highlight_key_moves_for, s.bundle.game.user_color,
     s.settings.pause_on_move_types, s.bundle.positions);
+}
+
+/** The selected stop types on one side (null: both), whatever side the settings highlight. */
+export function guideTargets(s: AppState, side: Color | null): number[] {
+  if (!s.bundle || isSpoilerHidden(s)) return [];
+  return navTargets(s.bundle.analysis, null, side ? 'me' : 'both', side, s.settings.pause_on_move_types, s.bundle.positions);
+}
+
+/** The key-moments guide for the open game; null while it is closed or grades must stay hidden. */
+export function guideView(s: AppState): GuideView | null {
+  if (!s.bundle || !s.guide || s.screen !== 'review' || isSpoilerHidden(s)) return null;
+  return buildGuide({
+    bundle: s.bundle,
+    guide: s.guide,
+    targets: guideTargets(s, s.guide.side),
+    types: s.settings.pause_on_move_types ?? DEFAULT_PAUSE_TYPES,
+    examined: s.reviewProgress?.gameId === s.gameId ? s.reviewProgress.examinedPlies : [],
+    gradeChanges: s.gradeChanges,
+    liveStatus: s.analysis?.status ?? null,
+    ply: s.ply,
+  });
 }
 
 export function trickyAt(s: AppState, p: PlyAnalysis): TrickyMove | null {
