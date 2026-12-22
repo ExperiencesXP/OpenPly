@@ -317,7 +317,8 @@ chosen from chess.com's statement that the same eval costs a weaker player less 
 +2000 Elo experiment. The owner's 763 / 670 game is only a separate domain sanity check, never a
 fitting or model-selection set: it sits at 0.07-0.09 (44/61 there, 43/61 at 0-0.05, 42/61 at 0.06
 and 0.10, 40/61 at 0.12; `parity_sweep --grid rating_scale_per_100=...`). One game cannot validate
-the slope; that needs a corpus of 600-1200 rated games.
+the slope; that needs a corpus of 600-1200 rated games. One 475 / 455 review with Chess.com's own losses
+has since given 0.036-0.061 ([report](grading-16.md#more-reviews-found-afterwards)).
 `engine_cp_scale` (default 1) converts a local engine's centipawns to chess.com's; R9 §4.6 measured
 a slope of 1.68 on 4,251 tactical positions, but the parity plateau is flat from 0.6 to 1.3 and no
 default was justified.

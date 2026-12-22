@@ -182,15 +182,47 @@ By class on the held-out games, precision / recall / F1 in %:
   at while the rules were chosen. Only the held-out games are independent.
 - **Below 1500** the development games gain 21 labels and the reserved ones lose 18, so together it is a
   tie (992 → 995 of 1,496) and the development gain was partly luck. The losses are spread over
-  Inaccuracy, Excellent and Mistake. Nothing was changed after seeing them. The public reviews of
-  these games carry no evaluations, so the curve cannot be measured there, only assumed to be the
-  strong players' curve made flatter.
+  Inaccuracy, Excellent and Mistake. Nothing was changed after seeing them. The reviews of these games
+  carry no evaluations; a review found later does ([below](#more-reviews-found-afterwards)).
 - The counts below 1500 use fresh Stockfish 18 lines (250,000 nodes). On the original depth-18 lines the
   fitted version scored 434 + 91 (development) and 418 + 33 (reserved), against 426 + 97 and 406 + 37
   for grading-15. The reserved games were scored twice for that version and once for this one.
 - The held-out games come from strong players on accounts that post Brilliants.
 - The 354 check games use a Book list learned without them. They were looked at several times while the
   rules were developed. An empty cell was not measured.
+
+## More reviews found afterwards
+
+A second search of public repositories, after the rules were frozen, found 27 games that none of the
+samples above contain ([list](../tools/openply-parity/colab/later-reviews.csv)). No rule was changed for them.
+
+| Group | Games | Labels | grading-15 | grading-16 |
+| --- | ---: | ---: | ---: | ---: |
+| One complete review, 475 / 455 | 1 | 111 | 67 | 66 |
+| Marked moves, both players below 1500 | 16 | 93 | 50 | 48 |
+| Marked moves, a player at 1500 or above | 10 | 202 | 117 | 118 |
+| Together | 27 | 406 | 234 | 232 |
+
+That is a tie (−0.5 points, 95% interval −4.0 to +3.2). All 51 games below 1500, counting the ones the
+slope was chosen on, go from 1,088 to 1,109 of 1,700 (+1.2, −0.6 to +3.1): **no proven gain below 1500.**
+Except in the complete review only highlighted moves carry a label, so these counts say nothing about
+Best, Excellent and Good, or about moves we mark and Chess.com does not.
+
+**The rating slope holds.** The complete review comes from
+[SecondBoard](https://github.com/jonasyr/SecondBoard) and lists Chess.com's own loss for every move, the first we have
+found for weaker players. With those losses slopes from 0.045 to 0.06 fit about equally well (95% interval 0.036 to
+0.061) over its 55 ordinary moves. The 16 marked games agree: 48 of 93 labels at 0.045 and 0.05, 41 at 0.036, 43 at
+0.055. It is one game, so 0.05 stays an estimate.
+
+**Chess.com's scores changed scale.** That review was made by its newer Torch Human engine. Over 84
+positions its scores are about as large as Stockfish 18's (median ratio 1.0 from 1.5 to 6 pawns), while
+the scores in the big table are 1.2 to 2 times larger there. The conversion to Chess.com's centipawns still
+applies, because it is part of how the curve was measured, but scores from a new review must be read
+as Stockfish's, not as the table's.
+
+```sh
+python3 tools/openply-parity/tools/later_reviews.py --cache ~/.cache/openply/later --out ../later --curve
+```
 
 ## Tried and dropped
 

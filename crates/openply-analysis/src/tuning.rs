@@ -34,8 +34,9 @@ pub struct EpCurve {
     pub rating_ref: f64,
     /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's
     /// curve is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The
-    /// one number here that is ours: no public review of a weaker player shows evaluations. The 23
-    /// reviewed games between players rated 368 to 1207 accept 0.04 to 0.055 (`docs/grading-16.md`).
+    /// one number here that is not measured on the big table: it was chosen on 23 reviewed games
+    /// between players rated 368 to 1207. The one public review of weaker players (475 / 455) that
+    /// shows Chess.com's losses gives 0.036 to 0.061 (`docs/grading-16.md`).
     pub rating_scale_per_100: f64,
 }
 
