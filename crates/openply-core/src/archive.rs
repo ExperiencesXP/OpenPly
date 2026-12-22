@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::content_ids_for_game;
 use crate::{
-    Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin, GameResult, LinkedAccount,
-    Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
+    AccuracyReport, Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin,
+    GameResult, LinkedAccount, Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
@@ -648,12 +648,24 @@ const BEST_ANALYSIS_ORDER: &str = "(status = 'complete') DESC, depth DESC, profi
 const BEST_ANALYSIS_ORDER_A2: &str =
     "(a2.status = 'complete') DESC, a2.depth DESC, a2.profile_id ASC";
 
-/// Columns [`read_summary`] expects, in order (indexes 0..=18, then the analysis JSON and the
-/// owner side). `origin` is read from the stored game JSON so the list pays for no extra table.
+/// The few facts whole-archive queries need from the stored JSON, answered from the indexes
+/// [`ensure_summary_indexes`] builds so they never read the JSON itself (tens of kilobytes per
+/// game). SQLite only uses an indexed expression when the query spells it the same way, hence the
+/// shared constants, written for the aliases `an` (analyses) and `og` (games). `json_valid` keeps
+/// one unreadable row from failing the index, and with it the archive.
+const ACCURACY_SQL: &str =
+    "CASE WHEN json_valid(an.json) THEN json_extract(an.json, '$.accuracy') END";
+const RULES_VERSION_SQL: &str = "CASE WHEN json_valid(an.json) \
+    THEN COALESCE(json_extract(an.json, '$.grading.rules_version'), '') END";
+const ORIGIN_SQL: &str =
+    "CASE WHEN json_valid(og.game_json) THEN json_extract(og.game_json, '$.origin') END";
+
+/// Columns [`read_summary`] expects, in order (indexes 0..=17, then the origin, the analysis
+/// accuracy, the owner side, the review progress and the analysis depth).
 const SUMMARY_COLUMNS: &str = "g.id, g.platform, g.white_name, g.white_rating, g.white_title, \
     g.black_name, g.black_rating, g.black_title, g.user_color, g.result, g.speed, \
     g.time_control_raw, g.started_at, g.ply_count, g.opening_eco, g.opening_name, \
-    g.opening_book_plies, g.favourite, json_extract(g.game_json, '$.origin')";
+    g.opening_book_plies, g.favourite";
 
 impl Archive {
     /// Open (creating and migrating if needed) the archive at `path`. Enables WAL and a busy
@@ -668,6 +680,9 @@ impl Archive {
 
     fn from_connection(conn: Connection) -> Result<Archive> {
         conn.busy_timeout(BUSY_TIMEOUT)?;
+        // The per-game statements below are cached: compiling one, with the triggers it fires,
+        // costs more than running it, and imports and archive scans run them for every game.
+        conn.set_prepared_statement_cache_capacity(32);
         // `journal_mode` answers with a row; in-memory databases report "memory" instead of WAL.
         // Switching a new file to WAL while another process opens it can answer SQLITE_BUSY
         // without consulting the busy handler, so that one step is retried for the same budget.
@@ -689,6 +704,7 @@ impl Archive {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrate(&conn)?;
+        ensure_summary_indexes(&conn)?;
         Ok(Archive { conn })
     }
 
@@ -859,11 +875,8 @@ impl Archive {
     pub fn original_pgn(&self, id: &GameId) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT pgn FROM original_game_pgns WHERE game_id = ?1",
-                [id.as_str()],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT pgn FROM original_game_pgns WHERE game_id = ?1")?
+            .query_row([id.as_str()], |row| row.get(0))
             .optional()?)
     }
 
@@ -1006,27 +1019,23 @@ impl Archive {
     pub fn resolve_id(&self, any_id: &str) -> Result<Option<GameId>> {
         if let Some(id) = self
             .conn
-            .query_row("SELECT id FROM games WHERE id = ?1", [any_id], |row| {
-                row.get::<_, String>(0)
-            })
+            .prepare_cached("SELECT id FROM games WHERE id = ?1")?
+            .query_row([any_id], |row| row.get::<_, String>(0))
             .optional()?
         {
             return Ok(Some(GameId(id)));
         }
         let alt: Option<String> = self
             .conn
-            .query_row(
-                "SELECT game_id FROM game_alt_ids WHERE alt_id = ?1",
-                [any_id],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT game_id FROM game_alt_ids WHERE alt_id = ?1")?
+            .query_row([any_id], |row| row.get(0))
             .optional()?;
         Ok(alt.map(GameId))
     }
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
         let mut summaries = Vec::new();
-        self.for_each_listed(query, |row| {
+        self.for_each_listed(query, "", |row| {
             summaries.push(read_summary(row)?);
             Ok(())
         })?;
@@ -1040,10 +1049,10 @@ impl Archive {
         query: &GameQuery,
     ) -> Result<Vec<(GameSummary, GameRevision)>> {
         let mut listed = Vec::new();
-        self.for_each_listed(query, |row| {
+        self.for_each_listed(query, ", g.revision, an.revision", |row| {
             let revision = GameRevision {
-                game: row.get(24)?,
-                analysis: row.get(25)?,
+                game: row.get(25)?,
+                analysis: row.get(26)?,
             };
             listed.push((read_summary(row)?, revision));
             Ok(())
@@ -1051,19 +1060,25 @@ impl Archive {
         Ok(listed)
     }
 
+    /// `revisions` is the extra columns to select: they sit behind each row's JSON, so a list that
+    /// does not need them must not pay for walking past it.
     fn for_each_listed(
         &self,
         query: &GameQuery,
+        revisions: &str,
         mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<()>,
     ) -> Result<()> {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
-                    g.revision, an.revision
+            "SELECT {SUMMARY_COLUMNS},
+                    (SELECT {ORIGIN_SQL} FROM games og INDEXED BY idx_games_origin
+                     WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
+                    {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
+                    an.depth{revisions}
              FROM games g
-             LEFT JOIN analyses an ON an.rowid = (
-                 SELECT a2.rowid FROM analyses a2
+             LEFT JOIN analyses an INDEXED BY idx_analyses_summary ON an.game_id = g.id AND an.profile_id = (
+                 SELECT a2.profile_id FROM analyses a2
                  WHERE a2.game_id = g.id
                  ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
@@ -1083,6 +1098,21 @@ impl Archive {
             each(row)?;
         }
         Ok(())
+    }
+
+    /// Games whose stored record contains `placement` (the first field of a FEN), newest first.
+    ///
+    /// A cheap first pass for position lookups: every game that reaches the board is included, but
+    /// the text may also come from elsewhere in the record, and side to move, castling and en
+    /// passant are not compared, so the caller still has to match the positions. Every importer
+    /// stores FENs in canonical form; pass the placement of a normalised FEN.
+    pub fn games_containing_placement(&self, placement: &str) -> Result<Vec<GameId>> {
+        let order = order_clause(GameSort::NewestFirst);
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT g.id FROM games g WHERE instr(g.game_json, ?1) > 0 ORDER BY {order}"
+        ))?;
+        let ids = statement.query_map([placement], |row| Ok(GameId(row.get(0)?)))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
@@ -1161,6 +1191,17 @@ impl Archive {
             self.replace_row(conn, &game)?;
         }
         Ok(())
+    }
+
+    /// Games whose opening was not classified by `book_version`, unnamed ones included. Answered in
+    /// SQL so the check every launch makes does not load the whole library to find nothing to do.
+    pub fn games_with_other_opening_book(&self, book_version: &str) -> Result<Vec<GameId>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM games
+             WHERE json_extract(game_json, '$.opening.book_version') IS NOT ?1",
+        )?;
+        let ids = statement.query_map([book_version], |row| Ok(GameId(row.get(0)?)))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Replace one game's book classification without going through import dedupe. Returns false
@@ -1318,20 +1359,20 @@ impl Archive {
         let json: Option<String> = match profile_id {
             Some(profile) => self
                 .conn
-                .query_row(
+                .prepare_cached(
                     "SELECT json FROM evals WHERE game_id = ?1 AND profile_id = ?2
                      ORDER BY depth DESC LIMIT 1",
-                    rusqlite::params![primary.as_str(), profile],
-                    |row| row.get(0),
-                )
+                )?
+                .query_row(rusqlite::params![primary.as_str(), profile], |row| {
+                    row.get(0)
+                })
                 .optional()?,
             None => self
                 .conn
-                .query_row(
+                .prepare_cached(
                     "SELECT json FROM evals WHERE game_id = ?1 ORDER BY depth DESC LIMIT 1",
-                    [primary.as_str()],
-                    |row| row.get(0),
-                )
+                )?
+                .query_row([primary.as_str()], |row| row.get(0))
                 .optional()?,
         };
         match json {
@@ -1474,22 +1515,20 @@ impl Archive {
         let json: Option<String> = match profile_id {
             Some(profile) => self
                 .conn
-                .query_row(
+                .prepare_cached(
                     "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2 LIMIT 1",
-                    rusqlite::params![primary.as_str(), profile],
-                    |row| row.get(0),
-                )
+                )?
+                .query_row(rusqlite::params![primary.as_str(), profile], |row| {
+                    row.get(0)
+                })
                 .optional()?,
             None => self
                 .conn
-                .query_row(
-                    &format!(
-                        "SELECT json FROM analyses WHERE game_id = ?1
+                .prepare_cached(&format!(
+                    "SELECT json FROM analyses WHERE game_id = ?1
                          ORDER BY {BEST_ANALYSIS_ORDER} LIMIT 1"
-                    ),
-                    [primary.as_str()],
-                    |row| row.get(0),
-                )
+                ))?
+                .query_row([primary.as_str()], |row| row.get(0))
                 .optional()?,
         };
         match json {
@@ -1505,22 +1544,22 @@ impl Archive {
         current_rules_version: &str,
     ) -> Result<Vec<StaleAnalysisRow>> {
         let sql = format!(
-            "SELECT a.game_id, a.profile_id,
-                    COALESCE(json_extract(a.json, '$.grading.rules_version'), '') AS rules_version,
+            "SELECT an.game_id, an.profile_id,
+                    {RULES_VERSION_SQL} AS rules_version,
                     EXISTS(
                         SELECT 1 FROM evals e
-                        WHERE e.game_id = a.game_id AND e.profile_id = a.profile_id
+                        WHERE e.game_id = an.game_id AND e.profile_id = an.profile_id
                     ) AS has_evals
-             FROM analyses a
-             JOIN games g ON g.id = a.game_id
-             WHERE a.profile_id = (
+             FROM analyses an
+             JOIN games g ON g.id = an.game_id
+             WHERE an.profile_id = (
                  SELECT a2.profile_id FROM analyses a2
-                 WHERE a2.game_id = a.game_id
+                 WHERE a2.game_id = an.game_id
                  ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
              )
-             AND COALESCE(json_extract(a.json, '$.grading.rules_version'), '') != ?1
-             ORDER BY COALESCE(g.started_at, g.imported_at) DESC, a.game_id ASC"
+             AND {RULES_VERSION_SQL} != ?1
+             ORDER BY COALESCE(g.started_at, g.imported_at) DESC, an.game_id ASC"
         );
         let mut statement = self.conn.prepare(&sql)?;
         let rows = statement.query_map([current_rules_version], |row| {
@@ -2178,14 +2217,16 @@ impl Archive {
         let platform = enum_text(&game.platform)?;
         let white = game.white.name.to_lowercase();
         let black = game.black.name.to_lowercase();
-        let (white, black) = self.conn.query_row(
+        let mut statement = self.conn.prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM accounts a
                             WHERE a.platform = ?1 AND a.is_owner = 1 AND lower(a.username) = ?2),
                     EXISTS (SELECT 1 FROM accounts a
                             WHERE a.platform = ?1 AND a.is_owner = 1 AND lower(a.username) = ?3)",
-            rusqlite::params![platform, white, black],
-            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
         )?;
+        let (white, black) = statement
+            .query_row(rusqlite::params![platform, white, black], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?))
+            })?;
         Ok(match (white, black) {
             (true, true) => OwnerSide::Both,
             (true, false) => OwnerSide::White,
@@ -2209,11 +2250,8 @@ impl Archive {
     fn load_game_with_override(&self, id: &GameId) -> Result<Option<(Game, Option<OwnerSide>)>> {
         let row: Option<(String, Option<String>)> = self
             .conn
-            .query_row(
-                "SELECT game_json, owner_override FROM games WHERE id = ?1",
-                [id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            .prepare_cached("SELECT game_json, owner_override FROM games WHERE id = ?1")?
+            .query_row([id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
         match row {
             Some((json, raw_override)) => {
@@ -2234,7 +2272,7 @@ impl Archive {
     fn deleted_identity(&self, game: &Game) -> Result<Option<GameId>> {
         let mut lookup = self
             .conn
-            .prepare("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
+            .prepare_cached("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
         for id in std::iter::once(&game.id.0).chain(&game.alternate_ids) {
             if let Some(deleted) = lookup
                 .query_row([id], |row| row.get(0).map(GameId))
@@ -2319,59 +2357,57 @@ impl Archive {
                  updated_at = excluded.updated_at,
                  game_json = excluded.game_json"
         );
-        conn.execute(
-            &sql,
-            named_params! {
-                ":id": game.id.as_str(),
-                ":source": enum_text(&game.source)?,
-                ":platform": enum_text(&game.platform)?,
-                ":external_id": game.external_id,
-                ":url": game.url,
-                ":white_name": game.white.name,
-                ":white_l": game.white.name.to_lowercase(),
-                ":white_rating": game.white.rating.map(i64::from),
-                ":white_title": game.white.title,
-                ":black_name": game.black.name,
-                ":black_l": game.black.name.to_lowercase(),
-                ":black_rating": game.black.rating.map(i64::from),
-                ":black_title": game.black.title,
-                ":user_color": game.user_color.map(|color| enum_text(&color)).transpose()?,
-                ":result": enum_text(&game.result)?,
-                ":termination": game.termination,
-                ":speed": game.time_control.speed.map(|speed| enum_text(&speed)).transpose()?,
-                ":speed_origin": enum_text(&game.time_control.speed_origin)?,
-                ":time_control_raw": game.time_control.raw,
-                ":initial_ms": as_i64(game.time_control.initial_ms),
-                ":increment_ms": as_i64(game.time_control.increment_ms),
-                ":delay_ms": as_i64(game.time_control.delay_ms),
-                ":delay_kind": enum_text(&game.time_control.delay_kind)?,
-                ":periods": periods,
-                ":daily_seconds": game.time_control.daily_seconds_per_move.map(as_i64),
-                ":rated": game.rated.map(i64::from),
-                ":started_at": game.started_at,
-                ":initial_fen": game.initial_fen,
-                ":ply_count": i64::from(game.moves.len().min(usize::from(u16::MAX)) as u16),
-                ":opening_eco": game.opening.as_ref().and_then(|opening| opening.eco.clone()),
-                ":opening_name": game.opening.as_ref().map(|opening| opening.name.clone()),
-                ":opening_book_plies": game
-                    .opening
-                    .as_ref()
-                    .and_then(|opening| opening.book_plies)
-                    .map(i64::from),
-                ":pgn": game.pgn,
-                ":favourite": i64::from(game.favourite),
-                ":imported_at": game.imported_at,
-                ":updated_at": game.updated_at,
-                ":game_json": json,
-            },
-        )?;
+        conn.prepare_cached(&sql)?.execute(named_params! {
+            ":id": game.id.as_str(),
+            ":source": enum_text(&game.source)?,
+            ":platform": enum_text(&game.platform)?,
+            ":external_id": game.external_id,
+            ":url": game.url,
+            ":white_name": game.white.name,
+            ":white_l": game.white.name.to_lowercase(),
+            ":white_rating": game.white.rating.map(i64::from),
+            ":white_title": game.white.title,
+            ":black_name": game.black.name,
+            ":black_l": game.black.name.to_lowercase(),
+            ":black_rating": game.black.rating.map(i64::from),
+            ":black_title": game.black.title,
+            ":user_color": game.user_color.map(|color| enum_text(&color)).transpose()?,
+            ":result": enum_text(&game.result)?,
+            ":termination": game.termination,
+            ":speed": game.time_control.speed.map(|speed| enum_text(&speed)).transpose()?,
+            ":speed_origin": enum_text(&game.time_control.speed_origin)?,
+            ":time_control_raw": game.time_control.raw,
+            ":initial_ms": as_i64(game.time_control.initial_ms),
+            ":increment_ms": as_i64(game.time_control.increment_ms),
+            ":delay_ms": as_i64(game.time_control.delay_ms),
+            ":delay_kind": enum_text(&game.time_control.delay_kind)?,
+            ":periods": periods,
+            ":daily_seconds": game.time_control.daily_seconds_per_move.map(as_i64),
+            ":rated": game.rated.map(i64::from),
+            ":started_at": game.started_at,
+            ":initial_fen": game.initial_fen,
+            ":ply_count": i64::from(game.moves.len().min(usize::from(u16::MAX)) as u16),
+            ":opening_eco": game.opening.as_ref().and_then(|opening| opening.eco.clone()),
+            ":opening_name": game.opening.as_ref().map(|opening| opening.name.clone()),
+            ":opening_book_plies": game
+                .opening
+                .as_ref()
+                .and_then(|opening| opening.book_plies)
+                .map(i64::from),
+            ":pgn": game.pgn,
+            ":favourite": i64::from(game.favourite),
+            ":imported_at": game.imported_at,
+            ":updated_at": game.updated_at,
+            ":game_json": json,
+        })?;
         Ok(())
     }
 
     fn replace_tags(&self, conn: &Connection, game: &Game) -> Result<()> {
-        conn.execute("DELETE FROM tags WHERE game_id = ?1", [game.id.as_str()])?;
+        conn.prepare_cached("DELETE FROM tags WHERE game_id = ?1")?
+            .execute([game.id.as_str()])?;
         let mut statement =
-            conn.prepare("INSERT OR IGNORE INTO tags (game_id, tag) VALUES (?1, ?2)")?;
+            conn.prepare_cached("INSERT OR IGNORE INTO tags (game_id, tag) VALUES (?1, ?2)")?;
         for tag in &game.tags {
             statement.execute(rusqlite::params![game.id.as_str(), tag])?;
         }
@@ -2379,12 +2415,11 @@ impl Archive {
     }
 
     fn replace_alternates(&self, conn: &Connection, game: &Game) -> Result<()> {
-        conn.execute(
-            "DELETE FROM game_alt_ids WHERE game_id = ?1",
-            [game.id.as_str()],
+        conn.prepare_cached("DELETE FROM game_alt_ids WHERE game_id = ?1")?
+            .execute([game.id.as_str()])?;
+        let mut statement = conn.prepare_cached(
+            "INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)",
         )?;
-        let mut statement =
-            conn.prepare("INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)")?;
         for alt in &game.alternate_ids {
             if alt == game.id.as_str() {
                 continue;
@@ -2664,6 +2699,28 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Indexes that answer the library list, the accuracy sort and the stale-grade check without
+/// reading the JSON of any game or analysis. They hold derived data only, so they are not a schema
+/// version: an older build opens the archive as before and keeps them up to date.
+fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
+    let accuracy = ACCURACY_SQL.replace("an.", "");
+    let rules_version = RULES_VERSION_SQL.replace("an.", "");
+    let origin = ORIGIN_SQL.replace("og.", "");
+    if table_exists(conn, "analyses")? {
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_analyses_summary ON analyses(
+                 game_id, status, depth, profile_id, {accuracy}, {rules_version});"
+        ))?;
+    }
+    if table_exists(conn, "games")? {
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_games_origin ON games(id, {origin})
+             WHERE {origin} IS NOT NULL;"
+        ))?;
+    }
+    Ok(())
+}
+
 fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
@@ -2906,8 +2963,8 @@ fn enum_from_text<T: DeserializeOwned>(text: &str) -> Result<T> {
 /// owned side. Both and Neither keep the old unknown-side behaviour and use White. [`read_summary`]
 /// applies the same fallback in Rust, so a row never ranks differently from the accuracy it shows.
 const OWN_ACCURACY_SQL: &str = "CASE WHEN %OWNER_SIDE% = 'black' \
-    THEN json_extract(an.json, '$.accuracy.black.overall') \
-    ELSE json_extract(an.json, '$.accuracy.white.overall') END";
+    THEN json_extract(%ACCURACY%, '$.black.overall') \
+    ELSE json_extract(%ACCURACY%, '$.white.overall') END";
 
 /// SQL for the archive owner's rating in a game. Both and Neither use White, matching the previous
 /// unknown-side fallback rather than inventing an owner rating for an ambiguous game.
@@ -2915,7 +2972,9 @@ const OWN_RATING_SQL: &str =
     "CASE WHEN %OWNER_SIDE% = 'black' THEN g.black_rating ELSE g.white_rating END";
 
 fn own_value_sql(template: &str) -> String {
-    template.replace("%OWNER_SIDE%", OWNER_SIDE_SQL)
+    template
+        .replace("%OWNER_SIDE%", OWNER_SIDE_SQL)
+        .replace("%ACCURACY%", ACCURACY_SQL)
 }
 
 /// ORDER BY for a [`GameSort`]. Rows the sort cannot rank (no analysis, no rating, no date) go
@@ -3122,11 +3181,12 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let opening_book_plies: Option<i64> = row.get(16)?;
     let favourite: i64 = row.get(17)?;
     let origin_json: Option<String> = row.get(18)?;
-    let analysis_json: Option<String> = row.get(19)?;
+    let accuracy_json: Option<String> = row.get(19)?;
     let owner_side: String = row.get(20)?;
     let review_status_raw: Option<String> = row.get(21)?;
     let examined_plies_raw: Option<String> = row.get(22)?;
     let key_moments_total: Option<i64> = row.get(23)?;
+    let analysis_depth: Option<u16> = row.get(24)?;
 
     let owner_side: OwnerSide = enum_from_text(&owner_side)?;
     let user_color = match owner_side {
@@ -3142,14 +3202,12 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         )
     });
 
-    let analysis = match analysis_json {
-        Some(json) => serde_json::from_str::<AnalysisHead>(&json).ok(),
-        None => None,
-    };
-    let accuracy = analysis.as_ref().and_then(|head| {
+    // An analysis whose accuracy cannot be read is listed as not analysed.
+    let report = accuracy_json.and_then(|json| serde_json::from_str::<AccuracyReport>(&json).ok());
+    let accuracy = report.as_ref().and_then(|report| {
         let side = match user_color.unwrap_or(Color::White) {
-            Color::White => head.accuracy.white,
-            Color::Black => head.accuracy.black,
+            Color::White => report.white,
+            Color::Black => report.black,
         };
         side.overall
     });
@@ -3189,18 +3247,11 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         origin: origin_json.and_then(|raw| serde_json::from_str::<GameOrigin>(&raw).ok()),
         favourite: favourite != 0,
         accuracy,
-        analysis_depth: analysis.map(|head| head.depth),
+        analysis_depth: report.and(analysis_depth),
         review_status,
         review_examined_count,
         review_total_count,
     })
-}
-
-/// Subset of [`GameAnalysis`] the list view needs; extra JSON fields are ignored.
-#[derive(Debug, Deserialize)]
-struct AnalysisHead {
-    depth: u16,
-    accuracy: crate::AccuracyReport,
 }
 
 #[cfg(test)]

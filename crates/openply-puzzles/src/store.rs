@@ -12,6 +12,9 @@ use crate::starter::starter_puzzles;
 
 const DAY_MS: i64 = 86_400_000;
 const REVIEW_INTERVALS: [i64; 4] = [1, 3, 7, 21];
+/// A theme with fewer puzzles than this is looked up by theme and sorted. A more common one is met
+/// often enough that walking the puzzles in order and stopping at the limit is faster.
+const RARE_THEME: i64 = 20_000;
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS puzzles (
     id TEXT PRIMARY KEY,
@@ -22,7 +25,8 @@ CREATE TABLE IF NOT EXISTS puzzles (
     json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_puzzles_rating ON puzzles(rating);
-CREATE INDEX IF NOT EXISTS idx_puzzles_source ON puzzles(source);
+CREATE INDEX IF NOT EXISTS idx_puzzles_source_id ON puzzles(source, id);
+DROP INDEX IF EXISTS idx_puzzles_source;
 CREATE TABLE IF NOT EXISTS puzzle_themes (
     puzzle_id TEXT NOT NULL REFERENCES puzzles(id) ON DELETE CASCADE,
     theme TEXT NOT NULL,
@@ -140,6 +144,11 @@ impl PuzzleStore {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
         ensure_speed_rank(&conn)?;
+        // The order `list` serves puzzles in. Created here because older stores gain the
+        // `speed_rank` column just above.
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_puzzles_order ON puzzles(speed_rank, rating, id)",
+        )?;
         conn.execute_batch(openply_core::archive::WOODPECKER_SCHEMA)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -158,20 +167,23 @@ impl PuzzleStore {
         let mut conn = self.conn()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut summary = ImportSummary::default();
+        // Prepared once per batch: the full database is millions of rows with several themes each.
+        let mut insert_puzzle = tx.prepare(
+            "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, speed_rank, json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        let mut insert_theme =
+            tx.prepare("INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)")?;
         for puzzle in puzzles {
             let json = serde_json::to_string(puzzle)?;
-            let inserted = tx.execute(
-                "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, speed_rank, json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                (
-                    &puzzle.id,
-                    source_name(puzzle.source),
-                    puzzle.rating,
-                    puzzle.rating_deviation,
-                    puzzle.speed_rank(),
-                    &json,
-                ),
-            )?;
+            let inserted = insert_puzzle.execute((
+                &puzzle.id,
+                source_name(puzzle.source),
+                puzzle.rating,
+                puzzle.rating_deviation,
+                puzzle.speed_rank(),
+                &json,
+            ))?;
             if inserted == 0 {
                 summary.duplicates += 1;
                 if puzzle.source == PuzzleSource::Game {
@@ -190,13 +202,11 @@ impl PuzzleStore {
             }
             if inserted == 1 || puzzle.source == PuzzleSource::Game {
                 for theme in &puzzle.themes {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)",
-                        (&puzzle.id, theme),
-                    )?;
+                    insert_theme.execute((&puzzle.id, theme))?;
                 }
             }
         }
+        drop((insert_puzzle, insert_theme));
         tx.commit()?;
         Ok(summary)
     }
@@ -214,12 +224,23 @@ impl PuzzleStore {
         }
         sql.push_str(" WHERE 1 = 1");
         let mut values = Vec::new();
+        let mut rare_theme = false;
         if let Some(source) = query.source {
             sql.push_str(" AND p.source = ?");
             values.push(Value::Text(source_name(source).to_string()));
         }
         if let Some(theme) = &query.theme {
-            sql.push_str(" AND EXISTS (SELECT 1 FROM puzzle_themes t WHERE t.puzzle_id = p.id AND t.theme = ?)");
+            let matching: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM (SELECT 1 FROM puzzle_themes WHERE theme = ?1 LIMIT ?2)",
+                (theme, RARE_THEME),
+                |row| row.get(0),
+            )?;
+            rare_theme = matching < RARE_THEME;
+            sql.push_str(if rare_theme {
+                " AND p.id IN (SELECT t.puzzle_id FROM puzzle_themes t WHERE t.theme = ?)"
+            } else {
+                " AND EXISTS (SELECT 1 FROM puzzle_themes t WHERE t.puzzle_id = p.id AND t.theme = ?)"
+            });
             values.push(Value::Text(theme.clone()));
         }
         if let Some(minimum) = query.min_rating {
@@ -247,8 +268,18 @@ impl PuzzleStore {
         if let Some(rank) = speed_rank {
             sql.push_str(" AND p.speed_rank = ?");
             values.push(Value::Integer(rank));
+        } else if query.source.is_none() && query.due_before.is_none() && !rare_theme {
+            // Every rank there is: this filters nothing, but lets SQLite seek to the rating range
+            // within each rank of `idx_puzzles_order` and stop at the limit without sorting.
+            sql.push_str(" AND p.speed_rank IN (0, 1, 2, 3)");
         }
-        sql.push_str(" ORDER BY p.speed_rank, p.rating, p.id LIMIT ?");
+        // Due puzzles are few and scattered: collect and sort them (the `+` rules the index out)
+        // rather than walk the whole database in order looking for them.
+        sql.push_str(if query.due_before.is_some() {
+            " ORDER BY +p.speed_rank, p.rating, p.id LIMIT ?"
+        } else {
+            " ORDER BY p.speed_rank, p.rating, p.id LIMIT ?"
+        });
         values.push(Value::Integer(
             i64::try_from(query.limit.min(1000)).unwrap_or(1000),
         ));
@@ -272,8 +303,9 @@ impl PuzzleStore {
 
     /// One stable local puzzle per caller-supplied local date (YYYY-MM-DD).
     ///
-    /// The pick is the `hash(date) % count`-th Lichess puzzle in id order. Only that one row is
-    /// read, so the full multi-million-row database is never loaded into memory.
+    /// The pick is the `hash(date) % count`-th Lichess puzzle in id order. Its id is found by
+    /// merging the two sources' ranges of `idx_puzzles_source_id`, which are already in id order,
+    /// so the multi-million-row database is neither read nor sorted: only the picked row is.
     pub fn daily(&self, date: &str) -> Result<Option<Puzzle>> {
         let conn = self.conn()?;
         let count: i64 = conn.query_row(
@@ -290,8 +322,12 @@ impl PuzzleStore {
         let offset = i64::try_from(stable_hash(date) % count).unwrap_or(0);
         let json: Option<String> = conn
             .query_row(
-                "SELECT json FROM puzzles WHERE source IN ('lichess_starter', 'lichess')
-                 ORDER BY id LIMIT 1 OFFSET ?1",
+                "SELECT json FROM puzzles WHERE id = (
+                     SELECT id FROM puzzles WHERE source = 'lichess_starter'
+                     UNION ALL
+                     SELECT id FROM puzzles WHERE source = 'lichess'
+                     ORDER BY id LIMIT 1 OFFSET ?1
+                 )",
                 [offset],
                 |row| row.get(0),
             )

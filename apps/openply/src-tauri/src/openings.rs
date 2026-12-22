@@ -19,26 +19,13 @@ use crate::error::AppError;
 /// Reclassify games whose stored opening came from another book revision. Returns the number of
 /// records changed, including unnamed positions the first time they receive a version marker.
 pub fn recompute_openings(archive: &Archive) -> Result<usize> {
-    let book = OpeningBook::bundled();
-    let ids: Vec<_> = archive
-        .list_games(&Default::default())?
-        .into_iter()
-        .map(|summary| summary.id)
-        .collect();
+    let ids = archive.games_with_other_opening_book(OPENING_BOOK_VERSION)?;
     let mut changed = 0usize;
     for id in ids {
         let Some(game) = archive.get_game(&id)? else {
             continue;
         };
-        if game
-            .opening
-            .as_ref()
-            .and_then(|opening| opening.book_version.as_deref())
-            == Some(OPENING_BOOK_VERSION)
-        {
-            continue;
-        }
-        let opening = book
+        let opening = OpeningBook::bundled()
             .classify(&game.initial_fen, &game.moves)
             .unwrap_or_else(|| {
                 Opening::new(None, String::new(), Some(0)).with_book_version(OPENING_BOOK_VERSION)
@@ -115,8 +102,8 @@ pub fn archive_opening_explorer(archive: &Archive, fen: &str) -> Result<ArchiveE
 
     let mut own_games = Vec::new();
     let mut groups: BTreeMap<String, MoveAggregate> = BTreeMap::new();
-    for summary in archive.list_games(&Default::default())? {
-        let Some(game) = archive.get_game(&summary.id)? else {
+    for id in archive.games_containing_placement(&fields(&normalized, 1))? {
+        let Some(game) = archive.get_game(&id)? else {
             continue;
         };
         let Some(color) = game.user_color else {

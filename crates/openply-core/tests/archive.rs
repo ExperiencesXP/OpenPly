@@ -6,7 +6,7 @@ use openply_core::archive::{
     ReviewBookmark, SCHEMA_VERSION, StudyMove, StudySourceGame, StudyTree, UpsertOutcome,
 };
 use openply_core::{
-    AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Platform, Speed,
+    AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Opening, Platform, Speed,
 };
 
 mod common;
@@ -1886,6 +1886,46 @@ fn a_stored_game_round_trips_every_field() {
 }
 
 #[test]
+fn only_games_classified_by_another_opening_book_are_listed_for_reclassification() {
+    let (_dir, archive) = open_temp();
+    let opening = |version: Option<&str>| {
+        let opening = Opening::new(Some("C20".into()), "King's Pawn Game".into(), Some(1));
+        Some(match version {
+            Some(version) => opening.with_book_version(version),
+            None => opening,
+        })
+    };
+    for (id, opening) in [
+        ("chesscom:current", opening(Some("book-2"))),
+        ("chesscom:older", opening(Some("book-1"))),
+        ("chesscom:unversioned", opening(None)),
+        ("chesscom:unnamed", None),
+    ] {
+        let mut game = game(id);
+        game.opening = opening;
+        archive.upsert_game(&game).unwrap();
+    }
+    let listed = || {
+        let mut ids: Vec<_> = archive
+            .games_with_other_opening_book("book-2")
+            .unwrap()
+            .into_iter()
+            .map(|id| id.0)
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        listed(),
+        ["chesscom:older", "chesscom:unnamed", "chesscom:unversioned"]
+    );
+    archive
+        .set_opening(&GameId("chesscom:unnamed".into()), opening(Some("book-2")))
+        .unwrap();
+    assert_eq!(listed(), ["chesscom:older", "chesscom:unversioned"]);
+}
+
+#[test]
 fn undated_games_sort_last_and_are_excluded_from_range_filters() {
     let (_dir, archive) = open_temp();
 
@@ -2129,6 +2169,41 @@ fn owner_sorts_use_derived_sides_and_white_for_both_and_neither() {
         ["chesscom:owner-sort-neither", "chesscom:owner-sort-both"],
         "Both and Neither retain the unknown-side white rating fallback"
     );
+}
+
+#[test]
+fn games_containing_a_placement_are_listed_newest_first() {
+    let (_dir, archive) = open_temp();
+    let after_nc6 = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    for (id, started_at, plies) in [
+        ("chesscom:old", Some(T0), 4),
+        ("chesscom:undated", None, 4),
+        ("chesscom:new", Some(T0 + DAY), 4),
+        ("chesscom:short", Some(T0 + 2 * DAY), 3),
+    ] {
+        let mut game = game(id);
+        game.started_at = started_at;
+        game.moves.truncate(plies);
+        archive.upsert_game(&game).unwrap();
+    }
+    let ids = |placement| {
+        archive
+            .games_containing_placement(placement)
+            .unwrap()
+            .into_iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(after_nc6),
+        ["chesscom:new", "chesscom:old", "chesscom:undated"]
+    );
+    assert_eq!(
+        ids("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR").len(),
+        4,
+        "the start position counts too"
+    );
+    assert!(ids("8/8/8/4k3/8/4K3/8/8").is_empty());
 }
 
 #[test]
@@ -2600,4 +2675,56 @@ fn v13_gains_empty_woodpecker_tables_without_changing_games() {
             .unwrap();
         assert_eq!(count, 0);
     }
+}
+
+#[test]
+fn an_archive_without_summary_indexes_gains_them_and_tolerates_an_unreadable_analysis() {
+    let (dir, archive) = open_temp();
+    for id in ["chesscom:good", "chesscom:broken"] {
+        archive.upsert_game(&game(id)).unwrap();
+        archive
+            .put_analysis(&analysis(id, AnalysisStatus::Complete, 18, None, None))
+            .unwrap();
+    }
+    let expected = archive.list_games(&GameQuery::default()).unwrap();
+    let stale = archive.list_stale_analyses("another-version").unwrap();
+    assert!(expected.iter().all(|row| row.analysis_depth == Some(18)));
+    assert_eq!(stale.len(), 2);
+    drop(archive);
+
+    // As an older build left it, with one row whose JSON was cut short.
+    let path = dir.path().join("archive.sqlite");
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch(
+        "DROP INDEX idx_analyses_summary;
+         DROP INDEX idx_games_origin;
+         UPDATE analyses SET json = substr(json, 1, 40) WHERE game_id = 'chesscom:broken';",
+    )
+    .unwrap();
+
+    let reopened = Archive::open(&path).unwrap();
+    let indexes: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'index' AND name IN ('idx_analyses_summary', 'idx_games_origin')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(indexes, 2);
+    for (row, before) in reopened
+        .list_games(&GameQuery::default())
+        .unwrap()
+        .iter()
+        .zip(&expected)
+    {
+        if row.id.as_str() == "chesscom:good" {
+            assert_eq!(row, before);
+        } else {
+            assert_eq!((row.accuracy, row.analysis_depth), (None, None));
+        }
+    }
+    let rows = reopened.list_stale_analyses("another-version").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].game_id.as_str(), "chesscom:good");
 }

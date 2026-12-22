@@ -104,3 +104,65 @@ fn spaced_repetition_surfaces_slow_mistakes_sooner_and_bullet_later() {
         Some(1_000 + 2 * DAY)
     );
 }
+
+#[test]
+fn every_filter_keeps_the_rank_rating_id_order_across_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = PuzzleStore::open(&dir.path().join("archive.sqlite")).unwrap();
+    store.ensure_starter().unwrap();
+    store
+        .import_puzzles(&[
+            game_puzzle("bullet", 900, Speed::Bullet, 60_000, 0),
+            game_puzzle("rapid", 1600, Speed::Rapid, 600_000, 0),
+            game_puzzle("blitz", 1500, Speed::Blitz, 180_000, 0),
+        ])
+        .unwrap();
+    let all = PuzzleQuery {
+        limit: 1000,
+        ..PuzzleQuery::default()
+    };
+    let everything = store.list(&all).unwrap();
+    assert_eq!(everything.len(), 303);
+    let theme = everything[200].themes[0].clone();
+    let queries = [
+        all.clone(),
+        PuzzleQuery {
+            min_rating: Some(1200),
+            max_rating: Some(1800),
+            ..all.clone()
+        },
+        PuzzleQuery {
+            theme: Some(theme),
+            min_rating: Some(1000),
+            ..all.clone()
+        },
+        PuzzleQuery {
+            theme: Some("no such theme".into()),
+            ..all
+        },
+    ];
+    for query in queries {
+        // The contract, spelled out without SQL: filter, then sort by rank, rating and id.
+        let mut expected: Vec<&Puzzle> = everything
+            .iter()
+            .filter(|puzzle| {
+                query.min_rating.is_none_or(|min| puzzle.rating >= min)
+                    && query.max_rating.is_none_or(|max| puzzle.rating <= max)
+                    && query
+                        .theme
+                        .as_ref()
+                        .is_none_or(|theme| puzzle.themes.contains(theme))
+            })
+            .collect();
+        expected.sort_by_key(|puzzle| (puzzle.speed_rank(), puzzle.rating, puzzle.id.clone()));
+        let listed = store.list(&query).unwrap();
+        assert_eq!(listed.iter().collect::<Vec<_>>(), expected, "{query:?}");
+        let limited = store
+            .list(&PuzzleQuery {
+                limit: 5,
+                ..query.clone()
+            })
+            .unwrap();
+        assert_eq!(limited, listed[..listed.len().min(5)]);
+    }
+}
