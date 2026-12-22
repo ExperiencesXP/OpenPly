@@ -37,7 +37,9 @@ const VOLUME_E: &str = include_str!("../data/openings/e.tsv");
 /// The five ECO volumes, in the order they are indexed (lower volumes win key collisions).
 const VOLUMES: [&str; 5] = [VOLUME_A, VOLUME_B, VOLUME_C, VOLUME_D, VOLUME_E];
 const CONTINUATIONS: &str = include_str!("../data/openings/continuations.pgn");
-/// Where Chess.com's Game Review disagrees with the lines above about what is still book.
+/// Positions tournament games often reach beyond those lines. They count as book for grading only.
+const MASTER_POSITIONS: &str = include_str!("../data/openings/master-book.txt");
+/// Where Chess.com's Game Review disagrees with both about what is still book.
 const GRADING_CORRECTIONS: &str = include_str!("../data/openings/grading-book.txt");
 
 /// Revision stored with every game classification. Reopening an archive with an older or missing
@@ -78,10 +80,14 @@ impl OpeningBook {
         static BOOK: OnceLock<OpeningBook> = OnceLock::new();
         BOOK.get_or_init(|| {
             let mut book = OpeningBook::build(&VOLUMES, CONTINUATIONS);
+            book.graded_as_book
+                .extend(MASTER_POSITIONS.lines().filter(|row| !row.starts_with('#')));
             for row in GRADING_CORRECTIONS.lines() {
                 if let Some(key) = row.strip_prefix('+') {
                     book.graded_as_book.insert(key);
-                } else if let Some(key) = row.strip_prefix('-') {
+                } else if let Some(key) = row.strip_prefix('-')
+                    && !book.graded_as_book.remove(key)
+                {
                     book.graded_out_of_book.insert(key);
                 }
             }
@@ -103,7 +109,8 @@ impl OpeningBook {
     ///
     /// The opening data exists to name openings; [`contains`](Self::contains) answers for that, for
     /// the explorer and for the end of the opening phase. Grading asks what Chess.com's review
-    /// calls Book, so the positions where the two are known to differ are corrected first. The
+    /// calls Book, which reaches further than the named lines: positions that tournament games often
+    /// reach count too, and the ones where a review is known to differ are corrected first. The
     /// position decides alone: a game that leaves the book and transposes back is in it again.
     pub fn grades_as_book(&self, fen: &str) -> bool {
         let Some(key) = epd_key(fen) else {
@@ -409,7 +416,7 @@ mod tests {
     #[test]
     fn grading_corrections_are_legal_positions_that_change_the_answer() {
         let book = OpeningBook::bundled();
-        assert!(book.graded_as_book.len() > 1000 && book.graded_out_of_book.len() > 50);
+        assert!(book.graded_as_book.len() > 14_000 && book.graded_out_of_book.len() > 50);
         for key in &book.graded_as_book {
             let fen = format!("{key} 0 1");
             assert_eq!(epd_key(&normalize_fen(&fen)).as_deref(), Some(*key));

@@ -3,8 +3,9 @@
 Chess.com labels a move Book by the position it reaches, whatever the move order: of 1,530 positions
 its reviews label more than once, 12 disagree. The bundled opening data was collected to *name*
 openings, so it lacks many positions Chess.com's book holds and has some that Chess.com's does not.
-This script compares the two over the development games of open-brilly-finder and writes the
-difference. The 191 held-out games are never read.
+`master-book.txt` closes most of that gap from tournament games (master_book.py). This script
+compares the result with the development games of open-brilly-finder and writes what still differs.
+The 191 held-out games are never read.
 
     python tools/openply-parity/tools/grading_book.py --obf CHECKOUT --validate
     python tools/openply-parity/tools/grading_book.py --obf CHECKOUT --write
@@ -22,6 +23,7 @@ import brilliant_evidence as evidence
 
 OPENINGS = evidence.source.ROOT / "crates/openply-analysis/data/openings"
 OUTPUT = OPENINGS / "grading-book.txt"
+MASTER = OPENINGS / "master-book.txt"
 MAX_PLY = 40
 HEADER = """\
 # Positions (EPD) where Chess.com's Game Review disagrees with the bundled opening book:
@@ -34,7 +36,7 @@ def key(board):
     return board.epd(en_passant="legal")
 
 
-def bundled():
+def lines():
     """Every position reached in the bundled lines, as `OpeningBook::contains` sees them."""
     rows = [line.split("\t")[2] for name in "abcde"
             for line in (OPENINGS / f"{name}.tsv").read_text(encoding="utf-8").splitlines()[1:]]
@@ -51,6 +53,12 @@ def bundled():
         if not board.is_game_over():
             positions.update(reached)
     return positions
+
+
+def bundled():
+    """Those lines and the positions tournament games often reach."""
+    master = MASTER.read_text(encoding="utf-8").splitlines()
+    return lines() | {line for line in master if not line.startswith("#")}
 
 
 def opening(rows):
@@ -105,7 +113,7 @@ def main():
     if args.validate:
         unseen = [games[g] for g in sorted(check)]
         added, removed = corrections([g for i, g in games.items() if i not in check], ours)
-        for name, book in [("bundled", ours), ("corrected", (ours | added) - removed)]:
+        for name, book in [("lines", lines()), ("bundled", ours), ("corrected", (ours | added) - removed)]:
             precision, recall = score(unseen, book.__contains__)
             print(f"{name:10} precision {precision:.3f} recall {recall:.3f} on {len(unseen)} unseen games")
     if args.write:

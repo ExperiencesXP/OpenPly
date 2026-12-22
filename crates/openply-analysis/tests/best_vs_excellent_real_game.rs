@@ -1,10 +1,11 @@
-//! Regression: a real chess.com game (names removed) where moves that were not the engine's
-//! choice, and that Stockfish's own multi-PV ranked a little lower, graded `Best`. chess.com's
-//! definition is "Best: the engine's top choice; Excellent: almost as good" (review-spec §3.1), so a
-//! non-engine move is only `Best` when the same search scores it identically.
+//! Regression: a real chess.com game (names removed) where a loose expected-points tie once graded
+//! too many moves `Best`. chess.com's definition is "Best: the engine's top choice; Excellent:
+//! almost as good" (review-spec §3.1). A move the engine did not pick is `Best` only when it ties on
+//! raw scores: identical in the same search, at least as good in the search after it, or within
+//! 10 cp in both (rules grading-16).
 
-use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, PlyAnalysis};
+use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game, ties_for_best};
+use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, PlyAnalysis, Score};
 use serde::Deserialize;
 
 const FIXTURE: &str = include_str!("../../../spec/grading/real-near-best.json");
@@ -44,20 +45,29 @@ fn ply(analysis: &GameAnalysis, ply: u16) -> &PlyAnalysis {
 }
 
 #[test]
-fn a_move_the_same_search_ranks_second_is_excellent_not_best() {
-    let (analysis, _) = graded();
-    // Ply 4, black Qxd5: Stockfish's second line, 0.36 points of win chance behind its first.
-    let p = ply(&analysis, 4);
-    assert_eq!(p.san, "Qxd5");
+fn a_near_tie_needs_both_searches() {
+    let (analysis, evals) = graded();
+    // Ply 27, white Bxe6: second line, 1 cp behind in the ranking search.
+    let p = ply(&analysis, 27);
     assert_ne!(p.best_uci.as_deref(), Some(p.uci.as_str()));
-    assert_eq!(p.class, MoveClass::Book, "{p:?}");
-    assert_eq!(p.overridden_band, Some(MoveClass::Excellent), "{p:?}");
-    assert!(
-        p.ep_loss > 0.0,
-        "the loss comes from the same search: {p:?}"
-    );
-    // Ply 27, white Bxe6: second line, 0.09 points behind.
-    assert_eq!(ply(&analysis, 27).class, MoveClass::Excellent);
+    assert_eq!(p.class, MoveClass::Best, "{p:?}");
+    let root = &evals.positions[26];
+    let Some(Score::Cp(best)) = root.best().map(|line| line.score) else {
+        panic!("centipawn position");
+    };
+    let tuning = GradeTuning::default();
+    let ties = |stored: i32, after: i32| {
+        let mut root = root.clone();
+        let line = root.lines.iter_mut().find(|line| line.uci == p.uci);
+        line.expect("a stored line").score = Score::Cp(best - stored);
+        ties_for_best(&root, &p.uci, Score::Cp(best - after), &tuning)
+    };
+    assert!(ties(10, 10));
+    assert!(!ties(11, 10) && !ties(10, 11), "either search can refuse");
+    assert!(ties(40, 0), "as good as the first line once searched");
+    assert!(!ties(40, 1));
+    // A mate is never a near tie.
+    assert!(!ties_for_best(root, &p.uci, Score::Mate(-9), &tuning));
 }
 
 #[test]
@@ -72,20 +82,13 @@ fn a_move_outside_the_engines_lines_is_never_best() {
 }
 
 #[test]
-fn every_best_move_is_the_engines_choice_or_scored_identically() {
+fn every_best_move_is_the_engines_choice_or_ties_with_it() {
     let (analysis, evals) = graded();
     for p in analysis.plies.iter().filter(|p| p.class == MoveClass::Best) {
-        if p.best_uci.as_deref() == Some(p.uci.as_str()) {
-            continue;
-        }
-        let lines = &evals.positions[usize::from(p.ply) - 1].lines;
-        let best = lines.first().map(|line| line.score);
-        let played = lines
-            .iter()
-            .find(|line| line.uci == p.uci)
-            .map(|line| line.score);
+        let root = &evals.positions[usize::from(p.ply) - 1];
         assert!(
-            played.is_some() && played == best,
+            p.best_uci.as_deref() == Some(p.uci.as_str())
+                || ties_for_best(root, &p.uci, p.score_after, &GradeTuning::default()),
             "ply {} {} graded Best without matching the engine's score",
             p.ply,
             p.san

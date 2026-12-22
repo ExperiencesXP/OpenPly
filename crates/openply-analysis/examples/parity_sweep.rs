@@ -26,6 +26,7 @@
 //! setting), `--knobs` (list the knob names and defaults). Use `--predictions` with `--set` for
 //! one setting and one JSON line per labelled game ply, including agreements.
 //! `--brilliant-audit` adds the classifier checks and grade without Brilliant.
+//! `--facts` adds the classifier's whole input and the stored engine scores, for rule studies.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -135,6 +136,7 @@ struct Args {
     plies: bool,
     predictions: bool,
     brilliant_audit: bool,
+    facts: bool,
     list_knobs: bool,
 }
 
@@ -152,6 +154,7 @@ fn parse_args() -> Result<Args, String> {
         plies: false,
         predictions: false,
         brilliant_audit: false,
+        facts: false,
         list_knobs: false,
     };
     let mut it = std::env::args().skip(1);
@@ -171,6 +174,10 @@ fn parse_args() -> Result<Args, String> {
             "--brilliant-audit" => {
                 args.predictions = true;
                 args.brilliant_audit = true;
+            }
+            "--facts" => {
+                args.predictions = true;
+                args.facts = true;
             }
             "--knobs" => args.list_knobs = true,
             "--grid" => {
@@ -204,7 +211,7 @@ fn parse_args() -> Result<Args, String> {
                     "{}",
                     include_str!("parity_sweep.rs")
                         .lines()
-                        .take(33)
+                        .take(34)
                         .map(|l| l.trim_start_matches("//! ").trim_start_matches("//!"))
                         .collect::<Vec<_>>()
                         .join("\n")
@@ -329,6 +336,31 @@ fn brilliant_audit(
     })
 }
 
+/// The classifier's input for one ply and the engine scores it came from, side to move first.
+fn facts_row(case: &GameCase, i: usize, f: &MoveFacts) -> serde_json::Value {
+    let (root, after) = (&case.evals.positions[i], &case.evals.positions[i + 1]);
+    let mate = match f.mate_change {
+        grade::MateChange::None => serde_json::json!(null),
+        grade::MateChange::Created { mate_in, .. } => serde_json::json!(["created", mate_in, 0]),
+        grade::MateChange::Lost { mate_in, .. } => serde_json::json!(["lost", mate_in, 0]),
+        grade::MateChange::Delayed { mate_in, by } => serde_json::json!(["delayed", mate_in, by]),
+        grade::MateChange::Shortened { by, mate_in } => {
+            serde_json::json!(["shortened", mate_in, by])
+        }
+    };
+    serde_json::json!({
+        "fen": root.fen, "uci": case.game.moves[i].uci,
+        "lines": root.lines.iter().map(|l| (&l.uci, l.score, &l.pv)).collect::<Vec<_>>(),
+        "after": after.best().map(|l| (l.score, &l.pv)),
+        "legal": f.legal_moves, "check": f.in_check, "king": f.king_move, "book": f.in_book,
+        "best": f.is_engine_best, "first": f.engine_choice, "mate_change": mate,
+        "ep_before": f.ep_before, "ep_after": f.ep_after, "loss": f.loss(),
+        "second": f.ep_second_best, "shed": f.material_lost, "sacrifice": f.sacrificed_material,
+        "refuted": f.refuted_sacrifice, "decoy": f.decoy, "recapture": f.recapture,
+        "gain": f.capture_gain, "gift": f.opponent_prev_loss,
+    })
+}
+
 fn grade_games(cases: &[GameCase], tuning: &GradeTuning, output: Option<&Args>) -> Tally {
     let mut tally = Tally::default();
     for case in cases {
@@ -338,6 +370,7 @@ fn grade_games(cases: &[GameCase], tuning: &GradeTuning, output: Option<&Args>) 
             rules_version: RULES_VERSION.to_string(),
         };
         let audit = output.is_some_and(|o| o.brilliant_audit);
+        let dump = output.is_some_and(|o| o.facts);
         let mut inputs = Vec::new();
         let Ok(analysis) = grade_game_observed(
             &case.game,
@@ -347,7 +380,7 @@ fn grade_games(cases: &[GameCase], tuning: &GradeTuning, output: Option<&Args>) 
             tuning,
             0,
             |facts| {
-                if audit {
+                if audit || dump {
                     inputs.push(facts.clone());
                 }
             },
@@ -369,6 +402,10 @@ fn grade_games(cases: &[GameCase], tuning: &GradeTuning, output: Option<&Args>) 
                     if audit {
                         let i = usize::from(*ply) - 1;
                         row["checks"] = brilliant_audit(case, i, &inputs[i], tuning);
+                    }
+                    if dump {
+                        let i = usize::from(*ply) - 1;
+                        row["facts"] = facts_row(case, i, &inputs[i]);
                     }
                     println!("{row}");
                 }

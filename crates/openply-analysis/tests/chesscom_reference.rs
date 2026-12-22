@@ -378,15 +378,15 @@ fn the_declined_bxf7_alternative_stays_best() {
     assert_eq!(ply.best_class, None);
     let quiet = ply_at(&graded.analysis, 19);
     assert_eq!(quiet.san, "e5");
-    // chess.com says Excellent. The grading-15 rating curve prices the move at 0.0207, a hair past
-    // the 0.02 edge, so the review calls it Good and marks it as sitting on the boundary.
-    assert_eq!(quiet.class, MoveClass::Good);
+    // chess.com says Excellent, and so does the review: the loss is just under the 0.02 edge, which
+    // it marks. (Grading-15 priced it a hair past the edge and called it Good.)
+    assert_eq!(quiet.class, MoveClass::Excellent);
     let edge = quiet.boundary.expect("on the Excellent/Good edge");
     assert_eq!(
         (edge.below, edge.above),
         (MoveClass::Excellent, MoveClass::Good)
     );
-    assert!(edge.loss - edge.cutoff < 0.001);
+    assert!(edge.loss <= edge.cutoff && edge.cutoff - edge.loss < 0.005);
 }
 
 /// The over-call measurement. Prints the report (run with `--nocapture`) and fails when a class

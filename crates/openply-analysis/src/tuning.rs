@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-15`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-16`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -13,7 +13,8 @@ use crate::grade;
 /// The classification expected-points curve: mover's score -> EP in 0..1.
 ///
 /// chess.com says only that its curve is fitted to game results and conditioned on the player's
-/// rating (R3 section 1.1). OpenPly's stand-in is a logistic `EP = 1 / (1 + exp(-cp / scale))`. It
+/// rating (R3 section 1.1). OpenPly's stand-in is a logistic `EP = 1 / (1 + exp(-cp / scale))`
+/// with a flat tail and a small step on each side of equality (`docs/grading-16.md`). It
 /// is a *classification* curve only: the Lichess win percentage used for position display and
 /// Lichess accuracy is untouched (`winprob`).
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +28,14 @@ pub struct EpCurve {
     pub tail_scale_cp: f64,
     /// Share of the core logistic in the mix (the rest is the tail); `1` = a plain logistic.
     pub core_weight: f64,
+    /// Share of the whole curve that is not a logistic but a pair of steps, one at
+    /// +[`Self::step_at_cp`] and one at -[`Self::step_at_cp`]: the evaluations where an edge turns
+    /// into a likely result, and where chess.com prices a slip most. `0` = none.
+    pub step_weight: f64,
+    /// Centre of each step, in centipawns either side of equality.
+    pub step_at_cp: f64,
+    /// Logistic scale of each step in centipawns; small = abrupt.
+    pub step_width_cp: f64,
     /// Centipawn scores are clamped to +-this before the logistic; `0` means no clamp. Lichess
     /// clamps at 1000, which saturates EP and hides every change beyond it.
     pub clamp_cp: f64,
@@ -39,10 +48,9 @@ pub struct EpCurve {
     /// curve throughout). Unknown ratings use it too.
     pub rating_ref: f64,
     /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's curve
-    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. Chosen in
-    /// grading-15 on 23 reviewed games between players rated 368 to 1207, which cannot tell 0.035
-    /// from 0.05, and the calibration game (`docs/grading-15-weak-classes.md`); the
-    /// earlier 0.07 was an extrapolation that graded a whole class too kindly down there. The high-rated
+    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. Chosen on 23
+    /// reviewed games between players rated 368 to 1207, which cannot tell 0.035 from 0.055, and the
+    /// calibration game (`docs/grading-16.md`); the earlier 0.07 was an extrapolation that graded a whole class too kindly down there. The high-rated
     /// table does not constrain it.
     pub rating_scale_per_100: f64,
     /// Multiplier from this engine's centipawns to the centipawns the curve was fitted on
@@ -56,11 +64,14 @@ impl Default for EpCurve {
             scale_cp: 125.0,
             tail_scale_cp: 3300.0,
             core_weight: 0.85,
+            step_weight: 0.12,
+            step_at_cp: 115.0,
+            step_width_cp: 25.0,
             clamp_cp: 0.0,
             mate_base_cp: 7000.0,
             mate_per_move_cp: 0.0,
             rating_ref: 2300.0,
-            rating_scale_per_100: 0.035,
+            rating_scale_per_100: 0.05,
             engine_cp_scale: 1.0,
         }
     }
@@ -101,9 +112,16 @@ impl EpCurve {
     pub fn expected_points(&self, score: Score, rating: Option<u16>) -> f64 {
         let cp = self.centipawns(score);
         let factor = self.rating_factor(rating);
-        let logistic = |scale: f64| 1.0 / (1.0 + (-cp / (scale * factor)).exp());
-        self.core_weight * logistic(self.scale_cp)
-            + (1.0 - self.core_weight) * logistic(self.tail_scale_cp)
+        let logistic = |cp: f64, scale: f64| 1.0 / (1.0 + (-cp / (scale * factor)).exp());
+        let smooth = self.core_weight * logistic(cp, self.scale_cp)
+            + (1.0 - self.core_weight) * logistic(cp, self.tail_scale_cp);
+        if self.step_weight == 0.0 {
+            return smooth;
+        }
+        let at = self.step_at_cp * factor;
+        let steps =
+            0.5 * (logistic(cp - at, self.step_width_cp) + logistic(cp + at, self.step_width_cp));
+        (1.0 - self.step_weight) * smooth + self.step_weight * steps
     }
 }
 
@@ -114,6 +132,12 @@ pub struct GradeTuning {
     pub curve: EpCurve,
     /// `Excellent` upper bound (chess.com's published EP table).
     pub excellent_max_ep: f64,
+    /// `Excellent` upper bound once the game is decided: from [`Self::decided_won_ep`] up...
+    pub excellent_decided_max_ep: f64,
+    /// ...or down from [`Self::decided_lost_ep`], in EP before the move.
+    pub decided_won_ep: f64,
+    /// See [`Self::decided_won_ep`].
+    pub decided_lost_ep: f64,
     /// `Good` upper bound.
     pub good_max_ep: f64,
     /// `Inaccuracy` upper bound.
@@ -178,11 +202,13 @@ pub struct GradeTuning {
     pub shed_min_loss_ep: f64,
     /// ...or, below `losing_below_ep`, more than this much.
     pub shed_losing_min_loss_ep: f64,
-    /// A move the engine did not pick is still `Best` when its own after-move score is within this
-    /// many centipawns of the engine line's (search noise; chess.com's own labels show Best on a
-    /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
-    /// "at least as good".
+    /// `Best`: a move the engine did not pick ties when the search after it scores it at most this
+    /// many centipawns below the first line (`0` = at least as good, negative disables)...
     pub best_raw_tolerance_cp: f64,
+    /// ...or when the same search stores it within this many of the first line (negative disables)...
+    pub best_tie_root_cp: f64,
+    /// ...and the search after it within this many.
+    pub best_tie_after_cp: f64,
     /// `Miss`: the opponent's previous move must have lost at least this much EP for there to be a
     /// chance to miss (a forced mate the mover had counts as one too).
     pub miss_min_opponent_loss_ep: f64,
@@ -212,6 +238,9 @@ impl Default for GradeTuning {
         GradeTuning {
             curve: EpCurve::default(),
             excellent_max_ep: grade::EXCELLENT_MAX_EP,
+            excellent_decided_max_ep: grade::EXCELLENT_DECIDED_MAX_EP,
+            decided_won_ep: 1.0 - grade::SHED_MAX_EP,
+            decided_lost_ep: grade::SHED_MAX_EP,
             good_max_ep: grade::GOOD_MAX_EP,
             inaccuracy_max_ep: grade::INACCURACY_MAX_EP,
             mistake_max_ep: grade::MISTAKE_MAX_EP,
@@ -243,7 +272,9 @@ impl Default for GradeTuning {
             shed_min_material: f64::from(grade::SHED_MIN_MATERIAL),
             shed_min_loss_ep: grade::SHED_MIN_LOSS_EP,
             shed_losing_min_loss_ep: grade::SHED_LOSING_MIN_LOSS_EP,
-            best_raw_tolerance_cp: -1.0,
+            best_raw_tolerance_cp: 0.0,
+            best_tie_root_cp: 10.0,
+            best_tie_after_cp: 10.0,
             miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
             decisive_ep: crate::DECISIVE_EP,
             missed_win_ep_after: crate::MISSED_WIN_EP_AFTER,
@@ -269,6 +300,9 @@ impl GradeTuning {
         "scale_cp",
         "tail_scale_cp",
         "core_weight",
+        "step_weight",
+        "step_at_cp",
+        "step_width_cp",
         "engine_cp_scale",
         "clamp_cp",
         "mate_base_cp",
@@ -276,6 +310,9 @@ impl GradeTuning {
         "rating_ref",
         "rating_scale_per_100",
         "excellent_max_ep",
+        "excellent_decided_max_ep",
+        "decided_won_ep",
+        "decided_lost_ep",
         "good_max_ep",
         "inaccuracy_max_ep",
         "mistake_max_ep",
@@ -308,6 +345,8 @@ impl GradeTuning {
         "shed_min_loss_ep",
         "shed_losing_min_loss_ep",
         "best_raw_tolerance_cp",
+        "best_tie_root_cp",
+        "best_tie_after_cp",
         "miss_min_opponent_loss_ep",
         "decisive_ep",
         "missed_win_ep_after",
@@ -325,6 +364,9 @@ impl GradeTuning {
             "scale_cp" => &mut self.curve.scale_cp,
             "tail_scale_cp" => &mut self.curve.tail_scale_cp,
             "core_weight" => &mut self.curve.core_weight,
+            "step_weight" => &mut self.curve.step_weight,
+            "step_at_cp" => &mut self.curve.step_at_cp,
+            "step_width_cp" => &mut self.curve.step_width_cp,
             "engine_cp_scale" => &mut self.curve.engine_cp_scale,
             "clamp_cp" => &mut self.curve.clamp_cp,
             "mate_base_cp" => &mut self.curve.mate_base_cp,
@@ -332,6 +374,9 @@ impl GradeTuning {
             "rating_ref" => &mut self.curve.rating_ref,
             "rating_scale_per_100" => &mut self.curve.rating_scale_per_100,
             "excellent_max_ep" => &mut self.excellent_max_ep,
+            "excellent_decided_max_ep" => &mut self.excellent_decided_max_ep,
+            "decided_won_ep" => &mut self.decided_won_ep,
+            "decided_lost_ep" => &mut self.decided_lost_ep,
             "good_max_ep" => &mut self.good_max_ep,
             "inaccuracy_max_ep" => &mut self.inaccuracy_max_ep,
             "mistake_max_ep" => &mut self.mistake_max_ep,
@@ -364,6 +409,8 @@ impl GradeTuning {
             "shed_min_loss_ep" => &mut self.shed_min_loss_ep,
             "shed_losing_min_loss_ep" => &mut self.shed_losing_min_loss_ep,
             "best_raw_tolerance_cp" => &mut self.best_raw_tolerance_cp,
+            "best_tie_root_cp" => &mut self.best_tie_root_cp,
+            "best_tie_after_cp" => &mut self.best_tie_after_cp,
             "miss_min_opponent_loss_ep" => &mut self.miss_min_opponent_loss_ep,
             "decisive_ep" => &mut self.decisive_ep,
             "missed_win_ep_after" => &mut self.missed_win_ep_after,
@@ -429,6 +476,7 @@ mod tests {
             clamp_cp: 0.0,
             scale_cp: 100.0,
             core_weight: 1.0,
+            step_weight: 0.0,
             rating_scale_per_100: 0.0,
             ..EpCurve::default()
         };
@@ -442,12 +490,34 @@ mod tests {
         let curve = EpCurve::default();
         let five = curve.expected_points(Score::Cp(500), None);
         let ten = curve.expected_points(Score::Cp(1000), None);
-        // chess.com calls a 500 cp slip from +10 a Good (0.02-0.05): the tail must price it.
-        assert!((0.02..0.05).contains(&(ten - five)), "{five} {ten}");
+        // chess.com still charges for a 500 cp slip from +10: the tail must price it.
+        assert!((0.015..0.05).contains(&(ten - five)), "{five} {ten}");
         let eight = curve.expected_points(Score::Cp(800), None);
         // ...and it is symmetric around an even position.
         let down = curve.expected_points(Score::Cp(-800), None);
         assert!((eight + down - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_slip_costs_most_around_an_edge_of_a_pawn() {
+        // chess.com's own evaluations and labels: from level the Mistake starts about 59 cp down,
+        // from +1 to +1.5 about 48, and from +3 about 141 (docs/grading-16.md).
+        let curve = EpCurve::default();
+        let ep = |cp| curve.expected_points(Score::Cp(cp), None);
+        let mistake_at = |best: i32| {
+            (1..)
+                .find(|loss| ep(best) - ep(best - loss) > grade::INACCURACY_MAX_EP)
+                .unwrap()
+        };
+        let (level, edge, winning) = (mistake_at(0), mistake_at(130), mistake_at(300));
+        assert!(edge < level && level < winning, "{edge} {level} {winning}");
+        assert!(
+            (55..70).contains(&level) && (45..65).contains(&edge),
+            "{level} {edge}"
+        );
+        // The steps are symmetric and never turn the curve around.
+        assert!((ep(115) + ep(-115) - 1.0).abs() < 1e-12);
+        assert!((-1500..1500).all(|cp| ep(cp) < ep(cp + 1)));
     }
 
     #[test]

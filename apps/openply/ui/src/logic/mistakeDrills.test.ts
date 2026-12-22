@@ -4,7 +4,7 @@ import mateRules from '../../../../../spec/grading/mate-rules.json';
 import bands from '../../../../../spec/grading/plain-bands.json';
 import { FixtureSource } from '../data/fixtureSource';
 import type { GameAnalysis, PlyPosition, Score } from '../data/types';
-import { classPoints } from './grading';
+import { classPoints, tiesForBest } from './grading';
 import { fallbackCandidateExplanation } from './whyNot';
 import { accepts, asDrill, grade, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
 import { retryPuzzle, startPuzzle } from './puzzles';
@@ -88,8 +88,17 @@ describe('Your mistakes', () => {
   it('follows the forced-mate table Review uses', () => {
     for (const { before, after, expected } of mateRules as { before: Score; after: Score; expected: string }[]) {
       const [a, b] = [classPoints(before, null), classPoints(after, null)];
-      expect(grade(before, after, Math.max(0, a - b), b), JSON.stringify({ before, after })).toBe(expected);
+      expect(grade(before, after, Math.max(0, a - b), a, b), JSON.stringify({ before, after })).toBe(expected);
     }
+  });
+
+  it('ties for Best within 10 cp of the first choice in the same search only', () => {
+    expect(tiesForBest(cp(30), cp(20), true)).toBe(true);
+    expect(tiesForBest(cp(30), cp(19), true)).toBe(false);
+    expect(tiesForBest(cp(30), cp(30), false)).toBe(true);
+    expect(tiesForBest(cp(30), cp(29), false)).toBe(false);
+    expect(tiesForBest({ kind: 'mate', value: 3 }, { kind: 'mate', value: 4 }, true)).toBe(false);
+    expect(tiesForBest({ kind: 'mate', value: 3 }, { kind: 'mate', value: 3 }, true)).toBe(true);
   });
 
   it('retains the retry mate rule while Why Not shows the plain loss band', async () => {
@@ -101,7 +110,7 @@ describe('Your mistakes', () => {
     const review = { ...await new FixtureSource().getBundle('game-1'), ...bundle };
     const why = fallbackCandidateExplanation(review, 1, 'd2d4');
     const drill = await playDrill(state, 'd2d4', 'improve', backend);
-    expect(why?.class).toBe('good');
+    expect(why?.class).toBe('excellent');
     expect(drill.played[0]?.cls).toBe('mistake');
   });
 

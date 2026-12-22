@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, retryEligible, type MoveClass, type ReviewBundle, type Score } from '../data/types';
 import type { Puzzle } from '../data/puzzleTypes';
-import { classPoints, lossBand, sameScore } from './grading';
+import { classPoints, lossBand, tiesForBest } from './grading';
 import { puzzleStep, type PuzzleSolveState } from './puzzles';
 
 export const targets = {
@@ -36,7 +36,7 @@ export { lossBand } from './grading';
 // Mirrors the forced-mate table of openply-analysis/grade.rs (mate_created_class, mate_lost_class,
 // mate_delayed_class, mate_shortened_class). Why Not shows only the plain band, while Review can
 // also apply rules that need the game or the line: Book, a returned gift, material lost.
-export function grade(before: Score, after: Score, loss: number, pointsAfter: number): MoveClass {
+export function grade(before: Score, after: Score, loss: number, pointsBefore: number, pointsAfter: number): MoveClass {
   if (after.kind === 'mate' && after.value < 0) {
     if (before.kind === 'mate' && before.value < 0) {
       const sooner = after.value - before.value;
@@ -54,7 +54,7 @@ export function grade(before: Score, after: Score, loss: number, pointsAfter: nu
       return mate === 2 || (mate === 3 && slower >= 2) ? 'good' : 'excellent';
     }
   }
-  return lossBand(loss);
+  return lossBand(loss, pointsBefore);
 }
 
 export interface DrillSource {
@@ -106,7 +106,7 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
     // Miss and mate overrides can cross loss bands. A higher label alone must
     // never reward giving up more expected points than the original move.
     improvesLoss = loss < ply.ep_loss || loss <= 1e-9;
-    candidate = stored && sameScore(before, after) ? 'best' : grade(before, after, loss, classPoints(after, rating));
+    candidate = tiesForBest(before, after, Boolean(stored)) ? 'best' : grade(before, after, loss, bestPoints, classPoints(after, rating));
   }
   const solved = !original && improvesLoss && accepts(ply.class, candidate, target);
   const comparison = `${ply.san} (${DEFAULT_CLASS_LABELS[ply.class]}) to ${move.san} (${DEFAULT_CLASS_LABELS[candidate]})`;
