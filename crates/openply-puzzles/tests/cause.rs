@@ -1,6 +1,6 @@
 //! Blunder causes on game puzzles. Every game and analysis here is synthetic.
 
-use openply_core::{BlunderCause, Game, GameAnalysis, MoveClass, START_FEN};
+use openply_core::{BlunderCause, Game, GameAnalysis, GameEvals, MoveClass, START_FEN};
 use openply_puzzles::csv::{play, position};
 use openply_puzzles::generate::{
     generate_for_cause, generate_from_analysis, order_for_training, puzzle_for_move,
@@ -15,7 +15,11 @@ use shakmaty::fen::Fen;
 const MOVES: [&str; 6] = ["e2e4", "e7e5", "g1f3", "b8c6", "f3e5", "c6e5"];
 
 fn game() -> Game {
-    let mut fen = START_FEN.to_string();
+    game_from(START_FEN)
+}
+
+fn game_from(start: &str) -> Game {
+    let mut fen = start.to_string();
     let moves: Vec<Value> = MOVES
         .iter()
         .enumerate()
@@ -32,7 +36,7 @@ fn game() -> Game {
         "black": {"name":"opponent","rating":1500,"title":null}, "user_color":"w",
         "result":"*", "termination":null,
         "time_control": {"raw":"600+0","initial_ms":600000,"increment_ms":0,"delay_ms":0,"delay_kind":"none","periods":[],"daily_seconds_per_move":null,"speed":"rapid","speed_origin":"platform"},
-        "rated":true, "started_at":null, "initial_fen":START_FEN, "moves":moves,
+        "rated":true, "started_at":null, "initial_fen":start, "moves":moves,
         "opening":null, "pgn":"", "tags":[], "favourite":false, "imported_at":0, "updated_at":0
     }))
     .unwrap()
@@ -193,6 +197,47 @@ fn missing_stale_and_ownerless_causes_never_match() {
     let mut ownerless = game.clone();
     ownerless.user_color = None;
     assert!(plies_for(&ownerless, &analysis, BlunderCause::HungPiece).is_empty());
+}
+
+/// Evaluations of every position `game` reaches before a move.
+fn evals(game: &Game) -> GameEvals {
+    let before = std::iter::once(game.initial_fen.as_str())
+        .chain(game.moves.iter().map(|record| record.fen_after.as_str()));
+    let positions: Vec<Value> = before
+        .take(game.moves.len())
+        .map(|fen| json!({"fen":fen,"depth":24,"lines":[]}))
+        .collect();
+    serde_json::from_value(json!({
+        "game_id":"lichess:fixture",
+        "profile":{"id":"sf","version":"1","weightsHash":"x","backend":"desktop","threads":1,"hashMb":16,"skillLimit":null,"epCurveVersion":"1","protocolVersion":1},
+        "positions":positions
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_changed_starting_position_makes_the_causes_stale() {
+    let (game, analysis) = (game(), analysis());
+    let stored = evals(&game);
+    let selected = |game: &Game, evals: Option<&GameEvals>| {
+        generate_for_cause(game, &analysis, evals, BlunderCause::AllowedFork).len()
+    };
+    assert_eq!(selected(&game, Some(&stored)), 1);
+
+    // Every move still plays without the h7 pawn, but these are not the analysed positions.
+    let moved = game_from("rnbqkbnr/ppppppp1/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    assert_eq!(selected(&moved, Some(&stored)), 0);
+    assert_eq!(selected(&moved, Some(&evals(&moved))), 1);
+
+    // Without evaluations, a ply the game can no longer play is still refused: with no e2 pawn
+    // the best line d2d4 replays, but e2e4 was never possible.
+    let mut unplayable = game.clone();
+    unplayable.initial_fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1".into();
+    let mut first = analysis.clone();
+    first.plies.truncate(1);
+    let puzzles = generate_from_analysis(&unplayable, &first, None, false);
+    assert_eq!(causes(&puzzles), [(1, None)]);
+    assert!(plies_for(&unplayable, &first, BlunderCause::HungPiece).is_empty());
 }
 
 #[test]

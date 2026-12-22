@@ -6,8 +6,9 @@ use openply_coach::motifs;
 use openply_core::{
     BlunderCause, Color, Game, GameAnalysis, GameEvals, MoveClass, PlyAnalysis, START_FEN, Score,
 };
-use shakmaty::Position;
+use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
+use shakmaty::{EnPassantMode, Position};
 
 use crate::csv::{play, position, replay};
 use crate::model::{Puzzle, PuzzleConvention, PuzzleOrigin, PuzzleSource, PuzzleTimeControl};
@@ -118,8 +119,14 @@ fn with_current_causes<'a>(game: &Game, analysis: &'a GameAnalysis) -> Cow<'a, G
 }
 
 /// The cause recorded for this ply, if the analysis still describes the game: it is this game's,
-/// and every analysed move up to the ply is the move the game holds there.
-fn recorded_cause(game: &Game, analysis: &GameAnalysis, ply: &PlyAnalysis) -> Option<BlunderCause> {
+/// every analysed move up to the ply is the move the game holds there, the ply can still be played
+/// from the game's position, and any stored evaluations were made from the same start.
+fn recorded_cause(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    ply: &PlyAnalysis,
+) -> Option<BlunderCause> {
     if ply.class != MoveClass::Blunder || analysis.game_id != game.id {
         return None;
     }
@@ -134,7 +141,35 @@ fn recorded_cause(game: &Game, analysis: &GameAnalysis, ply: &PlyAnalysis) -> Op
                 .and_then(|index| game.moves.get(usize::from(index)))
                 .is_some_and(|played| played.uci == earlier.uci)
         });
-    ply.blunder_cause.filter(|_| follows_game)
+    ply.blunder_cause
+        .filter(|_| follows_game && same_start(game, evals, ply))
+}
+
+/// Whether the ply belongs to the position the game reaches from its current starting position.
+fn same_start(game: &Game, evals: Option<&GameEvals>, ply: &PlyAnalysis) -> bool {
+    let playable = fen_before(game, ply.ply)
+        .and_then(|fen| position(&fen).ok())
+        .is_some_and(|board| {
+            board.turn().is_white() == (ply.color == Color::White) && play(&board, &ply.uci).is_ok()
+        });
+    // The start and the position before the ply, where the evaluations hold them.
+    playable
+        && [1, ply.ply].into_iter().all(|at| {
+            evals
+                .and_then(|stored| stored.positions.get(usize::from(at.saturating_sub(1))))
+                .is_none_or(|stored| {
+                    fen_before(game, at).is_some_and(|fen| same_position(&stored.fen, &fen))
+                })
+        })
+}
+
+/// Same pieces, side to move, castling rights and en-passant square, however the FENs spell them.
+fn same_position(a: &str, b: &str) -> bool {
+    let key = |fen: &str| {
+        let fen = Fen::from_position(&position(fen).ok()?, EnPassantMode::Legal).to_string();
+        Some(fen.split(' ').take(4).collect::<Vec<_>>().join(" "))
+    };
+    key(a).zip(key(b)).is_some_and(|(a, b)| a == b)
 }
 
 fn puzzle_for_ply(
@@ -229,7 +264,7 @@ fn puzzle_for_ply(
                 increment_ms: game.time_control.increment_ms,
                 speed: game.time_control.speed,
             }),
-            blunder_cause: recorded_cause(game, analysis, ply),
+            blunder_cause: recorded_cause(game, analysis, evals, ply),
         }),
         accepted_moves,
         daily_date: None,
