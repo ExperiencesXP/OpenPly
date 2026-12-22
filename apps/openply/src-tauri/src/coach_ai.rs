@@ -11,12 +11,12 @@
 //!   the configured endpoint. It is never logged, never sent to the webview and is scrubbed from
 //!   any error text.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openply_coach::grounding::{
-    ArchiveFacts, ChatMessage, ChatTurn, GameFacts, GamePly, GroundedBrief, GroundedClaim,
-    GroundedPrinciple, GroundingContext, MAX_BRIEFS, MAX_CLAIMS, PositionFacts, ValidatedReply,
-    assemble_messages, validate_reply,
+    ArchiveFacts, ChatMessage, ChatTurn, CoachSkill, GameFacts, GamePly, GroundedBrief,
+    GroundedClaim, GroundedPrinciple, GroundingContext, MAX_BRIEFS, MAX_CLAIMS, PositionFacts,
+    ValidatedReply, assemble_messages, coach_skills, validate_reply,
 };
 use openply_insights::InsightsFilter;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,10 @@ use crate::settings::{CoachAiProvider, DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_URL,
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 /// Characters of a model reply kept; anything longer is cut.
 const MAX_REPLY_CHARS: usize = 8_000;
+/// How often the latest reasoning goes to the page while the model thinks.
+const THINKING_INTERVAL: Duration = Duration::from_millis(200);
+/// Characters of the latest reasoning shown: a glimpse, not the whole trace.
+const THINKING_TAIL_CHARS: usize = 240;
 /// Depth of the engine search when a position has no stored lines.
 const CONTEXT_DEPTH: u16 = 14;
 /// App-specific environment key, preferred over the conventional OpenAI variable.
@@ -288,35 +292,234 @@ fn client_for(endpoint: &str) -> Result<reqwest::Client, AppError> {
         .map_err(|_| AppError::CoachAi("could not start the HTTP client".to_string()))
 }
 
-/// Send `messages` to the configured model and return its answer text.
+/// What the coach is doing while the user waits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CoachProgress {
+    /// The facts are gathered and the prompt carries these skills.
+    Skills { skills: Vec<CoachSkill> },
+    /// The end of the model's reasoning so far (only from models that share it).
+    Thinking { text: String },
+    /// The model started on the answer itself. The text waits for the move check.
+    Writing,
+}
+
+/// The model's output so far, from a stream or from one plain JSON answer.
+#[derive(Default)]
+struct ModelOutput {
+    reasoning: String,
+    content: String,
+    /// Lines that were no event: a server that does not stream may send its JSON over many lines.
+    rest: String,
+    any_event: bool,
+}
+
+impl ModelOutput {
+    /// Read one line: a server-sent event (OpenAI-compatible) or a JSON object (Ollama).
+    fn line(&mut self, line: &[u8]) -> Result<(), String> {
+        let line = String::from_utf8_lossy(line);
+        let line = line.trim();
+        let data = line.strip_prefix("data:").unwrap_or(line).trim();
+        match serde_json::from_str::<serde_json::Value>(data) {
+            // Anything else that parses is a fragment of a pretty-printed answer.
+            Ok(json)
+                if ["message", "choices", "error"]
+                    .iter()
+                    .any(|k| json.get(k).is_some()) =>
+            {
+                self.event(&json)
+            }
+            _ => {
+                self.rest.push_str(line);
+                self.rest.push('\n');
+                Ok(())
+            }
+        }
+    }
+
+    /// One JSON event. `Err` is the error the server reported in it.
+    fn event(&mut self, json: &serde_json::Value) -> Result<(), String> {
+        self.any_event = true;
+        if let Some(error) = json.get("error").filter(|e| !e.is_null()) {
+            let message = error.get("message").unwrap_or(error);
+            return Err(message
+                .as_str()
+                .map_or_else(|| message.to_string(), str::to_string));
+        }
+        let message = ["/message", "/choices/0/delta", "/choices/0/message"]
+            .into_iter()
+            .find_map(|path| json.pointer(path));
+        let field = |name| {
+            message
+                .and_then(|m| m.get(name))
+                .and_then(serde_json::Value::as_str)
+                .filter(|text| !text.is_empty())
+        };
+        // Ollama, DeepSeek-style servers and OpenRouter-style servers name the trace differently;
+        // some send it under two names at once.
+        if let Some(text) = ["thinking", "reasoning_content", "reasoning"]
+            .into_iter()
+            .find_map(field)
+        {
+            self.reasoning.push_str(text);
+        }
+        if let Some(text) = field("content") {
+            self.content.push_str(text);
+        }
+        Ok(())
+    }
+
+    /// The reasoning and the answer. Some servers leave the reasoning in the content, before
+    /// `</think>`, with or without the opening tag.
+    fn split(&self) -> (&str, &str) {
+        const OPEN: &str = "<think>";
+        let content = self.content.trim_start();
+        let inner = content.strip_prefix(OPEN);
+        if let Some((thought, answer)) = inner.unwrap_or(content).split_once("</think>") {
+            (thought, answer.trim_start())
+        } else if let Some(thought) = inner {
+            (thought, "")
+        } else if OPEN.starts_with(content) {
+            // Nothing yet, or an opening tag that is still arriving.
+            (&self.reasoning, "")
+        } else {
+            (&self.reasoning, content)
+        }
+    }
+}
+
+/// The last words of a reasoning trace on one line.
+fn thinking_tail(reasoning: &str) -> String {
+    // Four times the tail is plenty even when much of it is whitespace.
+    let start = reasoning
+        .char_indices()
+        .rev()
+        .nth(THINKING_TAIL_CHARS * 4)
+        .map_or(0, |(index, _)| index);
+    let text = reasoning[start..]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let Some((cut, _)) = text.char_indices().rev().nth(THINKING_TAIL_CHARS) else {
+        return text;
+    };
+    let tail = &text[cut..];
+    format!("…{}", tail.split_once(' ').map_or(tail, |(_, rest)| rest))
+}
+
+/// Tells the page about reasoning (at most every [`THINKING_INTERVAL`]) and about the answer once.
+struct Reporter<F> {
+    report: F,
+    last: Option<Instant>,
+    writing: bool,
+}
+
+impl<F: FnMut(CoachProgress)> Reporter<F> {
+    fn update(&mut self, output: &ModelOutput) {
+        if self.writing || self.last.is_some_and(|at| at.elapsed() < THINKING_INTERVAL) {
+            return;
+        }
+        let (reasoning, answer) = output.split();
+        if !answer.is_empty() {
+            self.writing = true;
+            (self.report)(CoachProgress::Writing);
+        } else if !reasoning.trim().is_empty() {
+            self.last = Some(Instant::now());
+            (self.report)(CoachProgress::Thinking {
+                text: thinking_tail(reasoning),
+            });
+        }
+    }
+}
+
+/// Send `messages` to the configured model and return its answer text, without its reasoning.
+/// The answer is streamed so `report` can show the reasoning while the user waits.
 pub async fn complete(
     config: &CoachAiConfig,
     messages: &[ChatMessage],
+    report: impl FnMut(CoachProgress) + Send,
 ) -> Result<String, AppError> {
     let client = client_for(&config.endpoint)?;
+    let key = config.api_key.as_deref();
+    let mut response = send(&client, config, messages, true).await?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let text = body_text(response).await?;
+        // Some endpoints and models only answer in one piece.
+        let refuses_streams =
+            matches!(status.as_u16(), 400 | 422) && text.to_ascii_lowercase().contains("stream");
+        if !refuses_streams {
+            return Err(status_error(status, &text, key));
+        }
+        response = send(&client, config, messages, false).await?;
+        if !response.status().is_success() {
+            let status = response.status();
+            return Err(status_error(status, &body_text(response).await?, key));
+        }
+    }
+
+    let failed = |why: String| AppError::CoachAi(format!("the model failed: {}", scrub(&why, key)));
+    let mut output = ModelOutput::default();
+    let mut reporter = Reporter {
+        report,
+        last: None,
+        writing: false,
+    };
+    let mut pending: Vec<u8> = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(read_error)? {
+        pending.extend_from_slice(&chunk);
+        let Some(end) = pending.iter().rposition(|byte| *byte == b'\n') else {
+            continue;
+        };
+        for line in pending[..end].split(|byte| *byte == b'\n') {
+            output.line(line).map_err(failed)?;
+        }
+        pending.drain(..=end);
+        reporter.update(&output);
+    }
+    output.line(&pending).map_err(failed)?;
+    if !output.any_event {
+        let json = serde_json::from_str(&output.rest)
+            .map_err(|_| AppError::CoachAi("the model's answer was not JSON".to_string()))?;
+        output.event(&json).map_err(failed)?;
+    }
+    let (_, answer) = output.split();
+    if answer.trim().is_empty() {
+        return Err(AppError::CoachAi(
+            "the model's answer had no message".to_string(),
+        ));
+    }
+    Ok(answer.chars().take(MAX_REPLY_CHARS).collect())
+}
+
+async fn send(
+    client: &reqwest::Client,
+    config: &CoachAiConfig,
+    messages: &[ChatMessage],
+    stream: bool,
+) -> Result<reqwest::Response, AppError> {
     let body = match config.provider {
         CoachAiProvider::Ollama => serde_json::json!({
             "model": config.model,
             "messages": messages,
-            "stream": false,
+            "stream": stream,
             "options": { "temperature": 0 },
         }),
         _ => serde_json::json!({
             "model": config.model,
             "messages": messages,
             "temperature": 0,
-            "stream": false,
+            "stream": stream,
         }),
     };
     let mut request = client.post(&config.endpoint).json(&body);
     if let Some(key) = config.api_key.as_deref() {
         request = request.bearer_auth(key);
     }
-    let key = config.api_key.as_deref();
-    let response = request.send().await.map_err(|error| {
+    request.send().await.map_err(|error| {
         let error = error.without_url();
         let why = if error.is_timeout() {
-            "the model did not answer in time".to_string()
+            NO_ANSWER_IN_TIME.to_string()
         } else if error.is_connect() {
             match config.provider {
                 CoachAiProvider::Ollama => {
@@ -325,31 +528,36 @@ pub async fn complete(
                 _ => "could not reach the configured endpoint".to_string(),
             }
         } else {
-            scrub(&error.to_string(), key)
+            scrub(&error.to_string(), config.api_key.as_deref())
         };
         AppError::CoachAi(why)
-    })?;
-    let status = response.status();
-    let text = response
-        .text()
-        .await
-        .map_err(|_| AppError::CoachAi("the model's answer could not be read".to_string()))?;
-    if !status.is_success() {
-        return Err(AppError::CoachAi(format!(
-            "the endpoint answered {}: {}",
-            status.as_u16(),
-            scrub(&text, key)
-        )));
-    }
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| AppError::CoachAi("the model's answer was not JSON".to_string()))?;
-    let content = match config.provider {
-        CoachAiProvider::Ollama => json.pointer("/message/content"),
-        _ => json.pointer("/choices/0/message/content"),
-    }
-    .and_then(serde_json::Value::as_str)
-    .ok_or_else(|| AppError::CoachAi("the model's answer had no message".to_string()))?;
-    Ok(content.chars().take(MAX_REPLY_CHARS).collect())
+    })
+}
+
+const NO_ANSWER_IN_TIME: &str = "the model did not answer in time";
+
+/// The answer broke off. While streaming, the request timeout passes here too.
+fn read_error(error: reqwest::Error) -> AppError {
+    AppError::CoachAi(
+        if error.is_timeout() {
+            NO_ANSWER_IN_TIME
+        } else {
+            "the model's answer could not be read"
+        }
+        .to_string(),
+    )
+}
+
+async fn body_text(response: reqwest::Response) -> Result<String, AppError> {
+    response.text().await.map_err(read_error)
+}
+
+fn status_error(status: reqwest::StatusCode, text: &str, key: Option<&str>) -> AppError {
+    AppError::CoachAi(format!(
+        "the endpoint answered {}: {}",
+        status.as_u16(),
+        scrub(text, key)
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -641,9 +849,11 @@ fn archive_facts(
 }
 
 /// Answer one question with the configured model, grounded in the requested position or archive.
+/// `report` hears which skills are loaded and what the model is thinking.
 pub async fn chat(
     backend: &Backend,
     request: CoachChatRequest,
+    mut report: impl FnMut(CoachProgress) + Send,
 ) -> Result<CoachChatReply, AppError> {
     let mut config = CoachAiConfig::from_settings(&backend.get_settings())?.ok_or_else(|| {
         AppError::CoachAi("Coach AI is off. Turn it on in Settings → Coach AI.".to_string())
@@ -664,7 +874,10 @@ pub async fn chat(
         }
     };
     let messages = assemble_messages(&context, &request.history, &request.question);
-    let answer = complete(&config, &messages).await?;
+    report(CoachProgress::Skills {
+        skills: coach_skills(&context),
+    });
+    let answer = complete(&config, &messages, report).await?;
     let facts = match &context {
         GroundingContext::Position(facts) => Some(facts.as_ref()),
         GroundingContext::Archive(_) => None,
@@ -1028,12 +1241,12 @@ mod tests {
         let config = CoachAiConfig::from_settings(&ollama_settings(&url))
             .unwrap()
             .unwrap();
-        let answer = complete(&config, &messages()).await.unwrap();
+        let answer = complete(&config, &messages(), |_| {}).await.unwrap();
         assert_eq!(answer, "Play [[e4]].");
         let raw = server.await.unwrap();
         assert!(raw.starts_with("POST /api/chat HTTP/1.1"), "{raw}");
         assert!(raw.contains("\"model\":\"tiny\""), "{raw}");
-        assert!(raw.contains("\"stream\":false"), "{raw}");
+        assert!(raw.contains("\"stream\":true"), "{raw}");
         assert!(raw.contains("FACTS"), "{raw}");
         assert!(!raw.to_ascii_lowercase().contains("authorization"), "{raw}");
     }
@@ -1053,7 +1266,7 @@ mod tests {
             api_key: Some("sk-test-key".into()),
         };
         assert_eq!(
-            complete(&config, &messages()).await.unwrap(),
+            complete(&config, &messages(), |_| {}).await.unwrap(),
             "Nf3 develops."
         );
         let raw = server.await.unwrap();
@@ -1071,12 +1284,162 @@ mod tests {
             endpoint: format!("{url}/v1/chat/completions"),
             ..config
         };
-        let error = complete(&failing, &messages())
+        let error = complete(&failing, &messages(), |_| {})
             .await
             .unwrap_err()
             .to_string();
         assert!(error.contains("401"), "{error}");
         assert!(!error.contains("sk-test-key"), "{error}");
+    }
+
+    async fn answer_of(
+        provider: CoachAiProvider,
+        body: &str,
+    ) -> (Result<String, AppError>, Vec<CoachProgress>) {
+        let (url, _server) = mock_endpoint(200, body.to_string()).await;
+        let config = CoachAiConfig {
+            provider,
+            endpoint: format!("{url}/chat"),
+            model: "m".into(),
+            api_key: Some("sk-test-key".into()),
+        };
+        let mut progress = Vec::new();
+        let answer = complete(&config, &messages(), |event| progress.push(event)).await;
+        (answer, progress)
+    }
+
+    #[tokio::test]
+    async fn streams_are_joined_and_their_reasoning_stays_out_of_the_answer() {
+        let ollama = concat!(
+            r#"{"message":{"role":"assistant","content":"","thinking":"The knight"}}"#,
+            "\n",
+            r#"{"message":{"content":"","thinking":" is pinned."}}"#,
+            "\n",
+            r#"{"message":{"content":"Play "}}"#,
+            "\n",
+            r#"{"message":{"content":"[[e4]]."},"done":true}"#,
+            "\n",
+        );
+        let (answer, _) = answer_of(CoachAiProvider::Ollama, ollama).await;
+        assert_eq!(answer.unwrap(), "Play [[e4]].");
+
+        for name in ["reasoning_content", "reasoning"] {
+            let sse = format!(
+                ": keep-alive\n\ndata: {{\"choices\":[{{\"delta\":{{\"{name}\":\"Look at f7.\"}}}}]}}\r\n\r\n\
+                 data: {{\"choices\":[{{\"delta\":{{\"content\":\"Nf3 \"}}}}]}}\n\n\
+                 data: {{\"choices\":[{{\"delta\":{{\"content\":\"develops.\"}}}}]}}\n\n\
+                 data: {{\"choices\":[],\"usage\":{{}}}}\n\ndata: [DONE]\n\n"
+            );
+            let (answer, _) = answer_of(CoachAiProvider::Openai, &sse).await;
+            assert_eq!(answer.unwrap(), "Nf3 develops.");
+        }
+
+        // A server that ignores `stream` and pretty-prints one answer.
+        let plain =
+            "{\n \"choices\": [\n  {\"message\":\n   {\"content\": \"Castle.\"}\n  }\n ]\n}";
+        let (answer, _) = answer_of(CoachAiProvider::Openai, plain).await;
+        assert_eq!(answer.unwrap(), "Castle.");
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_empty_stream_is_an_error() {
+        let failed = "data: {\"error\":{\"message\":\"overloaded sk-test-key\"}}\n\n";
+        let (answer, _) = answer_of(CoachAiProvider::Openai, failed).await;
+        let error = answer.unwrap_err().to_string();
+        assert!(error.contains("overloaded"), "{error}");
+        assert!(!error.contains("sk-test-key"), "{error}");
+
+        let only_thought = r#"{"message":{"content":"<think>Hmm, the bishop"},"done":true}"#;
+        let (answer, progress) = answer_of(CoachAiProvider::Ollama, only_thought).await;
+        assert!(answer.unwrap_err().to_string().contains("no message"));
+        assert_eq!(
+            progress,
+            [],
+            "no newline, so nothing arrived before the end"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_endpoint_that_refuses_streams_is_asked_again_without_one() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut streams = Vec::new();
+            for (status, body) in [
+                (400, r#"{"error":"stream is not supported"}"#),
+                (200, r#"{"choices":[{"message":{"content":"Nf3."}}]}"#),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut raw = String::new();
+                let mut buf = [0u8; 8192];
+                while !raw.contains("\"stream\":") || !raw.ends_with('}') {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    raw.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                streams.push(raw.contains("\"stream\":true"));
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+            streams
+        });
+        let config = CoachAiConfig {
+            provider: CoachAiProvider::Openai,
+            endpoint: format!("http://{addr}/v1/chat/completions"),
+            model: "m".into(),
+            api_key: None,
+        };
+        let answer = complete(&config, &messages(), |_| {}).await.unwrap();
+        assert_eq!(answer, "Nf3.");
+        assert_eq!(server.await.unwrap(), [true, false]);
+    }
+
+    #[test]
+    fn progress_shows_the_latest_reasoning_and_then_the_answer() {
+        let mut seen = Vec::new();
+        let mut reporter = Reporter {
+            report: |event| seen.push(event),
+            last: None,
+            writing: false,
+        };
+        let mut output = ModelOutput::default();
+        let mut feed = |text: &str| {
+            output
+                .event(&serde_json::json!({ "message": { "content": text } }))
+                .unwrap();
+            reporter.last = None; // As if the interval had passed.
+            reporter.update(&output);
+        };
+        feed("<thi");
+        feed("nk>The rook\n is loose.");
+        feed("</think>\n\n");
+        feed("Take it.");
+        feed(" Then castle.");
+        assert_eq!(output.split().1, "Take it. Then castle.");
+        let thought = CoachProgress::Thinking {
+            text: "The rook is loose.".into(),
+        };
+        assert_eq!(seen, [thought.clone(), thought, CoachProgress::Writing]);
+        assert_eq!(
+            serde_json::to_value(&seen[0]).unwrap(),
+            serde_json::json!({ "kind": "thinking", "text": "The rook is loose." })
+        );
+
+        let long = "é word ".repeat(400);
+        let tail = thinking_tail(&long);
+        assert!(tail.starts_with('…') && tail.ends_with("word"), "{tail}");
+        assert!(tail.chars().count() <= THINKING_TAIL_CHARS + 1);
+    }
+
+    #[test]
+    fn a_closing_think_tag_alone_still_ends_the_reasoning() {
+        let output = ModelOutput {
+            content: "Check f7 first.</think>Play [[Nf3]].".into(),
+            ..ModelOutput::default()
+        };
+        assert_eq!(output.split(), ("Check f7 first.", "Play [[Nf3]]."));
     }
 
     #[test]
@@ -1151,7 +1514,7 @@ mod tests {
         let config = CoachAiConfig::from_settings(&ollama_settings(&format!("http://{addr}")))
             .unwrap()
             .unwrap();
-        let error = complete(&config, &messages())
+        let error = complete(&config, &messages(), |_| {})
             .await
             .unwrap_err()
             .to_string();
@@ -1174,6 +1537,7 @@ mod tests {
                 question: "Why e4?".into(),
                 model: None,
             },
+            |_| {},
         )
         .await
         .unwrap_err();
@@ -1186,10 +1550,12 @@ mod tests {
         let backend = crate::commands::tests::test_backend(dir.path());
         let (url, server) = mock_endpoint(
             200,
-            r#"{"message":{"content":"[[e4]] is best; [[Qxf7#]] is not possible."}}"#.to_string(),
+            "{\"message\":{\"content\":\"[[e4]] is best; [[Qxf7#]] is not possible.\"}}\n"
+                .to_string(),
         )
         .await;
         backend.set_settings(ollama_settings(&url), None).unwrap();
+        let mut progress = Vec::new();
         let reply = chat(
             &backend,
             CoachChatRequest {
@@ -1202,6 +1568,7 @@ mod tests {
                 question: "What should White play?".into(),
                 model: Some("picked-model".into()),
             },
+            |event| progress.push(event),
         )
         .await
         .unwrap();
@@ -1211,6 +1578,19 @@ mod tests {
             "the box's model is used: {raw}"
         );
         assert_eq!(reply.model, "picked-model");
+        assert_eq!(
+            progress,
+            [
+                CoachProgress::Skills {
+                    skills: vec![
+                        CoachSkill::OpeningTheory,
+                        CoachSkill::MiddlegamePlans,
+                        CoachSkill::Tactics,
+                    ],
+                },
+                CoachProgress::Writing,
+            ]
+        );
         assert!(raw.contains("Teach from the position"), "{raw}");
         assert!(raw.contains("legal_moves_san"), "{raw}");
         assert!(raw.contains("What should White play?"), "{raw}");

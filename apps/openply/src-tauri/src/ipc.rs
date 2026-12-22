@@ -169,8 +169,13 @@ pub async fn explain_candidate_move(
 pub async fn coach_ai_chat(
     state: Shared<'_>,
     request: crate::coach_ai::CoachChatRequest,
+    progress: tauri::ipc::Channel<crate::coach_ai::CoachProgress>,
 ) -> Result<crate::coach_ai::CoachChatReply, AppError> {
-    state.coach_ai_chat(request).await
+    state
+        .coach_ai_chat(request, |event| {
+            let _ = progress.send(event);
+        })
+        .await
 }
 
 /// Discover the models a Coach AI server offers (Settings → Coach AI).

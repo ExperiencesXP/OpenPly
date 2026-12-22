@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CoachChatReply, ReplySegment } from '../data/appTypes';
 import { DEFAULT_SETTINGS } from '../data/types';
 import {
+  applyCoachProgress,
   chatHistory,
   coachAiConfigured,
   coachAiProviderLabel,
@@ -34,6 +35,21 @@ describe('Coach AI chat state', () => {
     expect(coachAiProviderLabel({ ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama', coach_ai_ollama_model: 'qwen' })).toBe('Local · qwen');
     expect(coachAiConfigured({ ...DEFAULT_SETTINGS, coach_ai_provider: 'openai', coach_ai_base_url: 'https://x.test/v1' })).toBe(false);
     expect(coachAiConfigured({ ...DEFAULT_SETTINGS, coach_ai_provider: 'openai', coach_ai_base_url: 'https://x.test/v1', coach_ai_model: 'm' })).toBe(true);
+  });
+
+  it('follows the pending answer and starts over with the next question', () => {
+    const asked = pushUserTurn(emptyCoachChat(), 'Why?');
+    expect(asked.progress).toEqual({ stage: 'reading', skills: [], thinking: '' });
+    const loaded = applyCoachProgress(asked, { kind: 'skills', skills: ['tactics'] });
+    const thinking = applyCoachProgress(loaded, { kind: 'thinking', text: 'The rook is loose.' });
+    expect(thinking.progress).toEqual({ stage: 'thinking', skills: ['tactics'], thinking: 'The rook is loose.' });
+    const writing = applyCoachProgress(thinking, { kind: 'writing' });
+    expect(writing.progress).toEqual({ stage: 'writing', skills: ['tactics'], thinking: '' });
+
+    const done = pushAssistantTurn(writing, reply([{ kind: 'text', text: 'Take it.' }]));
+    expect(applyCoachProgress(done, { kind: 'thinking', text: 'late' })).toBe(done);
+    expect(chatHistory(done).map((m) => m.content), 'reasoning is never sent back').toEqual(['Why?', 'Take it.']);
+    expect(pushUserTurn(done, 'And now?').progress.skills).toEqual([]);
   });
 
   it('keeps the conversation as plain-text history and restores a failed question', () => {
