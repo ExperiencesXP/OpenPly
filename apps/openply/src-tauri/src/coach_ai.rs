@@ -85,6 +85,13 @@ impl std::fmt::Debug for CoachAiConfig {
 }
 
 impl CoachAiConfig {
+    /// Whether a prompt sent here is answered on this computer: a loopback endpoint and a model
+    /// that Ollama does not relay to its cloud.
+    fn answers_on_this_computer(&self) -> bool {
+        reqwest::Url::parse(&self.endpoint).is_ok_and(|url| is_loopback(&url))
+            && !is_cloud_model(&self.model)
+    }
+
     /// The configured endpoint, or why there is none. `Ok(None)` means the coach is off. A saved
     /// API key takes precedence over `OPENPLY_COACH_AI_API_KEY` and `OPENAI_API_KEY`.
     pub fn from_settings(settings: &Settings) -> Result<Option<CoachAiConfig>, AppError> {
@@ -167,6 +174,15 @@ fn clean_model(raw: &str) -> Option<String> {
         && name.chars().count() <= MAX_MODEL_CHARS
         && !name.chars().any(char::is_control))
     .then(|| name.to_string())
+}
+
+/// A model Ollama runs on its own servers, even when asked through the local one:
+/// `name:cloud`, or the older `name:size-cloud`.
+fn is_cloud_model(model: &str) -> bool {
+    model.rsplit_once(':').is_some_and(|(_, tag)| {
+        let tag = tag.to_ascii_lowercase();
+        tag == "cloud" || tag.ends_with("-cloud")
+    })
 }
 
 /// A pinned list: cleaned, deduplicated, in the order given, bounded.
@@ -283,9 +299,17 @@ fn scrub(text: &str, key: Option<&str>) -> String {
 
 fn client_for(endpoint: &str) -> Result<reqwest::Client, AppError> {
     let mut builder = reqwest::Client::builder().timeout(REQUEST_TIMEOUT);
-    // A local model must never be routed through a system proxy.
+    // A local model must never be routed through a system proxy, or redirected off this computer.
     if reqwest::Url::parse(endpoint).is_ok_and(|url| is_loopback(&url)) {
-        builder = builder.no_proxy();
+        builder = builder
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if is_loopback(attempt.url()) && attempt.previous().len() < 10 {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }));
     }
     builder
         .build()
@@ -588,6 +612,9 @@ pub struct CoachChatRequest {
     pub insights_filter: Option<InsightsFilter>,
     #[serde(default)]
     pub history: Vec<ChatTurn>,
+    /// The position is from a screenshot study: only a model on this computer may be told it.
+    #[serde(default)]
+    pub local_only: bool,
     pub question: String,
     /// The model this chat box picked; `None` uses the configured default.
     #[serde(default)]
@@ -864,6 +891,14 @@ pub async fn chat(
     }
     if request.question.trim().is_empty() {
         return Err(AppError::Invalid("ask a question first".to_string()));
+    }
+    // Checked after the box's model pick, and before anything is gathered or sent.
+    if request.local_only && !config.answers_on_this_computer() {
+        return Err(AppError::CoachAi(
+            "this position came from a screenshot, so it stays on this computer. Ask Coach can \
+             answer it only with a model running here (a localhost server and not a cloud model)"
+                .to_string(),
+        ));
     }
     let context = match request.scope {
         CoachChatScope::Position => {
@@ -1534,6 +1569,7 @@ mod tests {
                 fen: Some(openply_core::START_FEN.into()),
                 insights_filter: None,
                 history: Vec::new(),
+                local_only: false,
                 question: "Why e4?".into(),
                 model: None,
             },
@@ -1542,6 +1578,130 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.to_string().contains("Coach AI is off"), "{error}");
+    }
+
+    /// A position question as the analysis board sends it for a screenshot study.
+    fn local_only_question(model: Option<&str>) -> CoachChatRequest {
+        CoachChatRequest {
+            scope: CoachChatScope::Position,
+            game_id: None,
+            ply: None,
+            fen: Some(openply_core::START_FEN.into()),
+            insights_filter: None,
+            history: Vec::new(),
+            local_only: true,
+            question: "Why e4?".into(),
+            model: model.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn only_a_loopback_endpoint_without_a_cloud_model_answers_on_this_computer() {
+        let here = |endpoint: &str, model: &str| {
+            CoachAiConfig {
+                provider: CoachAiProvider::Ollama,
+                endpoint: endpoint.into(),
+                model: model.into(),
+                api_key: None,
+            }
+            .answers_on_this_computer()
+        };
+        assert!(here("http://localhost:11434/api/chat", "qwen4:35b-a3b"));
+        assert!(here("http://127.0.0.1:1234/v1/chat/completions", "m"));
+        assert!(here(
+            "http://[::1]:11434/api/chat",
+            "library/cloud-coder:8b"
+        ));
+        assert!(!here("https://coach.invalid/v1/chat/completions", "m"));
+        assert!(!here("http://192.168.1.20:11434/api/chat", "m"));
+        assert!(!here("http://localhost.coach.invalid/api/chat", "m"));
+        assert!(!here("http://localhost:11434/api/chat", "gemma4:cloud"));
+        assert!(!here(
+            "http://localhost:11434/api/chat",
+            "gpt-oss:120b-cloud"
+        ));
+        assert!(!here(
+            "http://localhost:11434/v1/chat/completions",
+            "gemma4:CLOUD"
+        ));
+    }
+
+    async fn assert_local_only_refused(backend: &Backend, settings: Settings, model: Option<&str>) {
+        backend.set_settings(settings, None).unwrap();
+        let mut progress = Vec::new();
+        let error = chat(backend, local_only_question(model), |event| {
+            progress.push(event)
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("stays on this computer"), "{error}");
+        assert!(progress.is_empty(), "refused before any request");
+    }
+
+    #[tokio::test]
+    async fn a_local_only_position_is_not_sent_off_this_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = crate::commands::tests::test_backend(dir.path());
+
+        // `.invalid` never resolves, so even a regression cannot reach a real server.
+        let remote = Settings {
+            coach_ai_provider: Some(CoachAiProvider::Openai),
+            coach_ai_base_url: Some("https://coach.invalid/v1".into()),
+            coach_ai_model: Some("m".into()),
+            ..Settings::default()
+        };
+        assert_local_only_refused(&backend, remote, None).await;
+        let lan = ollama_settings("http://ollama.invalid:11434");
+        assert_local_only_refused(&backend, lan, None).await;
+
+        // A cloud model picked in the chat box, behind a local server.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let local = ollama_settings(&format!("http://{}", listener.local_addr().unwrap()));
+        assert_local_only_refused(&backend, local, Some("gemma4:cloud")).await;
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "nothing connected"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_local_model_still_answers_a_local_only_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = crate::commands::tests::test_backend(dir.path());
+        let (url, server) =
+            mock_endpoint(200, r#"{"message":{"content":"Develop."}}"#.to_string()).await;
+        backend.set_settings(ollama_settings(&url), None).unwrap();
+        chat(&backend, local_only_question(None), |_| {})
+            .await
+            .unwrap();
+        assert!(server.await.unwrap().contains("legal_moves_san"));
+    }
+
+    #[tokio::test]
+    async fn a_local_server_cannot_redirect_the_prompt_off_this_computer() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = socket.read(&mut buf).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://coach.invalid/api/chat\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            socket.shutdown().await.ok();
+        });
+        let config = CoachAiConfig::from_settings(&ollama_settings(&format!("http://{addr}")))
+            .unwrap()
+            .unwrap();
+        let error = complete(&config, &messages(), |_| {})
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("answered 307"), "{error}");
     }
 
     #[tokio::test]
@@ -1565,6 +1725,7 @@ mod tests {
                 fen: Some(openply_core::START_FEN.into()),
                 insights_filter: None,
                 history: Vec::new(),
+                local_only: false,
                 question: "What should White play?".into(),
                 model: Some("picked-model".into()),
             },

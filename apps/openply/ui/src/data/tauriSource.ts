@@ -711,6 +711,7 @@ export class TauriSource implements AppSource {
         fen: request.fen ?? null,
         insights_filter: request.insightsFilter ?? null,
         history: request.history,
+        local_only: request.localOnly ?? false,
         question: request.question,
         model: request.model ?? null,
       },

@@ -844,6 +844,8 @@ export interface CoachChatRequest {
   fen?: string | null;
   insightsFilter?: InsightsFilterWire | null;
   history: CoachChatTurn[];
+  /** The position is from a screenshot study: the backend asks only a model on this computer. */
+  localOnly?: boolean;
   question: string;
   /** The model this chat box picked; absent = the configured default. */
   model?: string | null;

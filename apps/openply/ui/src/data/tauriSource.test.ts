@@ -42,9 +42,17 @@ it('gives Ask Coach a channel for its progress', async () => {
   const report = vi.fn();
   await new TauriSource().coachChat({ scope: 'position', fen: 'f', history: [], question: 'q' }, report);
   expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', {
-    request: { scope: 'position', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], question: 'q', model: null },
+    request: { scope: 'position', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], local_only: false, question: 'q', model: null },
     progress: expect.objectContaining({ onmessage: report }),
   });
+});
+
+it('tells the desktop backend that a coach question is about a local-only position', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({});
+  await new TauriSource().coachChat({ scope: 'position', fen: 'f', history: [], localOnly: true, question: 'q' });
+  expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', expect.objectContaining({
+    request: expect.objectContaining({ local_only: true }),
+  }));
 });
 
 it('sends the opponent move and chosen reply to Practice using the desktop argument names', async () => {

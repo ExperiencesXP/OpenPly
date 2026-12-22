@@ -27,6 +27,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 
 ### Fixed
+- **Screenshot studies and Ask Coach:** Asking about a position read from a screenshot sent it to a
+  remote model if one was configured. Only a model running on this computer is asked now, and the
+  conversation is cleared when you leave the screenshot study.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.

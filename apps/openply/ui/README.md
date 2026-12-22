@@ -31,6 +31,9 @@ Review the pieces in the editor. Click an amber label to substitute the suggeste
 to make any other correction. **Switch sides** changes which colour is at the bottom of the
 source image. Check the turn and castling rights, which default to White and none. Choose
 **Analyse locally** once the position is valid. Saved studies retain that local-only setting.
+On the analysis board, such a study also skips cloud evaluation, tablebase and explorer lookups, and
+Ask Coach answers it only with a model on this computer (a localhost server, not an Ollama cloud
+model). This covers the position read from the image as well as the image itself.
 
 Image pixels stay in memory. The UI fetches `src/assets/board.onnx` from its own assets on
 first use, checks its SHA-256, and runs a single batch in ONNX Runtime Web. The desktop

@@ -377,6 +377,11 @@ export class AnalysisView {
     if (this.localOnly !== localOnly) {
       this.evals.clear();
       this.failed.clear();
+      // A screenshot study's conversation must not travel as history with a later question.
+      if (this.localOnly) {
+        this.chatToken++;
+        this.chat = resetCoachChatMessages(this.chat);
+      }
     }
     this.localOnly = localOnly;
     this.tree = tree;
@@ -420,6 +425,7 @@ export class AnalysisView {
         gameId: this.sourceGame?.gameId ?? null,
         ply: null,
         history,
+        localOnly: this.localOnly,
         question: text,
         model: model || null,
       }, (event) => {

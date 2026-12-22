@@ -49,6 +49,33 @@ try {
   assert.equal(await page.locator('#anFen').inputValue(), start.replace('w -', 'b K'));
   assert.equal(await page.locator('#anExplorer').innerHTML(), '');
 
+  // Ask Coach, with a stand-in that only records: a screenshot board is marked local-only, and
+  // its conversation does not travel with a question about a later board.
+  await page.evaluate(() => {
+    const app = window.openply;
+    window.asked = [];
+    app.source.coachChat = async request => {
+      window.asked.push(request);
+      return { reply: { segments: [{ kind: 'text', text: 'Answer.' }], illegal_moves: [] }, model: 'mock' };
+    };
+    const { store } = app.review;
+    store.set({ settings: { ...store.state.settings, coach_ai_provider: 'ollama' } });
+  });
+  const ask = async question => {
+    const sent = await page.evaluate(() => window.asked.length);
+    await page.fill('#anCoachChat .cc-input', question);
+    await page.click('#anCoachChat [type=submit]');
+    await page.waitForFunction(n => window.asked.length > n, sent);
+    return page.evaluate(() => window.asked.at(-1));
+  };
+  await page.click('[data-an=flip]'); // Repaint, so the drawer sees the new setting.
+  await page.click('#anCoachChat .cc-toggle');
+  assert.equal((await ask('Screenshot question')).localOnly, true);
+  await page.click('[data-an=reset]');
+  const later = await ask('Later question');
+  assert.equal(later.localOnly, false);
+  assert.deepEqual(later.history, []);
+
   await page.goto(base + '#/import');
   await page.locator('#impText').focus();
   await page.evaluate(async bytes => {
