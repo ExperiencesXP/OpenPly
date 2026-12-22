@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRoute, parseRoute, routeFromDeepLink, sameRoute } from './router';
+import { formatRoute, parseRoute, routeFromDeepLink, sameRoute, withoutReplayFlag } from './router';
 
 describe('route <-> hash', () => {
   it('round-trips every route', () => {
@@ -41,6 +41,21 @@ describe('route <-> hash', () => {
     // A plain link has no ply, so the review still starts at the start position.
     expect(parseRoute('#/review/chesscom%3A123')).toEqual({ name: 'review', gameId: 'chesscom:123' });
     expect(formatRoute({ name: 'review', gameId: 'chesscom:123' })).toBe('#/review/chesscom%3A123');
+  });
+
+  it('carries the spoiler-free replay on the review route, with or without a ply', () => {
+    const route = { name: 'review', gameId: 'chesscom:123', spoilerFree: true } as const;
+    expect(formatRoute(route)).toBe('#/review/chesscom%3A123?spoiler-free=1');
+    expect(parseRoute(formatRoute(route))).toEqual(route);
+    expect(parseRoute(formatRoute({ ...route, ply: 4 }))).toEqual({ ...route, ply: 4 });
+    expect(parseRoute('#/review/g1?spoiler-free=0')).toEqual({ name: 'review', gameId: 'g1' });
+  });
+
+  it('drops the spoiler-free request once the replay is shown, keeping the rest of the route', () => {
+    const shown = withoutReplayFlag({ name: 'review', gameId: 'g1', ply: 4, spoilerFree: true });
+    expect(formatRoute(shown)).toBe('#/review/g1?ply=4');
+    const other = { name: 'library' } as const;
+    expect(withoutReplayFlag(other)).toBe(other);
   });
 
   it('ignores a ply that is not a small non-negative integer', () => {

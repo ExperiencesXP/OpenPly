@@ -19,7 +19,7 @@ import type { SpoilerFreeState } from '../logic/spoilerFree';
 import type { GradeChange } from '../logic/gradeExplain';
 import type { AnalysisDepth } from '../data/types';
 import type { InsightsReport } from '../data/insightsTypes';
-import type { TrainingStatus } from '../data/puzzleTypes';
+import type { TrainingAdd } from '../data/puzzleTypes';
 import type { ReviewSession, SessionSetup } from '../logic/session';
 import type { DecisionJournalState } from '../logic/decisionJournal';
 import type { ReviewProgress } from '../logic/reviewProgress';
@@ -231,8 +231,8 @@ export interface AppState {
   personal: PersonalContext | null;
   /** Historical replies keyed by resulting FEN and refutation, scoped to the open game. */
   trickySamples: Record<string, ReplySample[] | null>;
-  /** "Add to training" results this session, by `gameId:ply`; `busy` while a request runs. */
-  training: Record<string, TrainingStatus | 'busy'>;
+  /** "Train this position" results this session, by `gameId:ply`; `busy` while a request runs. */
+  training: Record<string, TrainingAdd | 'busy'>;
   /** Review across games: the running session (kept while its games open) and its setup panel. */
   session: ReviewSession | null;
   sessionSetup: SessionSetup;

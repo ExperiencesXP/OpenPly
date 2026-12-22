@@ -8,6 +8,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
+  coach card, including after a retry, in place of "Add to training" in the More menu. The card says
+  whether it was added or already there, and Open exercise goes to it in Train → Puzzles.
+- **Easier reading:** text is at least 12px (board coordinates stay at 10px on very small boards), and
+  secondary labels in the dark theme are brighter.
+- **Library filters:** Search, Platform, Speed, Result, Spoiler-free and Sort stay on the toolbar. The other filters
+  and saved filters open with **More filters**, which shows how many of them are active.
+- **Icon buttons** show their name on hover and on keyboard focus. Escape dismisses it.
 - **Why the blunders happen:** Insights and the game summary now name nine more causes, so few blunders
   are left as "Other": a miscounted exchange, a fork, a pin or skewer, a discovered attack, a trapped
   piece, a removed defender, another tactical sequence, a dropped pawn and a promotion. "Hung a piece"
@@ -39,12 +47,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   opening explorer or Ask Coach. OpenPly now records the origin in the archive and refuses those
   lookups, and the browser extension is not sent the positions of such games. A game practised from
   a screenshot with an earlier version is recognised only if that screenshot was saved as a study.
+- **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
+  it highlighted instead of Updates, including after the window is resized.
+- **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.
+- **Narrow windows:** Insights filters no longer cut off their values, and Library names have more room.
+- **Opening a game from the Library:** Each row now has a visible "Open game" control, separate from the
+  link to the player's page. Clicking beside the checkbox no longer opens the game.
+- **Replay without spoilers starts before the spoilers:** Spoiler-free in the Library hides results
+  and accuracy, and opens games straight into the replay instead of the summary. Until you choose
+  Reveal game, the clock graph, read-aloud and the shortcuts for the last, best and key moves no
+  longer give the game away, and Back returns to the Library.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
+- **Opening card at move zero:** Review and spoiler-free replay no longer say the starting position
+  is outside the opening book. Until a line is named, the card reads "Opening not identified yet".
 - **Inline reasoning:** `<think>` blocks some models write into the answer are no longer shown as
   part of it.
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
+- **Evaluation bar and screen readers:** While there is no score to show, as in a spoiler-free replay,
+  screen readers now skip the bar instead of meeting a meter without a value.
 
 ## [0.2.0] - 2026-12-22
 

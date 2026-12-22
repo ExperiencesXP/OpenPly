@@ -97,6 +97,9 @@ export class EvalBar {
     const score = displayedScore(s);
     const orient = orientation(s);
     el_hide(this.el, score == null);
+    // A meter needs a value. Without one the bar says nothing, so assistive technology skips it.
+    if (score) this.el.removeAttribute('aria-hidden');
+    else this.el.setAttribute('aria-hidden', 'true');
     if (!score) {
       this.last = '';
       this.label.textContent = '';

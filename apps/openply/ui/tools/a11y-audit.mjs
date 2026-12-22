@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Accessibility audit of the browser preview build (`npm run build` first).
 //
-// Serves `dist/`, opens every top-level screen plus a game review in Chromium, in both themes,
+// Serves `dist/`, opens every top-level screen plus a game review, its spoiler-free replay and an
+// opening profile in Chromium, in both themes (chosen in Settings > Appearance, as a user would),
 // and runs axe-core's WCAG 2.2 A/AA rules (colour contrast included). It also checks two things
 // axe cannot see: that keyboard focus lands on something visible as you Tab through each screen,
 // and that nothing keeps animating when the OS asks for reduced motion.
@@ -9,7 +10,7 @@
 //   node tools/a11y-audit.mjs            # fail on any violation
 //   node tools/a11y-audit.mjs --report   # print everything, never fail
 //
-// Exits 1 when a screen has violations, so CI can run it.
+// Exits 1 when a screen has violations or cannot be opened, so CI can run it.
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -60,11 +61,55 @@ function serve() {
 const SCREENS = ['library', 'insights', 'train', 'train/puzzles', 'analysis', 'import', 'settings'];
 const THEMES = ['dark', 'light'];
 const TAB_STOPS = 25;
+/** How long a screen may take to show its content. Generous, because CI machines can be busy. */
+const READY_TIMEOUT = 30_000;
 
 async function settle(page) {
   await page.waitForLoadState('networkidle').catch(() => {});
   await page.waitForTimeout(400);
 }
+
+/** Opens a route and waits until the shell shows it, and until `ready` (a selector) is visible. */
+async function open(page, hash, ready) {
+  await page.evaluate((next) => {
+    location.hash = next;
+  }, hash);
+  const route = hash.slice(2).split(/[/?]/)[0];
+  await page.locator(`[data-route="${route}"]`).waitFor({ timeout: READY_TIMEOUT });
+  if (ready) await page.locator(ready).first().waitFor({ timeout: READY_TIMEOUT });
+}
+
+/** Picks the theme in Settings > Appearance: the app writes its stored theme back on every render. */
+async function selectTheme(page, theme) {
+  await open(page, '#/settings?section=appearance');
+  const choice = `#set-appearance [data-key="theme"][data-value="${theme}"]`;
+  await page.locator(choice).click({ timeout: READY_TIMEOUT });
+  await page.locator(`html[data-theme="${theme}"] ${choice}[aria-pressed="true"]`).waitFor({ timeout: READY_TIMEOUT });
+}
+
+/** Opens the page of the first library row's link that matches `selector`. */
+async function openFromLibrary(page, selector, ready) {
+  await open(page, '#/library', '.lib-row');
+  const link = page.locator(`.lib-row ${selector}`).first();
+  await open(page, await link.getAttribute('href', { timeout: READY_TIMEOUT }), ready);
+}
+
+const SUMMARY = '#appRoot[data-state="ready"][data-screen="summary"] #summary [data-action="startSpoilerFree"]';
+
+/** Every audited screen, in order. Each one opens itself, and throws when it cannot. */
+const TARGETS = [
+  ...SCREENS.map((name) => ({ name, open: (page) => open(page, `#/${name}`, name === 'library' ? '.lib-row' : undefined) })),
+  { name: 'review', open: (page) => openFromLibrary(page, 'a.lr-main', SUMMARY) },
+  {
+    name: 'hidden replay',
+    open: async (page) => {
+      await openFromLibrary(page, 'a.lr-main', SUMMARY);
+      await page.locator(SUMMARY).click({ timeout: READY_TIMEOUT });
+      await page.locator('#appRoot[data-screen="review"][data-spoiler="yes"]').waitFor({ timeout: READY_TIMEOUT });
+    },
+  },
+  { name: 'opening', open: (page) => openFromLibrary(page, 'a.lr-opening-link', '.opening-head ~ .view-body .player-panel') },
+];
 
 async function axe(page) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
@@ -147,32 +192,30 @@ async function main() {
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${base}?games=40#/library`);
-      await settle(page);
-      await page.evaluate((t) => {
-        document.documentElement.dataset.theme = t;
-      }, theme);
+      await page.locator('html[data-ready="true"]').waitFor({ timeout: READY_TIMEOUT });
+      await selectTheme(page, theme);
 
-      const targets = [...SCREENS.map((name) => ({ name, hash: `#/${name}` }))];
-      const firstGame = await page.evaluate(() => {
-        const link = document.querySelector('a[href^="#/review/"]');
-        return link ? link.getAttribute('href') : null;
-      });
-      if (firstGame) targets.push({ name: 'review', hash: firstGame });
-      const firstOpening = await page.evaluate(() => document.querySelector('a.lr-opening-link')?.getAttribute('href') ?? null);
-      if (firstOpening) targets.push({ name: 'opening', hash: firstOpening });
-
-      for (const target of targets) {
-        await page.evaluate((hash) => {
-          location.hash = hash;
-        }, target.hash);
+      for (const target of TARGETS) {
+        const label = `${target.name} (${theme})`;
+        try {
+          await target.open(page);
+        } catch (error) {
+          console.log(`FAIL ${label}`);
+          console.log(`     could not open this screen: ${error.message}`);
+          failures += 1;
+          continue;
+        }
         await settle(page);
-        await page.evaluate((t) => {
-          document.documentElement.dataset.theme = t;
-        }, theme);
+        const shown = await page.evaluate(() => document.documentElement.dataset.theme);
+        if (shown !== theme) {
+          console.log(`FAIL ${label}`);
+          console.log(`     the app shows the ${shown} theme`);
+          failures += 1;
+          continue;
+        }
         const violations = await axe(page);
         const keys = await keyboard(page);
         const moving = await motion(page);
-        const label = `${target.name} (${theme})`;
         const total = violations.length + keys.length + moving.length;
         console.log(`${total === 0 ? 'ok  ' : 'FAIL'} ${label}`);
         for (const v of violations) {

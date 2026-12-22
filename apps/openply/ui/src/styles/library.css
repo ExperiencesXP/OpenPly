@@ -52,8 +52,25 @@
   padding: 0 var(--sp-6) var(--sp-3);
   flex: none;
 }
-.lib-filters {
+.lib-primary {
   display: contents;
+}
+.lib-filters {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-basis: 100%;
+}
+.lib-tools.is-open .lib-filters {
+  display: flex;
+}
+/* Open filters must not push the game list out of a short window: they scroll instead. */
+.lib-tools.is-open {
+  max-height: 55%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block-start: 3px;
 }
 .lib-collections {
   display: inline-flex;
@@ -66,8 +83,8 @@
   max-width: 13rem;
   text-overflow: ellipsis;
 }
-.lib-filter-btn {
-  display: none;
+.lib-filter-btn[aria-expanded='true'] {
+  background: var(--accent-soft);
 }
 .lib-filter-btn .badge-n {
   display: inline-grid;
@@ -81,7 +98,8 @@
   font-size: var(--fs-2xs);
   font-weight: var(--fw-bold);
 }
-.lib-filter-btn .badge-n[hidden] {
+.lib-filter-btn .badge-n[hidden],
+.lib-filter-btn .badge-narrow {
   display: none;
 }
 .search {
@@ -113,10 +131,6 @@
 .eco input::placeholder {
   text-transform: none;
 }
-.sel-sort {
-  margin-left: auto;
-}
-
 .lib-active {
   display: flex;
   flex-wrap: wrap;
@@ -207,6 +221,7 @@
   top: 0;
   display: grid;
   grid-template-columns: var(--lib-cols);
+  grid-template-rows: minmax(0, 1fr);
   align-items: center;
   column-gap: var(--sp-4);
   padding: 0 var(--sp-2) 0 var(--sp-4);
@@ -218,17 +233,41 @@
   background: var(--surface-2);
 }
 .lr-main {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 3px;
+  height: 24px;
+  line-height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The row body belongs to the same link, so hovering it highlights the control. The checkbox
+   gutter stays out: a near miss there must not open the game. `.lr-who` stays unpositioned so
+   this resolves against the row. */
+.lr-main::after {
+  content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 0 0 var(--lr-gutter);
   z-index: 1;
-  border-radius: 0;
-  outline-offset: -2px;
+}
+.lr-main:hover {
+  background: var(--surface-hover);
+  border-color: var(--primary);
 }
 .lr-main:focus-visible {
   outline: 2px solid var(--focus);
-  border-radius: 6px;
+  outline-offset: 2px;
 }
-.lib-row > :not(.lr-main) {
+.lib-row > :not(.lr-who) {
   position: relative;
   min-width: 0;
 }
@@ -243,7 +282,7 @@
   justify-content: center;
   min-width: 52px;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 var(--sp-1);
   border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
@@ -251,6 +290,9 @@
   background: var(--surface-3);
   color: var(--text-muted);
   white-space: nowrap;
+}
+.lr-res svg {
+  display: block;
 }
 .lr-res.res-win {
   background: color-mix(in srgb, var(--win) 18%, transparent);
@@ -269,11 +311,14 @@
   min-height: 32px;
   flex-direction: column;
   gap: 0;
-  padding-top: 3px;
-  padding-bottom: 3px;
+  max-width: 100%;
+  padding: 3px var(--sp-1);
 }
+/* A long translation ("beide von dir") wraps inside the result column instead of covering the names. */
 .lr-owner-marker {
-  font-size: 9px;
+  white-space: normal;
+  text-align: center;
+  font-size: var(--fs-2xs);
   font-weight: 400;
   line-height: 1.1;
   letter-spacing: 0;
@@ -548,6 +593,10 @@
 .is-compact .lr-who {
   grid-area: who;
 }
+/* Clears the touch area of the opening link on the next line. */
+.is-compact .lr-main {
+  margin-bottom: 2px;
+}
 .is-compact .lr-acc {
   grid-area: acc;
   flex-direction: row;
@@ -629,25 +678,24 @@
   .lib-tools {
     padding: 0 var(--sp-4) var(--sp-2);
   }
-  .lib-filter-btn {
-    display: inline-flex;
-  }
-  .lib-filters {
+  .lib-primary {
     display: none;
     flex-wrap: wrap;
     gap: var(--sp-2);
     flex-basis: 100%;
-    order: 5;
   }
-  .lib-tools.is-open .lib-filters {
+  .lib-tools.is-open .lib-primary {
     display: flex;
+  }
+  .lib-filter-btn .badge-wide {
+    display: none;
+  }
+  .lib-filter-btn .badge-narrow:not([hidden]) {
+    display: inline-grid;
   }
   .search {
     max-width: none;
     flex: 1 1 160px;
-  }
-  .sel-sort {
-    margin-left: 0;
   }
   .lib-active {
     padding: 0 var(--sp-4) var(--sp-2);
@@ -656,6 +704,30 @@
     margin: 0 var(--sp-3) var(--sp-3);
     border-radius: 10px;
     --lib-cols: 70px minmax(90px, 1.4fr) minmax(30px, 1.2fr) 80px 56px 168px 44px;
+  }
+}
+
+/* Narrowest windows: the accuracy moves under the result, so names and status keep the width. */
+@container (max-width: 460px) {
+  .is-compact .lib-row {
+    grid-template-columns: 68px minmax(0, 1fr) 40px;
+    grid-template-areas:
+      'res who actions'
+      'res meta actions'
+      'acc st actions';
+    column-gap: var(--sp-2);
+  }
+  .is-compact .lr-res {
+    justify-self: center;
+    align-self: center;
+    margin-top: 0;
+  }
+  .is-compact .lr-acc {
+    justify-content: center;
+    gap: 2px;
+  }
+  .is-compact .lr-acc span {
+    letter-spacing: 0;
   }
 }
 
@@ -669,7 +741,7 @@
   grid-template-columns: 64px 1.2fr 1.4fr 90px;
   gap: var(--sp-5);
   align-items: center;
-  height: 68px;
+  height: 76px;
   padding: 0 var(--sp-4);
   border-bottom: 1px solid var(--border);
 }

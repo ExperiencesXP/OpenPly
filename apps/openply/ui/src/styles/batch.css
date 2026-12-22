@@ -8,13 +8,15 @@
 
 /* One gutter at the left of every row (and the header) holds the checkbox. */
 .lib-row {
-  padding-left: 52px;
+  --lr-gutter: 52px;
+  padding-left: var(--lr-gutter);
 }
 .lib-head {
   padding-left: 52px;
 }
 .is-compact .lib-row {
-  padding-left: 46px;
+  --lr-gutter: 46px;
+  padding-left: var(--lr-gutter);
 }
 
 .lib-row > .lr-sel {
@@ -446,6 +448,9 @@
   }
   .lb-actions .lb-btn:disabled {
     display: none;
+  }
+  .lib-batch:not(.has-selection) .lb-btn {
+    padding-inline: var(--sp-2);
   }
   .lib-batch.has-selection .lb-actions {
     width: 100%;

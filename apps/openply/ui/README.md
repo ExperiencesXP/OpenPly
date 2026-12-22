@@ -144,12 +144,17 @@ exercise practice, line switching and insertion in the browser preview.
 ## Behaviour worth knowing
 
 - **Routes** live in the hash. `#/library`, `#/insights`, `#/train/puzzles`, `#/train/practice`,
-  `#/analysis?fen=…`, `#/review/<game id>?ply=…`, `#/import?source=…&user=…`, and `#/settings?section=…`
+  `#/analysis?fen=…`, `#/review/<game id>?ply=…`, `#/review/<game id>?spoiler-free=1`, `#/import?source=…&user=…`, and `#/settings?section=…`
   can be opened directly. Deep links can navigate to the corresponding screen or pre-fill Import.
   `player/…` opens the Library with the player filter applied.
 - **Library** reads paginated summaries through `list_games` and renders a fixed-height window of rows
-  for large archives. Sort by date, accuracy, or rating, and use the star to save favourites.
+  for large archives. Search, platform, speed, result, spoiler-free and sort stay on the toolbar; the other filters wait
+  behind **More filters** (under 760px, the three selects do too). Sort by date, accuracy, or rating, and use the star to save favourites.
   Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
+  **Open game** is the row's game link and also covers the row body; player and opening names link to their own pages,
+  and the checkbox gutter only selects.
+  **Spoiler-free** hides results and accuracy in the rows and opens games as a replay without spoilers;
+  the choice is kept in browser storage (`openply.library.spoilerFree`).
 - **Live analysis**: opening a game without an analysis queues it (`request_analysis`) and shows progress; the summary
   opens when the fast pass lands. Every later pass is re-read (`get_bundle`) and swapped in place: the class table,
   accuracy, graph and move list update, changed grades pulse once, and the top bar shows depth and progress with a
@@ -200,14 +205,17 @@ exercise practice, line switching and insertion in the browser preview.
 
 ## Accessibility and localization
 
-- **Audit.** `npm run build && npm run a11y` serves `dist/` (the browser preview), opens every screen and a game
-  review in both themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus
+- **Audit.** `npm run build && npm run a11y` serves `dist/` (the browser preview), opens every screen, a game
+  review, its spoiler-free replay and an opening profile in both themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus
   always lands on something visible with a focus style, and that nothing animates under `prefers-reduced-motion`.
-  It exits non-zero on any finding; `--report` prints without failing. CI runs it on Linux.
+  It exits non-zero on any finding or when a screen does not open; `--report` prints without failing. CI runs it on Linux.
 - **Contrast.** `src/styles/contrast.test.ts` checks the token pairs in `tokens.css` for both themes: every text
   token (`--text*`, `--primary-text`, `--book-text`, the outcome colours) at 4.5:1 on every surface, ink on the
   filled primary and danger controls at 4.5:1, and the focus ring at 3:1. Use `--primary` for fills and borders and
   `--primary-text` for green text; ink on a primary fill is `--on-primary` (dark: white on `#81b64c` is 2.4:1).
+- **Type and icons.** No text is under 12px (`src/styles/typeScale.test.ts`; board coordinates on tiny
+  boards are the one exception). An icon-only button needs only `aria-label` or `title`:
+  `ui/iconTooltips.ts` shows it on hover and keyboard focus.
 - **Reduced motion.** CSS handles transitions in `@media (prefers-reduced-motion: reduce)` blocks. Movement started
   from script goes through `src/ui/motion.ts`: `scrollBehavior()` for scrolls and `boardAnimation(ms)` for
   Chessground, so pieces jump instead of gliding.

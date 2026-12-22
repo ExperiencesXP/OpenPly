@@ -3,7 +3,7 @@ import type { AppSource, EngineStatus, RemoteBranch, Unsubscribe, UpdaterStatus 
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
 import { knownChromiumExtensionId } from '../logic/linkBrowsers';
-import { currentSection, sectionScrollTop } from '../logic/scroll';
+import { currentSection, isAtBottom, isScrollKey, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
 import type { AccountsModel } from '../state/accounts';
@@ -97,6 +97,10 @@ export class SettingsView {
   private active = false;
   private refreshTimer: number | null = null;
   private scrollFrame: number | null = null;
+  /** The section last jumped to, held until the reader scrolls or moves elsewhere. */
+  private requested: string | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private onKeyDown: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -196,6 +200,12 @@ export class SettingsView {
   }
 
   private jump(id: string): void {
+    this.requested = id;
+    this.scrollToSection(id, scrollBehavior());
+    this.markCurrentSection(id);
+  }
+
+  private scrollToSection(id: string, behavior: ScrollBehavior): void {
     const body = this.host.querySelector<HTMLElement>('.set-body');
     const el = this.host.querySelector<HTMLElement>(`#set-${id}`);
     if (!body || !el) return;
@@ -209,9 +219,46 @@ export class SettingsView {
         maxScroll: Math.max(0, body.scrollHeight - body.clientHeight),
         stickyOffset: this.stickyNavHeight(),
       }),
-      behavior: scrollBehavior(),
+      behavior,
     });
-    this.markCurrentSection(id);
+  }
+
+  /**
+   * A new window size, or content that loaded late, moves the sections: put the requested one back.
+   * Not while a field has focus, so an on-screen keyboard cannot scroll it out of view.
+   */
+  private realign(): void {
+    if (!this.active) return;
+    const focused = document.activeElement;
+    if (this.requested && !(this.host.contains(focused) && focused?.matches('input, select, textarea'))) {
+      this.scrollToSection(this.requested, 'auto');
+    }
+    this.scheduleSectionUpdate();
+  }
+
+  /** Hand the highlight back to the scroll position once the reader takes over. */
+  private watchReader(body: HTMLElement): void {
+    const release = () => {
+      this.requested = null;
+    };
+    body.addEventListener('wheel', release, { passive: true });
+    body.addEventListener('touchmove', release, { passive: true });
+    // The body itself is only hit on its scrollbar and the space around the cards.
+    body.addEventListener('pointerdown', (e) => {
+      if (e.target === body) release();
+    });
+    // Keys scroll the last clicked area even without focus in it, so they arrive at the document.
+    this.onKeyDown = (e) => {
+      const target = e.target as Element;
+      const taken = target.matches('input, select, textarea') || (e.key === ' ' && target.matches('button, summary'));
+      if (this.active && isScrollKey(e.key, taken)) release();
+    };
+    document.addEventListener('keydown', this.onKeyDown);
+    // Tabbing into another section scrolls there.
+    body.addEventListener('focusin', (e) => {
+      const section = (e.target as HTMLElement).closest<HTMLElement>('[data-section]');
+      if (section && section.dataset['section'] !== this.requested) release();
+    });
   }
 
   private stickyNavHeight(): number {
@@ -237,7 +284,7 @@ export class SettingsView {
         id: sec.id,
         top: this.host.querySelector<HTMLElement>(`#set-${sec.id}`)?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
       }));
-      const id = currentSection(tops, edge, body.scrollTop + body.clientHeight >= body.scrollHeight - 1);
+      const id = currentSection(tops, edge, isAtBottom(body.scrollTop, body.scrollHeight - body.clientHeight), this.requested);
       if (id) this.markCurrentSection(id);
     });
   }
@@ -411,7 +458,16 @@ export class SettingsView {
 
   private bind(): void {
     const ctl = this.deps.ctl;
-    this.host.querySelector<HTMLElement>('.set-body')?.addEventListener('scroll', () => this.scheduleSectionUpdate(), { passive: true });
+    const body = this.host.querySelector<HTMLElement>('.set-body');
+    if (body) {
+      body.addEventListener('scroll', () => this.scheduleSectionUpdate(), { passive: true });
+      this.watchReader(body);
+      if (typeof ResizeObserver === 'function') {
+        this.resizeObserver = new ResizeObserver(() => this.realign());
+        this.resizeObserver.observe(body);
+        this.resizeObserver.observe(body.querySelector('.set-main')!);
+      }
+    }
     this.host.addEventListener('click', (e) => {
       const nav = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]');
       if (nav) {
@@ -878,6 +934,10 @@ export class SettingsView {
   }
 
   dispose(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.onKeyDown) document.removeEventListener('keydown', this.onKeyDown);
+    this.onKeyDown = null;
     this.unlistenUpdater?.();
     this.unlistenUpdater = null;
   }

@@ -90,6 +90,17 @@ export function activeFilterCount(f: LibraryFilters): number {
     (f.period !== 'all' ? 1 : 0);
 }
 
+/** The selects that stay on the toolbar; the rest wait behind "More filters". */
+export function isPrimaryFilter(key: keyof LibraryFilters): boolean {
+  return key === 'platform' || key === 'speed' || key === 'result';
+}
+
+/** Active filters whose control is out of sight while the panel is closed, for the button's badge. */
+export function hiddenFilterCount(f: LibraryFilters, primaryVisible: boolean): number {
+  const onToolbar = [f.player.trim(), ...(primaryVisible ? [f.platform, f.speed, f.result] : [])].filter(Boolean).length;
+  return activeFilterCount(f) - onToolbar;
+}
+
 export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
   const chips: { label: string; clear: string }[] = [];
   const sel = (k: (typeof LIBRARY_SELECTS)[number]['key']) => LIBRARY_SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';
@@ -178,6 +189,22 @@ export function resultBadge(result: string, ownerSide: OwnerSide): { outcome: Ou
   const marker = ownerSide === 'both' ? t('libraryView.library.bothYours') : ownerSide === 'neither' ? t('libraryView.library.notYours') : '';
   const text = outcome === 'unknown' ? (result === '1/2-1/2' ? '½–½' : result) : OUTCOME_LABEL[outcome];
   return { outcome, text, marker };
+}
+
+/** The row with everything that tells how the game went taken out, for the spoiler-free list. */
+export function withoutSpoilers(row: LibraryRow): LibraryRow {
+  return { ...row, result: '*', subtitle: openingFromSubtitle(row.subtitle) ?? 'Game', accuracy: null };
+}
+
+/** The filters without those that give a result away: every game under "I won" was won. */
+export function withoutSpoilerFilters(f: LibraryFilters): LibraryFilters {
+  const outcome = f.ownerResult === 'win' || f.ownerResult === 'loss' || f.ownerResult === 'draw';
+  return {
+    ...f,
+    result: '',
+    ownerResult: outcome ? '' : f.ownerResult,
+    sort: f.sort === 'accuracy_first' ? DEFAULT_FILTERS.sort : f.sort,
+  };
 }
 
 export interface RowFacts {

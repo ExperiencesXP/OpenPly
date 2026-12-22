@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentSection, sectionScrollTop } from './scroll';
+import { currentSection, isAtBottom, isScrollKey, sectionScrollTop } from './scroll';
 
 describe('sectionScrollTop', () => {
   const base = { bodyTop: 100, scrollTop: 0, maxScroll: 2000, stickyOffset: 0 };
@@ -30,5 +30,28 @@ describe('currentSection', () => {
     expect(currentSection([{ id: 'a', top: 50 }], 0, false)).toBe('a');
     expect(currentSection(tops, 0, true)).toBe('c');
     expect(currentSection([], 0, false)).toBeNull();
+  });
+  it('keeps the requested section when the end of the page clamps the jump', () => {
+    expect(currentSection(tops, 0, true, 'b')).toBe('b');
+    expect(currentSection(tops, 0, false, 'c')).toBe('c');
+    expect(currentSection(tops, 0, true, 'gone')).toBe('c');
+  });
+});
+
+describe('isAtBottom', () => {
+  it('is the end of a scrolled page, allowing for rounding', () => {
+    expect(isAtBottom(499, 500)).toBe(true);
+    expect(isAtBottom(498, 500)).toBe(false);
+  });
+  it('is false for a page that does not scroll', () => {
+    expect(isAtBottom(0, 0)).toBe(false);
+  });
+});
+
+describe('isScrollKey', () => {
+  it('counts paging keys outside form controls only', () => {
+    expect(isScrollKey('PageUp', false)).toBe(true);
+    expect(isScrollKey(' ', true)).toBe(false);
+    expect(isScrollKey('a', false)).toBe(false);
   });
 });

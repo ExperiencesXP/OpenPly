@@ -149,6 +149,39 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     }
   }
 
+  /** Open the exercise the review handed off, at the head of "Your mistakes". */
+  async function openExercise({ puzzleId, rating }: NonNullable<TrainSectionDeps['exercise']>): Promise<void> {
+    const ticket = ++version;
+    mode = 'mistakes';
+    busy = true;
+    paint();
+    const find = async (query: { min_rating?: number; max_rating?: number }) => {
+      const list = await deps.source.listPuzzles({ source: 'game', limit: 1000, ...query });
+      return { list, match: list.find((puzzle) => puzzle.id === puzzleId) };
+    };
+    try {
+      await refreshRating();
+      // A list is capped, so ask for the exercise's own rating before the whole collection.
+      const exact = rating === undefined ? undefined : (await find({ min_rating: rating, max_rating: rating })).match;
+      const [{ list, match }, totals] = await Promise.all([find({}), deps.source.puzzleCounts()]);
+      if (ticket !== version) return;
+      const first = exact ?? match;
+      counts = totals;
+      pool = first ? [first, ...list.filter((puzzle) => puzzle.id !== first.id)] : list;
+      busy = false;
+      if (pool.length > 0) startNext(); else paint();
+      if (!first) {
+        notice = tr('training.puzzles.thatExerciseIsNoLongerStored');
+        paint();
+      }
+    } catch (error) {
+      if (ticket !== version) return;
+      notice = error instanceof Error ? error.message : String(error);
+      busy = false;
+      paint();
+    }
+  }
+
   function startPuzzleState(puzzle: Puzzle): void {
     cancelTransition();
     reviewPly = null;
@@ -658,7 +691,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if ((event.target as HTMLElement).dataset['action'] === 'include-opponent') includeOpponent = (event.target as HTMLInputElement).checked;
   }, { signal });
   window.addEventListener('keydown', onKey, { signal });
-  void initialize();
+  void (deps.exercise ? openExercise(deps.exercise) : initialize());
 
   return () => {
     disposed = true;
