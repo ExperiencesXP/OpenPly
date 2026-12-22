@@ -77,22 +77,3 @@ describe('coach card context', () => {
     }
   });
 });
-
-describe('add to training', () => {
-  it('is offered only when the backend can add puzzles', async () => {
-    const s = await baseState();
-    expect(reviewTools(s).some((t) => t.id === 'training')).toBe(false);
-    expect(reviewTools(s, { training: true }).some((t) => t.id === 'training')).toBe(true);
-  });
-
-  it('is enabled on an error and becomes "In training" once added', async () => {
-    const s = await baseState();
-    const err = s.bundle!.analysis.plies.find((p) => p.class === 'blunder')!.ply;
-    const good = s.bundle!.analysis.plies.find((p) => p.class === 'best')!.ply;
-    const tool = (st: AppState) => reviewTools(st, { training: true }).find((t) => t.id === 'training')!;
-    expect(tool({ ...s, ply: good }).disabled).toBe(true);
-    expect(tool({ ...s, ply: err })).toMatchObject({ disabled: false, label: 'Add to training', tier: 'more' });
-    const added = tool({ ...s, ply: err, training: { [`${s.gameId}:${err}`]: 'added' } });
-    expect(added).toMatchObject({ disabled: true, label: 'In training' });
-  });
-});

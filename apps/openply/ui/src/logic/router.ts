@@ -11,7 +11,8 @@ export type Route =
   | { name: 'insights' }
   // An imported file travels only in the pending navigation, never in the hash.
   | { name: 'analysis'; image?: File; fen?: string; sourceGameId?: string; sourcePly?: number }
-  | { name: 'train'; section?: string; repertoireId?: string; fen?: string }
+  // `puzzleId` opens that exercise in Puzzles; `rating` is its rating, which narrows the lookup.
+  | { name: 'train'; section?: string; repertoireId?: string; fen?: string; puzzleId?: string; rating?: number }
   | { name: 'settings'; section?: string };
 
 export const ROUTE_NAMES = ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
@@ -71,6 +72,11 @@ export function parseRoute(hash: string): Route {
       const section = safeDecode(parts[1]);
       const repertoireId = section === 'practice' ? params.get('repertoire') : null;
       const fen = params.get('fen');
+      const puzzleId = section === 'puzzles' ? params.get('puzzle') : null;
+      if (puzzleId) {
+        const rating = parsePly(params.get('rating'));
+        return { name: 'train', section, puzzleId, ...(rating != null ? { rating } : {}) };
+      }
       return repertoireId ? { name: 'train', section, repertoireId, ...(fen ? { fen } : {}) } : { name: 'train', section };
     }
     case 'puzzles':
@@ -117,7 +123,9 @@ export function formatRoute(route: Route): string {
     case 'train': {
       const repertoire = route.section === 'practice' && route.repertoireId ? `?repertoire=${encodeURIComponent(route.repertoireId)}` : '';
       const fen = repertoire && route.fen ? `&fen=${encodeURIComponent(route.fen)}` : '';
-      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}${fen}` : '#/train';
+      const rating = route.rating != null ? `&rating=${route.rating}` : '';
+      const puzzle = route.section === 'puzzles' && route.puzzleId ? `?puzzle=${encodeURIComponent(route.puzzleId)}${rating}` : '';
+      return route.section ? `#/train/${encodeURIComponent(route.section)}${repertoire}${fen}${puzzle}` : '#/train';
     }
     case 'settings':
       return route.section ? `#/settings?section=${encodeURIComponent(route.section)}` : '#/settings';

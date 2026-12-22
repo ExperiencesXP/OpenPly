@@ -8,6 +8,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
+  coach card, including after a retry, in place of "Add to training" in the More menu. The card says
+  whether it was added or already there, and Open exercise goes to it in Train → Puzzles.
 - **Why the blunders happen:** Insights and the game summary now name nine more causes, so few blunders
   are left as "Other": a miscounted exchange, a fork, a pin or skewer, a discovered attack, a trapped
   piece, a removed defender, another tactical sequence, a dropped pawn and a promotion. "Hung a piece"
