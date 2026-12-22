@@ -54,6 +54,7 @@ pub const MAX_BOUNDARY_MARGIN_PCT: f64 = 5.0;
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
 /// In-app updater mode (`releases` or `branch`). Default `releases`.
+pub const KEY_UPDATE_CHANNEL: &str = "updater.channel";
 pub const KEY_UPDATE_MODE: &str = "updater.mode";
 /// Git branch tracked in `branch` update mode. Default `"main"`.
 pub const KEY_UPDATE_BRANCH: &str = "updater.branch";
@@ -186,6 +187,14 @@ pub enum UpdateMode {
     Branch,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Prerelease,
+}
+
 /// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
 /// 12 / 18 / 24; a setting only overrides the depths, never the pass count or the multi-PV width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,6 +325,9 @@ pub struct Settings {
     /// In-app updater mode (`releases` or `branch`). Default `releases`.
     #[serde(default)]
     pub update_mode: Option<UpdateMode>,
+    /// Release candidates are opt-in. Older clients omit the channel on save.
+    #[serde(default)]
+    pub update_channel: Option<UpdateChannel>,
     /// Branch tracked in `branch` update mode. Default `"main"`.
     #[serde(default)]
     pub update_branch: Option<String>,
@@ -390,6 +402,7 @@ impl Default for Settings {
             lichess_explorer_token: None,
             boundary_margin_pct: None,
             update_mode: Some(UpdateMode::Releases),
+            update_channel: Some(UpdateChannel::Stable),
             update_branch: Some("main".to_string()),
             update_check_on_startup: Some(false),
             update_allow_unprotected: Some(false),
@@ -441,6 +454,7 @@ impl std::fmt::Debug for Settings {
                 &self.lichess_explorer_token.as_ref().map(|_| "[redacted]"),
             )
             .field("update_mode", &self.update_mode)
+            .field("update_channel", &self.update_channel)
             .field("update_branch", &self.update_branch)
             .field("update_check_on_startup", &self.update_check_on_startup)
             .field("update_allow_unprotected", &self.update_allow_unprotected)
@@ -528,6 +542,7 @@ impl Settings {
         settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
         settings.boundary_margin_pct = read(archive, KEY_BOUNDARY_MARGIN);
         settings.update_mode = Some(read(archive, KEY_UPDATE_MODE).unwrap_or_default());
+        settings.update_channel = Some(read(archive, KEY_UPDATE_CHANNEL).unwrap_or_default());
         settings.update_branch = Some(
             read::<String>(archive, KEY_UPDATE_BRANCH)
                 .map(|b| b.trim().to_string())
@@ -654,6 +669,10 @@ impl Settings {
             (
                 KEY_UPDATE_MODE,
                 serde_json::to_value(self.effective_update_mode())?,
+            ),
+            (
+                KEY_UPDATE_CHANNEL,
+                serde_json::to_value(self.update_channel.unwrap_or_default())?,
             ),
             (
                 KEY_UPDATE_BRANCH,
@@ -1253,6 +1272,7 @@ mod tests {
         let default = Settings::load(&archive);
         assert_eq!(default.effective_update_mode(), UpdateMode::Releases);
         assert_eq!(default.effective_update_branch(), "main");
+        assert_eq!(default.update_channel, Some(UpdateChannel::Stable));
         assert!(!default.update_check_on_startup_enabled());
         assert!(!default.update_allow_unprotected_enabled());
         assert_eq!(default.update_build_dir, None);
@@ -1261,6 +1281,7 @@ mod tests {
         let custom = Settings {
             update_mode: Some(UpdateMode::Branch),
             update_branch: Some("feature/updater".to_string()),
+            update_channel: Some(UpdateChannel::Prerelease),
             update_check_on_startup: Some(true),
             update_allow_unprotected: Some(true),
             update_build_dir: Some("D:/OpenPlyBuild".to_string()),
@@ -1272,6 +1293,7 @@ mod tests {
         let loaded = Settings::load(&archive);
         assert_eq!(loaded.effective_update_mode(), UpdateMode::Branch);
         assert_eq!(loaded.effective_update_branch(), "feature/updater");
+        assert_eq!(loaded.update_channel, Some(UpdateChannel::Prerelease));
         assert!(loaded.update_check_on_startup_enabled());
         assert!(loaded.update_allow_unprotected_enabled());
         assert_eq!(loaded.update_build_dir.as_deref(), Some("D:/OpenPlyBuild"));

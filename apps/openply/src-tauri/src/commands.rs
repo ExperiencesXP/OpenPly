@@ -1127,6 +1127,7 @@ impl Backend {
             None => current.lichess_explorer_token.clone(),
         };
         next.update_mode = next.update_mode.or(current.update_mode);
+        next.update_channel = next.update_channel.or(current.update_channel);
         next.update_branch = match next.update_branch {
             Some(raw) => Some(
                 crate::updater::validate_branch_name(&raw)

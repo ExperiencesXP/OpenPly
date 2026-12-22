@@ -26,7 +26,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::error::AppError;
-use crate::settings::{Settings, UpdateMode};
+use crate::settings::{Settings, UpdateChannel, UpdateMode};
 
 pub const GITHUB_OWNER: &str = "ExperiencesXP";
 pub const GITHUB_REPO: &str = "OpenPly";
@@ -303,6 +303,10 @@ pub struct BranchUpdateInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateCheckResult {
+    #[serde(default)]
+    pub channel: UpdateChannel,
+    /// Newer than both the installed build and any stable release on offer.
+    pub hidden_prerelease: Option<String>,
     pub mode: UpdateMode,
     pub checked_at_ms: i64,
     pub status: CheckStatus,
@@ -347,6 +351,8 @@ impl UpdatePhase {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct UpdateJobState {
+    #[serde(default)]
+    pub channel: UpdateChannel,
     pub phase: UpdatePhase,
     pub mode: Option<UpdateMode>,
     pub target_label: Option<String>,
@@ -656,6 +662,40 @@ struct GitHubRelease {
     body: Option<String>,
     #[serde(default)]
     assets: Vec<GitHubAsset>,
+}
+
+/// GitHub sorts by creation time. A backport can be newer in the feed than the next release.
+fn select_release<'a>(
+    releases: &'a [GitHubRelease],
+    installed: &str,
+    channel: UpdateChannel,
+) -> (Option<&'a GitHubRelease>, Option<String>) {
+    let mut chosen: Option<&GitHubRelease> = None;
+    let mut hidden: Option<&GitHubRelease> = None;
+    for release in releases.iter().filter(|r| !r.draft) {
+        let Some(version) = parse_semver(&release.tag_name) else {
+            continue;
+        };
+        let prerelease = release.prerelease || version.pre.is_some();
+        let best = if prerelease && channel == UpdateChannel::Stable {
+            &mut hidden
+        } else {
+            &mut chosen
+        };
+        if best.is_none_or(|old| {
+            compare_semver(&release.tag_name, &old.tag_name) == Some(Ordering::Greater)
+        }) {
+            *best = Some(release);
+        }
+    }
+    let hidden_tag = hidden
+        .filter(|candidate| {
+            let newer =
+                |tag: &str| compare_semver(&candidate.tag_name, tag) == Some(Ordering::Greater);
+            newer(installed) && chosen.is_none_or(|release| newer(&release.tag_name))
+        })
+        .map(|release| release.tag_name.clone());
+    (chosen, hidden_tag)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1287,60 +1327,76 @@ impl AppUpdater {
             .map(str::trim)
             .filter(|s| !s.is_empty());
         let client = self.http_client(token)?;
-        let url = format!(
-            "{}/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=10",
-            self.api_base.trim_end_matches('/')
-        );
-        let response = client
-            .get(&url)
-            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-            .send()
-            .await
-            .map_err(|e| AppError::Update(format!("could not reach GitHub Releases: {e}")))?;
-
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            let summary = if token.is_none() {
-                "No public releases found yet. Switch to Branch mode to follow main or another branch (or add a GitHub token under Advanced for private releases).".to_string()
+        let channel = settings.update_channel.unwrap_or_default();
+        let mut releases = Vec::new();
+        // Follow GitHub pagination without forwarding credentials to a response-supplied URL.
+        for page in 1_u32.. {
+            let url = format!(
+                "{}/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=100",
+                self.api_base.trim_end_matches('/')
+            );
+            let url = if page == 1 {
+                url
             } else {
-                "No releases have been published yet. Switch to Branch mode to follow main or another branch.".to_string()
+                format!("{url}&page={page}")
             };
-            return Ok(UpdateCheckResult {
-                mode: UpdateMode::Releases,
-                checked_at_ms: crate::now_ms(),
-                status: CheckStatus::NoReleases,
-                summary,
-                release: None,
-                branch_info: None,
-            });
+            let response = client
+                .get(&url)
+                .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+                .send()
+                .await
+                .map_err(|e| AppError::Update(format!("could not reach GitHub Releases: {e}")))?;
+
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                let summary = if token.is_none() {
+                    "No public releases found yet. Switch to Branch mode to follow main or another branch (or add a GitHub token under Advanced for private releases).".to_string()
+                } else {
+                    "No releases have been published yet. Switch to Branch mode to follow main or another branch.".to_string()
+                };
+                return Ok(UpdateCheckResult {
+                    channel,
+                    hidden_prerelease: None,
+                    mode: UpdateMode::Releases,
+                    checked_at_ms: crate::now_ms(),
+                    status: CheckStatus::NoReleases,
+                    summary,
+                    release: None,
+                    branch_info: None,
+                });
+            }
+
+            if !response.status().is_success() {
+                return Err(github_http_error(
+                    response.status(),
+                    response.headers(),
+                    token.is_some(),
+                    "checking GitHub Releases",
+                ));
+            }
+
+            let has_next = response
+                .headers()
+                .get(reqwest::header::LINK)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|links| links.contains("rel=\"next\""));
+            let batch: Vec<GitHubRelease> = response
+                .json()
+                .await
+                .map_err(|e| AppError::Update(format!("invalid GitHub Releases JSON: {e}")))?;
+            releases.extend(batch);
+            if !has_next {
+                break;
+            }
         }
-
-        if !response.status().is_success() {
-            return Err(github_http_error(
-                response.status(),
-                response.headers(),
-                token.is_some(),
-                "checking GitHub Releases",
-            ));
-        }
-
-        let releases: Vec<GitHubRelease> = response
-            .json()
-            .await
-            .map_err(|e| AppError::Update(format!("invalid GitHub Releases JSON: {e}")))?;
-
-        let published: Vec<&GitHubRelease> = releases.iter().filter(|r| !r.draft).collect();
-        let chosen = published
-            .iter()
-            .copied()
-            .find(|r| !r.prerelease)
-            .or_else(|| published.first().copied());
-
+        let (chosen, hidden_prerelease) = select_release(&releases, &self.build.version, channel);
         let Some(release) = chosen else {
             return Ok(UpdateCheckResult {
+                channel,
+                hidden_prerelease,
                 mode: UpdateMode::Releases,
                 checked_at_ms: crate::now_ms(),
                 status: CheckStatus::NoReleases,
-                summary: "No releases have been published yet. Switch to Branch mode to follow main or another branch.".to_string(),
+                summary: "No published versions are available on this channel.".to_string(),
                 release: None,
                 branch_info: None,
             });
@@ -1379,7 +1435,8 @@ impl AppUpdater {
             published_at: release.published_at.clone(),
             html_url: release.html_url.clone(),
             body: release.body.clone(),
-            prerelease: release.prerelease,
+            prerelease: release.prerelease
+                || parse_semver(&version).is_some_and(|v| v.pre.is_some()),
             asset_name: asset.map(|a| a.name.clone()),
             asset_url: asset.map(|a| {
                 if use_api_asset_url {
@@ -1459,6 +1516,8 @@ impl AppUpdater {
         };
 
         Ok(UpdateCheckResult {
+            channel,
+            hidden_prerelease,
             mode: UpdateMode::Releases,
             checked_at_ms: crate::now_ms(),
             status,
@@ -1606,6 +1665,8 @@ impl AppUpdater {
         };
 
         Ok(UpdateCheckResult {
+            channel: settings.update_channel.unwrap_or_default(),
+            hidden_prerelease: None,
             mode: UpdateMode::Branch,
             checked_at_ms: crate::now_ms(),
             status,
@@ -1744,6 +1805,7 @@ impl AppUpdater {
             inner.staged_sha256 = None;
             inner.job = UpdateJobState {
                 phase: initial_phase,
+                channel: settings.update_channel.unwrap_or_default(),
                 mode: Some(mode),
                 target_label: match mode {
                     UpdateMode::Branch => Some(branch.clone()),
@@ -1874,11 +1936,7 @@ impl AppUpdater {
             return Err(AppError::Update("cancelled".to_string()));
         }
         let release = match check.status {
-            CheckStatus::NoReleases => {
-                return Err(AppError::Update(
-                    "no releases have been published yet".to_string(),
-                ));
-            }
+            CheckStatus::NoReleases => return Err(AppError::Update(check.summary)),
             // Never stage the installed version again, or an older one.
             CheckStatus::AssetUnavailable | CheckStatus::UpToDate => {
                 return Err(AppError::Update(check.summary));
@@ -3270,11 +3328,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn release_channels_rank_versions_and_report_hidden_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let published = serde_json::json!([
+            {"tag_name":"v3.0.0","draft":true,"prerelease":false,"html_url":""},
+            {"tag_name":"nightly","draft":false,"prerelease":false,"html_url":""},
+            {"tag_name":"v0.0.9","draft":false,"prerelease":false,"html_url":""},
+            {"tag_name":"v0.2.0-1","draft":false,"prerelease":true,"html_url":""},
+            {"tag_name":"v0.1.0","draft":false,"prerelease":false,"html_url":""},
+        ]);
+        let api = serve_routes(
+            vec![(
+                "/repos/ExperiencesXP/OpenPly/releases?per_page=100".into(),
+                200,
+                serde_json::to_vec(&published).unwrap(),
+            )],
+            2,
+        );
+        let updater = release_updater(dir.path(), api);
+        let mut settings = Settings::default();
+        let stable = updater.check_releases(&settings).await.unwrap();
+        assert_eq!(stable.status, CheckStatus::UpToDate);
+        assert_eq!(stable.release.unwrap().tag, "v0.1.0");
+        assert_eq!(stable.hidden_prerelease.as_deref(), Some("v0.2.0-1"));
+
+        settings.update_channel = Some(UpdateChannel::Prerelease);
+        let opted_in = updater.check_releases(&settings).await.unwrap();
+        assert_eq!(opted_in.channel, UpdateChannel::Prerelease);
+        assert!(opted_in.hidden_prerelease.is_none());
+        assert_eq!(opted_in.release.unwrap().tag, "v0.2.0-1");
+        assert_eq!(
+            opted_in.status,
+            CheckStatus::AssetUnavailable,
+            "still check installer eligibility"
+        );
+
+        let mut releases: Vec<GitHubRelease> = serde_json::from_value(published).unwrap();
+        let only_candidate = &releases[3..4];
+        assert!(
+            select_release(only_candidate, "0.1.0", UpdateChannel::Stable)
+                .0
+                .is_none()
+        );
+        assert!(
+            select_release(only_candidate, "0.2.0-1", UpdateChannel::Stable)
+                .1
+                .is_none()
+        );
+        releases[4].tag_name = "v0.2.0".into();
+        for channel in [UpdateChannel::Stable, UpdateChannel::Prerelease] {
+            let (selected, hidden) = select_release(&releases, "0.2.0-1", channel);
+            assert_eq!(selected.unwrap().tag_name, "v0.2.0");
+            assert!(hidden.is_none());
+        }
+    }
+
+    #[tokio::test]
     async fn releases_mode_reports_no_releases_when_empty() {
         let dir = tempfile::tempdir().unwrap();
         let api = serve_routes(
             vec![(
-                "/repos/ExperiencesXP/OpenPly/releases?per_page=10".into(),
+                "/repos/ExperiencesXP/OpenPly/releases?per_page=100".into(),
                 200,
                 b"[]".to_vec(),
             )],
@@ -3331,7 +3445,7 @@ mod tests {
 
         let routes: Vec<(String, u16, Vec<u8>)> = vec![
             (
-                "/repos/ExperiencesXP/OpenPly/releases?per_page=10".into(),
+                "/repos/ExperiencesXP/OpenPly/releases?per_page=100".into(),
                 200,
                 releases_json.into_bytes(),
             ),
@@ -3557,7 +3671,7 @@ mod tests {
 
         let routes: Vec<(String, u16, Vec<u8>)> = vec![
             (
-                "/repos/ExperiencesXP/OpenPly/releases?per_page=10".into(),
+                "/repos/ExperiencesXP/OpenPly/releases?per_page=100".into(),
                 200,
                 releases_json.into_bytes(),
             ),
@@ -3866,7 +3980,7 @@ mod tests {
         }])
         .to_string();
         let mut routes: Vec<(String, u16, Vec<u8>)> = vec![(
-            "/repos/ExperiencesXP/OpenPly/releases?per_page=10".into(),
+            "/repos/ExperiencesXP/OpenPly/releases?per_page=100".into(),
             200,
             releases.into_bytes(),
         )];
