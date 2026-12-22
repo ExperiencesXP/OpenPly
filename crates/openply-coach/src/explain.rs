@@ -1726,6 +1726,15 @@ fn cause_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         }
         BlunderCause::Mate => "a mating attack".to_string(),
         BlunderCause::EndgameTechnique => "endgame technique, not a tactic".to_string(),
+        BlunderCause::MiscountedExchange => "an exchange that does not add up".to_string(),
+        BlunderCause::AllowedFork => "a fork, one piece attacking two targets".to_string(),
+        BlunderCause::PinOrSkewer => "a pin or skewer".to_string(),
+        BlunderCause::DiscoveredAttack => "a discovered attack".to_string(),
+        BlunderCause::TrappedPiece => "a piece left without a safe square".to_string(),
+        BlunderCause::RemovedDefender => "a key defender that could be taken".to_string(),
+        BlunderCause::Combination => "a sequence of moves that wins material".to_string(),
+        BlunderCause::LostPawn => "a pawn left to be taken".to_string(),
+        BlunderCause::AllowedPromotion => "a pawn that could not be stopped".to_string(),
         BlunderCause::Other => return None,
     };
     Some(vec![text(format!("what went wrong: {what}."))])

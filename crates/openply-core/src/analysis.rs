@@ -78,10 +78,32 @@ pub enum Pressure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlunderCause {
+    /// A piece could be taken for nothing.
     HungPiece,
+    /// Kept for stored analyses; the grader names the tactic instead.
     OneMoveTactic,
+    /// The best reply forces mate.
     Mate,
+    /// An endgame slip that costs a pawn rather than a piece.
     EndgameTechnique,
+    /// A defended piece was lost, or a capture made, in an exchange that does not add up.
+    MiscountedExchange,
+    /// One enemy piece attacks two targets at once.
+    AllowedFork,
+    /// A piece is lost because it is pinned, or because it stood behind a more valuable one.
+    PinOrSkewer,
+    /// A piece moves away and uncovers the attack of the piece behind it.
+    DiscoveredAttack,
+    /// An attacked piece has no safe square.
+    TrappedPiece,
+    /// The piece guarding another one is taken first.
+    RemovedDefender,
+    /// Material goes within a few moves, by a sequence with no simpler name.
+    Combination,
+    /// A pawn is lost before the endgame.
+    LostPawn,
+    /// An enemy pawn promotes.
+    AllowedPromotion,
     Other,
 }
 

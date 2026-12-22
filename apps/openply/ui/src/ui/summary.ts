@@ -17,6 +17,7 @@ import {
   phaseOfSide,
   tactics,
 } from '../logic/insights';
+import { causeLabel } from '../logic/blunderCauses';
 import { practicePlan, practicePrompt } from '../logic/practicePlan';
 import { accuracyFor, trickyAt, reviewTargets } from '../state/selectors';
 import type { AppState } from '../state/store';
@@ -29,14 +30,6 @@ import { classBadge, escapeHtml, icons } from './icons';
 import { renderPrinciplesPanel } from './principles';
 import { conversionMoments, levelComparison, type ConversionMoment, type LevelComparison } from '../logic/personal';
 import { reviewProgressSummary } from '../logic/reviewProgress';
-
-const CAUSE_LABEL: Record<string, string> = {
-  get hung_piece() { return tr('summary.hungAPiece'); },
-  get one_move_tactic() { return tr('summary.missedAOneMoveTactic'); },
-  get mate() { return tr('summary.allowedMate'); },
-  get endgame_technique() { return tr('summary.endgameTechnique'); },
-  get other() { return tr('summary.other'); },
-};
 
 const phases = (): { id: Phase; label: string }[] => [
   { id: 'opening', label: tr('summary.opening') },
@@ -334,7 +327,7 @@ function extras(s: AppState): string {
   const causeRows = (c: Color) => {
     const m = blunderCauses(b.analysis, c);
     const items = Object.entries(m);
-    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${items.length ? `<ul>${items.map(([k, n]) => `<li>${escapeHtml(CAUSE_LABEL[k] ?? k)} <span class="muted">× ${n}</span></li>`).join('')}</ul>` : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`}</div>`;
+    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${items.length ? `<ul>${items.map(([k, n]) => `<li>${escapeHtml(causeLabel(k))} <span class="muted">× ${n}</span></li>`).join('')}</ul>` : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`}</div>`;
   };
 
   const tac = (c: Color) => {

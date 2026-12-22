@@ -11,6 +11,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
 
+use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{
     CoachNote, Span, coach_notes_with_addressing, game_summary_line_with_addressing,
@@ -21,8 +22,9 @@ use openply_core::archive::{
     UpsertOutcome,
 };
 use openply_core::{
-    Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
-    MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult, Speed,
+    BlunderCause, Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext,
+    LinkedAccount, MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult,
+    Speed,
 };
 use openply_import::ImportError;
 use openply_import::chesscom::ChessComClient;
@@ -1921,10 +1923,21 @@ impl Backend {
                 .get_analysis(&GameId(id.to_string()), None)?
                 .ok_or_else(|| AppError::NotAnalysed(id.to_string()))?
         };
-        if stored.grading.rules_version == RULES_VERSION {
-            return Ok(stored);
+        let mut analysis = if stored.grading.rules_version == RULES_VERSION {
+            stored
+        } else {
+            self.regrade(id, stored)
+        };
+        // Same grade, better reason: the finer causes are read from the stored lines, unsaved.
+        if analysis
+            .plies
+            .iter()
+            .any(|ply| ply.blunder_cause == Some(BlunderCause::Other))
+            && let Ok(game) = self.game(id)
+        {
+            refresh_blunder_causes(&game, &mut analysis);
         }
-        Ok(self.regrade(id, stored))
+        Ok(analysis)
     }
 
     /// Re-grade an analysis stored under older rules from its stored evals (no engine run, a few

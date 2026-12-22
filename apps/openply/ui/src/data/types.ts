@@ -81,7 +81,21 @@ export type Score = { kind: 'cp'; value: number } | { kind: 'mate'; value: numbe
 
 export type Phase = 'opening' | 'middlegame' | 'endgame';
 export type Pressure = 'comfortable' | 'moderate' | 'low' | 'scramble' | 'forced';
-export type BlunderCause = 'hung_piece' | 'one_move_tactic' | 'mate' | 'endgame_technique' | 'other';
+export type BlunderCause =
+  | 'hung_piece'
+  | 'one_move_tactic'
+  | 'mate'
+  | 'endgame_technique'
+  | 'miscounted_exchange'
+  | 'allowed_fork'
+  | 'pin_or_skewer'
+  | 'discovered_attack'
+  | 'trapped_piece'
+  | 'removed_defender'
+  | 'combination'
+  | 'lost_pawn'
+  | 'allowed_promotion'
+  | 'other';
 
 /* ---------------------------------------------------------------- core::model */
 

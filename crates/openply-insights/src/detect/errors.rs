@@ -12,6 +12,15 @@ pub fn cause_id(c: BlunderCause) -> &'static str {
         BlunderCause::OneMoveTactic => "one_move_tactic",
         BlunderCause::Mate => "mate",
         BlunderCause::EndgameTechnique => "endgame_technique",
+        BlunderCause::MiscountedExchange => "miscounted_exchange",
+        BlunderCause::AllowedFork => "allowed_fork",
+        BlunderCause::PinOrSkewer => "pin_or_skewer",
+        BlunderCause::DiscoveredAttack => "discovered_attack",
+        BlunderCause::TrappedPiece => "trapped_piece",
+        BlunderCause::RemovedDefender => "removed_defender",
+        BlunderCause::Combination => "combination",
+        BlunderCause::LostPawn => "lost_pawn",
+        BlunderCause::AllowedPromotion => "allowed_promotion",
         BlunderCause::Other => "other",
     }
 }
@@ -22,15 +31,33 @@ pub fn cause_label(c: BlunderCause) -> &'static str {
         BlunderCause::OneMoveTactic => "Missed a one-move tactic",
         BlunderCause::Mate => "Allowed a forced mate",
         BlunderCause::EndgameTechnique => "Endgame technique",
+        BlunderCause::MiscountedExchange => "Miscounted an exchange",
+        BlunderCause::AllowedFork => "Allowed a fork",
+        BlunderCause::PinOrSkewer => "Fell for a pin or skewer",
+        BlunderCause::DiscoveredAttack => "Allowed a discovered attack",
+        BlunderCause::TrappedPiece => "Got a piece trapped",
+        BlunderCause::RemovedDefender => "Lost a key defender",
+        BlunderCause::Combination => "Missed a tactical sequence",
+        BlunderCause::LostPawn => "Dropped a pawn",
+        BlunderCause::AllowedPromotion => "Let a pawn promote",
         BlunderCause::Other => "Other",
     }
 }
 
-const CAUSES: [BlunderCause; 5] = [
+const CAUSES: [BlunderCause; 14] = [
     BlunderCause::HungPiece,
     BlunderCause::OneMoveTactic,
     BlunderCause::Mate,
     BlunderCause::EndgameTechnique,
+    BlunderCause::MiscountedExchange,
+    BlunderCause::AllowedFork,
+    BlunderCause::PinOrSkewer,
+    BlunderCause::DiscoveredAttack,
+    BlunderCause::TrappedPiece,
+    BlunderCause::RemovedDefender,
+    BlunderCause::Combination,
+    BlunderCause::LostPawn,
+    BlunderCause::AllowedPromotion,
     BlunderCause::Other,
 ];
 
@@ -48,18 +75,48 @@ fn cause_action(c: BlunderCause) -> &'static str {
         BlunderCause::EndgameTechnique => {
             "Study the standard endgame positions (opposition, Lucena, Philidor). These blunders come from not knowing the pattern, not from calculation."
         }
+        BlunderCause::MiscountedExchange => {
+            "Before you start or allow a series of captures on one square, count the attackers and defenders on both sides and what each capture is worth. Stop when the last capture does not pay for the first."
+        }
+        BlunderCause::AllowedFork => {
+            "Look for a square from which one enemy piece would attack two of yours, knights and queen checks first. Keeping your pieces defended takes the sting out of most forks."
+        }
+        BlunderCause::PinOrSkewer => {
+            "Notice when two of your pieces, or a piece and your king, share a file, rank or diagonal with an enemy bishop, rook or queen. Step off the line before the front piece is attacked again."
+        }
+        BlunderCause::DiscoveredAttack => {
+            "When an enemy bishop, rook or queen points at your king or a valuable piece through one of its own pieces, assume that piece will move with a threat. Move off the line first."
+        }
+        BlunderCause::TrappedPiece => {
+            "Before you send a piece forward or grab a pawn with it, find the square it will go back to. If there is only one, check that your opponent cannot take it away."
+        }
+        BlunderCause::RemovedDefender => {
+            "Know which of your pieces depend on a single defender, and check whether that defender can be captured. A second defender or a safer square removes the problem."
+        }
+        BlunderCause::Combination => {
+            "These lose material a move or two after the reply you expected. When your opponent has a check or a capture, follow it until nothing is left to take before you decide the position is safe."
+        }
+        BlunderCause::LostPawn => {
+            "Check the pawns your move stops protecting, not only the pieces. The usual suspects are the b-pawn and d-pawn after a bishop or queen move."
+        }
+        BlunderCause::AllowedPromotion => {
+            "Count the moves an advanced enemy pawn needs before you start anything else. Put a rook behind it or a king or minor piece in front of it while there is still time."
+        }
         BlunderCause::Other => "",
     }
 }
 
 /// Counts of blunder causes over analysed games (blunders only carry a cause).
 pub fn cause_counts(ctx: &Ctx<'_>) -> (Vec<(BlunderCause, u32)>, u32) {
-    let mut counts = [0u32; 5];
+    let mut counts = [0u32; CAUSES.len()];
     for g in ctx.games {
         let Some(a) = &g.analysis else { continue };
         for p in &a.plies {
             if let Some(c) = p.cause {
-                counts[CAUSES.iter().position(|x| *x == c).unwrap_or(4)] += 1;
+                counts[CAUSES
+                    .iter()
+                    .position(|x| *x == c)
+                    .unwrap_or(CAUSES.len() - 1)] += 1;
             }
         }
     }
@@ -378,4 +435,22 @@ pub fn pressure_table(ctx: &Ctx<'_>) -> Vec<PressureRow> {
         });
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_cause_has_its_stored_id_a_label_of_its_own_and_advice() {
+        let mut labels: Vec<_> = CAUSES.iter().map(|cause| cause_label(*cause)).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(labels.len(), CAUSES.len());
+        for cause in CAUSES {
+            let stored = serde_json::to_value(cause).unwrap();
+            assert_eq!(stored, cause_id(cause));
+            assert_eq!(cause_action(cause).is_empty(), cause == BlunderCause::Other);
+        }
+    }
 }
