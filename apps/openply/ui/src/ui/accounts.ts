@@ -1,3 +1,4 @@
+import { bindLabels, label } from '../i18n/labels';
 import { t as tr, tn } from '../i18n';
 import { PLATFORM_LABEL, type Account, type AccountPlatform } from '../data/appTypes';
 import { autoSyncLabel, autoSyncMinutes, autoSyncOptions } from '../logic/autoSync';
@@ -30,21 +31,26 @@ export class AccountsPanel {
     host.classList.add('acct');
     host.innerHTML = `
       <form class="acct-form" novalidate>
-        <div class="seg" role="group" aria-label="${tr('insights.platform')}">
+        <div class="seg" role="group" ${label('insights.platform', 'aria-label')}>
           <button type="button" data-plat="chesscom" aria-pressed="true">chess.com</button>
           <button type="button" data-plat="lichess" aria-pressed="false">Lichess</button>
         </div>
-        <label class="field"><span class="sr-only">${tr('accounts.username')}</span><input name="user" type="text" placeholder="${tr('accounts.username')}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-label="${tr('accounts.username')}" /></label>
-        <button class="btn-primary" type="submit">${icons.link(15)}<span>${tr('accounts.linkAndSync')}</span></button>
+        <label class="field"><span class="sr-only" ${label('accounts.username')}></span><input name="user" type="text" ${label('accounts.username', 'placeholder')} autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" ${label('accounts.username', 'aria-label')} /></label>
+        <button class="btn-primary" type="submit">${icons.link(15)}<span ${label('accounts.linkAndSync')}></span></button>
       </form>
       <p class="acct-err" role="alert" hidden></p>
-      <ul class="acct-list" aria-label="${tr('accounts.linkedAccounts')}"></ul>`;
+      <ul class="acct-list" ${label('accounts.linkedAccounts', 'aria-label')}></ul>`;
     this.form = host.querySelector('form') as HTMLFormElement;
     this.input = host.querySelector('input[name="user"]') as HTMLInputElement;
     this.list = host.querySelector('.acct-list') as HTMLElement;
     this.error = host.querySelector('.acct-err') as HTMLElement;
     this.bind();
-    this.unsubscribe = model.subscribe((s) => this.render(s));
+    const unsubscribe = model.subscribe((s) => this.render(s));
+    const unbind = bindLabels(host, () => this.render(model.state));
+    this.unsubscribe = () => {
+      unsubscribe();
+      unbind();
+    };
     this.render(model.state);
   }
 

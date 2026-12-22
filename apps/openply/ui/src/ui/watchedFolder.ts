@@ -1,3 +1,5 @@
+import { bindLabels, label } from '../i18n/labels';
+import { t as tr } from '../i18n';
 import type { AppSource, Unsubscribe, WatchedPgnStatus } from '../data/appTypes';
 
 export function mountWatchedFolder(host: HTMLElement, source: AppSource): () => void {
@@ -6,16 +8,16 @@ export function mountWatchedFolder(host: HTMLElement, source: AppSource): () => 
     return () => undefined;
   }
   host.innerHTML = `
-    <h2>Watched folder</h2>
-    <p class="muted">OpenPly imports stable PGN files in this folder while the app runs. Subfolders are skipped and files stay where they are.</p>
+    <h2 ${label('libraryView.watchedFolder.watchedFolder')}></h2>
+    <p class="muted" ${label('libraryView.watchedFolder.openplyImportsStablePGNFilesIn')}></p>
     <form>
-      <label class="field"><span>Folder path</span><input type="text" name="folder" placeholder="Absolute folder path" spellcheck="false" required /></label>
+      <label class="field"><span ${label('libraryView.watchedFolder.folderPath')}></span><input type="text" name="folder" ${label('libraryView.watchedFolder.absoluteFolderPath', 'placeholder')} spellcheck="false" required /></label>
       <div class="imp-row">
-        <button type="submit" class="chip-btn" data-primary>Start watching</button>
-        <button type="button" class="chip-btn" data-stop-watch disabled>Stop watching</button>
+        <button type="submit" class="chip-btn" data-primary ${label('libraryView.watchedFolder.startWatching')}></button>
+        <button type="button" class="chip-btn" data-stop-watch disabled ${label('libraryView.watchedFolder.stopWatching')}></button>
       </div>
     </form>
-    <p class="muted" role="status">Reading folder settings…</p>
+    <p class="muted" role="status" ${label('libraryView.watchedFolder.readingFolderSettings')}></p>
     <p class="muted" role="alert" hidden></p>`;
   const form = host.querySelector('form')!;
   const input = form.elements.namedItem('folder') as HTMLInputElement;
@@ -37,16 +39,20 @@ export function mountWatchedFolder(host: HTMLElement, source: AppSource): () => 
     if (disposed || (current && status.generation < current.generation)) return;
     if (writeInput || current?.folder !== status.folder) input.value = status.folder ?? '';
     current = status;
-    submit.textContent = status.watching ? 'Save folder' : 'Start watching';
+    submit.textContent = status.watching ? tr('libraryView.watchedFolder.saveFolder') : tr('libraryView.watchedFolder.startWatching');
     stop.disabled = saving || !status.watching;
     const run = status.last_import;
     message.textContent = status.watching
       ? run
-        ? `${run.file} · ${run.inserted} added · ${run.updated} updated · ${run.duplicates} duplicates${run.errors ? ` · ${run.errors} errors` : ''}`
-        : `Watching ${status.folder}`
-      : 'Folder watching is off.';
+        ? tr('libraryView.watchedFolder.addedUpdatedDuplicates', { value: run.file, value2: run.inserted, value3: run.updated, value4: run.duplicates, value5: run.errors ? ` ${tr('libraryView.watchedFolder.errors', { value: run.errors })}` : '' })
+        : tr('libraryView.watchedFolder.watching', { value: status.folder ?? '' })
+      : tr('libraryView.watchedFolder.folderWatchingIsOff');
     showError(status.error ?? run?.first_error);
   };
+
+  const unbind = bindLabels(host, () => {
+    if (current) paint(current, false);
+  });
 
   const save = async (folder: string | null) => {
     if (saving || !source.setWatchedPgnFolder) return;
@@ -68,7 +74,7 @@ export function mountWatchedFolder(host: HTMLElement, source: AppSource): () => 
     event.preventDefault();
     const folder = input.value.trim();
     if (folder) void save(folder);
-    else showError('Enter an absolute folder path.');
+    else showError(tr('libraryView.watchedFolder.enterAnAbsoluteFolderPath'));
   };
   const onStop = () => void save(null);
   form.addEventListener('submit', onSubmit);
@@ -83,6 +89,7 @@ export function mountWatchedFolder(host: HTMLElement, source: AppSource): () => 
 
   return () => {
     disposed = true;
+    unbind();
     unlisten?.();
     form.removeEventListener('submit', onSubmit);
     stop.removeEventListener('click', onStop);
