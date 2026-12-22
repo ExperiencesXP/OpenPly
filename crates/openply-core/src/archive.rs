@@ -1163,6 +1163,17 @@ impl Archive {
         Ok(())
     }
 
+    /// Games whose opening was not classified by `book_version`, unnamed ones included. Answered in
+    /// SQL so the check every launch makes does not load the whole library to find nothing to do.
+    pub fn games_with_other_opening_book(&self, book_version: &str) -> Result<Vec<GameId>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM games
+             WHERE json_extract(game_json, '$.opening.book_version') IS NOT ?1",
+        )?;
+        let ids = statement.query_map([book_version], |row| Ok(GameId(row.get(0)?)))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Replace one game's book classification without going through import dedupe. Returns false
     /// when the stored value was already identical, so book-versioned archive refreshes stay lazy.
     pub fn set_opening(&self, id: &GameId, opening: Option<Opening>) -> Result<bool> {

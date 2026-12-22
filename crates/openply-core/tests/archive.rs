@@ -6,7 +6,7 @@ use openply_core::archive::{
     ReviewBookmark, SCHEMA_VERSION, StudyMove, StudySourceGame, StudyTree, UpsertOutcome,
 };
 use openply_core::{
-    AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Platform, Speed,
+    AnalysisStatus, Color, GameId, GameOrigin, GameResult, LinkedAccount, Opening, Platform, Speed,
 };
 
 mod common;
@@ -1883,6 +1883,46 @@ fn a_stored_game_round_trips_every_field() {
         read, expected,
         "OTB has no platform account, so its derived owner side is Neither"
     );
+}
+
+#[test]
+fn only_games_classified_by_another_opening_book_are_listed_for_reclassification() {
+    let (_dir, archive) = open_temp();
+    let opening = |version: Option<&str>| {
+        let opening = Opening::new(Some("C20".into()), "King's Pawn Game".into(), Some(1));
+        Some(match version {
+            Some(version) => opening.with_book_version(version),
+            None => opening,
+        })
+    };
+    for (id, opening) in [
+        ("chesscom:current", opening(Some("book-2"))),
+        ("chesscom:older", opening(Some("book-1"))),
+        ("chesscom:unversioned", opening(None)),
+        ("chesscom:unnamed", None),
+    ] {
+        let mut game = game(id);
+        game.opening = opening;
+        archive.upsert_game(&game).unwrap();
+    }
+    let listed = || {
+        let mut ids: Vec<_> = archive
+            .games_with_other_opening_book("book-2")
+            .unwrap()
+            .into_iter()
+            .map(|id| id.0)
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        listed(),
+        ["chesscom:older", "chesscom:unnamed", "chesscom:unversioned"]
+    );
+    archive
+        .set_opening(&GameId("chesscom:unnamed".into()), opening(Some("book-2")))
+        .unwrap();
+    assert_eq!(listed(), ["chesscom:older", "chesscom:unversioned"]);
 }
 
 #[test]
