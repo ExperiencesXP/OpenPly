@@ -675,18 +675,18 @@ export class Controller {
     }
   }
 
-  /** "Add to training": the current move becomes a puzzle in Train. */
-  async addToTraining(): Promise<void> {
-    const { bundle, gameId, ply } = this.s;
+  /** "Train this position": a reviewed move (by default the current one) becomes a puzzle in Train. */
+  async addToTraining(ply = this.s.ply): Promise<void> {
+    const { bundle, gameId } = this.s;
     const add = this.source.addTrainingPuzzle?.bind(this.source);
     if (!bundle || !gameId || !add || ply < 1) return;
     const key = trainingKey(gameId, ply);
     const prev = this.s.training[key];
-    if (prev === 'busy' || prev === 'added' || prev === 'already_there') return;
+    if (prev === 'busy' || prev?.puzzle_id) return;
     this.store.set({ training: { ...this.s.training, [key]: 'busy' } });
     try {
       const result = await add(gameId, ply);
-      this.store.set({ training: { ...this.s.training, [key]: result.status } });
+      this.store.set({ training: { ...this.s.training, [key]: result } });
       this.toast(trainingMessage(result.status, result.solver_moves));
     } catch (e) {
       const { [key]: _drop, ...rest } = this.s.training;

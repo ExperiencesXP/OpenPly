@@ -604,6 +604,17 @@
   padding: 8px 10px 10px 12px;
   border-top: 1px solid var(--border);
 }
+.train-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.app[data-layout='stack'] .train-status {
+  flex: none;
+}
 .app[data-layout='stack'] .coach-actions {
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -617,6 +628,10 @@
 }
 .app[data-layout='stack'] .chip-btn {
   flex: none;
+}
+.chip-btn[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
 }
 .chip-btn {
   display: inline-flex;

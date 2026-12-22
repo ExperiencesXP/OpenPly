@@ -4,6 +4,8 @@ import type { Route } from '../../logic/router';
 
 export interface TrainSectionDeps {
   source: AppSource;
+  /** The exercise the route asked Puzzles to open. */
+  exercise?: { puzzleId: string; rating?: number };
   getSettings?(): ReviewSettings;
   go(route: Route): void;
   toast(message: string): void;

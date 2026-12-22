@@ -4,7 +4,7 @@ import type {
   AttemptOutcome, AttemptRecord, GlickoRating, LichessPuzzleInfo, Puzzle, PuzzleCounts,
   PuzzleGeneration, PuzzleQuery, PuzzleStats, ThemeSolveRate,
 } from './puzzleTypes';
-import { retryEligible, type ReviewBundle, type Score } from './types';
+import { retryEligible, type PlyAnalysis, type ReviewBundle, type Score } from './types';
 
 function parseStarter(): Puzzle[] {
   return starterCsv.trim().split(/\r?\n/).slice(1).map((line) => {
@@ -129,35 +129,41 @@ function clearWin(score: Score): boolean {
 function generateFromBundle(bundle: ReviewBundle, includeOpponent: boolean): Puzzle[] {
   const result: Puzzle[] = [];
   for (const ply of bundle.analysis.plies) {
-    if (!retryEligible(ply.class) || !ply.best_pv.length || ply.best_pv[0] === ply.uci) continue;
     if (bundle.game.user_color && ply.color !== bundle.game.user_color && !includeOpponent) continue;
-    const position = bundle.positions.find((candidate) => candidate.ply === ply.ply);
-    if (!position) continue;
-    const board = new Chess(position.fen_before);
-    const line: string[] = [];
-    try {
-      for (const uci of ply.best_pv.slice(0, clearWin(ply.score_before) ? 9 : 1)) {
-        board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4, 5) || undefined });
-        line.push(uci);
-        if (board.isCheckmate()) break;
-      }
-    } catch {
-      continue;
-    }
-    if (line.length % 2 === 0) line.pop();
-    if (line.length === 0) continue;
-    const themes = ply.motifs.map((motif) => motif === 'hanging_piece' ? 'hangingPiece' : motif === 'back_rank_threat' ? 'backRankMate' : motif === 'discovered_attack' ? 'discoveredAttack' : motif === 'trapped_piece' ? 'trappedPiece' : motif === 'pin_absolute' || motif === 'pin_relative' ? 'pin' : motif);
-    if (board.isCheckmate() && line.length % 2 === 1 && board.turn() !== ply.color) themes.push('mate', `mateIn${Math.ceil(line.length / 2)}`);
-    if ((ply.sacrificed_material ?? 0) >= 2) themes.push('sacrifice');
-    const opponent = ply.color === 'w' ? bundle.game.black.name : bundle.game.white.name;
-    const rating = (ply.color === 'w' ? bundle.game.white.rating : bundle.game.black.rating) ?? 1500;
-    result.push({
-      id: `game:${bundle.game.id}:${ply.ply}`, fen: position.fen_before, moves: line, convention: 'solver-first', rating,
-      rating_deviation: 200, popularity: 0, plays: 0, themes: [...new Set(themes)], game_url: bundle.game.url,
-      opening_tags: bundle.game.opening ? [bundle.game.opening.name] : [], source: 'game',
-      origin: { game_id: bundle.game.id, ply: ply.ply, opponent, player_color: ply.color, mistake_class: ply.class },
-      accepted_moves: position.lines.filter((line) => line.uci !== ply.uci && line.uci !== ply.best_pv[0] && clearWin(line.score)).map((line) => line.uci), daily_date: null,
-    });
+    const puzzle = puzzleFromPly(bundle, ply);
+    if (puzzle) result.push(puzzle);
   }
   return result;
+}
+
+/** The drill for one reviewed move, or null when it is not an error or has no replayable line. */
+export function puzzleFromPly(bundle: ReviewBundle, ply: PlyAnalysis): Puzzle | null {
+  if (!retryEligible(ply.class) || !ply.best_pv.length || ply.best_pv[0] === ply.uci) return null;
+  const position = bundle.positions.find((candidate) => candidate.ply === ply.ply);
+  if (!position) return null;
+  const board = new Chess(position.fen_before);
+  const line: string[] = [];
+  try {
+    for (const uci of ply.best_pv.slice(0, clearWin(ply.score_before) ? 9 : 1)) {
+      board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4, 5) || undefined });
+      line.push(uci);
+      if (board.isCheckmate()) break;
+    }
+  } catch {
+    return null;
+  }
+  if (line.length % 2 === 0) line.pop();
+  if (line.length === 0) return null;
+  const themes = ply.motifs.map((motif) => motif === 'hanging_piece' ? 'hangingPiece' : motif === 'back_rank_threat' ? 'backRankMate' : motif === 'discovered_attack' ? 'discoveredAttack' : motif === 'trapped_piece' ? 'trappedPiece' : motif === 'pin_absolute' || motif === 'pin_relative' ? 'pin' : motif);
+  if (board.isCheckmate() && line.length % 2 === 1 && board.turn() !== ply.color) themes.push('mate', `mateIn${Math.ceil(line.length / 2)}`);
+  if ((ply.sacrificed_material ?? 0) >= 2) themes.push('sacrifice');
+  const opponent = ply.color === 'w' ? bundle.game.black.name : bundle.game.white.name;
+  const rating = (ply.color === 'w' ? bundle.game.white.rating : bundle.game.black.rating) ?? 1500;
+  return {
+    id: `game:${bundle.game.id}:${ply.ply}`, fen: position.fen_before, moves: line, convention: 'solver-first', rating,
+    rating_deviation: 200, popularity: 0, plays: 0, themes: [...new Set(themes)], game_url: bundle.game.url,
+    opening_tags: bundle.game.opening ? [bundle.game.opening.name] : [], source: 'game',
+    origin: { game_id: bundle.game.id, ply: ply.ply, opponent, player_color: ply.color, mistake_class: ply.class },
+    accepted_moves: position.lines.filter((line) => line.uci !== ply.uci && line.uci !== ply.best_pv[0] && clearWin(line.score)).map((line) => line.uci), daily_date: null,
+  };
 }

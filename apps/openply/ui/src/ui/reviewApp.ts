@@ -51,7 +51,7 @@ import {
 } from './reviewPanels';
 import { handleLabelChange, handleSettingsAction, handleVoiceChange, handleVoiceInput, renderSettings } from './settings';
 import { SummaryView } from './summary';
-import { renderReviewTools, reviewTools } from './reviewTools';
+import { renderReviewTools } from './reviewTools';
 import { ShareImageDialog } from './shareImage';
 import { shareCardModel } from '../logic/shareCard';
 import type { SessionKind, SessionScope } from '../logic/session';
@@ -382,7 +382,7 @@ export class ReviewApp {
     this.strip.update(s);
     if (L.mode === 'rail') this.moveList.update(s);
     else this.moveStrip.update(s);
-    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval);
+    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle);
     else this.summary.update(s);
 
     this.pinnedBoard.update(s);
@@ -410,7 +410,7 @@ export class ReviewApp {
       }
       return;
     }
-    const html = renderReviewTools(s, reviewTools(s, { training: !!this.source.addTrainingPuzzle }));
+    const html = renderReviewTools(s);
     if (html !== this.lastTools) {
       this.lastTools = html;
       host.innerHTML = html;
@@ -937,7 +937,13 @@ export class ReviewApp {
       case 'journalDeleteEntry':
         if (d['id']) ctl.deleteDecisionJournalEntry(d['id']);
         break;
-      case 'addToTraining': void ctl.addToTraining(); break;
+      case 'addToTraining': void ctl.addToTraining(Number(d['ply'])); break;
+      case 'openExercise':
+        if (d['puzzle']) {
+          ctl.stopAutoplay();
+          this.nav.go({ name: 'train', section: 'puzzles', puzzleId: d['puzzle'], rating: Number(d['rating']) });
+        }
+        break;
       case 'shareImage': this.openShare(); break;
       case 'toggleSessionSetup': ctl.toggleSessionSetup(); break;
       case 'sessionKind': ctl.setSessionSpec({ kind: d['value'] as SessionKind }); break;
