@@ -2,8 +2,11 @@
 
 use openply_core::{BlunderCause, Game, GameAnalysis, MoveClass, START_FEN};
 use openply_puzzles::csv::{play, position};
-use openply_puzzles::generate::{generate_from_analysis, puzzle_for_move};
-use openply_puzzles::model::{Puzzle, PuzzleOrigin};
+use openply_puzzles::generate::{
+    generate_for_cause, generate_from_analysis, order_for_training, puzzle_for_move,
+};
+use openply_puzzles::model::{Puzzle, PuzzleOrigin, PuzzleQuery};
+use openply_puzzles::store::PuzzleStore;
 use serde_json::{Value, json};
 use shakmaty::EnPassantMode;
 use shakmaty::fen::Fen;
@@ -131,6 +134,120 @@ fn an_error_without_a_current_blunder_cause_records_none() {
     let mut another_game = analysis();
     another_game.game_id = serde_json::from_value(json!("lichess:elsewhere")).unwrap();
     assert_eq!(first_cause(&another_game), None);
+}
+
+fn plies_for(game: &Game, analysis: &GameAnalysis, cause: BlunderCause) -> Vec<u16> {
+    generate_for_cause(game, analysis, None, cause)
+        .iter()
+        .map(|puzzle| origin(puzzle).ply)
+        .collect()
+}
+
+#[test]
+fn selects_only_the_requested_cause_from_a_game_with_mixed_causes() {
+    let (game, analysis) = (game(), analysis());
+    assert_eq!(plies_for(&game, &analysis, BlunderCause::HungPiece), [1, 5]);
+    assert_eq!(plies_for(&game, &analysis, BlunderCause::AllowedFork), [3]);
+    let unfiltered = generate_from_analysis(&game, &analysis, None, false);
+    assert_eq!(
+        generate_for_cause(&game, &analysis, None, BlunderCause::AllowedFork),
+        unfiltered[1..2],
+        "the same puzzle, only selected"
+    );
+}
+
+#[test]
+fn no_match_is_empty_rather_than_every_mistake() {
+    let (game, analysis) = (game(), analysis());
+    assert!(plies_for(&game, &analysis, BlunderCause::Mate).is_empty());
+    assert!(
+        plies_for(&game, &analysis, BlunderCause::Other).is_empty(),
+        "the stored `other` has a finer cause now"
+    );
+}
+
+#[test]
+fn missing_stale_and_ownerless_causes_never_match() {
+    let (game, analysis) = (game(), analysis());
+
+    let mut missing = analysis.clone();
+    missing.plies[2].blunder_cause = None;
+    assert!(plies_for(&game, &missing, BlunderCause::AllowedFork).is_empty());
+    assert_eq!(plies_for(&game, &missing, BlunderCause::HungPiece), [1, 5]);
+
+    let mut not_a_blunder = analysis.clone();
+    not_a_blunder.plies[2].class = MoveClass::Mistake;
+    assert!(plies_for(&game, &not_a_blunder, BlunderCause::AllowedFork).is_empty());
+
+    let mut edited = game.clone();
+    edited.moves[0].uci = "d2d4".into();
+    assert!(plies_for(&edited, &analysis, BlunderCause::AllowedFork).is_empty());
+
+    // With no stored reply the old `other` cannot be read again, so it stays `other`.
+    let mut no_reply = analysis.clone();
+    no_reply.plies[5].best_uci = None;
+    no_reply.plies[5].best_pv.clear();
+    assert_eq!(plies_for(&game, &no_reply, BlunderCause::HungPiece), [1]);
+    assert_eq!(plies_for(&game, &no_reply, BlunderCause::Other), [5]);
+
+    let mut ownerless = game.clone();
+    ownerless.user_color = None;
+    assert!(plies_for(&ownerless, &analysis, BlunderCause::HungPiece).is_empty());
+}
+
+#[test]
+fn order_does_not_depend_on_how_games_were_read_and_survives_storage() {
+    let (rapid, rapid_analysis) = (game(), analysis());
+    // A bullet game with a lower rating still comes after the rapid one.
+    let mut bullet = rapid.clone();
+    bullet.id = serde_json::from_value(json!("lichess:second")).unwrap();
+    bullet.white.rating = Some(900);
+    bullet.time_control.speed = Some(openply_core::Speed::Bullet);
+    let mut bullet_analysis = rapid_analysis.clone();
+    bullet_analysis.game_id = bullet.id.clone();
+
+    let cause = BlunderCause::HungPiece;
+    let from_rapid = generate_for_cause(&rapid, &rapid_analysis, None, cause);
+    let from_bullet = generate_for_cause(&bullet, &bullet_analysis, None, cause);
+    let mut forward = [from_rapid.clone(), from_bullet.clone()].concat();
+    let mut backward = [from_bullet, from_rapid.clone(), from_rapid].concat();
+    order_for_training(&mut forward);
+    order_for_training(&mut backward);
+    assert_eq!(forward, backward);
+    assert_eq!(
+        forward.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+        [
+            "game:lichess:fixture:1",
+            "game:lichess:fixture:5",
+            "game:lichess:second:1",
+            "game:lichess:second:5",
+        ]
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = PuzzleStore::open(&dir.path().join("archive.sqlite")).unwrap();
+    store.import_puzzles(&backward).unwrap();
+    assert_eq!(store.list(&PuzzleQuery::default()).unwrap(), forward);
+}
+
+#[test]
+fn unfiltered_listing_keeps_all_causes_and_regeneration_drops_a_withdrawn_one() {
+    let (game, mut analysis) = (game(), analysis());
+    let dir = tempfile::tempdir().unwrap();
+    let store = PuzzleStore::open(&dir.path().join("archive.sqlite")).unwrap();
+    let import = |analysis: &GameAnalysis| {
+        let puzzles = generate_from_analysis(&game, analysis, None, false);
+        store.import_puzzles(&puzzles).unwrap();
+    };
+    import(&analysis);
+    assert_eq!(store.list(&PuzzleQuery::default()).unwrap().len(), 3);
+
+    analysis.plies[2].class = MoveClass::Mistake;
+    analysis.plies[2].blunder_cause = None;
+    import(&analysis);
+    let stored = store.get("game:lichess:fixture:3").unwrap().unwrap();
+    assert_eq!(origin(&stored).blunder_cause, None);
+    assert_eq!(store.list(&PuzzleQuery::default()).unwrap().len(), 3);
 }
 
 #[test]

@@ -37,6 +37,39 @@ pub fn generate_from_analysis(
         .collect()
 }
 
+/// Cause-targeted training: the owner's puzzles from this game whose recorded cause is exactly
+/// `cause`, in ply order.
+///
+/// The result is read from `analysis`, so a puzzle stored under an earlier analysis is never
+/// served. A ply with no cause, a cause the analysis no longer supports, or no usable best line is
+/// left out, as is a game with no owner. No match gives an empty list, never other mistakes.
+pub fn generate_for_cause(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    cause: BlunderCause,
+) -> Vec<Puzzle> {
+    if game.user_color.is_none() {
+        return Vec::new();
+    }
+    let mut puzzles = generate_from_analysis(game, analysis, evals, false);
+    puzzles.retain(|puzzle| {
+        puzzle
+            .origin
+            .as_ref()
+            .is_some_and(|origin| origin.blunder_cause == Some(cause))
+    });
+    puzzles
+}
+
+/// Put puzzles gathered from several games in the order [`crate::store::PuzzleStore::list`] serves
+/// them (speed, rating, id), whatever order the games were read in, and drop repeats.
+pub fn order_for_training(puzzles: &mut Vec<Puzzle>) {
+    puzzles
+        .sort_by(|a, b| (a.speed_rank(), a.rating, &a.id).cmp(&(b.speed_rank(), b.rating, &b.id)));
+    puzzles.dedup_by(|a, b| a.id == b.id);
+}
+
 /// Why a move the user picked cannot become a puzzle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotAPuzzle {
