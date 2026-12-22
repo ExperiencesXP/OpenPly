@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-15`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-16`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -8,67 +8,54 @@
 
 use openply_core::Score;
 
-use crate::grade;
+use crate::{chesscom, grade};
 
 /// The classification expected-points curve: mover's score -> EP in 0..1.
 ///
-/// chess.com says only that its curve is fitted to game results and conditioned on the player's
-/// rating (R3 section 1.1). OpenPly's stand-in is a logistic `EP = 1 / (1 + exp(-cp / scale))`. It
-/// is a *classification* curve only: the Lichess win percentage used for position display and
-/// Lichess accuracy is untouched (`winprob`).
+/// Chess.com publishes the bands but not the curve. Its reviews show both the evaluations and the
+/// labels, so [`crate::chesscom`] measures the curve from them, along with the conversion from
+/// Stockfish's centipawns to the ones Chess.com shows. Nothing in either is fitted to OpenPly's own
+/// grades. It is a *classification* curve only: the Lichess win percentage used for position
+/// display and Lichess accuracy is untouched (`winprob`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EpCurve {
-    /// Logistic scale in centipawns: EP is 0.73 at `+scale` cp. Larger = flatter = a given swing
-    /// costs less EP. Lichess's own curve is `271.6`.
-    pub scale_cp: f64,
-    /// Tail scale: a second, much flatter logistic mixed in so a decided position keeps a little
-    /// slope instead of saturating. chess.com's own labels need it: a 300 cp slip from +9 is a
-    /// Good there, but costs 0.003 EP on a single logistic.
-    pub tail_scale_cp: f64,
-    /// Share of the core logistic in the mix (the rest is the tail); `1` = a plain logistic.
-    pub core_weight: f64,
-    /// Centipawn scores are clamped to +-this before the logistic; `0` means no clamp. Lichess
-    /// clamps at 1000, which saturates EP and hides every change beyond it.
+    /// Multiplier from this engine's centipawns to the Stockfish centipawns the conversion was
+    /// measured on.
+    pub engine_cp_scale: f64,
+    /// Converted scores are clamped to +-this before the curve; `0` means no clamp.
     pub clamp_cp: f64,
     /// A forced mate for the mover counts as this many centipawns, minus `mate_per_move_cp` per
-    /// move of mate distance, so a shorter mate is worth more and M4 -> M1 costs EP.
+    /// move of mate distance, so a shorter mate can be worth more.
     pub mate_base_cp: f64,
     /// See `mate_base_cp`.
     pub mate_per_move_cp: f64,
-    /// Rating at and above which `scale_cp` applies as written (the label table, 2300-3500, wants one
-    /// curve throughout). Unknown ratings use it too.
+    /// Rating at and above which the curve applies as measured (the players in the label table are
+    /// rated 2300 to 3500 and follow one curve). Unknown ratings use it too.
     pub rating_ref: f64,
-    /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's curve
-    /// is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. Chosen in
-    /// grading-15 on 23 reviewed games between players rated 368 to 1207, which cannot tell 0.035
-    /// from 0.05, and the calibration game (`docs/grading-15-weak-classes.md`); the
-    /// earlier 0.07 was an extrapolation that graded a whole class too kindly down there. The high-rated
-    /// table does not constrain it.
+    /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's
+    /// curve is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The
+    /// one number here that is not measured on the big table: it was chosen on 23 reviewed games
+    /// between players rated 368 to 1207. The one public review of weaker players (475 / 455) that
+    /// shows Chess.com's losses gives 0.036 to 0.061 (`docs/grading-16.md`).
     pub rating_scale_per_100: f64,
-    /// Multiplier from this engine's centipawns to the centipawns the curve was fitted on
-    /// (chess.com's Stockfish runs hotter than a local one on tactical positions, R9 section 4.6).
-    pub engine_cp_scale: f64,
 }
 
 impl Default for EpCurve {
     fn default() -> Self {
         EpCurve {
-            scale_cp: 125.0,
-            tail_scale_cp: 3300.0,
-            core_weight: 0.85,
+            engine_cp_scale: 1.0,
             clamp_cp: 0.0,
             mate_base_cp: 7000.0,
             mate_per_move_cp: 0.0,
             rating_ref: 2300.0,
-            rating_scale_per_100: 0.035,
-            engine_cp_scale: 1.0,
+            rating_scale_per_100: 0.05,
         }
     }
 }
 
 impl EpCurve {
-    /// Factor applied to both scales for a mover's rating: `exp(slope * max(0, ref - rating) / 100)`;
-    /// 1 at and above `rating_ref` (chess.com's labels fit one curve from 2300 to 3500).
+    /// How much flatter the curve is for a mover's rating: `exp(slope * max(0, ref - rating) / 100)`;
+    /// 1 at and above `rating_ref`.
     pub fn rating_factor(&self, rating: Option<u16>) -> f64 {
         match rating {
             Some(rating) if self.rating_scale_per_100 != 0.0 => {
@@ -79,10 +66,21 @@ impl EpCurve {
         }
     }
 
-    /// A score as signed centipawns after mate mapping and clamping.
+    /// A score in Chess.com's centipawns, after mate mapping and clamping.
     pub fn centipawns(&self, score: Score) -> f64 {
+        self.centipawns_for(score, 1.0)
+    }
+
+    /// Expected points for the side whose point of view `score` is in.
+    pub fn expected_points(&self, score: Score, rating: Option<u16>) -> f64 {
+        chesscom::expected_points(self.centipawns_for(score, self.rating_factor(rating)))
+    }
+
+    /// The rating flattens the whole curve, so it divides the engine's score *before* the
+    /// conversion, whose bend would otherwise sit at the same evaluation for every player.
+    fn centipawns_for(&self, score: Score, factor: f64) -> f64 {
         let raw = match score {
-            Score::Cp(cp) => f64::from(cp) * self.engine_cp_scale,
+            Score::Cp(cp) => chesscom::centipawns(f64::from(cp) * self.engine_cp_scale / factor),
             Score::Mate(mate) => {
                 let distance = f64::from(mate.unsigned_abs());
                 let magnitude = (self.mate_base_cp - self.mate_per_move_cp * distance).max(0.0);
@@ -95,15 +93,6 @@ impl EpCurve {
         } else {
             raw
         }
-    }
-
-    /// Expected points for the side whose point of view `score` is in.
-    pub fn expected_points(&self, score: Score, rating: Option<u16>) -> f64 {
-        let cp = self.centipawns(score);
-        let factor = self.rating_factor(rating);
-        let logistic = |scale: f64| 1.0 / (1.0 + (-cp / (scale * factor)).exp());
-        self.core_weight * logistic(self.scale_cp)
-            + (1.0 - self.core_weight) * logistic(self.tail_scale_cp)
     }
 }
 
@@ -160,11 +149,12 @@ pub struct GradeTuning {
     /// Count "a decisive advantage was there and the move let it go" as a chance a Miss can waste
     /// (`> 0` enables). Off: a winning position thrown away is graded by its loss, usually Blunder.
     pub miss_on_missed_win: f64,
-    /// Walking into a forced mate from at least this many cp (mover's view) is a Blunder.
+    /// Walking into a forced mate from at least this many of Chess.com's cp (mover's view) is a
+    /// Blunder.
     pub mate_blunder_above_cp: f64,
     /// From a lost position, a mate in this many moves or fewer is a Mistake; longer is Inaccuracy.
     pub mate_short_moves: f64,
-    /// ...and a longer mate from below this many cp is only a Good.
+    /// ...and a longer mate from below this many of them is only a Good.
     pub mate_good_below_cp: f64,
     /// Giving up a longer forced mate is a Miss below this EP afterwards, a Good at or above it.
     pub mate_lost_winning_ep: f64,
@@ -178,11 +168,13 @@ pub struct GradeTuning {
     pub shed_min_loss_ep: f64,
     /// ...or, below `losing_below_ep`, more than this much.
     pub shed_losing_min_loss_ep: f64,
-    /// A move the engine did not pick is still `Best` when its own after-move score is within this
-    /// many centipawns of the engine line's (search noise; chess.com's own labels show Best on a
-    /// move whose played evaluation is at or above the engine line). Negative disables, `0` means
-    /// "at least as good".
+    /// `Best`: a move the engine did not pick ties when the search after it scores it at most this
+    /// many centipawns below the first line (`0` = at least as good, negative disables)...
     pub best_raw_tolerance_cp: f64,
+    /// ...or when the same search stores it within this many of the first line (negative disables)...
+    pub best_tie_root_cp: f64,
+    /// ...and the search after it within this many.
+    pub best_tie_after_cp: f64,
     /// `Miss`: the opponent's previous move must have lost at least this much EP for there to be a
     /// chance to miss (a forced mate the mover had counts as one too).
     pub miss_min_opponent_loss_ep: f64,
@@ -196,8 +188,9 @@ pub struct GradeTuning {
     pub winning_above_ep: f64,
     /// `Brilliant`: maximum EP loss outside the first choice, without a mate transition.
     pub brilliant_max_loss_ep: f64,
-    /// `Brilliant`: ceiling on the best alternative, or on EP before without MultiPV.
-    pub brilliant_max_ep_before: f64,
+    /// `Brilliant`: the best alternative (or the position before, without MultiPV) must be worth
+    /// less than this many of the engine's centipawns.
+    pub brilliant_alternative_wins_cp: f64,
     /// `Brilliant`: not a bad position afterwards (EP after at least this).
     pub brilliant_not_worse_ep: f64,
     /// A non-engine move only ties for `Best` when the raw engine score drops by at most this many
@@ -237,20 +230,22 @@ impl Default for GradeTuning {
             mate_blunder_above_cp: -150.0,
             mate_short_moves: 3.0,
             mate_good_below_cp: -900.0,
-            mate_lost_winning_ep: 0.76,
+            mate_lost_winning_ep: 0.85,
             blunder_min_material: f64::from(grade::BLUNDER_MIN_MATERIAL),
             shed_max_ep: grade::SHED_MAX_EP,
             shed_min_material: f64::from(grade::SHED_MIN_MATERIAL),
             shed_min_loss_ep: grade::SHED_MIN_LOSS_EP,
             shed_losing_min_loss_ep: grade::SHED_LOSING_MIN_LOSS_EP,
-            best_raw_tolerance_cp: -1.0,
+            best_raw_tolerance_cp: 0.0,
+            best_tie_root_cp: 10.0,
+            best_tie_after_cp: 10.0,
             miss_min_opponent_loss_ep: grade::MISS_MIN_OPPONENT_LOSS_EP,
             decisive_ep: crate::DECISIVE_EP,
             missed_win_ep_after: crate::MISSED_WIN_EP_AFTER,
             losing_below_ep: grade::LOSING_BELOW_EP,
             winning_above_ep: grade::WINNING_ABOVE_EP,
             brilliant_max_loss_ep: grade::BRILLIANT_MAX_LOSS_EP,
-            brilliant_max_ep_before: grade::BRILLIANT_MAX_EP_BEFORE,
+            brilliant_alternative_wins_cp: grade::BRILLIANT_ALTERNATIVE_WINS_CP,
             brilliant_not_worse_ep: grade::BRILLIANT_NOT_WORSE_EP,
             saturated_tie_cp: grade::SATURATED_TIE_CP as f64,
             tie_from_cp: crate::winprob::CP_CEILING,
@@ -266,9 +261,6 @@ pub struct KnobError(pub String);
 impl GradeTuning {
     /// The names [`GradeTuning::set`] and [`GradeTuning::get`] accept, in display order.
     pub const KNOBS: &'static [&'static str] = &[
-        "scale_cp",
-        "tail_scale_cp",
-        "core_weight",
         "engine_cp_scale",
         "clamp_cp",
         "mate_base_cp",
@@ -308,13 +300,15 @@ impl GradeTuning {
         "shed_min_loss_ep",
         "shed_losing_min_loss_ep",
         "best_raw_tolerance_cp",
+        "best_tie_root_cp",
+        "best_tie_after_cp",
         "miss_min_opponent_loss_ep",
         "decisive_ep",
         "missed_win_ep_after",
         "losing_below_ep",
         "winning_above_ep",
         "brilliant_max_loss_ep",
-        "brilliant_max_ep_before",
+        "brilliant_alternative_wins_cp",
         "brilliant_not_worse_ep",
         "saturated_tie_cp",
         "tie_from_cp",
@@ -322,9 +316,6 @@ impl GradeTuning {
 
     fn slot(&mut self, name: &str) -> Option<&mut f64> {
         Some(match name {
-            "scale_cp" => &mut self.curve.scale_cp,
-            "tail_scale_cp" => &mut self.curve.tail_scale_cp,
-            "core_weight" => &mut self.curve.core_weight,
             "engine_cp_scale" => &mut self.curve.engine_cp_scale,
             "clamp_cp" => &mut self.curve.clamp_cp,
             "mate_base_cp" => &mut self.curve.mate_base_cp,
@@ -364,13 +355,15 @@ impl GradeTuning {
             "shed_min_loss_ep" => &mut self.shed_min_loss_ep,
             "shed_losing_min_loss_ep" => &mut self.shed_losing_min_loss_ep,
             "best_raw_tolerance_cp" => &mut self.best_raw_tolerance_cp,
+            "best_tie_root_cp" => &mut self.best_tie_root_cp,
+            "best_tie_after_cp" => &mut self.best_tie_after_cp,
             "miss_min_opponent_loss_ep" => &mut self.miss_min_opponent_loss_ep,
             "decisive_ep" => &mut self.decisive_ep,
             "missed_win_ep_after" => &mut self.missed_win_ep_after,
             "losing_below_ep" => &mut self.losing_below_ep,
             "winning_above_ep" => &mut self.winning_above_ep,
             "brilliant_max_loss_ep" => &mut self.brilliant_max_loss_ep,
-            "brilliant_max_ep_before" => &mut self.brilliant_max_ep_before,
+            "brilliant_alternative_wins_cp" => &mut self.brilliant_alternative_wins_cp,
             "brilliant_not_worse_ep" => &mut self.brilliant_not_worse_ep,
             "saturated_tie_cp" => &mut self.saturated_tie_cp,
             "tie_from_cp" => &mut self.tie_from_cp,
@@ -420,34 +413,23 @@ mod tests {
             assert_eq!(tuning.get(name), Some(before + 1.0), "{name}");
         }
         assert!(tuning.set("no_such_knob", 1.0).is_err());
-        assert!(tuning.set("scale_cp", f64::NAN).is_err());
+        assert!(tuning.set("engine_cp_scale", f64::NAN).is_err());
     }
 
     #[test]
-    fn a_core_weight_of_one_is_a_plain_logistic() {
-        let curve = EpCurve {
-            clamp_cp: 0.0,
-            scale_cp: 100.0,
-            core_weight: 1.0,
-            rating_scale_per_100: 0.0,
-            ..EpCurve::default()
-        };
-        let ep = curve.expected_points(Score::Cp(100), None);
-        assert!((ep - 1.0 / (1.0 + (-1.0f64).exp())).abs() < 1e-12);
-        assert!((curve.expected_points(Score::Cp(0), None) - 0.5).abs() < 1e-12);
-    }
-
-    #[test]
-    fn the_shipped_curve_keeps_a_slope_where_a_single_logistic_saturates() {
+    fn a_slip_costs_most_around_an_edge_of_a_pawn_and_little_in_a_won_position() {
         let curve = EpCurve::default();
-        let five = curve.expected_points(Score::Cp(500), None);
-        let ten = curve.expected_points(Score::Cp(1000), None);
-        // chess.com calls a 500 cp slip from +10 a Good (0.02-0.05): the tail must price it.
-        assert!((0.02..0.05).contains(&(ten - five)), "{five} {ten}");
-        let eight = curve.expected_points(Score::Cp(800), None);
-        // ...and it is symmetric around an even position.
-        let down = curve.expected_points(Score::Cp(-800), None);
-        assert!((eight + down - 1.0).abs() < 1e-12);
+        let ep = |cp| curve.expected_points(Score::Cp(cp), None);
+        let mistake_at = |best: i32| {
+            (1..)
+                .find(|loss| ep(best) - ep(best - loss) > grade::INACCURACY_MAX_EP)
+                .unwrap()
+        };
+        let (level, edge, winning) = (mistake_at(0), mistake_at(150), mistake_at(300));
+        assert!(edge < level && level < winning, "{edge} {level} {winning}");
+        // A decided position keeps the order of scores without charging for them.
+        assert!(ep(500) < ep(1000) && ep(1000) - ep(500) < grade::EXCELLENT_MAX_EP);
+        assert!((ep(800) + ep(-800) - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -455,8 +437,7 @@ mod tests {
         let curve = EpCurve {
             clamp_cp: 0.0,
             mate_base_cp: 2000.0,
-            mate_per_move_cp: 100.0,
-            scale_cp: 600.0,
+            mate_per_move_cp: 400.0,
             ..EpCurve::default()
         };
         let near = curve.expected_points(Score::Mate(-1), None);

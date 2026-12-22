@@ -129,3 +129,111 @@ Use the initial Stockfish 19 smallnet lines before selective confirmations, dept
 with a 500 ms cap. The export validates member digests, game identity, lengths, played
 moves and legal PVs. Resource fields of zero stand for unknown thread and hash settings.
 Keep this sample separate from the depth-18 Stockfish 18 fixtures.
+
+## Where the recommended move ranks
+
+Run from the repository root with the pinned open-brilly-finder
+`studies/brilliant-exchange-2026-11-22/data/chesscom-review-moves.csv.gz`.
+The report uses stored Stockfish lines and needs only the Python standard library.
+
+```bash
+python tools/openply-parity/tools/move_selection.py --moves "$MOVES"
+python tools/openply-parity/tools/move_selection.py --moves "$MOVES" --heldout
+```
+
+Use the default development split for experiments. Reserve the second command
+for reporting frozen choices. Both splits contain Brilliant-gallery games.
+The tool verifies the source checksum, matches complete games by move sequence
+and checks every ply and reference label. Promotion suffixes are unavailable
+upstream, so comparisons use origin and destination only.
+
+`explicit` counts positions with a recorded alternative. `inferred` uses the
+played move when the source flags it as best, including Book. `rerankable`
+counts references at ranks two and three. The two gap counts are cumulative,
+measured from the first line in centipawns. Pairs involving mate are counted
+separately. These are candidate counts. They do not predict the number of
+grades that would improve by changing the ordering.
+
+| Explicit alternatives | Plies | First | Second | Third | Absent | Within 10 cp at rank 2 or 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development, 420 games | 14,912 | 9,399 | 2,806 | 1,052 | 1,655 | 2,109 |
+| Held out, 191 games | 6,656 | 4,094 | 1,257 | 556 | 749 | 927 |
+
+### Selective second search
+
+Pass `--engine /path/to/stockfish` to compare two choices for the same sample.
+The baseline always takes the first stored line. The experiment requests a
+fresh depth-14, MultiPV 1 search only when the first two local scores are
+within 10 cp. It keeps the original choice on mate scores, single lines and
+larger gaps. The decision uses neither the reference nor the played move.
+Each search starts from the stored FEN with one thread and 16 MiB hash.
+
+```bash
+python tools/openply-parity/tools/move_selection.py --moves "$MOVES" --engine "$SF"
+```
+
+The default sample reproduces the search sweep's first 764 positions from a
+1,400-position draw without replacement (Python random seed 1618, fixture
+order). Use `--sample` to change the number of plies. The full-split
+`retry_plies` count estimates the number of second searches. The sampled
+`selective` counts show how many first choices the second search fixed or
+broke. This experiment measures move agreement only. It leaves grades and
+the app's engine settings unchanged.
+
+| Stockfish 18 sample | Plies | Searches | Before | After | Fixed | Broken |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development | 764 | 267 | 524 | 531 | 48 | 41 |
+| Held out | 764 | 275 | 502 | 539 | 70 | 33 |
+
+The held-out sample was inspected during exploration. Validate the policy
+on new games before drawing conclusions about production performance.
+
+## Great versus Best
+
+Replay the grading-16 classifier and two candidate rules on identical stored
+engine lines. No external data or engine executable is needed.
+
+```bash
+python tools/openply-parity/tools/great_best.py --changes development.csv
+python tools/openply-parity/tools/great_best.py --heldout --changes heldout.csv
+```
+
+The default run reports the two development fixtures separately and together.
+The CSV lists only moves where a candidate disagrees with the original grade.
+It records the game, ply, move, legal reply count, expected points (EP) for the
+best and second lines, and the opportunity left by the opponent. Look up the
+position and continuations in the corresponding frozen fixture by game and ply.
+
+- **Save** allows the engine's first choice out of check to clear the routine
+  evasion filter when the best line is below 0.90 EP and the next line loses
+  strictly more than 0.20 EP relative to it. Recaptures, obvious captures and
+  other exclusions still apply.
+- **Conversion** blocks the opponent-error route to Great when the next
+  line also scores above 0.83 EP. A move can still independently qualify as
+  the only good move or by changing the outcome band.
+- **Both** applies the two changes together. The replay checks every original
+  prediction against the game grader before comparing candidates.
+
+| Sample and rule | Great called Best | Best called Great | Fixed | Broken | Great F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Development, 32,623 plies | 439 | 410 | — | — | 68.26% |
+| Save | 410 | 420 | 29 | 10 | 69.31% |
+| Conversion | 462 | 378 | 32 | 23 | 68.03% |
+| Both | 433 | 388 | 61 | 33 | 69.11% |
+| Held out, 14,904 plies | 215 | 179 | — | — | 66.10% |
+| Save | 204 | 187 | 11 | 8 | 66.82% |
+| Conversion | 230 | 174 | 5 | 15 | 64.82% |
+| Both | 219 | 182 | 16 | 23 | 65.57% |
+
+Fixed and broken count changes in exact agreement across all labels. A change
+between two wrong labels counts toward neither. Both candidates were frozen
+in 4745c6d before their held-out replay. These games were used in earlier
+research and every game contains a Brilliant.
+
+Keep the production rules unchanged. Save gained 23 labels on the 300-game
+development fixture but lost four on the 120-game fixture. On the latter,
+Qf4 (obf-dev-267, ply 39) is a correct promotion to Great,
+while Qf2 (obf-dev-168, ply 39) becomes a false positive. Conversion lost ten
+labels on the held-out games. The experiment changes only the Great criteria
+during replay, leaving stored grades, classification history and the opening
+book untouched.

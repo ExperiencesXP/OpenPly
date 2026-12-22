@@ -1,5 +1,7 @@
 # Grading-15 evaluation
 
+[Grading-16](grading-16.md) has since changed the curve, the ties and the rating slope.
+
 **Keep the grading-14 curve core and loss bands.** Grading-15 leaves the 125 cp core and the
 0.02 / 0.05 / 0.10 / 0.20 bands alone. It changes the
 [mating sacrifice rule](review-spec.md#36-brilliant-moves-openply-grading-15)

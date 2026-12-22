@@ -51,3 +51,10 @@ verify the original returned files and join test labels from the pinned
 manifest by the SHA-256 of the space-separated UCI main line (`Review.name`).
 A new run can have different metadata. The replay pins the three data
 members from the archived run to avoid mixing experiments.
+
+## Later reviews
+
+[later-reviews.csv](later-reviews.csv) pins 27 more public reviews, found after grading-16 was frozen.
+[later_reviews.py](../tools/later_reviews.py) imports them the same way: main line only, no names, links or
+comments. They have been used for the grading-16 comparison and a check of the rating slope ([results](../../../docs/grading-16.md#more-reviews-found-afterwards)). They are not
+part of the under-1500 split above. Some of the repositories have no licence, so the files are fetched, not copied.

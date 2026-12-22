@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, retryEligible, type MoveClass, type ReviewBundle, type Score } from '../data/types';
 import type { Puzzle } from '../data/puzzleTypes';
-import { classPoints, lossBand, sameScore } from './grading';
+import { chesscomCentipawns, classPoints, lossBand, tiesForBest } from './grading';
 import { puzzleStep, type PuzzleSolveState } from './puzzles';
 
 export const targets = {
@@ -42,12 +42,14 @@ export function grade(before: Score, after: Score, loss: number, pointsAfter: nu
       const sooner = after.value - before.value;
       return (after.value === -1 && sooner >= 2) || (after.value === -2 && sooner >= 3) ? 'inaccuracy' : 'excellent';
     }
-    if (before.kind !== 'cp' || before.value >= -150) return 'blunder';
-    return after.value >= -3 ? 'mistake' : before.value < -900 ? 'good' : 'inaccuracy';
+    if (before.kind !== 'cp') return 'blunder';
+    const cp = chesscomCentipawns(before.value);
+    if (cp >= -150) return 'blunder';
+    return after.value >= -3 ? 'mistake' : cp < -900 ? 'good' : 'inaccuracy';
   }
   if (before.kind === 'mate' && before.value > 0) {
     const mate = before.value;
-    if (after.kind === 'cp') return mate <= 3 || pointsAfter < 0.76 - 1e-9 ? 'miss' : 'good';
+    if (after.kind === 'cp') return mate <= 3 || pointsAfter < 0.85 - 1e-9 ? 'miss' : 'good';
     const slower = after.value - mate;
     if (slower > 0) {
       if (mate === 1 || (mate === 2 && slower >= 2)) return 'miss';
@@ -97,16 +99,12 @@ export async function playDrill(state: PuzzleSolveState, uci: string, target: Ta
       if (!reply) throw new Error('No evaluation for this move. Start the local engine or try another move.');
       after = { ...reply, value: -reply.value };
     }
-    // Review grades the same-search loss, and an unlisted move at no better than the worst
-    // retained line (classification_loss).
-    const bestPoints = classPoints(before, rating);
-    const bandLoss = Math.max(0, bestPoints - classPoints(after, rating));
-    const floor = stored ? undefined : lines.at(-1)?.score;
-    const loss = floor ? Math.max(bandLoss, bestPoints - classPoints(floor, rating)) : bandLoss;
+    // Review reads both scores from the same search when it stored the move (classification_loss).
+    const loss = Math.max(0, classPoints(before, rating) - classPoints(after, rating));
     // Miss and mate overrides can cross loss bands. A higher label alone must
     // never reward giving up more expected points than the original move.
     improvesLoss = loss < ply.ep_loss || loss <= 1e-9;
-    candidate = stored && sameScore(before, after) ? 'best' : grade(before, after, loss, classPoints(after, rating));
+    candidate = tiesForBest(before, after, Boolean(stored)) ? 'best' : grade(before, after, loss, classPoints(after, rating));
   }
   const solved = !original && improvesLoss && accepts(ply.class, candidate, target);
   const comparison = `${ply.san} (${DEFAULT_CLASS_LABELS[ply.class]}) to ${move.san} (${DEFAULT_CLASS_LABELS[candidate]})`;

@@ -1,4 +1,8 @@
-"""Audit the returned Colab archive and replay frozen evaluations without an engine."""
+"""Audit the returned Colab archive and replay frozen evaluations without an engine.
+
+The trials set the logistic knobs of the grading-14 and grading-15 curve (scale_cp), which
+openply-grading-16 replaced: rerun them from the grading-15 commits.
+"""
 import argparse
 import gzip
 import json

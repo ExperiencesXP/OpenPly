@@ -493,8 +493,8 @@ class Stockfish:
     def __init__(self, path: Path, threads: int, hash_mb: int, timeout_seconds: float) -> None:
         if threads not in {1, 2}:
             raise ValueError("Stockfish threads must be 1 or 2")
-        if hash_mb not in {256, 384, 512}:
-            raise ValueError("Stockfish hash must be 256, 384, or 512 MiB")
+        if hash_mb not in {16, 256, 384, 512}:
+            raise ValueError("Stockfish hash must be 16, 256, 384, or 512 MiB")
         self.timeout_seconds = timeout_seconds
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._process = subprocess.Popen(

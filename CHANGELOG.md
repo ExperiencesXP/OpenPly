@@ -33,6 +33,12 @@ The first stable 0.2 release. It also includes everything in 0.2.0-1 below.
   Stable stays the default and says when a newer candidate is hidden.
 
 ### Changed
+- **Move grading (`openply-grading-16`):** On 191 held-out games agreement with Chess.com rises from
+  63.7% to 68.4%, with 74% of its Blunders found instead of 63%. Moves are graded on Chess.com's own
+  curve and scale, both measured from its reviews. Moves the engine rates as good as its first choice
+  are Best, and Book covers 21,535 more positions from tournament games. A move that transposes back
+  into theory is graded on its merits, and the next one is Book again. Games between players below
+  1500 do not clearly gain. See the [report](docs/grading-16.md).
 - **Faster large libraries:** The library list, the accuracy sort, the startup checks, the opening
   explorer and "find this position in my games" read far less of the archive. Importing games is
   faster too.
