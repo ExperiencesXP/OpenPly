@@ -23,6 +23,7 @@ import type { TrainingAdd } from '../data/puzzleTypes';
 import type { ReviewSession, SessionSetup } from '../logic/session';
 import type { DecisionJournalState } from '../logic/decisionJournal';
 import type { ReviewProgress } from '../logic/reviewProgress';
+import type { GuideState } from '../logic/guide';
 
 /** The insights report behind the review's personal context, for one game. */
 export interface PersonalContext {
@@ -216,6 +217,8 @@ export interface AppState {
   settingsOpen: boolean;
   gamePickerOpen: boolean;
   filter: NavFilter | null;
+  /** The key-moments guide, while it is open. Exclusive with `filter`: both choose the stops. */
+  guide: GuideState | null;
   variation: Variation | null;
   retry: RetryState | null;
   explore: ExploreState | null;
@@ -287,6 +290,7 @@ export function initialState(width: number, height: number): AppState {
     settingsOpen: false,
     gamePickerOpen: false,
     filter: null,
+    guide: null,
     variation: null,
     retry: null,
     explore: null,

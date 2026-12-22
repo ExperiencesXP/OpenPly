@@ -37,6 +37,7 @@ export function moveLabel(p: { ply: number; san: string; color: Color }): string
 export interface KeyMoment {
   ply: number;
   cls: MoveClass;
+  san: string;
   label: string;
   gist: string;
   color: Color;
@@ -66,7 +67,7 @@ export function gistFor(p: PlyAnalysis): string {
 export function keyMoments(analysis: GameAnalysis): KeyMoment[] {
   return analysis.plies
     .filter((p) => isKeyClass(p.class))
-    .map((p) => ({ ply: p.ply, cls: p.class, label: moveLabel(p), gist: gistFor(p), color: p.color }));
+    .map((p) => ({ ply: p.ply, cls: p.class, san: p.san, label: moveLabel(p), gist: gistFor(p), color: p.color }));
 }
 
 /** Map an accuracy percent to the class icon shown for a phase grade. */

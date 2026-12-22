@@ -1,6 +1,6 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-16",
+  "rules_version": "openply-grading-17",
   "boundary_convention": "Best requires the engine choice or a tie with it (identical score, or within 10 cp in both searches). Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate lost/delayed/shortened -> material -> loss bands",
   "sources": {
@@ -1079,6 +1079,94 @@
       "expected_overridden_band": "best"
     },
     {
+      "name": "check_save_no_king_alternative",
+      "rationale": "With four replies the engine choice needs another legal king move and a gap strictly above 0.20 EP to clear the check-evasion filter.",
+      "facts": {
+        "legal_moves": 4,
+        "in_check": true,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.4,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 0,
+        "rating": 1500,
+        "king_move": true,
+        "other_king_reply": false
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "check_save_exact_gap",
+      "rationale": "With four replies the engine choice needs another legal king move and a gap strictly above 0.20 EP to clear the check-evasion filter.",
+      "facts": {
+        "legal_moves": 4,
+        "in_check": true,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 0,
+        "rating": 1500,
+        "king_move": true,
+        "other_king_reply": true
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "check_save_below_gap",
+      "rationale": "With four replies the engine choice needs another legal king move and a gap strictly above 0.20 EP to clear the check-evasion filter.",
+      "facts": {
+        "legal_moves": 4,
+        "in_check": true,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.501,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 0,
+        "rating": 1500,
+        "king_move": true,
+        "other_king_reply": true
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "check_save_above_gap",
+      "rationale": "With four replies the engine choice needs another legal king move and a gap strictly above 0.20 EP to clear the check-evasion filter.",
+      "facts": {
+        "legal_moves": 4,
+        "in_check": true,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.7,
+        "ep_after": 0.7,
+        "ep_second_best": 0.499,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "capture_gain": 0,
+        "rating": 1500,
+        "king_move": true,
+        "other_king_reply": true
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
       "name": "great_refused_on_routine_check_evasion",
       "rationale": "Four legal replies, a non-decided position and no material won make this an ordinary defensive Best move.",
       "facts": {
@@ -1487,6 +1575,44 @@
         "ep_before": 0.66,
         "ep_after": 0.66,
         "ep_second_best": 0.6,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "setting_up_mate_can_be_great",
+      "rationale": "Only the final mating move is excluded from Great.",
+      "facts": {
+        "legal_moves": 28,
+        "in_book": false,
+        "is_engine_best": true,
+        "delivers_mate": false,
+        "ep_before": 1.0,
+        "ep_after": 1.0,
+        "ep_second_best": 0.25,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "delivered_mate_is_best",
+      "rationale": "Only the final mating move is excluded from Great.",
+      "facts": {
+        "legal_moves": 28,
+        "in_book": false,
+        "is_engine_best": true,
+        "delivers_mate": true,
+        "ep_before": 1.0,
+        "ep_after": 1.0,
+        "ep_second_best": 0.25,
         "sacrificed_material": 0,
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,

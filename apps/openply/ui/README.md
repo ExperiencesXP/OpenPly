@@ -96,6 +96,18 @@ exercise all seven puzzle modes, including narrow windows and board interaction.
 After building, run `node tools/study-smoke.mjs` with Playwright Chromium installed to
 exercise practice, line switching and insertion in the browser preview.
 
+### Key-moments guide
+
+- **Take the tour** in the game summary, or **More → Key moments** at any move, opens the guide.
+  ↑ and ↓, its arrows and **Next key move** step through the same stops.
+- **You / Opponent / Both** (White / Black when the game has no owner) changes the list without
+  moving the board. Closing the guide returns to the side chosen in Settings.
+- In a short window the panels scroll under the move controls, which stay in place.
+
+After building, run `node tools/guide-smoke.mjs` with Playwright Chromium installed (or
+`CHROMIUM_PATH` set to a Chromium binary) to exercise the keyboard flow, focus and reachable
+controls from the smallest desktop window to a tall one.
+
 ## Layout
 
 | Path | Role |

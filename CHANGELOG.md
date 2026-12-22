@@ -22,7 +22,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   also counts a defended piece lost to a cheaper one. On 156 rated amateur games "Other" falls from 73%
   of blunders to none. Games already analysed are updated without running the engine again, and no
   grade changes.
+- **Move grading (`openply-grading-17`)** — A critical reply to check can now earn Great
+  when another legal king move exists and the engine's next choice costs more than 0.20
+  expected points. Delivering checkmate no longer earns Great.
+  Existing games can be regraded from saved evaluations.
+
 ### Added
+- **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
+  key moments, which ones you have seen, and what the current move cost, from the stored analysis.
+  Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
+  the ones you skipped or retry the unsolved ones. It says so when the analysis is unfinished, still
+  running or covers only part of the game. More → Key moments opens it at any move. When the review
+  stops at both sides, the summary also offers a tour of your own moves.
 - **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
   (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
   patterns) and, for models that share their reasoning, its latest two lines.
@@ -45,6 +56,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and accuracy, and opens games straight into the replay instead of the summary. Until you choose
   Reveal game, the clock graph, read-aloud and the shortcuts for the last, best and key moves no
   longer give the game away, and Back returns to the Library.
+- **Key moments in custom starts:** The summary numbers key moments from the game's own starting
+  position, so games that begin mid-way or with Black to move show the right move numbers.
+- **Reviewed games:** A finished review counts as in progress again when a deeper analysis finds a
+  key moment you have not seen.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.

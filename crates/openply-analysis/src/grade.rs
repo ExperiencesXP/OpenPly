@@ -54,6 +54,8 @@ pub const BRILLIANT_STRONG_RATING: u16 = 2000;
 
 /// `Great`: within this much EP of the best move (spec 3.1).
 pub const GREAT_MAX_LOSS_EP: f64 = 0.02;
+/// A critical reply to check must beat the runner-up by strictly more than this.
+pub const GREAT_CHECK_SAVE_GAP_EP: f64 = 0.20;
 /// `Great`: "the only good move" — the second-best move must lose at least this much EP
 /// (spec 3.1; R3 §9 row 3, "best alternative drops >= 0.10 EP").
 pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
@@ -310,6 +312,10 @@ pub struct MoveFacts {
     pub in_check: bool,
     /// The played move is a king move.
     pub king_move: bool,
+    /// Another legal king move exists besides the move being graded.
+    pub other_king_reply: bool,
+    /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
+    pub delivers_mate: bool,
     pub in_book: bool,
     /// The engine's first choice, or a move that ties with it ([`crate::ties_for_best`]).
     pub is_engine_best: bool,
@@ -700,6 +706,7 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
 /// a playable alternative are never Great. See `docs/review-spec.md` section 3.7.
 fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     let eligible = facts.is_engine_best
+        && !facts.delivers_mate
         && loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
@@ -754,7 +761,14 @@ fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
         // 7 such evasions by another piece and 10 of 16 king moves with more to choose from.
         return facts.king_move && !many_replies;
     }
-    many_replies && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
+    // A long list of legal blocks can disguise a single obvious king escape.
+    // Only lift the routine-evasion veto when there is a real king alternative.
+    let critical = facts.engine_choice
+        && facts.other_king_reply
+        && facts
+            .ep_second_best
+            .is_some_and(|second| facts.ep_before - second > GREAT_CHECK_SAVE_GAP_EP + EDGE_EPS);
+    many_replies && !critical && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 
 fn is_only_good_move(facts: &MoveFacts, t: &GradeTuning) -> bool {
@@ -823,6 +837,8 @@ mod tests {
             legal_moves: 30,
             in_check: false,
             king_move: false,
+            other_king_reply: false,
+            delivers_mate: false,
             in_book: false,
             is_engine_best: false,
             engine_choice: false,
@@ -841,6 +857,80 @@ mod tests {
             opponent_prev_loss: 0.0,
             missed_forced_win: false,
             rating: Some(1500),
+        }
+    }
+
+    #[test]
+    fn a_reply_to_check_is_great_only_when_it_is_a_real_find() {
+        // The engine's choice in check with a runner-up 0.30 worse.
+        let reply = |legal_moves, king_move, other_king_reply| MoveFacts {
+            legal_moves,
+            in_check: true,
+            king_move,
+            other_king_reply,
+            is_engine_best: true,
+            engine_choice: true,
+            ep_second_best: Some(0.4),
+            ..facts(0.7, 0.7)
+        };
+        let class = |facts: &MoveFacts| classify(facts).class;
+        let with_gap = |facts: &MoveFacts, gap: f64| {
+            class(&MoveFacts {
+                ep_second_best: Some(facts.ep_before - gap),
+                ..facts.clone()
+            })
+        };
+
+        // With few replies one king square is no veto: the losing block was a choice too.
+        let sole_escape = reply(2, true, false);
+        assert_eq!(class(&sole_escape), MoveClass::Great);
+        // The same move among many blocks is routine, and so is one whose alternatives are unknown.
+        assert_eq!(class(&reply(4, true, false)), MoveClass::Best);
+        // Another king move lifts that, for a king step and for a block alike.
+        let (step, block) = (reply(4, true, true), reply(4, false, true));
+        assert_eq!(class(&step), MoveClass::Great);
+        assert_eq!(class(&block), MoveClass::Great);
+
+        // More than 0.20 is needed there, beyond the rounding slack.
+        for facts in [&step, &block] {
+            assert_eq!(with_gap(facts, 0.20), MoveClass::Best);
+            assert_eq!(with_gap(facts, 0.20 + EDGE_EPS / 2.0), MoveClass::Best);
+            assert_eq!(with_gap(facts, 0.20 + 1e-6), MoveClass::Great);
+        }
+        // A sole escape with few replies keeps the ordinary 0.10, inclusive of the slack.
+        let level = MoveFacts {
+            ep_before: 0.6,
+            ep_after: 0.6,
+            ..sole_escape.clone()
+        };
+        assert_eq!(with_gap(&level, 0.10), MoveClass::Great);
+        assert_eq!(with_gap(&level, 0.10 - EDGE_EPS / 2.0), MoveClass::Great);
+        assert_eq!(with_gap(&level, 0.10 - 1e-6), MoveClass::Best);
+
+        // A tie with the engine's choice does not lift the routine-evasion rule.
+        let tied = |facts: &MoveFacts| MoveFacts {
+            engine_choice: false,
+            ..facts.clone()
+        };
+        assert_eq!(class(&tied(&step)), MoveClass::Best);
+        assert_eq!(class(&tied(&sole_escape)), MoveClass::Great);
+
+        for facts in [&sole_escape, &step, &block] {
+            let unknown_second = MoveFacts {
+                ep_second_best: None,
+                ..facts.clone()
+            };
+            let recapture = MoveFacts {
+                recapture: true,
+                ..facts.clone()
+            };
+            let wins_a_piece = MoveFacts {
+                capture_gain: 3,
+                ..facts.clone()
+            };
+            for other in [unknown_second, recapture, wins_a_piece] {
+                assert_eq!(class(&other), MoveClass::Best, "{other:?}");
+            }
         }
     }
 

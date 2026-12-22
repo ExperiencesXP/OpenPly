@@ -39,7 +39,7 @@ def replay(cases):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--heldout", action="store_true")
-    parser.add_argument("--changes", help="Write plies changed by either rule to a CSV file")
+    parser.add_argument("--changes", help="Write plies changed by any rule to a CSV file")
     args = parser.parse_args()
     splits = ["heldout"] if args.heldout else ["dev-subset", "dev-more"]
     results = {}
@@ -57,9 +57,10 @@ def main():
             writer = csv.DictWriter(out, fieldnames=list(all_rows[0]))
             writer.writeheader()
             writer.writerows(r for r in all_rows if r["baseline"] != r["save"]
-                             or r["baseline"] != r["conversion"])
+                             or r["baseline"] != r["conversion"]
+                             or r["baseline"] != r["refined"])
     print(json.dumps({split: {rule: summarize(rows, rule)
-                              for rule in ("baseline", "save", "conversion", "both")}
+                              for rule in ("baseline", "save", "conversion", "both", "evasion", "refined")}
                       for split, rows in results.items()}, indent=2))
 
 

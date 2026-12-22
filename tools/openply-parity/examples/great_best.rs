@@ -44,7 +44,7 @@ fn candidate(f: &MoveFacts, allow_save: bool, require_conversion: bool) -> Grade
 fn main() {
     let cases: Vec<Case> = serde_json::from_reader(std::io::stdin().lock()).expect("frozen games");
     println!(
-        "game,ply,reference,baseline,save,conversion,both,san,legal_moves,ep_before,ep_second,opponent_loss"
+        "game,ply,reference,baseline,save,conversion,both,evasion,refined,san,legal_moves,ep_before,ep_second,opponent_loss"
     );
     for Case {
         name,
@@ -72,7 +72,11 @@ fn main() {
         assert_eq!(labels.len(), analysis.plies.len());
         for p in &analysis.plies {
             let i = usize::from(p.ply);
-            let f = &facts[i - 1];
+            // Switch off both changes for the grading-16 comparisons.
+            let mut original = facts[i - 1].clone();
+            original.other_king_reply = false;
+            original.delivers_mate = false;
+            let f = &original;
             let classify = |save, conversion| {
                 classify_with_root(
                     f,
@@ -82,14 +86,25 @@ fn main() {
                 )
                 .class
             };
-            assert_eq!(classify(false, false), p.class);
+            let baseline = classify(false, false);
+            let save = classify(true, false);
+            let evasion = if facts[i - 1].other_king_reply {
+                save
+            } else {
+                baseline
+            };
+            if !facts[i - 1].delivers_mate {
+                assert_eq!(p.class, evasion);
+            }
             println!(
-                "{name},{i},{},{},{},{},{},{},{},{:.5},{},{:.5}",
+                "{name},{i},{},{},{},{},{},{},{},{},{},{:.5},{},{:.5}",
                 labels[&i],
-                p.class.id(),
-                classify(true, false).id(),
+                baseline.id(),
+                save.id(),
                 classify(false, true).id(),
                 classify(true, true).id(),
+                evasion.id(),
+                p.class.id(),
                 p.san,
                 f.legal_moves,
                 f.ep_before,

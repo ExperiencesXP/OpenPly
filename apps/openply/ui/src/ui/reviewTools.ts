@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { isSpoilerHidden } from '../state/selectors';
 import type { AppState } from '../state/store';
 import { escapeHtml, icons } from './icons';
@@ -87,6 +88,17 @@ export function reviewTools(s: AppState): ReviewTool[] {
       disabled: false,
     },
   ];
+  // The open guide has its own close button, so it is not promoted to the row like other tools.
+  if (!s.guide) tools.push({
+    id: 'guide',
+    action: 'openGuide',
+    icon: icons.keyNext(14),
+    label: tr('summary.keyMoments'),
+    hint: tr('guide.toolHint'),
+    tier: 'more',
+    pressed: false,
+    disabled: spoiler,
+  });
   tools.push({
     id: 'decisionJournal',
     action: 'toggleDecisionJournal',

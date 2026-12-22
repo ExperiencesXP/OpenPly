@@ -49,6 +49,7 @@ import {
   previewAt,
   visiblePreview,
   fenAtPly,
+  guideTargets,
   plyAnalysis,
   plyNote,
   plyPosition,
@@ -92,6 +93,7 @@ import {
   type SessionStop,
 } from '../logic/session';
 import type { LiveModel } from './live';
+import type { GuideState } from '../logic/guide';
 import type { AppState, ExploreState, PendingGame, Store, Variation } from './store';
 
 const AUTOPLAY_MS = 1250;
@@ -180,6 +182,7 @@ export class Controller {
       this.maybeGradeCloudOpening();
       void this.loadTrickySamples();
       this.syncActivePanels();
+      this.noteGuideStop();
     });
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
@@ -411,6 +414,7 @@ export class Controller {
       changed: { plies: [], stamp: 0 },
       screen: 'summary',
       filter: null,
+      guide: null,
       variation: null,
       retry: null,
       explore: null,
@@ -474,6 +478,7 @@ export class Controller {
       changed: { plies: [], stamp: 0 },
       screen: 'summary',
       filter: null,
+      guide: null,
       variation: null,
       retry: null,
       explore: null,
@@ -1091,7 +1096,7 @@ export class Controller {
     };
   }
 
-  startReview(filter: NavFilter | null = null, ply?: number): void {
+  startReview(filter: NavFilter | null = null, ply?: number, guide: GuideState | null = null): void {
     this.cancelPendingNavigation();
     // A plain "Start review" opens on the start position, like chess.com; only a class tour
     // ("show me my blunders") jumps straight to its first match.
@@ -1101,6 +1106,7 @@ export class Controller {
       ...this.clearTransient(),
       screen: 'review',
       filter,
+      guide,
       ply: target,
       deeperOpen: this.s.deeperPinned,
     });
@@ -1113,13 +1119,48 @@ export class Controller {
     return targets[0] ?? 0;
   }
 
-  startTour(): void {
-    this.startReview(null, this.firstTarget(null));
+  /** The side the settings highlight, as a colour; null for both or while the owner is unknown. */
+  private settingsSide(): Color | null {
+    const owner = this.s.bundle?.game.user_color;
+    const who = this.s.settings.highlight_key_moves_for;
+    if (!owner || who === 'both') return null;
+    return who === 'me' ? owner : owner === 'w' ? 'b' : 'w';
+  }
+
+  /** Step through the key moments with the guide open, from the first one (of `side`, if given). */
+  startTour(side: Color | null = this.settingsSide()): void {
+    this.startReview(null, guideTargets(this.s, side)[0] ?? 0, { side, seen: [] });
+  }
+
+  /** Open the guide where the review stands; the board does not move. */
+  openGuide(): void {
+    if (!this.s.bundle || this.s.guide || isSpoilerHidden(this.s)) return;
+    this.store.set({ guide: { side: this.settingsSide(), seen: [] }, filter: null });
+  }
+
+  closeGuide(): void {
+    if (this.s.guide) this.store.set({ guide: null });
+  }
+
+  setGuideSide(side: Color | null): void {
+    const guide = this.s.guide;
+    if (!guide || guide.side === side) return;
+    this.store.set({ guide: { ...guide, side } });
+  }
+
+  /**
+   * Remember the stop on the board as seen. Runs on every state change, so a move that becomes a
+   * stop while it is shown (a deeper pass, other stop types, the other side) counts as well.
+   */
+  private noteGuideStop(): void {
+    const { guide, ply } = this.s;
+    if (!guide || guide.seen.includes(ply) || !guideTargets(this.s, guide.side).includes(ply)) return;
+    this.store.set({ guide: { ...guide, seen: [...guide.seen, ply] } });
   }
 
   backToSummary(): void {
     this.stopAll();
-    this.store.set({ ...this.clearTransient(), screen: 'summary', ply: totalPlies(this.s), filter: null });
+    this.store.set({ ...this.clearTransient(), screen: 'summary', ply: totalPlies(this.s), filter: null, guide: null });
   }
 
   goto(ply: number, opts: { keepAutoplay?: boolean; onApplied?: () => void } = {}): void {
@@ -2281,6 +2322,7 @@ export class Controller {
       screen: 'review',
       ply: 0,
       filter: null,
+      guide: null,
       deeperOpen: this.s.deeperPinned,
       spoilerFree: { side: defaultSide, revealed: false, choices: {} },
     });
