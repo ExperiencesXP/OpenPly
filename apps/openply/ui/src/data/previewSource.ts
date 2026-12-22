@@ -1850,6 +1850,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (effectiveMode === 'releases') {
       result = {
         mode: 'releases',
+        channel: s.update_channel ?? 'stable',
         checked_at_ms: Date.now(),
         status: 'no_releases',
         summary: 'No releases have been published yet. Switch to Branch mode to follow main or another branch.',

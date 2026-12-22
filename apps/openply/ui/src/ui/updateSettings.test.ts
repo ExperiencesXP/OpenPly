@@ -81,6 +81,24 @@ describe('updateSettings', () => {
     expect(html).not.toContain('data-key="update_allow_unprotected"');
   });
 
+  it('shows hidden candidates only on the matching channel and escapes release tags', () => {
+    const status = baseStatus({ last_check: {
+      mode: 'releases', channel: 'stable', hidden_prerelease: 'v0.2.0-1<test>',
+      checked_at_ms: 1700000000000, status: 'up_to_date', summary: 'Stable result',
+      release: null, branch_info: null,
+    } });
+    const stable = updaterSection(settings(), baseState({ status }));
+    expect(stable).toContain('aria-checked="false" aria-label="Include pre-releases"');
+    expect(stable).toContain('v0.2.0-1&lt;test&gt;');
+    const optedIn = updaterSection(settings({ update_channel: 'prerelease' }), baseState({ status }));
+    expect(optedIn).toContain('aria-checked="true" aria-label="Include pre-releases"');
+    expect(optedIn).not.toContain('Stable result');
+    expect(optedIn).not.toContain('v0.2.0-1');
+    expect(updaterSection(settings({ update_mode: 'branch' }), baseState({ status }))).not.toContain('togglePrereleases');
+    status.job = { ...status.job, mode: 'releases', channel: 'prerelease', phase: 'ready_to_install', target_label: 'v0.2.0-1' };
+    expect(updaterSection(settings(), baseState({ status }))).not.toContain('data-action="installUpdate"');
+  });
+
   it('offers the unprotected-branch switch only in Branch mode, off by default', () => {
     const off = updaterSection(settings({ update_mode: 'branch' }), baseState());
     expect(off).toContain('aria-checked="false" aria-label="Allow unprotected branches" data-action="toggleSetting" data-key="update_allow_unprotected"');

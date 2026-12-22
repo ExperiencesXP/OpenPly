@@ -299,3 +299,18 @@ sets are compared with `../ui/src/data/types.ts`).
 
 The import and sync paths call `openply-import`, which is implemented in parallel (lane I); the
 tests exercise the store path through `Backend::store_parsed`, so they do not need the parsers.
+
+### Release channel and Windows upgrade checklist
+
+The updater defaults to stable releases. **Settings → Updates → Include pre-releases** saves
+`updater.channel` as `prerelease` or `stable`. Both channels select the highest eligible
+published version. A final version takes precedence over its release candidates.
+
+Before publishing a final Windows build, test the actual signed MSI upgrade on a clean Windows VM.
+
+1. Install the preceding candidate (for example `0.2.0-1`), launch it, and save a test game and settings.
+2. Inspect both MSI Property tables for ProductVersion, ProductCode and UpgradeCode. Record how WiX
+   mapped the candidate suffix. Windows Installer compares only the first three version fields.
+3. Run the final MSI (for example `0.2.0`) with verbose logging. Verify that only one OpenPly
+   installation remains, the app reports the final version, and the archive and settings survive.
+4. If the upgrade is refused or installs side by side, fix the MSI upgrade rules and repeat before release.

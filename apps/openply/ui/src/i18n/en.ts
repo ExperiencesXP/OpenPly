@@ -944,6 +944,11 @@ export const en = {
   'update.verified': "SHA-256 verified. ",
 
   'updateSettings.aDifferentInstallerIsReady': "A different installer is ready ({value}). Starting another update will replace it.",
+  'updateSettings.includePrereleases': "Include pre-releases",
+  'updateSettings.prerelease': "Pre-release",
+  'updateSettings.prereleaseHelp': "Try upcoming versions before the stable release. They may contain bugs.",
+  'updateSettings.hiddenPrerelease': "A newer pre-release ({tag}) is available. Enable “Include pre-releases” to see it.",
+  'updateSettings.channelSaved': "Channel saved. Check for updates to see matching releases.",
   'updateSettings.allowUnprotectedBranches': "Allow unprotected branches",
   'updateSettings.allowUnprotectedHelp': "Off by default. OpenPly builds main, or a branch GitHub marks protected. Building runs that branch’s own build scripts on this computer, so turn this on only for branches you trust.",
   'updateSettings.branch': "Branch",

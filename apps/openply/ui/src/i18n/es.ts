@@ -944,6 +944,11 @@ export const es = {
   'update.verified': "SHA-256 verificado. ",
 
   'updateSettings.aDifferentInstallerIsReady': "Hay otro instalador listo ({value}). Una nueva actualización lo sustituirá.",
+  'updateSettings.includePrereleases': "Incluir versiones preliminares",
+  'updateSettings.prerelease': "Versión preliminar",
+  'updateSettings.prereleaseHelp': "Prueba las próximas versiones antes de su lanzamiento estable. Pueden contener errores.",
+  'updateSettings.hiddenPrerelease': "Hay una versión preliminar más reciente ({tag}). Activa «Incluir versiones preliminares» para verla.",
+  'updateSettings.channelSaved': "Canal guardado. Busca actualizaciones para ver las versiones disponibles.",
   'updateSettings.allowUnprotectedBranches': "Permitir ramas sin protección",
   'updateSettings.allowUnprotectedHelp': "Desactivado por defecto. OpenPly compila main o una rama que GitHub marca como protegida. Compilar ejecuta los scripts de compilación de esa rama en este equipo; actívalo solo para ramas en las que confíes.",
   'updateSettings.branch': "Rama",

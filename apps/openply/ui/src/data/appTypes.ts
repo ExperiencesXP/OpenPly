@@ -18,6 +18,7 @@ import type {
   Score,
   Speed,
   AnalysisDepth,
+  UpdateChannel,
   UpdateMode,
 } from './types';
 import type {
@@ -692,6 +693,8 @@ export interface BranchUpdateInfo {
 }
 
 export interface UpdateCheckResult {
+  channel?: UpdateChannel;
+  hidden_prerelease?: string | null;
   mode: UpdateMode;
   checked_at_ms: number;
   status: UpdateCheckStatus;
@@ -715,6 +718,7 @@ export type UpdatePhase =
   | 'failed';
 
 export interface UpdateJobState {
+  channel?: UpdateChannel;
   phase: UpdatePhase;
   mode: UpdateMode | null;
   target_label: string | null;

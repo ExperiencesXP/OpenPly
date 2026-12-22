@@ -944,6 +944,11 @@ export const de = {
   'update.verified': "SHA-256 geprüft. ",
 
   'updateSettings.aDifferentInstallerIsReady': "Ein anderer Installer ist bereit ({value}). Ein neues Update ersetzt ihn.",
+  'updateSettings.includePrereleases': "Vorabversionen einbeziehen",
+  'updateSettings.prerelease': "Vorabversion",
+  'updateSettings.prereleaseHelp': "Teste neue Versionen vor der stabilen Veröffentlichung. Sie können Fehler enthalten.",
+  'updateSettings.hiddenPrerelease': "Eine neuere Vorabversion ({tag}) ist verfügbar. Aktiviere „Vorabversionen einbeziehen“, um sie anzuzeigen.",
+  'updateSettings.channelSaved': "Kanal gespeichert. Suche nach Updates, um die verfügbaren Versionen zu sehen.",
   'updateSettings.allowUnprotectedBranches': "Ungeschützte Branches erlauben",
   'updateSettings.allowUnprotectedHelp': "Standardmäßig aus. OpenPly baut main oder einen Branch, den GitHub als geschützt markiert. Beim Bauen laufen die Build-Skripte dieses Branches auf diesem Computer. Schalte das nur für Branches ein, denen du vertraust.",
   'updateSettings.branch': "Branch",

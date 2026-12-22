@@ -4663,6 +4663,7 @@ pub(crate) mod tests {
             .set_settings(
                 Settings {
                     update_mode: Some(crate::settings::UpdateMode::Branch),
+                    update_channel: Some(crate::settings::UpdateChannel::Prerelease),
                     update_branch: Some("feature/test".into()),
                     update_check_on_startup: Some(true),
                     update_allow_unprotected: Some(true),
@@ -4685,6 +4686,7 @@ pub(crate) mod tests {
             .set_settings(
                 Settings {
                     update_mode: None,
+                    update_channel: None,
                     update_branch: None,
                     update_check_on_startup: None,
                     update_allow_unprotected: None,
@@ -4697,6 +4699,10 @@ pub(crate) mod tests {
         assert_eq!(
             preserved.effective_update_mode(),
             crate::settings::UpdateMode::Branch
+        );
+        assert_eq!(
+            preserved.update_channel,
+            Some(crate::settings::UpdateChannel::Prerelease)
         );
         assert_eq!(preserved.effective_update_branch(), "feature/test");
         assert!(preserved.update_check_on_startup_enabled());
