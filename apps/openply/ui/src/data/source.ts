@@ -47,7 +47,7 @@ export interface ReviewSource {
   validatePosition?(fen: string): Promise<{ valid: boolean; errors: string[] }>;
   reviewCloudEval?(id: string, ply: number): Promise<PositionEvaluation | null>;
   /** Lichess cloud evaluation of any position (the analysis board). Desktop command: `cloud_eval_fen`. */
-  cloudEvalFen?(fen: string): Promise<PositionEvaluation | null>;
+  cloudEvalFen?(fen: string, gameId?: string | null): Promise<PositionEvaluation | null>;
   /** Saved review positions in the archive. Desktop: `list_review_bookmarks`. */
   listReviewBookmarks?(): Promise<ReviewBookmark[]>;
   /** Replace the saved review positions. Desktop: `save_review_bookmarks`. */

@@ -381,6 +381,7 @@ export class ReviewApp {
       });
       this.openingExplorer.update({
         fen: s.explore?.fen ?? fenAtPly(s, s.ply),
+        gameId: s.bundle.game.id,
         open: explorerOpen,
         tokenSaved: !!s.settings.lichess_explorer_token?.trim(),
       });

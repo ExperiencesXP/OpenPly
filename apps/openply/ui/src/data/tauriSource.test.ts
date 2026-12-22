@@ -42,9 +42,17 @@ it('gives Ask Coach a channel for its progress', async () => {
   const report = vi.fn();
   await new TauriSource().coachChat({ scope: 'position', fen: 'f', history: [], question: 'q' }, report);
   expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', {
-    request: { scope: 'position', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], question: 'q', model: null },
+    request: { scope: 'position', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], local_only: false, question: 'q', model: null },
     progress: expect.objectContaining({ onmessage: report }),
   });
+});
+
+it('tells the desktop backend that a coach question is about a local-only position', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({});
+  await new TauriSource().coachChat({ scope: 'position', fen: 'f', history: [], localOnly: true, question: 'q' });
+  expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', expect.objectContaining({
+    request: expect.objectContaining({ local_only: true }),
+  }));
 });
 
 it('sends the opponent move and chosen reply to Practice using the desktop argument names', async () => {
@@ -77,4 +85,20 @@ describe('the Coach AI key between the shell and the page', () => {
     expect(fromShell.secrets_in_keychain).toBe(true);
     expect('secrets_in_keychain' in settingsForShell(fromShell)).toBe(false);
   });
+});
+
+it('names the source game on every online position lookup, and records handoffs', async () => {
+  const source = new TauriSource();
+  const sent = async (call: Promise<unknown>) => {
+    await call;
+    return vi.mocked(invoke).mock.lastCall;
+  };
+  vi.mocked(invoke).mockResolvedValue(null);
+  expect(await sent(source.cloudEvalFen('f', 'g'))).toEqual(['cloud_eval_fen', { fen: 'f', game_id: 'g' }]);
+  expect(await sent(source.cloudEvalFen('f'))).toEqual(['cloud_eval_fen', { fen: 'f', game_id: null }]);
+  expect(await sent(source.openingExplorer('masters', 'f', 'g'))).toEqual(['opening_explorer', { database: 'masters', fen: 'f', game_id: 'g' }]);
+  expect(await sent(source.reviewTablebase('f', 'g'))).toEqual(['review_tablebase', { fen: 'f', game_id: 'g' }]);
+  expect(await sent(source.markLocalOnlyPositions(['f']))).toEqual(['mark_local_only_positions', { fens: ['f'] }]);
+  expect(await sent(source.gameIsLocalOnly('g'))).toEqual(['game_is_local_only', { game_id: 'g' }]);
+  expect(await sent(source.positionIsLocalOnly('f'))).toEqual(['position_is_local_only', { fen: 'f', game_id: null }]);
 });

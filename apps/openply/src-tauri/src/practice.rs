@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachNote, coach_notes_with_addressing};
-use openply_core::archive::{Archive, GameQuery, GameSort};
+use openply_core::archive::{Archive, GameQuery, GameSort, mark_pgn_local_only};
 use openply_core::{
     Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId, GameOrigin,
     GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval, Source,
@@ -189,6 +189,15 @@ impl PracticeBackend {
     }
 
     pub async fn tablebase(&self, fen: &str) -> Result<TablebaseResponse, AppError> {
+        self.tablebase_for(fen, None).await
+    }
+
+    /// [`PracticeBackend::tablebase`] for a position of the archived game `game_id`.
+    pub async fn tablebase_for(
+        &self,
+        fen: &str,
+        game_id: Option<&str>,
+    ) -> Result<TablebaseResponse, AppError> {
         if let Some(cached) = self.store().cached_tablebase(fen)? {
             return Ok(cached);
         }
@@ -199,6 +208,11 @@ impl PracticeBackend {
             )
             .into());
         }
+        // Opened here so that an archive this build cannot read stops the request.
+        {
+            let archive = Archive::open(&self.archive_path)?;
+            crate::commands::refuse_local_only(&archive, game_id, fen)?;
+        }
         let response = self.tablebase.fetch(fen).await?;
         self.store()
             .cache_tablebase(fen, &response, crate::now_ms())?;
@@ -208,8 +222,9 @@ impl PracticeBackend {
     pub async fn review_tablebase(
         &self,
         fen: &str,
+        game_id: Option<&str>,
     ) -> Result<crate::review_tools::ReviewTablebaseReport, AppError> {
-        crate::review_tools::compute_review_tablebase(self, fen).await
+        crate::review_tools::compute_review_tablebase(self, fen, game_id).await
     }
 
     pub fn record_lesson(
@@ -520,7 +535,18 @@ impl PracticeBackend {
         input: PracticeGameInput,
         evaluations: Vec<PositionEval>,
     ) -> Result<MiniReview, AppError> {
-        let game = build_practice_game(&input, crate::now_ms())?;
+        let mut game = build_practice_game(&input, crate::now_ms())?;
+        // The webview is not asked: the source game, or else the recorded starting position,
+        // says whether this session came from a screenshot.
+        let local_only = {
+            let archive = backend.archive();
+            let archive = lock(&archive);
+            let source = input.origin.as_ref().map(|origin| origin.game_id.as_str());
+            archive.position_is_local_only(source, &game.initial_fen)?
+        };
+        if local_only {
+            game.pgn = mark_pgn_local_only(&game.pgn);
+        }
         let fens = game_fens(&game)?;
         let mut remaining = evaluations;
         let mut positions: Vec<PositionEval> = Vec::with_capacity(fens.len());
@@ -1185,5 +1211,203 @@ mod tests {
         assert_eq!(challenges[0].black_clock_ms, Some(58_000));
         assert_eq!(challenges[0].increment_ms, 2_000);
         assert_eq!(challenges[0].opponent_rating, Some(1520));
+    }
+
+    const SCREEN: &str = "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
+    const ELSEWHERE: &str = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+
+    fn one_move_session(
+        initial_fen: &str,
+        uci: &str,
+        started_at: i64,
+        origin: Option<openply_core::GameOrigin>,
+    ) -> PracticeGameInput {
+        PracticeGameInput {
+            initial_fen: initial_fen.into(),
+            user_color: Color::White,
+            result: openply_core::GameResult::Unknown,
+            started_at,
+            moves: vec![openply_core::MoveRecord {
+                ply: 1,
+                san: String::new(),
+                uci: uci.into(),
+                fen_after: String::new(),
+                clock_ms: None,
+                think_ms: None,
+            }],
+            origin,
+            time_control: None,
+            opponent_name: None,
+            opponent_rating: None,
+        }
+    }
+
+    /// Evaluations for every position, so that finishing needs no engine.
+    fn evaluations(input: &PracticeGameInput) -> Vec<openply_core::PositionEval> {
+        let game = build_practice_game(input, 0).unwrap();
+        game_fens(&game)
+            .unwrap()
+            .into_iter()
+            .enumerate()
+            .map(|(index, fen)| {
+                // The reply after each session's one move is a black king step.
+                let uci = input
+                    .moves
+                    .get(index)
+                    .map_or_else(|| "e8e7".to_string(), |record| record.uci.clone());
+                openply_core::PositionEval {
+                    fen,
+                    depth: 12,
+                    source: None,
+                    lines: vec![openply_core::Line {
+                        uci: uci.clone(),
+                        score: openply_core::Score::Cp(0),
+                        pv: vec![uci],
+                        depth: 12,
+                        nodes: None,
+                    }],
+                }
+            })
+            .collect()
+    }
+
+    async fn finish(
+        practice: &PracticeBackend,
+        backend: &Backend,
+        input: PracticeGameInput,
+    ) -> String {
+        let evals = evaluations(&input);
+        practice
+            .finish_practice(backend, input, evals)
+            .await
+            .unwrap()
+            .game_id
+    }
+
+    #[tokio::test]
+    async fn a_session_from_a_screenshot_position_is_saved_as_local_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        let backend = backend_at(&path);
+        let practice = PracticeBackend::open(&path).unwrap();
+        let public = openply_import::pgn::parse_pgn(
+            &format!(
+                "[Event \"x\"]\n[White \"Ann\"]\n[Black \"Ben\"]\n[Result \"*\"]\n\
+                 [SetUp \"1\"]\n[FEN \"{SCREEN}\"]\n\n1. Rxd5 *"
+            ),
+            None,
+            10,
+        )
+        .remove(0)
+        .unwrap();
+        backend
+            .archive()
+            .lock()
+            .unwrap()
+            .upsert_game(&public)
+            .unwrap();
+        // What the analysis board does before it hands a screenshot position over.
+        backend
+            .mark_local_only_positions(&[SCREEN.to_string()])
+            .unwrap();
+
+        let input = one_move_session(SCREEN, "d2d5", 1_700_000_000_000, None);
+        let shot = finish(&practice, &backend, input).await;
+        assert!(backend.game_is_local_only(&shot).unwrap());
+        let pgn = backend.get_game(&shot).unwrap().pgn;
+        assert!(pgn.contains("[OpenPlyLocalOnly \"1\"]"), "{pgn}");
+
+        // Practised from the public game instead: the source identifies the position.
+        let origin = |id: &str| openply_core::GameOrigin {
+            game_id: openply_core::GameId(id.to_string()),
+            ply: 0,
+            label: "source".into(),
+            short_label: None,
+        };
+        let input = one_move_session(
+            SCREEN,
+            "d2d3",
+            1_700_000_100_000,
+            Some(origin(public.id.as_str())),
+        );
+        let ordinary = finish(&practice, &backend, input).await;
+        assert!(!backend.game_is_local_only(&ordinary).unwrap());
+
+        // Practised from the screenshot game: local, whatever the position.
+        let input = one_move_session(ELSEWHERE, "e2e4", 1_700_000_200_000, Some(origin(&shot)));
+        let descendant = finish(&practice, &backend, input).await;
+        assert!(backend.game_is_local_only(&descendant).unwrap());
+
+        drop(practice);
+        drop(backend);
+        let reopened = backend_at(&path);
+        let _practice = PracticeBackend::open(&path).unwrap();
+        assert!(reopened.game_is_local_only(&shot).unwrap());
+        assert!(reopened.game_is_local_only(&descendant).unwrap());
+        assert!(!reopened.game_is_local_only(&ordinary).unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_tablebase_is_asked_only_about_positions_known_to_be_sendable() {
+        use openply_core::archive::SCHEMA_VERSION;
+        use std::io::{ErrorKind, Read, Write};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        let mut practice = PracticeBackend::open(&path).unwrap();
+        // A loopback server stands in for Lichess.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        practice.tablebase = openply_practice::tablebase::TablebaseClient::new(
+            format!("http://{}", listener.local_addr().unwrap()),
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        practice.set_tablebase_enabled(true).unwrap();
+        Archive::open(&path)
+            .unwrap()
+            .mark_local_only_positions(&[SCREEN.to_string()])
+            .unwrap();
+        let untouched = || {
+            listener.set_nonblocking(true).unwrap();
+            assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+            listener.set_nonblocking(false).unwrap();
+        };
+
+        let asked = practice.tablebase(SCREEN).await.unwrap_err().to_string();
+        assert!(asked.contains("screenshot"), "{asked}");
+        let reviewed = practice.review_tablebase(SCREEN, None).await.unwrap_err();
+        assert!(reviewed.to_string().contains("screenshot"), "{reviewed}");
+        untouched();
+
+        // Control: a position with no record does reach the server.
+        let accepting = listener.try_clone().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = accepting.accept().unwrap();
+            let mut buffer = [0; 4096];
+            let read = socket.read(&mut buffer).unwrap();
+            socket
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                )
+                .unwrap();
+            String::from_utf8_lossy(&buffer[..read]).into_owned()
+        });
+        assert!(practice.tablebase(ELSEWHERE).await.is_err());
+        assert!(server.join().unwrap().starts_with("GET /?fen="));
+
+        // An archive from a newer build cannot be opened, so nothing is sent.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        assert!(practice.tablebase(ELSEWHERE).await.is_err());
+        untouched();
+
+        // Nor when the record itself cannot be read.
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+            .unwrap();
+        conn.execute_batch("DROP TABLE local_only_positions;")
+            .unwrap();
+        assert!(practice.tablebase(ELSEWHERE).await.is_err());
+        untouched();
     }
 }

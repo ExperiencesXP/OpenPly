@@ -47,6 +47,9 @@ pub mod updater;
 pub mod voice_models;
 mod watched_pgn;
 
+#[cfg(test)]
+mod local_only_tests;
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -383,6 +386,9 @@ pub fn run() {
             ipc::stop_infinite,
             ipc::validate_position,
             ipc::review_cloud_eval,
+            ipc::mark_local_only_positions,
+            ipc::game_is_local_only,
+            ipc::position_is_local_only,
             ipc::cloud_eval_fen,
             ipc::review_threat,
             ipc::explain_candidate_move,

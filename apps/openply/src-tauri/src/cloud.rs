@@ -154,6 +154,14 @@ pub async fn seed_for_game_with_positions(
     if !settings.cloud_evals_enabled() && !settings.cdb_evals_enabled() {
         return Vec::new();
     }
+    // Screenshot games are analysed here only. So is a game whose provenance cannot be read.
+    let local_only = archive
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .is_local_only(game);
+    if !matches!(local_only, Ok(false)) {
+        return Vec::new();
+    }
     let deepest = deepest_pass(settings);
     // Positions the local engine still has to search. `game_positions` and the stored evals both
     // come from the same FEN writer, so the strings compare directly.

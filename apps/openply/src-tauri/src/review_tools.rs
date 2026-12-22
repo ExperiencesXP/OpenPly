@@ -1214,6 +1214,7 @@ pub fn classify_tablebase_report(
 pub async fn compute_review_tablebase(
     practice: &PracticeBackend,
     fen: &str,
+    game_id: Option<&str>,
 ) -> Result<ReviewTablebaseReport, AppError> {
     let eligibility = check_tablebase_eligibility(fen)?;
     let network_enabled = practice.tablebase_enabled().unwrap_or(false);
@@ -1236,7 +1237,7 @@ pub async fn compute_review_tablebase(
         });
     }
 
-    match practice.tablebase(fen).await {
+    match practice.tablebase_for(fen, game_id).await {
         Ok(raw) => classify_tablebase_report(fen, &raw, network_enabled),
         Err(AppError::Import(msg)) if msg.contains("network judging is off") => {
             Ok(ReviewTablebaseReport {
