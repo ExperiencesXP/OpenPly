@@ -59,6 +59,7 @@ import type {
   ExplainCandidateInput,
   CoachChatRequest,
   CoachChatReply,
+  CoachProgressEvent,
   CoachModelList,
   CoachModelListRequest,
   ReviewTablebaseReport,
@@ -699,7 +700,9 @@ export class TauriSource implements AppSource {
     });
   }
 
-  async coachChat(request: CoachChatRequest): Promise<CoachChatReply> {
+  async coachChat(request: CoachChatRequest, report?: (event: CoachProgressEvent) => void): Promise<CoachChatReply> {
+    const progress = new Channel<CoachProgressEvent>();
+    if (report) progress.onmessage = report;
     return call<CoachChatReply>('coach_ai_chat', {
       request: {
         scope: request.scope,
@@ -711,6 +714,7 @@ export class TauriSource implements AppSource {
         question: request.question,
         model: request.model ?? null,
       },
+      progress,
     });
   }
 

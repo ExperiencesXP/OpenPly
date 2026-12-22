@@ -10,3 +10,14 @@ describe('review title and time control spacing', () => {
     expect(gameBlock).toContain('gap: var(--sp-2)');
   });
 });
+
+describe('an open Ask Coach in the review rail', () => {
+  const open = `.app[data-layout='rail'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true'])`;
+  const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split('}')[0]!;
+
+  it('lets the rail scroll to the end of a long answer and keeps the controls in reach', () => {
+    expect(css).toContain(`${open} {`);
+    expect(rule(open)).toContain('overflow-y: auto');
+    expect(rule(`${open} > .controls`)).toContain('position: sticky');
+  });
+});

@@ -1,4 +1,4 @@
-import type { CoachChatReply, CoachChatTurn, ReplySegment } from '../data/appTypes';
+import type { CoachChatReply, CoachChatTurn, CoachProgressEvent, CoachSkill, ReplySegment } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
 
 /**
@@ -16,9 +16,18 @@ export interface CoachChatMessage {
   model?: string;
 }
 
+/** What the coach has done so far for the pending question. */
+export interface CoachChatProgress {
+  stage: 'reading' | 'thinking' | 'writing';
+  skills: CoachSkill[];
+  /** The latest words of the model's reasoning; '' when the model shares none. */
+  thinking: string;
+}
+
 export interface CoachChatState {
   open: boolean;
   busy: boolean;
+  progress: CoachChatProgress;
   draft: string;
   error: string | null;
   messages: CoachChatMessage[];
@@ -27,8 +36,10 @@ export interface CoachChatState {
 /** Turns kept in the conversation shown (older ones scroll away). */
 export const MAX_CHAT_MESSAGES = 30;
 
+const NO_PROGRESS: CoachChatProgress = { stage: 'reading', skills: [], thinking: '' };
+
 export function emptyCoachChat(): CoachChatState {
-  return { open: false, busy: false, draft: '', error: null, messages: [] };
+  return { open: false, busy: false, progress: NO_PROGRESS, draft: '', error: null, messages: [] };
 }
 
 /** A new game or view: keep whether the drawer is open, drop the conversation. */
@@ -103,10 +114,22 @@ export function pushUserTurn(state: CoachChatState, question: string): CoachChat
   return {
     ...state,
     busy: true,
+    progress: NO_PROGRESS,
     draft: '',
     error: null,
     messages: capped([...state.messages, { role: 'user', text: question }]),
   };
+}
+
+/** Fold one progress event into the pending question; anything after the answer is ignored. */
+export function applyCoachProgress(state: CoachChatState, event: CoachProgressEvent): CoachChatState {
+  if (!state.busy) return state;
+  const now = state.progress;
+  switch (event.kind) {
+    case 'skills': return { ...state, progress: { ...now, stage: 'thinking', skills: event.skills } };
+    case 'thinking': return { ...state, progress: { ...now, stage: 'thinking', thinking: event.text } };
+    case 'writing': return { ...state, progress: { ...now, stage: 'writing', thinking: '' } };
+  }
 }
 
 export function replyText(segments: ReplySegment[]): string {

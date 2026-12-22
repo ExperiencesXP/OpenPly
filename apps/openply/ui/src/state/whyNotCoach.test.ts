@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoachChatReply, CoachChatRequest } from '../data/appTypes';
+import type { CoachChatReply, CoachChatRequest, CoachProgressEvent } from '../data/appTypes';
 import { PreviewSource } from '../data/previewSource';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
 import { Controller } from './actions';
@@ -135,5 +135,26 @@ describe('"Ask Coach" through the Controller', () => {
 
     ctl.clearCoachChat();
     expect(store.state.coachChat.messages).toEqual([]);
+  });
+
+  it('shows progress for the pending question only', async () => {
+    const { source, store, ctl } = await setup();
+    store.set({ settings: { ...store.state.settings, coach_ai_provider: 'ollama' } });
+    const reports: ((event: CoachProgressEvent) => void)[] = [];
+    const coachChat = vi.fn((_req: CoachChatRequest, report?: (event: CoachProgressEvent) => void) => {
+      reports.push(report!);
+      return new Promise<CoachChatReply>(() => {});
+    });
+    (source as unknown as { coachChat: typeof coachChat }).coachChat = coachChat;
+
+    void ctl.askCoach('What is the plan?');
+    reports[0]!({ kind: 'skills', skills: ['middlegame_plans'] });
+    reports[0]!({ kind: 'thinking', text: 'The centre is closed.' });
+    expect(store.state.coachChat.progress).toEqual({ stage: 'thinking', skills: ['middlegame_plans'], thinking: 'The centre is closed.' });
+
+    ctl.clearCoachChat();
+    void ctl.askCoach('And then?');
+    reports[0]!({ kind: 'thinking', text: 'stale' });
+    expect(store.state.coachChat.progress).toEqual({ stage: 'reading', skills: [], thinking: '' });
   });
 });

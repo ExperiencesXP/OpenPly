@@ -29,7 +29,7 @@ import { escapeHtml, icons } from './icons';
 import { recapCardModel } from '../logic/shareCard';
 import { ShareImageDialog } from './shareImage';
 import { CoachChatDrawer } from './coachChat';
-import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
+import { applyCoachProgress, chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 import { scrollBehavior } from './motion';
 import { formatNumber, onLocaleChange, t as tr } from '../i18n';
 import { regradeAll } from '../logic/gradingUpdate';
@@ -244,6 +244,8 @@ export class InsightsView {
         history,
         question: text,
         model: model || null,
+      }, (event) => {
+        if (ticket === this.chatToken) this.setChat(applyCoachProgress(this.chat, event));
       });
       if (ticket !== this.chatToken) return;
       this.setChat(pushAssistantTurn(this.chat, reply));
@@ -373,6 +375,7 @@ export class InsightsView {
   }
 
   private render(): void {
+    this.paintChat();
     const s = this.state();
     this.host.querySelector<HTMLButtonElement>('#insShare')!.disabled = this.loading || !!this.error || !this.report?.games_considered;
     const body = this.els.body;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplySegment } from '../data/appTypes';
-import { messageHtml, segmentHtml, settingsLinkHtml } from './coachChat';
+import { messageHtml, segmentHtml, settingsLinkHtml, skillsHtml } from './coachChat';
 
 const FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const engine: ReplySegment = { kind: 'move', text: '[[e4]]', check: 'engine', san: 'e4', uci: 'e2e4', fen: FEN, line: ['e2e4', 'e7e5'], line_san: ['e4', 'e5'] };
@@ -26,6 +26,11 @@ describe('Ask Coach rendering', () => {
   it('escapes model and user text', () => {
     expect(segmentHtml({ kind: 'text', text: '<img src=x onerror=alert(1)>' }, 0, 0, true)).not.toContain('<img');
     expect(messageHtml({ role: 'user', text: '<script>' }, 0, true)).not.toContain('<script>');
+  });
+
+  it('names the loaded skills', () => {
+    expect(skillsHtml(['middlegame_plans', 'tactics'])).toBe('<li>Middlegame plans</li><li>Tactics</li>');
+    expect(skillsHtml([])).toBe('');
   });
 
   it('links to the Coach AI settings', () => {

@@ -1,6 +1,7 @@
-import type { ReplySegment } from '../data/appTypes';
+import type { CoachSkill, ReplySegment } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
 import { coachAiConfigured, coachAiModelChoices, coachAiProviderLabel, resolveCoachModel, type CoachChatMessage, type CoachChatState } from '../logic/coachChat';
+import { t as tr } from '../i18n';
 import { readCoachModel, writeCoachModel } from '../data/coachPrefs';
 import { escapeHtml, icons } from './icons';
 
@@ -49,6 +50,10 @@ export function messageHtml(m: CoachChatMessage, msgIndex: number, chips: boolea
   return `<li class="cc-msg is-coach"><p>${body}</p>${warn}</li>`;
 }
 
+export function skillsHtml(skills: CoachSkill[]): string {
+  return skills.map((skill) => `<li>${escapeHtml(tr(`coachChat.skill.${skill}`))}</li>`).join('');
+}
+
 export function settingsLinkHtml(): string {
   return '<a class="cc-settings-link" href="#/settings?section=coachai">Settings → Coach AI</a>';
 }
@@ -58,9 +63,15 @@ export class CoachChatDrawer {
   private log: HTMLOListElement;
   private input: HTMLTextAreaElement;
   private status: HTMLElement;
+  private readonly progress: HTMLElement;
   private toggleBtn: HTMLButtonElement;
+  private expandBtn: HTMLButtonElement;
+  /** Whether the open chat takes the room of the panels around it. */
+  private expanded = false;
   private body: HTMLElement;
   private lastLog = '';
+  private lastStatus = '';
+  private lastProgress = '';
   private lastDraftRestore = '';
   private messages: CoachChatMessage[] = [];
   private modelSelect: HTMLSelectElement;
@@ -78,10 +89,15 @@ export class CoachChatDrawer {
           <button class="cc-toggle" type="button" aria-expanded="false" aria-controls="ccBody-${opts.box}">${icons.bulb(14)}<span>Ask Coach</span><span class="cc-provider"></span>${icons.chevronDown(14)}</button>
           <label class="sr-only" for="ccModel-${opts.box}">Model for this chat</label>
           <select id="ccModel-${opts.box}" class="cc-model" title="Model for this chat (pin more in Settings → Coach AI)" hidden></select>
+          <button class="icon-btn cc-expand" type="button" aria-pressed="false"></button>
         </header>
         <div class="cc-body" id="ccBody-${opts.box}" hidden>
           <p class="cc-privacy">${opts.scope === 'archive' ? 'Your AI model answers from the selected archive report.' : 'Your AI model explains the position using chess theory and OpenPly’s analysis. Plans are suggestions. Click engine moves to replay them. Illegal moves are struck out.'} ${settingsLinkHtml()}</p>
           <ol class="cc-log" aria-live="polite"></ol>
+          <div class="cc-progress" hidden>
+            <ul class="cc-skills"></ul>
+            <div class="cc-thinking" role="group"><p></p></div>
+          </div>
           <p class="cc-status" role="status"></p>
           <form class="cc-form">
             <label class="sr-only" for="ccInput-${opts.scope}">Question for the coach</label>
@@ -98,6 +114,8 @@ export class CoachChatDrawer {
     this.input = host.querySelector('.cc-input') as HTMLTextAreaElement;
     this.status = host.querySelector('.cc-status') as HTMLElement;
     this.toggleBtn = host.querySelector('.cc-toggle') as HTMLButtonElement;
+    this.progress = host.querySelector('.cc-progress') as HTMLElement;
+    this.expandBtn = host.querySelector('.cc-expand') as HTMLButtonElement;
     this.body = host.querySelector('.cc-body') as HTMLElement;
     this.modelSelect = host.querySelector('.cc-model') as HTMLSelectElement;
     this.modelSelect.addEventListener('change', () => {
@@ -106,7 +124,19 @@ export class CoachChatDrawer {
       this.paintProvider();
     });
     this.modelSelect.addEventListener('keydown', (e) => e.stopPropagation());
-    this.toggleBtn.addEventListener('click', () => callbacks.toggle(this.body.hasAttribute('hidden')));
+    this.toggleBtn.addEventListener('click', () => {
+      const open = this.body.hasAttribute('hidden');
+      callbacks.toggle(open);
+      if (open) this.reveal();
+    });
+    this.expandBtn.addEventListener('click', () => {
+      const open = !this.body.hasAttribute('hidden');
+      this.expanded = !(open && this.expanded);
+      this.paintExpanded(open);
+      // Expanding a closed chat opens it.
+      if (!open) callbacks.toggle(true);
+      this.reveal();
+    });
     host.querySelector('.cc-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       this.submit();
@@ -120,6 +150,10 @@ export class CoachChatDrawer {
       }
     });
     host.querySelector('[data-cc-clear]')?.addEventListener('click', () => callbacks.clear());
+    this.log.addEventListener('keydown', (e) => {
+      // These scroll a long answer here; Review would step through the moves.
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) e.stopPropagation();
+    });
     this.log.addEventListener('click', (e) => {
       const chip = (e.target as HTMLElement).closest<HTMLElement>('[data-cc-play]');
       if (!chip || !callbacks.playLine) return;
@@ -149,6 +183,50 @@ export class CoachChatDrawer {
       : this.settings.coach_ai_provider === 'ollama' ? 'Local' : '';
   }
 
+  /** Bring the whole chat into view where the panels around it scroll. */
+  private reveal(): void {
+    this.root.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The stylesheets give an expanded chat the room of its neighbours. */
+  private paintExpanded(open: boolean): void {
+    const on = open && this.expanded;
+    if (on === this.root.classList.contains('is-expanded') && this.expandBtn.title) return;
+    this.root.classList.toggle('is-expanded', on);
+    this.expandBtn.setAttribute('aria-pressed', String(on));
+    this.expandBtn.setAttribute('aria-label', tr('coachChat.expand'));
+    this.expandBtn.title = tr(on ? 'coachChat.shrink' : 'coachChat.expand');
+    this.expandBtn.innerHTML = on ? icons.shrink(16) : icons.expand(16);
+  }
+
+  /**
+   * The skills in use and a glimpse of the model's reasoning, only while an answer is pending.
+   * Returns whether a part appeared or went away (new words in the glimpse do not count).
+   */
+  private paintProgress(state: CoachChatState): boolean {
+    const { skills, thinking } = state.progress;
+    this.progress.hidden = !state.busy || (!skills.length && !thinking);
+    const list = this.progress.querySelector('.cc-skills') as HTMLElement;
+    list.setAttribute('aria-label', tr('coachChat.skillsLoaded'));
+    const glimpse = this.progress.querySelector('.cc-thinking') as HTMLElement;
+    const shape = `${this.progress.hidden}|${skills.join()}|${!thinking}`;
+    const changed = shape !== this.lastProgress;
+    if (changed) list.innerHTML = skillsHtml(skills);
+    this.lastProgress = shape;
+    glimpse.hidden = !thinking;
+    glimpse.setAttribute('aria-label', tr('coachChat.thinkingLabel'));
+    (glimpse.firstElementChild as HTMLElement).textContent = thinking;
+    return changed;
+  }
+
+  private statusText(state: CoachChatState): string {
+    switch (state.progress.stage) {
+      case 'reading': return tr(this.opts.scope === 'archive' ? 'coachChat.readingArchive' : 'coachChat.readingPosition');
+      case 'thinking': return tr('coachChat.thinking');
+      case 'writing': return tr('coachChat.writing');
+    }
+  }
+
   /** The default and pinned models; the select shows only when there is a choice. */
   private paintModels(settings: ReviewSettings): void {
     const choices = coachAiModelChoices(settings);
@@ -170,6 +248,8 @@ export class CoachChatDrawer {
     if (!visible) return;
     this.toggleBtn.setAttribute('aria-expanded', String(state.open));
     this.body.hidden = !state.open;
+    this.paintExpanded(state.open);
+    let grew = this.paintProgress(state);
     this.settings = settings;
     this.paintModels(settings);
     this.paintProvider();
@@ -179,19 +259,32 @@ export class CoachChatDrawer {
     if (html !== this.lastLog) {
       this.lastLog = html;
       this.log.innerHTML = html;
-      this.log.scrollTop = this.log.scrollHeight;
+      // Focusable, so a long answer scrolls with the keyboard too.
+      if (html) this.log.tabIndex = 0;
+      else this.log.removeAttribute('tabindex');
+      this.log.setAttribute('aria-label', tr('coachChat.conversation'));
+      grew = true;
+      // Show a long answer from its first line, not its last.
+      const last = this.log.lastElementChild as HTMLElement | null;
+      if (last) this.log.scrollTop = last.offsetTop - this.log.offsetTop;
     }
-    this.status.innerHTML = state.busy
-      ? 'Thinking…'
+    const status = state.busy
+      ? escapeHtml(this.statusText(state))
       : state.error
         ? `<span class="is-wrong">${escapeHtml(state.error)}</span>`
         : '';
+    // Reasoning updates arrive several times a second: announce the status only when it changes.
+    if (status !== this.lastStatus) {
+      this.lastStatus = status;
+      this.status.innerHTML = status;
+    }
     this.status.classList.toggle('is-error', !!state.error && !state.busy);
     // A failed question comes back to the box once, so it can be sent again.
     if (state.draft && state.draft !== this.lastDraftRestore && !this.input.value) {
       this.input.value = state.draft;
     }
     this.lastDraftRestore = state.draft;
+    if (grew && state.open && state.messages.length) this.reveal();
     const submit = this.host.querySelector<HTMLButtonElement>('.cc-form [type="submit"]');
     if (submit) submit.disabled = state.busy;
   }

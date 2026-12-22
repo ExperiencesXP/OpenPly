@@ -35,7 +35,17 @@ describe('saved tokens between the shell and the page', () => {
   });
 });
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class { onmessage: unknown = null; } }));
+
+it('gives Ask Coach a channel for its progress', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({});
+  const report = vi.fn();
+  await new TauriSource().coachChat({ scope: 'position', fen: 'f', history: [], question: 'q' }, report);
+  expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', {
+    request: { scope: 'position', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], question: 'q', model: null },
+    progress: expect.objectContaining({ onmessage: report }),
+  });
+});
 
 it('sends the opponent move and chosen reply to Practice using the desktop argument names', async () => {
   const input = {

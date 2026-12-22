@@ -582,7 +582,7 @@ export interface AppSource extends ReviewSource {
   /** "Why not <move>?" with the local engine. Desktop command: `explain_candidate_move`. */
   explainCandidateMove?(input: ExplainCandidateInput): Promise<CandidateExplanation>;
   /** Opt-in grounded chat. Desktop command: `coach_ai_chat`; refused while Coach AI is off. */
-  coachChat?(request: CoachChatRequest): Promise<CoachChatReply>;
+  coachChat?(request: CoachChatRequest, progress?: (event: CoachProgressEvent) => void): Promise<CoachChatReply>;
   /** Discover the models a Coach AI server offers. Desktop command: `coach_ai_list_models`. */
   coachListModels?(request: CoachModelListRequest): Promise<CoachModelList>;
   reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
@@ -848,6 +848,16 @@ export interface CoachChatRequest {
   /** The model this chat box picked; absent = the configured default. */
   model?: string | null;
 }
+
+/** Mirrors `openply_coach::grounding::CoachSkill`: a part of the coach's guidance. */
+export type CoachSkill = 'opening_theory' | 'middlegame_plans' | 'endgame_technique' | 'tactics' | 'game_review' | 'archive_patterns';
+
+/** What the coach is doing while an answer is pending (`coach_ai::CoachProgress`). */
+export type CoachProgressEvent =
+  | { kind: 'skills'; skills: CoachSkill[] }
+  /** The end of the model's reasoning so far; only some models share it. */
+  | { kind: 'thinking'; text: string }
+  | { kind: 'writing' };
 
 export interface CoachModelListRequest {
   provider: 'ollama' | 'openai';

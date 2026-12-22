@@ -292,6 +292,35 @@
   gap: var(--sp-2);
 }
 
+/* An open Ask Coach needs more room than the rail has left: the rail scrolls under the controls. */
+.app[data-layout='rail'] .coach-chat-host {
+  flex: none;
+}
+.app[data-layout='rail'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scroll-padding-bottom: 110px;
+}
+.app[data-layout='rail'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) > .moves {
+  flex: 1 0 200px;
+}
+.app[data-layout='rail'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) > .controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+/* Expanded, it takes the place of every panel but the controls; the board stays in view. */
+.app .rail:has(.coach-chat.is-expanded:not([hidden])) > :not(.coach-chat-host, .controls) {
+  display: none;
+}
+.app .rail:has(.coach-chat.is-expanded:not([hidden])) > .coach-chat-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* Summary, rail: graph lives in the summary, board stays present but inert. */
 .app[data-layout='rail'][data-screen='summary'] .under,
 .app[data-layout='rail'][data-screen='summary'] .coach,
@@ -326,7 +355,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
   column-gap: var(--sp-3);
   row-gap: 0;
 }
@@ -335,9 +364,10 @@
 .app[data-tall='yes'] .rail > #sessionBar { grid-area: 3 / 1; }
 .app[data-tall='yes'] .rail > #reviewTools { grid-area: 4 / 1; }
 .app[data-tall='yes'] .rail > .coach { grid-area: 5 / 1; }
-.app[data-tall='yes'] .rail > .review-drawer { grid-area: 6 / 1; }
+.app[data-tall='yes'] .rail > .review-drawer { grid-area: 6 / 1 / 8 / 2; }
 .app[data-tall='yes'] .rail > .moves { grid-area: 1 / 2 / 6 / 3; }
-.app[data-tall='yes'] .rail > .controls { grid-area: 6 / 2; align-self: end; }
+.app[data-tall='yes'] .rail > .coach-chat-host { grid-area: 6 / 2; }
+.app[data-tall='yes'] .rail > .controls { grid-area: 7 / 2; align-self: end; }
 /* Row gaps only after rows that hold something (an empty opening or session row takes none). */
 .app[data-tall='yes'] .rail > #openingHeader:not(:empty),
 .app[data-tall='yes'] .rail > #openingExplorer:not(:empty),
@@ -356,6 +386,30 @@
   min-height: min(var(--coach-h), 100%);
   max-height: none;
   overflow-y: auto;
+}
+.app[data-tall='yes'] .rail > .coach-chat-host:has(> .coach-chat:not([hidden])) {
+  margin-bottom: var(--sp-3);
+}
+.app[data-tall='yes'] .coach-chat {
+  margin-top: 0;
+}
+/* Open, Ask Coach takes the move list's place; expanded, both columns. */
+.app[data-layout='rail'][data-tall='yes'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) {
+  overflow: hidden;
+}
+.app[data-tall='yes'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) > .moves {
+  display: none;
+}
+.app[data-tall='yes'] .rail:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) > .coach-chat-host {
+  grid-area: 1 / 2 / 7 / 3;
+  min-height: 0;
+  overflow-y: auto;
+}
+.app[data-tall='yes'] .stage:has(.coach-chat.is-expanded:not([hidden])) .under {
+  display: none;
+}
+.app[data-tall='yes'] .rail:has(.coach-chat.is-expanded:not([hidden]) .cc-toggle[aria-expanded='true']) > .coach-chat-host {
+  grid-area: 1 / 1 / 7 / 3;
 }
 /* The summary is one column under the board, as in the side rail; it scrolls on its own. */
 .app[data-layout='rail'][data-tall='yes'][data-screen='summary'] .rail {
@@ -396,6 +450,7 @@
 .app[data-layout='stack'] .review-tools-bar { order: 5; width: 100%; }
 .app[data-layout='stack'] .review-drawer { order: 5; width: 100%; }
 .app[data-layout='stack'] .summary { order: 5; }
+.app[data-layout='stack'] .coach-chat-host { order: 7; width: 100%; flex: none; }
 .app[data-layout='stack'] .mstrip { order: 6; }
 .app[data-layout='stack'] .controls { order: 7; }
 .app[data-layout='stack'] .moves { display: none; }
@@ -430,6 +485,21 @@
   height: 54px;
   padding: 4px 0 calc(8px + env(safe-area-inset-bottom));
   margin-top: auto;
+}
+
+/* Ask Coach, stack: the page scrolls, so an open chat never squeezes the coach card. */
+.app[data-layout='stack'] .stage:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) .coach {
+  flex-shrink: 0;
+}
+.app[data-layout='stack'] .stage:has(.coach-chat.is-expanded:not([hidden])) .under {
+  display: none;
+}
+.app[data-layout='stack'] .rail:has(.coach-chat.is-expanded:not([hidden])) > .coach-chat-host {
+  flex: none;
+}
+.app[data-layout='stack'] .coach-chat.is-expanded .cc-log {
+  flex: none;
+  max-height: 60dvh;
 }
 
 /* Summary, stack: the page scrolls, Start review stays pinned. */

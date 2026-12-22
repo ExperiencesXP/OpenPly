@@ -57,6 +57,8 @@ export const icons = {
   speaker: (s = 20) => S('<path d="M4 9.5h3.4L12 5.8v12.4l-4.6-3.7H4z" fill="currentColor"/><path d="M15.4 9.2a4.2 4.2 0 0 1 0 5.6M18 6.6a8 8 0 0 1 0 10.8"/>', s),
   speakerOff: (s = 20) => S('<path d="M4 9.5h3.4L12 5.8v12.4l-4.6-3.7H4z" fill="currentColor"/><path d="M16 9.6l4.6 4.8M20.6 9.6 16 14.4"/>', s),
   back: (s = 20) => S('<path d="M14.5 5 7.5 12l7 7"/>', s),
+  expand: (s = 18) => S('<path d="M14 4.5h5.5V10M10 19.5H4.5V14M19.5 4.5l-6 6M4.5 19.5l6-6"/>', s),
+  shrink: (s = 18) => S('<path d="M19 10.5h-5.5V5M5 13.5h5.5V19M13.5 10.5l6-6M10.5 13.5l-6 6"/>', s),
   chevronDown: (s = 18) => S('<path d="M6 9.5l6 6 6-6"/>', s),
   chevronUp: (s = 18) => S('<path d="M6 14.5l6-6 6 6"/>', s),
   chevronLeft: (s = 18) => S('<path d="M14.5 6l-6 6 6 6"/>', s),
