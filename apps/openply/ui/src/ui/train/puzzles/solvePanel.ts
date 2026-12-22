@@ -6,7 +6,12 @@ import type { PuzzleSolveState } from '../../../logic/puzzles';
 import { classLabel } from '../../format';
 import { classBadge, escapeHtml as esc, icons } from '../../icons';
 
+const commonThemes = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate',
+  'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame', 'opening'] as const;
+
 export function themeLabel(theme: string): string {
+  const known = commonThemes.find(candidate => candidate === theme);
+  if (known) return tr(`training.theme.${known}`);
   return theme.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase());
 }
 

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { Puzzle } from '../data/puzzleTypes';
 import { playPuzzleMove, startPuzzle, type PlayedPuzzleMove, type PuzzleSolveState } from './puzzles';
 
@@ -118,7 +119,7 @@ export class PuzzleRushSession {
         return false;
       }
     });
-    if (usable.length === 0) throw new Error('Puzzle Rush needs at least one playable puzzle');
+    if (usable.length === 0) throw new Error(tr('training.puzzleRush.puzzleRushNeedsAtLeastOne'));
     return new PuzzleRushSession(shuffled(usable, mulberry32(input.seed)), input.now, input.minutes);
   }
 
@@ -203,7 +204,7 @@ export class PuzzleRushSession {
   }
 
   private assertRunning(): void {
-    if (this.finishedValue) throw new Error('This Puzzle Rush run has finished');
+    if (this.finishedValue) throw new Error(tr('training.puzzleRush.thisPuzzleRushRunHasFinished'));
   }
 
   private finish(reason: RushEndReason): void {

@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { describeTimeControl, formatClock, formatThink } from '../../../logic/clock';
 import {
   budgetPresetsForDrill,
+  moveQualityText,
   categoryLabel,
   loadClockDrills,
   loadClockStats,
@@ -431,7 +432,7 @@ export class ClockTrainerView {
         </div>
         <div class="clock-metric">
           <strong data-tone="${scoreTone(report.moveQualityScore)}">${report.moveQualityScore}</strong>
-          <span>${tr('training.clock.move', { value: esc(report.moveLabel) })}</span>
+          <span>${tr('training.clock.move', { value: esc(moveQualityText(report.moveLabel)) })}</span>
         </div>
         <div class="clock-metric">
           <strong data-tone="${scoreTone(report.timeAllocationScore)}">${report.timeAllocationScore}</strong>

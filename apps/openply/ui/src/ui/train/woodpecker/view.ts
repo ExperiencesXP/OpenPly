@@ -1,3 +1,4 @@
+import { themeLabel } from '../puzzles/solvePanel';
 import { t as tr } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests } from '../../../data/chessutil';
@@ -11,10 +12,6 @@ import { accuracy, chart, clock, target } from './stats';
 
 const themes = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate',
   'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame', 'opening'];
-
-function themeLabel(theme: string): string {
-  return theme.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
-}
 
 function card(set: WoodpeckerSet): string {
   const active = set.cycles.at(-1)!;

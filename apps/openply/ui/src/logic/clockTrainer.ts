@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Chess, type Move } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Pressure, Score, Speed } from '../data/types';
@@ -89,6 +90,10 @@ export interface ClockTrainerStats {
   bestCombined: number;
 }
 
+export function moveQualityText(label: MoveQualityLabel): string {
+  return tr(`class.${label.toLowerCase() as Lowercase<MoveQualityLabel>}`);
+}
+
 const STATS_STORAGE_KEY = 'openply.train.clock.stats.v1';
 const ENGINE_DEPTH = 14;
 const FORCED_MS = 3_000;
@@ -108,15 +113,15 @@ export function pressureForClock(clockMs: number, initialMs: number, incrementMs
 }
 
 export function categoryLabel(category: ClockDrillCategory): string {
-  if (category === 'time_trouble') return 'Time trouble';
-  if (category === 'excessive_think') return 'Spent too long';
-  return 'Impulsive move';
+  if (category === 'time_trouble') return tr('training.clockTrainer.timeTrouble');
+  if (category === 'excessive_think') return tr('training.clockTrainer.spentTooLong');
+  return tr('training.clockTrainer.impulsiveMove');
 }
 
 export function criticalityLabel(criticality: PositionCriticality): string {
-  if (criticality === 'critical') return 'Critical decision';
-  if (criticality === 'moderate') return 'Active middlegame';
-  return 'Routine / practical';
+  if (criticality === 'critical') return tr('training.clockTrainer.criticalDecision');
+  if (criticality === 'moderate') return tr('training.clockTrainer.activeMiddlegame');
+  return tr('training.clockTrainer.routinePractical');
 }
 
 export function pressureLabel(pressure: Pressure): string {
@@ -124,13 +129,13 @@ export function pressureLabel(pressure: Pressure): string {
     case 'forced':
       return 'Forced (<3s)';
     case 'scramble':
-      return 'Time scramble';
+      return tr('training.clockTrainer.timeScramble');
     case 'low':
-      return 'Low clock';
+      return tr('training.clockTrainer.lowClock');
     case 'moderate':
-      return 'Moderate';
+      return tr('training.clockTrainer.moderate');
     case 'comfortable':
-      return 'Comfortable';
+      return tr('training.clockTrainer.comfortable');
   }
 }
 
@@ -201,10 +206,10 @@ export function budgetPresetsForDrill(drill: ClockDrill): BudgetPreset[] {
   const critical = clamp(Math.max(deep + 3_000, Math.min(pace * 3.0, clock * 0.42)));
 
   return [
-    { id: 'quick', label: 'Quick', ms: quick, description: 'Instinctive / save clock' },
-    { id: 'normal', label: 'Normal', ms: normal, description: 'Even-pace check' },
-    { id: 'deep', label: 'Deep', ms: deep, description: 'Concrete calculation' },
-    { id: 'critical', label: 'Critical', ms: critical, description: 'Major think investment' },
+    { id: 'quick', label: tr('training.clockTrainer.quick'), ms: quick, description: tr('training.clockTrainer.instinctiveSaveClock') },
+    { id: 'normal', label: tr('voiceSettings.normal'), ms: normal, description: tr('training.clockTrainer.evenPaceCheck') },
+    { id: 'deep', label: tr('settings.deepLabel'), ms: deep, description: tr('training.clockTrainer.concreteCalculation') },
+    { id: 'critical', label: tr('training.clockTrainer.critical'), ms: critical, description: tr('training.clockTrainer.majorThinkInvestment') },
   ];
 }
 
@@ -264,7 +269,7 @@ function curatedClockDrill(spec: {
 
   return {
     id: spec.id,
-    title: spec.title,
+    get title() { return spec.title; },
     fen: spec.fen,
     lastMoveUci: spec.lastMoveUci,
     sideToMove,
@@ -291,8 +296,8 @@ function curatedClockDrill(spec: {
     bestPvUci: spec.bestPvUci,
     scoreBefore: spec.scoreBefore,
     idealBudgetRangeMs,
-    contextNote: spec.contextNote,
-    coachingHint: spec.coachingHint,
+    get contextNote() { return spec.contextNote; },
+    get coachingHint() { return spec.coachingHint; },
   };
 }
 
@@ -300,7 +305,7 @@ function curatedClockDrill(spec: {
 export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
   curatedClockDrill({
     id: 'curated:clock-scramble-backrank',
-    title: 'Scramble Survival on 14 Seconds',
+    get title() { return tr('training.clockTrainer.scrambleSurvivalOn14Seconds'); },
     fen: '3r1rk1/5ppp/8/8/8/8/4QPPP/3RR1K1 w - - 0 28',
     lastMoveUci: 'f8d8',
     category: 'time_trouble',
@@ -318,13 +323,13 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     bestUci: 'd1d8',
     bestPvUci: ['d1d8', 'f8d8', 'e2e8', 'd8e8', 'e1e8'],
     scoreBefore: { kind: 'mate', value: 3 },
-    contextNote: 'Move 28 · Blitz 3+2 · Down to 14.2s with 2s increment',
+    get contextNote() { return tr('training.clockTrainer.move28Blitz32Down'); },
     coachingHint:
-      'In a scramble with 2s increment, keep each decision under ~4–5s so you never flag, while spotting forcing checks and captures first.',
+      tr('training.clockTrainer.inAScrambleWith2sIncrement'),
   }),
   curatedClockDrill({
     id: 'curated:clock-low-endgame-conversion',
-    title: 'Low-Clock Endgame Simplification',
+    get title() { return tr('training.clockTrainer.lowClockEndgameSimplification'); },
     fen: '6k1/5ppp/8/4p3/4P3/2R2P2/5KPP/2r5 w - - 0 36',
     lastMoveUci: 'c8c1',
     category: 'time_trouble',
@@ -342,13 +347,13 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     bestUci: 'c3c1',
     bestPvUci: ['c3c1', 'g8f8', 'c1c7'],
     scoreBefore: { kind: 'cp', value: 480 },
-    contextNote: 'Move 36 · Blitz 5+0 (no increment) · 28.0s left',
+    get contextNote() { return tr('training.clockTrainer.move36Blitz50No'); },
     coachingHint:
-      'With zero increment and under 30s left, capturing the hanging rook immediately saves both the clock and the win—never burn 13s on an obvious recapture.',
+      tr('training.clockTrainer.withZeroIncrementAndUnder30s'),
   }),
   curatedClockDrill({
     id: 'curated:clock-overthought-recapture',
-    title: 'Overthinking an Automatic Recapture',
+    get title() { return tr('training.clockTrainer.overthinkingAnAutomaticRecapture'); },
     fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 0 5',
     lastMoveUci: 'b1c3',
     category: 'excessive_think',
@@ -366,13 +371,13 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     bestUci: 'd7d6',
     bestPvUci: ['d7d6', 'e1g1', 'e8g8'],
     scoreBefore: { kind: 'cp', value: 15 },
-    contextNote: 'Move 5 · Rapid 10+0 · Opening development with 9:25 left',
+    get contextNote() { return tr('training.clockTrainer.move5Rapid100Opening'); },
     coachingHint:
-      'Spending over a minute on standard move-5 opening development drains clock you need for middlegame tactics. Routine developing moves belong in a 2–8s budget.',
+      tr('training.clockTrainer.spendingOverAMinuteOnStandard'),
   }),
   curatedClockDrill({
     id: 'curated:clock-overthought-quiet-castle',
-    title: 'Time Sink in a Balanced Middlegame',
+    get title() { return tr('training.clockTrainer.timeSinkInABalancedMiddlegame'); },
     fen: 'r2q1rk1/pppb1ppp/2np1n2/2b1p3/2B1P3/2NP1N1P/PPP2PP1/R1BQ1RK1 w - - 0 8',
     lastMoveUci: 'c8d7',
     category: 'excessive_think',
@@ -390,13 +395,13 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     bestUci: 'c1e3',
     bestPvUci: ['c1e3', 'c5b6', 'a2a3'],
     scoreBefore: { kind: 'cp', value: 25 },
-    contextNote: 'Move 8 · Rapid 10+5 · 8:15 left in a quiet Italian position',
+    get contextNote() { return tr('training.clockTrainer.move8Rapid1058'); },
     coachingHint:
-      'Even when you find a good move, spending nearly 2 minutes in a quiet position with several roughly equal options creates time trouble later.',
+      tr('training.clockTrainer.evenWhenYouFindAGood'),
   }),
   curatedClockDrill({
     id: 'curated:clock-impulsive-tactic',
-    title: 'Snap Move Missing a Forced Breakthrough',
+    get title() { return tr('training.clockTrainer.snapMoveMissingAForcedBreakthrough'); },
     fen: '8/5ppp/8/5PPP/8/8/1k6/4K3 w - - 0 42',
     lastMoveUci: 'c2b2',
     category: 'impulsive',
@@ -414,13 +419,13 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     bestUci: 'g5g6',
     bestPvUci: ['g5g6', 'f7g6', 'f5f6', 'g7f6', 'h5h6'],
     scoreBefore: { kind: 'cp', value: 650 },
-    contextNote: 'Move 42 · Rapid 10+0 · 5:10 left on your clock',
+    get contextNote() { return tr('training.clockTrainer.move42Rapid1005'); },
     coachingHint:
-      'You had over 5 minutes left! Pawn endgames are concrete and irreversible—invest 15–35s to calculate the breakthrough instead of blitzing out a king move in under 2 seconds.',
+      tr('training.clockTrainer.youHadOver5MinutesLeft'),
   }),
   curatedClockDrill({
     id: 'curated:clock-impulsive-queen-hang',
-    title: 'Impulsive Recapture into a Back-Rank Pin',
+    get title() { return tr('training.clockTrainer.impulsiveRecaptureIntoABackRank'); },
     fen: '2r3k1/5ppp/4p3/3p4/3P4/1Q2P3/5PPP/2R3K1 w - - 0 24',
     lastMoveUci: 'a8c8',
     category: 'impulsive',
@@ -438,9 +443,9 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     bestUci: 'c1c8',
     bestPvUci: ['c1c8', 'g8h7', 'b3c2'],
     scoreBefore: { kind: 'cp', value: 420 },
-    contextNote: 'Move 24 · Blitz 5+3 · 2:45 left on your clock',
+    get contextNote() { return tr('training.clockTrainer.move24Blitz532'); },
     coachingHint:
-      'Moving in 1.4s with 2:45 on the clock invites one-move tactical blunders. Pause 10–20s whenever rooks face each other on an open file.',
+      tr('training.clockTrainer.movingIn14sWith2'),
   }),
 ];
 
@@ -498,7 +503,7 @@ export function scoreTimeAllocation(args: {
     return {
       score: 0,
       verdict: 'flagged',
-      feedback: `Spending ${formatThink(chosen)} with ${formatClock(args.clockBeforeMs)} remaining flags your clock!`,
+      feedback: tr('training.clockTrainer.spendingWithRemainingFlagsYourClock', { value: formatThink(chosen), value2: formatClock(args.clockBeforeMs) }),
     };
   }
 
@@ -506,7 +511,7 @@ export function scoreTimeAllocation(args: {
     return {
       score: 100,
       verdict: 'well_paced',
-      feedback: `Well-paced (${formatThink(chosen)} sits inside the ideal ${formatThink(minIdeal)}–${formatThink(maxIdeal)} window for this ${criticalityLabel(args.criticality).toLowerCase()}).`,
+      feedback: tr('training.clockTrainer.wellPacedSitsInsideTheIdeal', { value: formatThink(chosen), value2: formatThink(minIdeal), value3: formatThink(maxIdeal), value4: criticalityLabel(args.criticality).toLowerCase() }),
     };
   }
 
@@ -516,7 +521,7 @@ export function scoreTimeAllocation(args: {
     return {
       score,
       verdict: 'too_fast',
-      feedback: `Too fast (${formatThink(chosen)}): this ${criticalityLabel(args.criticality).toLowerCase()} warranted ${formatThink(minIdeal)}–${formatThink(maxIdeal)} to verify tactics and candidate moves.`,
+      feedback: tr('training.clockTrainer.tooFastThisWarrantedToVerify', { value: formatThink(chosen), value2: criticalityLabel(args.criticality).toLowerCase(), value3: formatThink(minIdeal), value4: formatThink(maxIdeal) }),
     };
   }
 
@@ -531,7 +536,7 @@ export function scoreTimeAllocation(args: {
   return {
     score,
     verdict: 'too_slow',
-    feedback: `Over-allocated (${formatThink(chosen)}): target ${formatThink(minIdeal)}–${formatThink(maxIdeal)} here to preserve clock for the rest of the game.`,
+    feedback: tr('training.clockTrainer.overAllocatedTargetHereToPreserve', { value: formatThink(chosen), value2: formatThink(minIdeal), value3: formatThink(maxIdeal) }),
   };
 }
 
@@ -549,7 +554,7 @@ export async function scoreClockDecision(
   const chess = new Chess(drill.fen);
   const move = uciToMove(chess, chosenMoveUci);
   if (!move) {
-    throw new Error(`Illegal move "${chosenMoveUci}" for this position.`);
+    throw new Error(tr('training.clockTrainer.illegalMoveForThisPosition', { value: chosenMoveUci }));
   }
   const normalizedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
   const fenAfter = chess.fen();
@@ -618,10 +623,10 @@ export async function scoreClockDecision(
   const combinedScore = flagged ? Math.min(20, rawCombined) : rawCombined;
 
   const moveFeedback = matchedBest
-    ? `${move.san} is the engine's top choice!`
-    : `${move.san} is graded ${moveLabel} (−${(cpLoss / 100).toFixed(2)} pawns vs best move ${drill.bestSan}).`;
+    ? tr('training.clockTrainer.isTheEngineSTopChoice', { value: move.san })
+    : tr('training.clockTrainer.isGradedPawnsVsBestMove', { value: move.san, value2: moveQualityText(moveLabel), value3: (cpLoss / 100).toFixed(2), value4: drill.bestSan });
 
-  const comparisonNote = `Originally played ${drill.originalMoveSan} (${drill.originalClass}) in ${formatThink(drill.originalThinkMs)}. Here you chose ${move.san} (${moveLabel.toLowerCase()}) with a ${formatThink(chosenBudgetMs)} budget.`;
+  const comparisonNote = tr('training.clockTrainer.originallyPlayedInHereYouChose', { value: drill.originalMoveSan, value2: tr(`class.${drill.originalClass}`).toLowerCase(), value3: formatThink(drill.originalThinkMs), value4: move.san, value5: moveQualityText(moveLabel).toLowerCase(), value6: formatThink(chosenBudgetMs) });
 
   return {
     drillId: drill.id,
@@ -739,14 +744,14 @@ export function mineClockDrillsFromGame(game: Game, analysis: GameAnalysis): Clo
 
     const coachingHint =
       category === 'time_trouble'
-        ? `You were in ${pressureLabel(pressure).toLowerCase()} with ${formatClock(userClockBefore)} left. Prioritize forcing checks/captures and keep your budget inside ${formatThink(idealBudgetRangeMs[0])}–${formatThink(idealBudgetRangeMs[1])}.`
+        ? tr('training.clockTrainer.youWereInWithLeftPrioritize', { value: pressureLabel(pressure).toLowerCase(), value2: formatClock(userClockBefore), value3: formatThink(idealBudgetRangeMs[0]), value4: formatThink(idealBudgetRangeMs[1]) })
         : category === 'excessive_think'
-          ? `You spent ${formatThink(derivedThink)} here against an even-pace budget of ${formatThink(pace)}. Aim for ${formatThink(idealBudgetRangeMs[0])}–${formatThink(idealBudgetRangeMs[1])} to avoid later time trouble.`
-          : `You moved in ${formatThink(derivedThink)} with ${formatClock(userClockBefore)} remaining and lost accuracy. Slow down to ${formatThink(idealBudgetRangeMs[0])}–${formatThink(idealBudgetRangeMs[1])} on critical decisions.`;
+          ? tr('training.clockTrainer.youSpentHereAgainstAnEven', { value: formatThink(derivedThink), value2: formatThink(pace), value3: formatThink(idealBudgetRangeMs[0]), value4: formatThink(idealBudgetRangeMs[1]) })
+          : tr('training.clockTrainer.youMovedInWithRemainingAnd', { value: formatThink(derivedThink), value2: formatClock(userClockBefore), value3: formatThink(idealBudgetRangeMs[0]), value4: formatThink(idealBudgetRangeMs[1]) });
 
     drills.push({
       id: `game:${game.id}:clock:${move.ply}`,
-      title: `Move ${moveNum} vs ${opponent}`,
+      title: tr('training.clockTrainer.moveVs', { value: moveNum, value2: opponent }),
       fen: fenBefore,
       lastMoveUci: prevMove?.uci ?? null,
       sideToMove: plyAnalysis.color,
@@ -773,7 +778,7 @@ export function mineClockDrillsFromGame(game: Game, analysis: GameAnalysis): Clo
       bestPvUci: plyAnalysis.best_pv.length > 0 ? [...plyAnalysis.best_pv] : [bestUci],
       scoreBefore: plyAnalysis.score_before,
       idealBudgetRangeMs,
-      contextNote: `Move ${moveNum} · ${tcDesc} · vs ${opponent}`,
+      contextNote: tr('training.clockTrainer.moveVsMore', { value: moveNum, value2: tcDesc, value3: opponent }),
       coachingHint,
       origin: {
         gameId: game.id,

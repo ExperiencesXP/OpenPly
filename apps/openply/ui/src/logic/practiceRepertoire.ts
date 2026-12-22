@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Chess, DEFAULT_POSITION } from 'chess.js';
 import type {
   AppSource,
@@ -67,7 +68,7 @@ function randomUnit(seed: number, fen: string): number {
 
 export class RepertoireDrill {
   readonly moves: MoveRecord[] = [];
-  feedback = 'Play your prepared move. Opponent replies are weighted by games in the repertoire.';
+  feedback = tr('training.practiceRepertoire.playYourPreparedMoveOpponentReplies');
   mistakes = 0;
   awaitingOpponent = false;
   complete = false;
@@ -86,7 +87,7 @@ export class RepertoireDrill {
     this.awaitingOpponent = this.chess.turn() !== repertoire.color;
     if (!this.awaitingOpponent && !this.expected) {
       this.complete = true;
-      this.feedback = 'No prepared move is recorded for this starting position.';
+      this.feedback = tr('training.practiceRepertoire.noPreparedMoveIsRecordedFor');
     }
   }
 
@@ -131,25 +132,25 @@ export class RepertoireDrill {
     const expected = this.expected;
     const position = this.position();
     if (!expected || !position) {
-      this.feedback = this.complete ? 'This prepared line is complete.' : 'No prepared move is recorded for this position.';
+      this.feedback = this.complete ? tr('training.practiceRepertoire.thisPreparedLineIsComplete') : tr('training.practiceRepertoire.noPreparedMoveIsRecordedForMore');
       return false;
     }
     const played = playUci(this.fen, uci);
     if (!played) {
-      this.feedback = 'That is not a legal move in this position.';
+      this.feedback = tr('training.practice.thatIsNotALegalMove');
       return false;
     }
     if (!position.moves.some(move => move.uci === uci)) {
       this.mistakes += 1;
       await this.source.practiceReviewMove(this.repertoire.id, position.fen, expected.uci, false);
-      this.feedback = `${played.move.san} is not your prepared move. ${expected.san} is expected; the line is re-queued.`;
+      this.feedback = tr('training.practiceRepertoire.isNotYourPreparedMoveIs', { value: played.move.san, value2: expected.san });
       return false;
     }
     await this.source.practiceReviewMove(this.repertoire.id, position.fen, uci, true);
     this.chess = played.chess;
     this.record(uci, played.move.san);
     this.awaitingOpponent = true;
-    this.feedback = `Correct: ${played.move.san}.`;
+    this.feedback = tr('training.practiceRepertoire.correct', { value: played.move.san });
     return true;
   }
 
@@ -173,17 +174,17 @@ export class RepertoireDrill {
     if (!choice) {
       this.awaitingOpponent = false;
       this.complete = true;
-      this.feedback = 'Prepared line complete. Mistakes remain queued for review.';
+      this.feedback = tr('training.practiceRepertoire.preparedLineCompleteMistakesRemainQueued');
       return null;
     }
     const played = playUci(this.fen, choice.uci);
-    if (!played) throw new Error(`Repertoire contains an illegal opponent move: ${choice.uci}`);
+    if (!played) throw new Error(tr('training.practiceRepertoire.repertoireContainsAnIllegalOpponentMove', { value: choice.uci }));
     this.chess = played.chess;
     this.record(choice.uci, played.move.san);
     this.awaitingOpponent = false;
     this.complete = !this.expected;
-    const frequency = choice.games ? ` (${choice.games} recorded)` : '';
-    this.feedback = `Opponent move: ${played.move.san}${frequency}. ${this.complete ? 'Prepared line complete.' : 'Play your prepared move.'}`;
+    const frequency = choice.games ? ` ${tr('training.practiceRepertoire.recorded', { value: choice.games })}` : '';
+    this.feedback = tr('training.practiceRepertoire.opponentMove', { value: played.move.san, value2: frequency, value3: this.complete ? tr('training.practiceRepertoire.preparedLineComplete') : tr('training.practiceRepertoire.playYourPreparedMove') });
     return choice;
   }
 }
