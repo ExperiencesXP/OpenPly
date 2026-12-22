@@ -17,7 +17,8 @@ use openply_coach::{
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
-    OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow, UpsertOutcome,
+    ImportMode, OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow,
+    UpsertOutcome,
 };
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext, LinkedAccount,
@@ -196,6 +197,9 @@ pub struct ImportOutcome {
     pub inserted: usize,
     pub updated: usize,
     pub duplicates: usize,
+    /// Retry an interrupted stream or failed write, even if the error list was truncated.
+    #[serde(skip)]
+    pub(crate) incomplete: bool,
     /// One line per game that could not be parsed or stored.
     pub errors: Vec<String>,
 }
@@ -1445,17 +1449,28 @@ impl Backend {
     /// Account for a batch of parse results. Split out so tests exercise the store path without the
     /// PGN parser.
     pub fn store_parsed(&self, parsed: Vec<Result<Game, ImportError>>) -> ImportOutcome {
+        self.store_parsed_with_mode(parsed, ImportMode::Manual)
+    }
+
+    pub(crate) fn store_parsed_with_mode(
+        &self,
+        parsed: Vec<Result<Game, ImportError>>,
+        mode: ImportMode,
+    ) -> ImportOutcome {
         let mut outcome = ImportOutcome {
             parsed: parsed.len(),
             ..ImportOutcome::default()
         };
         for result in parsed {
             match result {
-                Ok(game) => match self.store_game(&game) {
+                Ok(game) => match self.store_game(&game, mode) {
                     Ok(UpsertOutcome::Inserted) => outcome.inserted += 1,
                     Ok(UpsertOutcome::Updated) => outcome.updated += 1,
                     Ok(UpsertOutcome::Duplicate) => outcome.duplicates += 1,
-                    Err(error) => outcome.errors.push(error.to_string()),
+                    Err(error) => {
+                        outcome.incomplete = true;
+                        outcome.errors.push(error.to_string());
+                    }
                 },
                 Err(error) => outcome.errors.push(error.to_string()),
             }
@@ -1621,6 +1636,9 @@ impl Backend {
             return Err(AppError::Invalid(
                 "accounts are chess.com or Lichess accounts".to_string(),
             ));
+        }
+        if let Some(existing) = self.account(platform, username)? {
+            return Ok(existing);
         }
         let account = LinkedAccount {
             platform,
@@ -2115,15 +2133,15 @@ impl Backend {
         }))
     }
 
-    fn store_game(&self, game: &Game) -> CoreResult<UpsertOutcome> {
+    fn store_game(&self, game: &Game, mode: ImportMode) -> CoreResult<UpsertOutcome> {
         let archive = lock(&self.archive);
-        Ok(archive.upsert_game(game)?.outcome)
+        Ok(archive.import_game(game, mode)?.outcome)
     }
 
     fn store_games(&self, games: &[Game]) -> StoreCounts {
         let mut counts = StoreCounts::default();
         for game in games {
-            match self.store_game(game) {
+            match self.store_game(game, ImportMode::Automatic) {
                 Ok(UpsertOutcome::Inserted) => counts.inserted += 1,
                 Ok(UpsertOutcome::Updated) => counts.updated += 1,
                 Ok(UpsertOutcome::Duplicate) => counts.duplicates += 1,
@@ -3383,6 +3401,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn syncing_a_deleted_game_is_a_successful_no_op() {
+        let (_dir, backend) = backend();
+        let (game, _) = testing::analysed_fixture();
+        backend.store_games(std::slice::from_ref(&game));
+        lock(&backend.archive)
+            .delete_games(std::slice::from_ref(&game.id))
+            .unwrap();
+        let counts = backend.store_games(&[game]);
+        assert_eq!(
+            (counts.inserted, counts.duplicates, counts.failed),
+            (0, 1, 0)
+        );
+        assert_eq!(backend.count_games(Default::default()).unwrap(), 0);
+    }
+
+    #[test]
     fn a_richer_copy_of_a_stored_game_counts_as_updated() {
         let (_dir, backend) = backend();
         let (game, _evals) = testing::analysed_fixture();
@@ -3431,6 +3465,23 @@ pub(crate) mod tests {
         assert_eq!(outcome.inserted, 2);
         assert_eq!(outcome.duplicates, 2);
         assert_eq!(backend.list_games(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn relinking_returns_the_stored_account_with_its_progress() {
+        let (_dir, backend) = backend();
+        let mut account = backend.add_account(Platform::Lichess, "Alice").unwrap();
+        account.synced_until = Some(42);
+        account.last_sync_at = Some(64);
+        account.enabled = false;
+        lock(&backend.archive).upsert_account(&account).unwrap();
+        assert_eq!(
+            backend.add_account(Platform::Lichess, " aLICE ").unwrap(),
+            account
+        );
+        assert_eq!(backend.list_accounts().unwrap(), [account]);
+        backend.remove_account(Platform::Lichess, "ALICE").unwrap();
+        assert!(backend.list_accounts().unwrap().is_empty());
     }
 
     #[test]

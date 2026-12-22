@@ -63,5 +63,6 @@ windows-native-keyring-store = { workspace = true }
 zbus-secret-service-keyring-store = { workspace = true }
 
 [dev-dependencies]
+rusqlite = { workspace = true }
 # Verify the webview command payloads against a real temporary archive without a display.
 tauri = { workspace = true, features = ["test"] }

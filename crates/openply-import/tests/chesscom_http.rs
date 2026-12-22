@@ -362,7 +362,8 @@ async fn account_sync_replays_a_late_daily_finish_across_the_month_boundary() {
         .await
         .unwrap();
     assert_eq!(first, 1);
-    for expected in [UpsertOutcome::Inserted, UpsertOutcome::Updated] {
+    // Retrying the same monthly response changes only the import timestamp.
+    for expected in [UpsertOutcome::Inserted, UpsertOutcome::Duplicate] {
         let start = server.targets().len();
         let result = client
             .sync_finished_games(

@@ -2,7 +2,7 @@
 
 use std::{io::BufRead, net::IpAddr, sync::Arc, time::Duration};
 
-use openply_core::Platform;
+use openply_core::{Platform, archive::ImportMode};
 use reqwest::{Url, redirect};
 use tokio::io::AsyncWriteExt;
 
@@ -17,10 +17,12 @@ pub(crate) fn import_reader(
     backend: &Backend,
     reader: impl BufRead,
     platform: Option<Platform>,
+    mode: ImportMode,
 ) -> Result<ImportOutcome, AppError> {
     let mut outcome = ImportOutcome::default();
     let result = openply_import::pgn::parse_pgn_reader(reader, platform, crate::now_ms(), |game| {
-        let single = backend.store_parsed(vec![game]);
+        let single = backend.store_parsed_with_mode(vec![game], mode);
+        outcome.incomplete |= single.incomplete;
         outcome.parsed += single.parsed;
         outcome.inserted += single.inserted;
         outcome.updated += single.updated;
@@ -33,6 +35,7 @@ pub(crate) fn import_reader(
         if outcome.parsed == 0 {
             return Err(AppError::Import(error.to_string()));
         }
+        outcome.incomplete = true;
         outcome.errors.push(format!(
             "Import stopped before the end of the source: {error}"
         ));
@@ -227,7 +230,7 @@ pub(crate) async fn import_url(
         use std::io::{BufReader, Seek};
         let mut file = file;
         file.rewind()?;
-        import_reader(&backend, BufReader::new(file), platform)
+        import_reader(&backend, BufReader::new(file), platform, ImportMode::Manual)
     })
     .await
     .map_err(|error| AppError::Import(error.to_string()))?
