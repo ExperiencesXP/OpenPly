@@ -106,9 +106,8 @@ fn error_code(frame: &Value) -> &str {
 }
 
 fn strip_clock(mut frame: Value) -> Value {
-    if let Some(object) = frame.as_object_mut() {
-        object.remove("at");
-    }
+    let timestamp = frame["payload"].as_object_mut().unwrap().remove("at");
+    assert!(timestamp.is_some_and(|at| at.is_u64()));
     frame
 }
 
