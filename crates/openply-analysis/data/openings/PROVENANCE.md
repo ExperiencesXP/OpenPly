@@ -21,7 +21,21 @@ Each non-comment line starts from the initial position. These lines add position
 while taking their opening names from the vendored data. Run `cargo test -p openply-analysis book`
 to check that the lines can be replayed and that the book indexes their moves.
 
-`grading-book.txt` lists positions where Chess.com's Game Review disagrees with the bundled book
+`master-book.txt` lists 14,648 positions that at least 50 games between rated players reach in the
+Lichess broadcasts, <https://huggingface.co/datasets/Lichess/tournament-chess-games> at revision
+`03e83b60448d1e648f84186c08a2763bac628cdd`, and that the files above lack.
+
+- Licence: the dataset is CC BY-SA 4.0 (<https://creativecommons.org/licenses/by-sa/4.0/>), credited to
+  Lichess. The list is offered under the same licence.
+- Changes: only move sequences were read. They were counted by the position they reach within the
+  first 36 plies, and positions below 50 games were dropped. The list has no players, events, results
+  or counts.
+- Use here: a move that reaches one of these positions is graded Book. Opening names and explorer
+  moves do not use it.
+- Regenerate it with `tools/openply-parity/tools/master_book.py --download DIR --games DIR --write`, then
+  regenerate `grading-book.txt`, which is relative to it.
+
+`grading-book.txt` lists positions where Chess.com's Game Review disagrees with the files above
 about the Book label. It is derived from the public labels in
 <https://github.com/Dash1971/open-brilly-finder> (AGPL-3.0) and holds positions only, with no
 players, game ids or links. The 191 held-out benchmark games are excluded. It changes the Book

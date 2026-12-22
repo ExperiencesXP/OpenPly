@@ -94,11 +94,11 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Class | Glyph | Colour | Criterion (EP = expected points, 0..1, mover's view) | Retry | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
-| Great | `!` | `#749BBF` | Within 0.02 of best **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Not a recapture, not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion, and not a decided position (>0.80 EP) whose second-best keeps the win (>0.70 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
-| Best | star | `#81B64C` | The engine's first choice, or an exact same-search tie (§3.9). | no | Usually silent |
-| Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise has a floor at the last retained line. | no | |
+| Great | `!` | `#749BBF` | Within 0.02 of best **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Not a recapture, not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion, and not a decided position (>0.80 EP) whose second-best keeps the win (>0.75 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
+| Best | star | `#81B64C` | The engine's first choice, or a tie with it on raw scores (§3.9). | no | Usually silent |
+| Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02, or ≤ 0.04 when EP before is at least 0.85 or at most 0.15 (grading-16). The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise has a floor at the last retained line. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
-| Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) and transpositions back into it (grading-15), corrected by the positions Chess.com labels differently (`grading-book.txt`) | no | Shows the opening name and line |
+| Book | book shape | `#D5A47D` | Position in the opening book, including unnamed positions in recorded lines (grading-12) and transpositions back into it (grading-15) and positions at least 50 tournament games reach (`master-book.txt`, grading-16), corrected by the positions Chess.com labels differently (`grading-book.txt`) | no | Shows the opening name and line |
 | Inaccuracy | `?!` | `#F7C631` | 0.05 < loss ≤ 0.10 | yes | |
 | Mistake | `?` | `#DD7C2C` | 0.10 < loss ≤ 0.20, a larger loss that costs no material, or two units shed in a lost position (§3.10) | yes | Key move |
 | Miss | X | `#FF7769` | A chance let go, never a fresh error (§3.8): the opponent's previous move gave away ≥ 0.10 EP and left the mover at 0.35 EP or better, the move loses more than 0.10, **and** it costs at most 0.10 more than the gift (0.20 when no material goes). A forced mate let go has its own table (§3.5). A collapse with nothing to miss, or a move that does more harm than that, is graded by its loss. Checked before the loss bands | yes | Counted separately from Blunder; coach names the chance that was there (the mate, or the opponent's error) |
@@ -308,7 +308,8 @@ rejected.
 **Rating.** The table spans 2300-3500 and prefers one curve throughout (best scale 123 in every
 rating bucket), so the rating term is anchored at 2300: `scale · exp(0.07 · max(0, 2300 − rating) /
 100)`. **`openply-grading-15` uses 0.035**, chosen on reviewed games between players rated 368 to 1207
-([report](grading-15-weak-classes.md)); the rest of this paragraph and the review below record why 0.07
+([report](grading-15-weak-classes.md)), and **`openply-grading-16` uses 0.05** ([report](grading-16.md));
+the rest of this paragraph and the review below record why 0.07
 was chosen before. The slope is **not** fitted on this table. Conditioning below the public table's 2300-3500
 range is an **extrapolation**, not a validated low-rating fit. The heuristic 0.07 slope was previously
 chosen from chess.com's statement that the same eval costs a weaker player less and R9's +1000 /
@@ -440,8 +441,8 @@ cp), so the Miss rule skips it (`MateChange::Lost`).
 
 **Best by raw score (grading-6, revisited in §3.9).** chess.com calls Bc4 (825 cp, engine line 816) Best, but a raw "played ≥
 engine" tie (`best_raw_tolerance_cp`, off) fixes one ply of spec/parity and breaks another (exd4,
-Excellent in chess.com's review): net zero, so it stays off. `Best` remains the engine's first choice
-or an identically scored move of the same search.
+Excellent in chess.com's review): net zero, so it stayed off until
+grading-16 (§3.9).
 
 **What did not move in the grading-6 fit.** Brilliant/Great over-call ceilings, the former 8.Bxf7+ / 13.Bf7+ targets
 (revised in §3.6), Lichess accuracy and `PlyAnalysis` shape stayed fixed. The classification curve above is
@@ -526,25 +527,29 @@ says.
 
 ### 3.9 Candidate explanations and retries
 
-Review keeps the grading-14 classification curve (125 cp core, 3300 cp tail, with rating
-conditioning 0.035 since grading-15), inclusive 0.02 / 0.05 / 0.10 / 0.20 bands and all special rules.
-Only the engine choice and exact ties in the same search qualify for Best.
-The proposed grading-15 bands reduced Blunder recall and Inaccuracy F1. Requiring
-two searches within 8 cp retained those scores but failed the calibration floor.
+Review uses the 125 cp core and 3300 cp tail for 88% of the classification curve. The other 12% is a
+pair of 25 cp wide steps at ±115 cp, where Chess.com prices a slip most (grading-16). Rating
+conditioning is 0.05. The bands are the inclusive 0.02 / 0.05 / 0.10 / 0.20, with Excellent up to 0.04
+in a decided position.
+
+Best is the engine's choice or a move that ties with it: identical in the same search, at least as
+good in the search after the move, or within 10 cp in both. Mates tie only when identical. Grading-15
+rejected a similar 8 cp rule because it failed the calibration floor on its own; the complete
+grading-16 set passes it ([report](grading-16.md)).
 
 In the real 448-rated fixture, 12.Nxd5+ forces mate in 10. After 12.Bxd5 White still
 has +19.11, so the mate table (§3.5) calls the move Good.
 
 Why Not and Your Mistakes use the same plain bands and rating curve as Review. A
-single cached search can establish an exact tie.
+single cached search can establish a tie.
 Why Not keeps its displayed point comparisons on the display curve and uses the
 classification curve for the label and refutation. Only the literal top move gets
 the top-choice arrow. Review can override the plain band with Book, Forced, Brilliant,
 Great, Miss or mate rules. Retries reuse the original and best-move grades and
 check improvement against stored loss. Retries use the same mate table as Review. A retry allowing mate in one from −13.99 is a Mistake,
-even though Why Not's plain band is Good.
+even though Why Not's plain band is Excellent.
 
-See the [development experiments and final evaluation](grading-15.md).
+See the [grading-16 report](grading-16.md) and the earlier [grading-15 experiments](grading-15.md).
 
 ### 3.10 Material behind a loss (rules `openply-grading-15`)
 
