@@ -1412,14 +1412,22 @@ async fn on_progress(
             event.index = Some(index);
             context.emit(event);
         }
-        Progress::PassDone { pass, evals } => {
+        Progress::PassDone {
+            pass,
+            evals,
+            searched,
+        } => {
             pace.last = None;
             let depth = stored_depth(&evals);
             let multipv = run.multipv_of(pass);
             let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
-            context
-                .local_cache
-                .record(&context.archive, &profile_key, &evals.positions, multipv);
+            context.local_cache.record(
+                &context.archive,
+                &profile_key,
+                &evals.positions,
+                searched,
+                multipv,
+            );
             store_pass(context, run.game, run.settings, &evals, depth).await?;
             let complete = pass + 1 >= run.plan_len;
             let status = if complete {
@@ -1556,16 +1564,18 @@ async fn recheck_boundaries(
             return false;
         }
     };
-    let mut fresh = Vec::with_capacity(rechecked.len());
     for (&index, mut eval) in indices.iter().zip(rechecked) {
         eval.fen = evals.positions[index].fen.clone();
-        fresh.push(eval.clone());
         evals.positions[index] = eval;
     }
     let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
-    context
-        .local_cache
-        .record(&context.archive, &profile_key, &fresh, multipv);
+    context.local_cache.record(
+        &context.archive,
+        &profile_key,
+        &evals.positions,
+        indices,
+        multipv,
+    );
     let stored = stored_depth(&evals);
     match store_pass(context, run.game, run.settings, &evals, stored).await {
         Ok(()) => context.emit(run.event(last_pass, AnalysisPhase::Complete, stored)),
@@ -1921,6 +1931,7 @@ mod tests {
                     evals = deep_evals(request.game, depth);
                     let _ = progress.send(Progress::PassDone {
                         pass: pass_index,
+                        searched: (0..total).collect(),
                         evals: evals.clone(),
                     });
                 }
