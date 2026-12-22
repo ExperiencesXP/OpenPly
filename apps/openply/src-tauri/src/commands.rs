@@ -196,6 +196,9 @@ pub struct ImportOutcome {
     pub inserted: usize,
     pub updated: usize,
     pub duplicates: usize,
+    /// Retry an interrupted stream or failed write, even if the error list was truncated.
+    #[serde(skip)]
+    pub(crate) incomplete: bool,
     /// One line per game that could not be parsed or stored.
     pub errors: Vec<String>,
 }
@@ -1454,7 +1457,10 @@ impl Backend {
                     Ok(UpsertOutcome::Inserted) => outcome.inserted += 1,
                     Ok(UpsertOutcome::Updated) => outcome.updated += 1,
                     Ok(UpsertOutcome::Duplicate) => outcome.duplicates += 1,
-                    Err(error) => outcome.errors.push(error.to_string()),
+                    Err(error) => {
+                        outcome.incomplete = true;
+                        outcome.errors.push(error.to_string());
+                    }
                 },
                 Err(error) => outcome.errors.push(error.to_string()),
             }

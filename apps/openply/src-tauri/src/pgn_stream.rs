@@ -21,6 +21,7 @@ pub(crate) fn import_reader(
     let mut outcome = ImportOutcome::default();
     let result = openply_import::pgn::parse_pgn_reader(reader, platform, crate::now_ms(), |game| {
         let single = backend.store_parsed(vec![game]);
+        outcome.incomplete |= single.incomplete;
         outcome.parsed += single.parsed;
         outcome.inserted += single.inserted;
         outcome.updated += single.updated;
@@ -33,6 +34,7 @@ pub(crate) fn import_reader(
         if outcome.parsed == 0 {
             return Err(AppError::Import(error.to_string()));
         }
+        outcome.incomplete = true;
         outcome.errors.push(format!(
             "Import stopped before the end of the source: {error}"
         ));
