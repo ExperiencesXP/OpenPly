@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS puzzles (
     json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_puzzles_rating ON puzzles(rating);
-CREATE INDEX IF NOT EXISTS idx_puzzles_source ON puzzles(source);
+CREATE INDEX IF NOT EXISTS idx_puzzles_source_id ON puzzles(source, id);
+DROP INDEX IF EXISTS idx_puzzles_source;
 CREATE TABLE IF NOT EXISTS puzzle_themes (
     puzzle_id TEXT NOT NULL REFERENCES puzzles(id) ON DELETE CASCADE,
     theme TEXT NOT NULL,
@@ -301,8 +302,9 @@ impl PuzzleStore {
 
     /// One stable local puzzle per caller-supplied local date (YYYY-MM-DD).
     ///
-    /// The pick is the `hash(date) % count`-th Lichess puzzle in id order. Only that one row is
-    /// read, so the full multi-million-row database is never loaded into memory.
+    /// The pick is the `hash(date) % count`-th Lichess puzzle in id order. Its id is found by
+    /// merging the two sources' ranges of `idx_puzzles_source_id`, which are already in id order,
+    /// so the multi-million-row database is neither read nor sorted: only the picked row is.
     pub fn daily(&self, date: &str) -> Result<Option<Puzzle>> {
         let conn = self.conn()?;
         let count: i64 = conn.query_row(
@@ -319,8 +321,12 @@ impl PuzzleStore {
         let offset = i64::try_from(stable_hash(date) % count).unwrap_or(0);
         let json: Option<String> = conn
             .query_row(
-                "SELECT json FROM puzzles WHERE source IN ('lichess_starter', 'lichess')
-                 ORDER BY id LIMIT 1 OFFSET ?1",
+                "SELECT json FROM puzzles WHERE id = (
+                     SELECT id FROM puzzles WHERE source = 'lichess_starter'
+                     UNION ALL
+                     SELECT id FROM puzzles WHERE source = 'lichess'
+                     ORDER BY id LIMIT 1 OFFSET ?1
+                 )",
                 [offset],
                 |row| row.get(0),
             )
