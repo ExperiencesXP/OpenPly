@@ -30,6 +30,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
+- **Opening card at move zero:** Review and spoiler-free replay no longer say the starting position
+  is outside the opening book. Until a line is named, the card reads "Opening not identified yet".
 - **Inline reasoning:** `<think>` blocks some models write into the answer are no longer shown as
   part of it.
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
