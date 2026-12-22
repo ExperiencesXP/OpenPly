@@ -532,6 +532,82 @@ fn an_opponent_sync_colour_hint_does_not_make_the_game_the_owners() {
 }
 
 #[test]
+fn automatic_imports_respect_deleted_aliases_until_manual_restore() {
+    use openply_core::archive::ImportMode;
+    let (dir, archive) = open_temp();
+    let mut original = game("chesscom:42");
+    original.alternate_ids = vec!["pgn:local".into()];
+    archive.upsert_game(&original).unwrap();
+    drop(archive);
+    let path = dir.path().join("archive.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE deleted_game_ids; PRAGMA user_version = 15;")
+        .unwrap();
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(
+        archive.delete_games(&[GameId("pgn:local".into())]).unwrap(),
+        1
+    );
+    drop(archive);
+    let archive = Archive::open(&path).unwrap();
+    let alternate = game("pgn:local");
+    let mut other = game("pgn:new");
+    other.alternate_ids.push(original.id.0.clone());
+    for incoming in [&original, &alternate, &other] {
+        assert_eq!(
+            archive
+                .import_game(incoming, ImportMode::Automatic)
+                .unwrap()
+                .outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert!(archive.get_game(&incoming.id).unwrap().is_none());
+    }
+    assert_eq!(
+        archive.upsert_game(&alternate).unwrap().outcome,
+        UpsertOutcome::Inserted
+    );
+    assert_eq!(
+        archive.resolve_id(original.id.as_str()).unwrap(),
+        Some(alternate.id)
+    );
+    assert_ne!(
+        archive
+            .import_game(&original, ImportMode::Automatic)
+            .unwrap()
+            .outcome,
+        UpsertOutcome::Inserted
+    );
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+}
+
+#[test]
+fn a_failed_delete_does_not_leave_tombstones() {
+    let (dir, archive) = open_temp();
+    let stored = game("chesscom:retry");
+    archive.upsert_game(&stored).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("archive.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER stop_delete BEFORE DELETE ON games
+        BEGIN SELECT RAISE(FAIL, 'delete failed'); END;",
+    )
+    .unwrap();
+    assert!(
+        archive
+            .delete_games(std::slice::from_ref(&stored.id))
+            .is_err()
+    );
+    assert!(archive.get_game(&stored.id).unwrap().is_some());
+    let count: i64 = db
+        .query_row("SELECT COUNT(*) FROM deleted_game_ids", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
 fn delete_games_removes_the_games_and_what_is_stored_against_them() {
     let (_dir, archive) = open_temp();
     let keep = game("chesscom:keep");

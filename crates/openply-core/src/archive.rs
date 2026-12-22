@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 
 /// Shared with standalone puzzle stores, which can also open without the Library.
 pub const WOODPECKER_SCHEMA: &str = r#"
@@ -193,11 +193,18 @@ pub enum OwnerResult {
 /// How long a writer waits for the other process's lock before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Only an explicit import may restore a game the user removed from the Library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportMode {
+    Manual,
+    Automatic,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UpsertOutcome {
     Inserted,
-    /// Same game already stored, nothing new.
+    /// Already stored, or previously deleted and skipped by an automatic import.
     Duplicate,
     /// Same game already stored; missing fields (clocks, ratings, url, opening) were filled in.
     Updated,
@@ -694,6 +701,11 @@ impl Archive {
     /// Insert or merge a game. Dedupe matches on `id` and on every `alternate_ids` entry in both
     /// directions. On a match the stored record keeps its id and gains missing data.
     pub fn upsert_game(&self, game: &Game) -> Result<UpsertResult> {
+        self.import_game(game, ImportMode::Manual)
+    }
+
+    /// Keep the check for a previous deletion in the same transaction as the insert.
+    pub fn import_game(&self, game: &Game, mode: ImportMode) -> Result<UpsertResult> {
         // IMMEDIATE: this reads (dedupe) before it writes. A deferred transaction would fail with
         // SQLITE_BUSY_SNAPSHOT, without waiting, whenever another connection (the link host, the
         // practice store) committed in between.
@@ -701,7 +713,30 @@ impl Archive {
         let existing = self.find_existing(game)?;
         let result = match existing {
             None => {
-                let stored = normalize_for_insert(game);
+                let mut stored = normalize_for_insert(game);
+                if let Some(deleted) = self.deleted_identity(game)? {
+                    if mode == ImportMode::Automatic {
+                        return Ok(UpsertResult {
+                            game_id: deleted,
+                            outcome: UpsertOutcome::Duplicate,
+                        });
+                    }
+                    // Restore the old aliases too, so another source will recognise this copy.
+                    let mut aliases =
+                        tx.prepare("SELECT id FROM deleted_game_ids WHERE game_id = ?1")?;
+                    for alias in
+                        aliases.query_map([deleted.as_str()], |row| row.get::<_, String>(0))?
+                    {
+                        let alias = alias?;
+                        if alias != stored.id.as_str() && !stored.alternate_ids.contains(&alias) {
+                            stored.alternate_ids.push(alias);
+                        }
+                    }
+                    tx.execute(
+                        "DELETE FROM deleted_game_ids WHERE game_id = ?1",
+                        [deleted.as_str()],
+                    )?;
+                }
                 self.insert_game(&tx, &stored)?;
                 UpsertResult {
                     game_id: stored.id.clone(),
@@ -1080,8 +1115,8 @@ impl Archive {
         Ok(())
     }
 
-    /// Remove games from the archive for good, with everything stored against them: alternate
-    /// ids, tags, evaluations, analyses, the original PGN, the review progress, the saved review
+    /// Remove games, retaining just their ids to prevent automatic re-import. This deletes
+    /// tags, evaluations, analyses, the original PGN, the review progress, the saved review
     /// positions and the decision-journal entries. Any id a game is known under is accepted; ids
     /// that match no game are skipped. Returns how many were deleted.
     pub fn delete_games(&self, ids: &[GameId]) -> Result<usize> {
@@ -1091,6 +1126,11 @@ impl Archive {
             let Some(primary) = self.resolve_id(id.as_str())? else {
                 continue;
             };
+            tx.execute(
+                "INSERT OR IGNORE INTO deleted_game_ids (id, game_id)
+                 SELECT ?1, ?1 UNION ALL SELECT alt_id, game_id FROM game_alt_ids WHERE game_id = ?1",
+                [primary.as_str()],
+            )?;
             tx.execute(
                 "DELETE FROM review_progress WHERE game_id = ?1",
                 [primary.as_str()],
@@ -2189,6 +2229,23 @@ impl Archive {
 
     /// Primary id the incoming game dedupes to, checking its own id then every alternate in
     /// both directions (`games.id`, `game_alt_ids.alt_id`).
+    /// Match the same incoming identities as find_existing. Do not infer extra matches
+    /// from undated move sequences shared by distinct games between the same players.
+    fn deleted_identity(&self, game: &Game) -> Result<Option<GameId>> {
+        let mut lookup = self
+            .conn
+            .prepare("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
+        for id in std::iter::once(&game.id.0).chain(&game.alternate_ids) {
+            if let Some(deleted) = lookup
+                .query_row([id], |row| row.get(0).map(GameId))
+                .optional()?
+            {
+                return Ok(Some(deleted));
+            }
+        }
+        Ok(None)
+    }
+
     fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
         if let Some(id) = self.resolve_id(game.id.as_str())? {
             return Ok(Some(id));
@@ -2592,6 +2649,14 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 15 && table_exists(&tx, "accounts")? {
             merge_account_variants(&tx)?;
+        }
+        if found < 16 {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS deleted_game_ids (
+                    id TEXT PRIMARY KEY NOT NULL, game_id TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS deleted_game_lookup ON deleted_game_ids(game_id);",
+            )?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
