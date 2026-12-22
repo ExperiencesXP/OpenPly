@@ -119,7 +119,8 @@ exercise practice, line switching and insertion in the browser preview.
   can be opened directly. Deep links can navigate to the corresponding screen or pre-fill Import.
   `player/…` opens the Library with the player filter applied.
 - **Library** reads paginated summaries through `list_games` and renders a fixed-height window of rows
-  for large archives. Sort by date, accuracy, or rating, and use the star to save favourites.
+  for large archives. Search, platform, speed, result and sort stay on the toolbar; the other filters wait
+  behind **More filters** (under 760px, the three selects do too). Sort by date, accuracy, or rating, and use the star to save favourites.
   Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
 - **Live analysis**: opening a game without an analysis queues it (`request_analysis`) and shows progress; the summary
   opens when the fast pass lands. Every later pass is re-read (`get_bundle`) and swapped in place: the class table,
@@ -179,6 +180,9 @@ exercise practice, line switching and insertion in the browser preview.
   token (`--text*`, `--primary-text`, `--book-text`, the outcome colours) at 4.5:1 on every surface, ink on the
   filled primary and danger controls at 4.5:1, and the focus ring at 3:1. Use `--primary` for fills and borders and
   `--primary-text` for green text; ink on a primary fill is `--on-primary` (dark: white on `#81b64c` is 2.4:1).
+- **Type and icons.** No text is under 12px (`src/styles/typeScale.test.ts`; board coordinates on tiny
+  boards are the one exception). An icon-only button needs only `aria-label` or `title`:
+  `ui/iconTooltips.ts` shows it on hover and keyboard focus.
 - **Reduced motion.** CSS handles transitions in `@media (prefers-reduced-motion: reduce)` blocks. Movement started
   from script goes through `src/ui/motion.ts`: `scrollBehavior()` for scrolls and `boardAnimation(ms)` for
   Chessground, so pieces jump instead of gliding.

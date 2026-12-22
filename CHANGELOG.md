@@ -8,6 +8,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **Easier reading:** text is at least 12px (board coordinates stay at 10px on very small boards), and
+  secondary labels in the dark theme are brighter.
+- **Library filters:** Search, Platform, Speed, Result and Sort stay on the toolbar. The other filters
+  and saved filters open with **More filters**, which shows how many of them are active.
+- **Icon buttons** show their name on hover and on keyboard focus. Escape dismisses it.
 - **Why the blunders happen:** Insights and the game summary now name nine more causes, so few blunders
   are left as "Other": a miscounted exchange, a fork, a pin or skewer, a discovered attack, a trapped
   piece, a removed defender, another tactical sequence, a dropped pawn and a promotion. "Hung a piece"
@@ -27,6 +32,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 
 ### Fixed
+- **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.
+- **Narrow windows:** Insights filters no longer cut off their values, and Library names have more room.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
