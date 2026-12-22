@@ -187,3 +187,53 @@ the app's engine settings unchanged.
 
 The held-out sample was inspected during exploration. Validate the policy
 on new games before drawing conclusions about production performance.
+
+## Great versus Best
+
+Replay the grading-16 classifier and two candidate rules on identical stored
+engine lines. No external data or engine executable is needed.
+
+```bash
+python tools/openply-parity/tools/great_best.py --changes development.csv
+python tools/openply-parity/tools/great_best.py --heldout --changes heldout.csv
+```
+
+The default run reports the two development fixtures separately and together.
+The CSV lists only moves where a candidate disagrees with the original grade.
+It records the game, ply, move, legal reply count, expected points (EP) for the
+best and second lines, and the opportunity left by the opponent. Look up the
+position and continuations in the corresponding frozen fixture by game and ply.
+
+- **Save** allows the engine's first choice out of check to clear the routine
+  evasion filter when the best line is below 0.90 EP and the next line loses
+  strictly more than 0.20 EP relative to it. Recaptures, obvious captures and
+  other exclusions still apply.
+- **Conversion** blocks the opponent-error route to Great when the next
+  line also scores above 0.83 EP. A move can still independently qualify as
+  the only good move or by changing the outcome band.
+- **Both** applies the two changes together. The replay checks every original
+  prediction against the game grader before comparing candidates.
+
+| Sample and rule | Great called Best | Best called Great | Fixed | Broken | Great F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Development, 32,623 plies | 439 | 410 | — | — | 68.26% |
+| Save | 410 | 420 | 29 | 10 | 69.31% |
+| Conversion | 462 | 378 | 32 | 23 | 68.03% |
+| Both | 433 | 388 | 61 | 33 | 69.11% |
+| Held out, 14,904 plies | 215 | 179 | — | — | 66.10% |
+| Save | 204 | 187 | 11 | 8 | 66.82% |
+| Conversion | 230 | 174 | 5 | 15 | 64.82% |
+| Both | 219 | 182 | 16 | 23 | 65.57% |
+
+Fixed and broken count changes in exact agreement across all labels. A change
+between two wrong labels counts toward neither. Both candidates were frozen
+in 4745c6d before their held-out replay. These games were used in earlier
+research and every game contains a Brilliant.
+
+Keep the production rules unchanged. Save gained 23 labels on the 300-game
+development fixture but lost four on the 120-game fixture. On the latter,
+Qf4 (obf-dev-267, ply 39) is a correct promotion to Great,
+while Qf2 (obf-dev-168, ply 39) becomes a false positive. Conversion lost ten
+labels on the held-out games. The experiment changes only the Great criteria
+during replay, leaving stored grades, classification history and the opening
+book untouched.

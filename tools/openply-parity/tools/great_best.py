@@ -26,9 +26,20 @@ def summarize(rows, rule):
     }
 
 
+def replay(cases):
+    output = subprocess.check_output(
+        ["cargo", "run", "--quiet", "--locked", "-p", "openply-parity",
+         "--example", "great_best"], cwd=ROOT, input=json.dumps(cases), text=True)
+    rows = list(csv.DictReader(io.StringIO(output)))
+    if len(rows) != sum(len(c["labels"]) for c in cases):
+        raise ValueError("Incomplete replay")
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--heldout", action="store_true")
+    parser.add_argument("--changes", help="Write plies changed by either rule to a CSV file")
     args = parser.parse_args()
     splits = ["heldout"] if args.heldout else ["dev-subset", "dev-more"]
     results = {}
@@ -36,16 +47,17 @@ def main():
     for split in splits:
         with gzip.open(SPEC / f"obf-{split}-games.json.gz") as source:
             cases = json.load(source)["cases"]
-        output = subprocess.check_output(
-            ["cargo", "run", "--quiet", "--locked", "-p", "openply-parity",
-             "--example", "great_best"], cwd=ROOT, input=json.dumps(cases), text=True)
-        rows = list(csv.DictReader(io.StringIO(output)))
-        if len(rows) != sum(len(c["labels"]) for c in cases):
-            raise ValueError(f"{split}: incomplete replay")
+        rows = replay(cases)
         all_rows.extend(rows)
         results[split] = rows
     if not args.heldout:
         results["development"] = all_rows
+    if args.changes:
+        with open(args.changes, "w", newline="", encoding="utf-8") as out:
+            writer = csv.DictWriter(out, fieldnames=list(all_rows[0]))
+            writer.writeheader()
+            writer.writerows(r for r in all_rows if r["baseline"] != r["save"]
+                             or r["baseline"] != r["conversion"])
     print(json.dumps({split: {rule: summarize(rows, rule)
                               for rule in ("baseline", "save", "conversion", "both")}
                       for split, rows in results.items()}, indent=2))

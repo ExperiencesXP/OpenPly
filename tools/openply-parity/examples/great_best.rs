@@ -43,7 +43,9 @@ fn candidate(f: &MoveFacts, allow_save: bool, require_conversion: bool) -> Grade
 
 fn main() {
     let cases: Vec<Case> = serde_json::from_reader(std::io::stdin().lock()).expect("frozen games");
-    println!("game,ply,reference,baseline,save,conversion,both");
+    println!(
+        "game,ply,reference,baseline,save,conversion,both,san,legal_moves,ep_before,ep_second,opponent_loss"
+    );
     for Case {
         name,
         game,
@@ -82,12 +84,19 @@ fn main() {
             };
             assert_eq!(classify(false, false), p.class);
             println!(
-                "{name},{i},{},{},{},{},{}",
+                "{name},{i},{},{},{},{},{},{},{},{:.5},{},{:.5}",
                 labels[&i],
                 p.class.id(),
                 classify(true, false).id(),
                 classify(false, true).id(),
-                classify(true, true).id()
+                classify(true, true).id(),
+                p.san,
+                f.legal_moves,
+                f.ep_before,
+                f.ep_second_best
+                    .map(|v| format!("{v:.5}"))
+                    .unwrap_or_default(),
+                f.opponent_prev_loss
             );
         }
     }
