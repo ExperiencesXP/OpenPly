@@ -64,7 +64,7 @@ import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewP
 import { PreviewPuzzleStore } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
-  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
 } from './puzzleTypes';
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
@@ -78,6 +78,7 @@ import {
   type GameResult,
   type MoveClass,
   type PlyAnalysis,
+  type BlunderCause,
   type PositionEvaluation,
   type PrincipleResult,
   type ReviewBundle,
@@ -1277,6 +1278,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]> {
     return this.puzzleBackend.list(query);
+  }
+
+  async causeTraining(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining> {
+    const ids = [...new Set(gameIds)];
+    const bundles = (await Promise.all(ids.map((id) => this.getBundle(id).catch(() => null))))
+      .filter((bundle): bundle is ReviewBundle => !!bundle?.game.user_color);
+    return {
+      puzzles: this.puzzleBackend.generateForCause(bundles, cause),
+      games: ids.length,
+      unavailable: ids.length - bundles.length,
+    };
   }
 
   dailyPuzzle(date: string): Promise<Puzzle | null> {

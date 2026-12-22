@@ -24,8 +24,9 @@ import type {
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet, ShieldDrill,
-  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
 } from './puzzleTypes';
+import type { BlunderCause } from './types';
 import type { ReviewSource } from './source';
 
 export interface BranchGradeInput {
@@ -489,6 +490,9 @@ export interface AppSource extends ReviewSource {
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]>;
   dailyPuzzle(date: string): Promise<Puzzle | null>;
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration>;
+  /** "Train this" on a blunder-cause claim: only the owner's positions with that recorded cause.
+   *  Desktop: `cause_training_puzzles`. */
+  causeTraining?(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining>;
   /** "Add to training": one reviewed error becomes a puzzle. Desktop: `add_training_puzzle`. */
   addTrainingPuzzle?(gameId: string, ply: number): Promise<TrainingAdd>;
   recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome>;

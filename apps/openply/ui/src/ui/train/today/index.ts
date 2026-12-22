@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
 import { playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
-import { planToday, requestWoodpecker, takeTodayFocus, type TrainingExercise } from '../../../logic/trainingToday';
+import { planCause, planToday, requestWoodpecker, takeTodayFocus, type TrainingExercise, type TrainingFocus } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
 import { trainIcon } from '../icon';
 import { PracticeBoard } from '../practice/board';
@@ -27,7 +27,7 @@ function mountToday(host: HTMLElement, deps: TrainSectionDeps): () => void {
 
 class TodayView {
   private focus = takeTodayFocus();
-  private plan: Awaited<ReturnType<typeof planToday>> | undefined;
+  private plan: { exercises: TrainingExercise[] } | undefined;
   private board: PracticeBoard | undefined;
   private puzzle: PuzzleSolveState | undefined;
   private practice: PracticeSession | undefined;
@@ -70,6 +70,8 @@ class TodayView {
         this.focus = undefined;
         void this.load();
         break;
+      // Keeps the focus: a failed cause session must not turn into ordinary training.
+      case 'retry': void this.load(); break;
     }
   };
 
@@ -79,6 +81,7 @@ class TodayView {
     this.index = 0;
     this.completed = 0;
     this.finished = false;
+    if (this.focus?.cause !== undefined) return this.loadCause(this.focus);
     try {
       const plan = await planToday(this.deps.source, this.focus);
       if (this.disposed) return;
@@ -102,6 +105,29 @@ class TodayView {
     } catch (error) {
       if (this.disposed) return;
       this.host.innerHTML = `<section class="training-today" role="alert"><h2>${tr('training.today.todayCouldNotLoad')}</h2><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="reload">${tr('insights.tryAgain')}</button></section>`;
+    }
+  }
+
+  private async loadCause(focus: TrainingFocus): Promise<void> {
+    const header = `<header><h2>${escapeHtml(focus.title)}</h2></header>`;
+    const exits = `<div class="training-actions"><button class="chip-btn" data-today-action="reload">${tr('training.today.backToToday')}</button><a class="chip-btn" href="#/insights">${tr('nav.insights')}</a></div>`;
+    try {
+      const drill = await planCause(this.deps.source, focus);
+      if (this.disposed) return;
+      this.plan = drill ?? undefined;
+      if (!drill) {
+        this.host.innerHTML = `<section class="training-today">${header}<p role="status">${tr('training.today.causeUnsupported')}</p>${exits}</section>`;
+        return;
+      }
+      const missing = drill.unavailable > 0
+        ? `<p>${tn('training.today.causeUnavailable', drill.games, { value: drill.unavailable })}</p>` : '';
+      const body = drill.exercises.length
+        ? `<p>${tn('training.today.causeReady', drill.exercises.length)}</p>${missing}<button class="btn-primary" data-today-action="start">${tn('training.today.start', drill.exercises.length)}</button>`
+        : `<p role="status">${tr('training.today.causeEmpty')}</p><p>${tr('training.today.causeEmptyHint')}</p>${missing}`;
+      this.host.innerHTML = `<section class="training-today">${header}${body}${exits}</section>`;
+    } catch (error) {
+      if (this.disposed) return;
+      this.host.innerHTML = `<section class="training-today" role="alert">${header}<h3>${tr('training.today.todayCouldNotLoad')}</h3><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="retry">${tr('insights.tryAgain')}</button>${exits}</section>`;
     }
   }
 

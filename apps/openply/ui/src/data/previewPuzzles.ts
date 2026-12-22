@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import type { BlunderCause } from './types';
 import starterCsv from '../../../../../crates/openply-puzzles/data/lichess-starter.csv?raw';
 import type {
   AttemptOutcome, AttemptRecord, GlickoRating, LichessPuzzleInfo, Puzzle, PuzzleCounts,
@@ -67,6 +68,20 @@ export class PreviewPuzzleStore {
   async generate(bundles: ReviewBundle[], includeOpponent: boolean): Promise<PuzzleGeneration> {
     const generated = bundles.flatMap((bundle) => generateFromBundle(bundle, includeOpponent));
     return { games: bundles.length, generated: generated.length, inserted: this.importPuzzles(generated) };
+  }
+
+  /** Preview stand-in for the cause selector: stores and returns only the owner's matching plies. */
+  generateForCause(bundles: ReviewBundle[], cause: BlunderCause): Puzzle[] {
+    const generated = bundles.flatMap((bundle) => {
+      const owner = bundle.game.user_color;
+      if (!owner) return [];
+      const plies = bundle.analysis.plies.filter((ply) =>
+        ply.color === owner && ply.class === 'blunder' && ply.blunder_cause === cause);
+      return generateFromBundle({ ...bundle, analysis: { ...bundle.analysis, plies } }, false)
+        .map((puzzle) => ({ ...puzzle, origin: { ...puzzle.origin!, blunder_cause: cause } }));
+    });
+    this.importPuzzles(generated);
+    return generated.sort((a, b) => a.rating - b.rating || a.id.localeCompare(b.id));
   }
 
   async record(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {

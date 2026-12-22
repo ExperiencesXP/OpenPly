@@ -1,4 +1,4 @@
-import type { CoachNote, Color, MoveClass, Speed } from './types';
+import type { BlunderCause, CoachNote, Color, MoveClass, Speed } from './types';
 
 export type PuzzleSource = 'lichess_starter' | 'lichess' | 'game';
 export type PuzzleConvention = 'opponent-first' | 'solver-first';
@@ -10,6 +10,8 @@ export interface PuzzleOrigin {
   player_color: Color;
   mistake_class: MoveClass;
   time_control?: PuzzleTimeControl | null;
+  /** The cause recorded for this Blunder when the puzzle was built. */
+  blunder_cause?: BlunderCause;
 }
 
 export interface PuzzleTimeControl {
@@ -91,6 +93,15 @@ export interface PuzzleStats {
   attempts: number;
   solved: number;
   current_streak: number;
+}
+
+/** `cause_training_puzzles`: puzzles for one recorded blunder cause, and how much could be read. */
+export interface CauseTraining {
+  puzzles: Puzzle[];
+  /** Distinct games asked about. */
+  games: number;
+  /** Of those, games that are gone, not analysed, or have no owner. */
+  unavailable: number;
 }
 
 /** `add_training_puzzle`: what "Add to training" did with one review move. */
