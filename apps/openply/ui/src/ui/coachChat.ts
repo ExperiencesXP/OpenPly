@@ -71,6 +71,7 @@ export class CoachChatDrawer {
   private body: HTMLElement;
   private lastLog = '';
   private lastStatus = '';
+  private lastProgress = '';
   private lastDraftRestore = '';
   private messages: CoachChatMessage[] = [];
   private modelSelect: HTMLSelectElement;
@@ -198,18 +199,24 @@ export class CoachChatDrawer {
     this.expandBtn.innerHTML = on ? icons.shrink(16) : icons.expand(16);
   }
 
-  /** The skills in use and a glimpse of the model's reasoning, only while an answer is pending. */
-  private paintProgress(state: CoachChatState): void {
+  /**
+   * The skills in use and a glimpse of the model's reasoning, only while an answer is pending.
+   * Returns whether a part appeared or went away (new words in the glimpse do not count).
+   */
+  private paintProgress(state: CoachChatState): boolean {
     const { skills, thinking } = state.progress;
     this.progress.hidden = !state.busy || (!skills.length && !thinking);
     const list = this.progress.querySelector('.cc-skills') as HTMLElement;
     list.setAttribute('aria-label', tr('coachChat.skillsLoaded'));
-    const html = skillsHtml(skills);
-    if (list.innerHTML !== html) list.innerHTML = html;
     const glimpse = this.progress.querySelector('.cc-thinking') as HTMLElement;
+    const shape = `${this.progress.hidden}|${skills.join()}|${!thinking}`;
+    const changed = shape !== this.lastProgress;
+    if (changed) list.innerHTML = skillsHtml(skills);
+    this.lastProgress = shape;
     glimpse.hidden = !thinking;
     glimpse.setAttribute('aria-label', tr('coachChat.thinkingLabel'));
     (glimpse.firstElementChild as HTMLElement).textContent = thinking;
+    return changed;
   }
 
   private statusText(state: CoachChatState): string {
@@ -242,9 +249,7 @@ export class CoachChatDrawer {
     this.toggleBtn.setAttribute('aria-expanded', String(state.open));
     this.body.hidden = !state.open;
     this.paintExpanded(state.open);
-    const waiting = !this.progress.hidden;
-    this.paintProgress(state);
-    let grew = waiting === this.progress.hidden;
+    let grew = this.paintProgress(state);
     this.settings = settings;
     this.paintModels(settings);
     this.paintProvider();
