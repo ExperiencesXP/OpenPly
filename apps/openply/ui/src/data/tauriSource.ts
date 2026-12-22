@@ -1,3 +1,4 @@
+import type { TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals } from './trainingResults';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LibraryFilters } from '../logic/library';
@@ -437,6 +438,18 @@ export class TauriSource implements AppSource {
 
   blunderShield(limit: number): Promise<ShieldDrill[]> {
     return call('blunder_shield', { limit });
+  }
+
+  recordTrainingResult(result: TrainingResult): Promise<boolean> {
+    return call('record_training_result', { result });
+  }
+
+  importTrainingBaseline(section: TrainingSection, baseline: TrainingBaseline): Promise<boolean> {
+    return call('import_training_baseline', { section, baseline });
+  }
+
+  trainingTotals(section: TrainingSection): Promise<TrainingTotals> {
+    return call('training_totals', { section });
   }
 
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]> {

@@ -1,3 +1,4 @@
+import { connectTrainingResults } from '../data/trainingResults';
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, withoutReplayFlag, type Route, type RouteName } from '../logic/router';
@@ -198,6 +199,7 @@ export class Shell {
     this.bindNav();
     this.host.addEventListener('click', this.installEngine);
     void this.installer.load();
+    connectTrainingResults(this.source).catch((error: unknown) => console.warn('Training results: archive unavailable', error));
     onLocaleChange(() => {
       document.title = t('title.page', { page: t(TITLES[this.route.name]) });
       this.host.querySelector('#nav')!.setAttribute('aria-label', t('nav.main'));

@@ -1,6 +1,7 @@
 import { t as tr, tn } from '../../../i18n';
 import { playUci } from '../../../data/chessutil';
 import { spansToText } from '../../../data/coachGen';
+import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingResult } from '../../../data/trainingResults';
 import type { ShieldDrill } from '../../../data/puzzleTypes';
 import { markShieldPlayed } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
@@ -10,6 +11,7 @@ import type { TrainSectionDeps } from '../registry';
 export function mountBlunderShield(host: HTMLElement, deps: TrainSectionDeps): () => void {
   const view = new ShieldView(host, deps);
   void view.load();
+  void view.loadTotals();
   return () => view.dispose();
 }
 
@@ -18,6 +20,7 @@ class ShieldView {
   private index = 0;
   private streak = 0;
   private seconds = 15;
+  private totals = emptyTotals();
   private deadline = 0;
   private choices: string[] = [];
   private board?: PracticeBoard;
@@ -56,6 +59,37 @@ class ShieldView {
     }
   }
 
+  async loadTotals(): Promise<void> {
+    try {
+      const totals = await loadTrainingTotals(this.deps.source, 'blunder_shield');
+      if (this.disposed) return;
+      this.totals = totals;
+      const line = this.host.querySelector<HTMLElement>('[data-shield-totals]');
+      if (line) line.textContent = this.totalsText();
+    } catch (error) {
+      console.warn('Training results: archive unavailable', error);
+      if (!this.disposed) this.deps.toast(tr('training.results.couldNotLoad'));
+    }
+  }
+
+  private totalsText(): string {
+    const { completed, solved } = this.totals;
+    return completed > 0 ? tn('training.results.shieldTotals', completed, { value: Math.round((100 * solved) / completed) }) : '';
+  }
+
+  private save(drill: ShieldDrill, solved: boolean, elapsed: number): void {
+    const result: TrainingResult = {
+      id: crypto.randomUUID(), section: 'blunder_shield', drill_id: `game:${drill.game_id}:shield:${drill.ply}`,
+      game_id: drill.game_id, ply: drill.ply, solved, score: null, elapsed_ms: Math.round(elapsed),
+      details: { limit_ms: this.seconds * 1000 }, finished_at: Date.now(),
+    };
+    this.totals = addResult(this.totals, result);
+    recordTraining(this.deps.source, result).catch((error: unknown) => {
+      console.warn('Training results: not saved', error);
+      this.deps.toast(tr('training.results.notSaved'));
+    });
+  }
+
   private home(message = '', retry = false): void {
     this.board?.dispose();
     this.board = undefined;
@@ -64,6 +98,7 @@ class ShieldView {
         <h2>${tr('training.blunderShield.blunderShield')}</h2><p>${tr('training.blunderShield.oneMoveLedToTroubleIn')}</p></div></header>
       <div class="practice-panel">${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}
         ${retry ? `<button class="chip-btn" data-action="retry">${tr('insights.tryAgain')}</button>` : ''}
+        <p class="practice-muted" data-shield-totals>${this.totalsText()}</p>
         ${this.drills.length ? `<h3>${tr('training.blunderShield.timePerPosition')}</h3><div class="drill-actions">
           ${[10, 15, 20].map((s) => `<button class="chip-btn" data-action="time" data-value="${s}" aria-pressed="${s === this.seconds}">${tr('training.blunderShield.seconds', { value: s })}</button>`).join('')}
           </div><div class="drill-actions"><button class="btn-primary" data-action="start">${tr('training.blunderShield.startS', { value: this.seconds })}</button>
@@ -142,6 +177,7 @@ class ShieldView {
     const correct = remaining > 0 && choice === drill.safe;
     this.streak = correct ? this.streak + 1 : 0;
     markShieldPlayed();
+    this.save(drill, correct, this.seconds * 1000 - remaining);
     this.host.querySelector<HTMLElement>('[data-streak]')!.textContent = tr('training.blunderShield.streak', { value: this.streak });
     const trap = playUci(drill.fen, drill.trap)!;
     const safe = playUci(drill.fen, drill.safe)!;
