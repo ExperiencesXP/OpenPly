@@ -314,6 +314,9 @@ pub struct MoveFacts {
     pub king_move: bool,
     /// Another legal king move exists besides the move being graded.
     pub other_king_reply: bool,
+    /// The move answers a check with the only legal king move. False when unknown, which
+    /// `!other_king_reply` cannot tell apart.
+    pub only_king_move: bool,
     /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
     pub delivers_mate: bool,
     pub in_book: bool,
@@ -702,11 +705,13 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
 ///   gave away at least [`GREAT_PUNISH_MIN_GIFT_EP`], reaching an advantage. A close runner-up does
 ///   not make the find less critical in chess.com's labels.
 ///
-/// Recaptures, captures that simply win material, routine check evasions and decided positions with
-/// a playable alternative are never Great. See `docs/review-spec.md` section 3.7.
+/// Recaptures, captures that simply win material, delivered checkmate, the king's only legal step
+/// out of check, routine check evasions and decided positions with a playable alternative are never
+/// Great. See `docs/review-spec.md` section 3.7.
 fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     let eligible = facts.is_engine_best
         && !facts.delivers_mate
+        && !facts.only_king_move
         && loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
@@ -838,6 +843,7 @@ mod tests {
             in_check: false,
             king_move: false,
             other_king_reply: false,
+            only_king_move: false,
             delivers_mate: false,
             in_book: false,
             is_engine_best: false,
@@ -868,6 +874,7 @@ mod tests {
             in_check: true,
             king_move,
             other_king_reply,
+            only_king_move: king_move && !other_king_reply,
             is_engine_best: true,
             engine_choice: true,
             ep_second_best: Some(0.4),
@@ -881,11 +888,32 @@ mod tests {
             })
         };
 
-        // With few replies one king square is no veto: the losing block was a choice too.
-        let sole_escape = reply(2, true, false);
-        assert_eq!(class(&sole_escape), MoveClass::Great);
-        // The same move among many blocks is routine, and so is one whose alternatives are unknown.
-        assert_eq!(class(&reply(4, true, false)), MoveClass::Best);
+        // The king's only step is no find, however few or many blocks there are and however won the
+        // position is.
+        for legal_moves in [2, 3, 4, 8] {
+            let sole_escape = reply(legal_moves, true, false);
+            assert_eq!(class(&sole_escape), MoveClass::Best);
+            let won = MoveFacts {
+                ep_before: 0.99,
+                ep_after: 0.99,
+                ..sole_escape
+            };
+            assert_eq!(class(&won), MoveClass::Best);
+        }
+        // With few replies a second king square makes it a choice, and an unknown one is no veto.
+        let few = reply(2, true, true);
+        assert_eq!(class(&few), MoveClass::Great);
+        let unknown_squares = MoveFacts {
+            only_king_move: false,
+            ..reply(2, true, false)
+        };
+        assert_eq!(class(&unknown_squares), MoveClass::Great);
+        // Among many replies the alternative has to be known.
+        let unknown_squares = MoveFacts {
+            legal_moves: 4,
+            ..unknown_squares
+        };
+        assert_eq!(class(&unknown_squares), MoveClass::Best);
         // Another king move lifts that, for a king step and for a block alike.
         let (step, block) = (reply(4, true, true), reply(4, false, true));
         assert_eq!(class(&step), MoveClass::Great);
@@ -897,11 +925,11 @@ mod tests {
             assert_eq!(with_gap(facts, 0.20 + EDGE_EPS / 2.0), MoveClass::Best);
             assert_eq!(with_gap(facts, 0.20 + 1e-6), MoveClass::Great);
         }
-        // A sole escape with few replies keeps the ordinary 0.10, inclusive of the slack.
+        // With few replies the ordinary 0.10 applies, inclusive of the slack.
         let level = MoveFacts {
             ep_before: 0.6,
             ep_after: 0.6,
-            ..sole_escape.clone()
+            ..few.clone()
         };
         assert_eq!(with_gap(&level, 0.10), MoveClass::Great);
         assert_eq!(with_gap(&level, 0.10 - EDGE_EPS / 2.0), MoveClass::Great);
@@ -913,9 +941,9 @@ mod tests {
             ..facts.clone()
         };
         assert_eq!(class(&tied(&step)), MoveClass::Best);
-        assert_eq!(class(&tied(&sole_escape)), MoveClass::Great);
+        assert_eq!(class(&tied(&few)), MoveClass::Great);
 
-        for facts in [&sole_escape, &step, &block] {
+        for facts in [&few, &step, &block] {
             let unknown_second = MoveFacts {
                 ep_second_best: None,
                 ..facts.clone()

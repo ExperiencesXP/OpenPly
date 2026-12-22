@@ -123,6 +123,7 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         legal_moves: 30,
         in_check: false,
         other_king_reply: false,
+        only_king_move: false,
         delivers_mate: false,
         king_move: false,
         in_book: false,

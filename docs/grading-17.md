@@ -50,6 +50,23 @@ how precisely we can estimate the gain in other games.
 Run `python tools/openply-parity/tools/great_best.py --heldout --changes changes.csv`
 for the 191-game regression, or omit `--heldout` for development games.
 
+## The king's only legal move
+
+The rule above still left Great open to a king with a single legal square when fewer than
+four replies were legal, or from 0.90 EP. In the 611 public games in this repository the
+king's only legal move was played out of check 228 times with a block or capture also legal.
+Chess.com calls none of them Great: 165 are Best and 63 are weaker classes. Grading 17
+called 22 of them Great, all labeled Best (16 in development games, six on the benchmark).
+By contrast, 121 of 1,704 king moves with a second legal square are labeled Great.
+
+Such a move is therefore never Great, whatever the evaluation or the number of replies.
+On the benchmark this corrects six labels and breaks none, for an expected 10,211 of 14,904.
+Great precision rises from 69.8% to 70.5% and F1 from 67.4% to 67.8%.
+
+These games suggested the rule, so the figures are in-sample and need a check on fresh games.
+They come from a separate replay of the frozen lines that matched all 885 comparable in-check
+and mating predictions of the committed baseline.
+
 ## When the best move ends the game
 
 After the check-evasion change, the benchmark had 204 Great moves graded Best
@@ -100,5 +117,5 @@ but lost five correct Great labels and failed both fresh checks. We dropped it.
 
 To isolate checkmate in the replay CSV, compare `evasion` with `refined`.
 Exact benchmark matches rise from 10,199 to 10,205 of 14,904. Great F1 rises
-from 67.13% to 67.44%. The remaining 379 Great/Best disagreements include
+from 67.13% to 67.44%. Before the only-king-move rule, the remaining 379 Great/Best disagreements include
 204 missed Greats and 175 extra Greats.

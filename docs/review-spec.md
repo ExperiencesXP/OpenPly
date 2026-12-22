@@ -94,7 +94,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Class | Glyph | Colour | Criterion (EP = expected points, 0..1, mover's view) | Retry | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
-| Great | `!` | `#749BBF` | The engine's first choice or a tie with it (§3.9) **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Excludes delivered checkmate and recaptures. Not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion (see the [grading-17 exception](grading-17.md)), and not a decided position (>0.90 EP) whose second-best keeps the win (>0.83 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
+| Great | `!` | `#749BBF` | The engine's first choice or a tie with it (§3.9) **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Excludes delivered checkmate, the king's only legal move out of check and recaptures. Not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion (see the [grading-17 exception](grading-17.md)), and not a decided position (>0.90 EP) whose second-best keeps the win (>0.83 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
 | Best | star | `#81B64C` | The engine's first choice, or a tie with it on raw scores (§3.9). | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise the search after the move. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
@@ -426,6 +426,11 @@ calling it Great.
 | ...or when it wins this much | `beginner_find_gain` | 5 |
 
 Above 0.90 EP, a king step out of check with fewer than four legal moves is Best.
+
+**Great in grading-17.** Below 0.90 EP, an evasion with at least four legal replies can be Great when
+it is the engine's first choice, another king move is legal and the runner-up loses more than
+`great_check_save_gap_ep` (0.20). The king's only legal move out of check and delivered checkmate are
+never Great. See the [report](grading-17.md).
 
 **Brilliant (grading-6, superseded by §3.6).** Always the engine's move, never below −17 cp: the not-worse floor is EP 0.46, a strict
 test (the earlier "or not in the losing band" alternative let 0.35 through). A quarter of chess.com's

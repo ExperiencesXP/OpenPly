@@ -38,9 +38,14 @@ struct Facts {
     #[serde(default)]
     other_king_reply: bool,
     #[serde(default)]
+    only_king_move: bool,
+    #[serde(default)]
     delivers_mate: bool,
     in_book: bool,
     is_engine_best: bool,
+    /// The engine's literal first choice. Absent means the same as `is_engine_best`.
+    #[serde(default)]
+    engine_choice: Option<bool>,
     ep_before: f64,
     ep_after: f64,
     ep_second_best: Option<f64>,
@@ -66,10 +71,11 @@ impl From<Facts> for MoveFacts {
             in_check: facts.in_check,
             king_move: facts.king_move,
             other_king_reply: facts.other_king_reply,
+            only_king_move: facts.only_king_move,
             delivers_mate: facts.delivers_mate,
             in_book: facts.in_book,
             is_engine_best: facts.is_engine_best,
-            engine_choice: facts.is_engine_best,
+            engine_choice: facts.engine_choice.unwrap_or(facts.is_engine_best),
             mate_change: openply_analysis::grade::MateChange::None,
             tie_refused: false,
             ep_before: facts.ep_before,

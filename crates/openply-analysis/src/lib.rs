@@ -96,8 +96,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// 0.05, a piece shed in a lost position is a Mistake even when the curve prices it at nothing, the
 /// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
 /// no longer sets a least loss for the moves outside it (docs/grading-16.md).
-/// `-17`: distinguish critical check evasions from the only legal king move. Exclude delivered
-/// checkmate from Great.
+/// `-17`: a critical check evasion can be Great. The only legal king move and delivered checkmate
+/// cannot.
 pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -116,6 +116,7 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
         "Critical replies and checkmate",
         &[
             "A reply to check can earn Great when another legal king move exists and every alternative gives up more than 20 percentage points of expected score.",
+            "Moving the king out of check no longer earns Great when it had only one legal square.",
             "Delivering checkmate no longer earns Great. Finding the move that sets up mate still can.",
         ],
     ),
@@ -545,6 +546,7 @@ pub fn grade_game_observed(
             in_check: item.in_check,
             king_move: item.king_move,
             other_king_reply: item.other_king_reply,
+            only_king_move: item.in_check && item.king_move && !item.other_king_reply,
             delivers_mate: after.is_checkmate(),
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
@@ -853,9 +855,11 @@ fn counterfactual_class(
     let (sacrificed_material, refuted_sacrifice, decoy) =
         sacrifice_facts(position, previous, mv, &line.pv, true);
     let replies = position.legal_moves();
+    let other_king_reply =
+        position.is_check() && replies.iter().any(|m| m.role() == Role::King && *m != mv);
     let facts = grade::MoveFacts {
-        other_king_reply: position.is_check()
-            && replies.iter().any(|m| m.role() == Role::King && *m != mv),
+        other_king_reply,
+        only_king_move: position.is_check() && mv.role() == Role::King && !other_king_reply,
         legal_moves: u32::try_from(replies.len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
         king_move: mv.role() == Role::King,
@@ -1687,11 +1691,24 @@ mod tests {
     }
 
     #[test]
-    fn a_sole_king_escape_that_alone_saves_the_game_is_still_great() {
-        // The king has one square, but Re1 is legal too and loses the rook. Finding Kg2 is a
-        // choice, so the lack of a second king move must not veto Great by itself.
+    fn a_sole_king_escape_is_best_even_when_it_alone_saves_the_game() {
+        // Re1 is legal too and loses the rook, but Kg2 is the king's only square. None of the 228
+        // such moves in the public games is labelled Great (docs/grading-17.md).
         let analysis = one_move_analysis(
             "8/7k/8/4R3/8/8/5P1P/3q2K1 w - - 0 1",
+            "Kg2",
+            "g1g2",
+            "e5e1",
+            "d1d5",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Best);
+    }
+
+    #[test]
+    fn a_king_step_with_a_second_square_and_few_replies_can_be_great() {
+        // The same check without the h2 pawn: Kg2 and Kh2 are both legal.
+        let analysis = one_move_analysis(
+            "8/7k/8/4R3/8/8/5P2/3q2K1 w - - 0 1",
             "Kg2",
             "g1g2",
             "e5e1",

@@ -72,9 +72,10 @@ fn main() {
         assert_eq!(labels.len(), analysis.plies.len());
         for p in &analysis.plies {
             let i = usize::from(p.ply);
-            // Switch off both changes for the grading-16 comparisons.
+            // Switch off every grading-17 change for the grading-16 comparisons.
             let mut original = facts[i - 1].clone();
             original.other_king_reply = false;
+            original.only_king_move = false;
             original.delivers_mate = false;
             let f = &original;
             let classify = |save, conversion| {
@@ -93,7 +94,7 @@ fn main() {
             } else {
                 baseline
             };
-            if !facts[i - 1].delivers_mate {
+            if !facts[i - 1].delivers_mate && !facts[i - 1].only_king_move {
                 assert_eq!(p.class, evasion);
             }
             println!(
