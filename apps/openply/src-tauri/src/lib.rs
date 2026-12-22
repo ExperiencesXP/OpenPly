@@ -388,6 +388,7 @@ pub fn run() {
             ipc::review_cloud_eval,
             ipc::mark_local_only_positions,
             ipc::game_is_local_only,
+            ipc::position_is_local_only,
             ipc::cloud_eval_fen,
             ipc::review_threat,
             ipc::explain_candidate_move,

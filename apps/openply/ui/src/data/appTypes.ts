@@ -591,6 +591,8 @@ export interface AppSource extends ReviewSource {
   markLocalOnlyPositions?(fens: string[]): Promise<void>;
   /** Whether an archived game is screenshot-derived. Desktop command: `game_is_local_only`. */
   gameIsLocalOnly?(gameId: string): Promise<boolean>;
+  /** Whether this position, reached in `gameId` if given, came from a screenshot. */
+  positionIsLocalOnly?(fen: string, gameId?: string | null): Promise<boolean>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
 

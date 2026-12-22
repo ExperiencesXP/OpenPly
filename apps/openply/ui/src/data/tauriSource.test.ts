@@ -100,4 +100,5 @@ it('names the source game on every online position lookup, and records handoffs'
   expect(await sent(source.reviewTablebase('f', 'g'))).toEqual(['review_tablebase', { fen: 'f', game_id: 'g' }]);
   expect(await sent(source.markLocalOnlyPositions(['f']))).toEqual(['mark_local_only_positions', { fens: ['f'] }]);
   expect(await sent(source.gameIsLocalOnly('g'))).toEqual(['game_is_local_only', { game_id: 'g' }]);
+  expect(await sent(source.positionIsLocalOnly('f'))).toEqual(['position_is_local_only', { fen: 'f', game_id: null }]);
 });

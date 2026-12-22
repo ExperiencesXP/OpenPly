@@ -48,7 +48,8 @@ A game keeps its own answer: a public game that reaches the same position can st
 A position with no saved game behind it cannot be told apart from the screenshot, so it is refused
 when the pieces and side to move match a recorded one, whatever castling rights or move number it
 has. This includes a new analysis board, a FEN typed into Practice, and a side line of a public
-game that was never played. The standard starting position is never recorded.
+game that was never played. The standard starting position is never recorded. A board opened on a
+recorded position stays local for the moves you then play on it.
 
 Not covered:
 

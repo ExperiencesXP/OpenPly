@@ -323,7 +323,6 @@ export class AnalysisView {
         this.lastRoutePosition = position;
         if (route.sourceGameId) {
           this.sourceGame = { gameId: route.sourceGameId, ply: route.sourcePly };
-          void this.inheritProvenance(route.sourceGameId);
         }
       } else if (!tree) {
         this.deps.toast(tr('boardView.analysis.thatPositionIsNotAValid'));
@@ -400,16 +399,22 @@ export class AnalysisView {
     this.stabilityPanel?.clear();
     this.stabilityMarks = new Map();
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    if (!localOnly) void this.inheritProvenance();
   }
 
   /* -------------------------------------------------------------- provenance */
 
-  /** A board opened from a screenshot-derived game keeps that restriction. */
-  private async inheritProvenance(gameId: string): Promise<void> {
+  /**
+   * A board opened from a screenshot-derived game or position keeps that restriction, including
+   * for the moves then played on it, which the archive has never seen.
+   */
+  private async inheritProvenance(): Promise<void> {
     const tree = this.tree;
+    await Promise.resolve(); // The caller names the source game after `reset`.
+    if (tree !== this.tree) return;
     let local: boolean;
     try {
-      local = await this.deps.source.gameIsLocalOnly?.(gameId) ?? false;
+      local = await this.deps.source.positionIsLocalOnly?.(tree.root.fen, this.sourceGame?.gameId ?? null) ?? false;
     } catch {
       local = true;
     }
@@ -598,7 +603,8 @@ export class AnalysisView {
           this.$('anLoadError').textContent = tr('boardView.analysis.couldNotReadAFENOr');
           return;
         }
-        this.reset(tree);
+        // An exported screenshot game says so in its header.
+        this.reset(tree, text.includes('[OpenPlyLocalOnly "1"]'));
         this.$('anLoad').hidden = true;
         break;
       }
@@ -754,7 +760,6 @@ export class AnalysisView {
     this.sourceGame = study.sourceGame;
     (this.$('anStudyName') as HTMLInputElement).value = study.name;
     this.render();
-    if (study.sourceGame) void this.inheritProvenance(study.sourceGame.gameId);
   }
 
   private async saveStudy(): Promise<void> {

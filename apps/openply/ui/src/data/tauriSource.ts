@@ -737,6 +737,10 @@ export class TauriSource implements AppSource {
     return call<boolean>('game_is_local_only', { game_id: gameId });
   }
 
+  positionIsLocalOnly(fen: string, gameId?: string | null): Promise<boolean> {
+    return call<boolean>('position_is_local_only', { fen, game_id: gameId ?? null });
+  }
+
   async reviewFindPosition(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult> {
     return call<PositionLookupResult>('review_find_position', {
       fen,

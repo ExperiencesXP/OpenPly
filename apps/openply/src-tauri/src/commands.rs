@@ -654,6 +654,14 @@ impl Backend {
         Ok(lock(&self.archive).is_local_only_game(id)?)
     }
 
+    pub fn position_is_local_only(
+        &self,
+        game_id: Option<&str>,
+        fen: &str,
+    ) -> Result<bool, AppError> {
+        Ok(lock(&self.archive).position_is_local_only(game_id, fen)?)
+    }
+
     pub fn count_games(&self, query: GameQuery) -> Result<u64, AppError> {
         Ok(lock(&self.archive).count_games(&query)?)
     }

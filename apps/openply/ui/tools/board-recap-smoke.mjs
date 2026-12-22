@@ -88,6 +88,12 @@ try {
       window.marked.push(fens);
     };
     source.gameIsLocalOnly = async id => id === 'shot';
+    window.recorded = [];
+    source.positionIsLocalOnly = async (at, id) => id === 'shot' || (!id && window.recorded.includes(at));
+    window.lookedUp = [];
+    source.cloudEvalFen = async at => { window.lookedUp.push(at); return null; };
+    const { store } = window.openply.review;
+    store.set({ settings: { ...store.state.settings, cloud_evals: true } });
     const explorer = source.openingExplorer.bind(source);
     source.openingExplorer = (database, at, gameId) => {
       window.explored.push(gameId);
@@ -126,6 +132,26 @@ try {
   await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
   await practise();
   assert.equal((await marked()).length, 2);
+
+  // A recorded position opened with no source game: the moves played from it are not looked up
+  // either, although the archive has never seen them.
+  const bare = '4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1';
+  await page.evaluate(at => { window.recorded.push(at); }, bare);
+  await page.goto(`${base}#/analysis?fen=${encodeURIComponent(bare)}`);
+  await page.waitForFunction(at => document.querySelector('#anFen')?.value === at, bare);
+  await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
+  const before = await page.evaluate(() => [window.lookedUp.length, window.explored.length]);
+  const box = await page.locator('#anBoard cg-board').boundingBox();
+  const square = (file, rank) =>
+    page.mouse.click(box.x + (file + 0.5) * box.width / 8, box.y + (8.5 - rank) * box.height / 8);
+  await square(3, 2); // Rd2xd5
+  await square(3, 5);
+  await page.waitForFunction(at => document.querySelector('#anFen')?.value !== at, bare);
+  await page.fill('#anCoachChat .cc-input', 'Bare position question');
+  await page.click('#anCoachChat [type=submit]');
+  await page.waitForFunction(() => window.asked.at(-1)?.question === 'Bare position question');
+  assert.equal(await page.evaluate(() => window.asked.at(-1).localOnly), true);
+  assert.deepEqual(await page.evaluate(() => [window.lookedUp.length, window.explored.length]), before);
 
   await page.goto(base + '#/import');
   await page.locator('#impText').focus();

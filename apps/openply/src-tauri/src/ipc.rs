@@ -139,6 +139,19 @@ pub async fn game_is_local_only(state: Shared<'_>, game_id: String) -> Result<bo
     .await
 }
 
+/// Asked when a board is loaded, so that the moves played on it keep the restriction.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn position_is_local_only(
+    state: Shared<'_>,
+    fen: String,
+    game_id: Option<String>,
+) -> Result<bool, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.position_is_local_only(game_id.as_deref(), &fen)
+    })
+    .await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn review_threat(
     state: Shared<'_>,
