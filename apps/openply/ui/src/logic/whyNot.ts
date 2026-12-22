@@ -4,7 +4,7 @@ import { playUci } from '../data/chessutil';
 import type { Arrow, CoachNote, ReviewBundle, Score, Span } from '../data/types';
 import { parseCandidateMove } from './decisionJournal';
 import { scoreToEp } from './evalmath';
-import { classPoints, lossBand, sameScore } from './grading';
+import { classPoints, lossBand, tiesForBest } from './grading';
 import { clampPly } from './nav';
 import { expandThreatLine } from './threat';
 
@@ -199,8 +199,9 @@ export function fallbackCandidateExplanation(
   const isBest = best?.uci === uci;
   const grading = bundle.analysis.grading;
   const rating = candidate.move.color === 'w' ? grading.white_rating : grading.black_rating;
-  const classLoss = best ? Math.max(0, classPoints(best.score, rating) - classPoints(line.score, rating)) : 0;
-  const cls = isBest || (best && sameScore(best.score, line.score)) ? 'best' : lossBand(classLoss);
+  const classBefore = classPoints((best ?? line).score, rating);
+  const classLoss = Math.max(0, classBefore - classPoints(line.score, rating));
+  const cls = isBest || (best && tiesForBest(best.score, line.score, true)) ? 'best' : lossBand(classLoss);
   const playedUci = playedMove?.uci ?? playedAnalysis?.uci ?? null;
   const isPlayed = playedUci === uci;
   const playedEp = isPlayed ? candEp : playedAnalysis ? playedAnalysis.ep_after : null;

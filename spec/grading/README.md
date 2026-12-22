@@ -10,7 +10,8 @@ repository imports the other.
 | `plain-bands.json` | Shared mover ratings, centipawn scores and plain bands for Review, Why Not and Your Mistakes. |
 | `short-game.json` | The whole `grade_game` pipeline: a real miniature with hand-built multi-PV evaluations, expected classes, expected points, accuracies, estimates, phases and clocks. |
 | `real-brilliant-cases.json` | Real chess.com Brilliant labels and their stored multi-PV evals; currently the ignored-danger 17...Bg5 case. |
-| `mate-rules.json` | Raw score before and after → class, for every forced-mate transition. Review (Rust) and Your Mistakes (TypeScript) both run it. |
+| `mate-rules.json` | Raw Stockfish score before and after → class, for every forced-mate transition. Review (Rust) and Your Mistakes (TypeScript) both run it. |
+| `obf-dev-subset-games.json.gz`, `obf-dev-more-games.json.gz` | Development games with Chess.com labels and frozen Stockfish 18 lines, for choosing rules. Never the held-out games. The second is rebuilt with `tools/openply-parity/tools/dev_games.py`. |
 | `mating-sacrifices.json` | Two real development positions with multiple winning mate lines. One rook sacrifice is fastest and the other ties for fastest. |
 
 ## Rules the fixtures encode
@@ -71,7 +72,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-15` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-16` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -112,8 +113,8 @@ interface has no evidence of a second mate.
   square. The first choice tolerates disagreement between searches. Other moves must lose at
   most 0.05 classification EP with no mate transition. All need at least 0.46 EP after.
 - Exclude a decisive alternative even for a decoy. Use PV2 for the first choice and PV1 otherwise,
-  falling back to PV1 when there is only one line. The limit is the lower of 0.95 EP and the
-  rating-conditioned value of +900 cp.
+  falling back to PV1 when there is only one line. The limit is the rating-conditioned value of
+  +900 cp (until `-16` also 0.95 EP).
 - Declined decoys such as **8.Bxf7+** stay Best when declining the offer immediately ends the
   idea; accepted decoys can still qualify. **13.Bf7+** is Best because 13.Nb5 also wins by a queen.
   The quoted labels remain unchanged. **17...Bg5** still earns Brilliant and **10.e5** stays Excellent.

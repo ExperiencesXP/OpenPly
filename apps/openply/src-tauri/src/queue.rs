@@ -2582,7 +2582,9 @@ mod tests {
         harness.queue.request(&id, Maximum);
         wait_for(AnalysisPhase::Running, &harness.sink).await;
         assert!(harness.queue.cancel(&id));
-        wait_for(AnalysisPhase::Cancelled, &harness.sink).await;
+        // One report from the request, one from the worker. The worker frees the queue just before
+        // it sends its own, so an idle queue alone does not mean the report has arrived.
+        wait_for_n(AnalysisPhase::Cancelled, 2, &harness.sink).await;
         harness.idle().await;
         assert_eq!(lock(&harness.state).active(), None);
         let events = harness.sink.events();

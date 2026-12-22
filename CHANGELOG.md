@@ -27,6 +27,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   whose checksums carry a valid signature for that release's tag.
 
 ### Changed
+- **Move grading (`openply-grading-16`):** On 191 held-out games agreement with Chess.com rises from
+  63.7% to 68.4%, with 74% of its Blunders found instead of 63%. Moves are graded on Chess.com's own
+  curve and scale, both measured from its reviews. Moves the engine rates as good as its first choice
+  are Best, and Book covers 21,535 more positions from tournament games. A move that transposes back
+  into theory is graded on its merits, and the next one is Book again. Games between players below
+  1500 do not clearly gain. See the [report](docs/grading-16.md).
 - **Credentials in the OS keychain:** The Coach AI API key, the updater's GitHub token and the
   Lichess explorer token are kept in the system credential store (Keychain on macOS, Credential
   Manager on Windows, the Secret Service on Linux) instead of the archive. Saved values move there

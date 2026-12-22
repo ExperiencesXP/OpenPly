@@ -607,19 +607,21 @@ fn build_rated_candidate_explanation(
     };
     // Display and comparison text keep the Lichess curve. Grade and refutation use Review's curve.
     let tuning = openply_analysis::GradeTuning::default();
-    let class_loss = best_line.as_ref().map_or(0.0, |line| {
-        (tuning.expected_points(line.score, rating)
-            - tuning.expected_points(candidate_score, rating))
-        .max(0.0)
+    let class_before = tuning.expected_points(
+        best_line
+            .as_ref()
+            .map_or(candidate_score, |line| line.score),
+        rating,
+    );
+    let class_loss = (class_before - tuning.expected_points(candidate_score, rating)).max(0.0);
+    // A tie can earn Best. Only the literal top move gets the arrow.
+    let tied = before.is_some_and(|root| {
+        openply_analysis::ties_for_best(root, &candidate_uci, candidate_score, &tuning)
+    }) && best_line.as_ref().is_some_and(|line| {
+        openply_analysis::grade::mate_change(line.score, candidate_score)
+            == openply_analysis::grade::MateChange::None
     });
-    // A same-search tie can earn Best. Only the literal top move gets the arrow.
-    let tied = before
-        .is_some_and(|root| openply_analysis::scored_identically(root, &candidate_uci))
-        && best_line.as_ref().is_some_and(|line| {
-            openply_analysis::grade::mate_change(line.score, candidate_score)
-                == openply_analysis::grade::MateChange::None
-        });
-    let class = openply_analysis::grade::loss_band(class_loss, is_best || tied);
+    let class = openply_analysis::grade::loss_band_with(class_loss, is_best || tied, &tuning);
 
     let reply: Vec<String> = reply.into_iter().take(REFUTATION_PLIES).collect();
     let motifs_created = motif_ids(&openply_coach::motifs::detect(
@@ -2139,31 +2141,36 @@ mod candidate_tests {
         .unwrap();
         assert_eq!(report.source, "cache");
         assert_eq!(report.candidate.score, Some(Score::Cp(25)));
-        assert_eq!(report.class, MoveClass::Excellent);
+        assert_eq!(report.class, MoveClass::Best, "5 cp behind e4");
         assert_eq!(report.refutation.unwrap().ucis, ["d2d4", "d7d5"]);
         assert!(spans_text(&report.note.why).contains("reasonable alternative"));
     }
 
     #[test]
-    fn a_near_tie_in_both_searches_stays_excellent() {
+    fn a_near_tie_is_best_only_when_both_searches_agree() {
         let before = start_before(); // e4 +30, d4 +25
-        let after = eval(
-            "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
-            vec![line("d7d5", Score::Cp(-22), &["d7d5"])],
-        );
-        let report = build_candidate_explanation(
-            START_FEN,
-            None,
-            "d2d4",
-            Some(&before),
-            Some(&after),
-            None,
-            14,
-        )
-        .unwrap();
-        assert_eq!(report.class, MoveClass::Excellent);
+        let grade = |reply: i32| {
+            let after = eval(
+                "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+                vec![line("d7d5", Score::Cp(reply), &["d7d5"])],
+            );
+            build_candidate_explanation(
+                START_FEN,
+                None,
+                "d2d4",
+                Some(&before),
+                Some(&after),
+                None,
+                14,
+            )
+            .unwrap()
+        };
+        let report = grade(-22);
+        assert_eq!(report.class, MoveClass::Best);
+        // Only the engine's own first choice is called that.
         assert!(!report.is_best);
         assert_eq!(report.best.unwrap().uci, "e2e4");
+        assert_eq!(grade(-18).class, MoveClass::Excellent);
     }
 
     #[test]

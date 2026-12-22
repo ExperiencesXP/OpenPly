@@ -4,7 +4,7 @@ import mateRules from '../../../../../spec/grading/mate-rules.json';
 import bands from '../../../../../spec/grading/plain-bands.json';
 import { FixtureSource } from '../data/fixtureSource';
 import type { GameAnalysis, PlyPosition, Score } from '../data/types';
-import { classPoints } from './grading';
+import { classPoints, tiesForBest } from './grading';
 import { fallbackCandidateExplanation } from './whyNot';
 import { accepts, asDrill, grade, lossBand, playDrill, readTarget, saveTarget } from './mistakeDrills';
 import { retryPuzzle, startPuzzle } from './puzzles';
@@ -74,15 +74,16 @@ describe('Your mistakes', () => {
     expect(result.played[0]?.cls).toBe('good');
   });
 
-  it('grades an unlisted move no better than the worst retained line, as Review does', async () => {
+  it('grades an unlisted move on the search after it, as Review does', async () => {
     const backend = source();
     const bundle = await backend.getBundle();
     bundle.analysis.plies[0]!.ep_loss = 0.1;
     bundle.positions[0]!.lines[1]!.score = cp(-130);
     backend.analysePosition.mockResolvedValue({ lines: [{ score: cp(20) }] });
     const retry = await playDrill(state, 'a2a3', 'improve', backend);
-    expect(retry.played[0]?.cls).toBe('blunder');
-    expect(retry.status).toBe('failed');
+    // The engine kept a worse line, but that says nothing about a move it did not list.
+    expect(retry.played[0]?.cls).toBe('good');
+    expect(retry.status).toBe('solved');
   });
 
   it('follows the forced-mate table Review uses', () => {
@@ -90,6 +91,15 @@ describe('Your mistakes', () => {
       const [a, b] = [classPoints(before, null), classPoints(after, null)];
       expect(grade(before, after, Math.max(0, a - b), b), JSON.stringify({ before, after })).toBe(expected);
     }
+  });
+
+  it('ties for Best within 10 cp of the first choice in the same search only', () => {
+    expect(tiesForBest(cp(30), cp(20), true)).toBe(true);
+    expect(tiesForBest(cp(30), cp(19), true)).toBe(false);
+    expect(tiesForBest(cp(30), cp(30), false)).toBe(true);
+    expect(tiesForBest(cp(30), cp(29), false)).toBe(false);
+    expect(tiesForBest({ kind: 'mate', value: 3 }, { kind: 'mate', value: 4 }, true)).toBe(false);
+    expect(tiesForBest({ kind: 'mate', value: 3 }, { kind: 'mate', value: 3 }, true)).toBe(true);
   });
 
   it('retains the retry mate rule while Why Not shows the plain loss band', async () => {
@@ -101,7 +111,7 @@ describe('Your mistakes', () => {
     const review = { ...await new FixtureSource().getBundle('game-1'), ...bundle };
     const why = fallbackCandidateExplanation(review, 1, 'd2d4');
     const drill = await playDrill(state, 'd2d4', 'improve', backend);
-    expect(why?.class).toBe('good');
+    expect(why?.class).toBe('excellent');
     expect(drill.played[0]?.cls).toBe('mistake');
   });
 
@@ -118,7 +128,7 @@ describe('Your mistakes', () => {
   });
 
   it('keeps inclusive review loss boundaries', () => {
-    expect([0.60 - 0.58, 0.05, 0.10, 0.20, 0.201].map(lossBand))
+    expect([0.60 - 0.58, 0.05, 0.10, 0.20, 0.201].map(loss => lossBand(loss)))
       .toEqual(['excellent', 'good', 'inaccuracy', 'mistake', 'blunder']);
   });
 

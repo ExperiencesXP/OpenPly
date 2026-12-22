@@ -30,6 +30,7 @@
 
 pub mod accuracy;
 pub mod book;
+pub mod chesscom;
 pub mod clock;
 pub mod grade;
 pub mod material;
@@ -88,7 +89,13 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// shed in a lost position is a Mistake; forced mates follow a fixed table; Great can punish a
 /// mistake; Miss needs no minimum give-back; Book follows transpositions; the graded loss comes
 /// from one search and the rating slope is 0.035 (docs/grading-15-weak-classes.md).
-pub const RULES_VERSION: &str = "openply-grading-15";
+/// `-16`: the EP curve and the conversion to Chess.com's centipawns are measured from its own
+/// evaluations and labels (`chesscom`), near-equal engine choices are Best, Book adds positions
+/// tournament games often reach and needs the position before the move too, the rating slope is
+/// 0.05, a piece shed in a lost position is a Mistake even when the curve prices it at nothing, the
+/// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
+/// no longer sets a least loss for the moves outside it (docs/grading-16.md).
+pub const RULES_VERSION: &str = "openply-grading-16";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -100,6 +107,18 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        16,
+        "openply-grading-16",
+        "Chess.com's own scale",
+        &[
+            "Evaluations are converted to the ones Chess.com shows and graded on its curve, so Excellent, Good, Inaccuracy and Mistake change over at the same points.",
+            "Giving up a clear advantage costs more. Slips in a position that is already won cost almost nothing.",
+            "Best now includes moves the engine rates as good as its first choice, give or take a tenth of a pawn.",
+            "From a rating of 1000 up, losing a piece in a lost position is a Mistake however lost it is.",
+            "Book covers thousands more positions that tournament games often reach. A move that transposes back into theory is graded on its merits; the next one is Book again.",
+        ],
+    ),
     (
         15,
         "openply-grading-15",
@@ -296,6 +315,7 @@ pub fn grade_game_observed(
 
     let book = book::OpeningBook::bundled();
     let mut position = start_position(game)?;
+    let mut position_in_book = book.grades_as_book(&fen_of(&position));
     let first = side_to_move(&position);
     let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
     let derived_think = think_times(&clocks, first, &game.time_control);
@@ -370,20 +390,20 @@ pub fn grade_game_observed(
         );
 
         let fen_after = fen_of(&after);
-        let in_book = book.grades_as_book(&fen_after);
+        let after_in_book = book.grades_as_book(&fen_after);
+        let in_book = position_in_book && after_in_book;
+        position_in_book = after_in_book;
 
         let best_line = before_eval.best();
         let best_uci = best_line.map(|line| line.uci.clone());
         let best_pv = best_line.map(|line| line.pv.clone()).unwrap_or_default();
         let engine_choice = best_uci.as_deref() == Some(record.uci.as_str());
         let mate_change = grade::mate_change(score_before, score_after);
-        // Kept for the saturated-tie record; with grading-3 a non-engine move can only tie through
-        // an identical same-search score, so this no longer decides Best on its own.
+        // Kept for the saturated-tie record; ties are decided on raw scores (`ties_for_best`).
         let tie_refused = grade::tie_refused_with(score_before, score_after, tuning);
         let is_engine_best = engine_choice
             || (mate_change == grade::MateChange::None
-                && (scored_identically(before_eval, &record.uci)
-                    || raw_tie(best_line, score_after, tuning)));
+                && ties_for_best(before_eval, &record.uci, score_after, tuning));
         let ep_second_best = before_eval.lines.get(1).map(|line| curve(line.score));
 
         let forced_win_available = matches!(best_line.map(|line| line.score), Some(Score::Mate(m)) if m > 0)
@@ -686,8 +706,9 @@ fn fen_of(position: &Chess) -> String {
 /// - Played move among the engine's lines: best line minus its line, both from the **same search**.
 ///   Comparing against a fresh search of the position after the move mixes two searches; that one is
 ///   a ply deeper, often scores the move equal or better, and the floored loss then read 0.
-/// - Played move absent from the lines: the engine ranked it below every line it kept, so it lost at
-///   least as much as the last line did. Take the larger of that floor and the after-move search.
+/// - Played move absent from the lines: the after-move search decides. (Until `-16` the loss of the
+///   last stored line was a floor. Chess.com has none: graded on its own evaluations, the floor
+///   alone holds the F1 of Good at 79 instead of 95.)
 ///
 /// Lichess accuracy uses its own before/after win percentages.
 fn classification_loss(
@@ -702,13 +723,13 @@ fn classification_loss(
         return after_search;
     };
     let ep_best = curve(best.score);
-    match before.lines.iter().find(|line| line.uci == played) {
-        Some(line) => grade::ep_loss(ep_best, curve(line.score)),
-        None => {
-            let last = before.lines.last().unwrap_or(best);
-            after_search.max(grade::ep_loss(ep_best, curve(last.score)))
-        }
-    }
+    before
+        .lines
+        .iter()
+        .find(|line| line.uci == played)
+        .map_or(after_search, |line| {
+            grade::ep_loss(ep_best, curve(line.score))
+        })
 }
 
 /// Beyond this disagreement the later search wins: it saw a refutation the root search did not.
@@ -831,22 +852,37 @@ fn counterfactual_class(
     matches!(class, MoveClass::Brilliant).then_some(class)
 }
 
-/// Search noise, not a worse move: the played move's own after-move score reaches the engine line's
-/// to within `best_raw_tolerance_cp` (centipawn scores only; a mate is never a tie).
-fn raw_tie(best: Option<&openply_core::Line>, score_after: Score, tuning: &GradeTuning) -> bool {
-    if tuning.best_raw_tolerance_cp < 0.0 {
+/// Whether a move the engine did not pick is as good as its choice (rules `openply-grading-16`).
+///
+/// Two moves a few centipawns apart are the same to an engine: another depth, or another engine,
+/// swaps them. So a move ties when the same search scores it identically, when the search of the
+/// position after it scores it at least as high as the first line, or when both searches put it
+/// within a tenth of a pawn. The last two hold for centipawn scores only; a mate is never a near tie.
+pub fn ties_for_best(
+    before: &PositionEval,
+    played: &str,
+    score_after: Score,
+    tuning: &GradeTuning,
+) -> bool {
+    if scored_identically(before, played) {
+        return true;
+    }
+    let (Some(Score::Cp(best)), Score::Cp(after)) =
+        (before.best().map(|line| line.score), score_after)
+    else {
         return false;
-    }
-    match (best.map(|line| line.score), score_after) {
-        (Some(Score::Cp(best)), Score::Cp(played)) => {
-            f64::from(best) - f64::from(played) <= tuning.best_raw_tolerance_cp
-        }
-        _ => false,
-    }
+    };
+    let within = |cp: i32, slack: f64| slack >= 0.0 && f64::from(best) - f64::from(cp) <= slack;
+    within(after, tuning.best_raw_tolerance_cp)
+        || (within(after, tuning.best_tie_after_cp)
+            && before.lines.iter().any(|line| {
+                line.uci == played
+                    && matches!(line.score, Score::Cp(cp) if within(cp, tuning.best_tie_root_cp))
+            }))
 }
 
-/// A non-engine move ties for `Best` only when the same search scores it exactly like the first
-/// line (a transposition or an equal alternative), never on a small EP gap.
+/// The same search scores the move exactly like the first line (a transposition or an equal
+/// alternative).
 pub fn scored_identically(before: &PositionEval, played: &str) -> bool {
     let Some(best) = before.lines.first() else {
         return false;
@@ -1155,6 +1191,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-16",
                 "openply-grading-15",
                 "openply-grading-14",
                 "openply-grading-13"
@@ -1223,27 +1260,48 @@ mod tests {
 
     #[test]
     fn a_transposition_back_into_the_opening_is_book_again() {
-        // 2...a6 leaves the main road and 5...d6 is the Najdorf after all.
+        // 1.Nc3 a6 leaves the main road and 5...Nf6 is the Najdorf after all.
         let sans = [
-            "e4", "c5", "Nf3", "a6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "d6",
+            "Nc3", "a6", "e4", "d6", "Nf3", "c5", "d4", "cxd4", "Nxd4", "Nf6", "Be2", "e5",
         ];
         let ucis = [
-            "e2e4", "c7c5", "g1f3", "a7a6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "d7d6",
+            "b1c3", "a7a6", "e2e4", "d7d6", "g1f3", "c7c5", "d2d4", "c5d4", "f3d4", "g8f6", "f1e2",
+            "e7e5",
         ];
         let moves: Vec<_> = sans.into_iter().zip(ucis).collect();
         let game = game(&moves);
         let evals = evals(
             &game,
             ucis.iter()
-                .chain(["f1e2"].iter())
+                .chain(["d4b3"].iter())
                 .map(|uci| (18, vec![line(uci, 0, &[uci], 18)]))
                 .collect(),
         );
         let analysis = grade_game(&game, &evals, &context(), &options(), 0).unwrap();
         let classes: Vec<_> = analysis.plies.iter().map(|ply| ply.class).collect();
         assert_eq!(classes[0], MoveClass::Book);
-        assert!(classes[3..9].iter().any(|class| *class != MoveClass::Book));
-        assert_eq!(classes[9], MoveClass::Book, "{classes:?}");
+        let left = classes.iter().position(|class| *class != MoveClass::Book);
+        let left = left.expect("the detour is not theory");
+        let back = left
+            + classes[left..]
+                .iter()
+                .position(|c| *c == MoveClass::Book)
+                .unwrap();
+        assert!(
+            classes[back..].iter().all(|c| *c == MoveClass::Book),
+            "{classes:?}"
+        );
+        // The move that lands back in theory is graded on its merits: it was not played from there.
+        let mut position = Chess::default();
+        let in_book: Vec<bool> = ucis
+            .iter()
+            .map(|uci| {
+                let uci = UciMove::from_ascii(uci.as_bytes()).unwrap();
+                position.play_unchecked(uci.to_move(&position).unwrap());
+                book::OpeningBook::bundled().grades_as_book(&fen_of(&position))
+            })
+            .collect();
+        assert!(in_book[back - 1] && !in_book[back - 2], "{in_book:?}");
     }
 
     #[test]
@@ -1573,16 +1631,16 @@ mod tests {
         assert_eq!(ply.score_before, Score::Cp(-34));
         assert_eq!(ply.score_after, Score::Cp(-220));
         // The before/after fields remain the Lichess display curve (0.469 -> 0.308), but the loss
-        // beside the label is the classification curve's 0.16431, not that curve's 0.16086. (With
-        // the rating slope of grading-6 to -14 it was 0.09892, an Inaccuracy.)
+        // beside the label is the classification curve's 0.16725, not that curve's 0.16086. (With
+        // the curve and slope of grading-6 to -14 it was 0.09892, an Inaccuracy.)
         assert!((ply.ep_before - 0.468_743_132_675_129).abs() < 1e-12);
         assert!((ply.ep_after - 0.307_878_221_623_184_73).abs() < 1e-12);
-        assert!((ply.ep_loss - 0.164_311_584_198_335_9).abs() < 1e-12);
+        assert!((ply.ep_loss - 0.167_249_462_658_126_74).abs() < 1e-12);
         assert!(ply.ep_loss > grade::INACCURACY_MAX_EP);
         assert!(ply.ep_loss <= grade::MISTAKE_MAX_EP);
 
         // This is the rating term's effect, not a different band interpretation: without it the
-        // same engine scores lose 0.24489 EP, a Blunder (a Miss before grading-9).
+        // same engine scores lose 0.40164 EP, a Blunder (a Miss before grading-9).
         let without_rating = GradeTuning {
             curve: crate::EpCurve {
                 rating_scale_per_100: 0.0,
