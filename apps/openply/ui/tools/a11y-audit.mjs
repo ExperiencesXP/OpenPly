@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Accessibility audit of the browser preview build (`npm run build` first).
 //
-// Serves `dist/`, opens every top-level screen plus a game review in Chromium, in both themes,
-// and runs axe-core's WCAG 2.2 A/AA rules (colour contrast included). It also checks two things
-// axe cannot see: that keyboard focus lands on something visible as you Tab through each screen,
-// and that nothing keeps animating when the OS asks for reduced motion.
+// Serves `dist/`, opens every top-level screen, a game review (its summary, then the step-through)
+// and an opening profile in Chromium, in both themes, and runs axe-core's WCAG 2.2 A/AA rules
+// (colour contrast included). It also checks two things axe cannot see: that keyboard focus lands
+// on something visible as you Tab through each screen, and that nothing keeps animating when the
+// OS asks for reduced motion.
 //
 //   node tools/a11y-audit.mjs            # fail on any violation
 //   node tools/a11y-audit.mjs --report   # print everything, never fail
 //
-// Exits 1 when a screen has violations, so CI can run it.
+// Exits 1 when a screen has violations or cannot be opened, so CI can run it.
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -59,6 +60,54 @@ function serve() {
 
 const SCREENS = ['library', 'insights', 'train', 'train/puzzles', 'analysis', 'import', 'settings'];
 const THEMES = ['dark', 'light'];
+const REVIEW = '#/review/game-1';
+const START_REVIEW = '#controls [data-action=startReview]';
+const OPENING_LINK = 'a.lr-opening-link';
+/** Where the browser preview keeps its settings (`SETTINGS_KEY` in src/data/previewSource.ts). */
+const PREVIEW_SETTINGS = 'openply.preview.settings.v2';
+const READY_TIMEOUT = 15_000;
+
+/**
+ * What to audit, in order. `open` brings the target up from wherever the last one left the page and
+ * throws when it cannot: a target that does not appear is a failure, never a skip.
+ */
+const TARGETS = [
+  ...SCREENS.map((name) => ({ name, open: (page) => go(page, `#/${name}`, name.split('/')[0]) })),
+  {
+    name: 'review summary',
+    open: async (page) => {
+      await go(page, REVIEW, 'review');
+      await page.waitForSelector(START_REVIEW, { timeout: READY_TIMEOUT });
+    },
+  },
+  {
+    name: 'review',
+    open: async (page) => {
+      await go(page, REVIEW, 'review');
+      await page.click(START_REVIEW, { timeout: READY_TIMEOUT });
+      // The review opens before the first move. Select one on a striped row: the current row has its own colours.
+      await page.click('.app[data-screen=review] .ml-cell[data-ply="3"]', { timeout: READY_TIMEOUT });
+      await page.waitForSelector('.ml-cell.is-current[data-ply="3"]', { timeout: READY_TIMEOUT });
+      await page.mouse.move(0, 0); // a hovered row is painted differently
+    },
+  },
+  {
+    name: 'opening',
+    open: async (page) => {
+      await go(page, '#/library', 'library');
+      const link = await page.waitForSelector(OPENING_LINK, { timeout: READY_TIMEOUT });
+      await go(page, await link.getAttribute('href'), 'opening');
+    },
+  },
+];
+
+async function go(page, hash, route) {
+  await page.evaluate((to) => {
+    location.hash = to;
+  }, hash);
+  await page.waitForSelector(`[data-route="${route}"][data-ready=true]`, { timeout: READY_TIMEOUT });
+}
+
 const TAB_STOPS = 25;
 
 async function settle(page) {
@@ -146,40 +195,33 @@ async function main() {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
+      // The app re-applies its own theme setting as it renders, so set that rather than the attribute.
+      await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [PREVIEW_SETTINGS, JSON.stringify({ theme })]);
       await page.goto(`${base}?games=40#/library`);
-      await settle(page);
-      await page.evaluate((t) => {
-        document.documentElement.dataset.theme = t;
-      }, theme);
 
-      const targets = [...SCREENS.map((name) => ({ name, hash: `#/${name}` }))];
-      const firstGame = await page.evaluate(() => {
-        const link = document.querySelector('a[href^="#/review/"]');
-        return link ? link.getAttribute('href') : null;
-      });
-      if (firstGame) targets.push({ name: 'review', hash: firstGame });
-      const firstOpening = await page.evaluate(() => document.querySelector('a.lr-opening-link')?.getAttribute('href') ?? null);
-      if (firstOpening) targets.push({ name: 'opening', hash: firstOpening });
-
-      for (const target of targets) {
-        await page.evaluate((hash) => {
-          location.hash = hash;
-        }, target.hash);
+      for (const target of TARGETS) {
+        const label = `${target.name} (${theme})`;
+        try {
+          await target.open(page);
+        } catch (error) {
+          console.log(`FAIL ${label}`);
+          console.log(`     could not open it: ${error.message.split('\n')[0]}`);
+          failures += 1;
+          continue;
+        }
         await settle(page);
-        await page.evaluate((t) => {
-          document.documentElement.dataset.theme = t;
-        }, theme);
         const violations = await axe(page);
         const keys = await keyboard(page);
         const moving = await motion(page);
-        const label = `${target.name} (${theme})`;
-        const total = violations.length + keys.length + moving.length;
+        const shown = await page.evaluate(() => document.documentElement.dataset.theme);
+        const wrongTheme = shown === theme ? [] : [`rendered in the ${shown} theme`];
+        const total = violations.length + keys.length + moving.length + wrongTheme.length;
         console.log(`${total === 0 ? 'ok  ' : 'FAIL'} ${label}`);
         for (const v of violations) {
           console.log(`     [${v.impact}] ${v.id}: ${v.help} (${v.count} node${v.count === 1 ? '' : 's'})`);
           for (const node of v.nodes) console.log(`        ${node.target}`);
         }
-        for (const problem of [...keys, ...moving]) console.log(`     ${problem}`);
+        for (const problem of [...wrongTheme, ...keys, ...moving]) console.log(`     ${problem}`);
         failures += total;
       }
       for (const error of errors) {

@@ -33,6 +33,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Inline reasoning:** `<think>` blocks some models write into the answer are no longer shown as
   part of it.
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
+- **Review accessibility:** The accuracy chip and the moves in the move list are now announced with the
+  text they show, including think times, so voice control can target them. The pace figures next to the
+  think times are readable in both themes, also on the current move.
 
 ## [0.2.0] - 2026-12-22
 
