@@ -71,7 +71,8 @@ class TodayView {
         void this.load();
         break;
       // Keeps the focus: a failed cause session must not turn into ordinary training.
-      case 'retry': void this.load(); break;
+      // The pressed button is gone, so keyboard focus moves to the session heading.
+      case 'retry': void this.load().then(() => this.host.querySelector<HTMLElement>('h2')?.focus?.()); break;
     }
   };
 
@@ -109,7 +110,7 @@ class TodayView {
   }
 
   private async loadCause(focus: TrainingFocus): Promise<void> {
-    const header = `<header><h2>${escapeHtml(focus.title)}</h2></header>`;
+    const header = `<header><h2 tabindex="-1">${escapeHtml(focus.title)}</h2></header>`;
     const exits = `<div class="training-actions"><button class="chip-btn" data-today-action="reload">${tr('training.today.backToToday')}</button><a class="chip-btn" href="#/insights">${tr('nav.insights')}</a></div>`;
     try {
       const drill = await planCause(this.deps.source, focus);

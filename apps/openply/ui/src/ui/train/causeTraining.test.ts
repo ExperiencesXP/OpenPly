@@ -145,8 +145,11 @@ describe('cause session', () => {
     data.causeTraining.mockRejectedValueOnce(new Error('archive busy'));
     const host = mount(data, focus);
     await shows(host, 'archive busy');
+    const focusHeading = vi.fn();
+    Object.assign(host.querySelector('h2'), { focus: focusHeading });
     host.click('retry');
     await shows(host, t('training.today.causeEmpty'));
+    await vi.waitFor(() => expect(focusHeading).toHaveBeenCalled());
     expect(data.causeTraining).toHaveBeenCalledTimes(2);
     expect(unrelatedCalls(data)).toBe(0);
     host.click('reload');
