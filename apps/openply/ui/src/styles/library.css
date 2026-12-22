@@ -221,6 +221,7 @@
   top: 0;
   display: grid;
   grid-template-columns: var(--lib-cols);
+  grid-template-rows: minmax(0, 1fr);
   align-items: center;
   column-gap: var(--sp-4);
   padding: 0 var(--sp-2) 0 var(--sp-4);
@@ -232,17 +233,41 @@
   background: var(--surface-2);
 }
 .lr-main {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 3px;
+  height: 24px;
+  line-height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The row body belongs to the same link, so hovering it highlights the control. The checkbox
+   gutter stays out: a near miss there must not open the game. `.lr-who` stays unpositioned so
+   this resolves against the row. */
+.lr-main::after {
+  content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 0 0 var(--lr-gutter);
   z-index: 1;
-  border-radius: 0;
-  outline-offset: -2px;
+}
+.lr-main:hover {
+  background: var(--surface-hover);
+  border-color: var(--primary);
 }
 .lr-main:focus-visible {
   outline: 2px solid var(--focus);
-  border-radius: 6px;
+  outline-offset: 2px;
 }
-.lib-row > :not(.lr-main) {
+.lib-row > :not(.lr-who) {
   position: relative;
   min-width: 0;
 }
@@ -562,6 +587,10 @@
 .is-compact .lr-who {
   grid-area: who;
 }
+/* Clears the touch area of the opening link on the next line. */
+.is-compact .lr-main {
+  margin-bottom: 2px;
+}
 .is-compact .lr-acc {
   grid-area: acc;
   flex-direction: row;
@@ -706,7 +735,7 @@
   grid-template-columns: 64px 1.2fr 1.4fr 90px;
   gap: var(--sp-5);
   align-items: center;
-  height: 68px;
+  height: 76px;
   padding: 0 var(--sp-4);
   border-bottom: 1px solid var(--border);
 }

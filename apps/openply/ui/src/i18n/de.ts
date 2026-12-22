@@ -1517,6 +1517,7 @@ export const de = {
   'libraryView.library.nothingInTheArchiveFitsThese': "Keine Partie im Archiv entspricht diesen Filtern.",
   'libraryView.library.nothingToQueue': "Keine Partien zum Einreihen",
   'libraryView.library.oldestFirst': "Älteste zuerst",
+  'libraryView.library.openGameFor': "Partie öffnen: {value}",
   'libraryView.library.openTheGameThisPracticeStarted': "Ausgangspartie dieser Übung öffnen",
   'libraryView.library.openingECOCode': "ECO-Code der Eröffnung",
   'libraryView.library.openingProfileFor': "Eröffnungsprofil für {value}",

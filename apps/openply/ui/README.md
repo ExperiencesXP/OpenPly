@@ -122,6 +122,8 @@ exercise practice, line switching and insertion in the browser preview.
   for large archives. Search, platform, speed, result and sort stay on the toolbar; the other filters wait
   behind **More filters** (under 760px, the three selects do too). Sort by date, accuracy, or rating, and use the star to save favourites.
   Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
+  **Open game** is the row's game link and also covers the row body; player and opening names link to their own pages,
+  and the checkbox gutter only selects.
 - **Live analysis**: opening a game without an analysis queues it (`request_analysis`) and shows progress; the summary
   opens when the fast pass lands. Every later pass is re-read (`get_bundle`) and swapped in place: the class table,
   accuracy, graph and move list update, changed grades pulse once, and the top bar shows depth and progress with a

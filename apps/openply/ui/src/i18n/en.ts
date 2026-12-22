@@ -1517,6 +1517,7 @@ export const en = {
   'libraryView.library.nothingInTheArchiveFitsThese': "Nothing in the archive fits these filters.",
   'libraryView.library.nothingToQueue': "Nothing to queue",
   'libraryView.library.oldestFirst': "Oldest first",
+  'libraryView.library.openGameFor': "Open game: {value}",
   'libraryView.library.openTheGameThisPracticeStarted': "Open the game this practice started from",
   'libraryView.library.openingECOCode': "Opening ECO code",
   'libraryView.library.openingProfileFor': "Opening profile for {value}",
