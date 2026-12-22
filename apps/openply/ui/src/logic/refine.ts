@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { AnalysisProgress } from '../data/appTypes';
 import type { EvaluationSource, GameAnalysis, PlyPosition } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
@@ -82,7 +83,7 @@ export const PASS_COUNT = 3;
 /** Which pass the event is in, as "2 of 2": the rung out of the rungs up to the request's target. */
 export function passLabel(p: Pick<AnalysisProgress, 'pass' | 'passes'>): string {
   const count = p.passes && p.passes > 0 ? p.passes : PASS_COUNT;
-  return `${Math.min(count, p.pass + 1)} of ${count}`;
+  return t('boardView.analysisPending.pass', { pass: Math.min(count, p.pass + 1), total: count });
 }
 
 /** Stored depth, not the backend's depth-18 `complete` flag, decides whether a deeper pass remains. */

@@ -1,3 +1,5 @@
+import { bindLabels, label } from '../i18n/labels';
+import { t as tr } from '../i18n';
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { playUci } from '../data/chessutil';
@@ -53,14 +55,14 @@ export interface AnalysisDeps {
 }
 
 const SOURCE_LABEL: Record<EvalSource, string> = {
-  tablebase: 'Tablebase',
-  cloud: 'Lichess cloud',
-  local: 'Local engine',
+  get tablebase() { return tr('boardView.analysis.tablebase'); },
+  get cloud() { return tr('boardView.analysis.lichessCloud'); },
+  get local() { return tr('boardView.analysis.localEngine'); },
 };
 
 /** The game the grader and coach templates need; the analysis board has no players or clock. */
 function boardGame(rootFen: string): Game {
-  const nobody = { name: 'Analysis', rating: null, title: null };
+  const nobody = { name: tr('nav.analysis'), rating: null, title: null };
   return {
     id: 'analysis-board',
     platform: 'unknown',
@@ -154,83 +156,86 @@ export class AnalysisView {
     this.host.innerHTML = `
       <div class="analysis" id="analysisRoot" data-review="off">
         <header class="an-head">
-          <h1 class="an-title" tabindex="-1" id="analysisTitle">Analysis board</h1>
-          <div class="an-tools" role="toolbar" aria-label="Analysis board">
-            <label class="an-switch" title="Grade the moves and show the reviewer's comments">
-              <input type="checkbox" id="anReview"><span class="an-switch-track" aria-hidden="true"></span><span>Review mode</span>
+          <h1 class="an-title" tabindex="-1" id="analysisTitle" ${label('nav.analysisBoard')}></h1>
+          <div class="an-tools" role="toolbar" ${label('nav.analysisBoard', 'aria-label')}>
+            <label class="an-switch" ${label('boardView.analysis.gradeTheMovesAndShowThe', 'title')}>
+              <input type="checkbox" id="anReview"><span class="an-switch-track" aria-hidden="true"></span><span ${label('boardView.analysis.reviewMode')}></span>
             </label>
-            <label class="an-switch" title="Use the local engine when the cloud and tablebases have no answer">
-              <input type="checkbox" id="anEngine" checked><span class="an-switch-track" aria-hidden="true"></span><span>Engine</span>
+            <label class="an-switch" ${label('boardView.analysis.useTheLocalEngineWhenThe', 'title')}>
+              <input type="checkbox" id="anEngine" checked><span class="an-switch-track" aria-hidden="true"></span><span ${label('engine.fallbackName')}></span>
             </label>
-            ${this.deps.source.analyseInfinite ? `<label class="an-switch" title="Keep analysing the current position locally until stopped">
-              <input type="checkbox" id="anInfinite"><span class="an-switch-track" aria-hidden="true"></span><span>Infinite</span>
+            ${this.deps.source.analyseInfinite ? `<label class="an-switch" ${label('boardView.analysis.keepAnalysingTheCurrentPositionLocally', 'title')}>
+              <input type="checkbox" id="anInfinite"><span class="an-switch-track" aria-hidden="true"></span><span ${label('boardView.analysis.infinite')}></span>
             </label>` : ''}
-            <button class="chip-btn" data-an="image" title="Drop a PNG or JPEG, or press Ctrl+V. Images stay on this device.">From screenshot / paste image</button>
-            <button class="icon-btn" data-an="compare" aria-label="Compare engines" title="Compare engines">${icons.columns(20)}</button>
-            <button class="icon-btn" data-an="flip" aria-label="Flip the board" title="Flip the board">${icons.flip(20)}</button>
-            <button class="icon-btn" data-an="editBoard" aria-label="Edit board" title="Edit board">${icons.edit(20)}</button>
-            <button class="icon-btn" data-an="load" aria-label="Paste a FEN or PGN" title="Paste a FEN or PGN">${icons.file(20)}</button>
-            <button class="icon-btn" data-an="copyPgn" aria-label="Copy the PGN" title="Copy the PGN">${icons.download(20)}</button>
-            <button class="icon-btn" data-an="stability" aria-label="Depth stability" title="Depth stability">${icons.clock(20)}</button>
-            <button class="icon-btn" data-an="reset" aria-label="New board from the starting position" title="New board">${icons.retry(20)}</button>
+            <button class="chip-btn" data-an="image" ${label('boardView.analysis.dropAPNGOrJPEGOr', 'title')} ${label('boardView.analysis.fromScreenshotPasteImage')}></button>
+            <button class="icon-btn" data-an="compare" ${label('boardView.analysis.compareEngines', 'aria-label')} ${label('boardView.analysis.compareEngines', 'title')}>${icons.columns(20)}</button>
+            <button class="icon-btn" data-an="flip" ${label('boardView.analysis.flipTheBoard', 'aria-label')} ${label('boardView.analysis.flipTheBoard', 'title')}>${icons.flip(20)}</button>
+            <button class="icon-btn" data-an="editBoard" ${label('boardView.analysis.editBoard', 'aria-label')} ${label('boardView.analysis.editBoard', 'title')}>${icons.edit(20)}</button>
+            <button class="icon-btn" data-an="load" ${label('boardView.analysis.pasteAFENOrPGN', 'aria-label')} ${label('boardView.analysis.pasteAFENOrPGN', 'title')}>${icons.file(20)}</button>
+            <button class="icon-btn" data-an="copyPgn" ${label('boardView.analysis.copyThePGN', 'aria-label')} ${label('boardView.analysis.copyThePGN', 'title')}>${icons.download(20)}</button>
+            <button class="icon-btn" data-an="stability" ${label('boardView.analysis.depthStability', 'aria-label')} ${label('boardView.analysis.depthStability', 'title')}>${icons.clock(20)}</button>
+            <button class="icon-btn" data-an="reset" ${label('boardView.analysis.newBoardFromTheStartingPosition', 'aria-label')} ${label('boardView.analysis.newBoard', 'title')}>${icons.retry(20)}</button>
           </div>
         </header>
         <div class="an-load" id="anLoad" hidden>
-          <label for="anLoadText">Paste a FEN or a PGN</label>
+          <label for="anLoadText" ${label('boardView.analysis.pasteAFENOrAPGN')}></label>
           <textarea id="anLoadText" rows="3" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
-          <label for="anLoadFile">Open a FEN or PGN file</label>
+          <label for="anLoadFile" ${label('boardView.analysis.openAFENOrPGNFile')}></label>
           <input type="file" id="anLoadFile" accept=".fen,.pgn,.txt">
           <p class="an-muted" id="anLoadError" role="alert"></p>
-          <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply">Load</button><button class="chip-btn" data-an="openEditor">Open board editor</button><button class="chip-btn" data-an="load">Cancel</button></div>
+          <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply" ${label('boardView.analysis.load')}></button><button class="chip-btn" data-an="openEditor" ${label('boardView.analysis.openBoardEditor')}></button><button class="chip-btn" data-an="load" ${label('modal.cancel')}></button></div>
         </div>
         <div class="an-body">
-          <section class="an-board-col" aria-label="Board">
+          <section class="an-board-col" ${label('boardView.analysis.board', 'aria-label')}>
             <div class="an-boardwrap">
               <div class="an-evalbar" id="anEvalbar" aria-hidden="true"><i></i><span></span></div>
               <div class="an-board" id="anBoard"></div>
             </div>
-            <nav class="an-nav" aria-label="Move navigation">
-              <button class="icon-btn" data-an="first" aria-label="Start position">${icons.first(20)}</button>
-              <button class="icon-btn" data-an="prev" aria-label="Previous move">${icons.prev(20)}</button>
-              <button class="icon-btn" data-an="next" aria-label="Next move">${icons.next(20)}</button>
-              <button class="icon-btn" data-an="last" aria-label="End of the line">${icons.last(20)}</button>
+            <nav class="an-nav" ${label('boardView.analysis.moveNavigation', 'aria-label')}>
+              <button class="icon-btn" data-an="first" ${label('summary.startPosition', 'aria-label')}>${icons.first(20)}</button>
+              <button class="icon-btn" data-an="prev" ${label('boardView.analysis.previousMove', 'aria-label')}>${icons.prev(20)}</button>
+              <button class="icon-btn" data-an="next" ${label('boardView.analysis.nextMove', 'aria-label')}>${icons.next(20)}</button>
+              <button class="icon-btn" data-an="last" ${label('boardView.analysis.endOfTheLine', 'aria-label')}>${icons.last(20)}</button>
             </nav>
           </section>
           <aside class="an-side">
-            <section class="an-card an-engine" id="anEngineCard" aria-label="Evaluation" aria-live="polite"></section>
+            <section class="an-card an-engine" id="anEngineCard" ${label('summary.evaluation', 'aria-label')} aria-live="polite"></section>
             <div class="an-coach-chat" id="anCoachChat"></div>
             <section class="an-card an-compare" id="anCompare" hidden></section>
             <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
-            <section class="an-card an-moves" id="anMoves" aria-label="Moves"></section>
+            <section class="an-card an-moves" id="anMoves" ${label('boardView.analysis.moves', 'aria-label')}></section>
             <section class="an-card an-stability" id="anStability" hidden></section>
             <section class="an-card an-study" aria-labelledby="anStudyHeading">
-              <header class="an-card-head"><h2 id="anStudyHeading">Studies</h2></header>
-              <label for="anStudySelect">Saved studies</label>
-              <select id="anStudySelect"><option value="">Select a study</option></select>
-              <label for="anStudyName">Study name</label>
+              <header class="an-card-head"><h2 id="anStudyHeading" ${label('boardView.analysis.studies')}></h2></header>
+              <label for="anStudySelect" ${label('boardView.analysis.savedStudies')}></label>
+              <select id="anStudySelect"><option value="" ${label('boardView.analysis.selectAStudy')}></option></select>
+              <label for="anStudyName" ${label('boardView.analysis.studyName')}></label>
               <input id="anStudyName" maxlength="120" autocomplete="off">
-              <label for="anStudyComment">Position comment</label>
+              <label for="anStudyComment" ${label('boardView.analysis.positionComment')}></label>
               <textarea id="anStudyComment" rows="2"></textarea>
               <div class="an-study-actions">
-                <button class="chip-btn" data-primary data-an="saveStudy">Save study</button>
-                <button class="chip-btn" data-an="deleteStudy" hidden>Delete study</button>
-                <button class="chip-btn" data-an="sourceGame" hidden>Source game</button>
+                <button class="chip-btn" data-primary data-an="saveStudy" ${label('boardView.analysis.saveStudy')}></button>
+                <button class="chip-btn" data-an="deleteStudy" hidden ${label('boardView.analysis.deleteStudy')}></button>
+                <button class="chip-btn" data-an="sourceGame" hidden ${label('boardView.analysis.sourceGame')}></button>
               </div>
               <div class="an-study-actions">
-                <button class="chip-btn" data-an="copyFen">Copy FEN</button>
-                <button class="chip-btn" data-an="downloadStudy">Download PGN</button>
-                <button class="chip-btn" data-an="studyPractice">Practise from here</button>
-                <button class="chip-btn" data-an="studyRepertoire">Add line to repertoire</button>
+                <button class="chip-btn" data-an="copyFen" ${label('boardView.analysis.copyFEN')}></button>
+                <button class="chip-btn" data-an="downloadStudy" ${label('boardView.analysis.downloadPGN')}></button>
+                <button class="chip-btn" data-an="studyPractice" ${label('boardView.analysis.practiseFromHere')}></button>
+                <button class="chip-btn" data-an="studyRepertoire" ${label('boardView.analysis.addLineToRepertoire')}></button>
               </div>
               <p class="an-muted" id="anStudyStatus" role="status" hidden></p>
             </section>
             <section class="an-card an-tb" id="anTablebase" hidden></section>
             <div class="an-explorer" id="anExplorer"></div>
-            <div class="an-fen"><label for="anFen">FEN</label><input id="anFen" spellcheck="false" autocomplete="off"><button class="chip-btn" data-an="copyFen" title="Copy the FEN">Copy FEN</button></div>
+            <div class="an-fen"><label for="anFen">FEN</label><input id="anFen" spellcheck="false" autocomplete="off"><button class="chip-btn" data-an="copyFen" ${label('boardView.analysis.copyTheFEN', 'title')} ${label('boardView.analysis.copyFEN')}></button></div>
           </aside>
         </div>
         <div id="anEditor"></div>
       </div>`;
+    bindLabels(this.host, () => {
+      if (this.active) this.render(false);
+    });
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
     this.stabilityPanel = new DepthStabilityPanel(this.$('anStability'), {
@@ -268,7 +273,7 @@ export class AnalysisView {
       e.preventDefault();
       const image = Array.from(e.dataTransfer.files).find(isBoardImage);
       if (image) this.openEditor(image);
-      else this.deps.toast('Drop a PNG or JPEG image.');
+      else this.deps.toast(tr('boardView.analysis.dropAPNGOrJPEGImage'));
     });
     this.chatDrawer = new CoachChatDrawer(
       this.$('anCoachChat'),
@@ -281,7 +286,7 @@ export class AnalysisView {
         },
         playLine: (fen, line) => this.playCoachLine(fen, line),
       },
-      { scope: 'position', box: 'analysis', placeholder: 'Ask about this position, e.g. “What is the plan for White?”' },
+      { scope: 'position', box: 'analysis', placeholder: tr('boardView.analysis.askAboutThisPositionEG') },
     );
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
@@ -318,7 +323,7 @@ export class AnalysisView {
         this.lastRoutePosition = position;
         if (route.sourceGameId) this.sourceGame = { gameId: route.sourceGameId, ply: route.sourcePly };
       } else if (!tree) {
-        this.deps.toast('That position is not a valid FEN');
+        this.deps.toast(tr('boardView.analysis.thatPositionIsNotAValid'));
       }
     }
     if (entered) void this.studyAction(async () => { this.studies = await this.studyStore.list(); });
@@ -344,7 +349,7 @@ export class AnalysisView {
         onApply: (fen, fromImage) => {
           const normalised = normaliseFen(fen);
           if (!normalised) {
-            this.deps.toast('That position is not legal');
+            this.deps.toast(tr('boardView.analysis.thatPositionIsNotLegal'));
             return;
           }
           this.reset(new AnalysisTree(normalised), fromImage || this.localOnly);
@@ -359,7 +364,7 @@ export class AnalysisView {
         validateRemote: source.validatePosition
           ? (fen) =>
               source.validatePosition!(fen).then((r) =>
-                r.valid ? [] : r.errors.length ? r.errors : ['The desktop backend rejected that position.'],
+                r.valid ? [] : r.errors.length ? r.errors : [tr('boardView.analysis.theDesktopBackendRejectedThatPosition')],
               )
           : undefined,
       });
@@ -432,7 +437,7 @@ export class AnalysisView {
     const current = this.tree.current;
     const start = key(current.fen) === key(fen) ? current : this.tree.line().find((n) => key(n.fen) === key(fen)) ?? null;
     if (!start) {
-      this.deps.toast('That line starts from a position that is no longer on the board');
+      this.deps.toast(tr('boardView.analysis.thatLineStartsFromAPosition'));
       return;
     }
     this.tree.goTo(start.id);
@@ -467,7 +472,7 @@ export class AnalysisView {
         name: ev.source === 'tablebase' ? this.tablebaseLabel(node.fen) : formatScore(toWhitePov(line.score, turn)),
         steps: traceLine(node.fen, candidateMoves(line.uci, line.pv)),
       })).filter(line => line.steps.length);
-      if (!lines.length) return this.deps.toast('No legal continuation available.');
+      if (!lines.length) return this.deps.toast(tr('boardView.analysis.noLegalContinuationAvailable'));
       openLineStudy({
         fen: node.fen, orientation: this.orientation, lines,
         insert: moves => {
@@ -534,8 +539,8 @@ export class AnalysisView {
         return;
       case 'copyFen':
         void navigator.clipboard?.writeText(this.tree.current.fen).then(
-          () => this.deps.toast('FEN copied'),
-          () => this.deps.toast('Could not copy the FEN'),
+          () => this.deps.toast(tr('boardView.analysis.fenCopied')),
+          () => this.deps.toast(tr('boardView.analysis.couldNotCopyTheFEN')),
         );
         return;
       case 'load': {
@@ -551,7 +556,7 @@ export class AnalysisView {
         const text = (this.$('anLoadText') as HTMLTextAreaElement).value;
         const tree = treeFromText(text);
         if (!tree) {
-          this.$('anLoadError').textContent = 'Could not read a FEN or a single PGN game';
+          this.$('anLoadError').textContent = tr('boardView.analysis.couldNotReadAFENOr');
           return;
         }
         this.reset(tree);
@@ -609,7 +614,7 @@ export class AnalysisView {
         this.reset(tree, this.localOnly);
         this.render();
       } else {
-        this.deps.toast('That is not a valid FEN');
+        this.deps.toast(tr('boardView.analysis.thatIsNotAValidFEN'));
         t.value = this.tree.current.fen;
       }
     } else if (t.id === 'anStudySelect') {
@@ -621,7 +626,7 @@ export class AnalysisView {
           this.$('anLoadError').textContent = '';
           (this.$('anLoadText') as HTMLTextAreaElement).value = content;
         },
-        () => { this.$('anLoadError').textContent = 'Could not read the file'; },
+        () => { this.$('anLoadError').textContent = tr('boardView.analysis.couldNotReadTheFile'); },
       );
       t.value = '';
     }
@@ -688,7 +693,7 @@ export class AnalysisView {
     if (!study || study.id === this.studyId) return;
     const tree = restoreStudyTree(study.tree);
     if (!tree) {
-      this.studyStatus('This study could not be opened');
+      this.studyStatus(tr('boardView.analysis.thisStudyCouldNotBeOpened'));
       return;
     }
     const saved = this.studies.find((item) => item.id === this.studyId);
@@ -698,9 +703,9 @@ export class AnalysisView {
       : !!(draft.moves.length || draft.comment || this.studyName());
     if (hasEdits) {
       const discard = await openConfirmModal({
-        title: 'Discard unsaved changes?',
-        text: 'Opening another study discards the unsaved changes to this one.',
-        confirmLabel: 'Discard and open',
+        title: tr('boardView.analysis.discardUnsavedChanges'),
+        text: tr('boardView.analysis.openingAnotherStudyDiscardsTheUnsaved'),
+        confirmLabel: tr('boardView.analysis.discardAndOpen'),
         danger: true,
       });
       if (!discard) return;
@@ -716,7 +721,7 @@ export class AnalysisView {
     const name = this.studyName();
     if (!name) {
       this.$('anStudyName').focus();
-      this.studyStatus('Enter a study name');
+      this.studyStatus(tr('boardView.analysis.enterAStudyName'));
       return;
     }
     const tree = this.tree;
@@ -730,16 +735,16 @@ export class AnalysisView {
     await this.studyStore.save(study);
     if (this.tree === tree) this.studyId = study.id;
     this.studies = [study, ...this.studies.filter((item) => item.id !== study.id)];
-    this.studyStatus('Study saved');
+    this.studyStatus(tr('boardView.analysis.studySaved'));
   }
 
   private async deleteStudy(): Promise<void> {
     const id = this.studyId;
     if (!id) return;
     const confirmed = await openConfirmModal({
-      title: 'Delete this study?',
-      text: 'The study is deleted from this computer. This cannot be undone.',
-      confirmLabel: 'Delete study',
+      title: tr('boardView.analysis.deleteThisStudy'),
+      text: tr('boardView.analysis.theStudyIsDeletedFromThis'),
+      confirmLabel: tr('boardView.analysis.deleteStudy'),
       danger: true,
     });
     if (!confirmed) return;
@@ -749,15 +754,15 @@ export class AnalysisView {
       this.reset(new AnalysisTree());
       this.render();
     }
-    this.studyStatus('Study deleted');
+    this.studyStatus(tr('boardView.analysis.studyDeleted'));
   }
 
   private async copyText(text: string, label: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
-      this.studyStatus(`${label} copied`);
+      this.studyStatus(tr('boardView.analysis.copied', { value: label }));
     } catch {
-      this.studyStatus(`Could not copy the ${label}`);
+      this.studyStatus(tr('boardView.analysis.couldNotCopyThe', { value: label }));
     }
   }
 
@@ -781,30 +786,30 @@ export class AnalysisView {
   private async addStudyLine(): Promise<void> {
     const line = this.tree.line().slice(1);
     if (!line.length) {
-      this.studyStatus('Play a line before adding it to your repertoire');
+      this.studyStatus(tr('boardView.analysis.playALineBeforeAddingIt'));
       return;
     }
     const color = this.orientation;
     if (!line.some((node) => node.parent?.fen.split(' ')[1] === color)) {
-      this.studyStatus('Flip the board to choose the side that plays this line');
+      this.studyStatus(tr('boardView.analysis.flipTheBoardToChooseThe'));
       return;
     }
-    const side = color === 'w' ? 'White' : 'Black';
-    const base = `${this.studyName() || 'Study line'} · ${side}`;
+    const side = color === 'w' ? tr('summary.white') : tr('summary.black');
+    const base = `${this.studyName() || tr('boardView.analysis.studyLine')} · ${side}`;
     const pgn = this.tree.linePgn();
     const repertoires = await this.deps.source.practiceRepertoires();
     const names = new Set(repertoires.map((repertoire) => repertoire.name.toLowerCase()));
     let name = base;
     for (let n = 2; names.has(name.toLowerCase()); n++) name = `${base} (${n})`;
     const repertoire = await this.deps.source.practiceImportRepertoire(name, color, pgn, Math.min(40, line.length));
-    if (!repertoire.positions.length) throw new Error('The line contains no repertoire moves');
-    this.studyStatus(`Added ${name} to Practice → Openings`);
+    if (!repertoire.positions.length) throw new Error(tr('boardView.analysis.theLineContainsNoRepertoireMoves'));
+    this.studyStatus(tr('boardView.analysis.addedToPracticeOpenings', { value: name }));
   }
 
   private renderStudy(refresh = false): void {
     const select = this.$('anStudySelect') as HTMLSelectElement;
     if (refresh) {
-      select.replaceChildren(new Option('Select a study', ''));
+      select.replaceChildren(new Option(tr('boardView.analysis.selectAStudy'), ''));
       for (const study of this.studies) select.add(new Option(study.name, study.id));
     }
     select.value = this.studyId ?? '';
@@ -880,7 +885,7 @@ export class AnalysisView {
       }
     } catch (e) {
       this.failed.add(job.fen);
-      if (job.fen === this.tree.current.fen && job.depth > LOCAL_DEPTH) this.deps.toast(`Could not analyse: ${e instanceof Error ? e.message : String(e)}`);
+      if (job.fen === this.tree.current.fen && job.depth > LOCAL_DEPTH) this.deps.toast(tr('boardView.analysis.couldNotAnalyse', { value: e instanceof Error ? e.message : String(e) }));
     } finally {
       this.inFlight = null;
       if (this.active && this.built) this.render(false);
@@ -937,7 +942,7 @@ export class AnalysisView {
       this.evals.forEach((v, k) => { if (v.source !== 'local') this.evals.delete(k); });
       this.render();
     } catch (e) {
-      this.deps.toast(`Could not enable tablebase lookups: ${e instanceof Error ? e.message : String(e)}`);
+      this.deps.toast(tr('boardView.analysis.couldNotEnableTablebaseLookups', { value: e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -1040,7 +1045,7 @@ export class AnalysisView {
     const ev = this.displayedEval(node.fen);
     const busy = this.inFlight === node.fen;
     const score = this.whiteScore(ev);
-    const depth = ev && ev.source !== 'tablebase' && ev.evaluation.depth > 0 ? ` · depth ${ev.evaluation.depth}` : '';
+    const depth = ev && ev.source !== 'tablebase' && ev.evaluation.depth > 0 ? ` ${tr('boardView.analysis.depth', { value: ev.evaluation.depth })}` : '';
     const chip = ev ? `<span class="an-src is-${ev.source}">${SOURCE_LABEL[ev.source]}${depth}</span>` : '';
     const lines = ev
       ? ev.evaluation.lines.slice(0, 3).map((line) => {
@@ -1049,27 +1054,27 @@ export class AnalysisView {
           const sans = sanLine(node.fen, movesUci);
           const pv = escapeHtml(movesUci.slice(0, sans.length).join(' '));
           const moves = sans.map((san, i) => `<button class="an-pv-move" data-pv="${pv}" data-upto="${i + 1}">${escapeHtml(san)}</button>`).join('');
-          return `<li><b class="an-score">${ev.source === 'tablebase' ? escapeHtml(this.tablebaseLabel(node.fen)) : formatScore(white)}</b><span class="an-pv">${moves || '<i>No moves</i>'}</span></li>`;
+          return `<li><b class="an-score">${ev.source === 'tablebase' ? escapeHtml(this.tablebaseLabel(node.fen)) : formatScore(white)}</b><span class="an-pv">${moves || `<i>${tr('boardView.analysis.noMoves')}</i>`}</span></li>`;
         }).join('')
       : '';
     const status = this.infinite
-      ? `<p class="an-muted">${this.live.running ? 'Analysing continuously…' : escapeHtml(this.live.error || 'Search finished.')}</p>`
+      ? `<p class="an-muted">${this.live.running ? tr('boardView.analysis.analysingContinuously') : escapeHtml(this.live.error || tr('boardView.analysis.searchFinished'))}</p>`
       : busy
-        ? '<p class="an-muted">Evaluating…</p>'
+        ? `<p class="an-muted">${tr('boardView.analysis.evaluating')}</p>`
         : !ev && this.failed.has(node.fen)
-          ? `<p class="an-muted">${this.engineOn ? 'No evaluation available for this position.' : 'Not in the cloud. Turn the engine on to analyse it here.'}</p>`
+          ? `<p class="an-muted">${this.engineOn ? tr('boardView.analysis.noEvaluationAvailableForThisPosition') : tr('boardView.analysis.notInTheCloudTurnThe')}</p>`
           : !ev && !this.engineOn && !this.settings().cloud_evals
-            ? '<p class="an-muted">Turn on the engine, or cloud evaluations in Settings, to evaluate positions.</p>'
+            ? `<p class="an-muted">${tr('boardView.analysis.turnOnTheEngineOrCloud')}</p>`
             : '';
     const canDeeper = !this.infinite && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
-    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : 'Evaluation'}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="Analyse with the local engine to depth ${DEEP_DEPTH}">${icons.deepen(14)}<span>Deeper</span></button>` : ''}</header>${lines ? `<ol class="an-lines">${lines}</ol><button class="chip-btn" data-study-lines>Preview lines</button>` : ''}${status}`;
+    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header>${lines ? `<ol class="an-lines">${lines}</ol><button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}${status}`;
   }
 
   private tablebaseLabel(fen: string): string {
     const report = this.tablebase.get(fen);
     if (!report || report === 'error' || !report.outcome) return '';
     const n = report.dtm ?? report.dtz;
-    return `${report.outcome === 'win' ? 'Win' : report.outcome === 'loss' ? 'Loss' : 'Draw'}${n != null && report.outcome !== 'draw' ? ` (${report.dtm != null ? 'DTM' : 'DTZ'} ${Math.abs(n)})` : ''}`;
+    return `${report.outcome === 'win' ? tr('boardView.analysis.win') : report.outcome === 'loss' ? tr('boardView.analysis.loss') : tr('boardView.analysis.draw')}${n != null && report.outcome !== 'draw' ? ` (${report.dtm != null ? 'DTM' : 'DTZ'} ${Math.abs(n)})` : ''}`;
   }
 
   private renderCoach(): void {
@@ -1078,23 +1083,23 @@ export class AnalysisView {
     el.hidden = !this.reviewMode;
     if (!this.reviewMode) return;
     if (!node.parent) {
-      el.innerHTML = '<p class="an-muted">Play or step to a move to see how it grades.</p>';
+      el.innerHTML = `<p class="an-muted">${tr('boardView.analysis.playOrStepToAMove')}</p>`;
       return;
     }
     const grade = this.grade(node);
     if (!grade) {
-      el.innerHTML = `<p class="an-muted">Grading ${escapeHtml(node.san)}… both positions need an evaluation.</p>`;
+      el.innerHTML = `<p class="an-muted">${tr('boardView.analysis.gradingBothPositionsNeedAnEvaluation', { value: escapeHtml(node.san) })}</p>`;
       return;
     }
     const s = this.settings();
     const p = grade.analysis;
     const note = grade.note;
-    const head = note ? spansToHtml(note.headline, p.class, s) : `${escapeHtml(p.san)} is ${escapeHtml(classLabel(s, p.class).toLowerCase())}`;
+    const head = note ? spansToHtml(note.headline, p.class, s) : tr('boardView.analysis.is', { value: escapeHtml(p.san), value2: escapeHtml(classLabel(s, p.class).toLowerCase()) });
     const parts: string[] = [];
     if (note?.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s)}</p>`);
     if (note?.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s)}</p>`);
     const best = p.best_uci && p.best_uci !== p.uci && node.parent ? playUci(node.parent.fen, p.best_uci)?.move.san : null;
-    if (best && !note?.better.length) parts.push(`<p class="better">Best was ${escapeHtml(best)}.</p>`);
+    if (best && !note?.better.length) parts.push(`<p class="better">${tr('boardView.analysis.bestWas', { value: escapeHtml(best) })}</p>`);
     el.dataset['cls'] = p.class;
     el.innerHTML = `<header class="an-coach-head">${classBadge(p.class, 24, classLabel(s, p.class))}<h2>${head}</h2></header>${parts.join('')}`;
   }
@@ -1103,10 +1108,10 @@ export class AnalysisView {
   private stabilityMark(n: AnalysisNode): string {
     const status = this.stabilityMarks.get(n.id);
     if (status === 'changing') {
-      return '<span class="an-stab is-changing" title="Verdict still changing at the deepest pass" aria-label="Depth-sensitive: still changing"></span>';
+      return `<span class="an-stab is-changing" title="${tr('boardView.analysis.verdictStillChangingAtTheDeepest')}" aria-label="${tr('boardView.analysis.depthSensitiveStillChanging')}"></span>`;
     }
     if (status === 'stabilized_deepest') {
-      return '<span class="an-stab is-stabilized_deepest" title="Stabilized only at the deepest pass" aria-label="Depth-sensitive: stabilized at the deepest pass"></span>';
+      return `<span class="an-stab is-stabilized_deepest" title="${tr('boardView.analysis.stabilizedOnlyAtTheDeepestPass')}" aria-label="${tr('boardView.analysis.depthSensitiveStabilizedAtTheDeepest')}"></span>`;
     }
     return '';
   }
@@ -1122,7 +1127,7 @@ export class AnalysisView {
       const grade = this.reviewMode ? this.grade(n) : null;
       const badge = grade ? classBadge(grade.analysis.class, 14, classLabel(s, grade.analysis.class)) : '';
       const label = `${m.number}${m.white ? '.' : '...'} ${n.san}${grade ? `, ${classLabel(s, grade.analysis.class)}` : ''}`;
-      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label + (n.comment ? ', with comment' : ''))}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}${n.comment ? '<span aria-hidden="true"> ·</span>' : ''}${this.stabilityMark(n)}</button>`;
+      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label + (n.comment ? tr('boardView.analysis.withComment') : ''))}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}${n.comment ? '<span aria-hidden="true"> ·</span>' : ''}${this.stabilityMark(n)}</button>`;
     };
     const line = (parent: AnalysisNode, forceNumber: boolean, depth: number): string => {
       const out: string[] = [];
@@ -1143,12 +1148,12 @@ export class AnalysisView {
     };
     const body = tree.root.children.length
       ? `<div class="an-movetext">${line(tree.root, true, 0)}</div>`
-      : '<p class="an-muted">Move pieces on the board to start a line. Moves that already exist are reused; new ones from an earlier position become side lines.</p>';
+      : `<p class="an-muted">${tr('boardView.analysis.movePiecesOnTheBoardTo')}</p>`;
     const inSide = current.parent && current.parent.children[0] !== current;
     const tools = current.parent
-      ? `<div class="an-move-tools">${inSide ? `<button class="chip-btn" data-an="promote">${icons.gitBranch(14)}<span>Make main line</span></button>` : ''}<button class="chip-btn" data-an="delete">${icons.trash(14)}<span>Delete from here</span></button></div>`
+      ? `<div class="an-move-tools">${inSide ? `<button class="chip-btn" data-an="promote">${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button>` : ''}<button class="chip-btn" data-an="delete">${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button></div>`
       : '';
-    el.innerHTML = `<header class="an-card-head"><h2>Moves</h2></header>${body}${tools}`;
+    el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`;
     el.querySelector<HTMLElement>('.is-current')?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -1162,19 +1167,19 @@ export class AnalysisView {
     el.hidden = false;
     const report = this.tablebase.get(fen);
     if (!report) {
-      el.innerHTML = `<header class="an-card-head"><h2>${icons.tablebase(16)} Tablebase</h2></header><p class="an-muted">Checking the Syzygy tablebase…</p>`;
+      el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.checkingTheSyzygyTablebase')}</p>`;
       if (!this.queue.some((j) => j.fen === fen) && this.inFlight !== fen) void this.readTablebase(fen).then(() => this.render(false));
       return;
     }
     if (report === 'error') {
-      el.innerHTML = `<header class="an-card-head"><h2>${icons.tablebase(16)} Tablebase</h2></header><p class="an-muted">The tablebase could not be reached.</p>`;
+      el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.theTablebaseCouldNotBeReached')}</p>`;
       return;
     }
     if (report.requires_opt_in) {
-      el.innerHTML = `<header class="an-card-head"><h2>${icons.tablebase(16)} Tablebase</h2></header><p class="an-muted">${escapeHtml(report.reason ?? 'Tablebase lookups are off.')}</p><button class="chip-btn" data-primary data-action="enableTablebase">Enable tablebase lookup</button>`;
+      el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${escapeHtml(report.reason ?? tr('boardView.analysis.tablebaseLookupsAreOff'))}</p><button class="chip-btn" data-primary data-action="enableTablebase">${tr('boardView.analysis.enableTablebaseLookup')}</button>`;
       return;
     }
     const rows = report.moves.map((m) => `<tr><td><button class="link" data-action="playTablebaseMove" data-uci="${escapeHtml(m.uci)}">${escapeHtml(m.san)}</button></td><td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(m.outcome)}</span></td><td>${m.dtz ?? '–'}</td><td>${m.dtm ?? '–'}</td></tr>`).join('');
-    el.innerHTML = `<header class="an-card-head"><h2>${icons.tablebase(16)} Tablebase</h2>${report.outcome ? `<span class="tb-outcome is-${escapeHtml(report.outcome)}">${escapeHtml(this.tablebaseLabel(fen))}</span>` : ''}</header>${rows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>Move</th><th>Result</th><th>DTZ</th><th>DTM</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
+    el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2>${report.outcome ? `<span class="tb-outcome is-${escapeHtml(report.outcome)}">${escapeHtml(this.tablebaseLabel(fen))}</span>` : ''}</header>${rows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>${tr('insights.move')}</th><th>${tr('boardView.analysis.result')}</th><th>DTZ</th><th>DTM</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
   }
 }
