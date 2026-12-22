@@ -35,6 +35,31 @@ On the analysis board, such a study also skips cloud evaluation, tablebase and e
 Ask Coach answers it only with a model on this computer (a localhost server, not an Ollama cloud
 model). This covers the position read from the image as well as the image itself.
 
+### What stays on this computer
+
+The desktop app records screenshot positions in the archive when you save the study, practise
+from the board or add its line to a repertoire. Games practised from them are marked too, and
+exported PGN carries `[OpenPlyLocalOnly "1"]`. The record is kept when you delete the game or
+study, and is included in backups. Cloud evaluation (including the analysis queue), the
+tablebase, the opening explorer, a remote Ask Coach model and the browser extension's analysis
+request are checked against it. If the record cannot be read, nothing is sent.
+
+A game keeps its own answer: a public game that reaches the same position can still look it up.
+A position with no saved game behind it cannot be told apart from the screenshot, so it is refused
+when the pieces and side to move match a recorded one, whatever castling rights or move number it
+has. This includes a new analysis board, a FEN typed into Practice, and a side line of a public
+game that was never played. The standard starting position is never recorded.
+
+Not covered:
+
+- Spoken coach comments go to the voice chosen in Settings. Some system voices are online
+  services.
+- Text you copy or export yourself. Removing the PGN header and importing into a different archive
+  loses the mark.
+- Screenshot games practised with 0.2 and never saved as a study cannot be identified.
+- Older copies of OpenPly and its link host. A backup from before the upgrade has no record, and a
+  0.2 link host that is still running keeps reading the archive until the browser closes it.
+
 Image pixels stay in memory. The UI fetches `src/assets/board.onnx` from its own assets on
 first use, checks its SHA-256, and runs a single batch in ONNX Runtime Web. The desktop
 package includes the model and WASM for offline use. If either is unavailable, the editor

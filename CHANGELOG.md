@@ -22,14 +22,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   panels around it, in Review, Analysis and Insights.
 
 ### Changed
+- **Archive format (schema 17):** The archive is upgraded the first time this version opens it, to
+  record which games and positions came from screenshots. 0.2.0 and earlier refuse to open an
+  upgraded archive, so going back means restoring a backup made before the upgrade. Close your
+  browser and OpenPly before upgrading: a 0.2 link host or app that is already running keeps the
+  archive open. Older copies are not changed by this and do not have the protection described under
+  Fixed.
 - **Ask Coach guidance:** The coach now loads only the guidance that fits the position: opening
   theory in the opening, middlegame plans until the endgame, endgame technique after that.
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 
 ### Fixed
-- **Screenshot studies and Ask Coach:** Asking about a position read from a screenshot sent it to a
-  remote model if one was configured. Only a model running on this computer is asked now, and the
-  conversation is cleared when you leave the screenshot study.
+- **Screenshot positions stay on this computer:** Ask Coach could send a position read from a
+  screenshot to a remote model. Practising from it, or adding its line to a repertoire, also lost
+  where it came from, so the saved game could later reach cloud evaluation, the tablebase, the
+  opening explorer or Ask Coach. OpenPly now records the origin in the archive and refuses those
+  lookups, and the browser extension is not sent the positions of such games. A game practised from
+  a screenshot with an earlier version is recognised only if that screenshot was saved as a study.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
