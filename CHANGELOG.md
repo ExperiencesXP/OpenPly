@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+The first stable 0.2 release. It also includes everything in 0.2.0-1 below.
+
 ### Added
 - **Stockfish versions:** Install any supported Stockfish release (19, 18, 17.1, 17, 16.1, 16)
   in one click from Settings → Engine, or switch between installed releases without downloading
@@ -25,6 +29,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Signed release checksums:** Release builds can sign `SHA256SUMS.txt` with minisign. When
   OpenPly is built with release signing keys listed, the in-app updater installs only releases
   whose checksums carry a valid signature for that release's tag.
+- **Pre-release channel:** Settings → Updates → Include pre-releases offers release candidates.
+  Stable stays the default and says when a newer candidate is hidden.
 
 ### Changed
 - **Move grading (`openply-grading-16`):** On 191 held-out games agreement with Chess.com rises from
@@ -33,6 +39,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   are Best, and Book covers 21,535 more positions from tournament games. A move that transposes back
   into theory is graded on its merits, and the next one is Book again. Games between players below
   1500 do not clearly gain. See the [report](docs/grading-16.md).
+- **Faster large libraries:** The library list, the accuracy sort, the startup checks, the opening
+  explorer and "find this position in my games" read far less of the archive. Importing games is
+  faster too.
+- **Faster puzzles:** Choosing the next puzzles, finding the daily puzzle and bulk imports are much
+  faster on large databases. The first start after updating builds new indexes, which adds a moment.
 - **Credentials in the OS keychain:** The Coach AI API key, the updater's GitHub token and the
   Lichess explorer token are kept in the system credential store (Keychain on macOS, Credential
   Manager on Windows, the Secret Service on Linux) instead of the archive. Saved values move there
@@ -43,12 +54,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   study with unsaved changes, ask in OpenPly's own dialog instead of the system one.
 - **Smaller desktop bundle:** The browser-preview sample data is no longer part of the desktop
   app's main script.
+- **Translations:** Library, Import, the Train sections, the Analysis Board, board editor, Review
+  panels, opponent preparation and the opening explorer are now available in Spanish and German.
 
 ### Fixed
 - **Startup errors:** When OpenPly cannot start, for example because the archive cannot be
   opened, it shows a native error dialog with the reason instead of closing silently.
-
-### Fixed
 - **Resumed analysis queue:** Games still queued when OpenPly closed are analysed after a restart.
   They used to start before the engine scan had finished, fail for want of an engine and be dropped.
 - **Games that change during analysis:** When an account sync or watched PGN adds moves to a game
@@ -57,11 +68,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Switching engines:** The analysis board, coach and practice use a newly chosen engine or thread
   count right away (or once running games finish), and one engine's cached evaluations no longer
   seed another's analysis after a switch.
-
-### Fixed
 - **Why Not** now grades alternatives with Review's rating-adjusted curve while
   keeping the displayed win probabilities. **Your Mistakes** uses the same loss
   bands and still checks whether a retry actually improves the stored loss.
+- **Deleted games** are no longer brought back by the watched folder, account sync or Ply Link.
+  Importing one by hand restores it.
+- **Repeated imports** of an unchanged game count as duplicates instead of updates.
+- **Watched PGN files** with games that failed to store are retried.
+- **Linked accounts** that differ only in capitalisation are merged, keeping their sync progress.
+- **Configured engine:** A failed startup probe no longer replaces your chosen engine. OpenPly
+  uses a fallback for the session and tells you.
+- **Evaluation cache:** Only positions searched by the selected engine are cached under it.
+  Earlier cached results are not reused.
+- **Review** shows the first analysis of a game opened while another was still refreshing.
+- **Puzzle writes** wait for other database writers instead of failing at once.
+- **Library** analysis badges no longer overflow their column.
 
 ## [0.2.0-1] - 2026-12-20
 
