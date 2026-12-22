@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Why the blunders happen:** Insights and the game summary now name nine more causes, so few blunders
+  are left as "Other": a miscounted exchange, a fork, a pin or skewer, a discovered attack, a trapped
+  piece, a removed defender, another tactical sequence, a dropped pawn and a promotion. "Hung a piece"
+  also counts a defended piece lost to a cheaper one. On 156 rated amateur games "Other" falls from 73%
+  of blunders to none. Games already analysed are updated without running the engine again, and no
+  grade changes.
+
 ## [0.2.0] - 2026-12-22
 
 The first stable 0.2 release. It also includes everything in 0.2.0-1 below.

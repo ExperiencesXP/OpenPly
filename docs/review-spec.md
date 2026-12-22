@@ -584,7 +584,14 @@ decisions log). Structure per move (R1 §6, R2 rec 11):
 1. **Header**: "`<SAN>` is a `<class>`" + eval after the move.
 2. **Why**: one clause naming pieces and squares (threat allowed, piece lost, mate allowed, tactic
    missed, pawn structure damaged), taken from the engine PV and motif detection. A blunder also
-   gets a **cause tag**: hung piece / one-move tactic / mate / endgame technique / other (R2 rec 3).
+   gets a **cause tag** (R2 rec 3), read from the stored refutation without a new search
+   (`crates/openply-analysis/src/cause.rs`). Mate allowed and an undefended piece taken at once come
+   first. Otherwise the first reply that wins the exchange or more decides, or the first that wins a
+   pawn: promotion / miscounted exchange / hung piece / dropped pawn (endgame technique in an
+   endgame). A piece that falls later is named by the move that set it up: fork / discovered attack /
+   removed defender / pin or skewer / trapped piece, else a tactical sequence. *Other* is left for a
+   line too short to read or without a material loss. An analysis stored with *Other* is read again
+   from its own lines when it is loaded; the last move of a game has no stored reply and keeps it.
    A move that **delivers checkmate** says why it is mate, read off the final position
    (`crates/openply-coach/src/mate.rs`): what stops the king taking the checker ("The king on g1
    cannot take the queen on h2, because the bishop on c7 protects it"), which defender could have

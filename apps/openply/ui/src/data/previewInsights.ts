@@ -750,10 +750,13 @@ export function buildPreviewInsights(
         nA >= 3
           ? [
               { cause: 'hung_piece', label: 'Hung a piece', count: Math.round(nA * 0.84), share: 0.42 },
-              { cause: 'one_move_tactic', label: 'Missed a one-move tactic', count: Math.round(nA * 0.54), share: 0.27 },
               { cause: 'mate', label: 'Allowed a forced mate', count: Math.round(nA * 0.32), share: 0.16 },
-              { cause: 'endgame_technique', label: 'Endgame technique', count: Math.round(nA * 0.2), share: 0.1 },
-              { cause: 'other', label: 'Other', count: Math.round(nA * 0.1), share: 0.05 },
+              { cause: 'miscounted_exchange', label: 'Miscounted an exchange', count: Math.round(nA * 0.26), share: 0.13 },
+              { cause: 'allowed_fork', label: 'Allowed a fork', count: Math.round(nA * 0.2), share: 0.1 },
+              { cause: 'combination', label: 'Missed a tactical sequence', count: Math.round(nA * 0.16), share: 0.08 },
+              { cause: 'endgame_technique', label: 'Endgame technique', count: Math.round(nA * 0.12), share: 0.06 },
+              { cause: 'pin_or_skewer', label: 'Fell for a pin or skewer', count: Math.round(nA * 0.08), share: 0.04 },
+              { cause: 'other', label: 'Other', count: Math.round(nA * 0.02), share: 0.01 },
             ]
           : [],
       pressure:

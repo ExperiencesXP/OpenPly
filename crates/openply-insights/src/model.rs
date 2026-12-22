@@ -372,7 +372,7 @@ pub struct PhaseRow {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CauseRow {
-    /// `hung_piece`, `one_move_tactic`, `mate`, `endgame_technique`, `other`.
+    /// A `BlunderCause` id: `hung_piece`, `mate`, `allowed_fork`, ..., `other`.
     pub cause: String,
     pub label: String,
     pub count: u32,

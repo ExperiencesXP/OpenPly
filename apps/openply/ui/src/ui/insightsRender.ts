@@ -1,3 +1,4 @@
+import { causeLabel } from '../logic/blunderCauses';
 import type {
   BrilliantMove,
   Claim,
@@ -483,7 +484,7 @@ export function renderCauses(r: InsightsReport): string {
       : `<ul class="cause-list">${rows
           .map(
             (c) =>
-              `<li><span class="cause-name">${esc(c.label)}</span><span class="cause-track" aria-hidden="true"><i style="width:${(c.share * 100).toFixed(1)}%"></i></span><span class="cause-val"><b>${pctText(c.share)}</b><small>${c.count}</small></span></li>`,
+              `<li><span class="cause-name">${esc(causeLabel(c.cause, c.label))}</span><span class="cause-track" aria-hidden="true"><i style="width:${(c.share * 100).toFixed(1)}%"></i></span><span class="cause-val"><b>${pctText(c.share)}</b><small>${c.count}</small></span></li>`,
           )
           .join('')}</ul><p class="ins-note">${tr('insights.causeCount', { value: tn('count.blunders', total) })}</p>`;
   return `<section class="ins-card" aria-labelledby="insCauseH"><div class="ins-card-head"><div><h3 id="insCauseH">${tr('insights.whyTheBlundersHappen')}</h3><p>${tr('insights.theCauseTheGraderTagged')}</p></div></div>${body}</section>`;

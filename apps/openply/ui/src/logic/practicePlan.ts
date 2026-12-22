@@ -20,8 +20,16 @@ export function practicePlan(bundle: ReviewBundle, solved: readonly number[]) {
 export function practicePrompt(p: PlyAnalysis): string {
   switch (p.blunder_cause) {
     case 'hung_piece': return tr('coach.practice.undefended');
-    case 'one_move_tactic': return tr('coach.practice.forcing');
+    case 'one_move_tactic':
+    case 'miscounted_exchange':
+    case 'allowed_fork':
+    case 'pin_or_skewer':
+    case 'discovered_attack':
+    case 'trapped_piece':
+    case 'removed_defender':
+    case 'combination': return tr('coach.practice.forcing');
     case 'mate': return tr('coach.practice.mate');
+    case 'allowed_promotion':
     case 'endgame_technique': return tr('coach.practice.race');
   }
   if (p.class === 'miss') return tr('coach.practice.miss');

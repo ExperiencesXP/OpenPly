@@ -1,6 +1,7 @@
 //! Reads the archive into [`GameFacts`]. The loader goes through [`ArchiveReader`] so the desktop
 //! shell can take its archive lock one call at a time instead of holding it for the whole read.
 
+use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::clock::even_pace_budget_ms;
 use openply_core::archive::{Archive, GameQuery, GameRevision, GameSummary, OwnerSide};
 use openply_core::timecontrol::parse_pgn_time_control;
@@ -332,11 +333,15 @@ fn game_facts(
         && full_game
             .as_ref()
             .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
-    let stored = if has_analysis {
+    let mut stored = if has_analysis {
         reader.analysis(&s.id)?
     } else {
         None
     };
+    // An analysis stored before the finer causes existed still says "other"; its lines say why.
+    if let (Some(game), Some(analysis)) = (&full_game, &mut stored) {
+        refresh_blunder_causes(game, analysis);
+    }
     let analysis = stored
         .as_ref()
         .map(|a| analysis_facts(a, color, method, full_game.as_ref()));

@@ -30,6 +30,7 @@
 
 pub mod accuracy;
 pub mod book;
+pub mod cause;
 pub mod chesscom;
 pub mod clock;
 pub mod grade;
@@ -46,8 +47,8 @@ pub use tuning::{EpCurve, GradeTuning, KnobError};
 
 use openply_core::timecontrol::think_times;
 use openply_core::{
-    AccuracyMethod, AnalysisStatus, BlunderCause, Color, Game, GameAnalysis, GameEvals,
-    GradingContext, MoveClass, PlyAnalysis, PositionEval, Pressure, Score,
+    AccuracyMethod, AnalysisStatus, Color, Game, GameAnalysis, GameEvals, GradingContext,
+    MoveClass, PlyAnalysis, PositionEval, Pressure, Score,
 };
 use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
@@ -314,7 +315,8 @@ pub fn grade_game_observed(
     }
 
     let book = book::OpeningBook::bundled();
-    let mut position = start_position(game)?;
+    let start = start_position(game)?;
+    let mut position = start.clone();
     let mut position_in_book = book.grades_as_book(&fen_of(&position));
     let first = side_to_move(&position);
     let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
@@ -489,7 +491,6 @@ pub fn grade_game_observed(
             best_pv,
             ep_if_best: best_line.map(|_| ep_before),
             mate_allowed: best_reply_mates(after_eval),
-            hung_piece: best_reply_hangs_a_piece(&after, after_eval, mover),
             think_ms: record
                 .think_ms
                 .or_else(|| derived_think.get(index).copied().flatten()),
@@ -516,7 +517,7 @@ pub fn grade_game_observed(
     let turning_points = turning_point_plies(&pending);
 
     let mut plies = Vec::with_capacity(pending.len());
-    for (item, root) in pending.iter().zip(&evals.positions) {
+    for (index, (item, root)) in pending.iter().zip(&evals.positions).enumerate() {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
             in_check: item.in_check,
@@ -547,23 +548,25 @@ pub fn grade_game_observed(
         let classification = grade::classify_with_root(&facts, tuning, root, &item.uci);
         let boundary =
             grade::boundary_with(&facts, &classification, tuning, options.boundary_margin_ep);
-        let blunder_cause = if classification.class == MoveClass::Blunder {
-            Some(if item.mate_allowed {
-                BlunderCause::Mate
-            } else if item.hung_piece {
-                BlunderCause::HungPiece
-            } else {
-                BlunderCause::Other
-            })
-        } else {
-            None
-        };
+        let phase = accuracy::phase_of_ply(item.ply, phase_starts);
+        let blunder_cause = (classification.class == MoveClass::Blunder).then(|| {
+            let before = index
+                .checked_sub(1)
+                .map_or(&start, |previous| &after_positions[previous]);
+            let reply = evals.positions[index + 1].best();
+            let line = cause::refutation(
+                &item.uci,
+                reply.map(|line| line.uci.as_str()),
+                reply.map_or(&[], |line| line.pv.as_slice()),
+            );
+            cause::blunder_cause(before, &line, phase, item.mate_allowed)
+        });
         plies.push(PlyAnalysis {
             ply: item.ply,
             color: item.color,
             san: item.san.clone(),
             uci: item.uci.clone(),
-            phase: accuracy::phase_of_ply(item.ply, phase_starts),
+            phase,
             score_before: item.score_before,
             score_after: item.score_after,
             ep_before: item.ep_before,
@@ -664,7 +667,6 @@ struct PendingPly {
     best_pv: Vec<String>,
     ep_if_best: Option<f64>,
     mate_allowed: bool,
-    hung_piece: bool,
     think_ms: Option<u64>,
     pressure: Option<Pressure>,
 }
@@ -969,30 +971,6 @@ fn non_pawn_material(position: &Chess) -> u32 {
 /// The opponent's best reply is a mate.
 fn best_reply_mates(eval: &PositionEval) -> bool {
     matches!(eval.best().map(|line| line.score), Some(Score::Mate(m)) if m > 0)
-}
-
-/// The opponent's best reply captures a piece (not just a pawn) that the mover does not defend.
-fn best_reply_hangs_a_piece(after: &Chess, eval: &PositionEval, mover: shakmaty::Color) -> bool {
-    let Some(line) = eval.best() else {
-        return false;
-    };
-    let Ok(uci) = UciMove::from_ascii(line.uci.as_bytes()) else {
-        return false;
-    };
-    let Ok(mv) = uci.to_move(after) else {
-        return false;
-    };
-    let Some(captured) = mv.capture() else {
-        return false;
-    };
-    if material_value(captured) < KNIGHT_VALUE {
-        return false;
-    }
-    let defended = after
-        .board()
-        .attacks_to(mv.to(), mover, after.board().occupied())
-        .any();
-    !defended
 }
 
 /// First ply of the middlegame: the first non-book ply, clamped to `MIN..=MAX_OPENING_PLIES`, or
@@ -1829,7 +1807,6 @@ mod tests {
                 best_pv: Vec::new(),
                 ep_if_best: None,
                 mate_allowed: false,
-                hung_piece: false,
                 think_ms: None,
                 pressure: None,
             });

@@ -319,6 +319,82 @@ fn move_class_counts_cover_only_the_owners_analysed_moves_in_the_filter() {
 }
 
 #[test]
+fn a_stored_other_cause_is_read_again_from_the_stored_lines() {
+    use openply_core::{BlunderCause, MoveClass, MoveRecord};
+
+    let archive = archive_of(0, 19);
+    let mut game = real_game(
+        80,
+        Color::Black,
+        GameResult::WhiteWins,
+        "won by resignation",
+        "Nimzowitsch Defence",
+        T0 + 4 * DAY,
+    );
+    // 3...Nd4 runs into 4. c3, and the knight has nowhere to go.
+    let moves = [
+        ("e2e4", "e4"),
+        ("e7e5", "e5"),
+        ("d2d4", "d4"),
+        ("b8c6", "Nc6"),
+        ("d4d5", "d5"),
+        ("c6d4", "Nd4"),
+        ("c2c3", "c3"),
+        ("g8f6", "Nf6"),
+    ];
+    game.moves = (1u16..)
+        .zip(moves)
+        .map(|(ply, (uci, san))| MoveRecord {
+            ply,
+            san: san.into(),
+            uci: uci.into(),
+            fen_after: String::new(),
+            clock_ms: None,
+            think_ms: None,
+        })
+        .collect();
+    let good = PlyFacts {
+        ply: 1,
+        san: String::new(),
+        phase: openply_core::Phase::Opening,
+        class: MoveClass::Good,
+        ep_before: 0.5,
+        ep_after: 0.5,
+        ep_loss: 0.0,
+        cp_after: None,
+        fen_after: None,
+        think_ms: None,
+        pressure: None,
+        cause: None,
+        motifs: Vec::new(),
+    };
+    let mut analysis = real_analysis(&game, &vec![good; 4], 80.0);
+    for (ply, (uci, _)) in analysis.plies.iter_mut().zip(moves) {
+        ply.uci = uci.into();
+    }
+    analysis.plies[5].class = MoveClass::Blunder;
+    analysis.plies[5].blunder_cause = Some(BlunderCause::Other);
+    analysis.plies[6].best_pv = ["c2c3", "g8f6", "c3d4", "f6e4"].map(String::from).to_vec();
+    archive.upsert_game(&game).unwrap();
+    archive.put_analysis(&analysis).unwrap();
+
+    let filter = InsightsFilter {
+        color: Some(Color::Black),
+        since_ms: game.started_at,
+        until_ms: game.started_at.map(|at| at + 1),
+        ..InsightsFilter::default()
+    };
+    let report = report_for(&archive, &filter);
+    let causes: Vec<_> = report
+        .trends
+        .causes
+        .iter()
+        .map(|row| (row.cause.as_str(), row.count))
+        .collect();
+    assert_eq!(causes, [("trapped_piece", 1)]);
+}
+
+#[test]
 fn brilliant_moves_are_owner_only_and_carry_the_position() {
     let archive = archive_of(0, 19);
     let (mut game, mut analysis) = queen_sortie_game(77, 4);

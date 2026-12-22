@@ -10,7 +10,7 @@ use shakmaty::{Chess, Color, Position};
 /// Plies of the line that are read: the played move, then three moves each. A longer window starts
 /// counting the ordinary attrition of a bad position, a shorter one misses a two-step win of a
 /// piece (both measured worse on the development games).
-const WINDOW: usize = 7;
+pub(crate) const WINDOW: usize = 7;
 
 /// Net pawn units the mover is down once the exchanges started by `pv` have settled, compared with
 /// `before`. `pv` starts with the played move and continues with the engine's best play.
@@ -48,7 +48,7 @@ pub fn shed(before: &Chess, pv: &[String]) -> Option<u32> {
 }
 
 /// Material balance in pawn units from `side`'s point of view (kings count nothing).
-fn balance(position: &Chess, side: Color) -> i32 {
+pub(crate) fn balance(position: &Chess, side: Color) -> i32 {
     position
         .board()
         .iter()
