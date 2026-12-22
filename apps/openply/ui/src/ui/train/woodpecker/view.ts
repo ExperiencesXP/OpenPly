@@ -1,3 +1,4 @@
+import { t as tr } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests } from '../../../data/chessutil';
 import type { WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet } from '../../../data/puzzleTypes';
@@ -18,12 +19,12 @@ function themeLabel(theme: string): string {
 function card(set: WoodpeckerSet): string {
   const active = set.cycles.at(-1)!;
   const { source, size, min_rating, max_rating, themes } = set.options;
-  const label = source === 'game' ? 'My mistakes' : `Lichess · ${min_rating ?? 0}–${max_rating ?? '∞'}${themes.length ? ' · ' + themes.map(themeLabel).join(', ') : ''}`;
-  return `<article class="practice-panel"><p class="practice-kicker">SET #${set.id}</p><h3>${escapeHtml(label)}</h3>
-    <p>Cycle ${active.cycle} · ${active.completed}/${size} · ${clock(active.elapsed_ms)} · ${target(set)}</p>
+  const label = source === 'game' ? tr('training.woodpecker.myMistakes') : `Lichess · ${min_rating ?? 0}–${max_rating ?? '∞'}${themes.length ? ' · ' + themes.map(themeLabel).join(', ') : ''}`;
+  return `<article class="practice-panel"><p class="practice-kicker">${tr('training.woodpecker.set', { value: set.id })}</p><h3>${escapeHtml(label)}</h3>
+    <p>${tr('training.woodpecker.cycle', { value: active.cycle, value2: active.completed, value3: size, value4: clock(active.elapsed_ms), value5: target(set) })}</p>
     ${chart(set)}
     <div class="drill-actions"><button class="btn-primary" data-action="resume" data-id="${set.id}">
-      ${active.completed || active.elapsed_ms ? 'Resume' : 'Start'} cycle ${active.cycle}</button></div></article>`;
+      ${tr('training.woodpecker.cycleMore', { value: active.completed || active.elapsed_ms ? tr('engine.resume') : tr('training.woodpecker.start'), value2: active.cycle })}</button></div></article>`;
 }
 
 export function mountWoodpecker(host: HTMLElement, deps: TrainSectionDeps): () => void {
@@ -62,10 +63,10 @@ class WoodpeckerView {
     const requested = takeWoodpeckerRequest();
     const source = this.deps.source;
     if (!source.woodpeckerSets || !source.createWoodpecker || !source.saveWoodpecker) {
-      this.host.innerHTML = '<p class="practice-loading">Open the desktop app to create and save Woodpecker sets in your local archive.</p>';
+      this.host.innerHTML = `<p class="practice-loading">${tr('training.woodpecker.openTheDesktopAppToCreate')}</p>`;
       return;
     }
-    this.host.innerHTML = '<p class="practice-loading">Loading your sets…</p>';
+    this.host.innerHTML = `<p class="practice-loading">${tr('training.woodpecker.loadingYourSets')}</p>`;
     try {
       const sets = await source.woodpeckerSets();
       if (this.disposed) return;
@@ -75,7 +76,7 @@ class WoodpeckerView {
       else this.home();
     } catch (error) {
       if (!this.disposed) this.host.innerHTML = `<div class="practice-error" role="alert">${escapeHtml(String(error))}
-        <button class="chip-btn" data-action="reload">Try again</button></div>`;
+        <button class="chip-btn" data-action="reload">${tr('insights.tryAgain')}</button></div>`;
     }
   }
 
@@ -83,20 +84,20 @@ class WoodpeckerView {
     this.board?.dispose();
     this.board = undefined;
     this.host.innerHTML = `<section class="practice-home drill-home">
-      <header class="practice-home-head"><div><p class="practice-kicker">TIMED REPETITION</p><h2>Woodpecker Method</h2>
-      <p>Repeat the same puzzles in the same order. Cycle 1 sets your time. Each new target halves the previous target. Aim to keep your accuracy high.</p></div></header>
+      <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.woodpecker.timedREPETITION')}</p><h2>${tr('training.woodpecker.woodpeckerMethod')}</h2>
+      <p>${tr('training.woodpecker.repeatTheSamePuzzlesInThe')}</p></div></header>
       ${this.sets.map(card).join('')}
-      <form class="practice-panel"><h3>New set</h3>
+      <form class="practice-panel"><h3>${tr('training.woodpecker.newSet')}</h3>
         <div class="practice-form-row">
-          <label>Source<select name="source"><option value="lichess">Local Lichess puzzles</option><option value="game">My analysed mistakes</option></select></label>
-          <label>Puzzles<select name="size">${[25, 50, 100, 200].map((n) => `<option>${n}</option>`).join('')}</select></label>
+          <label>${tr('training.woodpecker.source')}<select name="source"><option value="lichess">${tr('training.woodpecker.localLichessPuzzles')}</option><option value="game">${tr('training.woodpecker.myAnalysedMistakes')}</option></select></label>
+          <label>${tr('training.puzzles.puzzles')}<select name="size">${[25, 50, 100, 200].map((n) => `<option>${n}</option>`).join('')}</select></label>
         </div>
         <div data-filters><div class="practice-form-row">
-          <label>Minimum rating<input name="min" type="number" min="0" max="9999" placeholder="Any"></label>
-          <label>Maximum rating<input name="max" type="number" min="0" max="9999" placeholder="Any"></label>
-        </div><p class="practice-muted">Match any selected theme. Leave all unchecked for every theme.</p>
+          <label>${tr('training.woodpecker.minimumRating')}<input name="min" type="number" min="0" max="9999" placeholder="${tr('training.woodpecker.any')}"></label>
+          <label>${tr('training.woodpecker.maximumRating')}<input name="max" type="number" min="0" max="9999" placeholder="${tr('training.woodpecker.any')}"></label>
+        </div><p class="practice-muted">${tr('training.woodpecker.matchAnySelectedThemeLeaveAll')}</p>
         <div class="drill-themes">${themes.map((t) => `<label><input type="checkbox" name="theme" value="${t}">${themeLabel(t)}</label>`).join('')}</div></div>
-        <p role="status"></p><button class="btn-primary" type="submit">Create &amp; start</button>
+        <p role="status"></p><button class="btn-primary" type="submit">${tr('training.woodpecker.createAmpStart')}</button>
       </form></section>`;
   }
 
@@ -125,7 +126,7 @@ class WoodpeckerView {
   private async create(options: WoodpeckerOptions): Promise<void> {
     this.busy = true;
     const status = this.host.querySelector<HTMLElement>('[role="status"]')!;
-    status.textContent = 'Building your set…';
+    status.textContent = tr('training.woodpecker.buildingYourSet');
     try {
       const set = await this.deps.source.createWoodpecker!(options);
       if (this.disposed) return;
@@ -162,11 +163,11 @@ class WoodpeckerView {
     for (let i = 0; i < set.step; i++) this.puzzle = playPuzzleMove(this.puzzle, this.puzzle.solverMoves[i]!);
     this.host.innerHTML = `<section class="practice-play">
       <header class="practice-goal-banner drill-banner"></header>
-      <div class="practice-board-layout"><div class="practice-board" aria-label="Woodpecker puzzle"></div>
-        <aside class="practice-coach"><p class="practice-kicker">SET #${set.id} · ${target(set)}</p>
+      <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.woodpecker.woodpeckerPuzzle')}"></div>
+        <aside class="practice-coach"><p class="practice-kicker">${tr('training.woodpecker.setMore', { value: set.id, value2: target(set) })}</p>
           <p role="status" class="drill-line"></p><div class="drill-actions">
-          <button class="chip-btn" data-action="reveal">Show solution</button>
-          <button class="chip-btn" data-action="pause">Save &amp; pause</button></div>
+          <button class="chip-btn" data-action="reveal">${tr('coach.showSolution')}</button>
+          <button class="chip-btn" data-action="pause">${tr('training.woodpecker.saveAmpPause')}</button></div>
           <div data-history>${chart(set)}</div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board')!, (uci) => this.move(uci));
     this.paintHeader();
@@ -177,10 +178,10 @@ class WoodpeckerView {
 
   private paintHeader(): void {
     const active = this.set.cycles.at(-1)!;
-    this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>Cycle ${active.cycle}</h2>
+    this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>${tr('training.woodpecker.cycleMoreMore', { value: active.cycle })}</h2>
       <strong>${active.completed}/${this.set.options.size}</strong>
-      <progress aria-label="Puzzles completed" value="${active.completed}" max="${this.set.options.size}"></progress>
-      <span>${accuracy(active)} accuracy</span><span role="timer" class="drill-clock">${clock(active.elapsed_ms)}</span>`;
+      <progress aria-label="${tr('training.woodpecker.puzzlesCompleted')}" value="${active.completed}" max="${this.set.options.size}"></progress>
+      <span>${tr('training.woodpecker.accuracy', { value: accuracy(active) })}</span><span role="timer" class="drill-clock">${clock(active.elapsed_ms)}</span>`;
   }
 
   private tick(): number {
@@ -223,7 +224,7 @@ class WoodpeckerView {
     const current = this.set;
     void this.deps.source.saveWoodpecker!(this.progress(null)).catch(() => {
       if (!this.disposed && this.set === current && this.timer !== undefined) {
-        this.deps.toast('Could not save this step. The next move or pause will retry.');
+        this.deps.toast(tr('training.woodpecker.couldNotSaveThisStepThe'));
       }
     });
   }
@@ -233,7 +234,7 @@ class WoodpeckerView {
     if (!solved) {
       const failed = this.puzzle.status === 'failed';
       this.puzzle = showPuzzleSolution(this.puzzle);
-      this.puzzle.message = `${failed ? 'Missed.' : 'Revealed.'} Solution · ${this.puzzle.played.map((m) => m.san).join(' ')}`;
+      this.puzzle.message = tr('training.woodpecker.solution', { value: failed ? tr('training.woodpecker.missed') : tr('training.woodpecker.revealed'), value2: this.puzzle.played.map((m) => m.san).join(' ') });
     }
     void this.save(progress);
   }
@@ -244,7 +245,7 @@ class WoodpeckerView {
     const actions = this.host.querySelector<HTMLElement>('.drill-actions')!;
     if (!this.disposed) {
       this.paintBoard();
-      actions.textContent = 'Saving…';
+      actions.textContent = tr('training.woodpecker.saving');
     }
     try {
       const updated = await this.deps.source.saveWoodpecker!(progress);
@@ -258,15 +259,15 @@ class WoodpeckerView {
       }
       const complete = updated.cycles.at(-1)!.cycle !== progress.cycle;
       if (complete) {
-        this.host.querySelector<HTMLElement>('.practice-kicker')!.textContent = `SET #${updated.id} · CYCLE ${progress.cycle + 1} NEXT`;
-        this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>Cycle ${progress.cycle} complete</h2><strong>${target(updated)}</strong>`;
+        this.host.querySelector<HTMLElement>('.practice-kicker')!.textContent = tr('training.woodpecker.setCYCLENEXT', { value: updated.id, value2: progress.cycle + 1 });
+        this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>${tr('training.woodpecker.cycleComplete', { value: progress.cycle })}</h2><strong>${target(updated)}</strong>`;
         this.host.querySelector<HTMLElement>('[data-history]')!.innerHTML = chart(updated);
       } else this.paintHeader();
-      actions.innerHTML = `<button class="btn-primary" data-action="next">${complete ? 'Start next cycle' : 'Next puzzle'}</button>
-        <button class="chip-btn" data-action="back">My sets</button>`;
+      actions.innerHTML = `<button class="btn-primary" data-action="next">${complete ? tr('training.woodpecker.startNextCycle') : tr('training.woodpecker.nextPuzzle')}</button>
+        <button class="chip-btn" data-action="back">${tr('training.woodpecker.mySets')}</button>`;
     } catch (error) {
-      if (!this.disposed) actions.innerHTML = `<p role="alert">Could not save. ${escapeHtml(String(error))}</p>
-        <button class="chip-btn" data-action="retry">Retry save</button><button class="chip-btn" data-action="refresh">Reload sets</button>`;
+      if (!this.disposed) actions.innerHTML = `<p role="alert">${tr('training.woodpecker.couldNotSave', { value: escapeHtml(String(error)) })}</p>
+        <button class="chip-btn" data-action="retry">${tr('training.woodpecker.retrySave')}</button><button class="chip-btn" data-action="refresh">${tr('training.woodpecker.reloadSets')}</button>`;
     } finally {
       this.busy = false;
     }

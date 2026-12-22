@@ -1,3 +1,4 @@
+import { t as tr } from '../../../i18n';
 import { DEFAULT_POSITION } from 'chess.js';
 import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
@@ -14,8 +15,8 @@ import { openConfirmModal } from '../../modal';
 
 type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats' | 'database';
 const MODES: { id: Mode; label: string }[] = [
-  { id: 'rated', label: 'Rated' }, { id: 'rush', label: 'Puzzle Rush' }, { id: 'themes', label: 'Themes' },
-  { id: 'daily', label: 'Daily' }, { id: 'mistakes', label: 'Your mistakes' }, { id: 'stats', label: 'Stats' }, { id: 'database', label: 'Database' },
+  { id: 'rated', get label() { return tr('training.puzzles.rated'); } }, { id: 'rush', get label() { return tr('training.puzzles.puzzleRush'); } }, { id: 'themes', get label() { return tr('training.puzzles.themes'); } },
+  { id: 'daily', get label() { return tr('insights.daily'); } }, { id: 'mistakes', get label() { return tr('training.puzzles.yourMistakes'); } }, { id: 'stats', get label() { return tr('training.puzzles.stats'); } }, { id: 'database', get label() { return tr('training.puzzles.database'); } },
 ];
 const THEMES = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate', 'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame'];
 const DEFAULT_STATS: PuzzleStats = { rating: { rating: 1500, deviation: 200, volatility: 0.06 }, attempts: 0, solved: 0, current_streak: 0 };
@@ -26,7 +27,7 @@ function localDate(): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 function formatClock(ms: number | null): string {
-  if (ms === null) return 'Survival';
+  if (ms === null) return tr('training.puzzles.survival');
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
@@ -68,11 +69,11 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   host.innerHTML = `
     <div class="puzzles-app" data-mode="rated">
-      <div class="puzzle-modebar" role="group" aria-label="Puzzle modes">${MODES.map((item) => `<button class="puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
+      <div class="puzzle-modebar" role="group" aria-label="${tr('training.puzzles.puzzleModes')}">${MODES.map((item) => `<button class="puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
       <div class="puzzle-stage">
-        <div class="puzzle-board-column"><div class="puzzle-board-box" role="group" aria-label="Puzzle board"></div><div class="puzzle-notice" role="status" aria-live="polite"></div></div>
+        <div class="puzzle-board-column"><div class="puzzle-board-box" role="group" aria-label="${tr('training.puzzles.puzzleBoard')}"></div><div class="puzzle-notice" role="status" aria-live="polite"></div></div>
         <div class="sr-only puzzle-announcement" role="status" aria-atomic="true"></div>
-        <aside class="puzzle-side" aria-label="Puzzle controls and details"></aside>
+        <aside class="puzzle-side" aria-label="${tr('training.puzzles.puzzleControlsAndDetails')}"></aside>
       </div>
     </div>`;
   const app = host.querySelector<HTMLElement>('.puzzles-app') as HTMLElement;
@@ -152,7 +153,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     rushTicker = null;
     try {
       solve = startPuzzle(mode === 'mistakes' ? asDrill(puzzle) : puzzle);
-      if (mode === 'mistakes') solve.message = `Improve on the original move as ${solve.orientation === 'white' ? 'White' : 'Black'}.`;
+      if (mode === 'mistakes') solve.message = tr('training.puzzles.improveOnTheOriginalMoveAs', { value: solve.orientation === 'white' ? tr('summary.white') : tr('summary.black') });
       recorded = false;
       notice = '';
       busy = false;
@@ -175,7 +176,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (pool.length === 0) {
       solve = null;
       busy = false;
-      notice = 'No puzzles match this selection yet.';
+      notice = tr('training.puzzles.noPuzzlesMatchThisSelectionYet');
       paint();
       return;
     }
@@ -230,7 +231,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       }
     } catch (error) {
       if (disposed || solve !== current) return;
-      notice = `Could not save attempt stats: ${error instanceof Error ? error.message : String(error)}`;
+      notice = tr('training.puzzles.couldNotSaveAttemptStats', { value: error instanceof Error ? error.message : String(error) });
       paint();
     }
   }
@@ -254,7 +255,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       return false;
     }, 500, (error) => {
       if (disposed) return;
-      notice = `Could not read the download progress: ${error instanceof Error ? error.message : String(error)}`;
+      notice = tr('training.puzzles.couldNotReadTheDownloadProgress', { value: error instanceof Error ? error.message : String(error) });
       paint();
     });
   }
@@ -276,16 +277,16 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   async function removeDownload(): Promise<void> {
     const confirmed = await openConfirmModal({
-      title: 'Remove the downloaded puzzles?',
-      text: 'The downloaded Lichess puzzles and their archive file are removed. The 300 starter puzzles stay available.',
-      confirmLabel: 'Remove puzzles',
+      title: tr('training.puzzles.removeTheDownloadedPuzzles'),
+      text: tr('training.puzzles.theDownloadedLichessPuzzlesAndTheir'),
+      confirmLabel: tr('training.puzzles.removePuzzles'),
       danger: true,
     });
     if (!confirmed || disposed) return;
     const removed = await deps.source.removePuzzleDatabase();
     downloadStatus = await deps.source.puzzleDownloadStatus();
     await refreshStats();
-    notice = `Removed ${removed} downloaded puzzles. The starter set is unchanged.`;
+    notice = tr('training.puzzles.removedDownloadedPuzzlesTheStarterSet', { value: removed });
     paint();
   }
 
@@ -318,7 +319,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         const puzzle = await deps.source.dailyPuzzle(localDate());
         if (ticket !== version) return;
         if (puzzle) startPuzzleState(puzzle);
-        else { notice = 'The local puzzle database is empty.'; busy = false; paint(); }
+        else { notice = tr('training.puzzles.theLocalPuzzleDatabaseIsEmpty'); busy = false; paint(); }
       } else if (next === 'themes') {
         busy = false;
         paint();
@@ -390,7 +391,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       poolIndex = 0;
       busy = false;
       if (pool.length) startNext();
-      notice = generated.generated > 0 ? `Built ${generated.generated} puzzles from ${generated.games} analysed games. ${generated.inserted} new.` : 'No trainable errors found. Analyse a game first.';
+      notice = generated.generated > 0 ? tr('training.puzzles.builtPuzzlesFromAnalysedGamesNew', { value: generated.generated, value2: generated.games, value3: generated.inserted }) : tr('training.puzzles.noTrainableErrorsFoundAnalyseA');
       paint();
     } catch (error) {
       if (ticket !== version) return;
@@ -427,7 +428,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   function recordRush(puzzleId: string, solved: boolean): void {
     void deps.source.recordPuzzleAttempt(puzzleId, solved, 'rush').catch(error => {
-      if (!disposed) deps.toast(`Could not save Rush attempt: ${String(error)}`);
+      if (!disposed) deps.toast(tr('training.puzzles.couldNotSaveRushAttempt', { value: String(error) }));
     });
   }
 
@@ -477,56 +478,56 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     }).join(' ');
     return `<section class="puzzle-stats-view">
-      <div class="puzzle-stat-cards"><div><strong>${Math.round(stats.rating.rating)}</strong><span>Glicko-2 rating</span></div><div><strong>${stats.attempts ? Math.round(stats.solved / stats.attempts * 100) : 0}%</strong><span>Accuracy</span></div><div><strong>${stats.current_streak}</strong><span>Current streak</span></div><div><strong>${counts.total}</strong><span>Local puzzles</span></div></div>
-      <div class="puzzle-rating-chart"><h2>Rating history</h2>${points ? `<svg viewBox="0 0 320 128" role="img" aria-label="Puzzle rating over attempts"><path d="M12 116H308M12 20V116" class="axis"/><polyline points="${points}" class="rating-line"/></svg>` : '<p>Your rating graph appears after the first attempt.</p>'}</div>
-      <div class="puzzle-theme-rates"><h2>Accuracy by theme</h2>${themeRates.length ? themeRates.slice(0, 10).map((rate) => `<div class="puzzle-theme-rate"><span>${escapeHtml(themeLabel(rate.theme))}</span><div><i style="width:${Math.round(rate.rate * 100)}%"></i></div><strong>${Math.round(rate.rate * 100)}%</strong><small>${rate.solved}/${rate.attempts}</small></div>`).join('') : '<p>Solve puzzles to make per-theme rates queryable here and for Insights.</p>'}</div>
+      <div class="puzzle-stat-cards"><div><strong>${Math.round(stats.rating.rating)}</strong><span>${tr('training.puzzles.glicko2Rating')}</span></div><div><strong>${stats.attempts ? Math.round(stats.solved / stats.attempts * 100) : 0}%</strong><span>${tr('summary.accuracy')}</span></div><div><strong>${stats.current_streak}</strong><span>${tr('training.puzzles.currentStreak')}</span></div><div><strong>${counts.total}</strong><span>${tr('training.puzzles.localPuzzles')}</span></div></div>
+      <div class="puzzle-rating-chart"><h2>${tr('training.puzzles.ratingHistory')}</h2>${points ? `<svg viewBox="0 0 320 128" role="img" aria-label="${tr('training.puzzles.puzzleRatingOverAttempts')}"><path d="M12 116H308M12 20V116" class="axis"/><polyline points="${points}" class="rating-line"/></svg>` : `<p>${tr('training.puzzles.yourRatingGraphAppearsAfterThe')}</p>`}</div>
+      <div class="puzzle-theme-rates"><h2>${tr('training.puzzles.accuracyByTheme')}</h2>${themeRates.length ? themeRates.slice(0, 10).map((rate) => `<div class="puzzle-theme-rate"><span>${escapeHtml(themeLabel(rate.theme))}</span><div><i style="width:${Math.round(rate.rate * 100)}%"></i></div><strong>${Math.round(rate.rate * 100)}%</strong><small>${rate.solved}/${rate.attempts}</small></div>`).join('') : `<p>${tr('training.puzzles.solvePuzzlesToMakePerTheme')}</p>`}</div>
     </section>`;
   }
 
   function drillSettings(): string {
     return `<div class="drill-settings">
-      <label>Accept moves rated
+      <label>${tr('training.puzzles.acceptMovesRated')}
         <select data-action="target">${Object.entries(targets).map(([key, label]) =>
           `<option value="${key}" ${target === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
       </label>
-      <details ${solve ? '' : 'open'}><summary>Build from analysed games</summary>
-        <p>Train inaccuracies, mistakes, misses and blunders, including defensive positions.</p>
-        <label class="puzzle-check"><input type="checkbox" data-action="include-opponent" ${includeOpponent ? 'checked' : ''}> Include opponent mistakes when building</label>
-        <button class="btn-primary puzzle-main-action" data-action="generate">Build puzzles</button>
-        <p class="puzzle-small">${counts.game} game puzzles stored</p>
+      <details ${solve ? '' : 'open'}><summary>${tr('training.puzzles.buildFromAnalysedGames')}</summary>
+        <p>${tr('training.puzzles.trainInaccuraciesMistakesMissesAndBlunders')}</p>
+        <label class="puzzle-check"><input type="checkbox" data-action="include-opponent" ${includeOpponent ? 'checked' : ''}> ${tr('training.puzzles.includeOpponentMistakesWhenBuilding')}</label>
+        <button class="btn-primary puzzle-main-action" data-action="generate">${tr('training.puzzles.buildPuzzles')}</button>
+        <p class="puzzle-small">${tr('training.puzzles.gamePuzzlesStored', { value: counts.game })}</p>
       </details>
     </div>`;
   }
 
   function sideMarkup(): string {
-    if (checking) return '<div class="puzzle-panel" role="status">Checking your move…</div>';
-    if (busy) return '<div class="puzzle-panel"><span class="an-spin"></span><p>Loading local puzzles…</p></div>';
+    if (checking) return `<div class="puzzle-panel" role="status">${tr('training.puzzles.checkingYourMove')}</div>`;
+    if (busy) return `<div class="puzzle-panel"><span class="an-spin"></span><p>${tr('training.puzzles.loadingLocalPuzzles')}</p></div>`;
     if (mode === 'stats') return statsMarkup();
     if (mode === 'database') {
       const active = ['downloading', 'importing'].includes(downloadStatus.phase);
       const total = downloadStatus.total_bytes ?? info?.compressed_size ?? 0;
       const percent = total > 0 ? Math.min(100, Math.round(downloadStatus.downloaded_bytes / total * 100)) : 0;
-      return `<section class="puzzle-panel puzzle-database"><p class="eyebrow">Open data, stored on your device</p><h2>Lichess puzzle database</h2><p>${escapeHtml(info?.licence ?? 'Creative Commons CC0')} Use them for research, commercial purpose, publication, anything you like.</p><p class="puzzle-small">${escapeHtml(info?.url ?? downloadStatus.url)}</p><div class="database-counts"><div><strong>${counts.starter}</strong><span>bundled starter</span></div><div><strong>${counts.downloaded}</strong><span>downloaded puzzles</span></div></div>${active ? `<div class="database-progress"><div><i style="width:${downloadStatus.phase === 'importing' ? 100 : percent}%"></i></div><strong>${downloadStatus.phase === 'importing' ? 'Verifying and importing…' : `${percent}%`}</strong><span>${formatBytes(downloadStatus.downloaded_bytes)} of ${formatBytes(total)}</span></div>` : `<p>Full compressed download: ${formatBytes(info?.compressed_size ?? total)}. Nothing is downloaded until you ask.</p>`}${downloadStatus.imported ? `<p class="puzzle-small">${downloadStatus.imported} imported in this run${downloadStatus.rejected ? ` · ${downloadStatus.rejected} rejected` : ''}</p>` : ''}${downloadStatus.error ? `<p class="database-error">${escapeHtml(downloadStatus.error)}</p>` : ''}<div class="database-actions">${active ? '<button data-action="download-cancel">Cancel</button>' : `<button class="btn-primary" data-action="download-start">${downloadStatus.phase === 'cancelled' || downloadStatus.downloaded_bytes ? 'Resume download' : 'Download puzzle database'}</button>`}<button data-action="download-remove" ${counts.downloaded === 0 ? 'disabled' : ''}>Remove downloaded data</button></div><p class="puzzle-small">Downloads resume from the partial file. Cancellation keeps completed bytes. Import verifies CSV structure and every move before indexing ratings and themes.</p></section>`;
+      return `<section class="puzzle-panel puzzle-database"><p class="eyebrow">${tr('training.puzzles.openDataStoredOnYourDevice')}</p><h2>${tr('training.puzzles.lichessPuzzleDatabase')}</h2><p>${tr('training.puzzles.useThemForResearchCommercialPurpose', { value: escapeHtml(info?.licence ?? 'Creative Commons CC0') })}</p><p class="puzzle-small">${escapeHtml(info?.url ?? downloadStatus.url)}</p><div class="database-counts"><div><strong>${counts.starter}</strong><span>${tr('training.puzzles.bundledStarter')}</span></div><div><strong>${counts.downloaded}</strong><span>${tr('training.puzzles.downloadedPuzzles')}</span></div></div>${active ? `<div class="database-progress"><div><i style="width:${downloadStatus.phase === 'importing' ? 100 : percent}%"></i></div><strong>${downloadStatus.phase === 'importing' ? tr('training.puzzles.verifyingAndImporting') : `${percent}%`}</strong><span>${tr('training.puzzles.of', { value: formatBytes(downloadStatus.downloaded_bytes), value2: formatBytes(total) })}</span></div>` : `<p>${tr('training.puzzles.fullCompressedDownloadNothingIsDownloaded', { value: formatBytes(info?.compressed_size ?? total) })}</p>`}${downloadStatus.imported ? `<p class="puzzle-small">${tr('training.puzzles.importedInThisRun', { value: downloadStatus.imported, value2: downloadStatus.rejected ? ` ${tr('training.puzzles.rejected', { value: downloadStatus.rejected })}` : '' })}</p>` : ''}${downloadStatus.error ? `<p class="database-error">${escapeHtml(downloadStatus.error)}</p>` : ''}<div class="database-actions">${active ? `<button data-action="download-cancel">${tr('modal.cancel')}</button>` : `<button class="btn-primary" data-action="download-start">${downloadStatus.phase === 'cancelled' || downloadStatus.downloaded_bytes ? tr('training.puzzles.resumeDownload') : tr('training.puzzles.downloadPuzzleDatabase')}</button>`}<button data-action="download-remove" ${counts.downloaded === 0 ? 'disabled' : ''}>${tr('training.puzzles.removeDownloadedData')}</button></div><p class="puzzle-small">${tr('training.puzzles.downloadsResumeFromThePartialFile')}</p></section>`;
     }
     if (mode === 'rush') {
       if (!rushSnapshot) {
-        return `<section class="puzzle-panel"><p class="eyebrow">Three strikes. No repeats.</p><h2>Puzzle Rush</h2><p>Score by solving as many puzzles as you can. Survival keeps the three strikes but removes the clock.</p><div class="rush-lengths">${([3, 5, null] as RushMinutes[]).map((minutes) => `<button data-action="rush-minutes" data-minutes="${minutes ?? 'survival'}" class="${rushMinutes === minutes ? 'is-active' : ''}">${minutes === null ? 'Survival' : `${minutes} min`}</button>`).join('')}</div><button class="btn-primary puzzle-main-action" data-action="rush-start">Start Puzzle Rush</button></section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.threeStrikesNoRepeats')}</p><h2>${tr('training.puzzles.puzzleRush')}</h2><p>${tr('training.puzzles.scoreBySolvingAsManyPuzzles')}</p><div class="rush-lengths">${([3, 5, null] as RushMinutes[]).map((minutes) => `<button data-action="rush-minutes" data-minutes="${minutes ?? 'survival'}" class="${rushMinutes === minutes ? 'is-active' : ''}">${minutes === null ? tr('training.puzzles.survival') : `${minutes} min`}</button>`).join('')}</div><button class="btn-primary puzzle-main-action" data-action="rush-start">${tr('training.puzzles.startPuzzleRush')}</button></section>`;
       }
       const current = rushSnapshot.current;
-      return `<section class="puzzle-panel rush-panel"><p class="eyebrow">Puzzle Rush</p><div class="rush-score"><strong>${rushSnapshot.score}</strong><span>points</span></div><div class="rush-grid"><div><span>Time</span><strong data-rush-clock>${formatClock(rushSnapshot.remainingMs)}</strong></div><div><span>Strikes</span><strong>${rushSnapshot.strikes} / 3</strong></div><div><span>Solved</span><strong>${rushSnapshot.solved}</strong></div><div><span>Streak</span><strong>${rushSnapshot.streak}</strong></div></div>${rushSnapshot.status === 'finished' ? `<h2>Run complete</h2><p>${rushSnapshot.endReason === 'time' ? 'Time is up' : rushSnapshot.endReason === 'strikes' ? 'Three strikes' : 'No more puzzles'}.</p><button class="btn-primary puzzle-main-action" data-action="rush-start">Play again</button>` : `<p>${current ? `Puzzle ${rushSnapshot.puzzleIndex + 1} · ${current.fen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move` : ''}</p><button data-action="rush-skip">Skip puzzle (one strike)</button>`}</section>`;
+      return `<section class="puzzle-panel rush-panel"><p class="eyebrow">${tr('training.puzzles.puzzleRush')}</p><div class="rush-score"><strong>${rushSnapshot.score}</strong><span>${tr('training.puzzles.points')}</span></div><div class="rush-grid"><div><span>${tr('summary.time')}</span><strong data-rush-clock>${formatClock(rushSnapshot.remainingMs)}</strong></div><div><span>${tr('training.puzzles.strikes')}</span><strong>${rushSnapshot.strikes} / 3</strong></div><div><span>${tr('training.puzzles.solved')}</span><strong>${rushSnapshot.solved}</strong></div><div><span>${tr('training.puzzles.streak')}</span><strong>${rushSnapshot.streak}</strong></div></div>${rushSnapshot.status === 'finished' ? `<h2>${tr('training.puzzles.runComplete')}</h2><p>${rushSnapshot.endReason === 'time' ? tr('training.puzzles.timeIsUp') : rushSnapshot.endReason === 'strikes' ? tr('training.puzzles.threeStrikes') : tr('training.puzzles.noMorePuzzles')}.</p><button class="btn-primary puzzle-main-action" data-action="rush-start">${tr('training.puzzles.playAgain')}</button>` : `<p>${current ? tr('training.puzzles.puzzleToMove', { value: rushSnapshot.puzzleIndex + 1, value2: current.fen.split(' ')[1] === 'w' ? tr('summary.white') : tr('summary.black') }) : ''}</p><button data-action="rush-skip">${tr('training.puzzles.skipPuzzleOneStrike')}</button>`}</section>`;
     }
     if (!solve) {
       if (mode === 'themes') {
-        return `<section class="puzzle-panel"><p class="eyebrow">Train one pattern</p><h2>Themes</h2><p>Choose a theme from the local database.</p><div class="puzzle-theme-grid">${THEMES.map((theme) => `<button data-action="theme" data-theme="${theme}" class="${selectedTheme === theme ? 'is-active' : ''}">${themeLabel(theme)}</button>`).join('')}</div></section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.trainOnePattern')}</p><h2>${tr('training.puzzles.themes')}</h2><p>${tr('training.puzzles.chooseAThemeFromTheLocal')}</p><div class="puzzle-theme-grid">${THEMES.map((theme) => `<button data-action="theme" data-theme="${theme}" class="${selectedTheme === theme ? 'is-active' : ''}">${themeLabel(theme)}</button>`).join('')}</div></section>`;
       }
       if (mode === 'mistakes') {
-        return `<section class="puzzle-panel"><p class="eyebrow">Learn from your own games</p><h2>Your mistakes</h2><p>Find a stronger move in a position you played.</p>${drillSettings()}</section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.learnFromYourOwnGames')}</p><h2>${tr('training.puzzles.yourMistakes')}</h2><p>${tr('training.puzzles.findAStrongerMoveInA')}</p>${drillSettings()}</section>`;
       }
-      return `<section class="puzzle-panel"><h2>Puzzles</h2><p>${escapeHtml(notice || 'Choose a puzzle to begin.')}</p></section>`;
+      return `<section class="puzzle-panel"><h2>${tr('training.puzzles.puzzles')}</h2><p>${escapeHtml(notice || tr('training.puzzles.chooseAPuzzleToBegin'))}</p></section>`;
     }
     return solvePanel(solve, {
-      title: mode === 'daily' ? `Daily · ${localDate()}` : mode === 'themes' ? themeLabel(selectedTheme)
-        : mode === 'mistakes' ? 'Your mistakes' : 'Rated',
+      title: mode === 'daily' ? tr('training.puzzles.daily', { value: localDate() }) : mode === 'themes' ? themeLabel(selectedTheme)
+        : mode === 'mistakes' ? tr('training.puzzles.yourMistakes') : tr('training.puzzles.rated'),
       canChangeTheme: mode === 'themes',
       stats, settings: settings(), replying, ply: displayedPly(solve),
       drill: mode === 'mistakes' && solve.puzzle.origin ? drillSettings() : '',
@@ -631,7 +632,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (!input) return;
     const uci = parsePuzzleInput(solve.fen, input.value);
     if (!uci) {
-      noticeEl.textContent = 'Enter a legal move in chess notation or coordinates.';
+      noticeEl.textContent = tr('training.puzzles.enterALegalMoveInChess');
       noticeEl.classList.add('is-error');
       input.select();
       return;

@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../../../i18n';
 import { formatScore } from '../../../logic/evalmath';
 import {
   loadCalculationDrills,
@@ -35,9 +36,9 @@ function scoreTone(score: number): 'good' | 'warn' | 'bad' {
 }
 
 function sourceLabel(source: CalculationSourceKind): string {
-  if (source === 'game') return 'Your game';
-  if (source === 'puzzle') return 'Puzzle';
-  return 'Curated';
+  if (source === 'game') return tr('training.clock.yourGame');
+  if (source === 'puzzle') return tr('training.calculation.puzzle');
+  return tr('training.clock.curated');
 }
 
 function formatPlyPrefix(startFen: string, plyIndex: number): string {
@@ -79,7 +80,7 @@ export class CalculationView {
   }
 
   async start(): Promise<void> {
-    this.host.innerHTML = '<section class="calc-root"><p class="calc-empty">Loading calculation drills…</p></section>';
+    this.host.innerHTML = `<section class="calc-root"><p class="calc-empty">${tr('training.calculation.loadingCalculationDrills')}</p></section>`;
     try {
       this.drills = await loadCalculationDrills(this.deps.source);
       if (this.disposed) return;
@@ -88,7 +89,7 @@ export class CalculationView {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.deps.toast(msg);
-      this.host.innerHTML = `<section class="calc-root"><p class="calc-empty" role="alert">Could not load calculation drills: ${esc(msg)}</p></section>`;
+      this.host.innerHTML = `<section class="calc-root"><p class="calc-empty" role="alert">${tr('training.calculation.couldNotLoadCalculationDrills', { value: esc(msg) })}</p></section>`;
     }
   }
 
@@ -174,7 +175,7 @@ export class CalculationView {
     if (!drill || this.scoring) return;
     const tokens = parseVariationTokens(this.rawInput);
     if (tokens.length === 0) {
-      this.deps.toast('Enter at least one move in your calculated variation.');
+      this.deps.toast(tr('training.calculation.enterAtLeastOneMoveIn'));
       return;
     }
 
@@ -214,8 +215,8 @@ export class CalculationView {
         lastMove: null,
         arrows: [],
         caption: this.report
-          ? 'Start position. Step forward or press Play to replay your calculation against the engine.'
-          : 'Board is locked — calculate the full line in your head without moving pieces.',
+          ? tr('training.calculation.startPositionStepForwardOrPress')
+          : tr('training.calculation.boardIsLockedCalculateTheFull'),
       };
     }
 
@@ -244,7 +245,7 @@ export class CalculationView {
         fen: step.fenAfter,
         lastMove: step.uci,
         arrows: [{ orig: step.uci.slice(0, 2), dest: step.uci.slice(2, 4), brush: 'green' }],
-        caption: `Engine PV ply ${step.plyIndex + 1}: ${formatPlyPrefix(drill.fen, step.plyIndex)} ${step.san}`,
+        caption: tr('training.calculation.enginePVPly', { value: step.plyIndex + 1, value2: formatPlyPrefix(drill.fen, step.plyIndex), value3: step.san }),
       };
     }
 
@@ -258,18 +259,18 @@ export class CalculationView {
     if (ply.bestUci && ply.bestUci !== ply.uci) {
       arrows.push({ orig: ply.bestUci.slice(0, 2), dest: ply.bestUci.slice(2, 4), brush: 'green' });
     }
-    const evalText = ply.evalAfter ? ` · Eval ${formatScore(ply.evalAfter)}` : '';
+    const evalText = ply.evalAfter ? ` ${tr('training.calculation.eval', { value: formatScore(ply.evalAfter) })}` : '';
     const lossText =
       ply.isUserMove && ply.cpLoss != null
         ? ply.cpLoss === 0
-          ? ' · Best'
-          : ` · −${(ply.cpLoss / 100).toFixed(2)} pawns`
+          ? ` ${tr('training.calculation.best')}`
+          : ` ${tr('training.calculation.pawns', { value: (ply.cpLoss / 100).toFixed(2) })}`
         : '';
     return {
       fen: ply.fenAfter,
       lastMove: ply.uci,
       arrows,
-      caption: `Your line ply ${ply.plyIndex + 1}: ${formatPlyPrefix(drill.fen, ply.plyIndex)} ${ply.san ?? ply.rawToken}${evalText}${lossText}`,
+      caption: tr('training.calculation.yourLinePly', { value: ply.plyIndex + 1, value2: formatPlyPrefix(drill.fen, ply.plyIndex), value3: ply.san ?? ply.rawToken, value4: evalText, value5: lossText }),
     };
   }
 
@@ -281,18 +282,18 @@ export class CalculationView {
       this.stats.completed > 0 ? (this.stats.totalDepth / this.stats.completed).toFixed(1) : null;
 
     const sourceFilters: [SourceFilter, string][] = [
-      ['all', 'All sources'],
-      ['game', 'My games'],
-      ['puzzle', 'Puzzles'],
-      ['curated', 'Curated'],
+      ['all', tr('training.clock.allSources')],
+      ['game', tr('training.clock.myGames')],
+      ['puzzle', tr('training.puzzles.puzzles')],
+      ['curated', tr('training.clock.curated')],
     ];
     const catFilters: [CategoryFilter, string][] = [
-      ['all', 'All types'],
-      ['tactical', 'Tactical'],
-      ['strategic', 'Strategic'],
+      ['all', tr('training.calculation.allTypes')],
+      ['tactical', tr('training.calculation.tactical')],
+      ['strategic', tr('training.calculation.strategic')],
     ];
 
-    const workspaceHtml = drill ? this.workspaceHtml(drill) : `<div class="calc-empty">No calculation drills match the current filters. Try switching to All sources.</div>`;
+    const workspaceHtml = drill ? this.workspaceHtml(drill) : `<div class="calc-empty">${tr('training.calculation.noCalculationDrillsMatchTheCurrent')}</div>`;
 
     this.board?.dispose();
     this.board = null;
@@ -301,20 +302,20 @@ export class CalculationView {
       <section class="calc-root">
         <header class="calc-head">
           <div>
-            <p class="calc-kicker">DEEP VISUALIZATION</p>
-            <h2>Calculation Drills</h2>
-            <p>Pieces are locked. Calculate an entire variation in your head, score it for legality, evaluation loss, and depth reached, then replay it against the engine.</p>
+            <p class="calc-kicker">${tr('training.calculation.deepVISUALIZATION')}</p>
+            <h2>${tr('training.calculation.calculationDrills')}</h2>
+            <p>${tr('training.calculation.piecesAreLockedCalculateAnEntire')}</p>
           </div>
-          <div class="calc-stats-strip" aria-label="Calculation session stats">
-            <div class="calc-stat-pill"><strong>${this.stats.completed}</strong><span>drills scored</span></div>
-            <div class="calc-stat-pill"><strong>${avgScore != null ? `${avgScore}%` : '—'}</strong><span>avg score</span></div>
-            <div class="calc-stat-pill"><strong>${avgDepth != null ? `${avgDepth}` : '—'}</strong><span>avg plies</span></div>
+          <div class="calc-stats-strip" aria-label="${tr('training.calculation.calculationSessionStats')}">
+            <div class="calc-stat-pill"><strong>${this.stats.completed}</strong><span>${tr('training.calculation.drillsScored')}</span></div>
+            <div class="calc-stat-pill"><strong>${avgScore != null ? `${avgScore}%` : '—'}</strong><span>${tr('training.calculation.avgScore')}</span></div>
+            <div class="calc-stat-pill"><strong>${avgDepth != null ? `${avgDepth}` : '—'}</strong><span>${tr('training.calculation.avgPlies')}</span></div>
           </div>
         </header>
 
         <div class="calc-toolbar">
           <div class="calc-filters">
-            <div class="calc-filter-group" role="group" aria-label="Filter by source">
+            <div class="calc-filter-group" role="group" aria-label="${tr('training.clock.filterBySource')}">
               ${sourceFilters
                 .map(
                   ([id, label]) =>
@@ -322,7 +323,7 @@ export class CalculationView {
                 )
                 .join('')}
             </div>
-            <div class="calc-filter-group" role="group" aria-label="Filter by category">
+            <div class="calc-filter-group" role="group" aria-label="${tr('training.calculation.filterByCategory')}">
               ${catFilters
                 .map(
                   ([id, label]) =>
@@ -332,7 +333,7 @@ export class CalculationView {
             </div>
           </div>
           <div class="calc-drill-picker">
-            <select aria-label="Choose a calculation drill" data-action="pick-drill" ${filtered.length === 0 ? 'disabled' : ''}>
+            <select aria-label="${tr('training.calculation.chooseACalculationDrill')}" data-action="pick-drill" ${filtered.length === 0 ? 'disabled' : ''}>
               ${filtered
                 .map(
                   (item, idx) =>
@@ -340,7 +341,7 @@ export class CalculationView {
                 )
                 .join('')}
             </select>
-            <button type="button" class="btn btn-secondary" data-action="next-drill" ${filtered.length <= 1 ? 'disabled' : ''}>Next drill</button>
+            <button type="button" class="btn btn-secondary" data-action="next-drill" ${filtered.length <= 1 ? 'disabled' : ''}>${tr('training.calculation.nextDrill')}</button>
           </div>
         </div>
 
@@ -371,12 +372,12 @@ export class CalculationView {
     const maxReplay = this.activeTrackLength();
 
     const replayBarHtml = this.report
-      ? `<div class="calc-replay-bar" role="group" aria-label="Replay controls">
-          <button type="button" class="btn btn-secondary" data-action="replay-start" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="Start position">|&lt;</button>
-          <button type="button" class="btn btn-secondary" data-action="replay-prev" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="Previous ply">&lt;</button>
-          <button type="button" class="btn btn-primary" data-action="replay-toggle" ${maxReplay === 0 ? 'disabled' : ''}>${this.autoplayTimer !== null ? 'Pause' : 'Play'}</button>
-          <button type="button" class="btn btn-secondary" data-action="replay-next" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="Next ply">&gt;</button>
-          <button type="button" class="btn btn-secondary" data-action="replay-end" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="End of line">&gt;|</button>
+      ? `<div class="calc-replay-bar" role="group" aria-label="${tr('training.calculation.replayControls')}">
+          <button type="button" class="btn btn-secondary" data-action="replay-start" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('summary.startPosition')}">|&lt;</button>
+          <button type="button" class="btn btn-secondary" data-action="replay-prev" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('training.calculation.previousPly')}">&lt;</button>
+          <button type="button" class="btn btn-primary" data-action="replay-toggle" ${maxReplay === 0 ? 'disabled' : ''}>${this.autoplayTimer !== null ? tr('engine.pause') : tr('training.puzzles.play')}</button>
+          <button type="button" class="btn btn-secondary" data-action="replay-next" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.calculation.nextPly')}">&gt;</button>
+          <button type="button" class="btn btn-secondary" data-action="replay-end" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.puzzles.endOfLine')}">&gt;|</button>
         </div>`
       : '';
 
@@ -384,8 +385,8 @@ export class CalculationView {
       ? this.reportHtml(drill, this.report)
       : `<div class="calc-input-block">
           <label for="calcVariationInput">
-            <span>Enter your full variation (SAN or UCI)</span>
-            <span>${tokens.length} ${tokens.length === 1 ? 'ply' : 'plies'} · target ${drill.targetDepth}+</span>
+            <span>${tr('training.calculation.enterYourFullVariationSANOr')}</span>
+            <span>${tn('training.calculation.plies', tokens.length, { depth: drill.targetDepth })}</span>
           </label>
           <textarea
             id="calcVariationInput"
@@ -394,21 +395,19 @@ export class CalculationView {
             placeholder="e.g. 1. Rxd8 Rxd8 2. Qe8+ Rxe8 3. Rxe8#"
             ${this.scoring ? 'disabled' : ''}
           >${esc(this.rawInput)}</textarea>
-          <div class="calc-token-preview" aria-label="Parsed move tokens">
-            ${
-              tokens.length > 0
+          <div class="calc-token-preview" aria-label="${tr('training.calculation.parsedMoveTokens')}">
+            ${tokens.length > 0
                 ? tokens
                     .map(
                       (tok, idx) =>
                         `<span class="calc-token-pill">${esc(formatPlyPrefix(drill.fen, idx))} ${esc(tok)}</span>`,
                     )
                     .join('')
-                : '<span class="calc-engine-note">Include both your moves and the opponent’s best replies. Press Ctrl+Enter to submit.</span>'
-            }
+                : `<span class="calc-engine-note">${tr('training.calculation.includeBothYourMovesAndThe')}</span>`}
           </div>
           <div class="calc-input-actions">
-            <button type="button" class="btn btn-primary" data-action="submit" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${this.scoring ? 'Scoring with engine…' : 'Score variation'}</button>
-            <button type="button" class="btn btn-secondary" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>Clear</button>
+            <button type="button" class="btn btn-primary" data-action="submit" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${this.scoring ? tr('training.calculation.scoringWithEngine') : tr('training.calculation.scoreVariation')}</button>
+            <button type="button" class="btn btn-secondary" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>${tr('settings.clear')}</button>
           </div>
         </div>`;
 
@@ -417,9 +416,9 @@ export class CalculationView {
         <div class="calc-board-col">
           <div class="calc-board-banner">
             <span class="calc-lock-badge" data-locked="${locked}">
-              ${locked ? 'Locked — moving pieces is disabled' : 'Replay unlocked — stepping through variation'}
+              ${locked ? tr('training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
             </span>
-            <span class="calc-turn-pill">${drill.sideToMove === 'w' ? 'White to move' : 'Black to move'}</span>
+            <span class="calc-turn-pill">${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
           </div>
           <div class="calc-board" data-locked="${locked}"></div>
           ${replayBarHtml}
@@ -432,7 +431,7 @@ export class CalculationView {
               <span class="calc-badge calc-badge--primary">${esc(drill.category)}</span>
               <span class="calc-badge">${esc(sourceLabel(drill.source))}</span>
               <span class="calc-badge">${esc(drill.difficulty)}</span>
-              <span class="calc-badge">Target ${drill.targetDepth} plies</span>
+              <span class="calc-badge">${tr('training.calculation.targetPlies', { value: drill.targetDepth })}</span>
             </div>
             <h3>${esc(drill.title)}</h3>
             <p>${esc(drill.prompt)}</p>
@@ -441,18 +440,14 @@ export class CalculationView {
           ${rightPanelHtml}
 
           <div class="calc-footer-actions">
-            ${
-              this.report
-                ? `<button type="button" class="btn btn-secondary" data-action="retry">Try again</button>
-                   <button type="button" class="btn btn-primary" data-action="next-drill">Next drill</button>`
-                : ''
-            }
-            <button type="button" class="btn btn-secondary" data-action="open-analysis">Open in Analysis</button>
-            ${
-              drill.origin
-                ? `<button type="button" class="btn btn-secondary" data-action="open-review">Review game</button>`
-                : ''
-            }
+            ${this.report
+                ? `<button type="button" class="btn btn-secondary" data-action="retry">${tr('insights.tryAgain')}</button>
+                   <button type="button" class="btn btn-primary" data-action="next-drill">${tr('training.calculation.nextDrill')}</button>`
+                : ''}
+            <button type="button" class="btn btn-secondary" data-action="open-analysis">${tr('training.clock.openInAnalysis')}</button>
+            ${drill.origin
+                ? `<button type="button" class="btn btn-secondary" data-action="open-review">${tr('training.clock.reviewGame')}</button>`
+                : ''}
           </div>
         </aside>
       </div>
@@ -461,9 +456,9 @@ export class CalculationView {
 
   private reportHtml(drill: CalculationDrill, report: CalculationScoreReport): string {
     const modeTabs: [ReplayMode, string][] = [
-      ['engine_replay', `Replay vs Engine (${report.engineReplay.length})`],
-      ['user_line', `Your Line (${report.plies.length})`],
-      ['engine_pv', `Engine Best (${report.enginePvSteps.length})`],
+      ['engine_replay', tr('training.calculation.replayVsEngine', { value: report.engineReplay.length })],
+      ['user_line', tr('training.calculation.yourLine', { value: report.plies.length })],
+      ['engine_pv', tr('training.calculation.engineBest', { value: report.enginePvSteps.length })],
     ];
 
     let rowsHtml = '';
@@ -475,17 +470,17 @@ export class CalculationView {
                 const state = step.engineDeviated ? 'deviated' : 'ok';
                 const tag =
                   step.actor === 'user'
-                    ? 'You'
+                    ? tr('settings.you')
                     : step.engineDeviated
-                      ? `Engine (you had ${step.userPlannedSan})`
-                      : 'Engine';
+                      ? tr('training.calculation.engineYouHad', { value: step.userPlannedSan ?? '—' })
+                      : tr('engine.fallbackName');
                 return `<button type="button" class="calc-ply-row" data-action="replay-jump" data-index="${idx + 1}" data-state="${state}" aria-current="${this.replayIndex === idx + 1 ? 'step' : 'false'}">
                   <span class="calc-ply-san">${esc(formatPlyPrefix(drill.fen, step.plyIndex))} ${esc(step.san)}</span>
                   <span class="calc-ply-detail">${esc(tag)}</span>
                 </button>`;
               })
               .join('')
-          : '<p class="calc-engine-note">No legal moves to replay against the engine.</p>';
+          : `<p class="calc-engine-note">${tr('training.calculation.noLegalMovesToReplayAgainst')}</p>`;
     } else if (this.replayMode === 'engine_pv') {
       rowsHtml =
         report.enginePvSteps.length > 0
@@ -493,11 +488,11 @@ export class CalculationView {
               .map(
                 (step, idx) => `<button type="button" class="calc-ply-row" data-action="replay-jump" data-index="${idx + 1}" aria-current="${this.replayIndex === idx + 1 ? 'step' : 'false'}">
                   <span class="calc-ply-san">${esc(formatPlyPrefix(drill.fen, step.plyIndex))} ${esc(step.san)}</span>
-                  <span class="calc-ply-detail">Engine PV</span>
+                  <span class="calc-ply-detail">${tr('training.calculation.enginePV')}</span>
                 </button>`,
               )
               .join('')
-          : '<p class="calc-engine-note">No reference engine line available.</p>';
+          : `<p class="calc-engine-note">${tr('training.calculation.noReferenceEngineLineAvailable')}</p>`;
     } else {
       let legalCounter = 0;
       rowsHtml = report.plies
@@ -507,13 +502,13 @@ export class CalculationView {
           const state = !ply.legal ? 'illegal' : ply.cpLoss && ply.cpLoss > 75 ? 'deviated' : 'ok';
           const detail = !ply.legal
             ? ply.skippedAfterIllegal
-              ? 'Not reached'
-              : 'Illegal move'
+              ? tr('training.calculation.notReached')
+              : tr('training.calculation.illegalMove')
             : ply.isUserMove
               ? ply.cpLoss === 0
-                ? 'Best'
-                : `−${((ply.cpLoss ?? 0) / 100).toFixed(2)} pawns${ply.bestSan ? ` (best ${ply.bestSan})` : ''}`
-              : 'Opponent reply';
+                ? tr('class.best')
+                : tr('training.calculation.pawnsMore', { value: ((ply.cpLoss ?? 0) / 100).toFixed(2), value2: ply.bestSan ? ` ${tr('training.calculation.bestMore', { value: ply.bestSan })}` : '' })
+              : tr('training.calculation.opponentReply');
           return `<button type="button" class="calc-ply-row" data-action="replay-jump" data-index="${jumpIdx}" data-state="${state}" ${!ply.legal ? 'disabled' : ''} aria-current="${ply.legal && this.replayIndex === jumpIdx ? 'step' : 'false'}">
             <span class="calc-ply-san">${esc(formatPlyPrefix(drill.fen, ply.plyIndex))} ${esc(ply.san ?? ply.rawToken)}</span>
             <span class="calc-ply-detail">${esc(detail)}</span>
@@ -523,33 +518,31 @@ export class CalculationView {
     }
 
     return `
-      <div class="calc-scoreboard" aria-label="Calculation score breakdown">
+      <div class="calc-scoreboard" aria-label="${tr('training.calculation.calculationScoreBreakdown')}">
         <div class="calc-metric">
           <strong data-tone="${scoreTone(report.overallScore)}">${report.overallScore}</strong>
-          <span>Overall</span>
+          <span>${tr('training.calculation.overall')}</span>
         </div>
         <div class="calc-metric">
           <strong data-tone="${scoreTone(report.legalityScore)}">${report.legalPlies}/${report.totalEnteredPlies}</strong>
-          <span>Legality (${report.legalityScore}%)</span>
+          <span>${tr('training.calculation.legality', { value: report.legalityScore })}</span>
         </div>
         <div class="calc-metric">
           <strong data-tone="${scoreTone(report.evalScore)}">${(report.avgUserCpLoss / 100).toFixed(2)}</strong>
-          <span>Avg loss (${report.evalScore}%)</span>
+          <span>${tr('training.calculation.avgLoss', { value: report.evalScore })}</span>
         </div>
         <div class="calc-metric">
           <strong data-tone="${scoreTone(report.depthScore)}">${report.accuratePlies}/${report.targetDepth}</strong>
-          <span>Depth (${report.depthScore}%)</span>
+          <span>${tr('training.calculation.depth', { value: report.depthScore })}</span>
         </div>
       </div>
 
       <p class="calc-summary">${esc(report.summary)}</p>
-      <p class="calc-engine-note">${
-        report.usedExactEngine
-          ? 'Evaluated with the local engine.'
-          : 'Scored against the reference engine line and offline evaluation (connect local Stockfish for full off-line analysis).'
-      }</p>
+      <p class="calc-engine-note">${report.usedExactEngine
+          ? tr('training.calculation.evaluatedWithTheLocalEngine')
+          : tr('training.calculation.scoredAgainstTheReferenceEngineLine')}</p>
 
-      <div class="calc-mode-tabs" role="tablist" aria-label="Replay track">
+      <div class="calc-mode-tabs" role="tablist" aria-label="${tr('training.calculation.replayTrack')}">
         ${modeTabs
           .map(
             ([id, label]) =>
@@ -671,11 +664,11 @@ export class CalculationView {
                   `<span class="calc-token-pill">${esc(formatPlyPrefix(drill.fen, idx))} ${esc(tok)}</span>`,
               )
               .join('')
-          : '<span class="calc-engine-note">Include both your moves and the opponent’s best replies. Press Ctrl+Enter to submit.</span>';
+          : `<span class="calc-engine-note">${tr('training.calculation.includeBothYourMovesAndThe')}</span>`;
     }
     const labelCount = this.host.querySelector<HTMLElement>('.calc-input-block label span:last-child');
     if (labelCount) {
-      labelCount.textContent = `${tokens.length} ${tokens.length === 1 ? 'ply' : 'plies'} · target ${drill.targetDepth}+`;
+      labelCount.textContent = tn('training.calculation.plies', tokens.length, { depth: drill.targetDepth });
     }
     const submitBtn = this.host.querySelector<HTMLButtonElement>('[data-action="submit"]');
     if (submitBtn) submitBtn.disabled = this.scoring || tokens.length === 0;
