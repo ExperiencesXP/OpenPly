@@ -21,6 +21,7 @@ class ShieldView {
   private streak = 0;
   private seconds = 15;
   private totals = emptyTotals();
+  private totalsProblem = '';
   private deadline = 0;
   private choices: string[] = [];
   private board?: PracticeBoard;
@@ -64,17 +65,24 @@ class ShieldView {
       const totals = await loadTrainingTotals(this.deps.source, 'blunder_shield');
       if (this.disposed) return;
       this.totals = totals;
-      const line = this.host.querySelector<HTMLElement>('[data-shield-totals]');
-      if (line) line.textContent = this.totalsText();
+      this.paintTotals();
     } catch (error) {
       console.warn('Training results: archive unavailable', error);
-      if (!this.disposed) this.deps.toast(tr('training.results.couldNotLoad'));
+      this.paintTotals(tr('training.results.couldNotLoad'));
     }
+  }
+
+  private paintTotals(problem = ''): void {
+    if (this.disposed) return;
+    this.totalsProblem = problem;
+    const line = this.host.querySelector<HTMLElement>('[data-shield-totals]');
+    if (line) line.textContent = this.totalsText();
   }
 
   private totalsText(): string {
     const { completed, solved } = this.totals;
-    return completed > 0 ? tn('training.results.shieldTotals', completed, { value: Math.round((100 * solved) / completed) }) : '';
+    const total = completed > 0 ? tn('training.results.shieldTotals', completed, { value: Math.round((100 * solved) / completed) }) : '';
+    return [total, this.totalsProblem].filter(Boolean).join(' · ');
   }
 
   private save(drill: ShieldDrill, solved: boolean, elapsed: number): void {
@@ -84,9 +92,9 @@ class ShieldView {
       details: { limit_ms: this.seconds * 1000 }, finished_at: Date.now(),
     };
     this.totals = addResult(this.totals, result);
-    recordTraining(this.deps.source, result).catch((error: unknown) => {
+    recordTraining(this.deps.source, result).then(() => this.paintTotals(), (error: unknown) => {
       console.warn('Training results: not saved', error);
-      this.deps.toast(tr('training.results.notSaved'));
+      this.paintTotals(tr('training.results.notSaved'));
     });
   }
 
@@ -98,7 +106,7 @@ class ShieldView {
         <h2>${tr('training.blunderShield.blunderShield')}</h2><p>${tr('training.blunderShield.oneMoveLedToTroubleIn')}</p></div></header>
       <div class="practice-panel">${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}
         ${retry ? `<button class="chip-btn" data-action="retry">${tr('insights.tryAgain')}</button>` : ''}
-        <p class="practice-muted" data-shield-totals>${this.totalsText()}</p>
+        <p class="practice-muted" role="status" data-shield-totals>${this.totalsText()}</p>
         ${this.drills.length ? `<h3>${tr('training.blunderShield.timePerPosition')}</h3><div class="drill-actions">
           ${[10, 15, 20].map((s) => `<button class="chip-btn" data-action="time" data-value="${s}" aria-pressed="${s === this.seconds}">${tr('training.blunderShield.seconds', { value: s })}</button>`).join('')}
           </div><div class="drill-actions"><button class="btn-primary" data-action="start">${tr('training.blunderShield.startS', { value: this.seconds })}</button>

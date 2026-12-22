@@ -68,6 +68,8 @@ export class ClockTrainerView {
   private scoring = false;
   private report: ClockAttemptReport | null = null;
   private stats: TrainingTotals = emptyTotals();
+  /** What went wrong with the saved results, shown next to the totals. */
+  private statsProblem = '';
   private board: ClockBoard | null = null;
   private disposed = false;
   /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
@@ -105,12 +107,18 @@ export class ClockTrainerView {
       const stats = await loadTrainingTotals(this.deps.source, 'clock');
       if (this.disposed) return;
       this.stats = stats;
-      const strip = this.host.querySelector<HTMLElement>('.clock-stats-strip');
-      if (strip) strip.innerHTML = this.statsHtml();
+      this.paintStats();
     } catch (error) {
       console.warn('Training results: archive unavailable', error);
-      if (!this.disposed) this.deps.toast(tr('training.results.couldNotLoad'));
+      this.paintStats(tr('training.results.couldNotLoad'));
     }
+  }
+
+  private paintStats(problem = ''): void {
+    if (this.disposed) return;
+    this.statsProblem = problem;
+    const strip = this.host.querySelector<HTMLElement>('.clock-stats-strip');
+    if (strip) strip.innerHTML = this.statsHtml();
   }
 
   dispose(): void {
@@ -174,9 +182,9 @@ export class ClockTrainerView {
       this.report = report;
       const result = clockResult(drill, report);
       this.stats = addResult(this.stats, result);
-      recordTraining(this.deps.source, result).catch((error: unknown) => {
+      recordTraining(this.deps.source, result).then(() => this.paintStats(), (error: unknown) => {
         console.warn('Training results: not saved', error);
-        this.deps.toast(tr('training.results.notSaved'));
+        this.paintStats(tr('training.results.notSaved'));
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -194,7 +202,8 @@ export class ClockTrainerView {
             <div class="clock-stat-pill"><strong>${average(score_sum)}</strong><span>${tr('training.clock.combined')}</span></div>
             <div class="clock-stat-pill"><strong>${average(details['move'])}</strong><span>${tr('training.clock.moves')}</span></div>
             <div class="clock-stat-pill"><strong>${average(details['time'])}</strong><span>${tr('training.clock.time')}</span></div>
-            ${this.stats.undated > 0 ? `<p class="clock-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}`;
+            ${this.stats.undated > 0 ? `<p class="clock-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
+            ${this.statsProblem ? `<p class="clock-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
   }
 
   private render(): void {

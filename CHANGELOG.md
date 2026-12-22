@@ -26,12 +26,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
   (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
   patterns) and, for models that share their reasoning, its latest two lines.
+- **Saved training results:** Clock, Calculation and Blunder Shield results are now stored in your
+  library, so backups include them. Blunder Shield shows how many traps you have avoided. Clock and
+  Calculation totals from before are kept and marked as undated. Deleting a game deletes its results.
 - **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
   panels around it, in Review, Analysis and Insights.
 
 ### Changed
-- **Archive format (schema 17):** The archive is upgraded the first time this version opens it, to
-  record which games and positions came from screenshots. 0.2.0 and earlier refuse to open an
+- **Archive format (schema 18):** The archive is upgraded the first time this version opens it, to
+  record which games and positions came from screenshots and to store training results. 0.2.0 and earlier refuse to open an
   upgraded archive, so going back means restoring a backup made before the upgrade. Close your
   browser and OpenPly before upgrading: a 0.2 link host or app that is already running keeps the
   archive open. Older copies are not changed by this and do not have the protection described under
