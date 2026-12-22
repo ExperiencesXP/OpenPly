@@ -202,6 +202,8 @@ export const en = {
   'engine.dialog': "Engine",
   'engine.download': "Get Stockfish for your system from stockfishchess.org/download and extract the executable to a permanent folder.",
   'engine.error': "Engine: {message}",
+  'engine.savedUnavailable': "Your saved engine is unavailable. OpenPly will try it again at the next launch.",
+  'engine.sessionFallback': "Your saved engine is unavailable. OpenPly is using another engine for this session.",
   'engine.fallbackName': "Engine",
   'engine.found': "Engine found",
   'engine.hash': "Hash",

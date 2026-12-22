@@ -202,6 +202,8 @@ export const es = {
   'engine.dialog': "Motor",
   'engine.download': "Descarga Stockfish de stockfishchess.org/download y extrae el ejecutable en una carpeta permanente.",
   'engine.error': "Motor: {message}",
+  'engine.savedUnavailable': "El motor guardado no está disponible. OpenPly volverá a buscarlo al iniciar.",
+  'engine.sessionFallback': "El motor guardado no está disponible. OpenPly usará otro motor durante esta sesión.",
   'engine.fallbackName': "Motor",
   'engine.found': "Motor encontrado",
   'engine.hash': "Caché",

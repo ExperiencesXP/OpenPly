@@ -283,6 +283,7 @@ fn auto_sync_key(platform: Platform, username: &str) -> String {
 pub struct EngineReport {
     #[serde(flatten)]
     pub engine: EngineStatus,
+    pub configured_unavailable: bool,
     pub queued: usize,
     pub active: Option<String>,
 }
@@ -1683,36 +1684,22 @@ impl Backend {
 
     // ---- engine & link host ------------------------------------------------------------------
 
-    /// Adopt a discovery result: keep the configured engine when it is still there, otherwise take
-    /// the first candidate, and record whichever it is in `engine.path` so settings and the runner
-    /// never disagree. Returns the path the next analysis will use.
+    /// Persist the first discovery only. A missing configured engine may be back on the
+    /// next launch, so the first available alternative is a session-only fallback.
     pub fn adopt_engine(&self, candidates: Vec<Candidate>) -> Option<PathBuf> {
-        let configured = self.get_settings().engine_path.map(PathBuf::from);
-        let configured_found = configured
-            .as_deref()
-            .filter(|path| {
-                candidates
-                    .iter()
-                    .any(|candidate| candidate.path.as_path() == *path)
-            })
-            .map(Path::to_path_buf);
-        let found = candidates.len();
         self.engine.set_candidates(candidates);
-        if let Some(path) = configured_found {
-            self.engine.choose(Some(path));
-        }
-        let chosen = self.engine.chosen();
-        let wanted = chosen
-            .as_ref()
-            .map(|path| path.to_string_lossy().to_string());
-        if self.get_settings().engine_path != wanted {
-            let mut settings = self.get_settings();
-            settings.engine_path = wanted;
+        let mut settings = self.get_settings();
+        if let Some(path) = settings.engine_path.as_deref().filter(|s| !s.is_empty()) {
+            if self.engine.is_candidate(Path::new(path)) {
+                self.engine.choose(Some(PathBuf::from(path)));
+            }
+        } else if let Some(chosen) = self.engine.chosen() {
+            settings.engine_path = Some(chosen.to_string_lossy().into_owned());
             if let Err(error) = self.settings.apply(settings) {
-                tracing::warn!(%error, found, "could not record the discovered engine path");
+                tracing::warn!(%error, "could not record the discovered engine path");
             }
         }
-        chosen
+        self.engine.chosen()
     }
 
     pub async fn stockfish_releases(&self) -> Vec<crate::engine_install::Release> {
@@ -1744,13 +1731,23 @@ impl Backend {
     }
 
     pub fn engine_status(&self) -> EngineReport {
+        let engine = self.engine.status(
+            self.engine.reported_threads().unwrap_or(self.threads),
+            self.hash_mb,
+        );
+        let configured_unavailable =
+            self.get_settings()
+                .engine_path
+                .as_deref()
+                .is_some_and(|path| {
+                    !path.is_empty()
+                        && engine.path.as_deref().map(Path::new) != Some(Path::new(path))
+                });
         let state = self.queue.state();
         let state = lock(&state);
         EngineReport {
-            engine: self.engine.status(
-                self.engine.reported_threads().unwrap_or(self.threads),
-                self.hash_mb,
-            ),
+            engine,
+            configured_unavailable,
             queued: state.pending(),
             active: state.active().map(str::to_string),
         }
@@ -4136,33 +4133,32 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_stale_configured_engine_is_replaced_by_what_was_found() {
-        let (_dir, backend) = backend();
-        let mut settings = backend.get_settings();
-        settings.engine_path = Some("C:/gone/stockfish.exe".to_string());
-        backend.set_settings(settings, None).unwrap();
+    fn a_missing_configured_engine_returns_after_restart_with_or_without_a_fallback() {
+        for fallback in [true, false] {
+            let (dir, backend) = backend();
+            let saved = candidate("C:/drive/stockfish.exe", "Stockfish 18");
+            let other = candidate("C:/sf/stockfish.exe", "Stockfish 19");
+            backend.adopt_engine(vec![saved.clone()]);
+            let path = backend.adopt_engine(if fallback {
+                vec![other.clone()]
+            } else {
+                vec![]
+            });
+            assert_eq!(path, fallback.then(|| other.path.clone()));
+            assert!(backend.engine_status().configured_unavailable);
+            assert_eq!(
+                backend.get_settings().engine_path.as_deref(),
+                saved.path.to_str()
+            );
+            drop(backend);
 
-        let chosen = backend.adopt_engine(vec![candidate("C:/sf/stockfish.exe", "Stockfish 19")]);
-        assert_eq!(chosen, Some(PathBuf::from("C:/sf/stockfish.exe")));
-        assert_eq!(
-            backend.get_settings().engine_path.as_deref(),
-            Some("C:/sf/stockfish.exe")
-        );
-    }
-
-    #[test]
-    fn no_engine_at_all_clears_the_promise() {
-        let (_dir, backend) = backend();
-        let mut settings = backend.get_settings();
-        settings.engine_path = Some("C:/gone/stockfish.exe".to_string());
-        backend.set_settings(settings, None).unwrap();
-
-        assert_eq!(backend.adopt_engine(Vec::new()), None);
-        assert_eq!(backend.get_settings().engine_path, None);
-        let status = backend.engine_status();
-        assert_eq!(status.engine.path, None);
-        assert!(status.engine.candidates.is_empty());
-        assert!(!status.engine.running);
+            let reopened = backend_at(&archive_in(dir.path()));
+            assert_eq!(
+                reopened.adopt_engine(vec![other, saved.clone()]),
+                Some(saved.path)
+            );
+            assert!(!reopened.engine_status().configured_unavailable);
+        }
     }
 
     #[test]
