@@ -321,7 +321,9 @@ export class AnalysisView {
       if (tree && (position !== this.lastRoutePosition || tree.root.fen !== this.tree.root.fen)) {
         this.reset(tree);
         this.lastRoutePosition = position;
-        if (route.sourceGameId) this.sourceGame = { gameId: route.sourceGameId, ply: route.sourcePly };
+        if (route.sourceGameId) {
+          this.sourceGame = { gameId: route.sourceGameId, ply: route.sourcePly };
+        }
       } else if (!tree) {
         this.deps.toast(tr('boardView.analysis.thatPositionIsNotAValid'));
       }
@@ -377,6 +379,11 @@ export class AnalysisView {
     if (this.localOnly !== localOnly) {
       this.evals.clear();
       this.failed.clear();
+      // A screenshot study's conversation must not travel as history with a later question.
+      if (this.localOnly) {
+        this.chatToken++;
+        this.chat = resetCoachChatMessages(this.chat);
+      }
     }
     this.localOnly = localOnly;
     this.tree = tree;
@@ -392,6 +399,40 @@ export class AnalysisView {
     this.stabilityPanel?.clear();
     this.stabilityMarks = new Map();
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    if (!localOnly) void this.inheritProvenance();
+  }
+
+  /* -------------------------------------------------------------- provenance */
+
+  /**
+   * A board opened from a screenshot-derived game or position keeps that restriction, including
+   * for the moves then played on it, which the archive has never seen.
+   */
+  private async inheritProvenance(): Promise<void> {
+    const tree = this.tree;
+    await Promise.resolve(); // The caller names the source game after `reset`.
+    if (tree !== this.tree) return;
+    let local: boolean;
+    try {
+      local = await this.deps.source.positionIsLocalOnly?.(tree.root.fen, this.sourceGame?.gameId ?? null) ?? false;
+    } catch {
+      local = true;
+    }
+    if (!local || tree !== this.tree) return;
+    this.localOnly = true;
+    this.render();
+  }
+
+  /**
+   * Call before these positions leave the board for Practice or a repertoire. The desktop records
+   * screenshot-derived ones and keeps refusing to send them; if it cannot, this throws and the
+   * handoff does not happen.
+   */
+  private async recordLocalOnly(fens: string[]): Promise<void> {
+    const source = this.deps.source;
+    const gameId = this.sourceGame?.gameId;
+    const local = this.localOnly || (!!gameId && await source.gameIsLocalOnly?.(gameId) === true);
+    if (local) await source.markLocalOnlyPositions?.(fens);
   }
 
   /* --------------------------------------------------------------- Ask Coach */
@@ -420,6 +461,7 @@ export class AnalysisView {
         gameId: this.sourceGame?.gameId ?? null,
         ply: null,
         history,
+        localOnly: this.localOnly,
         question: text,
         model: model || null,
       }, (event) => {
@@ -561,7 +603,8 @@ export class AnalysisView {
           this.$('anLoadError').textContent = tr('boardView.analysis.couldNotReadAFENOr');
           return;
         }
-        this.reset(tree);
+        // An exported screenshot game says so in its header.
+        this.reset(tree, text.includes('[OpenPlyLocalOnly "1"]'));
         this.$('anLoad').hidden = true;
         break;
       }
@@ -584,7 +627,7 @@ export class AnalysisView {
         if (this.sourceGame) this.deps.go({ name: 'review', ...this.sourceGame });
         return;
       case 'studyPractice':
-        this.practisePosition();
+        void this.studyAction(() => this.practisePosition());
         return;
       case 'studyRepertoire':
         void this.studyAction(() => this.addStudyLine());
@@ -773,9 +816,10 @@ export class AnalysisView {
     downloadPgnFile(this.tree.toPgn(name), `${name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')}.pgn`, 'application/x-chess-pgn');
   }
 
-  private practisePosition(): void {
+  private async practisePosition(): Promise<void> {
     const fen = this.tree.current.fen;
     const userColor = fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    await this.recordLocalOnly(this.tree.line().map((node) => node.fen));
     const route = { name: 'train', section: 'practice' } as const;
     window.addEventListener('hashchange', () => {
       if (location.hash === formatRoute(route)) {
@@ -799,6 +843,7 @@ export class AnalysisView {
     const side = color === 'w' ? tr('summary.white') : tr('summary.black');
     const base = `${this.studyName() || tr('boardView.analysis.studyLine')} · ${side}`;
     const pgn = this.tree.linePgn();
+    await this.recordLocalOnly(this.tree.line().map((node) => node.fen));
     const repertoires = await this.deps.source.practiceRepertoires();
     const names = new Set(repertoires.map((repertoire) => repertoire.name.toLowerCase()));
     let name = base;
@@ -911,7 +956,7 @@ export class AnalysisView {
     }
     if (!this.localOnly && this.settings().cloud_evals && src.cloudEvalFen) {
       try {
-        const cloud = await src.cloudEvalFen(fen);
+        const cloud = await src.cloudEvalFen(fen, this.sourceGame?.gameId ?? null);
         if (cloud?.lines.length) return { evaluation: cloud, source: 'cloud' };
       } catch {
         // Fall through to the local engine.
@@ -927,7 +972,7 @@ export class AnalysisView {
     const hit = this.tablebase.get(fen);
     if (hit) return hit === 'error' ? null : hit;
     try {
-      const report = await this.deps.source.reviewTablebase!(fen);
+      const report = await this.deps.source.reviewTablebase!(fen, this.sourceGame?.gameId ?? null);
       this.tablebase.set(fen, report);
       return report;
     } catch {
@@ -1022,7 +1067,7 @@ export class AnalysisView {
     this.renderTablebase();
     this.stabilityPanel?.refresh();
     this.paintChat();
-    this.explorer.update({ fen: node.fen, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
+    this.explorer.update({ fen: node.fen, gameId: this.sourceGame?.gameId ?? null, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
     if (schedule) this.schedule();
   }
 

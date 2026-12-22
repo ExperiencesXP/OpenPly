@@ -1192,6 +1192,14 @@ impl Backend for LiveBackend {
         else {
             return Ok(absent);
         };
+        // The reply carries positions, and the extension runs in a browser. A failed lookup
+        // returns an error, not the positions.
+        if self
+            .with_archive(|archive| archive.is_local_only(&game))?
+            .unwrap_or(true)
+        {
+            return Ok(absent);
+        }
         let Some(analysis) = self
             .with_archive(|archive| archive.get_analysis(&primary, None))?
             .flatten()
@@ -1969,5 +1977,111 @@ mod tests {
         assert!(!live.refresh(&archive_with_sealed_live(None)));
         assert!(!live.store.lock().unwrap().is_enabled());
         assert!(!sealed_live(true).refresh(&Mutex::new(None)));
+    }
+
+    fn store_analysis(archive: &Archive, id: &str) {
+        let game = archive.get_game(&GameId(id.into())).unwrap().unwrap();
+        let positions = openply_engine::analyze::game_positions(&game)
+            .unwrap()
+            .into_iter()
+            .enumerate()
+            .map(|(index, fen)| {
+                let uci = game
+                    .moves
+                    .get(index)
+                    .map_or_else(|| "e7e5".to_string(), |record| record.uci.clone());
+                PositionEval {
+                    fen,
+                    depth: 12,
+                    source: None,
+                    lines: vec![openply_core::Line {
+                        uci: uci.clone(),
+                        score: openply_core::Score::Cp(20),
+                        pv: vec![uci],
+                        depth: 12,
+                        nodes: None,
+                    }],
+                }
+            })
+            .collect();
+        let evals = GameEvals {
+            game_id: game.id.clone(),
+            profile: EngineProfile {
+                id: "fixture".into(),
+                version: "1".into(),
+                weights_hash: "none".into(),
+                backend: ProfileBackend::Desktop,
+                threads: 1,
+                hash_mb: 16,
+                skill_limit: None,
+                ep_curve_version: "1".into(),
+                protocol_version: 1,
+            },
+            positions,
+        };
+        let context = GradingContext {
+            white_rating: None,
+            black_rating: None,
+            rules_version: RULES_VERSION.to_string(),
+        };
+        let analysis =
+            grade_game(&game, &evals, &context, &GradeOptions::default(), now_ms()).unwrap();
+        archive.put_analysis(&analysis).unwrap();
+    }
+
+    #[test]
+    fn a_screenshot_game_sends_no_positions_to_the_browser() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let id = "chesscom:1234";
+        push_one_game(&backend, id);
+        let path = dir.path().join("openply.sqlite");
+        let archive = Archive::open(&path).unwrap();
+        store_analysis(&archive, id);
+        let ordinary = backend.analysis(id).unwrap();
+        assert!(ordinary.present && !ordinary.evals.is_empty());
+
+        // A marked copy of the same game arrives.
+        let mut marked = archive.get_game(&GameId(id.into())).unwrap().unwrap();
+        marked.pgn = openply_core::archive::mark_pgn_local_only(&marked.pgn);
+        archive.upsert_game(&marked).unwrap();
+        let reply = backend.analysis(id).unwrap();
+        assert!(!reply.present && reply.evals.is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_provenance_record_sends_no_positions_to_the_browser() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let id = "chesscom:1234";
+        push_one_game(&backend, id);
+        let path = dir.path().join("openply.sqlite");
+        store_analysis(&Archive::open(&path).unwrap(), id);
+        assert!(backend.analysis(id).unwrap().present);
+
+        // The game itself carries no mark, so the answer depends on the record.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE local_only_identities;")
+            .unwrap();
+        assert!(backend.analysis(id).is_err());
+    }
+
+    #[test]
+    fn a_refused_archive_serves_no_analysis() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("openply.sqlite");
+        drop(Archive::open(&path).unwrap());
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(
+                None,
+                "user_version",
+                openply_core::archive::SCHEMA_VERSION + 1,
+            )
+            .unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        assert!(backend.analysis("chesscom:1234").is_err());
+        assert!(backend.has(&["chesscom:1234".to_string()]).is_err());
     }
 }

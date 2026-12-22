@@ -83,10 +83,13 @@ interface Update {
   open: boolean;
   tokenSaved: boolean;
   database?: ExplorerDatabase;
+  /** The archived game on screen, if any; `null` when the position has no game behind it. */
+  gameId?: string | null;
 }
 
 export class OpeningExplorer {
   private fen = '';
+  private gameId: string | null = null;
   private open = false;
   private database: ExplorerDatabase = 'masters';
   private tokenSaved = false;
@@ -107,11 +110,13 @@ export class OpeningExplorer {
 
   update(input: Update): void {
     const database = input.database ?? this.database;
-    const key = `${input.fen}|${input.open}|${database}|${input.tokenSaved}`;
+    const gameId = input.gameId === undefined ? this.gameId : input.gameId;
+    const key = `${input.fen}|${input.open}|${database}|${input.tokenSaved}|${gameId ?? ''}`;
     this.tokenSaved = input.tokenSaved;
     if (key === this.key) return;
     this.key = key;
     this.fen = input.fen;
+    this.gameId = gameId;
     this.open = input.open;
     this.database = database;
     if (!this.open) {
@@ -154,7 +159,7 @@ export class OpeningExplorer {
     this.paint();
     const local = this.source.archiveOpeningExplorer?.(fen)
       ?? Promise.reject(new Error(tr('boardView.openingExplorer.theArchiveExplorerIsUnavailableIn')));
-    const remote = this.source.openingExplorer?.(database, fen)
+    const remote = this.source.openingExplorer?.(database, fen, this.gameId)
       ?? Promise.reject(new Error(tr('boardView.openingExplorer.theRemoteExplorerIsUnavailableIn')));
     void local.then((value) => {
       if (ticket !== this.version) return;
