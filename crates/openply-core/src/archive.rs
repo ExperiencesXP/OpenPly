@@ -719,6 +719,14 @@ impl Archive {
                 } else {
                     merge_missing(&mut stored, game)
                 };
+                if !changed {
+                    tx.commit()?;
+                    return Ok(UpsertResult {
+                        game_id: id,
+                        outcome: UpsertOutcome::Duplicate,
+                    });
+                }
+                stored.updated_at = stored.updated_at.max(game.updated_at);
                 self.replace_row(&tx, &stored)?;
                 self.replace_tags(&tx, &stored)?;
                 self.replace_alternates(&tx, &stored)?;
@@ -737,11 +745,7 @@ impl Archive {
                 }
                 UpsertResult {
                     game_id: stored.id.clone(),
-                    outcome: if changed {
-                        UpsertOutcome::Updated
-                    } else {
-                        UpsertOutcome::Duplicate
-                    },
+                    outcome: UpsertOutcome::Updated,
                 }
             }
         };
@@ -2704,12 +2708,6 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     );
     if tags != stored.tags {
         stored.tags = tags;
-        changed = true;
-    }
-
-    let updated_at = stored.updated_at.max(incoming.updated_at);
-    if updated_at != stored.updated_at {
-        stored.updated_at = updated_at;
         changed = true;
     }
 

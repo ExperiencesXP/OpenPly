@@ -710,6 +710,44 @@ fn newer_schema_is_rejected() {
 }
 
 #[test]
+fn a_new_import_timestamp_alone_does_not_write_to_the_archive() {
+    let (dir, archive) = open_temp();
+    let mut incoming = game("chesscom:repeat");
+    archive.upsert_game(&incoming).unwrap();
+    // data_version observes commits from the other connection, including rewrites of tags/ids.
+    let observer = rusqlite::Connection::open(dir.path().join("archive.sqlite")).unwrap();
+    let version = || {
+        observer
+            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = version();
+    for offset in [1, 2] {
+        incoming.updated_at = T0 + offset;
+        incoming.imported_at = T0 + offset;
+        assert_eq!(
+            archive.upsert_game(&incoming).unwrap().outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert_eq!(version(), before);
+    }
+    let stored = archive.get_game(&incoming.id).unwrap().unwrap();
+    assert_eq!(stored.updated_at, T0);
+    assert_eq!(stored.imported_at, T0);
+
+    incoming.tags.push("new".into());
+    assert_eq!(
+        archive.upsert_game(&incoming).unwrap().outcome,
+        UpsertOutcome::Updated
+    );
+    assert_eq!(
+        archive.get_game(&incoming.id).unwrap().unwrap().updated_at,
+        T0 + 2
+    );
+    assert_ne!(version(), before);
+}
+
+#[test]
 fn insert_then_duplicate_then_updated() {
     let (_dir, archive) = open_temp();
 
