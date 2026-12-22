@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-17`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-16`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -35,7 +35,7 @@ pub struct EpCurve {
     /// Log-scale growth per 100 rating points *below* `rating_ref` (positive = a weaker player's
     /// curve is flatter, as chess.com's rating conditioning implies). `0` = no conditioning. The
     /// one number here that is ours: no public review of a weaker player shows evaluations. The 23
-    /// reviewed games between players rated 368 to 1207 accept 0.04 to 0.055 (`docs/grading-17.md`).
+    /// reviewed games between players rated 368 to 1207 accept 0.04 to 0.055 (`docs/grading-16.md`).
     pub rating_scale_per_100: f64,
 }
 

@@ -176,7 +176,7 @@ finds, it is the engine's horizon, not the player's error.
 | No mate involved, EP saturated, outside Best (§3.9) | Excellent at best |
 
 The two rows for a mate that was let go match all 150 development labels and the slower mates all 206
-up to mate in three. Until `-17` the two centipawn limits, read off Chess.com's evaluations, were
+up to mate in three. Until `-16` the two centipawn limits, read off Chess.com's evaluations, were
 compared with Stockfish's. `spec/grading/mate-rules.json` pins the table for Review (Rust) and Your Mistakes
 (TypeScript).
 
@@ -295,7 +295,7 @@ Excellent moves, and no feature in the table (cp, ply, capture, check, depth, pi
 them, so 89 % is close to the ceiling a per-move rule can reach here (a free monotone EP curve fitted
 to maximise agreement reaches 91-92 % on the same labels).
 
-**The curve (grading-6 to grading-16; §3.9 has the current one).** `EP = 0.85 · L(cp / s) + 0.15 · L(cp / 3300)`, `L` the logistic, `s = 125 cp` for a
+**The curve (grading-6 to grading-15; §3.9 has the current one).** `EP = 0.85 · L(cp / s) + 0.15 · L(cp / 3300)`, `L` the logistic, `s = 125 cp` for a
 player rated 2300 or more, a forced mate = ±7000 cp, no clamp. The 125 cp core is what the published
 bands imply near equality (0.02 EP at about 11 cp, 0.05 at 29, 0.10 at 58, in the table's balanced
 positions); the 3300 cp tail is what keeps a decided position priced (from +9 and above chess.com's Good moves
@@ -308,8 +308,8 @@ rejected.
 **Rating.** The table spans 2300-3500 and prefers one curve throughout (best scale 123 in every
 rating bucket), so the rating term is anchored at 2300: `scale · exp(0.07 · max(0, 2300 − rating) /
 100)`. **`openply-grading-15` uses 0.035**, chosen on reviewed games between players rated 368 to 1207
-([report](grading-15-weak-classes.md)), and **`openply-grading-16` uses 0.05** ([report](grading-16.md)), which `openply-grading-17` applies
-to Stockfish's score before the conversion to Chess.com's ([report](grading-17.md));
+([report](grading-15-weak-classes.md)), and **`openply-grading-16` uses 0.05** ([report](grading-16.md)), applied
+to Stockfish's score before the conversion to Chess.com's;
 the rest of this paragraph and the review below record why 0.07
 was chosen before. The slope is **not** fitted on this table. Conditioning below the public table's 2300-3500
 range is an **extrapolation**, not a validated low-rating fit. The heuristic 0.07 slope was previously
@@ -528,7 +528,7 @@ says.
 
 ### 3.9 Candidate explanations and retries
 
-The curve is measured, not fitted to OpenPly's grades (grading-17, [report](grading-17.md)). The
+The curve is measured, not fitted to OpenPly's grades (grading-16, [report](grading-16.md)). The
 open-brilly-finder table shows Chess.com's own evaluations next to its labels, and with those the
 published bands and one curve reproduce 99% of Excellent, Good, Inaccuracy and the larger losses.
 `crates/openply-analysis/src/chesscom.rs` holds two tables: that curve, and the conversion from
@@ -541,7 +541,7 @@ flattens for a weaker player. The bands are the inclusive 0.02 / 0.05 / 0.10 / 0
 Best is the engine's choice or a move that ties with it: identical in the same search, at least as
 good in the search after the move, or within 10 cp in both. Mates tie only when identical. Grading-15
 rejected a similar 8 cp rule because it failed the calibration floor on its own; the complete
-grading-16 and grading-17 sets pass it.
+grading-16 set passes it.
 
 In the real 448-rated fixture, 12.Nxd5+ forces mate in 10. After 12.Bxd5 White still
 has +19.11, so the mate table (§3.5) calls the move Good.
@@ -555,10 +555,10 @@ Great, Miss or mate rules. Retries reuse the original and best-move grades and
 check improvement against stored loss. Retries use the same mate table as Review. A retry allowing mate in one from −13.99 is a Mistake,
 even though Why Not's plain band is Excellent.
 
-See the [grading-17 report](grading-17.md), [grading-16](grading-16.md) and the earlier
+See the [grading-16 report](grading-16.md) and the earlier
 [grading-15 experiments](grading-15.md).
 
-### 3.10 Material behind a loss (rules `openply-grading-15`, `-17`)
+### 3.10 Material behind a loss (rules `openply-grading-15`, `-16`)
 
 Evaluation alone cannot tell a Blunder from a Mistake. `material::shed` plays the move and the
 engine's reply, follows the line for at most seven plies until no exchange is pending, and returns

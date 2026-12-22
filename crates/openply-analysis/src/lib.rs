@@ -89,15 +89,13 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// shed in a lost position is a Mistake; forced mates follow a fixed table; Great can punish a
 /// mistake; Miss needs no minimum give-back; Book follows transpositions; the graded loss comes
 /// from one search and the rating slope is 0.035 (docs/grading-15-weak-classes.md).
-/// `-16`: the EP curve steepens around +-115 cp, near-equal engine choices are Best, Excellent is
-/// wider in decided positions, Book adds positions tournament games often reach and needs the
-/// position before the move too, and the rating slope is 0.05 (docs/grading-16.md).
-/// `-17`: the EP curve and the conversion to Chess.com's centipawns are measured from its own
-/// evaluations and labels (`chesscom`) instead of fitted, so Excellent is one band again; a piece
-/// shed in a lost position is a Mistake even when the curve prices it at nothing, the mate rules
-/// read Chess.com's centipawns, Great needs the engine's move, and the last stored line no longer
-/// sets a least loss for the moves outside it (docs/grading-17.md).
-pub const RULES_VERSION: &str = "openply-grading-17";
+/// `-16`: the EP curve and the conversion to Chess.com's centipawns are measured from its own
+/// evaluations and labels (`chesscom`), near-equal engine choices are Best, Book adds positions
+/// tournament games often reach and needs the position before the move too, the rating slope is
+/// 0.05, a piece shed in a lost position is a Mistake even when the curve prices it at nothing, the
+/// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
+/// no longer sets a least loss for the moves outside it (docs/grading-16.md).
+pub const RULES_VERSION: &str = "openply-grading-16";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -110,23 +108,14 @@ pub struct GradingReleaseNote {
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
     (
-        17,
-        "openply-grading-17",
+        16,
+        "openply-grading-16",
         "Chess.com's own scale",
         &[
             "Evaluations are converted to the ones Chess.com shows and graded on its curve, so Excellent, Good, Inaccuracy and Mistake change over at the same points.",
             "Giving up a clear advantage costs more. Slips in a position that is already won cost almost nothing.",
-            "From a rating of 1000 up, losing a piece in a lost position is a Mistake however lost it is.",
-        ],
-    ),
-    (
-        16,
-        "openply-grading-16",
-        "Closer Best, Excellent and Book moves",
-        &[
             "Best now includes moves the engine rates as good as its first choice, give or take a tenth of a pawn.",
-            "Slips in a game that is already won or lost are graded more gently: more of them stay Excellent.",
-            "Slips that give up an edge of one to two pawns are graded a little more strictly.",
+            "From a rating of 1000 up, losing a piece in a lost position is a Mistake however lost it is.",
             "Book covers thousands more positions that tournament games often reach. A move that transposes back into theory is graded on its merits; the next one is Book again.",
         ],
     ),
@@ -717,7 +706,7 @@ fn fen_of(position: &Chess) -> String {
 /// - Played move among the engine's lines: best line minus its line, both from the **same search**.
 ///   Comparing against a fresh search of the position after the move mixes two searches; that one is
 ///   a ply deeper, often scores the move equal or better, and the floored loss then read 0.
-/// - Played move absent from the lines: the after-move search decides. (Until `-17` the loss of the
+/// - Played move absent from the lines: the after-move search decides. (Until `-16` the loss of the
 ///   last stored line was a floor. Chess.com has none: graded on its own evaluations, the floor
 ///   alone holds the F1 of Good at 79 instead of 95.)
 ///
@@ -1202,7 +1191,6 @@ mod tests {
         assert_eq!(
             versions,
             [
-                "openply-grading-17",
                 "openply-grading-16",
                 "openply-grading-15",
                 "openply-grading-14",

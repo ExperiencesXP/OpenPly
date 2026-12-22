@@ -72,7 +72,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-17` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-16` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -114,7 +114,7 @@ interface has no evidence of a second mate.
   most 0.05 classification EP with no mate transition. All need at least 0.46 EP after.
 - Exclude a decisive alternative even for a decoy. Use PV2 for the first choice and PV1 otherwise,
   falling back to PV1 when there is only one line. The limit is the rating-conditioned value of
-  +900 cp (until `-17` also 0.95 EP).
+  +900 cp (until `-16` also 0.95 EP).
 - Declined decoys such as **8.Bxf7+** stay Best when declining the offer immediately ends the
   idea; accepted decoys can still qualify. **13.Bf7+** is Best because 13.Nb5 also wins by a queen.
   The quoted labels remain unchanged. **17...Bg5** still earns Brilliant and **10.e5** stays Excellent.

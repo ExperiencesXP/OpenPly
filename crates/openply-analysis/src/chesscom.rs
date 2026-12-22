@@ -5,7 +5,7 @@
 //! and one rising curve reproduce the labels, so the curve can be measured instead of guessed.
 //! Its scores are not Stockfish's, though: a clear advantage reads up to twice as large. Both
 //! tables come out of `tools/openply-parity/tools/chesscom_curve.py`, which never looks at an
-//! OpenPly grade (`docs/grading-17.md`).
+//! OpenPly grade (`docs/grading-16.md`).
 
 /// Stockfish 18 centipawns and the median Chess.com evaluation of the same positions.
 const UNITS: [(f64, f64); 23] = [
