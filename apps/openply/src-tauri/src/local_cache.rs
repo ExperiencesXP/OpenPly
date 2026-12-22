@@ -316,8 +316,14 @@ mod tests {
         cache.record(&archive, "A", std::slice::from_ref(&other), [0], 3);
         cache.record(&archive, "B", &[other.clone(), fresh.clone()], [1], 3);
         for reader in [cache, LocalEvalCache::new()] {
-            assert_eq!(reader.lookup(&archive, "A", &fens, 12, 3), [other.clone()]);
-            assert_eq!(reader.lookup(&archive, "B", &fens, 12, 3), [fresh.clone()]);
+            assert_eq!(
+                reader.lookup(&archive, "A", &fens, 12, 3),
+                std::slice::from_ref(&other)
+            );
+            assert_eq!(
+                reader.lookup(&archive, "B", &fens, 12, 3),
+                std::slice::from_ref(&fresh)
+            );
         }
     }
 
