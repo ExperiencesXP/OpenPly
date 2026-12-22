@@ -45,13 +45,13 @@ export const DEFAULT_FILTERS: LibraryFilters = {
 };
 
 export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; options: [string, string][] }[] = [
-  { key: 'platform', label: 'Platform', options: [['', 'Any platform'], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', 'Over the board'], ['unknown', 'Other'], ['practice', 'Practice']] },
-  { key: 'speed', label: 'Speed', options: [['', 'Any speed'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] },
-  { key: 'colour', label: 'Colour', options: [['', 'Either colour'], ['w', 'As White'], ['b', 'As Black']] },
-  { key: 'result', label: 'Result', options: [['', 'Any result'], ['1-0', 'White won'], ['0-1', 'Black won'], ['1/2-1/2', 'Draw']] },
-  { key: 'ownerResult', label: 'My result', options: [['', 'Any owner result'], ['win', 'I won'], ['loss', 'I lost'], ['draw', 'I drew'], ['mine', 'My games'], ['neither', 'Not my games'], ['both', 'Both sides mine']] },
-  { key: 'reviewStatus', label: 'Review', options: [['', 'Any review state'], ['unreviewed', 'Not reviewed'], ['in_review', 'In review'], ['reviewed', 'Reviewed']] },
-  { key: 'period', label: 'Played', options: PERIODS.map((p): [string, string] => [p.key, p.key === 'all' ? 'Any date' : p.label]) },
+  { key: 'platform', get label() { return t('insights.platform'); }, get options(): [string, string][] { return [['', t('libraryView.library.anyPlatform')], ['chesscom', 'chess.com'], ['lichess', 'Lichess'], ['otb', t('libraryView.import.overTheBoard')], ['unknown', t('summary.other')], ['practice', t('libraryView.library.practice')]]; } },
+  { key: 'speed', get label() { return t('insights.speed'); }, get options(): [string, string][] { return [['', t('insights.anySpeed')], ['bullet', t('insights.bullet')], ['blitz', t('insights.blitz')], ['rapid', t('insights.rapid')], ['classical', t('insights.classical')], ['daily', t('insights.daily')]]; } },
+  { key: 'colour', get label() { return t('insights.colour'); }, get options(): [string, string][] { return [['', t('insights.eitherColour')], ['w', t('insights.filterWhite')], ['b', t('insights.filterBlack')]]; } },
+  { key: 'result', get label() { return t('libraryView.library.result'); }, get options(): [string, string][] { return [['', t('libraryView.library.anyResult')], ['1-0', t('libraryView.library.whiteWon')], ['0-1', t('libraryView.library.blackWon')], ['1/2-1/2', t('libraryView.library.draw')]]; } },
+  { key: 'ownerResult', get label() { return t('libraryView.library.myResult'); }, get options(): [string, string][] { return [['', t('libraryView.library.anyOwnerResult')], ['win', t('libraryView.library.iWon')], ['loss', t('libraryView.library.iLost')], ['draw', t('libraryView.library.iDrew')], ['mine', t('libraryView.library.myGames')], ['neither', t('libraryView.library.notMyGames')], ['both', t('libraryView.library.bothSidesMine')]]; } },
+  { key: 'reviewStatus', get label() { return t('nav.review'); }, get options(): [string, string][] { return [['', t('libraryView.library.anyReviewState')], ['unreviewed', t('summary.notReviewed')], ['in_review', t('summary.inReview')], ['reviewed', t('summary.reviewed')]]; } },
+  { key: 'period', get label() { return t('libraryView.library.played'); }, get options(): [string, string][] { return PERIODS.map((p): [string, string] => [p.key, p.key === 'all' ? t('libraryView.library.anyDate') : t(`period.${p.key}`)]); } },
 ];
 
 export const PAGE_SIZE = 100;
@@ -93,20 +93,20 @@ export function activeFilterCount(f: LibraryFilters): number {
 export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
   const chips: { label: string; clear: string }[] = [];
   const sel = (k: (typeof LIBRARY_SELECTS)[number]['key']) => LIBRARY_SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';
-  if (f.player.trim()) chips.push({ label: `Player: ${f.player.trim()}`, clear: 'player' });
+  if (f.player.trim()) chips.push({ label: t('libraryView.library.player', { value: f.player.trim() }), clear: 'player' });
   if (f.platform) chips.push({ label: sel('platform'), clear: 'platform' });
   if (f.speed) chips.push({ label: sel('speed'), clear: 'speed' });
   if (f.colour) chips.push({ label: sel('colour'), clear: 'colour' });
   if (f.result) chips.push({ label: sel('result'), clear: 'result' });
   if (f.ownerResult) chips.push({ label: sel('ownerResult'), clear: 'ownerResult' });
   if (f.reviewStatus) chips.push({ label: sel('reviewStatus'), clear: 'reviewStatus' });
-  if (f.eco.trim()) chips.push({ label: `ECO ${f.eco.trim().toUpperCase()}`, clear: 'eco' });
+  if (f.eco.trim()) chips.push({ label: t('libraryView.library.eco', { value: f.eco.trim().toUpperCase() }), clear: 'eco' });
   if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
-  if (f.favourite) chips.push({ label: 'Favourites', clear: 'favourite' });
-  if (f.analysed) chips.push({ label: 'Analysed', clear: 'analysed' });
-  if (f.unanalysed) chips.push({ label: 'Unanalysed', clear: 'unanalysed' });
-  if (f.practice) chips.push({ label: 'Practice games', clear: 'practice' });
-  if (f.tag) chips.push({ label: `Tag: ${f.tag}`, clear: 'tag' });
+  if (f.favourite) chips.push({ label: t('libraryView.library.favourites'), clear: 'favourite' });
+  if (f.analysed) chips.push({ label: t('insights.analysed'), clear: 'analysed' });
+  if (f.unanalysed) chips.push({ label: t('libraryView.library.unanalysed'), clear: 'unanalysed' });
+  if (f.practice) chips.push({ label: t('libraryView.library.practiceGames'), clear: 'practice' });
+  if (f.tag) chips.push({ label: t('libraryView.library.tagMore', { value: f.tag }), clear: 'tag' });
   return chips;
 }
 
@@ -119,7 +119,7 @@ export function libraryTagKey(tag: string): string {
 
 /** `"Alice vs Bob"` back into its two names (the list command only sends the title). */
 export function namesFromTitle(title: string): { white: string; black: string } {
-  const at = title.indexOf(' vs ');
+  const at = title.indexOf(` ${t('libraryView.library.vs')} `);
   if (at < 0) return { white: title, black: '' };
   return { white: title.slice(0, at), black: title.slice(at + 4) };
 }
@@ -132,8 +132,8 @@ export function openingFromSubtitle(subtitle: string): string | null {
 
 /** "Ply 17 from Alice vs Bob" for a game started from another game's position. */
 export function originLabel(origin: { ply: number; label: string }): string {
-  const from = origin.label.trim() || 'another game';
-  return origin.ply > 0 ? `Ply ${origin.ply} from ${from}` : `Start position of ${from}`;
+  const from = origin.label.trim() || t('summary.anotherGame');
+  return origin.ply > 0 ? t('libraryView.library.plyFromMore', { value: origin.ply, value2: from }) : t('libraryView.library.startPositionOfMore', { value: from });
 }
 
 /** The full owner relationship, preferring the backend's query-time derivation. */
@@ -166,16 +166,16 @@ export function outcomeFor(result: string, side: Color | null): Outcome {
 }
 
 export const OUTCOME_LABEL: Readonly<Record<Outcome, string>> = {
-  win: 'Won',
-  loss: 'Lost',
-  draw: 'Draw',
+  get win() { return t('insights.won'); },
+  get loss() { return t('insights.lost'); },
+  get draw() { return t('libraryView.library.draw'); },
   unknown: '',
 };
 
 export function resultBadge(result: string, ownerSide: OwnerSide): { outcome: Outcome; text: string; marker: string } {
   const side = ownerSide === 'white' ? 'w' : ownerSide === 'black' ? 'b' : null;
   const outcome = side ? outcomeFor(result, side) : 'unknown';
-  const marker = ownerSide === 'both' ? 'both yours' : ownerSide === 'neither' ? 'not yours' : '';
+  const marker = ownerSide === 'both' ? t('libraryView.library.bothYours') : ownerSide === 'neither' ? t('libraryView.library.notYours') : '';
   const text = outcome === 'unknown' ? (result === '1/2-1/2' ? '½–½' : result) : OUTCOME_LABEL[outcome];
   return { outcome, text, marker };
 }
@@ -209,7 +209,7 @@ export function formatTimeControl(raw: string | null | undefined): string {
   const daily = /^1\/(\d+)$/.exec(raw);
   if (daily) {
     const days = Math.round(Number(daily[1]) / 86400);
-    return days <= 1 ? '1 day' : `${days} days`;
+    return days <= 1 ? t('libraryView.library.1Day') : t('libraryView.library.days', { value: days });
   }
   const m = /^(\d+)(?:\+(\d+))?$/.exec(raw);
   if (!m) return raw;
@@ -218,17 +218,17 @@ export function formatTimeControl(raw: string | null | undefined): string {
   const minutes = base / 60;
   const shown = Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1).replace(/\.0$/, '');
   if (base < 60) return inc ? `${base}s+${inc}` : `${base}s`;
-  return inc ? `${shown}+${inc}` : Number(shown) >= 15 ? `${shown} min` : `${shown}+0`;
+  return inc ? `${shown}+${inc}` : Number(shown) >= 15 ? t('libraryView.library.min', { value: shown }) : `${shown}+0`;
 }
 
 const SPEED_LABEL: Record<string, string> = {
   ultrabullet: 'UltraBullet',
-  bullet: 'Bullet',
-  blitz: 'Blitz',
-  rapid: 'Rapid',
-  classical: 'Classical',
-  daily: 'Daily',
-  correspondence: 'Correspondence',
+  get bullet() { return t('insights.bullet'); },
+  get blitz() { return t('insights.blitz'); },
+  get rapid() { return t('insights.rapid'); },
+  get classical() { return t('insights.classical'); },
+  get daily() { return t('insights.daily'); },
+  get correspondence() { return t('libraryView.library.correspondence'); },
 };
 
 export function speedLabel(speed: string | null | undefined): string {
@@ -260,7 +260,7 @@ export function formatCount(n: number): string {
 
 export function formatLibraryCount(n: number): string {
   const count = n >= 1_000_000 ? `${formatCount(Math.floor(n / 1_000_000))}M+` : formatCount(n);
-  return `${count} ${n === 1 ? 'game' : 'games'}`;
+  return n >= 1_000_000 ? t('libraryView.library.compactCount', { count }) : tn('count.games', n);
 }
 
 /* ------------------------------------------------------------- analysis status */

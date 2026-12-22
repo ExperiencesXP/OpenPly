@@ -33,7 +33,7 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 
 - **Local-first by design:** your archive, evaluations, bookmarks, studies, puzzles, and training history live in `openply.sqlite` on your machine.
 - **No accounts, subscriptions, or telemetry:** no analytics, no tracking beacons, and no remote paywalls on analysis depth or game count.
-- **Multilingual UI:** choose English, Spanish, or German in **Settings → Appearance → Language**. Regional number and date formatting follows your system locale independently. ([Contribute a translation](docs/localization.md))
+- **Interface languages** — Choose English, Spanish, or German in **Settings → Appearance → Language** for navigation, Library, Import, settings, review summaries, Coach, and Insights. Some other screens still use English. Regional number and date formatting follows your system locale independently. ([Contribute a translation](docs/localization.md))
 
 <p align="center">
   <img src="docs/images/review.png" alt="OpenPly Game Review showing the board, opening card, coach summary, and evaluation and clock graph" width="760">
