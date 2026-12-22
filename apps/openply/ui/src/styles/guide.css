@@ -1,0 +1,206 @@
+/* The key-moments guide (ui/guideBar.ts): position, side, stops and what the current one cost. */
+.guide-host {
+  flex: none;
+  min-width: 0;
+}
+.guide-host[hidden] {
+  display: none;
+}
+.gd-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 6px 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.gd-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.gd-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+}
+.gd-pos {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.gd-nav {
+  display: flex;
+  margin-left: auto;
+}
+.gd-nav .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+/* The side buttons take the row under the title, where long translations have room. */
+.gd-side {
+  order: 1;
+}
+.gd-side button {
+  min-height: 24px;
+}
+.gd-track {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  /* Room for the focus ring, which the scroller would clip. */
+  padding: 3px;
+  margin: -3px;
+}
+.gd-track li {
+  flex: none;
+}
+.gd-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+.gd-chip:hover {
+  background: var(--surface-hover);
+}
+.gd-chip.is-seen {
+  color: var(--text-muted);
+}
+.gd-chip[aria-current] {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--primary);
+}
+.gd-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.gd-line,
+.gd-note {
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.gd-note {
+  color: var(--text-muted);
+  padding-left: 8px;
+  border-left: 2px solid var(--border-strong);
+}
+.gd-finish {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.gd-body > .chip-btn {
+  justify-self: start;
+}
+
+/* Side rail: the guide's height comes from the opening description, then from the coach card (which
+   scrolls). A window too short for that scrolls the rail under the controls, as an open Ask Coach
+   does (layout.css), so the move list keeps its rows and no control leaves the window. */
+.app[data-layout='rail'][data-tall='no'] .rail:has(> .guide-host:not([hidden])) {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scroll-padding-bottom: 130px;
+}
+.app[data-layout='rail'][data-tall='no'] .guide-host:not([hidden]) ~ .controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+.app[data-layout='rail'][data-tall='no'] .rail:has(> .guide-host:not([hidden])) .opening-description,
+.app[data-layout='rail'][data-tall='no'] .rail:has(> .guide-host:not([hidden])) .opening-card-meta > span {
+  display: none;
+}
+.app[data-layout='rail'][data-tall='no'] .rail:has(> .guide-host:not([hidden])) .opening-card {
+  padding: 6px 8px 6px var(--sp-3);
+}
+.app[data-layout='rail'][data-tall='no'] .rail:has(> .guide-host:not([hidden])) .opening-card-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.app[data-layout='rail'][data-tall='no'] .rail:has(> .guide-host:not([hidden])) .opening-card-title {
+  flex: 1;
+}
+.app[data-layout='rail'][data-tall='no'] .guide-host:not([hidden]) ~ .coach {
+  flex: 0 1 auto;
+  min-height: min(190px, var(--coach-h));
+}
+/* The head and three rows: less leaves MoveList.scrollTo no room to show the current move whole. */
+.app[data-layout='rail'][data-tall='no'] .guide-host:not([hidden]) ~ .moves {
+  min-height: 124px;
+}
+@media (max-height: 700px) {
+  .app[data-layout='rail'][data-tall='no'] .gd-track {
+    display: none;
+  }
+}
+
+/* Tall rail (layout.css): the guide heads the move list's column, beside the opening. */
+.app[data-tall='yes'] .rail > .guide-host {
+  grid-area: 1 / 2;
+}
+.app[data-tall='yes'] .rail > .guide-host:not([hidden]) {
+  margin-bottom: var(--sp-3);
+}
+.app[data-tall='yes'] .rail > .guide-host:not([hidden]) ~ .moves {
+  grid-row: 2 / 6;
+}
+.app[data-layout='rail'][data-tall='yes'] .rail:has(.coach-chat:not([hidden]):not(.is-expanded) .cc-toggle[aria-expanded='true']) > .guide-host:not([hidden]) ~ .coach-chat-host {
+  grid-row: 2 / 7;
+}
+
+/* Stack: the move strip already lists the moves, and every row is taken from the coach card. */
+.app[data-layout='stack'] .guide-host {
+  order: 2;
+  width: 100%;
+}
+.app[data-layout='stack'] .gd-body {
+  gap: 3px;
+  padding: 2px 4px 4px 10px;
+}
+.app[data-layout='stack'] .gd-title,
+.app[data-layout='stack'] .gd-track {
+  display: none;
+}
+.app[data-layout='stack'] .gd-side {
+  order: 0;
+}
+/* The page scrolls under the pinned controls, so the coach's words need not give way. */
+.app[data-layout='stack'] .guide-host:not([hidden]) ~ .coach {
+  min-height: min(150px, var(--coach-h));
+}
+
+/* Summary: the guide's entry points beside "Key moments", and its caveat. */
+.sum-h:has(> .km-actions) {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.km-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.km-note {
+  margin: 0 0 6px;
+}

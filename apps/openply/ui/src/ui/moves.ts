@@ -87,7 +87,7 @@ export class MoveList {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.guide ? s.guide.side ?? 'both' : ''}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
