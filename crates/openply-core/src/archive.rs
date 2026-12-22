@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::content_ids_for_game;
 use crate::{
-    Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin, GameResult, LinkedAccount,
-    Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
+    AccuracyReport, Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin,
+    GameResult, LinkedAccount, Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
@@ -648,12 +648,24 @@ const BEST_ANALYSIS_ORDER: &str = "(status = 'complete') DESC, depth DESC, profi
 const BEST_ANALYSIS_ORDER_A2: &str =
     "(a2.status = 'complete') DESC, a2.depth DESC, a2.profile_id ASC";
 
-/// Columns [`read_summary`] expects, in order (indexes 0..=18, then the analysis JSON and the
-/// owner side). `origin` is read from the stored game JSON so the list pays for no extra table.
+/// The few facts whole-archive queries need from the stored JSON, answered from the indexes
+/// [`ensure_summary_indexes`] builds so they never read the JSON itself (tens of kilobytes per
+/// game). SQLite only uses an indexed expression when the query spells it the same way, hence the
+/// shared constants, written for the aliases `an` (analyses) and `og` (games). `json_valid` keeps
+/// one unreadable row from failing the index, and with it the archive.
+const ACCURACY_SQL: &str =
+    "CASE WHEN json_valid(an.json) THEN json_extract(an.json, '$.accuracy') END";
+const RULES_VERSION_SQL: &str = "CASE WHEN json_valid(an.json) \
+    THEN COALESCE(json_extract(an.json, '$.grading.rules_version'), '') END";
+const ORIGIN_SQL: &str =
+    "CASE WHEN json_valid(og.game_json) THEN json_extract(og.game_json, '$.origin') END";
+
+/// Columns [`read_summary`] expects, in order (indexes 0..=17, then the origin, the analysis
+/// accuracy, the owner side, the review progress and the analysis depth).
 const SUMMARY_COLUMNS: &str = "g.id, g.platform, g.white_name, g.white_rating, g.white_title, \
     g.black_name, g.black_rating, g.black_title, g.user_color, g.result, g.speed, \
     g.time_control_raw, g.started_at, g.ply_count, g.opening_eco, g.opening_name, \
-    g.opening_book_plies, g.favourite, json_extract(g.game_json, '$.origin')";
+    g.opening_book_plies, g.favourite";
 
 impl Archive {
     /// Open (creating and migrating if needed) the archive at `path`. Enables WAL and a busy
@@ -689,6 +701,7 @@ impl Archive {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrate(&conn)?;
+        ensure_summary_indexes(&conn)?;
         Ok(Archive { conn })
     }
 
@@ -1026,7 +1039,7 @@ impl Archive {
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
         let mut summaries = Vec::new();
-        self.for_each_listed(query, |row| {
+        self.for_each_listed(query, "", |row| {
             summaries.push(read_summary(row)?);
             Ok(())
         })?;
@@ -1040,10 +1053,10 @@ impl Archive {
         query: &GameQuery,
     ) -> Result<Vec<(GameSummary, GameRevision)>> {
         let mut listed = Vec::new();
-        self.for_each_listed(query, |row| {
+        self.for_each_listed(query, ", g.revision, an.revision", |row| {
             let revision = GameRevision {
-                game: row.get(24)?,
-                analysis: row.get(25)?,
+                game: row.get(25)?,
+                analysis: row.get(26)?,
             };
             listed.push((read_summary(row)?, revision));
             Ok(())
@@ -1051,19 +1064,25 @@ impl Archive {
         Ok(listed)
     }
 
+    /// `revisions` is the extra columns to select: they sit behind each row's JSON, so a list that
+    /// does not need them must not pay for walking past it.
     fn for_each_listed(
         &self,
         query: &GameQuery,
+        revisions: &str,
         mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<()>,
     ) -> Result<()> {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, an.json, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
-                    g.revision, an.revision
+            "SELECT {SUMMARY_COLUMNS},
+                    (SELECT {ORIGIN_SQL} FROM games og INDEXED BY idx_games_origin
+                     WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
+                    {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
+                    an.depth{revisions}
              FROM games g
-             LEFT JOIN analyses an ON an.rowid = (
-                 SELECT a2.rowid FROM analyses a2
+             LEFT JOIN analyses an INDEXED BY idx_analyses_summary ON an.game_id = g.id AND an.profile_id = (
+                 SELECT a2.profile_id FROM analyses a2
                  WHERE a2.game_id = g.id
                  ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
@@ -1505,22 +1524,22 @@ impl Archive {
         current_rules_version: &str,
     ) -> Result<Vec<StaleAnalysisRow>> {
         let sql = format!(
-            "SELECT a.game_id, a.profile_id,
-                    COALESCE(json_extract(a.json, '$.grading.rules_version'), '') AS rules_version,
+            "SELECT an.game_id, an.profile_id,
+                    {RULES_VERSION_SQL} AS rules_version,
                     EXISTS(
                         SELECT 1 FROM evals e
-                        WHERE e.game_id = a.game_id AND e.profile_id = a.profile_id
+                        WHERE e.game_id = an.game_id AND e.profile_id = an.profile_id
                     ) AS has_evals
-             FROM analyses a
-             JOIN games g ON g.id = a.game_id
-             WHERE a.profile_id = (
+             FROM analyses an
+             JOIN games g ON g.id = an.game_id
+             WHERE an.profile_id = (
                  SELECT a2.profile_id FROM analyses a2
-                 WHERE a2.game_id = a.game_id
+                 WHERE a2.game_id = an.game_id
                  ORDER BY {BEST_ANALYSIS_ORDER_A2}
                  LIMIT 1
              )
-             AND COALESCE(json_extract(a.json, '$.grading.rules_version'), '') != ?1
-             ORDER BY COALESCE(g.started_at, g.imported_at) DESC, a.game_id ASC"
+             AND {RULES_VERSION_SQL} != ?1
+             ORDER BY COALESCE(g.started_at, g.imported_at) DESC, an.game_id ASC"
         );
         let mut statement = self.conn.prepare(&sql)?;
         let rows = statement.query_map([current_rules_version], |row| {
@@ -2664,6 +2683,28 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Indexes that answer the library list, the accuracy sort and the stale-grade check without
+/// reading the JSON of any game or analysis. They hold derived data only, so they are not a schema
+/// version: an older build opens the archive as before and keeps them up to date.
+fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
+    let accuracy = ACCURACY_SQL.replace("an.", "");
+    let rules_version = RULES_VERSION_SQL.replace("an.", "");
+    let origin = ORIGIN_SQL.replace("og.", "");
+    if table_exists(conn, "analyses")? {
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_analyses_summary ON analyses(
+                 game_id, status, depth, profile_id, {accuracy}, {rules_version});"
+        ))?;
+    }
+    if table_exists(conn, "games")? {
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_games_origin ON games(id, {origin})
+             WHERE {origin} IS NOT NULL;"
+        ))?;
+    }
+    Ok(())
+}
+
 fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
@@ -2906,8 +2947,8 @@ fn enum_from_text<T: DeserializeOwned>(text: &str) -> Result<T> {
 /// owned side. Both and Neither keep the old unknown-side behaviour and use White. [`read_summary`]
 /// applies the same fallback in Rust, so a row never ranks differently from the accuracy it shows.
 const OWN_ACCURACY_SQL: &str = "CASE WHEN %OWNER_SIDE% = 'black' \
-    THEN json_extract(an.json, '$.accuracy.black.overall') \
-    ELSE json_extract(an.json, '$.accuracy.white.overall') END";
+    THEN json_extract(%ACCURACY%, '$.black.overall') \
+    ELSE json_extract(%ACCURACY%, '$.white.overall') END";
 
 /// SQL for the archive owner's rating in a game. Both and Neither use White, matching the previous
 /// unknown-side fallback rather than inventing an owner rating for an ambiguous game.
@@ -2915,7 +2956,9 @@ const OWN_RATING_SQL: &str =
     "CASE WHEN %OWNER_SIDE% = 'black' THEN g.black_rating ELSE g.white_rating END";
 
 fn own_value_sql(template: &str) -> String {
-    template.replace("%OWNER_SIDE%", OWNER_SIDE_SQL)
+    template
+        .replace("%OWNER_SIDE%", OWNER_SIDE_SQL)
+        .replace("%ACCURACY%", ACCURACY_SQL)
 }
 
 /// ORDER BY for a [`GameSort`]. Rows the sort cannot rank (no analysis, no rating, no date) go
@@ -3122,11 +3165,12 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let opening_book_plies: Option<i64> = row.get(16)?;
     let favourite: i64 = row.get(17)?;
     let origin_json: Option<String> = row.get(18)?;
-    let analysis_json: Option<String> = row.get(19)?;
+    let accuracy_json: Option<String> = row.get(19)?;
     let owner_side: String = row.get(20)?;
     let review_status_raw: Option<String> = row.get(21)?;
     let examined_plies_raw: Option<String> = row.get(22)?;
     let key_moments_total: Option<i64> = row.get(23)?;
+    let analysis_depth: Option<u16> = row.get(24)?;
 
     let owner_side: OwnerSide = enum_from_text(&owner_side)?;
     let user_color = match owner_side {
@@ -3142,14 +3186,12 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         )
     });
 
-    let analysis = match analysis_json {
-        Some(json) => serde_json::from_str::<AnalysisHead>(&json).ok(),
-        None => None,
-    };
-    let accuracy = analysis.as_ref().and_then(|head| {
+    // An analysis whose accuracy cannot be read is listed as not analysed.
+    let report = accuracy_json.and_then(|json| serde_json::from_str::<AccuracyReport>(&json).ok());
+    let accuracy = report.as_ref().and_then(|report| {
         let side = match user_color.unwrap_or(Color::White) {
-            Color::White => head.accuracy.white,
-            Color::Black => head.accuracy.black,
+            Color::White => report.white,
+            Color::Black => report.black,
         };
         side.overall
     });
@@ -3189,18 +3231,11 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         origin: origin_json.and_then(|raw| serde_json::from_str::<GameOrigin>(&raw).ok()),
         favourite: favourite != 0,
         accuracy,
-        analysis_depth: analysis.map(|head| head.depth),
+        analysis_depth: report.and(analysis_depth),
         review_status,
         review_examined_count,
         review_total_count,
     })
-}
-
-/// Subset of [`GameAnalysis`] the list view needs; extra JSON fields are ignored.
-#[derive(Debug, Deserialize)]
-struct AnalysisHead {
-    depth: u16,
-    accuracy: crate::AccuracyReport,
 }
 
 #[cfg(test)]

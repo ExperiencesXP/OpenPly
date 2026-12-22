@@ -2601,3 +2601,55 @@ fn v13_gains_empty_woodpecker_tables_without_changing_games() {
         assert_eq!(count, 0);
     }
 }
+
+#[test]
+fn an_archive_without_summary_indexes_gains_them_and_tolerates_an_unreadable_analysis() {
+    let (dir, archive) = open_temp();
+    for id in ["chesscom:good", "chesscom:broken"] {
+        archive.upsert_game(&game(id)).unwrap();
+        archive
+            .put_analysis(&analysis(id, AnalysisStatus::Complete, 18, None, None))
+            .unwrap();
+    }
+    let expected = archive.list_games(&GameQuery::default()).unwrap();
+    let stale = archive.list_stale_analyses("another-version").unwrap();
+    assert!(expected.iter().all(|row| row.analysis_depth == Some(18)));
+    assert_eq!(stale.len(), 2);
+    drop(archive);
+
+    // As an older build left it, with one row whose JSON was cut short.
+    let path = dir.path().join("archive.sqlite");
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch(
+        "DROP INDEX idx_analyses_summary;
+         DROP INDEX idx_games_origin;
+         UPDATE analyses SET json = substr(json, 1, 40) WHERE game_id = 'chesscom:broken';",
+    )
+    .unwrap();
+
+    let reopened = Archive::open(&path).unwrap();
+    let indexes: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'index' AND name IN ('idx_analyses_summary', 'idx_games_origin')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(indexes, 2);
+    for (row, before) in reopened
+        .list_games(&GameQuery::default())
+        .unwrap()
+        .iter()
+        .zip(&expected)
+    {
+        if row.id.as_str() == "chesscom:good" {
+            assert_eq!(row, before);
+        } else {
+            assert_eq!((row.accuracy, row.analysis_depth), (None, None));
+        }
+    }
+    let rows = reopened.list_stale_analyses("another-version").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].game_id.as_str(), "chesscom:good");
+}
