@@ -25,7 +25,7 @@ import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
 import { openConfirmModal } from './modal';
-import { chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
+import { applyCoachProgress, chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -422,6 +422,8 @@ export class AnalysisView {
         history,
         question: text,
         model: model || null,
+      }, (event) => {
+        if (ticket === this.chatToken) this.setChat(applyCoachProgress(this.chat, event));
       });
       if (ticket !== this.chatToken) return;
       this.setChat(pushAssistantTurn(this.chat, reply));

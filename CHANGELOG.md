@@ -14,6 +14,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   also counts a defended piece lost to a cheaper one. On 156 rated amateur games "Other" falls from 73%
   of blunders to none. Games already analysed are updated without running the engine again, and no
   grade changes.
+### Added
+- **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
+  (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
+  patterns) and, for models that share their reasoning, its latest two lines.
+- **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
+  panels around it, in Review, Analysis and Insights.
+
+### Changed
+- **Ask Coach guidance:** The coach now loads only the guidance that fits the position: opening
+  theory in the opening, middlegame plans until the endgame, endgame technique after that.
+- **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
+
+### Fixed
+- **Long coach answers:** In game review, a long answer pushed the question box and the move
+  controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
+  and a new answer opens at its first line.
+- **Inline reasoning:** `<think>` blocks some models write into the answer are no longer shown as
+  part of it.
+- **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
 
 ## [0.2.0] - 2026-12-22
 

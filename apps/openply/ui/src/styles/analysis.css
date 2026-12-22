@@ -391,3 +391,20 @@
 .an-coach-chat:has(> .coach-chat[hidden]) {
   display: none;
 }
+/* Expanded, it takes the side panel; the board stays in view. */
+.an-side:has(.coach-chat.is-expanded:not([hidden])) > :not(.an-coach-chat) {
+  display: none;
+}
+.an-side:has(.coach-chat.is-expanded:not([hidden])) > .an-coach-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Where the panel sits under the board it has no height of its own to fill. */
+@container analysis (max-width: 860px) {
+  .an-coach-chat .is-expanded .cc-log { flex: none; max-height: 60dvh; }
+}
+@media (orientation: portrait) and (min-width: 721px) {
+  .an-coach-chat .is-expanded .cc-log { flex: none; max-height: 60dvh; }
+}

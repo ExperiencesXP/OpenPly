@@ -73,6 +73,7 @@ import {
 } from '../logic/whyNot';
 import {
   chatHistory,
+  applyCoachProgress,
   coachAiConfigured,
   failCoachTurn,
   pushAssistantTurn,
@@ -1965,7 +1966,9 @@ export class Controller {
     const token = ++this.coachChatToken;
     this.store.set({ coachChat: pushUserTurn(chat, text) });
     try {
-      const reply = await this.source.coachChat(request);
+      const reply = await this.source.coachChat(request, (event) => {
+        if (token === this.coachChatToken) this.store.set({ coachChat: applyCoachProgress(this.s.coachChat, event) });
+      });
       if (token !== this.coachChatToken) return;
       this.store.set({ coachChat: pushAssistantTurn(this.s.coachChat, reply) });
     } catch (e) {

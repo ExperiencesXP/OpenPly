@@ -115,6 +115,29 @@
   flex: none;
 }
 
+/* In a short window an open Ask Coach scrolls instead of running off the page. */
+.ins-coach-chat {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-2) var(--sp-6);
+}
+.shell[data-nav='bar'] .ins-coach-chat {
+  padding-inline: var(--sp-4);
+}
+.ins-coach-chat:has(> .coach-chat[hidden]) {
+  display: none;
+}
+/* An expanded Ask Coach takes the report's place; the filters that scope it stay. */
+.ins-coach-chat:has(> .coach-chat.is-expanded:not([hidden])) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ins-coach-chat:has(> .coach-chat.is-expanded:not([hidden])) + .ins-body {
+  display: none;
+}
+
 /* ---- layout: section sidebar + report ---- */
 .ins-layout {
   display: grid;

@@ -18,7 +18,9 @@
 //! Like the rest of the crate this module is pure: no network, no clock, no randomness.
 
 mod board;
+mod skills;
 pub use board::BoardFacts;
+pub use skills::{CoachSkill, coach_skills};
 
 use std::collections::BTreeMap;
 
@@ -507,19 +509,7 @@ Keep answers to six sentences unless asked for more."#;
 const POSITION_RULES: &str = r#"Teach from the position. Use general chess knowledge to explain WHY even when FACTS has no written explanation. Give a practical interpretation tied to specific pieces and squares, then a useful move or plan. Distinguish your reasoning from engine findings. If a premise is uncertain, qualify just that part and explain what you can. Avoid talking about FACTS.
 Explain evaluations in pawn units. A pawn’s worth of advantage can be entirely positional, even with equal material. Check the piece inventory. Quote scores exactly with perspective (score for side to move, score_white for White, ply scores for the mover). A single evaluation cannot establish the size of a swing. Compare before and after only from the same perspective. Expected points are not pawn units.
 Use board for the current position. If ply is present it is played FROM this position, with board_after showing its result. Do not infer the last move from a FEN. When discussing a move supplied by the user that already happened, refer to the piece on its square.
-For opening theory, explain what a move achieves and what it costs in development, central control, tempo or king safety. Check which pieces still need their natural squares. A named opening or recorded book move is not an endorsement or a popularity ranking.
-For plans, connect a concrete feature to a goal and how to pursue it. Consider pawn breaks, piece activity and the opponent's resources. In endings consider king activity and passed pawns.
-For tactics, check forcing replies first. Geometric attacks and legal captures alone do not prove a material gain. Claim a forced outcome only with supporting evidence.
 Use only moves listed for the relevant position. Prefer a short engine example, keeping continuations in order within one line. If no line is available, explain the idea without inventing a sequence."#;
-
-const GAME_RULES: &str = "FACTS.game describes the whole game this position comes from: every \
-move with its grade, the key moments with the engine's best move, accuracy and the coach's \
-summary. Use it for questions about the game as a whole. When you name a move from another moment \
-of the game, put its move number in front, like 14...[[Qxb2]].";
-
-const ARCHIVE_RULES: &str = "Answer ONLY from the FACTS. If evidence is missing, say so. These FACTS describe the player's whole archive, not one position. \
-Only established_claims are statistically established: present anything else as a count, not a \
-pattern. Avoid naming specific moves; there is no board to check them against.";
 
 fn truncate_chars(text: &str, limit: usize) -> String {
     let trimmed = text.trim();
@@ -531,17 +521,16 @@ fn truncate_chars(text: &str, limit: usize) -> String {
     out
 }
 
-/// The system prompt for `context`: the rules followed by the facts as JSON.
+/// The system prompt for `context`: the rules, the guidance of each of its [`coach_skills`], and
+/// the facts as JSON.
 pub fn system_prompt(context: &GroundingContext) -> String {
     let facts = serde_json::to_string_pretty(context).unwrap_or_else(|_| "{}".to_string());
-    let guidance = match context {
-        GroundingContext::Position(facts) if facts.game.is_some() => {
-            format!("{POSITION_RULES}\n{GAME_RULES}")
-        }
-        GroundingContext::Position(_) => POSITION_RULES.to_string(),
-        GroundingContext::Archive(_) => ARCHIVE_RULES.to_string(),
-    };
-    format!("{RULES}\n{guidance}\n\nFACTS:\n{facts}")
+    let mut rules = vec![RULES];
+    if let GroundingContext::Position(_) = context {
+        rules.push(POSITION_RULES);
+    }
+    rules.extend(coach_skills(context).into_iter().map(CoachSkill::guidance));
+    format!("{}\n\nFACTS:\n{facts}", rules.join("\n"))
 }
 
 /// The full message list for one request: the strict system prompt, the last
@@ -1385,6 +1374,47 @@ mod tests {
             assemble_messages(&context, &history, "q"),
             assemble_messages(&context, &history, "q"),
             "deterministic"
+        );
+    }
+
+    #[test]
+    fn the_prompt_loads_the_skills_that_fit_the_position() {
+        let skills = |fen: &str| {
+            let context =
+                GroundingContext::Position(Box::new(PositionFacts::from_engine(fen, &[]).unwrap()));
+            let loaded = coach_skills(&context);
+            let prompt = system_prompt(&context);
+            for skill in [
+                CoachSkill::OpeningTheory,
+                CoachSkill::MiddlegamePlans,
+                CoachSkill::EndgameTechnique,
+                CoachSkill::Tactics,
+                CoachSkill::GameReview,
+                CoachSkill::ArchivePatterns,
+            ] {
+                assert_eq!(
+                    prompt.contains(skill.guidance()),
+                    loaded.contains(&skill),
+                    "{skill:?} is named exactly when the prompt carries it"
+                );
+            }
+            loaded
+        };
+        assert_eq!(
+            skills(openply_core::START_FEN),
+            [
+                CoachSkill::OpeningTheory,
+                CoachSkill::MiddlegamePlans,
+                CoachSkill::Tactics
+            ]
+        );
+        assert_eq!(
+            skills("r4rk1/1bq1bppp/p2ppn2/1p6/3NPP2/1BN1Q3/PPP3PP/R4RK1 w - - 0 16"),
+            [CoachSkill::MiddlegamePlans, CoachSkill::Tactics]
+        );
+        assert_eq!(
+            skills("8/5pk1/6p1/8/3R4/6P1/r4PK1/8 w - - 0 45"),
+            [CoachSkill::EndgameTechnique, CoachSkill::Tactics]
         );
     }
 

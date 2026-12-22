@@ -920,8 +920,9 @@ impl Backend {
     pub async fn coach_ai_chat(
         &self,
         request: crate::coach_ai::CoachChatRequest,
+        report: impl FnMut(crate::coach_ai::CoachProgress) + Send,
     ) -> Result<crate::coach_ai::CoachChatReply, AppError> {
-        crate::coach_ai::chat(self, request).await
+        crate::coach_ai::chat(self, request, report).await
     }
 
     /// The models a Coach AI server offers, for Settings to pin.
