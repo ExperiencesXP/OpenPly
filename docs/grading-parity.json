@@ -1,12 +1,12 @@
 {
-  "commit": "87e22682df52f0ed9f46777951b4befc920d4609",
+  "commit": "5d980ed2d5f0dbd62a0e125ee68877b22bb79625",
   "grading_inputs_modified": false,
-  "rules_version": "openply-grading-16",
+  "rules_version": "openply-grading-17",
   "sha256": {
     "chesscom-reference-games.json": "15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09",
     "real-brilliant-cases.json": "c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7",
     "obf-heldout-games.json.gz": "be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba",
-    "great-only-move-corpus.json": "247b4c0714fbe9bc8527ae94de62886efcdd67b316b55c00c89355b80914f296",
+    "great-only-move-corpus.json": "dc61dd05f7c5e00d23a12301aa072401b09a660624ae2ec42336d388449455f4",
     "chesscom-parity-kjsdiweh.json": "4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402",
     "chesscom-reference-labels.json": "1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382"
   },
@@ -45,7 +45,7 @@
   "heldout_engines": [
     "{\"backend\": \"desktop\", \"epCurveVersion\": \"1\", \"hashMb\": 512, \"id\": \"stockfish\", \"protocolVersion\": 1, \"threads\": 1, \"version\": \"18\", \"weightsHash\": \"a7345ce8c706c7e72ed5726d82065339\"}"
   ],
-  "heldout_source": "open-brilly-finder (https://github.com/Dash1971/open-brilly-finder, AGPL-3.0) Chess.com Game Review labels, chesscom-review-moves.csv.gz SHA-256 a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0 (its miss and blunder codes exchanged, see obf_heldout.py). All 191 held-out games (FNV-1a-64(game_id) % 5 == 0, never used to fit grading), every labelled ply. The games come from Brilliant-gallery accounts, so every game contains a Chess.com Brilliant and the sample is strong and fast: Brilliant and Great are far more common here than in ordinary play.",
+  "heldout_source": "open-brilly-finder (https://github.com/Dash1971/open-brilly-finder, AGPL-3.0) Chess.com Game Review labels, chesscom-review-moves.csv.gz SHA-256 a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0 (its miss and blunder codes exchanged, see obf_heldout.py). All 191 held-out games (FNV-1a-64(game_id) % 5 == 0, inspected for grading-17), every labelled ply. The games come from Brilliant-gallery accounts, so every game contains a Chess.com Brilliant and the sample is strong and fast: Brilliant and Great are far more common here than in ordinary play.",
   "heldout_games": 191,
   "classifier_source": "open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched Best controls, local Stockfish depth 18 MultiPV 3, two threads. Only the 94 rows with a local best-to-second gap of at least 0.10 EP are included.",
   "graded": 15167,
@@ -13837,7 +13837,7 @@
     {
       "case": "obf-heldout-022",
       "ply": 30,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Bd7",
       "expected": "great",
       "source": "chesscom"
@@ -27183,7 +27183,7 @@
     {
       "case": "obf-heldout-042",
       "ply": 72,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kd8",
       "expected": "great",
       "source": "chesscom"
@@ -27215,7 +27215,7 @@
     {
       "case": "obf-heldout-042",
       "ply": 76,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kd8",
       "expected": "great",
       "source": "chesscom"
@@ -39721,7 +39721,7 @@
     {
       "case": "obf-heldout-064",
       "ply": 58,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kd8",
       "expected": "great",
       "source": "chesscom"
@@ -55883,7 +55883,7 @@
     {
       "case": "obf-heldout-090",
       "ply": 20,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Bxb5",
       "expected": "great",
       "source": "chesscom"
@@ -61315,7 +61315,7 @@
     {
       "case": "obf-heldout-099",
       "ply": 19,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Bd2",
       "expected": "great",
       "source": "chesscom"
@@ -69929,7 +69929,7 @@
     {
       "case": "obf-heldout-116",
       "ply": 59,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kf1",
       "expected": "great",
       "source": "chesscom"
@@ -83657,7 +83657,7 @@
     {
       "case": "obf-heldout-135",
       "ply": 117,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Ke4",
       "expected": "best",
       "source": "chesscom"
@@ -90037,7 +90037,7 @@
     {
       "case": "obf-heldout-145",
       "ply": 34,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Bf5",
       "expected": "best",
       "source": "chesscom"
@@ -95047,7 +95047,7 @@
     {
       "case": "obf-heldout-153",
       "ply": 69,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kg3",
       "expected": "great",
       "source": "chesscom"
@@ -95095,7 +95095,7 @@
     {
       "case": "obf-heldout-153",
       "ply": 75,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kh2",
       "expected": "great",
       "source": "chesscom"
@@ -104353,7 +104353,7 @@
     {
       "case": "obf-heldout-166",
       "ply": 41,
-      "predicted": "best",
+      "predicted": "great",
       "san": "Kg2",
       "expected": "great",
       "source": "chesscom"
@@ -111309,7 +111309,7 @@
     {
       "case": "obf-heldout-175",
       "ply": 54,
-      "predicted": "best",
+      "predicted": "great",
       "san": "b5",
       "expected": "great",
       "source": "chesscom"
@@ -121402,7 +121402,7 @@
     }
   ],
   "combined": {
-    "matched": 10318,
+    "matched": 10327,
     "total": 15060,
     "classes": {
       "brilliant": {
@@ -121415,19 +121415,19 @@
       },
       "great": {
         "support": 742,
-        "called": 684,
-        "precision": 0.7134502923976608,
-        "recall": 0.6576819407008087,
-        "f1": 0.6844319775596073,
-        "overcalls_per_1000": 13.01460823373174
+        "called": 697,
+        "precision": 0.7159253945480631,
+        "recall": 0.6725067385444744,
+        "f1": 0.6935371785962474,
+        "overcalls_per_1000": 13.147410358565738
       },
       "best": {
         "support": 5762,
-        "called": 6153,
-        "precision": 0.7578417032341948,
-        "recall": 0.8092676154113155,
-        "f1": 0.7827108686529585,
-        "overcalls_per_1000": 98.93758300132802
+        "called": 6140,
+        "precision": 0.7591205211726384,
+        "recall": 0.8089205137105172,
+        "f1": 0.7832297092925559,
+        "overcalls_per_1000": 98.20717131474103
       },
       "excellent": {
         "support": 2685,
@@ -121510,8 +121510,8 @@
       },
       "great": {
         "brilliant": 7,
-        "great": 488,
-        "best": 226,
+        "great": 499,
+        "best": 215,
         "excellent": 9,
         "good": 5,
         "book": 2,
@@ -121523,8 +121523,8 @@
       },
       "best": {
         "brilliant": 17,
-        "great": 183,
-        "best": 4663,
+        "great": 185,
+        "best": 4661,
         "excellent": 568,
         "good": 174,
         "book": 40,
@@ -121641,7 +121641,7 @@
     }
   },
   "heldout": {
-    "matched": 10190,
+    "matched": 10199,
     "total": 14904,
     "classes": {
       "brilliant": {
@@ -121654,19 +121654,19 @@
       },
       "great": {
         "support": 667,
-        "called": 616,
-        "precision": 0.6883116883116883,
-        "recall": 0.6356821589205397,
-        "f1": 0.6609508963367108,
-        "overcalls_per_1000": 12.882447665056361
+        "called": 629,
+        "precision": 0.6915739268680445,
+        "recall": 0.6521739130434783,
+        "f1": 0.6712962962962963,
+        "overcalls_per_1000": 13.01663982823403
       },
       "best": {
         "support": 5718,
-        "called": 6099,
-        "precision": 0.7581570749303165,
-        "recall": 0.8086743616649178,
-        "f1": 0.7826013370567826,
-        "overcalls_per_1000": 98.96672034353193
+        "called": 6086,
+        "precision": 0.7594479132435097,
+        "recall": 0.8083245890171389,
+        "f1": 0.783124364622162,
+        "overcalls_per_1000": 98.22866344605475
       },
       "excellent": {
         "support": 2670,
@@ -121749,8 +121749,8 @@
       },
       "great": {
         "brilliant": 7,
-        "great": 424,
-        "best": 215,
+        "great": 435,
+        "best": 204,
         "excellent": 9,
         "good": 5,
         "book": 2,
@@ -121762,8 +121762,8 @@
       },
       "best": {
         "brilliant": 17,
-        "great": 179,
-        "best": 4624,
+        "great": 181,
+        "best": 4622,
         "excellent": 567,
         "good": 174,
         "book": 40,

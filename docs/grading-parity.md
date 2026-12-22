@@ -1,10 +1,10 @@
 # OpenPly move classification · Chess.com parity
 
-**10,190/14,904 Chess.com labels matched (68.4%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.9%, precision 84.5%). These games were never used to fit grading. A smaller hand-picked calibration sample matched 128/156 (game replay 47/62, Great/Best classifier test 81/94). These figures describe these samples only.
+**10,199/14,904 Chess.com labels matched (68.4%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.9%, precision 84.5%). These games informed the grading-17 check-evasion rule. See the [fresh validation](grading-17.md). A smaller hand-picked calibration sample matched 128/156 (game replay 47/62, Great/Best classifier test 81/94). These figures describe these samples only.
 
 ## Held-out games
 
-open-brilly-finder (https://github.com/Dash1971/open-brilly-finder, AGPL-3.0) Chess.com Game Review labels, chesscom-review-moves.csv.gz SHA-256 a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0 (its miss and blunder codes exchanged, see obf_heldout.py). All 191 held-out games (FNV-1a-64(game_id) % 5 == 0, never used to fit grading), every labelled ply. The games come from Brilliant-gallery accounts, so every game contains a Chess.com Brilliant and the sample is strong and fast: Brilliant and Great are far more common here than in ordinary play. Every move of every game is graded and scored. Game Review labels come from Chess.com's own engine; OpenPly grades from local Stockfish lines, so part of every disagreement is engine difference rather than rule difference.
+open-brilly-finder (https://github.com/Dash1971/open-brilly-finder, AGPL-3.0) Chess.com Game Review labels, chesscom-review-moves.csv.gz SHA-256 a8976aa660fe437ea7e47415bc94eaf17109865f755b3464d501ef5a805d33c0 (its miss and blunder codes exchanged, see obf_heldout.py). All 191 held-out games (FNV-1a-64(game_id) % 5 == 0, inspected for grading-17), every labelled ply. The games come from Brilliant-gallery accounts, so every game contains a Chess.com Brilliant and the sample is strong and fast: Brilliant and Great are far more common here than in ordinary play. Every move of every game is graded and scored. Game Review labels come from Chess.com's own engine; OpenPly grades from local Stockfish lines, so part of every disagreement is engine difference rather than rule difference.
 
 ### Per-class results
 
@@ -13,8 +13,8 @@ Over-calls count false positives per 1,000 labelled moves. A dash means the deno
 | Class | Reference | Called | Precision | Recall | F1 | Over-calls / 1,000 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 239 | 226 | 84.5% | 79.9% | 82.2% | 2.35 |
-| Great | 667 | 616 | 68.8% | 63.6% | 66.1% | 12.88 |
-| Best | 5,718 | 6,099 | 75.8% | 80.9% | 78.3% | 98.97 |
+| Great | 667 | 629 | 69.2% | 65.2% | 67.1% | 13.02 |
+| Best | 5,718 | 6,086 | 75.9% | 80.8% | 78.3% | 98.23 |
 | Excellent | 2,670 | 2,141 | 57.5% | 46.1% | 51.2% | 61.06 |
 | Good | 1,146 | 1,174 | 38.2% | 39.2% | 38.7% | 48.64 |
 | Book | 1,429 | 1,432 | 94.8% | 95.0% | 94.9% | 5.03 |
@@ -31,8 +31,8 @@ Rows give Chess.com labels. Columns give OpenPly predictions.
 | Reference | Brilliant | Great | Best | Excellent | Good | Book | Inaccuracy | Mistake | Miss | Blunder | Forced |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 191 | 7 | 19 | 14 | 3 | 2 | 3 | 0 | 0 | 0 | 0 |
-| Great | 7 | 424 | 215 | 9 | 5 | 2 | 2 | 2 | 1 | 0 | 0 |
-| Best | 17 | 179 | 4624 | 567 | 174 | 40 | 44 | 70 | 3 | 0 | 0 |
+| Great | 7 | 435 | 204 | 9 | 5 | 2 | 2 | 2 | 1 | 0 | 0 |
+| Best | 17 | 181 | 4622 | 567 | 174 | 40 | 44 | 70 | 3 | 0 | 0 |
 | Excellent | 9 | 2 | 912 | 1231 | 311 | 12 | 64 | 126 | 3 | 0 | 0 |
 | Good | 0 | 3 | 201 | 195 | 449 | 9 | 232 | 42 | 15 | 0 | 0 |
 | Book | 0 | 1 | 55 | 3 | 6 | 1357 | 5 | 0 | 0 | 1 | 1 |
@@ -76,7 +76,7 @@ Hand-picked reference games and a Great/Best classifier test that deliberately o
 
 ## Reproduction
 
-Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `87e22682df52f0ed9f46777951b4befc920d4609` (local grading input changes: no), rules `openply-grading-16`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
+Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `5d980ed2d5f0dbd62a0e125ee68877b22bb79625` (local grading input changes: no), rules `openply-grading-17`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
 
 - **191 held-out games** · `{"backend": "desktop", "epCurveVersion": "1", "hashMb": 512, "id": "stockfish", "protocolVersion": 1, "threads": 1, "version": "18", "weightsHash": "a7345ce8c706c7e72ed5726d82065339"}`
 
@@ -93,7 +93,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | chesscom-reference-games.json | `15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09` |
 | real-brilliant-cases.json | `c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7` |
 | obf-heldout-games.json.gz | `be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba` |
-| great-only-move-corpus.json | `247b4c0714fbe9bc8527ae94de62886efcdd67b316b55c00c89355b80914f296` |
+| great-only-move-corpus.json | `dc61dd05f7c5e00d23a12301aa072401b09a660624ae2ec42336d388449455f4` |
 | chesscom-parity-kjsdiweh.json | `4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402` |
 | chesscom-reference-labels.json | `1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382` |
 
