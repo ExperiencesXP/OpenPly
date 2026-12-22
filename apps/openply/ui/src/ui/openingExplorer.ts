@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import type {
   AppSource,
   ArchiveExplorer,
@@ -28,53 +29,53 @@ const score = (move: ArchiveMove): string => {
 };
 
 function evidenceLink(game: ExplorerGame): string {
-  const outcome = game.result === '1/2-1/2' ? 'Drew' : game.result === '*' ? 'Played' : (game.result === '1-0' && game.color === 'w') || (game.result === '0-1' && game.color === 'b') ? 'Won' : 'Lost';
-  return `<button class="ox-evidence" data-action="openGame" data-id="${escapeHtml(game.id)}" data-ply="${game.ply}" title="Open ${escapeHtml(game.id)} at ply ${game.ply}"><span>${escapeHtml(outcome)} vs ${escapeHtml(game.opponent)}</span><small>${game.started_at == null ? '' : escapeHtml(formatPlayed(game.started_at, Date.now()))}</small></button>`;
+  const outcome = game.result === '1/2-1/2' ? tr('insights.drew') : game.result === '*' ? tr('boardView.openingExplorer.played') : (game.result === '1-0' && game.color === 'w') || (game.result === '0-1' && game.color === 'b') ? tr('insights.won') : tr('insights.lost');
+  return `<button class="ox-evidence" data-action="openGame" data-id="${escapeHtml(game.id)}" data-ply="${game.ply}" title="${tr('boardView.openingExplorer.openAtPly', { value: escapeHtml(game.id), value2: game.ply })}"><span>${tr('boardView.openingExplorer.vs', { value: escapeHtml(outcome), value2: escapeHtml(game.opponent) })}</span><small>${game.started_at == null ? '' : escapeHtml(formatPlayed(game.started_at, Date.now()))}</small></button>`;
 }
 
 function ownMove(move: ArchiveMove, local: ArchiveExplorer): string {
   const games = move.game_ids.map((id) => local.own_games.find((game) => game.id === id)).filter((game): game is ExplorerGame => game != null);
-  return `<div class="ox-move"><button class="ox-move-main" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board"><b>${escapeHtml(move.san)}</b><span>${move.games} ${move.games === 1 ? 'game' : 'games'}</span><span>${move.wins}-${move.draws}-${move.losses}</span><strong>${score(move)}</strong><small>Last played ${move.last_played == null ? '–' : escapeHtml(formatPlayed(move.last_played, Date.now()))}</small></button><div class="ox-evidence-list">${games.slice(0, 3).map(evidenceLink).join('')}</div></div>`;
+  return `<div class="ox-move"><button class="ox-move-main" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="${tr('boardView.openingExplorer.playOnTheBoard', { value: escapeHtml(move.san) })}"><b>${escapeHtml(move.san)}</b><span>${tn('count.games', move.games)}</span><span>${move.wins}-${move.draws}-${move.losses}</span><strong>${score(move)}</strong><small>${tr('boardView.openingExplorer.lastPlayed', { value: move.last_played == null ? '–' : escapeHtml(formatPlayed(move.last_played, Date.now())) })}</small></button><div class="ox-evidence-list">${games.slice(0, 3).map(evidenceLink).join('')}</div></div>`;
 }
 
 function remoteMove(move: RemoteMove): string {
   const total = move.white + move.draws + move.black;
-  return `<button class="ox-move-main ox-remote-move" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board"><b>${escapeHtml(move.san)}</b><span>${formatNumber(total)} games</span><span class="ox-wdb"><i style="--w:${pct(move.white, total)};--d:${pct(move.draws, total)};--b:${pct(move.black, total)}"></i><small>W ${pct(move.white, total)} · D ${pct(move.draws, total)} · B ${pct(move.black, total)}</small></span>${move.average_rating == null ? '' : `<small>Ø ${move.average_rating}</small>`}</button>`;
+  return `<button class="ox-move-main ox-remote-move" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="${tr('boardView.openingExplorer.playOnTheBoard', { value: escapeHtml(move.san) })}"><b>${escapeHtml(move.san)}</b><span>${tr('boardView.openingExplorer.games', { value: formatNumber(total) })}</span><span class="ox-wdb"><i style="--w:${pct(move.white, total)};--d:${pct(move.draws, total)};--b:${pct(move.black, total)}"></i><small>W ${pct(move.white, total)} · D ${pct(move.draws, total)} · B ${pct(move.black, total)}</small></span>${move.average_rating == null ? '' : `<small>Ø ${move.average_rating}</small>`}</button>`;
 }
 
 function bookSection(local: ArchiveExplorer | null): string {
   const moves = local?.book_moves;
   if (!moves) return '';
   const list = moves.map((move) => (
-    `<button class="chip-btn" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="Play ${escapeHtml(move.san)} on the board">${escapeHtml(move.san)}</button>`
+    `<button class="chip-btn" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="${tr('boardView.openingExplorer.playOnTheBoard', { value: escapeHtml(move.san) })}">${escapeHtml(move.san)}</button>`
   )).join('');
-  return `<section class="ox-book"><h3>Book continuations</h3>${list
+  return `<section class="ox-book"><h3>${tr('boardView.openingExplorer.bookContinuations')}</h3>${list
     ? `<div class="ox-book-moves">${list}</div>`
-    : '<p class="ox-message">No book continuations from this position.</p>'}</section>`;
+    : `<p class="ox-message">${tr('boardView.openingExplorer.noBookContinuationsFromThisPosition')}</p>`}</section>`;
 }
 
 function ownSection(state: OpeningExplorerRenderState): string {
   if (state.localError) return `<p class="ox-message" role="alert">${escapeHtml(state.localError)}</p>`;
-  if (!state.local) return `<p class="ox-message">Reading your archive…</p>`;
-  if (state.local.own_games.length === 0) return '<p class="ox-message">No games from your archive reach this position.</p>';
-  return `<div class="ox-own-summary">${state.local.own_games.length} ${state.local.own_games.length === 1 ? 'game' : 'games'} reach this position</div><div class="ox-move-list">${state.local.moves.map((move) => ownMove(move, state.local as ArchiveExplorer)).join('')}</div>`;
+  if (!state.local) return `<p class="ox-message">${tr('boardView.openingExplorer.readingYourArchive')}</p>`;
+  if (state.local.own_games.length === 0) return `<p class="ox-message">${tr('boardView.openingExplorer.noGamesFromYourArchiveReach')}</p>`;
+  return `<div class="ox-own-summary">${tn('boardView.opening.reach', state.local.own_games.length)}</div><div class="ox-move-list">${state.local.moves.map((move) => ownMove(move, state.local as ArchiveExplorer)).join('')}</div>`;
 }
 
 function remoteSection(state: OpeningExplorerRenderState): string {
   if (state.remoteError) return `<p class="ox-message" role="alert">${escapeHtml(state.remoteError)}</p>`;
   if (state.remote?.requires_token) {
-    return `<div class="ox-token"><p>The Lichess database requires an OAuth token. Masters is available without one.</p><div class="ox-token-row"><label><span class="ox-token-label">Lichess OAuth token</span><input id="explorerToken" type="password" autocomplete="off" spellcheck="false" placeholder="${state.tokenSaved ? 'Token saved' : 'Lichess OAuth token'}"></label><button class="chip-btn" data-action="saveExplorerToken">Save token</button></div><small>Stored only on this computer and sent only to explorer.lichess.org.</small></div>`;
+    return `<div class="ox-token"><p>${tr('boardView.openingExplorer.theLichessDatabaseRequiresAnOAuth')}</p><div class="ox-token-row"><label><span class="ox-token-label">${tr('boardView.openingExplorer.lichessOAuthToken')}</span><input id="explorerToken" type="password" autocomplete="off" spellcheck="false" placeholder="${state.tokenSaved ? tr('boardView.openingExplorer.tokenSaved') : tr('boardView.openingExplorer.lichessOAuthToken')}"></label><button class="chip-btn" data-action="saveExplorerToken">${tr('updateSettings.saveToken')}</button></div><small>${tr('boardView.openingExplorer.storedOnlyOnThisComputerAnd')}</small></div>`;
   }
-  if (!state.remote) return `<p class="ox-message">Loading the ${state.database === 'masters' ? 'masters' : 'Lichess'} database…</p>`;
-  if (state.remote.moves.length === 0) return '<p class="ox-message">No games in this database.</p>';
+  if (!state.remote) return `<p class="ox-message">${tr('boardView.openingExplorer.loadingTheDatabase', { value: state.database === 'masters' ? tr('boardView.openingExplorer.masters') : 'Lichess' })}</p>`;
+  if (state.remote.moves.length === 0) return `<p class="ox-message">${tr('boardView.openingExplorer.noGamesInThisDatabase')}</p>`;
   const total = state.remote.white + state.remote.draws + state.remote.black;
-  return `<div class="ox-remote-summary"><span>${formatNumber(total)} games · White ${pct(state.remote.white, total)} · Draws ${pct(state.remote.draws, total)} · Black ${pct(state.remote.black, total)}</span>${state.remote.cached ? '<small>Cached</small>' : ''}</div><div class="ox-move-list">${state.remote.moves.map(remoteMove).join('')}</div>`;
+  return `<div class="ox-remote-summary"><span>${tr('boardView.openingExplorer.gamesWhiteDrawsBlack', { value: formatNumber(total), value2: pct(state.remote.white, total), value3: pct(state.remote.draws, total), value4: pct(state.remote.black, total) })}</span>${state.remote.cached ? `<small>${tr('boardView.openingExplorer.cached')}</small>` : ''}</div><div class="ox-move-list">${state.remote.moves.map(remoteMove).join('')}</div>`;
 }
 
 /** Pure markup for the explorer panel; the class below owns only its request lifecycle. */
 export function renderOpeningExplorer(state: OpeningExplorerRenderState): string {
   const tab = (database: ExplorerDatabase, label: string) => `<button class="ox-tab" data-action="explorerDatabase" data-database="${database}" aria-pressed="${state.database === database}">${label}</button>`;
-  return `<section class="opening-explorer" aria-label="Opening explorer"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="Explorer database">${tab('masters', 'Masters')}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="Lichess opening explorer API">Lichess data</a></header>${state.loading ? '<span class="ox-loading" role="status">Updating…</span>' : ''}${bookSection(state.local)}<div class="ox-columns"><section><h3>Your games</h3>${ownSection(state)}</section><section><h3>${state.database === 'masters' ? 'Masters database' : 'Lichess database'}</h3>${remoteSection(state)}</section></div><p class="ox-hint">Select a move to play it on the board. Open an evidence game to inspect the exact position.</p></section>`;
+  return `<section class="opening-explorer" aria-label="${tr('boardView.openingExplorer.openingExplorer')}"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="${tr('boardView.openingExplorer.explorerDatabase')}">${tab('masters', tr('boardView.openingExplorer.masters'))}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="${tr('boardView.openingExplorer.lichessOpeningExplorerAPI')}">${tr('boardView.openingExplorer.lichessData')}</a></header>${state.loading ? `<span class="ox-loading" role="status">${tr('boardView.openingExplorer.updating')}</span>` : ''}${bookSection(state.local)}<div class="ox-columns"><section><h3>${tr('boardView.opening.yourGames')}</h3>${ownSection(state)}</section><section><h3>${state.database === 'masters' ? tr('boardView.openingExplorer.mastersDatabase') : tr('boardView.openingExplorer.lichessDatabase')}</h3>${remoteSection(state)}</section></div><p class="ox-hint">${tr('boardView.openingExplorer.selectAMoveToPlayIt')}</p></section>`;
 }
 
 interface Update {
@@ -135,7 +136,7 @@ export class OpeningExplorer {
       const input = this.host.querySelector<HTMLInputElement>('#explorerToken');
       if (input) {
         input.value = '';
-        input.placeholder = 'Token saved';
+        input.placeholder = tr('boardView.openingExplorer.tokenSaved');
       }
       this.update({ fen: this.fen, open: this.open, tokenSaved: true, database: this.database });
     }
@@ -152,9 +153,9 @@ export class OpeningExplorer {
     this.loading = true;
     this.paint();
     const local = this.source.archiveOpeningExplorer?.(fen)
-      ?? Promise.reject(new Error('The archive explorer is unavailable in this backend.'));
+      ?? Promise.reject(new Error(tr('boardView.openingExplorer.theArchiveExplorerIsUnavailableIn')));
     const remote = this.source.openingExplorer?.(database, fen)
-      ?? Promise.reject(new Error('The remote explorer is unavailable in this backend.'));
+      ?? Promise.reject(new Error(tr('boardView.openingExplorer.theRemoteExplorerIsUnavailableIn')));
     void local.then((value) => {
       if (ticket !== this.version) return;
       this.local = value;

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import type { Color, Game, MoveClass, PositionEvaluation, ReviewSettings } from '../data/types';
@@ -19,7 +20,7 @@ import { classBadge, escapeHtml, icons } from './icons';
 
 /** The game the grader and coach templates need; the analysis board has no players or clock. */
 function boardGame(rootFen: string): Game {
-  const nobody = { name: 'Analysis', rating: null, title: null };
+  const nobody = { name: tr('nav.analysis'), rating: null, title: null };
   return {
     id: 'analysis-board',
     platform: 'unknown',
@@ -41,7 +42,7 @@ function boardGame(rootFen: string): Game {
 
 /** "12. Nf3" for White, "12... Nf6" for Black. */
 function moveLabel(rootFen: string, node: AnalysisNode): string {
-  if (!node.ply) return 'Start position';
+  if (!node.ply) return tr('summary.startPosition');
   const parts = rootFen.split(' ');
   const rootBlack = parts[1] === 'b';
   const rootMove = Math.max(1, Number(parts[5]) || 1);
@@ -65,11 +66,11 @@ function makeSample(
   return { pass, depth, evaluation: evaluation ?? null, bestUci, bestSan, whiteScore, grade: grade ?? null };
 }
 
-const PASS_LABEL: Record<PassId, string> = { fast: 'Fast', deep: 'Deep', maximum: 'Maximum' };
+const PASS_LABEL: Record<PassId, string> = { get fast() { return tr('settings.fastLabel'); }, get deep() { return tr('settings.deepLabel'); }, get maximum() { return tr('settings.maximumLabel'); } };
 
 const SENSITIVE_LABEL: Record<string, string> = {
-  changing: 'Still changing',
-  stabilized_deepest: 'Stabilized at deepest',
+  get changing() { return tr('boardView.depthStability.stillChanging'); },
+  get stabilized_deepest() { return tr('boardView.depthStability.stabilizedAtDeepest'); },
 };
 
 export interface DepthStabilityDeps {
@@ -215,7 +216,7 @@ export class DepthStabilityPanel {
       at.set(depth, evaluation);
       return evaluation;
     } catch (e) {
-      this.deps.toast(`Could not analyse: ${e instanceof Error ? e.message : String(e)}`);
+      this.deps.toast(tr('boardView.depthStability.couldNotAnalyse', { value: e instanceof Error ? e.message : String(e) }));
       return null;
     }
   }
@@ -293,17 +294,17 @@ export class DepthStabilityPanel {
     const stability = this.results.get(node.id) ?? buildStability(node.fen, placeholder);
 
     const actions = this.engineMissing
-      ? '<p class="an-muted">Local engine is not available.</p>'
+      ? `<p class="an-muted">${tr('boardView.depthStability.localEngineIsNotAvailable')}</p>`
       : this.running
         ? `<div class="an-stab-actions">
-            <button class="chip-btn" data-ds="position" disabled>Check this position</button>
-            <button class="chip-btn" data-ds="line" disabled>Check current line</button>
+            <button class="chip-btn" data-ds="position" disabled>${tr('boardView.depthStability.checkThisPosition')}</button>
+            <button class="chip-btn" data-ds="line" disabled>${tr('boardView.depthStability.checkCurrentLine')}</button>
             <span class="an-stab-progress">${this.progress.done} / ${this.progress.total}</span>
-            <button class="chip-btn" data-ds="cancel">Cancel</button>
+            <button class="chip-btn" data-ds="cancel">${tr('modal.cancel')}</button>
           </div>`
         : `<div class="an-stab-actions">
-            <button class="chip-btn" data-ds="position">Check this position</button>
-            <button class="chip-btn" data-ds="line">Check current line</button>
+            <button class="chip-btn" data-ds="position">${tr('boardView.depthStability.checkThisPosition')}</button>
+            <button class="chip-btn" data-ds="line">${tr('boardView.depthStability.checkCurrentLine')}</button>
           </div>`;
 
     const rows = stability.samples
@@ -314,7 +315,7 @@ export class DepthStabilityPanel {
             ? sample.whiteScore
               ? escapeHtml(formatScore(sample.whiteScore))
               : '—'
-            : 'No legal moves';
+            : tr('boardView.engineCompare.noLegalMoves');
         const bestCell = sample.bestSan ?? sample.bestUci ?? '—';
         const gradeCell = sample.grade
           ? classBadge(sample.grade, 14, classLabel(settings, sample.grade))
@@ -333,27 +334,27 @@ export class DepthStabilityPanel {
             (entry) => `<li>
               <span class="an-stab-move">${escapeHtml(moveLabel(this.deps.rootFen(), entry.node))}</span>
               <span class="an-stab-badge is-${entry.status}">${SENSITIVE_LABEL[entry.status] ?? entry.status}</span>
-              <button class="chip-btn" data-ds-nav="${entry.node.id}">Show</button>
+              <button class="chip-btn" data-ds-nav="${entry.node.id}">${tr('coach.show')}</button>
             </li>`,
           )
           .join('')}</ul>`
-      : '<p class="an-muted">No depth-sensitive positions found yet. Check the line to scan every move.</p>';
+      : `<p class="an-muted">${tr('boardView.depthStability.noDepthSensitivePositionsFoundYet')}</p>`;
 
     this.host.innerHTML = `
       <header class="an-card-head">
-        <h2>${icons.clock(16)} Depth stability</h2>
-        <button class="icon-btn" data-ds="close" aria-label="Close depth stability" title="Close">${icons.close(16)}</button>
+        <h2>${tr('boardView.depthStability.depthStability', { value: icons.clock(16) })}</h2>
+        <button class="icon-btn" data-ds="close" aria-label="${tr('boardView.depthStability.closeDepthStability')}" title="${tr('settings.close')}">${icons.close(16)}</button>
       </header>
-      <p class="an-muted an-stab-passes">Fast ${depths.fast} · Deep ${depths.deep} · Maximum ${depths.maximum}</p>
+      <p class="an-muted an-stab-passes">${tr('boardView.depthStability.fastDeepMaximum', { value: depths.fast, value2: depths.deep, value3: depths.maximum })}</p>
       ${actions}
       <p class="an-stab-banner is-${stability.status}">${escapeHtml(stability.summary)}</p>
       <div class="po-table-wrap">
         <table class="po-table an-stab-table">
-          <thead><tr><th>Pass</th><th>Depth</th><th>Eval</th><th>Best move</th><th>Grade</th></tr></thead>
+          <thead><tr><th>${tr('boardView.depthStability.pass')}</th><th>${tr('settings.depth')}</th><th>${tr('boardView.depthStability.eval')}</th><th>${tr('settings.bestMove')}</th><th>${tr('boardView.depthStability.grade')}</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
-      <h3 class="an-stab-list-head">Depth-sensitive positions</h3>
+      <h3 class="an-stab-list-head">${tr('boardView.depthStability.depthSensitivePositions')}</h3>
       ${list}`;
   }
 }

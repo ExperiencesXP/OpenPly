@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { passLabel } from '../logic/refine';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
@@ -46,7 +47,7 @@ export function pendingBarModel(s: AppState): PendingBarModel | null {
     total,
     percent,
     depth: progress?.depth ?? 0,
-    pass: progress ? passLabel(progress) : '1 of 3',
+    pass: progress ? passLabel(progress) : tr('boardView.analysisPending.1Of3'),
     eta,
     message: pending.message,
   };
@@ -58,35 +59,35 @@ export function renderAnalysisPending(s: AppState): string {
   if (!model) return '';
   const progress = model.percent == null
     ? '<div class="ap-track is-indeterminate" aria-hidden="true"><i></i></div>'
-    : `<div class="ap-track" role="progressbar" aria-label="Engine analysis progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${model.percent}"><i style="width:${model.percent}%"></i></div>`;
-  let detail = 'Preparing the analysis queue';
+    : `<div class="ap-track" role="progressbar" aria-label="${tr('boardView.analysisPending.engineAnalysisProgress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${model.percent}"><i style="width:${model.percent}%"></i></div>`;
+  let detail = tr('boardView.analysisPending.preparingTheAnalysisQueue');
   if (model.phase === 'queued') {
     detail = model.queuePosition == null
-      ? 'Waiting in the analysis queue'
-      : `Queue position ${model.queuePosition} of ${model.queueCount}`;
+      ? tr('boardView.analysisPending.waitingInTheAnalysisQueue')
+      : tr('boardView.analysisPending.queuePositionOf', { value: model.queuePosition, value2: model.queueCount });
   } else if (model.phase === 'running') {
-    detail = `${model.done} / ${model.total} positions · pass ${model.pass} · depth ${model.depth || '…'}${model.eta ? ` · ETA ${model.eta}` : ''}`;
+    detail = tr('boardView.analysisPending.positionsPassDepth', { value: model.done, value2: model.total, value3: model.pass, value4: model.depth || '…', value5: model.eta ? ` ${tr('boardView.analysisPending.eta', { value: model.eta })}` : '' });
   } else if (model.phase === 'noengine') {
-    detail = model.message ?? 'No chess engine was found. You can still explore the game.';
+    detail = model.message ?? tr('boardView.analysisPending.noChessEngineWasFoundYou');
   } else if (model.phase === 'failed') {
-    detail = model.message ?? 'The analysis stopped before the first pass. You can still explore the game.';
+    detail = model.message ?? tr('boardView.analysisPending.theAnalysisStoppedBeforeTheFirst');
   } else if (model.phase === 'cancelled') {
-    detail = 'Analysis cancelled. You can still explore the game or start it again.';
+    detail = tr('boardView.analysisPending.analysisCancelledYouCanStillExplore');
   }
   const prioritise = model.prioritise
-    ? `<button class="chip-btn" data-action="prioritiseAnalysis" title="Move this game to the front of the pending queue; the running game is not interrupted">${icons.chevronUp(14)}<span>Prioritise</span></button>`
+    ? `<button class="chip-btn" data-action="prioritiseAnalysis" title="${tr('boardView.analysisPending.moveThisGameToTheFront')}">${icons.chevronUp(14)}<span>${tr('boardView.analysisPending.prioritise')}</span></button>`
     : '';
   const retry = ['failed', 'cancelled', 'noengine'].includes(model.phase)
-    ? `<button class="chip-btn" data-action="retryAnalysis" data-primary>${icons.retry(14)}<span>Try again</span></button>`
+    ? `<button class="chip-btn" data-action="retryAnalysis" data-primary>${icons.retry(14)}<span>${tr('insights.tryAgain')}</span></button>`
     : '';
   const settings = model.phase === 'noengine'
-    ? `<button class="chip-btn" data-action="goSettings" data-section="engine">${icons.gear(14)}<span>Engine settings</span></button>`
+    ? `<button class="chip-btn" data-action="goSettings" data-section="engine">${icons.gear(14)}<span>${tr('engine.settings')}</span></button>`
     : '';
   const cancel = ['queued', 'running', 'requesting'].includes(model.phase)
-    ? `<button class="icon-btn" data-action="cancelAnalysis" aria-label="Cancel analysis" title="Cancel analysis">${icons.close(16)}</button>`
+    ? `<button class="icon-btn" data-action="cancelAnalysis" aria-label="${tr('boardView.analysisPending.cancelAnalysis')}" title="${tr('boardView.analysisPending.cancelAnalysis')}">${icons.close(16)}</button>`
     : '';
-  return `<aside class="analysis-pending" aria-label="Analysis status">
-    <div class="ap-copy"><strong>No engine analysis yet</strong><span class="ap-detail">${escapeHtml(detail)}</span></div>
+  return `<aside class="analysis-pending" aria-label="${tr('boardView.analysisPending.analysisStatus')}">
+    <div class="ap-copy"><strong>${tr('coach.noEngineAnalysisYet')}</strong><span class="ap-detail">${escapeHtml(detail)}</span></div>
     <div class="ap-progress">${progress}</div>
     <div class="ap-actions">${prioritise}${retry}${settings}${cancel}</div>
   </aside>`;

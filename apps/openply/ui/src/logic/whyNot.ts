@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { CandidateExplanation, ThreatLine } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import type { Arrow, CoachNote, ReviewBundle, Score, Span } from '../data/types';
@@ -76,7 +77,7 @@ export function chooseCandidate(state: WhyNotState, input: string): WhyNotState 
   if (!trimmed) return { ...state, error: null };
   const parsed = parseCandidateMove(state.fen, trimmed);
   if (!parsed) {
-    return { ...resetWhyNot(state), error: `“${trimmed}” is not a legal move in this position.` };
+    return { ...resetWhyNot(state), error: tr('boardView.whyNot.isNotALegalMoveIn', { value: trimmed }) };
   }
   const after = playUci(state.fen, parsed.uci);
   return {
@@ -145,17 +146,17 @@ export function whyNotArrows(state: WhyNotState): Arrow[] {
 
 /** How a motif id reads in the card ("fork", "hanging piece"). Mirrors `review_tools::motif_phrase`. */
 export const MOTIF_LABEL: Record<string, string> = {
-  mate_threat: 'mate threat',
-  back_rank_threat: 'back-rank weakness',
-  promotion_threat: 'promotion threat',
-  fork: 'fork',
-  pin_absolute: 'pin to the king',
-  pin_relative: 'pin',
-  skewer: 'skewer',
-  discovered_attack: 'discovered attack',
-  hanging_piece: 'loose piece',
-  trapped_piece: 'trapped piece',
-  overloaded_defender: 'overloaded defender',
+  get mate_threat() { return tr('boardView.whyNot.mateThreat'); },
+  get back_rank_threat() { return tr('boardView.whyNot.backRankWeakness'); },
+  get promotion_threat() { return tr('boardView.whyNot.promotionThreat'); },
+  get fork() { return tr('boardView.whyNot.fork'); },
+  get pin_absolute() { return tr('boardView.whyNot.pinToTheKing'); },
+  get pin_relative() { return tr('boardView.whyNot.pin'); },
+  get skewer() { return tr('boardView.whyNot.skewer'); },
+  get discovered_attack() { return tr('boardView.whyNot.discoveredAttack'); },
+  get hanging_piece() { return tr('boardView.whyNot.loosePiece'); },
+  get trapped_piece() { return tr('boardView.whyNot.trappedPiece'); },
+  get overloaded_defender() { return tr('boardView.whyNot.overloadedDefender'); },
 };
 
 export function motifLabel(id: string): string {
@@ -213,24 +214,24 @@ export function fallbackCandidateExplanation(
   if (best && !isBest) arrows.push({ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), color: 'green' });
   const costly = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder';
   const why: Span[] = costly && reply
-    ? [{ kind: 'text', text: 'After ' }, candSpan, { kind: 'text', text: ', the reply ' }, { kind: 'move', san: expanded.sans[1] ?? reply, uci: reply }, { kind: 'text', text: ' is strong and the evaluation drops to ' }, { kind: 'eval', text: scoreLabel(line.score) }, { kind: 'text', text: '.' }]
+    ? [{ kind: 'text', text: `${tr('boardView.whyNot.after')} ` }, candSpan, { kind: 'text', text: `${tr('boardView.whyNot.theReply')} ` }, { kind: 'move', san: expanded.sans[1] ?? reply, uci: reply }, { kind: 'text', text: ` ${tr('boardView.whyNot.isStrongAndTheEvaluationDrops')} ` }, { kind: 'eval', text: scoreLabel(line.score) }, { kind: 'text', text: '.' }]
     : isBest
-      ? [candSpan, { kind: 'text', text: " is the engine's top choice here." }]
-      : [candSpan, { kind: 'text', text: ' is a reasonable alternative that keeps the evaluation at ' }, { kind: 'eval', text: scoreLabel(line.score) }, { kind: 'text', text: '.' }];
+      ? [candSpan, { kind: 'text', text: ` ${tr('boardView.whyNot.isTheEngineSTopChoice')}` }]
+      : [candSpan, { kind: 'text', text: ` ${tr('boardView.whyNot.isAReasonableAlternativeThatKeeps')} ` }, { kind: 'eval', text: scoreLabel(line.score) }, { kind: 'text', text: '.' }];
   const bestSan = best ? (best.pv_san[0] ?? best.uci) : null;
   const better: Span[] = best && !isBest && loss > 0
-    ? [{ kind: 'move', san: bestSan ?? best.uci, uci: best.uci }, { kind: 'text', text: " was the engine's choice, keeping " }, { kind: 'eval', text: scoreLabel(best.score) }, { kind: 'text', text: '.' }]
+    ? [{ kind: 'move', san: bestSan ?? best.uci, uci: best.uci }, { kind: 'text', text: ` ${tr('boardView.whyNot.wasTheEngineSChoiceKeeping')} ` }, { kind: 'eval', text: scoreLabel(best.score) }, { kind: 'text', text: '.' }]
     : [];
   const deeper: Span[][] = [];
   if (bestEp != null && bestSan) {
-    deeper.push([{ kind: 'text', text: `Expected points: ${pct(candEp)} after ${san} against ${pct(bestEp)} after ${bestSan} (${pct(loss)} lost).` }]);
+    deeper.push([{ kind: 'text', text: tr('boardView.whyNot.expectedPointsAfterAgainstAfterLost', { value: pct(candEp), value2: san, value3: pct(bestEp), value4: bestSan, value5: pct(loss) }) }]);
   }
-  if (isPlayed) deeper.push([{ kind: 'text', text: 'This is the move played in the game.' }]);
-  deeper.push([{ kind: 'text', text: "Taken from the game's stored engine lines." }]);
+  if (isPlayed) deeper.push([{ kind: 'text', text: tr('boardView.whyNot.thisIsTheMovePlayedIn') }]);
+  deeper.push([{ kind: 'text', text: tr('boardView.whyNot.takenFromTheGameSStored') }]);
   const note: CoachNote = {
     ply: 0,
     class: cls,
-    headline: [candSpan, { kind: 'text', text: ' would be ' }],
+    headline: [candSpan, { kind: 'text', text: ` ${tr('boardView.whyNot.wouldBe')} ` }],
     why,
     better,
     missed: [],
@@ -238,7 +239,7 @@ export function fallbackCandidateExplanation(
     deeper,
     arrows,
     buttons: expanded.ucis.length > 1
-      ? [{ action: 'show_threat', label: costly ? 'Show refutation' : 'Show line', line: expanded.ucis, from_before: true, arrows }]
+      ? [{ action: 'show_threat', label: costly ? tr('boardView.whyNot.showRefutation') : tr('boardView.whyNot.showLine'), line: expanded.ucis, from_before: true, arrows }]
       : [],
     retry_available: false,
   };

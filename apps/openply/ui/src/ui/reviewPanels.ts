@@ -1,3 +1,4 @@
+import { t as tr, tn } from '../i18n';
 import type { PositionMatch, ReviewTablebaseMove } from '../data/appTypes';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { explainGrade } from '../logic/gradeExplain';
@@ -44,22 +45,22 @@ export function renderComparePanel(s: AppState): string {
         </header>
         <div class="cmp-line">${movesHtml}</div>
         <footer class="cmp-card-foot">
-          <button class="chip-btn" data-action="compareJump" data-id="${escapeHtml(c.id)}" data-idx="0" ${c.idx === 0 ? 'disabled' : ''}>Start</button>
-          <button class="chip-btn" data-action="compareStep" data-id="${escapeHtml(c.id)}" data-delta="-1" ${c.idx === 0 ? 'disabled' : ''}>Prev</button>
+          <button class="chip-btn" data-action="compareJump" data-id="${escapeHtml(c.id)}" data-idx="0" ${c.idx === 0 ? 'disabled' : ''}>${tr('boardView.reviewPanels.start')}</button>
+          <button class="chip-btn" data-action="compareStep" data-id="${escapeHtml(c.id)}" data-delta="-1" ${c.idx === 0 ? 'disabled' : ''}>${tr('boardView.reviewPanels.prev')}</button>
           <span class="cmp-pos">${c.idx}/${c.ucis.length}</span>
-          <button class="chip-btn" data-action="compareStep" data-id="${escapeHtml(c.id)}" data-delta="1" ${c.idx >= c.ucis.length ? 'disabled' : ''}>Next</button>
-          <button class="chip-btn" data-action="compareExplore" data-id="${escapeHtml(c.id)}">Explore</button>
+          <button class="chip-btn" data-action="compareStep" data-id="${escapeHtml(c.id)}" data-delta="1" ${c.idx >= c.ucis.length ? 'disabled' : ''}>${tr('summary.next')}</button>
+          <button class="chip-btn" data-action="compareExplore" data-id="${escapeHtml(c.id)}">${tr('coach.explore')}</button>
         </footer>
       </article>`;
     })
     .join('');
 
-  return `<section class="rv-panel rv-compare" aria-label="Compare candidate moves">
+  return `<section class="rv-panel rv-compare" aria-label="${tr('boardView.reviewPanels.compareCandidateMoves')}">
     <header class="rv-panel-head">
-      <h3>${icons.columns(16)} Compare candidates · Ply ${cmp.ply || 1}</h3>
-      <button class="chip-btn" data-action="closeCompare">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.compareCandidatesPly', { value: icons.columns(16), value2: cmp.ply || 1 })}</h3>
+      <button class="chip-btn" data-action="closeCompare">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
-    <p class="rv-muted">Step each line independently from the same position.</p>
+    <p class="rv-muted">${tr('boardView.reviewPanels.stepEachLineIndependentlyFromThe')}</p>
     <div class="cmp-grid">${cards}</div>
   </section>`;
 }
@@ -73,7 +74,7 @@ export function renderThreatPanel(s: AppState): string {
 
   let body = '';
   if (t.loading) {
-    body = '<p class="rv-muted">Analysing threat, punishment, and defence…</p>';
+    body = `<p class="rv-muted">${tr('boardView.reviewPanels.analysingThreatPunishmentAndDefence')}</p>`;
   } else if (t.error) {
     body = `<p class="is-wrong" role="alert">${escapeHtml(t.error)}</p>`;
   } else if (t.report) {
@@ -90,21 +91,21 @@ export function renderThreatPanel(s: AppState): string {
       <p class="rv-threat-note${unsupported ? ' is-muted' : ''}">${escapeHtml(note)}</p>
       ${t.sans.length > 0 ? `<div class="cmp-line">${moves}</div>
         <div class="rv-step-row">
-          <button class="chip-btn" data-action="threatStep" data-delta="-1" ${t.idx === 0 ? 'disabled' : ''}>Prev</button>
+          <button class="chip-btn" data-action="threatStep" data-delta="-1" ${t.idx === 0 ? 'disabled' : ''}>${tr('boardView.reviewPanels.prev')}</button>
           <span class="cmp-pos">${t.idx}/${t.ucis.length}</span>
-          <button class="chip-btn" data-action="threatStep" data-delta="1" ${t.idx >= t.ucis.length ? 'disabled' : ''}>Next</button>
+          <button class="chip-btn" data-action="threatStep" data-delta="1" ${t.idx >= t.ucis.length ? 'disabled' : ''}>${tr('summary.next')}</button>
         </div>` : ''}`;
   }
 
-  return `<section class="rv-panel rv-threat" aria-label="Opponent threat analysis">
+  return `<section class="rv-panel rv-threat" aria-label="${tr('boardView.reviewPanels.opponentThreatAnalysis')}">
     <header class="rv-panel-head">
-      <h3>${icons.shield(16)} Opponent's threat · Ply ${t.ply}</h3>
-      <button class="chip-btn" data-action="closeThreat">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.opponentSThreatPly', { value: icons.shield(16), value2: t.ply })}</h3>
+      <button class="chip-btn" data-action="closeThreat">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
-    <div class="ox-tabs" role="group" aria-label="Threat view mode">
-      ${tabBtn('threat', 'Threat')}
-      ${tabBtn('punishment', 'Punishment')}
-      ${tabBtn('defence', 'Defence')}
+    <div class="ox-tabs" role="group" aria-label="${tr('boardView.reviewPanels.threatViewMode')}">
+      ${tabBtn('threat', tr('boardView.reviewPanels.threat'))}
+      ${tabBtn('punishment', tr('boardView.reviewPanels.punishment'))}
+      ${tabBtn('defence', tr('boardView.reviewPanels.defence'))}
     </div>
     ${body}
   </section>`;
@@ -116,47 +117,47 @@ const pctText = (ep: number) => `${Math.round(Math.max(0, Math.min(1, ep)) * 100
 export function renderWhyNotPanel(s: AppState): string {
   const w = s.whyNot;
   if (!w) return '';
-  const played = w.playedSan ? ` instead of <strong>${escapeHtml(w.playedSan)}</strong>` : '';
+  const played = w.playedSan ? ` ${tr('boardView.reviewPanels.insteadOf')} <strong>${escapeHtml(w.playedSan)}</strong>` : '';
   let body = '';
   if (w.phase === 'pick' || w.phase === 'error') {
     body = `
-      <p class="rv-muted">Play any legal move on the board${played}, or type it (SAN like <code>Nf3</code> or UCI like <code>g1f3</code>). The game itself is not changed.</p>
+      <p class="rv-muted">${tr('boardView.reviewPanels.playMove', { played, san: '<code>Nf3</code>', uci: '<code>g1f3</code>' })}</p>
       <form class="wn-ask" data-whynot-form>
-        <label class="sr-only" for="whyNotInput">Move to ask about</label>
+        <label class="sr-only" for="whyNotInput">${tr('boardView.reviewPanels.moveToAskAbout')}</label>
         <input id="whyNotInput" class="wn-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="e.g. Nf3" maxlength="12">
-        <button class="chip-btn" type="submit" data-action="whyNotSubmit">Ask why not</button>
+        <button class="chip-btn" type="submit" data-action="whyNotSubmit">${tr('boardView.reviewPanels.askWhyNot')}</button>
       </form>
       ${w.error ? `<p class="is-wrong" role="alert">${escapeHtml(w.error)}</p>` : ''}`;
   } else if (w.phase === 'loading') {
-    body = `<p class="rv-muted" role="status">Checking <strong>${escapeHtml(w.candidateSan ?? '')}</strong> with the local engine…</p>`;
+    body = `<p class="rv-muted" role="status">${tr('boardView.reviewPanels.checkingMove', { move: `<strong>${escapeHtml(w.candidateSan ?? '')}</strong>` })}</p>`;
   } else if (w.report) {
     const r = w.report;
     const note = r.note;
     const cls = r.class;
     const head = r.is_best
-      ? `${spansToHtml(note.headline.slice(0, 1), cls, s.settings)} is the engine’s top choice.`
+      ? tr('boardView.reviewPanels.isTheEngineSTopChoice', { value: spansToHtml(note.headline.slice(0, 1), cls, s.settings) })
       : spansToHtml([...note.headline, { kind: 'text', text: '{a:class}.' }], cls, s.settings);
     const stats: string[] = [];
-    if (r.candidate.score) stats.push(`<span>Eval after ${escapeHtml(r.candidate.san)}: <b>${escapeHtml(formatScore(toWhitePov(r.candidate.score, turnOf(r.fen))))}</b></span>`);
-    if (r.best && !r.is_best && r.best.score) stats.push(`<span>Best ${escapeHtml(r.best.san)}: <b>${escapeHtml(formatScore(toWhitePov(r.best.score, turnOf(r.fen))))}</b></span>`);
-    if (r.ep_loss_vs_best != null && !r.is_best) stats.push(`<span>Expected points lost: <b>${pctText(r.ep_loss_vs_best)}</b></span>`);
+    if (r.candidate.score) stats.push(`<span>${tr('boardView.reviewPanels.evalAfter', { value: escapeHtml(r.candidate.san) })} <b>${escapeHtml(formatScore(toWhitePov(r.candidate.score, turnOf(r.fen))))}</b></span>`);
+    if (r.best && !r.is_best && r.best.score) stats.push(`<span>${tr('boardView.reviewPanels.best', { value: escapeHtml(r.best.san) })} <b>${escapeHtml(formatScore(toWhitePov(r.best.score, turnOf(r.fen))))}</b></span>`);
+    if (r.ep_loss_vs_best != null && !r.is_best) stats.push(`<span>${tr('boardView.reviewPanels.expectedPointsLost')} <b>${pctText(r.ep_loss_vs_best)}</b></span>`);
     if (r.ep_delta_vs_played != null && !r.is_played && r.played) {
       const d = r.ep_delta_vs_played;
-      const word = Math.abs(d) < 0.005 ? 'about equal to' : d > 0 ? `${pctText(d)} better than` : `${pctText(-d)} worse than`;
+      const word = Math.abs(d) < 0.005 ? tr('boardView.reviewPanels.aboutEqualTo') : d > 0 ? tr('boardView.reviewPanels.betterThan', { value: pctText(d) }) : tr('boardView.reviewPanels.worseThan', { value: pctText(-d) });
       stats.push(`<span>${escapeHtml(word)} ${escapeHtml(r.played.san)}</span>`);
     }
     const motifs = [...new Set([...r.refutation_motifs, ...r.opponent_threats])];
     const motifChips = motifs.length
-      ? `<p class="wn-motifs"><span class="rv-muted">Opponent’s tactics:</span> ${motifs.map((m) => `<span class="wn-motif">${escapeHtml(motifLabel(m))}</span>`).join(' ')}</p>`
+      ? `<p class="wn-motifs"><span class="rv-muted">${tr('boardView.reviewPanels.opponentSTactics')}</span> ${motifs.map((m) => `<span class="wn-motif">${escapeHtml(motifLabel(m))}</span>`).join(' ')}</p>`
       : '';
     const created = r.motifs_created.length
-      ? `<p class="wn-motifs"><span class="rv-muted">${escapeHtml(r.candidate.san)} creates:</span> ${r.motifs_created.map((m) => `<span class="wn-motif is-own">${escapeHtml(motifLabel(m))}</span>`).join(' ')}</p>`
+      ? `<p class="wn-motifs"><span class="rv-muted">${tr('boardView.reviewPanels.creates', { value: escapeHtml(r.candidate.san) })}</span> ${r.motifs_created.map((m) => `<span class="wn-motif is-own">${escapeHtml(motifLabel(m))}</span>`).join(' ')}</p>`
       : '';
     const moves = w.sans
       .map((san, idx) => `<button class="cmp-mv${idx + 1 === w.idx ? ' is-at' : ''}${idx === 0 ? ' is-candidate' : ''}" data-action="whyNotJump" data-idx="${idx + 1}">${escapeHtml(san)}</button>`)
       .join(' ');
-    const refuteLabel = note.buttons[0]?.label ?? 'Show refutation';
-    const source = r.source === 'engine' ? `Local engine, depth ${r.depth}` : r.source === 'preview' ? 'Stored engine lines (preview)' : 'Stored engine lines';
+    const refuteLabel = note.buttons[0]?.label ?? tr('boardView.reviewPanels.showRefutation');
+    const source = r.source === 'engine' ? tr('boardView.reviewPanels.localEngineDepth', { value: r.depth }) : r.source === 'preview' ? tr('boardView.reviewPanels.storedEngineLinesPreview') : tr('boardView.reviewPanels.storedEngineLines');
     body = `
       <p class="wn-head">${classBadge(cls, 16, classLabel(s.settings, cls))}<span>${head}</span></p>
       <p class="rv-threat-note">${spansToHtml(note.why, cls, s.settings)}</p>
@@ -164,20 +165,20 @@ export function renderWhyNotPanel(s: AppState): string {
       ${stats.length ? `<p class="wn-stats">${stats.join('')}</p>` : ''}
       ${motifChips}${created}
       ${w.sans.length > 1 ? `<div class="rv-step-row"><button class="chip-btn" data-action="whyNotRefutation" ${w.idx >= 2 ? 'aria-pressed="true"' : ''}>${icons.crosshair(14)}<span>${escapeHtml(refuteLabel)}</span></button></div>` : ''}
-      ${w.sans.length > 0 ? `<div class="cmp-line" aria-label="Candidate line">${moves}</div>
+      ${w.sans.length > 0 ? `<div class="cmp-line" aria-label="${tr('boardView.reviewPanels.candidateLine')}">${moves}</div>
         <div class="rv-step-row">
-          <button class="chip-btn" data-action="whyNotStep" data-delta="-1" ${w.idx === 0 ? 'disabled' : ''}>Prev</button>
+          <button class="chip-btn" data-action="whyNotStep" data-delta="-1" ${w.idx === 0 ? 'disabled' : ''}>${tr('boardView.reviewPanels.prev')}</button>
           <span class="cmp-pos">${w.idx}/${w.ucis.length}</span>
-          <button class="chip-btn" data-action="whyNotStep" data-delta="1" ${w.idx >= w.ucis.length ? 'disabled' : ''}>Next</button>
+          <button class="chip-btn" data-action="whyNotStep" data-delta="1" ${w.idx >= w.ucis.length ? 'disabled' : ''}>${tr('summary.next')}</button>
         </div>` : ''}
       ${note.deeper.length ? `<ul class="deeper wn-deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, cls, s.settings)}</li>`).join('')}</ul>` : ''}
-      <p class="rv-muted wn-source">${escapeHtml(source)} · no language model involved.</p>
-      <div class="rv-step-row"><button class="chip-btn" data-action="whyNotAgain">Ask about another move</button></div>`;
+      <p class="rv-muted wn-source">${tr('boardView.reviewPanels.noLanguageModelInvolved', { value: escapeHtml(source) })}</p>
+      <div class="rv-step-row"><button class="chip-btn" data-action="whyNotAgain">${tr('boardView.reviewPanels.askAboutAnotherMove')}</button></div>`;
   }
-  return `<section class="rv-panel rv-whynot" aria-label="Why not this move">
+  return `<section class="rv-panel rv-whynot" aria-label="${tr('boardView.reviewPanels.whyNotThisMove')}">
     <header class="rv-panel-head">
-      <h3>${icons.info(16)} Why not…? · Ply ${w.ply}</h3>
-      <button class="chip-btn" data-action="closeWhyNot">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.whyNotPly', { value: icons.info(16), value2: w.ply })}</h3>
+      <button class="chip-btn" data-action="closeWhyNot">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
     ${body}
   </section>`;
@@ -190,24 +191,24 @@ export function renderPlayoutPanel(s: AppState): string {
 
   if (!po.finished || !po.comparison) {
     const moves = po.moves.map((m) => `<span class="po-mv">${m.ply}. ${escapeHtml(m.san)}</span>`).join(' ');
-    return `<section class="rv-panel rv-playout" aria-label="Play out position">
+    return `<section class="rv-panel rv-playout" aria-label="${tr('boardView.reviewPanels.playOutPosition')}">
       <header class="rv-panel-head">
-        <h3>${icons.swords(16)} Play out from ply ${po.fromPly}</h3>
-        <button class="chip-btn" data-action="closePlayout">${icons.close(14)}<span>Close</span></button>
+        <h3>${tr('boardView.reviewPanels.playOutFromPly', { value: icons.swords(16), value2: po.fromPly })}</h3>
+        <button class="chip-btn" data-action="closePlayout">${icons.close(14)}<span>${tr('settings.close')}</span></button>
       </header>
       <div class="po-meta">
-        <span>Playing ${po.userColor === 'w' ? 'White' : 'Black'} vs Stockfish (${po.rating == null ? 'Full strength' : `${po.rating}`})</span>
+        <span>${tr('boardView.reviewPanels.playingVsStockfish', { value: po.userColor === 'w' ? tr('summary.white') : tr('summary.black'), value2: po.rating == null ? tr('boardView.reviewPanels.fullStrength') : `${po.rating}` })}</span>
       </div>
       <div class="po-controls">
-        <label class="po-strength">Strength
+        <label class="po-strength">${tr('insights.strength')}
           <select id="playoutRating" data-action="playoutSetup">
             ${[800, 1200, 1600, 2000, 2400].map((r) => `<option value="${r}" ${po.rating === r ? 'selected' : ''}>${r}</option>`).join('')}
-            <option value="full" ${po.rating == null ? 'selected' : ''}>Full strength</option>
+            <option value="full" ${po.rating == null ? 'selected' : ''}>${tr('boardView.reviewPanels.fullStrength')}</option>
           </select>
         </label>
-        <button class="chip-btn" data-action="playoutTakeback" ${po.busy || po.moves.length === 0 ? 'disabled' : ''}>Takeback</button>
-        <button class="chip-btn" data-action="playoutHint" ${po.busy ? 'disabled' : ''}>Hint</button>
-        <button class="chip-btn" data-primary data-action="finishPlayout" ${po.busy || po.moves.length === 0 ? 'disabled' : ''}>Finish &amp; compare</button>
+        <button class="chip-btn" data-action="playoutTakeback" ${po.busy || po.moves.length === 0 ? 'disabled' : ''}>${tr('boardView.reviewPanels.takeback')}</button>
+        <button class="chip-btn" data-action="playoutHint" ${po.busy ? 'disabled' : ''}>${tr('coach.hint')}</button>
+        <button class="chip-btn" data-primary data-action="finishPlayout" ${po.busy || po.moves.length === 0 ? 'disabled' : ''}>${tr('boardView.reviewPanels.finishAmpCompare')}</button>
       </div>
       <p class="rv-muted">${escapeHtml(po.feedback)}</p>
       ${moves ? `<div class="po-moves">${moves}</div>` : ''}
@@ -228,25 +229,25 @@ export function renderPlayoutPanel(s: AppState): string {
     })
     .join('');
 
-  return `<section class="rv-panel rv-playout" aria-label="Play-out comparison">
+  return `<section class="rv-panel rv-playout" aria-label="${tr('boardView.reviewPanels.playOutComparison')}">
     <header class="rv-panel-head">
-      <h3>${icons.swords(16)} Play-out vs Original</h3>
-      <button class="chip-btn" data-action="closePlayout">${icons.close(14)}<span>Back to review</span></button>
+      <h3>${tr('boardView.reviewPanels.playOutVsOriginal', { value: icons.swords(16) })}</h3>
+      <button class="chip-btn" data-action="closePlayout">${icons.close(14)}<span>${tr('coach.backToReview')}</span></button>
     </header>
     <div class="po-summary">
-      <span>Original: <b>${escapeHtml(cmp.originalResult)}</b>${cmp.originalEndScore ? ` (${formatScore(cmp.originalEndScore)})` : ''}</span>
-      <span>Play-out: <b>${escapeHtml(cmp.practiceResult)}</b>${cmp.practiceAccuracy != null ? ` · ${cmp.practiceAccuracy.toFixed(1)}% acc.` : ''}</span>
-      <span>${cmp.firstDivergence == null ? 'Matched original moves' : `First divergence at half-move ${cmp.firstDivergence + 1}`}</span>
+      <span>${tr('boardView.reviewPanels.original')} <b>${escapeHtml(cmp.originalResult)}</b>${cmp.originalEndScore ? ` (${formatScore(cmp.originalEndScore)})` : ''}</span>
+      <span>${tr('boardView.reviewPanels.playOut')} <b>${escapeHtml(cmp.practiceResult)}</b>${cmp.practiceAccuracy != null ? ` ${tr('boardView.reviewPanels.acc', { value: cmp.practiceAccuracy.toFixed(1) })}` : ''}</span>
+      <span>${cmp.firstDivergence == null ? tr('boardView.reviewPanels.matchedOriginalMoves') : tr('boardView.reviewPanels.firstDivergenceAtHalfMove', { value: cmp.firstDivergence + 1 })}</span>
     </div>
     <div class="po-table-wrap">
       <table class="po-table">
-        <thead><tr><th>Move</th><th>Original</th><th>Play-out</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="3">No moves compared.</td></tr>'}</tbody>
+        <thead><tr><th>${tr('insights.move')}</th><th>${tr('boardView.reviewPanels.originalMore')}</th><th>${tr('boardView.reviewPanels.playOutMore')}</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="3">${tr('boardView.reviewPanels.noMovesCompared')}</td></tr>`}</tbody>
       </table>
     </div>
     <div class="po-save-row">
-      <input id="playoutBranchName" type="text" placeholder="Branch name (optional)" maxlength="60">
-      <button class="chip-btn" data-action="savePlayoutBranch">${icons.gitBranch(14)}<span>Save variation</span></button>
+      <input id="playoutBranchName" type="text" placeholder="${tr('boardView.reviewPanels.branchNameOptional')}" maxlength="60">
+      <button class="chip-btn" data-action="savePlayoutBranch">${icons.gitBranch(14)}<span>${tr('boardView.reviewPanels.saveVariation')}</span></button>
     </div>
   </section>`;
 }
@@ -259,18 +260,18 @@ export function renderSpoilerRevealPanel(s: AppState): string {
   const rows = summary.rows
     .map((r) => `<tr class="${r.matchedOriginal ? 'is-match' : 'is-diff'}">
       <td><button class="link" data-action="goto" data-ply="${r.ply}">${Math.ceil(r.ply / 2)}${r.color === 'w' ? '.' : '...'} ${escapeHtml(r.originalSan)}</button>${r.originalClass ? classBadge(r.originalClass, 13) : ''}</td>
-      <td>${escapeHtml(r.chosenSan)}${r.matchedOriginal ? ' <span class="sf-tag">Matched</span>' : ''}${r.matchedBest ? ' <span class="sf-tag is-best">Best</span>' : ''}</td>
+      <td>${escapeHtml(r.chosenSan)}${r.matchedOriginal ? ` <span class="sf-tag">${tr('boardView.reviewPanels.matched')}</span>` : ''}${r.matchedBest ? ` <span class="sf-tag is-best">${tr('class.best')}</span>` : ''}</td>
       <td>${escapeHtml(r.bestSan ?? '–')}</td>
     </tr>`)
     .join('');
 
-  return `<section class="rv-panel rv-spoiler-reveal" aria-label="Spoiler-free comparison">
+  return `<section class="rv-panel rv-spoiler-reveal" aria-label="${tr('boardView.reviewPanels.spoilerFreeComparison')}">
     <header class="rv-panel-head">
-      <h3>${icons.eye(16)} Choices vs Original</h3>
-      <button class="chip-btn" data-action="exitSpoilerFree">${icons.close(14)}<span>Done</span></button>
+      <h3>${tr('boardView.reviewPanels.choicesVsOriginal', { value: icons.eye(16) })}</h3>
+      <button class="chip-btn" data-action="exitSpoilerFree">${icons.close(14)}<span>${tr('coach.done')}</span></button>
     </header>
-    <p class="rv-muted">${summary.total === 0 ? 'No moves guessed before reveal.' : `${summary.matchedOriginal}/${summary.total} matched the game move · ${summary.matchedBest}/${summary.total} matched engine best.`}</p>
-    ${summary.rows.length > 0 ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>Original</th><th>Your choice</th><th>Engine best</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+    <p class="rv-muted">${summary.total === 0 ? tr('boardView.reviewPanels.noMovesGuessedBeforeReveal') : tr('boardView.reviewPanels.matchedTheGameMoveMatchedEngine', { value: summary.matchedOriginal, value2: summary.total, value3: summary.matchedBest, value4: summary.total })}</p>
+    ${summary.rows.length > 0 ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>${tr('boardView.reviewPanels.originalMore')}</th><th>${tr('boardView.reviewPanels.yourChoice')}</th><th>${tr('boardView.reviewPanels.engineBest')}</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
   </section>`;
 }
 
@@ -285,26 +286,26 @@ export function renderGradeExplainCard(s: AppState): string {
   const change = exp.gradeChange;
   const changeHtml = change
     ? `<div class="ge-change" role="status">
-        <strong>Grade changed on a deeper pass:</strong>
+        <strong>${tr('boardView.reviewPanels.gradeChangedOnADeeperPass')}</strong>
         ${classBadge(change.fromClass, 14)} ${escapeHtml(classLabel(s.settings, change.fromClass))}
         → ${classBadge(change.toClass, 14)} ${escapeHtml(classLabel(s.settings, change.toClass))}
       </div>`
     : '';
   const b = exp.boundary;
   const boundaryHtml = b
-    ? `<div><dt>On a grade boundary</dt><dd>${b.lossPct.toFixed(1)}% vs the ${b.cutoffPct.toFixed(0)}% ${escapeHtml(classLabel(s.settings, b.below))} / ${escapeHtml(classLabel(s.settings, b.above))} cutoff${b.checkedDepth ? `<small>Re-checked at depth ${b.checkedDepth} with a fresh hash</small>` : ''}</dd></div>`
+    ? `<div><dt>${tr('boardView.reviewPanels.onAGradeBoundary')}</dt><dd>${tr('boardView.reviewPanels.vsTheCutoff', { value: b.lossPct.toFixed(1), value2: b.cutoffPct.toFixed(0), value3: escapeHtml(classLabel(s.settings, b.below)), value4: escapeHtml(classLabel(s.settings, b.above)), value5: b.checkedDepth ? `<small>${tr('boardView.reviewPanels.reCheckedAtDepthWithA', { value: b.checkedDepth })}</small>` : '' })}</dd></div>`
     : '';
 
-  return `<section class="ge-card" aria-label="Grade explanation">
+  return `<section class="ge-card" aria-label="${tr('boardView.reviewPanels.gradeExplanation')}">
     ${changeHtml}
     <dl class="ge-grid">
-      <div><dt>Evaluation loss</dt><dd>${exp.epLossPct.toFixed(1)}% EP (${escapeHtml(exp.scoreBeforeText)} → ${escapeHtml(exp.scoreAfterText)})</dd></div>
-      <div><dt>Move accuracy</dt><dd>${exp.moveAccuracy.toFixed(1)}%</dd></div>
-      <div><dt>Rule applied</dt><dd><b>${escapeHtml(exp.ruleTitle)}</b><small>${escapeHtml(exp.ruleDetail)}</small></dd></div>
-      ${exp.overriddenBand ? `<div><dt>Loss band overridden</dt><dd>${escapeHtml(classLabel(s.settings, exp.overriddenBand))} → ${escapeHtml(classLabel(s.settings, exp.cls))}</dd></div>` : ''}
-      <div><dt>Depth &amp; source</dt><dd>Depth ${exp.positionDepth} · ${escapeHtml(exp.sourceLabel)}${exp.provisional ? ' · refining…' : ''}${exp.cloudNote ? `<small>${escapeHtml(exp.cloudNote)}</small>` : ''}</dd></div>
+      <div><dt>${tr('boardView.reviewPanels.evaluationLoss')}</dt><dd>${tr('boardView.reviewPanels.ep', { value: exp.epLossPct.toFixed(1), value2: escapeHtml(exp.scoreBeforeText), value3: escapeHtml(exp.scoreAfterText) })}</dd></div>
+      <div><dt>${tr('boardView.reviewPanels.moveAccuracy')}</dt><dd>${exp.moveAccuracy.toFixed(1)}%</dd></div>
+      <div><dt>${tr('boardView.reviewPanels.ruleApplied')}</dt><dd><b>${escapeHtml(exp.ruleTitle)}</b><small>${escapeHtml(exp.ruleDetail)}</small></dd></div>
+      ${exp.overriddenBand ? `<div><dt>${tr('boardView.reviewPanels.lossBandOverridden')}</dt><dd>${escapeHtml(classLabel(s.settings, exp.overriddenBand))} → ${escapeHtml(classLabel(s.settings, exp.cls))}</dd></div>` : ''}
+      <div><dt>${tr('boardView.reviewPanels.depthAmpSource')}</dt><dd>${tr('boardView.reviewPanels.depth', { value: exp.positionDepth, value2: escapeHtml(exp.sourceLabel), value3: exp.provisional ? ` ${tr('boardView.reviewPanels.refining')}` : '', value4: exp.cloudNote ? `<small>${escapeHtml(exp.cloudNote)}</small>` : '' })}</dd></div>
       ${boundaryHtml}
-      <div><dt>Rules version</dt><dd><code>${escapeHtml(exp.rulesVersion)}</code></dd></div>
+      <div><dt>${tr('boardView.reviewPanels.rulesVersion')}</dt><dd><code>${escapeHtml(exp.rulesVersion)}</code></dd></div>
     </dl>
   </section>`;
 }
@@ -316,41 +317,41 @@ export function renderTablebasePanel(s: AppState): string {
 
   let body = '';
   if (tb.loading) {
-    body = '<p class="rv-muted">Checking tablebase…</p>';
+    body = `<p class="rv-muted">${tr('boardView.reviewPanels.checkingTablebase')}</p>`;
   } else if (tb.error) {
     body = `<p class="is-wrong" role="alert">${escapeHtml(tb.error)}</p>`;
   } else if (tb.report) {
     const r = tb.report;
     if (!r.eligible) {
-      body = `<p class="rv-muted">${escapeHtml(r.reason ?? 'Position is not eligible for Syzygy tablebases.')}</p>`;
+      body = `<p class="rv-muted">${escapeHtml(r.reason ?? tr('boardView.reviewPanels.positionIsNotEligibleForSyzygy'))}</p>`;
     } else if (r.requires_opt_in) {
       body = `<p class="rv-muted">${escapeHtml(r.reason ?? '')}</p>
-        <button class="chip-btn" data-primary data-action="enableTablebase">Enable tablebase lookup</button>`;
+        <button class="chip-btn" data-primary data-action="enableTablebase">${tr('boardView.analysis.enableTablebaseLookup')}</button>`;
     } else {
       const outcomeBadge = r.outcome
-        ? `<span class="tb-outcome is-${escapeHtml(r.outcome)}">${escapeHtml(r.outcome.toUpperCase())}${r.fifty_move_draw ? ' · 50-move rule' : ''}</span>`
+        ? `<span class="tb-outcome is-${escapeHtml(r.outcome)}">${escapeHtml(r.outcome.toUpperCase())}${r.fifty_move_draw ? ` ${tr('boardView.reviewPanels.50MoveRule')}` : ''}</span>`
         : '';
       const row = (m: ReviewTablebaseMove) => `<tr>
         <td><button class="link" data-action="playTablebaseMove" data-uci="${escapeHtml(m.uci)}">${escapeHtml(m.san)}</button></td>
-        <td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(m.outcome)}</span>${m.fifty_move_draw ? ' <span class="tb-50">50-move</span>' : ''}${m.zeroing ? ' <span class="tb-zero" title="Resets 50-move clock">0-clock</span>' : ''}</td>
+        <td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(m.outcome)}</span>${m.fifty_move_draw ? ` <span class="tb-50">${tr('boardView.reviewPanels.50Move')}</span>` : ''}${m.zeroing ? ` <span class="tb-zero" title="${tr('boardView.reviewPanels.resets50MoveClock')}">${tr('boardView.reviewPanels.0Clock')}</span>` : ''}</td>
         <td>${m.dtz != null ? m.dtz : '–'}</td>
         <td>${m.dtm != null ? m.dtm : '–'}</td>
       </tr>`;
       body = `<div class="tb-summary">
           ${outcomeBadge}
-          <span>${r.piece_count} pieces · 50-move clock ${r.halfmove_clock}/100 (${r.plies_to_fifty} plies left)</span>
+          <span>${tr('boardView.reviewPanels.pieces50MoveClock100Plies', { value: r.piece_count, value2: r.halfmove_clock, value3: r.plies_to_fifty })}</span>
         </div>
         <div class="po-table-wrap"><table class="po-table">
-          <thead><tr><th>Move</th><th>Outcome</th><th>DTZ</th><th>DTM</th></tr></thead>
+          <thead><tr><th>${tr('insights.move')}</th><th>${tr('boardView.reviewPanels.outcome')}</th><th>DTZ</th><th>DTM</th></tr></thead>
           <tbody>${r.moves.map(row).join('')}</tbody>
         </table></div>`;
     }
   }
 
-  return `<section class="rv-panel rv-tablebase" aria-label="Tablebase view">
+  return `<section class="rv-panel rv-tablebase" aria-label="${tr('boardView.reviewPanels.tablebaseView')}">
     <header class="rv-panel-head">
-      <h3>${icons.tablebase(16)} Tablebase (Syzygy)</h3>
-      <button class="chip-btn" data-action="toggleTablebase">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.tablebaseSyzygy', { value: icons.tablebase(16) })}</h3>
+      <button class="chip-btn" data-action="toggleTablebase">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
     ${body}
   </section>`;
@@ -363,31 +364,31 @@ export function renderFindInGamesPanel(s: AppState): string {
 
   let body = '';
   if (pm.loading) {
-    body = '<p class="rv-muted">Searching archived games…</p>';
+    body = `<p class="rv-muted">${tr('boardView.reviewPanels.searchingArchivedGames')}</p>`;
   } else if (pm.error) {
     body = `<p class="is-wrong" role="alert">${escapeHtml(pm.error)}</p>`;
   } else if (pm.result) {
     const res = pm.result;
     if (res.matches.length === 0) {
-      body = '<p class="rv-muted">No archived games reach this position.</p>';
+      body = `<p class="rv-muted">${tr('boardView.reviewPanels.noArchivedGamesReachThisPosition')}</p>`;
     } else {
       const items = res.matches
         .map((m: PositionMatch) => `<li class="pm-item">
           <button class="pm-link" data-action="openGame" data-id="${escapeHtml(m.game_id)}" data-ply="${m.ply}">
-            <span class="pm-players">${escapeHtml(m.white)} vs ${escapeHtml(m.black)}</span>
-            <span class="pm-meta">Ply ${m.ply}${m.played_san ? ` · next ${escapeHtml(m.played_san)}` : ''} · ${escapeHtml(m.result)}${m.started_at ? ` · ${escapeHtml(formatPlayed(m.started_at, Date.now()))}` : ''}${m.is_current_game ? ' · current game' : ''}</span>
+            <span class="pm-players">${tr('boardView.openingExplorer.vs', { value: escapeHtml(m.white), value2: escapeHtml(m.black) })}</span>
+            <span class="pm-meta">${tr('boardView.reviewPanels.ply', { value: m.ply, value2: m.played_san ? ` ${tr('boardView.reviewPanels.next', { value: escapeHtml(m.played_san) })}` : '', value3: escapeHtml(m.result), value4: m.started_at ? ` · ${escapeHtml(formatPlayed(m.started_at, Date.now()))}` : '', value5: m.is_current_game ? ` ${tr('boardView.reviewPanels.currentGame')}` : '' })}</span>
           </button>
         </li>`)
         .join('');
-      body = `<p class="rv-muted">${res.total_matches} ${res.total_matches === 1 ? 'match' : 'matches'} across your archived games</p>
+      body = `<p class="rv-muted">${tn('boardView.reviewPanels.matches', res.total_matches)}</p>
         <ul class="pm-list">${items}</ul>`;
     }
   }
 
-  return `<section class="rv-panel rv-find-games" aria-label="Find this position in my games">
+  return `<section class="rv-panel rv-find-games" aria-label="${tr('boardView.reviewPanels.findThisPositionInMyGames')}">
     <header class="rv-panel-head">
-      <h3>${icons.search(16)} This position in my games</h3>
-      <button class="chip-btn" data-action="toggleFindInGames">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.thisPositionInMyGames', { value: icons.search(16) })}</h3>
+      <button class="chip-btn" data-action="toggleFindInGames">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
     ${body}
   </section>`;
@@ -408,16 +409,16 @@ export function renderSessionSetupPanel(s: AppState): string {
     SCOPE_LABEL[k],
     (k === 'opening' && !game?.opening?.eco) || (k === 'speed' && !game?.time_control.speed),
   ]);
-  return `<section class="rv-panel rv-session" aria-label="Review across games">
+  return `<section class="rv-panel rv-session" aria-label="${tr('boardView.reviewPanels.reviewAcrossGames')}">
     <div class="rv-panel-head">
-      <h3>${icons.library(16)} Review across games</h3>
-      <button class="chip-btn" data-action="toggleSessionSetup">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.reviewAcrossGamesMore', { value: icons.library(16) })}</h3>
+      <button class="chip-btn" data-action="toggleSessionSetup">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </div>
-    <p class="rv-muted">Step through your own moves of one kind in your recent analysed games, with the coach, one after another.</p>
-    <div class="ss-row"><span class="ss-label">What</span>${seg('sessionKind', setup.spec.kind, kinds)}</div>
-    <div class="ss-row"><span class="ss-label">Where</span>${seg('sessionScope', setup.spec.scope, scopes)}</div>
+    <p class="rv-muted">${tr('boardView.reviewPanels.stepThroughYourOwnMovesOf')}</p>
+    <div class="ss-row"><span class="ss-label">${tr('boardView.reviewPanels.what')}</span>${seg('sessionKind', setup.spec.kind, kinds)}</div>
+    <div class="ss-row"><span class="ss-label">${tr('boardView.reviewPanels.where')}</span>${seg('sessionScope', setup.spec.scope, scopes)}</div>
     ${setup.error ? `<p class="rv-muted" role="status">${escapeHtml(setup.error)}</p>` : ''}
-    <div class="ss-go"><button class="chip-btn" data-primary data-action="startSession" ${setup.loading ? 'disabled' : ''}>${icons.play(12)}<span>${setup.loading ? 'Collecting moves…' : 'Start'}</span></button></div>
+    <div class="ss-go"><button class="chip-btn" data-primary data-action="startSession" ${setup.loading ? 'disabled' : ''}>${icons.play(12)}<span>${setup.loading ? tr('boardView.reviewPanels.collectingMoves') : tr('boardView.reviewPanels.start')}</span></button></div>
   </section>`;
 }
 
@@ -429,16 +430,16 @@ export function renderSessionBar(s: AppState): string {
   const here = s.gameId === stop.gameId;
   const moveNo = `${Math.ceil(stop.ply / 2)}${stop.ply % 2 ? '.' : '\u2026'} ${stop.san}`;
   const last = session.index >= session.stops.length - 1;
-  return `<div class="session-bar" role="navigation" aria-label="Review across games">
+  return `<div class="session-bar" role="navigation" aria-label="${tr('boardView.reviewPanels.reviewAcrossGames')}">
     <div class="sb-main">
       <span class="sb-title">${escapeHtml(session.title)}</span>
-      <button class="sb-where link" data-action="sessionStep" data-delta="0" title="Open this stop"${here && s.ply === stop.ply ? ' aria-current="true"' : ''}>${classBadge(stop.cls, 14)}<span>${escapeHtml(stop.opponent)} \u00b7 ${escapeHtml(moveNo)}</span></button>
+      <button class="sb-where link" data-action="sessionStep" data-delta="0" title="${tr('boardView.reviewPanels.openThisStop')}"${here && s.ply === stop.ply ? ' aria-current="true"' : ''}>${classBadge(stop.cls, 14)}<span>${escapeHtml(stop.opponent)} · ${escapeHtml(moveNo)}</span></button>
     </div>
     <div class="sb-nav">
-      <button class="icon-btn" data-action="sessionStep" data-delta="-1" aria-label="Previous stop" ${session.index === 0 ? 'disabled' : ''}>${icons.prev(16)}</button>
+      <button class="icon-btn" data-action="sessionStep" data-delta="-1" aria-label="${tr('boardView.reviewPanels.previousStop')}" ${session.index === 0 ? 'disabled' : ''}>${icons.prev(16)}</button>
       <span class="sb-count" aria-live="polite">${session.index + 1} / ${session.stops.length}</span>
-      <button class="icon-btn" data-action="sessionStep" data-delta="1" aria-label="Next stop" ${last ? 'disabled' : ''}>${icons.next(16)}</button>
-      <button class="icon-btn" data-action="endSession" aria-label="End the session" title="End the session">${icons.close(16)}</button>
+      <button class="icon-btn" data-action="sessionStep" data-delta="1" aria-label="${tr('boardView.reviewPanels.nextStop')}" ${last ? 'disabled' : ''}>${icons.next(16)}</button>
+      <button class="icon-btn" data-action="endSession" aria-label="${tr('boardView.reviewPanels.endTheSession')}" title="${tr('boardView.reviewPanels.endTheSession')}">${icons.close(16)}</button>
     </div>
   </div>`;
 }
@@ -459,40 +460,40 @@ export function renderDecisionJournalPanel(s: AppState): string {
         ? evalRank(e.userEval) - evalRank(e.engineEvalLabel)
         : 0;
       const evalVerdict = e.evalAccurate
-        ? '<span class="dj-badge is-good">Accurate</span>'
+        ? `<span class="dj-badge is-good">${tr('boardView.reviewPanels.accurate')}</span>`
         : evalDelta > 0
-          ? '<span class="dj-badge is-warn">Too optimistic</span>'
-          : '<span class="dj-badge is-info">Too pessimistic</span>';
+          ? `<span class="dj-badge is-warn">${tr('boardView.reviewPanels.tooOptimistic')}</span>`
+          : `<span class="dj-badge is-info">${tr('boardView.reviewPanels.tooPessimistic')}</span>`;
       const moveVerdict = e.matchedBest
-        ? '<span class="dj-badge is-good">Matched engine best</span>'
-        : '<span class="dj-badge is-warn">Missed engine best</span>';
-      const confLabel = CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.label ?? `Level ${e.confidence}`;
+        ? `<span class="dj-badge is-good">${tr('boardView.reviewPanels.matchedEngineBest')}</span>`
+        : `<span class="dj-badge is-warn">${tr('boardView.reviewPanels.missedEngineBest')}</span>`;
+      const confLabel = CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.label ?? tr('boardView.reviewPanels.level', { value: e.confidence });
       const defenseAlert = e.missedDefense
-        ? `<div class="dj-alert is-warn" role="status"><strong>Defensive resource missed:</strong> You assessed ${escapeHtml(evalLabelText(e.userEval))} and picked ${escapeHtml(e.candidateSan)}, while the engine recommended ${escapeHtml(e.engineBestSan ?? 'another defence')}.</div>`
+        ? `<div class="dj-alert is-warn" role="status"><strong>${tr('boardView.reviewPanels.defensiveResourceMissed')}</strong> ${tr('boardView.reviewPanels.youAssessedAndPickedWhileThe', { value: escapeHtml(evalLabelText(e.userEval)), value2: escapeHtml(e.candidateSan), value3: escapeHtml(e.engineBestSan ?? tr('boardView.reviewPanels.anotherDefence')) })}</div>`
         : '';
       body = `
         <div class="dj-compare">
           <div class="dj-cmp-card">
-            <span class="dj-k">Evaluation</span>
-            <div class="dj-v"><b>You:</b> ${escapeHtml(evalLabelText(e.userEval))} · <b>Engine:</b> ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')}</div>
+            <span class="dj-k">${tr('summary.evaluation')}</span>
+            <div class="dj-v"><b>${tr('boardView.reviewPanels.you')}</b> ${escapeHtml(evalLabelText(e.userEval))} · <b>${tr('boardView.reviewPanels.engine')}</b> ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')}</div>
             ${evalVerdict}
           </div>
           <div class="dj-cmp-card">
-            <span class="dj-k">Candidate move</span>
-            <div class="dj-v"><b>You:</b> ${escapeHtml(e.candidateSan)} · <b>Best:</b> ${escapeHtml(e.engineBestSan ?? '–')}${e.playedSan ? ` · <b>Game:</b> ${escapeHtml(e.playedSan)}` : ''}</div>
+            <span class="dj-k">${tr('boardView.reviewPanels.candidateMove')}</span>
+            <div class="dj-v"><b>${tr('boardView.reviewPanels.you')}</b> ${escapeHtml(e.candidateSan)} · <b>${tr('boardView.reviewPanels.bestMore')}</b> ${escapeHtml(e.engineBestSan ?? '–')}${e.playedSan ? ` · <b>${tr('boardView.reviewPanels.game')}</b> ${escapeHtml(e.playedSan)}` : ''}</div>
             ${moveVerdict}
           </div>
           <div class="dj-cmp-card">
-            <span class="dj-k">Confidence</span>
+            <span class="dj-k">${tr('boardView.reviewPanels.confidence')}</span>
             <div class="dj-v">${escapeHtml(confLabel)}</div>
           </div>
         </div>
         ${defenseAlert}
-        ${e.reasoning ? `<div class="dj-note"><span class="dj-k">Your reasoning</span><p>${escapeHtml(e.reasoning)}</p></div>` : ''}
-        ${e.coachSummary ? `<div class="dj-note"><span class="dj-k">Coach comparison</span><p>${escapeHtml(e.coachSummary)}</p></div>` : ''}
+        ${e.reasoning ? `<div class="dj-note"><span class="dj-k">${tr('boardView.reviewPanels.yourReasoning')}</span><p>${escapeHtml(e.reasoning)}</p></div>` : ''}
+        ${e.coachSummary ? `<div class="dj-note"><span class="dj-k">${tr('boardView.reviewPanels.coachComparison')}</span><p>${escapeHtml(e.coachSummary)}</p></div>` : ''}
         <div class="dj-actions">
-          <button class="chip-btn" data-action="journalNewAssessment">${icons.edit(13)}<span>Re-assess ply ${e.ply}</span></button>
-          <button class="chip-btn" data-action="journalTab" data-tab="calibration"><span>View calibration</span></button>
+          <button class="chip-btn" data-action="journalNewAssessment">${icons.edit(13)}<span>${tr('boardView.reviewPanels.reAssessPly', { value: e.ply })}</span></button>
+          <button class="chip-btn" data-action="journalTab" data-tab="calibration"><span>${tr('boardView.reviewPanels.viewCalibration')}</span></button>
         </div>`;
     } else if (j.draft) {
       const d = j.draft;
@@ -506,54 +507,54 @@ export function renderDecisionJournalPanel(s: AppState): string {
         (t) => `<button type="button" class="dj-pill" data-action="journalTag" data-tag="${t.id}" aria-pressed="${d.tags.includes(t.id)}">${escapeHtml(t.label)}</button>`,
       ).join('');
       body = `
-        <p class="rv-muted">Ply ${d.ply} (${d.color === 'w' ? 'White' : 'Black'} to move) · Engine &amp; grades hidden until you save.</p>
+        <p class="rv-muted">${tr('boardView.reviewPanels.plyToMoveEngineAmpGrades', { value: d.ply, value2: d.color === 'w' ? tr('summary.white') : tr('summary.black') })}</p>
         <div class="dj-field">
-          <span class="dj-k">1. Your evaluation</span>
-          <div class="dj-pills" role="group" aria-label="Your evaluation">${evalPills}</div>
+          <span class="dj-k">${tr('boardView.reviewPanels.1YourEvaluation')}</span>
+          <div class="dj-pills" role="group" aria-label="${tr('boardView.reviewPanels.yourEvaluation')}">${evalPills}</div>
         </div>
         <div class="dj-field">
-          <label class="dj-k" for="journalMoveInput">2. Candidate move (play on board or type SAN/UCI)</label>
+          <label class="dj-k" for="journalMoveInput">${tr('boardView.reviewPanels.2CandidateMovePlayOnBoard')}</label>
           <input id="journalMoveInput" class="dj-input" type="text" value="${escapeHtml(d.candidateSan)}" placeholder="e.g. Nf3 or e2e4" autocomplete="off" spellcheck="false" />
         </div>
         <div class="dj-field">
-          <span class="dj-k">3. Confidence</span>
-          <div class="dj-pills" role="group" aria-label="Confidence level">${confPills}</div>
+          <span class="dj-k">${tr('boardView.reviewPanels.3Confidence')}</span>
+          <div class="dj-pills" role="group" aria-label="${tr('boardView.reviewPanels.confidenceLevel')}">${confPills}</div>
         </div>
         <div class="dj-field">
-          <span class="dj-k">Focus tags (optional)</span>
-          <div class="dj-pills" role="group" aria-label="Decision tags">${tagPills}</div>
+          <span class="dj-k">${tr('boardView.reviewPanels.focusTagsOptional')}</span>
+          <div class="dj-pills" role="group" aria-label="${tr('boardView.reviewPanels.decisionTags')}">${tagPills}</div>
         </div>
         <div class="dj-field">
-          <label class="dj-k" for="journalReasoning">4. Reasoning</label>
-          <textarea id="journalReasoning" class="dj-textarea" rows="3" placeholder="What threat, plan, or tactical resource drives your choice?">${escapeHtml(d.reasoning)}</textarea>
+          <label class="dj-k" for="journalReasoning">${tr('boardView.reviewPanels.4Reasoning')}</label>
+          <textarea id="journalReasoning" class="dj-textarea" rows="3" placeholder="${tr('boardView.reviewPanels.whatThreatPlanOrTacticalResource')}">${escapeHtml(d.reasoning)}</textarea>
         </div>
         ${j.error ? `<p class="is-wrong" role="alert">${escapeHtml(j.error)}</p>` : ''}
         <div class="dj-actions">
-          <button class="chip-btn" data-primary data-action="journalSubmit">${icons.eye(14)}<span>Save &amp; reveal engine</span></button>
+          <button class="chip-btn" data-primary data-action="journalSubmit">${icons.eye(14)}<span>${tr('boardView.reviewPanels.saveAmpRevealEngine')}</span></button>
         </div>`;
     } else {
-      body = '<p class="rv-muted">Step to a move to log a decision.</p>';
+      body = `<p class="rv-muted">${tr('boardView.reviewPanels.stepToAMoveToLog')}</p>`;
     }
   } else if (j.tab === 'calibration') {
     const rep = computeCalibrationReport(j.entries);
     if (rep.revealedEntries === 0) {
-      body = '<p class="rv-muted">Log and reveal your first decision to start tracking calibration over time.</p>';
+      body = `<p class="rv-muted">${tr('boardView.reviewPanels.logAndRevealYourFirstDecision')}</p>`;
     } else {
       const pct = (v: number | null) => (v == null ? '–' : `${Math.round(v * 100)}%`);
       const gapText = rep.calibrationGap == null
         ? '–'
         : rep.calibrationGap >= 0.1
-          ? `+${Math.round(rep.calibrationGap * 100)}% over`
+          ? tr('boardView.reviewPanels.over', { value: Math.round(rep.calibrationGap * 100) })
           : rep.calibrationGap <= -0.1
-            ? `${Math.round(rep.calibrationGap * 100)}% under`
-            : 'Calibrated';
+            ? tr('boardView.reviewPanels.under', { value: Math.round(rep.calibrationGap * 100) })
+            : tr('boardView.reviewPanels.calibrated');
       const patternsHtml = rep.patterns.length > 0
         ? `<div class="dj-patterns">${rep.patterns
             .map(
               (p) => `<div class="dj-pattern is-${p.tone}"><strong>${escapeHtml(p.title)}</strong><p>${escapeHtml(p.detail)}</p></div>`,
             )
             .join('')}</div>`
-        : '<p class="rv-muted">Log a few more decisions to detect calibration patterns (overconfidence, missed defenses, eval bias).</p>';
+        : `<p class="rv-muted">${tr('boardView.reviewPanels.logAFewMoreDecisionsTo')}</p>`;
       const bucketRows = rep.buckets
         .filter((b) => b.count > 0)
         .map(
@@ -562,35 +563,35 @@ export function renderDecisionJournalPanel(s: AppState): string {
         .join('');
       body = `
         <div class="dj-stats">
-          <div class="dj-stat"><b>${rep.revealedEntries}</b><span>Logged</span></div>
-          <div class="dj-stat"><b>${pct(rep.moveHitRate)}</b><span>Best move</span></div>
-          <div class="dj-stat"><b>${pct(rep.evalAccuracyRate)}</b><span>Eval match</span></div>
-          <div class="dj-stat"><b>${escapeHtml(gapText)}</b><span>Calibration</span></div>
-          <div class="dj-stat"><b>${rep.missedDefenseCount}</b><span>Missed defense</span></div>
+          <div class="dj-stat"><b>${rep.revealedEntries}</b><span>${tr('boardView.reviewPanels.logged')}</span></div>
+          <div class="dj-stat"><b>${pct(rep.moveHitRate)}</b><span>${tr('settings.bestMove')}</span></div>
+          <div class="dj-stat"><b>${pct(rep.evalAccuracyRate)}</b><span>${tr('boardView.reviewPanels.evalMatch')}</span></div>
+          <div class="dj-stat"><b>${escapeHtml(gapText)}</b><span>${tr('boardView.reviewPanels.calibration')}</span></div>
+          <div class="dj-stat"><b>${rep.missedDefenseCount}</b><span>${tr('boardView.reviewPanels.missedDefense')}</span></div>
         </div>
         ${patternsHtml}
-        ${bucketRows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>Confidence</th><th>N</th><th>Exp.</th><th>Move</th><th>Eval</th></tr></thead><tbody>${bucketRows}</tbody></table></div>` : ''}`;
+        ${bucketRows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>${tr('boardView.reviewPanels.confidence')}</th><th>N</th><th>${tr('boardView.reviewPanels.exp')}</th><th>${tr('insights.move')}</th><th>${tr('boardView.reviewPanels.eval')}</th></tr></thead><tbody>${bucketRows}</tbody></table></div>` : ''}`;
     }
   } else {
     if (j.entries.length === 0) {
-      body = '<p class="rv-muted">No journal entries yet.</p>';
+      body = `<p class="rv-muted">${tr('boardView.reviewPanels.noJournalEntriesYet')}</p>`;
     } else {
       const items = j.entries
         .slice(0, 40)
         .map((e) => {
           const flags = [
-            e.matchedBest ? '<span class="dj-badge is-good">Best</span>' : '<span class="dj-badge is-warn">Missed</span>',
-            e.missedDefense ? '<span class="dj-badge is-warn">Defense</span>' : '',
+            e.matchedBest ? `<span class="dj-badge is-good">${tr('class.best')}</span>` : `<span class="dj-badge is-warn">${tr('insights.motifMissed')}</span>`,
+            e.missedDefense ? `<span class="dj-badge is-warn">${tr('boardView.reviewPanels.defense')}</span>` : '',
           ].filter(Boolean).join(' ');
           return `<li class="dj-log-item">
             <div class="dj-log-head">
-              <button class="link" data-action="openGame" data-id="${escapeHtml(e.gameId)}" data-ply="${e.ply}">Ply ${e.ply} · ${escapeHtml(e.candidateSan)} vs ${escapeHtml(e.engineBestSan ?? '–')}</button>
+              <button class="link" data-action="openGame" data-id="${escapeHtml(e.gameId)}" data-ply="${e.ply}">${tr('boardView.reviewPanels.plyVs', { value: e.ply, value2: escapeHtml(e.candidateSan), value3: escapeHtml(e.engineBestSan ?? '–') })}</button>
               <span class="dj-log-meta">${escapeHtml(evalLabelText(e.userEval))} / ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')} · ${Math.round((CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.expected ?? 0.6) * 100)}%</span>
             </div>
             <div class="dj-log-foot">
               <span>${flags}</span>
               ${e.reasoning ? `<span class="dj-log-reason">${escapeHtml(e.reasoning)}</span>` : ''}
-              <button class="icon-btn" data-action="journalDeleteEntry" data-id="${escapeHtml(e.id)}" aria-label="Delete entry" title="Delete entry">${icons.close(12)}</button>
+              <button class="icon-btn" data-action="journalDeleteEntry" data-id="${escapeHtml(e.id)}" aria-label="${tr('boardView.reviewPanels.deleteEntry')}" title="${tr('boardView.reviewPanels.deleteEntry')}">${icons.close(12)}</button>
             </div>
           </li>`;
         })
@@ -599,15 +600,15 @@ export function renderDecisionJournalPanel(s: AppState): string {
     }
   }
 
-  return `<section class="rv-panel rv-journal" aria-label="Decision journal and calibration">
+  return `<section class="rv-panel rv-journal" aria-label="${tr('boardView.reviewPanels.decisionJournalAndCalibration')}">
     <header class="rv-panel-head">
-      <h3>${icons.edit(16)} Decision journal</h3>
-      <button class="chip-btn" data-action="closeDecisionJournal">${icons.close(14)}<span>Close</span></button>
+      <h3>${tr('boardView.reviewPanels.decisionJournal', { value: icons.edit(16) })}</h3>
+      <button class="chip-btn" data-action="closeDecisionJournal">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
-    <div class="ox-tabs" role="group" aria-label="Decision journal views">
-      ${tabBtn('entry', 'Assess & Compare')}
-      ${tabBtn('calibration', 'Calibration')}
-      ${tabBtn('history', `Log (${j.entries.length})`)}
+    <div class="ox-tabs" role="group" aria-label="${tr('boardView.reviewPanels.decisionJournalViews')}">
+      ${tabBtn('entry', tr('boardView.reviewPanels.assessCompare'))}
+      ${tabBtn('calibration', tr('boardView.reviewPanels.calibration'))}
+      ${tabBtn('history', tr('boardView.reviewPanels.log', { value: j.entries.length }))}
     </div>
     ${body}
   </section>`;
