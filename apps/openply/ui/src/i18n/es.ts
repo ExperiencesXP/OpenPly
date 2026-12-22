@@ -886,6 +886,7 @@ export const es = {
   'training.puzzles.couldNotSaveAttemptStats': "No se pudieron guardar las estadísticas del intento. {value}",
   'training.puzzles.couldNotSaveRushAttempt': "No se pudo guardar el intento contrarreloj. {value}",
   'training.puzzles.currentStreak': "Racha actual",
+  'training.puzzles.dailyMode': "Problema diario",
   'training.puzzles.daily': "Diario · {value}",
   'training.puzzles.database': "Base de datos",
   'training.puzzles.downloadPuzzleDatabase': "Descargar base de datos de problemas",

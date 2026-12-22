@@ -886,6 +886,7 @@ export const de = {
   'training.puzzles.couldNotSaveAttemptStats': "Versuchsstatistik konnte nicht gespeichert werden. {value}",
   'training.puzzles.couldNotSaveRushAttempt': "Versuch im Aufgabenrennen konnte nicht gespeichert werden. {value}",
   'training.puzzles.currentStreak': "Aktuelle Serie",
+  'training.puzzles.dailyMode': "Tagesaufgabe",
   'training.puzzles.daily': "Tagesaufgabe · {value}",
   'training.puzzles.database': "Datenbank",
   'training.puzzles.downloadPuzzleDatabase': "Aufgabendatenbank herunterladen",

@@ -886,6 +886,7 @@ export const en = {
   'training.puzzles.couldNotSaveAttemptStats': "Could not save attempt stats: {value}",
   'training.puzzles.couldNotSaveRushAttempt': "Could not save Rush attempt: {value}",
   'training.puzzles.currentStreak': "Current streak",
+  'training.puzzles.dailyMode': "Daily",
   'training.puzzles.daily': "Daily · {value}",
   'training.puzzles.database': "Database",
   'training.puzzles.downloadPuzzleDatabase': "Download puzzle database",

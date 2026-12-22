@@ -15,8 +15,13 @@ import { openConfirmModal } from '../../modal';
 
 type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats' | 'database';
 const MODES: { id: Mode; label: string }[] = [
-  { id: 'rated', get label() { return tr('training.puzzles.rated'); } }, { id: 'rush', get label() { return tr('training.puzzles.puzzleRush'); } }, { id: 'themes', get label() { return tr('training.puzzles.themes'); } },
-  { id: 'daily', get label() { return tr('insights.daily'); } }, { id: 'mistakes', get label() { return tr('training.puzzles.yourMistakes'); } }, { id: 'stats', get label() { return tr('training.puzzles.stats'); } }, { id: 'database', get label() { return tr('training.puzzles.database'); } },
+  { id: 'rated', get label() { return tr('training.puzzles.rated'); } },
+  { id: 'rush', get label() { return tr('training.puzzles.puzzleRush'); } },
+  { id: 'themes', get label() { return tr('training.puzzles.themes'); } },
+  { id: 'daily', get label() { return tr('training.puzzles.dailyMode'); } },
+  { id: 'mistakes', get label() { return tr('training.puzzles.yourMistakes'); } },
+  { id: 'stats', get label() { return tr('training.puzzles.stats'); } },
+  { id: 'database', get label() { return tr('training.puzzles.database'); } },
 ];
 const THEMES = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate', 'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame'];
 const DEFAULT_STATS: PuzzleStats = { rating: { rating: 1500, deviation: 200, volatility: 0.06 }, attempts: 0, solved: 0, current_streak: 0 };
