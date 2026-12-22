@@ -167,20 +167,23 @@ impl PuzzleStore {
         let mut conn = self.conn()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut summary = ImportSummary::default();
+        // Prepared once per batch: the full database is millions of rows with several themes each.
+        let mut insert_puzzle = tx.prepare(
+            "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, speed_rank, json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        let mut insert_theme =
+            tx.prepare("INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)")?;
         for puzzle in puzzles {
             let json = serde_json::to_string(puzzle)?;
-            let inserted = tx.execute(
-                "INSERT OR IGNORE INTO puzzles (id, source, rating, rating_deviation, speed_rank, json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                (
-                    &puzzle.id,
-                    source_name(puzzle.source),
-                    puzzle.rating,
-                    puzzle.rating_deviation,
-                    puzzle.speed_rank(),
-                    &json,
-                ),
-            )?;
+            let inserted = insert_puzzle.execute((
+                &puzzle.id,
+                source_name(puzzle.source),
+                puzzle.rating,
+                puzzle.rating_deviation,
+                puzzle.speed_rank(),
+                &json,
+            ))?;
             if inserted == 0 {
                 summary.duplicates += 1;
                 if puzzle.source == PuzzleSource::Game {
@@ -199,13 +202,11 @@ impl PuzzleStore {
             }
             if inserted == 1 || puzzle.source == PuzzleSource::Game {
                 for theme in &puzzle.themes {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO puzzle_themes (puzzle_id, theme) VALUES (?1, ?2)",
-                        (&puzzle.id, theme),
-                    )?;
+                    insert_theme.execute((&puzzle.id, theme))?;
                 }
             }
         }
+        drop((insert_puzzle, insert_theme));
         tx.commit()?;
         Ok(summary)
     }
