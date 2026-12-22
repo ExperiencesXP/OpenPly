@@ -114,8 +114,29 @@ pub async fn review_cloud_eval(
 pub async fn cloud_eval_fen(
     state: Shared<'_>,
     fen: String,
+    game_id: Option<String>,
 ) -> Result<Option<PositionEval>, AppError> {
-    state.cloud_eval_fen(&fen).await
+    state.cloud_eval_fen(&fen, game_id.as_deref()).await
+}
+
+/// Record screenshot-derived positions before they are handed to Practice or a repertoire.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn mark_local_only_positions(
+    state: Shared<'_>,
+    fens: Vec<String>,
+) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.mark_local_only_positions(&fens)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn game_is_local_only(state: Shared<'_>, game_id: String) -> Result<bool, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.game_is_local_only(&game_id)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -191,8 +212,9 @@ pub async fn coach_ai_list_models(
 pub async fn review_tablebase(
     practice: PracticeShared<'_>,
     fen: String,
+    game_id: Option<String>,
 ) -> Result<ReviewTablebaseReport, AppError> {
-    practice.review_tablebase(&fen).await
+    practice.review_tablebase(&fen, game_id.as_deref()).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -866,8 +888,11 @@ pub async fn opening_explorer(
     state: Shared<'_>,
     database: ExplorerDatabase,
     fen: String,
+    game_id: Option<String>,
 ) -> Result<RemoteExplorer, AppError> {
-    state.opening_explorer(database, &fen).await
+    state
+        .opening_explorer(database, &fen, game_id.as_deref())
+        .await
 }
 
 // ---- Practice (append-only command surface) ---------------------------------------------------

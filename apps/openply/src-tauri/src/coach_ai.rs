@@ -641,6 +641,19 @@ fn wire_str<T: Serialize>(value: &T) -> String {
         .unwrap_or_default()
 }
 
+/// Whether the archive knows the chat's game or position as screenshot-derived. An unreadable
+/// record is an error, so the question is not sent.
+fn recorded_as_local_only(backend: &Backend, request: &CoachChatRequest) -> Result<bool, AppError> {
+    let archive = backend.archive();
+    let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
+    let game_id = request.game_id.as_deref();
+    Ok(match (request.fen.as_deref(), game_id) {
+        (Some(fen), _) => archive.position_is_local_only(game_id, fen)?,
+        (None, Some(id)) => archive.is_local_only_game(id)?,
+        (None, None) => false,
+    })
+}
+
 async fn position_facts(
     backend: &Backend,
     request: &CoachChatRequest,
@@ -892,8 +905,11 @@ pub async fn chat(
     if request.question.trim().is_empty() {
         return Err(AppError::Invalid("ask a question first".to_string()));
     }
-    // Checked after the box's model pick, and before anything is gathered or sent.
-    if request.local_only && !config.answers_on_this_computer() {
+    // Checked after the box's model pick, and before anything is gathered or sent. The request's
+    // flag is not relied on alone: the archive's own record decides too.
+    if !config.answers_on_this_computer()
+        && (request.local_only || recorded_as_local_only(backend, &request)?)
+    {
         return Err(AppError::CoachAi(
             "this position came from a screenshot, so it stays on this computer. Ask Coach can \
              answer it only with a model running here (a localhost server and not a cloud model)"
@@ -1770,5 +1786,70 @@ mod tests {
             })
             .unwrap();
         assert_eq!(first, (MoveCheck::Legal, Some("e4".to_string())));
+    }
+
+    const SCREEN: &str = "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
+
+    /// A question whose request does not say that it came from a screenshot.
+    fn unflagged_question(fen: &str) -> CoachChatRequest {
+        CoachChatRequest {
+            fen: Some(fen.into()),
+            local_only: false,
+            ..local_only_question(Some("gemma4:cloud"))
+        }
+    }
+
+    #[tokio::test]
+    async fn the_archive_record_refuses_a_remote_question_without_the_requests_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = crate::commands::tests::test_backend(dir.path());
+        backend
+            .mark_local_only_positions(&[SCREEN.to_string()])
+            .unwrap();
+        let (url, server) =
+            mock_endpoint(200, r#"{"message":{"content":"Develop."}}"#.to_string()).await;
+        backend.set_settings(ollama_settings(&url), None).unwrap();
+
+        let error = chat(&backend, unflagged_question(SCREEN), |_| {})
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("stays on this computer"), "{error}");
+        // Control: a position with no record reaches the same server.
+        chat(
+            &backend,
+            unflagged_question("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"),
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert!(server.await.unwrap().contains("legal_moves_san"));
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_provenance_record_stops_a_remote_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = crate::commands::tests::test_backend(dir.path());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        backend.set_settings(ollama_settings(&url), None).unwrap();
+        rusqlite::Connection::open(dir.path().join("data").join("openply.sqlite"))
+            .unwrap()
+            .execute_batch("DROP TABLE local_only_positions;")
+            .unwrap();
+
+        let asked = chat(
+            &backend,
+            unflagged_question("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"),
+            |_| {},
+        )
+        .await;
+        assert!(asked.is_err());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "nothing connected"
+        );
     }
 }

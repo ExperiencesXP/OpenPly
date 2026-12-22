@@ -359,7 +359,7 @@ async fn tablebase_checks_eligibility_and_applies_fifty_move_rule() {
         .cache_tablebase(fen_hmc80, &raw, 10)
         .unwrap();
     let practice = PracticeBackend::open(&path).unwrap();
-    let cached = practice.review_tablebase(fen_hmc80).await.unwrap();
+    let cached = practice.review_tablebase(fen_hmc80, None).await.unwrap();
     assert!(cached.eligible);
     assert!(cached.fifty_move_draw);
 }

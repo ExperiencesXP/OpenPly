@@ -2578,7 +2578,7 @@ export class Controller {
     const token = ++this.tablebaseToken;
     this.store.set({ tablebase: { ...this.s.tablebase, open: true, loading: true, fen, error: null } });
     try {
-      const report = await lookup.call(this.source, fen);
+      const report = await lookup.call(this.source, fen, this.s.bundle.game.id);
       if (token !== this.tablebaseToken) return;
       this.store.set({ tablebase: { open: true, loading: false, fen, report, error: null } });
     } catch (e) {

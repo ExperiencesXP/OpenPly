@@ -19,7 +19,7 @@ use openply_coach::{
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
     ImportMode, OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow,
-    UpsertOutcome,
+    UpsertOutcome, mark_pgn_local_only,
 };
 use openply_core::{
     BlunderCause, Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext,
@@ -640,6 +640,20 @@ impl Backend {
         Ok(summaries.iter().map(GameListItem::from_summary).collect())
     }
 
+    fn refuse_local_only(&self, game_id: Option<&str>, fen: &str) -> Result<(), AppError> {
+        refuse_local_only(&lock(&self.archive), game_id, fen)
+    }
+
+    /// Record screenshot-derived positions the webview is about to hand to Practice or a
+    /// repertoire.
+    pub fn mark_local_only_positions(&self, fens: &[String]) -> Result<(), AppError> {
+        Ok(lock(&self.archive).mark_local_only_positions(fens)?)
+    }
+
+    pub fn game_is_local_only(&self, id: &str) -> Result<bool, AppError> {
+        Ok(lock(&self.archive).is_local_only_game(id)?)
+    }
+
     pub fn count_games(&self, query: GameQuery) -> Result<u64, AppError> {
         Ok(lock(&self.archive).count_games(&query)?)
     }
@@ -657,12 +671,17 @@ impl Backend {
         let fen = positions
             .get(ply)
             .ok_or_else(|| AppError::Invalid("invalid review ply".into()))?;
+        self.refuse_local_only(Some(id), fen)?;
         Ok(crate::cloud::review_position(&self.archive, fen).await)
     }
 
     /// Lichess cloud evaluation of any position (the analysis board). `None` when cloud evaluations
     /// are off or the cloud has no entry for the position.
-    pub async fn cloud_eval_fen(&self, fen: &str) -> Result<Option<PositionEval>, AppError> {
+    pub async fn cloud_eval_fen(
+        &self,
+        fen: &str,
+        game_id: Option<&str>,
+    ) -> Result<Option<PositionEval>, AppError> {
         if !self.settings.get().cloud_evals_enabled() {
             return Ok(None);
         }
@@ -671,6 +690,7 @@ impl Backend {
         parsed
             .into_position::<shakmaty::Chess>(shakmaty::CastlingMode::Standard)
             .map_err(|error| AppError::Invalid(format!("invalid chess position: {error}")))?;
+        self.refuse_local_only(game_id, fen)?;
         Ok(crate::cloud::review_position(&self.archive, fen.trim()).await)
     }
 
@@ -957,19 +977,25 @@ impl Backend {
         let coach = analysis
             .as_ref()
             .map(|analysis| coach_notes_with_addressing(&game, analysis, addressing));
-        Ok(crate::review_tools::render_annotated_pgn(
+        let mut exported = crate::review_tools::render_annotated_pgn(
             &game,
             analysis.as_ref(),
             coach.as_deref(),
             options,
-        ))
+        );
+        if lock(&self.archive).is_local_only(&game)? {
+            exported.pgn = mark_pgn_local_only(&exported.pgn);
+        }
+        Ok(exported)
     }
 
     pub async fn opening_explorer(
         &self,
         database: crate::openings::ExplorerDatabase,
         fen: &str,
+        game_id: Option<&str>,
     ) -> Result<crate::openings::RemoteExplorer, AppError> {
+        self.refuse_local_only(game_id, fen)?;
         let token = self.settings.get().lichess_explorer_token;
         self.explorer.lookup(database, fen, token.as_deref()).await
     }
@@ -2358,6 +2384,23 @@ fn auto_sync_map(archive: &Archive) -> BTreeMap<String, u32> {
         .flatten()
         .and_then(|value| serde_json::from_value(value).ok())
         .unwrap_or_default()
+}
+
+/// Shown when a lookup is refused to keep a screenshot-derived position on this computer.
+pub(crate) const LOCAL_ONLY_REFUSAL: &str = "this position matches one read from a screenshot, \
+     so it stays on this computer and is not sent to an online service";
+
+/// Refuses a lookup that would send a screenshot-derived position off this computer. A provenance
+/// record that cannot be read is an error here too, so the lookup does not happen.
+pub(crate) fn refuse_local_only(
+    archive: &Archive,
+    game_id: Option<&str>,
+    fen: &str,
+) -> Result<(), AppError> {
+    if archive.position_is_local_only(game_id, fen)? {
+        return Err(AppError::Invalid(LOCAL_ONLY_REFUSAL.to_string()));
+    }
+    Ok(())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

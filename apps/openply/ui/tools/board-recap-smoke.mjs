@@ -76,6 +76,57 @@ try {
   assert.equal(later.localOnly, false);
   assert.deepEqual(later.history, []);
 
+  // Handoffs to Practice. The stand-ins record what the desktop would be asked: a screenshot
+  // board records its positions first, and does not hand over if that fails.
+  await page.evaluate(() => {
+    const { source } = window.openply;
+    window.marked = [];
+    window.markFails = false;
+    window.explored = [];
+    source.markLocalOnlyPositions = async fens => {
+      if (window.markFails) throw new Error('archive unavailable');
+      window.marked.push(fens);
+    };
+    source.gameIsLocalOnly = async id => id === 'shot';
+    const explorer = source.openingExplorer.bind(source);
+    source.openingExplorer = (database, at, gameId) => {
+      window.explored.push(gameId);
+      return explorer(database, at);
+    };
+  });
+  const marked = () => page.evaluate(() => window.marked);
+  const practise = async () => {
+    await page.click('[data-an=studyPractice]');
+    await page.waitForURL(/#\/train\/practice/);
+  };
+  const board = game => `${base}#/analysis?fen=${encodeURIComponent(start)}&game=${game}&ply=0`;
+
+  const again = page.waitForEvent('filechooser');
+  await page.click('[data-an=image]');
+  await (await again).setFiles('fixtures/board-start.png');
+  await ready();
+  await page.click('#beApply');
+  await page.locator('.be-dialog[open]').waitFor({ state: 'hidden' });
+  await page.evaluate(() => { window.markFails = true; });
+  await page.click('[data-an=studyPractice]');
+  await page.getByText('archive unavailable').waitFor();
+  assert.match(page.url(), /#\/analysis/);
+  await page.evaluate(() => { window.markFails = false; });
+  await practise();
+  assert.deepEqual(await marked(), [[start]]);
+
+  // An ordinary board records nothing and names its source game to the explorer.
+  await page.goto(board('public'));
+  await page.waitForFunction(() => window.explored.includes('public'));
+  await practise();
+  assert.equal((await marked()).length, 1);
+
+  // A board opened from a screenshot game inherits the restriction.
+  await page.goto(board('shot'));
+  await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
+  await practise();
+  assert.equal((await marked()).length, 2);
+
   await page.goto(base + '#/import');
   await page.locator('#impText').focus();
   await page.evaluate(async bytes => {

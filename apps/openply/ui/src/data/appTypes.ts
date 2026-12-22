@@ -474,7 +474,8 @@ export interface AppSource extends ReviewSource {
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
-  openingExplorer?(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer>;
+  /** `gameId` names the archived game on screen: it decides whether `fen` may be sent. */
+  openingExplorer?(database: ExplorerDatabase, fen: string, gameId?: string | null): Promise<RemoteExplorer>;
   listAnalysisStudies?(): Promise<AnalysisStudy[]>;
   saveAnalysisStudy?(study: AnalysisStudy): Promise<void>;
   deleteAnalysisStudy?(id: string): Promise<void>;
@@ -585,7 +586,11 @@ export interface AppSource extends ReviewSource {
   coachChat?(request: CoachChatRequest, progress?: (event: CoachProgressEvent) => void): Promise<CoachChatReply>;
   /** Discover the models a Coach AI server offers. Desktop command: `coach_ai_list_models`. */
   coachListModels?(request: CoachModelListRequest): Promise<CoachModelList>;
-  reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
+  reviewTablebase?(fen: string, gameId?: string | null): Promise<ReviewTablebaseReport>;
+  /** Record screenshot-derived positions before a handoff. Desktop command: `mark_local_only_positions`. */
+  markLocalOnlyPositions?(fens: string[]): Promise<void>;
+  /** Whether an archived game is screenshot-derived. Desktop command: `game_is_local_only`. */
+  gameIsLocalOnly?(gameId: string): Promise<boolean>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
 
