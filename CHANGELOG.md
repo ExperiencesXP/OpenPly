@@ -7,6 +7,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
+  key moments, which ones you have seen, and what the current move cost, from the stored analysis.
+  Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
+  the ones you skipped or retry the unsolved ones. It says so when the analysis is unfinished, still
+  running or covers only part of the game. More → Key moments opens it at any move. When the review
+  stops at both sides, the summary also offers a tour of your own moves.
+- **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
+  (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
+  patterns) and, for models that share their reasoning, its latest two lines.
+- **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
+  panels around it, in Review, Analysis and Insights.
+
 ### Changed
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
   coach card, including after a retry, in place of "Add to training" in the More menu. The card says
@@ -26,21 +39,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when another legal king move exists and the engine's next choice costs more than 0.20
   expected points. Delivering checkmate no longer earns Great.
   Existing games can be regraded from saved evaluations.
-
-### Added
-- **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
-  key moments, which ones you have seen, and what the current move cost, from the stored analysis.
-  Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
-  the ones you skipped or retry the unsolved ones. It says so when the analysis is unfinished, still
-  running or covers only part of the game. More → Key moments opens it at any move. When the review
-  stops at both sides, the summary also offers a tour of your own moves.
-- **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
-  (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
-  patterns) and, for models that share their reasoning, its latest two lines.
-- **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
-  panels around it, in Review, Analysis and Insights.
-
-### Changed
 - **Archive format (schema 17):** The archive is upgraded the first time this version opens it, to
   record which games and positions came from screenshots. 0.2.0 and earlier refuse to open an
   upgraded archive, so going back means restoring a backup made before the upgrade. Close your
@@ -84,7 +82,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
 - **Evaluation bar and screen readers:** While there is no score to show, as in a spoiler-free replay,
   screen readers now skip the bar instead of meeting a meter without a value.
-### Fixed
 - **Insights progress charts:** Clicking the highlighted time control again now clears the
   highlight and shows every time control equally. The Rating chart's time controls sit under its
   text, like the Accuracy chart's. The dashed cursor line no longer stays on the charts when you
