@@ -28,7 +28,8 @@ use crate::commands::{
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
 use crate::puzzles::{
-    LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport, TrainingAdd,
+    CauseTraining, LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
+    TrainingAdd,
 };
 use crate::queue::{QueueSnapshot, RequestOutcome};
 use crate::review_tools::{
@@ -1170,6 +1171,19 @@ pub async fn generate_puzzles(
 ) -> Result<PuzzleGeneration, AppError> {
     blocking(state.inner(), move |backend| {
         backend.generate_puzzles(include_opponent)
+    })
+    .await
+}
+
+/// "Train this" on a blunder-cause claim in Insights.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cause_training_puzzles(
+    state: Shared<'_>,
+    cause: String,
+    game_ids: Vec<String>,
+) -> Result<CauseTraining, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.cause_training(&cause, &game_ids)
     })
     .await
 }
