@@ -957,6 +957,10 @@
 .ch-series.is-muted {
   opacity: 0.22;
 }
+/* The browser's own `hidden` rule covers HTML elements only, not this SVG group. */
+.ch-cursor[hidden] {
+  display: none;
+}
 .ch-cursor-line {
   stroke: var(--text-muted);
   stroke-width: 1;

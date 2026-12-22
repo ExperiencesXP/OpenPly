@@ -10,7 +10,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **Insights progress charts:** Clicking the highlighted time control again now clears the
   highlight and shows every time control equally. The Rating chart's time controls sit under its
-  text, like the Accuracy chart's.
+  text, like the Accuracy chart's. The dashed cursor line no longer stays on the charts when you
+  are not inspecting a game.
 
 ## [0.2.0] - 2026-12-22
 
