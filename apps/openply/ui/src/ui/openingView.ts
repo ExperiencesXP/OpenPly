@@ -1,4 +1,4 @@
-import { t as tr, tn } from '../i18n';
+import { formatDecimal, t as tr, tn } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import type { Color } from '../data/types';
 import { formatLibraryCount, formatPlayed, speedLabel } from '../logic/library';
@@ -141,13 +141,13 @@ export class OpeningView {
     const positions = recurringOpeningPositions(report.sample).slice(0, 6);
     const book = openingBookPosition(report.sample, report.name);
     const accuracy = played
-      .map((color) => report.accuracy[color] != null ? `${colorLabel(color)} ${report.accuracy[color]!.toFixed(1)}%` : '')
+      .map((color) => report.accuracy[color] != null ? `${colorLabel(color)} ${formatDecimal(report.accuracy[color]!, 1)}%` : '')
       .filter(Boolean)
       .join(' · ');
     this.body.innerHTML = `
       <section class="player-panel">
         <div class="player-section-head"><h2>${tr('boardView.player.yourRecord')}</h2><span class="muted">${formatLibraryCount(report.games.length)}</span></div>
-        <div class="opening-score" aria-label="${tr('boardView.opening.score', { value: pct(recordScore(report.total)) })}"><b>${pct(recordScore(report.total))}</b><span class="muted">${report.total.win}W · ${report.total.draw}D · ${report.total.loss}L${accuracy ? ` ${tr('boardView.opening.accuracy', { value: escapeHtml(accuracy) })}` : ''}</span></div>
+        <div class="opening-score" aria-label="${tr('boardView.opening.score', { value: pct(recordScore(report.total)) })}"><b>${pct(recordScore(report.total))}</b><span class="muted">${tr('boardView.opening.record', { wins: report.total.win, draws: report.total.draw, losses: report.total.loss })}${accuracy ? ` ${tr('boardView.opening.accuracy', { value: escapeHtml(accuracy) })}` : ''}</span></div>
         <div class="player-records">
           <div class="player-table-wrap">${recordTable(played.map((color) => [tr('boardView.opening.as', { value: colorLabel(color) }), report.colors[color]]), tr('insights.colour'))}</div>
           <div class="player-table-wrap">${recordTable(report.speeds.map(([speed, record]) => [escapeHtml(speed === 'unknown' ? tr('boardView.player.unknown') : speedLabel(speed)), record]), tr('insights.speed'))}</div>

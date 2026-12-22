@@ -1,4 +1,6 @@
-import { onLocaleChange } from '../i18n';
+import { t as tr } from '../i18n';
+import { bindLabels, label } from '../i18n/labels';
+import { speedLabel } from '../logic/library';
 import type { AppSource } from '../data/appTypes';
 import type { ExplorerDatabase } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
@@ -60,12 +62,23 @@ import type { ConfidenceLevel, DecisionEntry, EvalAssessment } from '../logic/de
 import { connectReviewProgress } from '../data/reviewProgress';
 import type { ReviewProgress } from '../logic/reviewProgress';
 
+// PGN Termination can also be arbitrary text entered by the player.
+function terminationLabel(reason: string): string {
+  switch (reason.toLowerCase()) {
+    case 'time forfeit': return tr('boardView.reviewApp.timeForfeit');
+    case 'resignation': return tr('boardView.reviewApp.resignation');
+    case 'checkmate': return tr('boardView.reviewApp.checkmate');
+    case 'stalemate': return tr('boardView.reviewApp.stalemate');
+    default: return reason;
+  }
+}
+
 const SHELL = `
 <div class="app" id="appRoot" data-state="pending">
   <header class="topbar" id="topbar"></header>
-  <div class="state-panel" id="statePanel" role="region" aria-label="Game status"></div>
+  <div class="state-panel" id="statePanel" role="region" ${label('boardView.reviewApp.gameStatus', 'aria-label')}></div>
   <main class="stage" id="stage">
-    <section class="board-col" aria-label="Board">
+    <section class="board-col" ${label('boardView.reviewApp.board', 'aria-label')}>
       <div class="pbar pbar-top" id="pbarTop"></div>
       <div class="boardwrap" id="boardwrap">
         <div class="evalbar" id="evalbar"></div>
@@ -77,8 +90,8 @@ const SHELL = `
         <div class="strip" id="strip"></div>
       </div>
     </section>
-    <aside class="pinned-col" id="pinnedBoard" aria-label="Pinned comparison board" hidden></aside>
-    <aside class="rail" aria-label="Review">
+    <aside class="pinned-col" id="pinnedBoard" ${label('boardView.reviewApp.pinnedComparisonBoard', 'aria-label')} hidden></aside>
+    <aside class="rail" ${label('nav.review', 'aria-label')}>
       <div id="openingHeader"></div>
       <div id="openingExplorer"></div>
       <div class="session-host" id="sessionBar"></div>
@@ -156,7 +169,7 @@ export class ReviewApp {
       };
       void connectReviewBookmarks(store, (error) => {
         console.warn('Saved positions: archive unavailable', error);
-        this.ctl.toast('Could not save positions to the archive');
+        this.ctl.toast(tr('boardView.reviewApp.couldNotSavePositionsToThe'));
       });
     }
     if (source.listDecisionJournal && source.saveDecisionEntry && source.deleteDecisionEntry) {
@@ -205,7 +218,7 @@ export class ReviewApp {
         clear: () => this.ctl.clearCoachChat(),
         playLine: (fen, line, label) => this.ctl.playCoachLine(fen, line, label),
       },
-      { scope: 'position', box: 'review', placeholder: 'Ask about this move or the whole game, e.g. “Where did the game turn?”' },
+      { scope: 'position', box: 'review', placeholder: tr('boardView.reviewApp.askAboutThisMoveOrThe') },
     );
     this.summary = new SummaryView(this.$('summary'), ctl);
     this.bookmarks = new ReviewBookmarks(
@@ -235,7 +248,7 @@ export class ReviewApp {
 
     this.bindEvents();
     this.store.subscribe((s) => this.render(s));
-    onLocaleChange(() => this.render(this.store.state));
+    bindLabels(this.host, () => this.render(this.store.state));
     this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(this.host);
     this.onResize();
@@ -493,17 +506,17 @@ export class ReviewApp {
       const ev = this.infinite ? this.live.evaluation : s.explore.evaluation;
       const best = ev?.lines[0];
       const score = best ? formatScore(toWhitePov(best.score, s.explore.fen.split(' ')[1] === 'w' ? 'w' : 'b')) : '';
-      const depth = ev?.depth ? `Depth ${ev.depth}` : this.live.running ? 'Searching…' : this.infinite ? 'Finished' : '';
-      const status = this.live.error ? 'Engine unavailable' : [score, depth].filter(Boolean).join(' · ');
-      return `<span class="an-chip" title="${escapeHtml(this.live.error || 'Local analysis of the current position')}">
+      const depth = ev?.depth ? tr('boardView.reviewApp.depth', { value: ev.depth }) : this.live.running ? tr('boardView.reviewApp.searching') : this.infinite ? tr('boardView.reviewApp.finished') : '';
+      const status = this.live.error ? tr('boardView.reviewApp.engineUnavailable') : [score, depth].filter(Boolean).join(' · ');
+      return `<span class="an-chip" title="${escapeHtml(this.live.error || tr('boardView.reviewApp.localAnalysisOfTheCurrentPosition'))}">
         <span>${escapeHtml(status)}</span>
-        <button class="an-deepen" data-action="toggleInfinite" aria-pressed="${this.infinite}">${this.infinite ? 'Stop' : '∞ Infinite'}</button>
+        <button class="an-deepen" data-action="toggleInfinite" aria-pressed="${this.infinite}">${this.infinite ? tr('insights.stop') : tr('boardView.reviewApp.infinite')}</button>
       </span>`;
     }
     const preview = visiblePreview(s);
     if (s.guess) return '';
     if (preview) {
-      return `<span class="an-chip"><span class="an-source is-active">${preview.label}</span><span>Depth ${preview.evaluation.depth}</span><button class="an-deepen" data-action="previewLine">${icons.play(12)}<span>Show line</span></button></span>`;
+      return `<span class="an-chip"><span class="an-source is-active">${preview.label}</span><span>${tr('boardView.reviewApp.depth', { value: preview.evaluation.depth })}</span><button class="an-deepen" data-action="previewLine">${icons.play(12)}<span>${tr('boardView.reviewApp.showLine')}</span></button></span>`;
     }
     if (!s.bundle || !hasEngineAnalysis(s.bundle)) return '';
     const sum = analysisSummary(
@@ -516,16 +529,16 @@ export class ReviewApp {
     const marker = cloudMarkerAt(s.bundle.positions, s.ply);
     const cloud = `<span class="an-source${marker.active ? ' is-active' : ''}" title="${escapeHtml(marker.title)}" aria-hidden="${!marker.active}">${escapeHtml(marker.label)}</span>`;
     const stop = sum.busy
-      ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="Stop the analysis" title="Stop the analysis">${icons.close(12)}</button>`
+      ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="${tr('boardView.reviewApp.stopTheAnalysis')}" title="${tr('boardView.reviewApp.stopTheAnalysis')}">${icons.close(12)}</button>`
       : sum.resumable
-        ? `<button class="an-stop" data-action="recompute" aria-label="Continue the analysis" title="Continue the analysis">${icons.play(11)}</button>`
+        ? `<button class="an-stop" data-action="recompute" aria-label="${tr('boardView.reviewApp.continueTheAnalysis')}" title="${tr('boardView.reviewApp.continueTheAnalysis')}">${icons.play(11)}</button>`
         : '';
     const deepen =
       sum.deepenTo != null
-        ? `<button class="an-deepen" data-action="deepen" aria-label="Deepen the analysis to depth ${sum.deepenTo}" title="Run the engine deeper, to depth ${sum.deepenTo}. Only the missing passes run, and the grades refine in place.">${icons.chevronUp(12)}<span>Deepen<span class="an-deepen-to"> to ${sum.deepenTo}</span></span></button>`
+        ? `<button class="an-deepen" data-action="deepen" aria-label="${tr('boardView.reviewApp.deepenTheAnalysisToDepth', { value: sum.deepenTo })}" title="${tr('boardView.reviewApp.runTheEngineDeeperToDepth', { value: sum.deepenTo })}">${icons.chevronUp(12)}<span>${tr('boardView.reviewApp.deepen')}<span class="an-deepen-to"> ${tr('boardView.reviewApp.to', { value: sum.deepenTo })}</span></span></button>`
         : '';
     const pct = s.analysis && s.analysis.index != null && s.analysis.total > 0 ? Math.round(((s.analysis.index + 1) / s.analysis.total) * 100) : 0;
-    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="Engine depth reached for this review. Deeper passes refine the grades in place.">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text">${escapeHtml(sum.text)}</span>${deepen}${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
+    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="${tr('boardView.reviewApp.engineDepthReachedForThisReview')}">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text">${escapeHtml(sum.text)}</span>${deepen}${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
   }
 
   private renderTop(s: AppState): void {
@@ -534,40 +547,40 @@ export class ReviewApp {
     const spoiler = isSpoilerHidden(s);
     const acc = !spoiler && s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
     const tc = g?.time_control;
-    const tcText = tc ? [describeTimeControl(tc) || tc.raw, tc.speed ?? ''].filter(Boolean).join(' ') : '';
-    const resText = spoiler ? 'Spoiler-free' : (g?.termination && g.result !== '*' ? `${g.result} ${g.termination.toLowerCase()}` : (g?.result ?? ''));
+    const tcText = tc ? [describeTimeControl(tc) || tc.raw, speedLabel(tc.speed)].filter(Boolean).join(' ') : '';
+    const resText = spoiler ? tr('boardView.reviewApp.spoilerFree') : (g?.termination && g.result !== '*' ? `${g.result} ${terminationLabel(g.termination)}` : (g?.result ?? ''));
     const sub = g ? [tcText, resText].filter(Boolean).join(' \u00b7 ') : '';
     const adj = (c: 'white' | 'black') => {
       const a = acc?.adjusted?.[c].overall;
       const o = acc?.report[c].overall;
-      return a != null && o != null && Math.abs(a - o) >= 0.05 ? `<small class="acc-adj-chip" title="Adjusted after your retried moves">\u2192 ${fmtAcc(a)}</small>` : '';
+      return a != null && o != null && Math.abs(a - o) >= 0.05 ? `<small class="acc-adj-chip" title="${tr('boardView.reviewApp.adjustedAfterYourRetriedMoves')}">→ ${fmtAcc(a)}</small>` : '';
     };
     const accChip = acc && !s.explore
-      ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(`Accuracy (${s.settings.accuracy_method === 'lichess' ? 'Lichess formula' : 'chess.com-style estimate'}). Open the summary.`)}" aria-label="Accuracy: White ${fmtAcc(acc.report.white.overall)}, Black ${fmtAcc(acc.report.black.overall)}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b>${adj('white')}<i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b>${adj('black')}</button>`
+      ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(tr('boardView.reviewApp.accuracyOpenTheSummary', { value: s.settings.accuracy_method === 'lichess' ? tr('insights.lichessFormula') : tr('insights.chessComStyleEstimate') }))}" aria-label="${tr('boardView.reviewApp.accuracyWhiteBlack', { value: fmtAcc(acc.report.white.overall), value2: fmtAcc(acc.report.black.overall) })}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b>${adj('white')}<i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b>${adj('black')}</button>`
       : '';
     const html = `
       <div class="tb-left">
         ${review
-          ? `<button class="icon-btn" data-action="backSummary" aria-label="Back to the summary" title="Summary">${icons.back(20)}</button>`
-          : `<button class="icon-btn" data-action="openLibrary" aria-label="Back to the library" title="Library">${icons.back(20)}</button>`}
+          ? `<button class="icon-btn" data-action="backSummary" aria-label="${tr('boardView.reviewApp.backToTheSummary')}" title="${tr('boardView.reviewApp.summary')}">${icons.back(20)}</button>`
+          : `<button class="icon-btn" data-action="openLibrary" aria-label="${tr('boardView.reviewApp.backToTheLibrary')}" title="${tr('nav.library')}">${icons.back(20)}</button>`}
         <div class="tb-game">
-          <span class="tb-title">${g ? `${escapeHtml(g.white.name)} <span class="vs">vs</span> ${escapeHtml(g.black.name)}` : s.loadError ? 'Game unavailable' : 'Opening the game'}</span>
+          <span class="tb-title">${g ? `${escapeHtml(g.white.name)} <span class="vs">${tr('boardView.reviewApp.vs')}</span> ${escapeHtml(g.black.name)}` : s.loadError ? tr('boardView.reviewApp.gameUnavailable') : tr('boardView.reviewApp.openingTheGame')}</span>
           <span class="tb-sub">${escapeHtml(sub)}</span>
         </div>
       </div>
       <div class="tb-mid">${review ? accChip : ''}${spoiler ? '' : this.analysisChip(s)}</div>
       <div class="tb-right">
         <div class="tb-secondary">
-        ${review ? `<button class="icon-btn${s.pinnedBoard ? ' is-on' : ''}" data-action="${s.pinnedBoard ? 'unpinBoard' : 'pinBoard'}" aria-pressed="${!!s.pinnedBoard}" aria-label="${s.pinnedBoard ? 'Unpin comparison board' : 'Pin comparison board'}" title="${s.pinnedBoard ? 'Unpin board' : 'Pin board'}">${icons.pin(20)}</button>` : ''}
-        <button class="icon-btn${s.spoilerFree ? ' is-on' : ''}" data-action="${spoiler ? 'revealSpoilerFree' : 'startSpoilerFree'}" aria-pressed="${!!s.spoilerFree}" aria-label="${spoiler ? 'Reveal game' : 'Replay without spoilers'}" title="${spoiler ? 'Reveal game' : 'Replay without spoilers'}"${s.bundle ? '' : ' disabled'}>${icons.eyeOff(20)}</button>
-        <button class="icon-btn" data-action="openExportPgn" aria-label="Export annotated PGN" title="Export annotated PGN"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.download(20)}</button>
-        <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="Read aloud" title="Read the coach aloud">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
-        <button class="icon-btn" data-action="openBookmarks" aria-label="Saved positions" title="Saved positions"${s.bundle ? '' : ' disabled'}>${icons.star(20)}</button>
-        <button class="icon-btn" data-action="openAnalysis" aria-label="Open this position in the analysis board" title="Open in analysis board"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.analysis(20)}</button>
+        ${review ? `<button class="icon-btn${s.pinnedBoard ? ' is-on' : ''}" data-action="${s.pinnedBoard ? 'unpinBoard' : 'pinBoard'}" aria-pressed="${!!s.pinnedBoard}" aria-label="${s.pinnedBoard ? tr('boardView.reviewApp.unpinComparisonBoard') : tr('boardView.reviewApp.pinComparisonBoard')}" title="${s.pinnedBoard ? tr('boardView.reviewApp.unpinBoard') : tr('boardView.reviewApp.pinBoard')}">${icons.pin(20)}</button>` : ''}
+        <button class="icon-btn${s.spoilerFree ? ' is-on' : ''}" data-action="${spoiler ? 'revealSpoilerFree' : 'startSpoilerFree'}" aria-pressed="${!!s.spoilerFree}" aria-label="${spoiler ? tr('boardView.reviewApp.revealGame') : tr('summary.replayWithoutSpoilers')}" title="${spoiler ? tr('boardView.reviewApp.revealGame') : tr('summary.replayWithoutSpoilers')}"${s.bundle ? '' : ' disabled'}>${icons.eyeOff(20)}</button>
+        <button class="icon-btn" data-action="openExportPgn" aria-label="${tr('summary.exportAnnotatedPGN')}" title="${tr('summary.exportAnnotatedPGN')}"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.download(20)}</button>
+        <button class="icon-btn${s.settings.voice ? ' is-on' : ''}" data-action="voice" aria-pressed="${s.settings.voice}" aria-label="${tr('voiceSettings.readAloud')}" title="${tr('boardView.reviewApp.readTheCoachAloud')}">${s.settings.voice ? icons.speaker(20) : icons.speakerOff(20)}</button>
+        <button class="icon-btn" data-action="openBookmarks" aria-label="${tr('boardView.reviewApp.savedPositions')}" title="${tr('boardView.reviewApp.savedPositions')}"${s.bundle ? '' : ' disabled'}>${icons.star(20)}</button>
+        <button class="icon-btn" data-action="openAnalysis" aria-label="${tr('boardView.reviewApp.openThisPositionInTheAnalysis')}" title="${tr('boardView.reviewApp.openInAnalysisBoard')}"${s.bundle && !spoiler ? '' : ' disabled'}>${icons.analysis(20)}</button>
         </div>
         ${this.topMenu(s, review, spoiler)}
-        <button class="icon-btn" data-action="openSettings" aria-label="Review settings" title="Review settings">${icons.gear(20)}</button>
-        <button class="icon-btn tb-close" data-action="closeGame" aria-label="Close this game" title="Close this game">${icons.close(18)}</button>
+        <button class="icon-btn" data-action="openSettings" aria-label="${tr('settings.reviewSettings')}" title="${tr('settings.reviewSettings')}">${icons.gear(20)}</button>
+        <button class="icon-btn tb-close" data-action="closeGame" aria-label="${tr('boardView.reviewApp.closeThisGame')}" title="${tr('boardView.reviewApp.closeThisGame')}">${icons.close(18)}</button>
       </div>`;
     if (html !== this.lastTop) {
       this.lastTop = html;
@@ -580,14 +593,14 @@ export class ReviewApp {
     const item = (action: string, icon: string, label: string, pressed: boolean, disabled = false) =>
       `<button class="tm-item" role="menuitem" data-action="${action}" aria-pressed="${pressed}"${disabled ? ' disabled' : ''}><span class="tm-ico">${icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(label)}</span></span></button>`;
     const items = [
-      review ? item(s.pinnedBoard ? 'unpinBoard' : 'pinBoard', icons.pin(16), s.pinnedBoard ? 'Unpin board' : 'Pin board', !!s.pinnedBoard) : '',
-      item(spoiler ? 'revealSpoilerFree' : 'startSpoilerFree', icons.eyeOff(16), spoiler ? 'Reveal game' : 'Replay without spoilers', !!s.spoilerFree, !s.bundle),
-      item('openExportPgn', icons.download(16), 'Export annotated PGN', false, !s.bundle || spoiler),
-      item('voice', s.settings.voice ? icons.speaker(16) : icons.speakerOff(16), 'Read the coach aloud', s.settings.voice),
-      item('openBookmarks', icons.star(16), 'Saved positions', false, !s.bundle),
-      item('openAnalysis', icons.analysis(16), 'Open in analysis board', false, !s.bundle || spoiler),
+      review ? item(s.pinnedBoard ? 'unpinBoard' : 'pinBoard', icons.pin(16), s.pinnedBoard ? tr('boardView.reviewApp.unpinBoard') : tr('boardView.reviewApp.pinBoard'), !!s.pinnedBoard) : '',
+      item(spoiler ? 'revealSpoilerFree' : 'startSpoilerFree', icons.eyeOff(16), spoiler ? tr('boardView.reviewApp.revealGame') : tr('summary.replayWithoutSpoilers'), !!s.spoilerFree, !s.bundle),
+      item('openExportPgn', icons.download(16), tr('summary.exportAnnotatedPGN'), false, !s.bundle || spoiler),
+      item('voice', s.settings.voice ? icons.speaker(16) : icons.speakerOff(16), tr('boardView.reviewApp.readTheCoachAloud'), s.settings.voice),
+      item('openBookmarks', icons.star(16), tr('boardView.reviewApp.savedPositions'), false, !s.bundle),
+      item('openAnalysis', icons.analysis(16), tr('boardView.reviewApp.openInAnalysisBoard'), false, !s.bundle || spoiler),
     ].join('');
-    return `<details class="tools-more tb-more"><summary class="icon-btn" aria-label="More" title="More">${icons.more(20)}</summary><div class="tm-menu" role="menu">${items}</div></details>`;
+    return `<details class="tools-more tb-more"><summary class="icon-btn" aria-label="${tr('coach.more')}" title="${tr('coach.more')}">${icons.more(20)}</summary><div class="tm-menu" role="menu">${items}</div></details>`;
   }
 
   private renderSettings(s: AppState): void {
@@ -702,7 +715,7 @@ export class ReviewApp {
         if (!s.bundle) break;
         const challenge = conversionChallengeFromBundle(s.bundle, Number(d['ply']));
         if (!challenge) {
-          ctl.toast('Could not extract that conversion position.');
+          ctl.toast(tr('boardView.reviewApp.couldNotExtractThatConversionPosition'));
           break;
         }
         ctl.stopAutoplay();
@@ -728,7 +741,7 @@ export class ReviewApp {
         const attempt = s.retry?.solvedWith ?? s.retry?.lastWrong;
         const lines = reviewLines(p, pos, plyPosition(s, p.ply + 1) ?? undefined, attempt);
         if (lines.length) openLineStudy({ fen: pos.fen_before, orientation: orientation(s), lines });
-        else ctl.toast('No legal continuation available.');
+        else ctl.toast(tr('boardView.reviewApp.noLegalContinuationAvailable'));
         break;
       }
       case 'goto':
@@ -780,7 +793,7 @@ export class ReviewApp {
         this.bookmarks.open(s.screen === 'review' ? {
           gameId: game.id,
           ply: s.ply,
-          position: s.ply === 0 ? 'Start position' : `Ply ${s.ply} · ${game.moves[s.ply - 1]?.san ?? ''}`,
+          position: s.ply === 0 ? tr('summary.startPosition') : tr('boardView.reviewApp.ply', { value: s.ply, value2: game.moves[s.ply - 1]?.san ?? '' }),
           game: `${game.white.name} – ${game.black.name}`,
         } : null);
         break;
@@ -818,7 +831,7 @@ export class ReviewApp {
       case 'saveExploreBranch': {
         const game = s.bundle?.game;
         if (!game || !s.explore || s.explore.history.length < 2) break;
-        const suggested = s.explore.feedback?.san ? `After ${s.explore.feedback.san}` : `Branch from ply ${s.explore.from}`;
+        const suggested = s.explore.feedback?.san ? tr('boardView.reviewApp.after', { value: s.explore.feedback.san }) : tr('boardView.reviewApp.branchFromPly', { value: s.explore.from });
         const branch = createBranchFromExplore(suggested, s.explore.history);
         if (!branch) break;
         const fromPly = s.explore.from;
@@ -826,7 +839,7 @@ export class ReviewApp {
           {
             gameId: game.id,
             ply: fromPly,
-            position: fromPly === 0 ? 'Start position' : `Ply ${fromPly} · ${game.moves[fromPly - 1]?.san ?? ''}`,
+            position: fromPly === 0 ? tr('summary.startPosition') : tr('boardView.reviewApp.ply', { value: fromPly, value2: game.moves[fromPly - 1]?.san ?? '' }),
             game: `${game.white.name} – ${game.black.name}`,
           },
           { nameSuggested: branch.name, branch },

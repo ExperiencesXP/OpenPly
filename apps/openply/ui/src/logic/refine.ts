@@ -1,4 +1,4 @@
-import { t } from '../i18n';
+import { t as tr } from '../i18n';
 import type { AnalysisProgress } from '../data/appTypes';
 import type { EvaluationSource, GameAnalysis, PlyPosition } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
@@ -56,22 +56,22 @@ export function cloudMarkerAt(
   if (source === 'lichess') {
     return {
       active: true,
-      label: depth > 0 ? `Cloud d${depth} (Lichess)` : 'Cloud (Lichess)',
-      title: depth > 0 ? `Lichess cloud evaluation · real depth ${depth}` : 'Lichess cloud evaluation · depth unknown',
+      label: depth > 0 ? tr('boardView.refine.cloudDLichess', { value: depth }) : tr('boardView.refine.cloudLichess'),
+      title: depth > 0 ? tr('boardView.refine.lichessCloudEvaluationRealDepth', { value: depth }) : tr('boardView.refine.lichessCloudEvaluationDepthUnknown'),
     };
   }
   if (source === 'cdb') {
     return {
       active: true,
-      label: depth > 0 ? `CDB d${depth}` : 'CDB',
-      title: depth > 0 ? `chessdb.cn evaluation · real depth ${depth}` : 'chessdb.cn evaluation · depth unknown',
+      label: depth > 0 ? tr('boardView.refine.cdbD', { value: depth }) : 'CDB',
+      title: depth > 0 ? tr('boardView.refine.cdbDepth', { depth }) : tr('boardView.refine.cdbUnknown'),
     };
   }
   if (source === 'cloud') {
     return {
       active: true,
-      label: depth > 0 ? `Cloud d${depth}` : 'Cloud',
-      title: depth > 0 ? `Cloud evaluation · real depth ${depth}` : 'Cloud evaluation · depth unknown',
+      label: depth > 0 ? tr('boardView.refine.cloudD', { value: depth }) : tr('settings.cloud'),
+      title: depth > 0 ? tr('boardView.refine.cloudEvaluationRealDepth', { value: depth }) : tr('boardView.refine.cloudEvaluationDepthUnknown'),
     };
   }
   return { active: false, label: '', title: '' };
@@ -83,7 +83,7 @@ export const PASS_COUNT = 3;
 /** Which pass the event is in, as "2 of 2": the rung out of the rungs up to the request's target. */
 export function passLabel(p: Pick<AnalysisProgress, 'pass' | 'passes'>): string {
   const count = p.passes && p.passes > 0 ? p.passes : PASS_COUNT;
-  return t('boardView.analysisPending.pass', { pass: Math.min(count, p.pass + 1), total: count });
+  return tr('boardView.analysisPending.pass', { pass: Math.min(count, p.pass + 1), total: count });
 }
 
 /** Stored depth, not the backend's depth-18 `complete` flag, decides whether a deeper pass remains. */
@@ -135,23 +135,23 @@ export function analysisSummary(
 ): AnalysisSummary {
   const busy = (text: string): AnalysisSummary => ({ text, busy: true, tone: 'busy', resumable: false, deepenTo: null });
   if (live && (live.status === 'queued' || live.status === 'running')) {
-    if (live.status === 'queued') return busy(`Queued · pass ${passLabel(live)}`);
+    if (live.status === 'queued') return busy(tr('boardView.refine.queuedPass', { value: passLabel(live) }));
     const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
-    return busy(`Refining · pass ${passLabel(live)} · depth ${live.depth || '…'} · ${pct}%`);
+    return busy(tr('boardView.refine.refiningPassDepth', { value: passLabel(live), value2: live.depth || '…', value3: pct }));
   }
   // A pass-level partial event means the next pass up to the target is still queued or starting,
   // even when the grader calls the depth-18 stored analysis "complete".
-  if (live?.status === 'partial') return busy(`Refining · pass ${passLabel(live)} · depth ${live.depth || '…'}`);
+  if (live?.status === 'partial') return busy(tr('boardView.refine.refiningPassDepthMore', { value: passLabel(live), value2: live.depth || '…' }));
   const deepenTo = stored && needsRefinement(stored, maximum) ? maximum : null;
   // A stopped job stays visible even when a usable stored review remains on screen.
   if ((live?.status === 'failed' || live?.status === 'cancelled') && stored) {
-    const why = live.status === 'failed' ? 'Analysis failed' : 'Analysis stopped';
-    return { text: `${why} at depth ${stored.depth}`, busy: false, tone: 'warn', resumable: stored.depth < target, deepenTo };
+    const why = live.status === 'failed' ? tr('boardView.refine.analysisFailed') : tr('boardView.refine.analysisStopped');
+    return { text: tr('boardView.refine.atDepth', { value: why, value2: stored.depth }), busy: false, tone: 'warn', resumable: stored.depth < target, deepenTo };
   }
-  if (live?.status === 'failed') return { text: 'Analysis failed', busy: false, tone: 'warn', resumable: false, deepenTo: null };
-  if (live?.status === 'cancelled') return { text: 'Analysis stopped', busy: false, tone: 'warn', resumable: false, deepenTo: null };
-  if (stored?.status === 'partial') return { text: `Depth ${stored.depth} so far`, busy: false, tone: 'idle', resumable: false, deepenTo };
-  if (stored && deepenTo != null) return { text: `Depth ${stored.depth}`, busy: false, tone: 'idle', resumable: false, deepenTo };
-  if (stored) return { text: stored.depth > 0 ? `Complete · depth ${stored.depth}` : 'Analysed', busy: false, tone: 'done', resumable: false, deepenTo: null };
+  if (live?.status === 'failed') return { text: tr('boardView.refine.analysisFailed'), busy: false, tone: 'warn', resumable: false, deepenTo: null };
+  if (live?.status === 'cancelled') return { text: tr('boardView.refine.analysisStopped'), busy: false, tone: 'warn', resumable: false, deepenTo: null };
+  if (stored?.status === 'partial') return { text: tr('boardView.refine.depthSoFar', { value: stored.depth }), busy: false, tone: 'idle', resumable: false, deepenTo };
+  if (stored && deepenTo != null) return { text: tr('boardView.reviewApp.depth', { value: stored.depth }), busy: false, tone: 'idle', resumable: false, deepenTo };
+  if (stored) return { text: stored.depth > 0 ? tr('boardView.refine.completeDepth', { value: stored.depth }) : tr('insights.analysed'), busy: false, tone: 'done', resumable: false, deepenTo: null };
   return { text: '', busy: false, tone: 'idle', resumable: false, deepenTo: null };
 }
