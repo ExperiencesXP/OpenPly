@@ -271,7 +271,7 @@ export class ClockStrip extends Chart {
     };
     const legend = small
       ? ''
-      : `<g class="c-legend"><circle cx="${w - 182}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 175}" y="13">${tr('summary.white')}</text><circle cx="${w - 116}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 109}" y="13">${tr('summary.black')}</text><line x1="${w - 56}" x2="${w - 44}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 40}" y="13">${tr('summary.evenPace')}</text></g>`;
+      : `<g class="c-legend"><circle cx="${w - 200}" cy="10" r="3.2" class="c-dot-w"/><text x="${w - 193}" y="14">${tr('summary.white')}</text><circle cx="${w - 128}" cy="10" r="3.2" class="c-dot-b"/><text x="${w - 121}" y="14">${tr('summary.black')}</text><line x1="${w - 68}" x2="${w - 56}" y1="10" y2="10" class="c-pace-key"/><text x="${w - 52}" y="14">${tr('summary.evenPace')}</text></g>`;
     const labels = small
       ? ''
       : `<text class="c-axis" x="6" y="${(pad + 9).toFixed(0)}">${formatClock(init)}</text><text class="c-axis" x="6" y="${h - 4}">0:00</text>`;

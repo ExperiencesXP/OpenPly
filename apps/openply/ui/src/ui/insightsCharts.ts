@@ -252,7 +252,7 @@ export function drawSkillRadar(axes: RadarAxisInput[], cohortLabel?: string | nu
       const cos = Math.cos(ang);
       const anchor = Math.abs(cos) < 0.2 ? 'middle' : cos > 0 ? 'start' : 'end';
       const valText = a.score != null ? `${Math.round(a.score)}` : '\u2013';
-      return `<text class="dna-lbl" x="${lx.toFixed(1)}" y="${(ly - 2).toFixed(1)}" text-anchor="${anchor}">${esc(a.label)}</text><text class="dna-val" x="${lx.toFixed(1)}" y="${(ly + 11).toFixed(1)}" text-anchor="${anchor}">${valText}</text>`;
+      return `<text class="dna-lbl" x="${lx.toFixed(1)}" y="${(ly - 4).toFixed(1)}" text-anchor="${anchor}">${esc(a.label)}</text><text class="dna-val" x="${lx.toFixed(1)}" y="${(ly + 13).toFixed(1)}" text-anchor="${anchor}">${valText}</text>`;
     })
     .join('');
 

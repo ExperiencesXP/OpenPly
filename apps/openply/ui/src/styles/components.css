@@ -326,7 +326,7 @@
 .c-axis,
 .c-legend text {
   fill: rgba(255, 255, 255, 0.72);
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-family: var(--font-ui);
   font-weight: 600;
   /* A halo in the strip's own colour keeps labels legible where a line passes behind them. */
@@ -594,7 +594,7 @@
   border-radius: 4px;
   padding: 0 4px;
   margin: 0 1px;
-  font-size: 0.95em;
+  font-size: max(var(--fs-2xs), 0.95em);
 }
 .coach-actions {
   flex: none;
@@ -1435,7 +1435,7 @@
   position: absolute;
   right: 88%;
   top: 0;
-  font-size: clamp(10px, calc(var(--board) / 42), 16px);
+  font-size: clamp(var(--fs-2xs), calc(var(--board) / 42), 16px);
   box-shadow: 0 0 0 1px white;
 }
 .tricky-line {

@@ -52,8 +52,25 @@
   padding: 0 var(--sp-6) var(--sp-3);
   flex: none;
 }
-.lib-filters {
+.lib-primary {
   display: contents;
+}
+.lib-filters {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-basis: 100%;
+}
+.lib-tools.is-open .lib-filters {
+  display: flex;
+}
+/* Open filters must not push the game list out of a short window: they scroll instead. */
+.lib-tools.is-open {
+  max-height: 55%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block-start: 3px;
 }
 .lib-collections {
   display: inline-flex;
@@ -66,8 +83,8 @@
   max-width: 13rem;
   text-overflow: ellipsis;
 }
-.lib-filter-btn {
-  display: none;
+.lib-filter-btn[aria-expanded='true'] {
+  background: var(--accent-soft);
 }
 .lib-filter-btn .badge-n {
   display: inline-grid;
@@ -81,7 +98,8 @@
   font-size: var(--fs-2xs);
   font-weight: var(--fw-bold);
 }
-.lib-filter-btn .badge-n[hidden] {
+.lib-filter-btn .badge-n[hidden],
+.lib-filter-btn .badge-narrow {
   display: none;
 }
 .search {
@@ -113,10 +131,6 @@
 .eco input::placeholder {
   text-transform: none;
 }
-.sel-sort {
-  margin-left: auto;
-}
-
 .lib-active {
   display: flex;
   flex-wrap: wrap;
@@ -273,7 +287,7 @@
   padding-bottom: 3px;
 }
 .lr-owner-marker {
-  font-size: 9px;
+  font-size: var(--fs-2xs);
   font-weight: 400;
   line-height: 1.1;
   letter-spacing: 0;
@@ -629,25 +643,24 @@
   .lib-tools {
     padding: 0 var(--sp-4) var(--sp-2);
   }
-  .lib-filter-btn {
-    display: inline-flex;
-  }
-  .lib-filters {
+  .lib-primary {
     display: none;
     flex-wrap: wrap;
     gap: var(--sp-2);
     flex-basis: 100%;
-    order: 5;
   }
-  .lib-tools.is-open .lib-filters {
+  .lib-tools.is-open .lib-primary {
     display: flex;
+  }
+  .lib-filter-btn .badge-wide {
+    display: none;
+  }
+  .lib-filter-btn .badge-narrow:not([hidden]) {
+    display: inline-grid;
   }
   .search {
     max-width: none;
     flex: 1 1 160px;
-  }
-  .sel-sort {
-    margin-left: 0;
   }
   .lib-active {
     padding: 0 var(--sp-4) var(--sp-2);
@@ -656,6 +669,30 @@
     margin: 0 var(--sp-3) var(--sp-3);
     border-radius: 10px;
     --lib-cols: 70px minmax(90px, 1.4fr) minmax(30px, 1.2fr) 80px 56px 168px 44px;
+  }
+}
+
+/* Narrowest windows: the accuracy moves under the result, so names and status keep the width. */
+@container (max-width: 460px) {
+  .is-compact .lib-row {
+    grid-template-columns: 68px minmax(0, 1fr) 40px;
+    grid-template-areas:
+      'res who actions'
+      'res meta actions'
+      'acc st actions';
+    column-gap: var(--sp-2);
+  }
+  .is-compact .lr-res {
+    justify-self: center;
+    align-self: center;
+    margin-top: 0;
+  }
+  .is-compact .lr-acc {
+    justify-content: center;
+    gap: 2px;
+  }
+  .is-compact .lr-acc span {
+    letter-spacing: 0;
   }
 }
 

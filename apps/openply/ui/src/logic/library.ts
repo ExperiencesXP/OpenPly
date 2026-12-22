@@ -90,6 +90,17 @@ export function activeFilterCount(f: LibraryFilters): number {
     (f.period !== 'all' ? 1 : 0);
 }
 
+/** The selects that stay on the toolbar; the rest wait behind "More filters". */
+export function isPrimaryFilter(key: keyof LibraryFilters): boolean {
+  return key === 'platform' || key === 'speed' || key === 'result';
+}
+
+/** Active filters whose control is out of sight while the panel is closed, for the button's badge. */
+export function hiddenFilterCount(f: LibraryFilters, primaryVisible: boolean): number {
+  const onToolbar = [f.player.trim(), ...(primaryVisible ? [f.platform, f.speed, f.result] : [])].filter(Boolean).length;
+  return activeFilterCount(f) - onToolbar;
+}
+
 export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
   const chips: { label: string; clear: string }[] = [];
   const sel = (k: (typeof LIBRARY_SELECTS)[number]['key']) => LIBRARY_SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';

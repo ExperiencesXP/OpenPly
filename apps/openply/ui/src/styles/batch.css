@@ -447,6 +447,9 @@
   .lb-actions .lb-btn:disabled {
     display: none;
   }
+  .lib-batch:not(.has-selection) .lb-btn {
+    padding-inline: var(--sp-2);
+  }
   .lib-batch.has-selection .lb-actions {
     width: 100%;
   }

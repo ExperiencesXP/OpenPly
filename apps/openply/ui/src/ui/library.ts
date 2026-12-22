@@ -14,7 +14,9 @@ import {
   formatLibraryCount,
   formatPlayed,
   formatTimeControl,
+  hiddenFilterCount,
   isPassDone,
+  isPrimaryFilter,
   needsMore,
   openingFromSubtitle,
   originLabel,
@@ -214,22 +216,25 @@ export class LibraryView {
       </section>
       <div class="lib-tools" id="libTools">
         <label class="search"><span class="sr-only" ${label('libraryView.library.searchPlayers')}></span>${icons.search(16)}<input type="search" id="libSearch" ${label('libraryView.library.searchPlayers', 'placeholder')} ${label('libraryView.library.searchPlayers', 'aria-label')} autocomplete="off" spellcheck="false" /></label>
-        <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libFilters">${icons.filter(14)}<span ${label('insights.filters')}></span><b class="badge-n" hidden></b></button>
+        <div class="lib-primary" id="libPrimary">
+          ${SELECTS.filter((s) => isPrimaryFilter(s.key)).map((s) => selectHtml(f, s)).join('')}
+        </div>
+        <label class="sel sel-sort"><span class="sr-only" ${label('libraryView.library.sort')}></span><select data-filter="sort" ${label('libraryView.library.sortGames', 'aria-label')}><option value="newest_first" ${label('libraryView.library.newestFirst')}></option><option value="oldest_first" ${label('libraryView.library.oldestFirst')}></option><option value="accuracy_first" ${label('libraryView.library.highestAccuracy')}></option><option value="rating_first" ${label('libraryView.library.highestRated')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+        <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libPrimary libFilters">${icons.filter(14)}<span ${label('libraryView.library.moreFilters')}></span><b class="badge-n badge-wide" hidden></b><b class="badge-n badge-narrow" hidden></b></button>
         <div class="lib-filters" id="libFilters">
-          ${SELECTS.map((s) => selectHtml(f, s)).join('')}
+          ${SELECTS.filter((s) => !isPrimaryFilter(s.key)).map((s) => selectHtml(f, s)).join('')}
           ${source.listLibraryTags ? `<label class="sel"><span class="sr-only" ${label('libraryView.library.gameTag')}></span><select data-filter="tag" ${label('libraryView.library.gameTag', 'aria-label')}><option value="" ${label('libraryView.library.anyTag')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>` : ''}
           <label class="eco"><span class="sr-only" ${label('libraryView.library.openingECOCode')}></span><input type="text" data-filter="eco" ${label('libraryView.library.ecoB01', 'placeholder')} maxlength="3" ${label('libraryView.library.openingECOCode', 'aria-label')} autocomplete="off" spellcheck="false" /></label>
           <button class="tgl" data-action="toggleFav" aria-pressed="false">${icons.star(14)}<span ${label('libraryView.library.favourites')}></span></button>
           <label class="sel"><span class="sr-only" ${label('libraryView.library.analysisStatus')}></span><select id="libAnalysisFilter" ${label('libraryView.library.analysisStatus', 'aria-label')}><option value="" ${label('libraryView.library.anyAnalysisStatus')}></option><option value="analysed" ${label('insights.analysed')}></option><option value="unanalysed" ${label('libraryView.library.unanalysed')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
           <button class="tgl" data-action="togglePractice" aria-pressed="false" ${label('libraryView.library.showOnlyPracticeAndPlayOut', 'title')}>${icons.swords(14)}<span ${label('libraryView.library.practice')}></span></button>
-        </div>
         ${source.listLibraryCollections && source.saveLibraryCollection ? `
           <div class="lib-collections">
             <label class="sel"><span class="sr-only" ${label('libraryView.library.savedFilters')}></span><select id="libCollections" ${label('libraryView.library.savedFilters', 'aria-label')}><option value="" ${label('libraryView.library.savedFilters')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
             <button type="button" class="chip-btn" data-action="openSaveCollection" ${label('libraryView.library.saveFilters')}></button>
             <button type="button" class="chip-btn" data-action="deleteCollection" ${label('libraryView.library.deleteSavedFilters', 'aria-label')} ${label('libraryView.library.deleteSavedFilters', 'title')} disabled>${icons.trash(14)}</button>
           </div>` : ''}
-        <label class="sel sel-sort"><span class="sr-only" ${label('libraryView.library.sort')}></span><select data-filter="sort" ${label('libraryView.library.sortGames', 'aria-label')}><option value="newest_first" ${label('libraryView.library.newestFirst')}></option><option value="oldest_first" ${label('libraryView.library.oldestFirst')}></option><option value="accuracy_first" ${label('libraryView.library.highestAccuracy')}></option><option value="rating_first" ${label('libraryView.library.highestRated')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
+        </div>
       </div>
       <div class="lib-active" id="libActive" hidden></div>
       <div class="lib-batch" id="libBatch" role="toolbar" ${label('libraryView.library.actionsForSelectedGames', 'aria-label')}></div>
@@ -323,6 +328,14 @@ export class LibraryView {
     dialog.addEventListener('cancel', (event) => {
       if (this.savingCollection) event.preventDefault();
     });
+    this.els.tools.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !this.filtersOpen) return;
+      // Closing the filters comes first: the same key press must not also drop the selection.
+      e.preventDefault();
+      e.stopPropagation();
+      this.setFiltersOpen(false);
+      this.els.tools.querySelector<HTMLElement>('[data-action="toggleFilters"]')?.focus();
+    });
     this.host.addEventListener('keydown', (e) => {
       // Escape drops the selection when focus is in the library's own controls.
       if (e.key === 'Escape' && this.selected.size > 0 && !(e.target instanceof HTMLInputElement && e.target.type === 'search')) this.clearSelection();
@@ -375,6 +388,12 @@ export class LibraryView {
 
   /* ------------------------------------------------------------------ filters */
 
+  private setFiltersOpen(open: boolean): void {
+    this.filtersOpen = open;
+    this.els.tools.classList.toggle('is-open', open);
+    this.els.tools.querySelector('[data-action="toggleFilters"]')?.setAttribute('aria-expanded', String(open));
+  }
+
   private setFilters(patch: Partial<LibraryFilters>, load = true): void {
     this.filters = { ...this.filters, ...patch };
     this.currentCollection = '';
@@ -393,9 +412,11 @@ export class LibraryView {
     const analysis = this.host.querySelector<HTMLSelectElement>('#libAnalysisFilter');
     if (analysis) analysis.value = f.analysed ? 'analysed' : f.unanalysed ? 'unanalysed' : '';
     this.host.querySelector('[data-action="togglePractice"]')?.setAttribute('aria-pressed', String(f.practice));
-    const n = activeFilterCount(f);
-    const badge = this.host.querySelector<HTMLElement>('.badge-n');
-    if (badge) {
+    // Which count shows follows the same container query that folds the primary filters away.
+    for (const [selector, primaryVisible] of [['.badge-wide', true], ['.badge-narrow', false]] as const) {
+      const badge = this.host.querySelector<HTMLElement>(selector);
+      if (!badge) continue;
+      const n = hiddenFilterCount(f, primaryVisible);
       badge.textContent = String(n);
       badge.hidden = n === 0;
     }
@@ -685,13 +706,13 @@ export class LibraryView {
     for (const node of this.nodes.values()) {
       const isStop = Number(node.dataset['index']) === this.focusIndex;
       hasStop ||= isStop;
-      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => {
+      node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-tag, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => {
         el.tabIndex = isStop ? 0 : -1;
       });
     }
     if (!hasStop) {
       const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => (el.tabIndex = 0));
+      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-tag, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -1003,12 +1024,7 @@ export class LibraryView {
     switch (el.dataset['action']) {
       case 'syncAccounts': void this.syncAccounts(); break;
       case 'goImport': this.deps.go({ name: 'import' }); break;
-      case 'toggleFilters': {
-        this.filtersOpen = !this.filtersOpen;
-        this.els.tools.classList.toggle('is-open', this.filtersOpen);
-        el.setAttribute('aria-expanded', String(this.filtersOpen));
-        break;
-      }
+      case 'toggleFilters': this.setFiltersOpen(!this.filtersOpen); break;
       case 'toggleFav': this.setFilters({ favourite: !this.filters.favourite }); break;
       case 'togglePractice': this.setFilters({ practice: !this.filters.practice }); break;
       case 'openSaveCollection': this.openSaveCollection(); break;
