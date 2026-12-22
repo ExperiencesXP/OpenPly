@@ -1,12 +1,14 @@
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use openply_core::archive::GameQuery;
-use openply_core::{Game, GameAnalysis, GameEvals, GameId};
+use openply_core::{BlunderCause, Game, GameAnalysis, GameEvals, GameId};
 use openply_puzzles::generate::{
-    NotAPuzzle, ShieldDrill, generate_from_analysis, puzzle_for_move, shield_drills,
+    NotAPuzzle, ShieldDrill, generate_for_cause, generate_from_analysis, order_for_training,
+    puzzle_for_move, shield_drills,
 };
 use openply_puzzles::model::{Puzzle, PuzzleQuery, PuzzleSource};
 use openply_puzzles::store::{
@@ -25,6 +27,19 @@ pub struct PuzzleGeneration {
     pub games: usize,
     pub generated: usize,
     pub inserted: usize,
+}
+
+/// The most puzzles one cause-targeted session is served.
+const CAUSE_TRAINING_LIMIT: usize = 200;
+
+/// Puzzles for one recorded blunder cause, and how much of the request could be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CauseTraining {
+    pub puzzles: Vec<Puzzle>,
+    /// Distinct games asked about.
+    pub games: usize,
+    /// Of those, games that are gone, not analysed, or have no owner.
+    pub unavailable: usize,
 }
 
 /// What "Add to training" did with one review move.
@@ -468,6 +483,54 @@ impl Backend {
             }
         }
         Ok(summaries.len())
+    }
+
+    /// "Train this" on a blunder-cause claim: the owner's puzzles from `game_ids` whose current
+    /// recorded cause is exactly `cause`, imported so attempts can be recorded. An unknown cause is
+    /// an error and no match is an empty list: neither widens to other mistakes.
+    pub fn cause_training(
+        &self,
+        cause: &str,
+        game_ids: &[String],
+    ) -> Result<CauseTraining, AppError> {
+        let cause: BlunderCause =
+            serde_json::from_value(serde_json::Value::String(cause.to_string()))
+                .map_err(|_| AppError::Invalid(format!("unknown blunder cause: {cause}")))?;
+        let ids: BTreeSet<&str> = game_ids.iter().map(String::as_str).collect();
+        let mut puzzles = Vec::new();
+        let mut unavailable = 0;
+        for id in &ids {
+            // Read as Review reads it: regraded under the current rules when it is older.
+            let loaded = self
+                .game(id)
+                .and_then(|game| self.analysis(id).map(|analysis| (game, analysis)));
+            let (game, analysis) = match loaded {
+                Ok(loaded) => loaded,
+                Err(AppError::GameNotFound(_) | AppError::NotAnalysed(_)) => {
+                    unavailable += 1;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if game.user_color.is_none() {
+                unavailable += 1;
+                continue;
+            }
+            let evals = {
+                let archive = self.archive();
+                let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
+                archive.get_evals(&game.id, Some(&analysis.profile.id))?
+            };
+            puzzles.extend(generate_for_cause(&game, &analysis, evals.as_ref(), cause));
+        }
+        order_for_training(&mut puzzles);
+        puzzles.truncate(CAUSE_TRAINING_LIMIT);
+        self.puzzles.import_puzzles(&puzzles)?;
+        Ok(CauseTraining {
+            puzzles,
+            games: ids.len(),
+            unavailable,
+        })
     }
 
     /// "Add to training": turn one reviewed move into a puzzle from its stored analysis. Any

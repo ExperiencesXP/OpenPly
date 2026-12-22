@@ -18,7 +18,7 @@ import {
 } from '../logic/insightsModel';
 import { formatPlayed } from '../logic/library';
 import type { Route } from '../logic/router';
-import { focusToday, type TrainingFocus } from '../logic/trainingToday';
+import { claimFocus, focusToday, type TrainingFocus } from '../logic/trainingToday';
 import type { LiveModel } from '../state/live';
 import { drawLineChart, nearestPoint, speedColor, type ChartDraw, type ChartPoint } from './insightsCharts';
 import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
@@ -677,11 +677,7 @@ export class InsightsView {
         break;
       case 'train-claim': {
         const claim = this.report?.claims.find((item) => item.id === el.dataset['id']);
-        if (claim) this.train({
-          title: claim.title, family: claim.family,
-          phase: claim.family === 'openings' ? 'opening' : claim.family === 'conversion' || claim.id.includes('endgame') ? 'endgame' : undefined,
-          gameIds: [...new Set([...claim.example_ids, ...claim.game_ids])],
-        });
+        if (claim) this.train(claimFocus(claim));
         break;
       }
       case 'train-opening': {

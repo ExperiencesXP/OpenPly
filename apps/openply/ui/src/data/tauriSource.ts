@@ -79,8 +79,9 @@ import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet, ShieldDrill,
-  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
 } from './puzzleTypes';
+import type { BlunderCause } from './types';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
@@ -449,6 +450,10 @@ export class TauriSource implements AppSource {
 
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration> {
     return call<PuzzleGeneration>('generate_puzzles', { include_opponent: includeOpponent });
+  }
+
+  causeTraining(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining> {
+    return call<CauseTraining>('cause_training_puzzles', { cause, game_ids: gameIds });
   }
 
   addTrainingPuzzle(gameId: string, ply: number): Promise<TrainingAdd> {

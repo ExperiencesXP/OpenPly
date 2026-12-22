@@ -1907,7 +1907,7 @@ impl Backend {
 
     // ---- internals ---------------------------------------------------------------------------
 
-    fn game(&self, id: &str) -> Result<Game, AppError> {
+    pub(crate) fn game(&self, id: &str) -> Result<Game, AppError> {
         let archive = lock(&self.archive);
         archive
             .get_game(&GameId(id.to_string()))?
@@ -1916,7 +1916,7 @@ impl Backend {
 
     /// The stored analysis, regraded first when it predates the current grading rules. Every
     /// review read (analysis, bundle, coach notes, summary line) goes through here.
-    fn analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
+    pub(crate) fn analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
         let stored = {
             let archive = lock(&self.archive);
             archive
@@ -4371,6 +4371,101 @@ pub(crate) mod tests {
             backend.add_training_puzzle("chesscom:none", 1),
             Err(AppError::GameNotFound(_))
         ));
+    }
+
+    /// Make both of White's moves in the fixture Blunders with different causes.
+    fn with_two_causes() -> (tempfile::TempDir, Backend, Game, GameAnalysis) {
+        let (dir, backend, game) = with_fixture_game();
+        let mut analysis = backend.get_analysis(game.id.as_str()).unwrap();
+        for (index, cause, best) in [
+            (0, BlunderCause::HungPiece, "e2e4"),
+            (2, BlunderCause::AllowedFork, "d2d4"),
+        ] {
+            let ply = &mut analysis.plies[index];
+            ply.class = MoveClass::Blunder;
+            ply.blunder_cause = Some(cause);
+            ply.best_uci = Some(best.to_string());
+            ply.best_pv = vec![best.to_string()];
+        }
+        lock(&backend.archive).put_analysis(&analysis).unwrap();
+        (dir, backend, game, analysis)
+    }
+
+    #[test]
+    fn cause_training_imports_and_serves_only_the_requested_cause() {
+        let (_dir, backend, game, _) = with_two_causes();
+        let ids = vec![game.id.as_str().to_string()];
+        let training = backend.cause_training("allowed_fork", &ids).unwrap();
+        assert_eq!((training.games, training.unavailable), (1, 0));
+        let plies: Vec<u16> = training
+            .puzzles
+            .iter()
+            .map(|puzzle| puzzle.origin.as_ref().unwrap().ply)
+            .collect();
+        assert_eq!(plies, [3]);
+        // Imported so an attempt can be recorded, and nothing else came with it.
+        assert_eq!(backend.puzzles.counts().unwrap().game, 1);
+        backend
+            .record_puzzle_attempt(training.puzzles[0].id.clone(), true, "today".into())
+            .unwrap();
+    }
+
+    #[test]
+    fn cause_training_follows_reanalysis() {
+        let (_dir, backend, game, mut analysis) = with_two_causes();
+        let ids = vec![game.id.as_str().to_string()];
+        let count = |cause: &str| backend.cause_training(cause, &ids).unwrap().puzzles.len();
+        assert_eq!(count("allowed_fork"), 1);
+        analysis.plies[2].class = MoveClass::Good;
+        analysis.plies[2].blunder_cause = None;
+        lock(&backend.archive).put_analysis(&analysis).unwrap();
+        // The puzzle stored a moment ago is still there, but is no longer served for this cause.
+        assert_eq!(count("allowed_fork"), 0);
+        assert_eq!(count("hung_piece"), 1);
+        assert_eq!(backend.puzzles.counts().unwrap().game, 2);
+    }
+
+    #[test]
+    fn cause_training_refuses_unknown_causes_and_reports_missing_data() {
+        let (_dir, backend, game, _) = with_two_causes();
+        let id = game.id.as_str().to_string();
+        for unknown in ["from_the_future", "", "Allowed_Fork"] {
+            assert!(matches!(
+                backend.cause_training(unknown, std::slice::from_ref(&id)),
+                Err(AppError::Invalid(_))
+            ));
+        }
+        assert_eq!(backend.puzzles.counts().unwrap().game, 0);
+
+        let mut unanalysed = game.clone();
+        unanalysed.id = GameId("pgn:not-analysed".to_string());
+        unanalysed.alternate_ids.clear();
+        unanalysed.external_id = Some("not-analysed".to_string());
+        lock(&backend.archive).upsert_game(&unanalysed).unwrap();
+        let ids = [
+            id.clone(),
+            "chesscom:none".to_string(),
+            unanalysed.id.as_str().to_string(),
+            id,
+        ];
+        let training = backend.cause_training("allowed_fork", &ids).unwrap();
+        assert_eq!((training.games, training.unavailable), (3, 2));
+        assert_eq!(training.puzzles.len(), 1);
+
+        let empty = backend.cause_training("allowed_fork", &[]).unwrap();
+        assert_eq!((empty.games, empty.puzzles.len()), (0, 0));
+    }
+
+    #[test]
+    fn cause_training_rejects_evaluations_of_another_starting_position() {
+        let (_dir, backend, game, _) = with_two_causes();
+        let ids = vec![game.id.as_str().to_string()];
+        let (_, mut evals) = testing::analysed_fixture();
+        evals.positions[0].fen =
+            "rnbqkbnr/ppppppp1/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string();
+        lock(&backend.archive).put_evals(&evals).unwrap();
+        let training = backend.cause_training("allowed_fork", &ids).unwrap();
+        assert!(training.puzzles.is_empty());
     }
 
     #[test]

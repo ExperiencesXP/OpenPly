@@ -44,6 +44,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach guidance:** The coach now loads only the guidance that fits the position: opening
   theory in the opening, middlegame plans until the endgame, endgame technique after that.
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
+- **Training a blunder cause:** "Train this" on a blunder-cause claim in Insights now serves only your
+  positions with that cause. When none can be drilled it says so and substitutes no other mistakes.
 
 ### Fixed
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
