@@ -318,6 +318,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
             legal_moves: 20,
             in_check: false,
             other_king_reply: false,
+            delivers_mate: false,
             king_move: false,
             in_book: ply.class == MoveClass::Book,
             is_engine_best: ply.class == MoveClass::Best,

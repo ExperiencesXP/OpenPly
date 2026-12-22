@@ -44,7 +44,7 @@ fn candidate(f: &MoveFacts, allow_save: bool, require_conversion: bool) -> Grade
 fn main() {
     let cases: Vec<Case> = serde_json::from_reader(std::io::stdin().lock()).expect("frozen games");
     println!(
-        "game,ply,reference,baseline,save,conversion,both,refined,san,legal_moves,ep_before,ep_second,opponent_loss"
+        "game,ply,reference,baseline,save,conversion,both,evasion,refined,san,legal_moves,ep_before,ep_second,opponent_loss"
     );
     for Case {
         name,
@@ -72,9 +72,10 @@ fn main() {
         assert_eq!(labels.len(), analysis.plies.len());
         for p in &analysis.plies {
             let i = usize::from(p.ply);
-            // Switch off the new exception for the grading-16 comparisons.
+            // Switch off both changes for the grading-16 comparisons.
             let mut original = facts[i - 1].clone();
             original.other_king_reply = false;
+            original.delivers_mate = false;
             let f = &original;
             let classify = |save, conversion| {
                 classify_with_root(
@@ -87,21 +88,22 @@ fn main() {
             };
             let baseline = classify(false, false);
             let save = classify(true, false);
-            assert_eq!(
-                p.class,
-                if facts[i - 1].other_king_reply {
-                    save
-                } else {
-                    baseline
-                }
-            );
+            let evasion = if facts[i - 1].other_king_reply {
+                save
+            } else {
+                baseline
+            };
+            if !facts[i - 1].delivers_mate {
+                assert_eq!(p.class, evasion);
+            }
             println!(
-                "{name},{i},{},{},{},{},{},{},{},{},{:.5},{},{:.5}",
+                "{name},{i},{},{},{},{},{},{},{},{},{},{:.5},{},{:.5}",
                 labels[&i],
                 baseline.id(),
                 save.id(),
                 classify(false, true).id(),
                 classify(true, true).id(),
+                evasion.id(),
                 p.class.id(),
                 p.san,
                 f.legal_moves,

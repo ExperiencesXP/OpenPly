@@ -36,6 +36,17 @@ class GreatBestTests(unittest.TestCase):
             self.assertEqual(row["refined"], row["reference"])
         self.assertEqual((block["refined"], escape["refined"]), ("great", "best"))
 
+    def test_delivered_mate_uses_the_board_even_without_a_san_suffix(self):
+        with gzip.open(SPEC / "obf-dev-subset-games.json.gz") as source:
+            case = next(c for c in json.load(source)["cases"] if c["name"] == "obf-dev-232")
+        self.assertEqual(case["game"]["moves"][-1]["san"], "Qg2#")
+        case["game"]["moves"][-1]["san"] = "Qg2"
+        rows = replay([case])
+        self.assertEqual([r["ply"] for r in rows if r["evasion"] != r["refined"]], ["48"])
+        last = rows[-1]
+        self.assertEqual((last["evasion"], last["refined"], last["reference"]),
+                         ("great", "best", "best"))
+
     def test_confusions_exclude_moves_with_other_reference_classes(self):
         rows = [{"reference": label, "baseline": "best", "save": "great"}
                 for label in ("great", "best", "excellent")]

@@ -10,7 +10,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - **Move grading (`openply-grading-17`)** — A critical reply to check can now earn Great
   when another legal king move exists and the engine's next choice costs more than 0.20
-  expected points. Existing games can be regraded from saved evaluations.
+  expected points. Delivering checkmate no longer earns Great.
+  Existing games can be regraded from saved evaluations.
 
 ## [0.2.0] - 2026-12-22
 

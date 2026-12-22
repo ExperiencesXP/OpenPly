@@ -90,13 +90,18 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
 
-### Critical check evasions in `openply-grading-17`
+### Great eligibility in `openply-grading-17`
 
 Set `other_king_reply` if a legal king move other than the move under review exists
 while in check. For a block, any legal king move qualifies. Use false when the
 information is missing. In an undecided position, waive the routine check-evasion
 exclusion for the engine's literal first choice if this flag is set and the runner-up
 loses strictly more than 0.20 EP (1e-9 slack). All other Great conditions still apply.
+
+Set `delivers_mate` only if the resulting board is checkmate. This excludes the move
+from Great while preserving earlier classifications such as Forced or Brilliant.
+A forced mate in an engine line alone leaves Great available. Use false when
+the resulting board is unavailable.
 See the [validation report](../../docs/grading-17.md).
 
 ### Brilliant in `openply-grading-15`

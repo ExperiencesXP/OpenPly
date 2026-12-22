@@ -1582,6 +1582,44 @@
       },
       "expected_class": "best",
       "expected_overridden_band": null
+    },
+    {
+      "name": "setting_up_mate_can_be_great",
+      "rationale": "Only the final mating move is excluded from Great.",
+      "facts": {
+        "legal_moves": 28,
+        "in_book": false,
+        "is_engine_best": true,
+        "delivers_mate": false,
+        "ep_before": 1.0,
+        "ep_after": 1.0,
+        "ep_second_best": 0.25,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "delivered_mate_is_best",
+      "rationale": "Only the final mating move is excluded from Great.",
+      "facts": {
+        "legal_moves": 28,
+        "in_book": false,
+        "is_engine_best": true,
+        "delivers_mate": true,
+        "ep_before": 1.0,
+        "ep_after": 1.0,
+        "ep_second_best": 0.25,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
     }
   ]
 }

@@ -1,4 +1,4 @@
-# Grading 17 — Critical replies to check
+# Grading 17 — Critical replies and checkmate
 
 In a position with at least four legal replies, the king may have only one safe
 square even when several pieces can block. Count a king escape as a choice only
@@ -49,3 +49,56 @@ how precisely we can estimate the gain in other games.
 
 Run `python tools/openply-parity/tools/great_best.py --heldout --changes changes.csv`
 for the 191-game regression, or omit `--heldout` for development games.
+
+## When the best move ends the game
+
+After the check-evasion change, the benchmark had 204 Great moves graded Best
+and 181 Best moves graded Great. Six of the latter delivered checkmate. Across
+all 1,005 previously reviewed games, all 251 moves delivering checkmate had
+explicit Best labels. Excluding checkmate from Great fixed seven development
+moves, six benchmark moves and eight in the previous 394 games. No other grade
+changed. The board decides whether the move mates. A move that sets up mate
+can still earn Great, and earlier rules such as Forced and Brilliant still apply.
+
+### Independent check before implementation
+
+We froze two exclusions against commit `aec554f` before scoring additional
+games. The second covered a pawn that takes the pawn that just advanced,
+outside check, without giving check, promoting or capturing en passant.
+We required better exact agreement and Great F1 in development and on the
+benchmark. On fresh games we required at least five changes, at least twice
+as many unmarked moves as Great markers removed, and higher Great-marker F1
+at both search budgets.
+
+We used the [collector-a and collector-b PGNs](https://github.com/Dash1971/open-brilly-finder/tree/2b9ce539d27187beb23a8a7f785713da0e1e903f/archive/research/brilliants-training-overnight-2026-11-03)
+from the same source. We kept annotated games, excluding known game IDs and
+duplicate first 30 plies (origin and destination). This left 339 games and
+27,996 plies. Filtering previously seen and repeated positions by the first
+four FEN fields left 24,857 plies with 1,171 Great markers.
+
+The exports use `$1` for Great and omit many ordinary grades. On excluded
+overlapping games, 221 of 307 previously labeled Great moves had this marker.
+An unmarked move cannot establish Best. This check measures agreement with
+the markers, and the players may overlap with earlier samples.
+
+Stockfish 18 used one thread, MultiPV 3 and 128 MiB hash cleared per game.
+The second pass replaced evaluations around both candidate types (before,
+after and one position earlier) with 125,000-node searches. Each comparison
+used identical lines for the two classifiers.
+
+| Search | Exclusion | Unmarked removed | Great markers removed | Great-marker F1 before → after |
+| --- | --- | ---: | ---: | ---: |
+| 20,000 nodes | Checkmate | 6 | 0 | 61.63% → 61.79% |
+| Targeted 125,000 | Checkmate | 6 | 0 | 62.33% → 62.48% |
+| 20,000 nodes | Pawn capture | 20 | 13 | 61.63% → 61.39% |
+| Targeted 125,000 | Pawn capture | 20 | 21 | 62.33% → 61.63% |
+
+Both searches changed the same six checkmates. None of the 69 checkmates
+in the fresh games carried a Great marker. The small number of changes limits
+confidence in the size of the gain. The pawn rule fixed ten benchmark errors
+but lost five correct Great labels and failed both fresh checks. We dropped it.
+
+To isolate checkmate in the replay CSV, compare `evasion` with `refined`.
+Exact benchmark matches rise from 10,199 to 10,205 of 14,904. Great F1 rises
+from 67.13% to 67.44%. The remaining 379 Great/Best disagreements include
+204 missed Greats and 175 extra Greats.

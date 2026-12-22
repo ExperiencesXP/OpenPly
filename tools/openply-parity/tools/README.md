@@ -230,7 +230,7 @@ between two wrong labels counts toward neither. Both candidates were frozen
 in 4745c6d before their held-out replay. These games were used in earlier
 research and every game contains a Brilliant.
 
-Grading-17 adds a fourth comparison, `refined`, which requires another legal king reply for the Save exception. See the [validation report](../../../docs/grading-17.md). The following results describe the original candidates. Save gained 23 labels on the 300-game
+The `evasion` column requires another legal king reply for the Save exception. The `refined` column also excludes delivered checkmate from Great. See the [validation report](../../../docs/grading-17.md). The following results describe the original candidates. Save gained 23 labels on the 300-game
 development fixture but lost four on the 120-game fixture. On the latter,
 Qf4 (obf-dev-267, ply 39) is a correct promotion to Great,
 while Qf2 (obf-dev-168, ply 39) becomes a false positive. Conversion lost ten

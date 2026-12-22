@@ -314,6 +314,8 @@ pub struct MoveFacts {
     pub king_move: bool,
     /// Another legal king move exists besides the move being graded.
     pub other_king_reply: bool,
+    /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
+    pub delivers_mate: bool,
     pub in_book: bool,
     /// The engine's first choice, or a move that ties with it ([`crate::ties_for_best`]).
     pub is_engine_best: bool,
@@ -704,6 +706,7 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
 /// a playable alternative are never Great. See `docs/review-spec.md` section 3.7.
 fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     let eligible = facts.is_engine_best
+        && !facts.delivers_mate
         && loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
@@ -835,6 +838,7 @@ mod tests {
             in_check: false,
             king_move: false,
             other_king_reply: false,
+            delivers_mate: false,
             in_book: false,
             is_engine_best: false,
             engine_choice: false,

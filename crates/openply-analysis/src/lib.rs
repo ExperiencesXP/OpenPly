@@ -95,7 +95,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// 0.05, a piece shed in a lost position is a Mistake even when the curve prices it at nothing, the
 /// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
 /// no longer sets a least loss for the moves outside it (docs/grading-16.md).
-/// `-17`: distinguish critical check evasions from the only legal king move.
+/// `-17`: distinguish critical check evasions from the only legal king move. Exclude delivered
+/// checkmate from Great.
 pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -111,9 +112,10 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
     (
         17,
         "openply-grading-17",
-        "Critical replies to check",
+        "Critical replies and checkmate",
         &[
             "A reply to check can earn Great when another legal king move exists and every alternative gives up more than 20 percentage points of expected score.",
+            "Delivering checkmate no longer earns Great. Finding the move that sets up mate still can.",
         ],
     ),
     (
@@ -531,12 +533,13 @@ pub fn grade_game_observed(
     let turning_points = turning_point_plies(&pending);
 
     let mut plies = Vec::with_capacity(pending.len());
-    for (item, root) in pending.iter().zip(&evals.positions) {
+    for ((item, root), after) in pending.iter().zip(&evals.positions).zip(&after_positions) {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
             in_check: item.in_check,
             king_move: item.king_move,
             other_king_reply: item.other_king_reply,
+            delivers_mate: after.is_checkmate(),
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
             engine_choice: item.engine_choice,
@@ -849,6 +852,7 @@ fn counterfactual_class(
         legal_moves: u32::try_from(replies.len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
         king_move: mv.role() == Role::King,
+        delivers_mate: position.clone().play(mv).ok()?.is_checkmate(),
         in_book: false,
         is_engine_best: true,
         engine_choice: true,
