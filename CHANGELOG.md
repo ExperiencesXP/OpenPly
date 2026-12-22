@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Insights progress charts:** Clicking the highlighted time control again now clears the
+  highlight and shows every time control equally. The Rating chart's time controls sit under its
+  text, like the Accuracy chart's.
+
 ## [0.2.0] - 2026-12-22
 
 The first stable 0.2 release. It also includes everything in 0.2.0-1 below.

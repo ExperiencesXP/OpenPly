@@ -20,7 +20,7 @@ import { formatPlayed } from '../logic/library';
 import type { Route } from '../logic/router';
 import { focusToday, type TrainingFocus } from '../logic/trainingToday';
 import type { LiveModel } from '../state/live';
-import { drawLineChart, nearestPoint, speedColor, type ChartDraw, type ChartPoint } from './insightsCharts';
+import { drawLineChart, nearestPoint, pickHighlight, speedColor, toggleHighlight, type ChartDraw, type ChartPoint } from './insightsCharts';
 import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
 import { mountInsightBoards } from './insightsBoards';
 import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, renderOpeningResults, type RenderState } from './insightsRender';
@@ -78,8 +78,9 @@ export class InsightsView {
   private openingSort: OpeningSort = { ...DEFAULT_OPENING_SORT };
   private claimFilter: ClaimFilter = 'all';
   private expanded = new Set<string>();
-  private speedTab = '';
-  private ratingTab = '';
+  /** Highlighted speed per chart: null until the first report, empty when the reader cleared it. */
+  private speedTab: string | null = null;
+  private ratingTab: string | null = null;
   private queue: AnalyseQueue | null = null;
   private engineReady = true;
   private refreshTimer: number | null = null;
@@ -327,12 +328,9 @@ export class InsightsView {
     }
   }
 
-  /** The speed with the most points opens first; a tab that no longer exists falls back to it. */
   private pickTabs(r: InsightsReport): void {
-    const best = (series: { speed: string; points: unknown[] }[]): string =>
-      [...series].sort((a, b) => b.points.length - a.points.length)[0]?.speed ?? '';
-    if (!r.trends.accuracy.some((s) => s.speed === this.speedTab)) this.speedTab = best(r.trends.accuracy);
-    if (!r.trends.rating.some((s) => s.speed === this.ratingTab)) this.ratingTab = best(r.trends.rating);
+    this.speedTab = pickHighlight(r.trends.accuracy, this.speedTab);
+    this.ratingTab = pickHighlight(r.trends.rating, this.ratingTab);
   }
 
   private async checkEngine(): Promise<void> {
@@ -359,8 +357,8 @@ export class InsightsView {
       openingFilter: this.openingFilter,
       claimFilter: this.claimFilter,
       expanded: this.expanded,
-      speedTab: this.speedTab,
-      ratingTab: this.ratingTab,
+      speedTab: this.speedTab ?? '',
+      ratingTab: this.ratingTab ?? '',
       accuracyMethod: this.accuracyMethod,
       classLabels: this.deps.getClassLabels(),
       analyse: q
@@ -415,6 +413,13 @@ export class InsightsView {
     }
   }
 
+  /** Redraw after a speed toggle and keep focus on it, so the keyboard can press it again. */
+  private renderSpeedToggle(trigger: HTMLElement): void {
+    const selector = `.ins-tab[data-action="${trigger.dataset['action']}"][data-speed="${CSS.escape(trigger.dataset['speed'] ?? '')}"]`;
+    this.render();
+    this.els.body.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  }
+
   private paintAnalysed(): void {
     this.els.analysed.innerHTML = renderAnalysedBar(this.state());
   }
@@ -435,7 +440,7 @@ export class InsightsView {
       if (width < 40) continue;
       const accuracy = id === 'accuracy';
       const series = accuracy ? r.trends.accuracy : r.trends.rating;
-      const active = accuracy ? this.speedTab : this.ratingTab;
+      const active = (accuracy ? this.speedTab : this.ratingTab) ?? '';
       const draw = drawLineChart(series, {
         width,
         height: width < 520 ? 200 : 232,
@@ -665,12 +670,12 @@ export class InsightsView {
         void this.changeAccuracyMethod(el.dataset['method'] as AccuracyMethod);
         break;
       case 'accuracy-tab':
-        this.speedTab = el.dataset['speed'] ?? this.speedTab;
-        this.render();
+        this.speedTab = toggleHighlight(this.speedTab, el.dataset['speed'] ?? '');
+        this.renderSpeedToggle(el);
         break;
       case 'rating-tab':
-        this.ratingTab = el.dataset['speed'] ?? this.ratingTab;
-        this.render();
+        this.ratingTab = toggleHighlight(this.ratingTab, el.dataset['speed'] ?? '');
+        this.renderSpeedToggle(el);
         break;
       case 'train-claim': {
         const claim = this.report?.claims.find((item) => item.id === el.dataset['id']);

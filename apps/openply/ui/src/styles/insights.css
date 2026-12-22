@@ -435,6 +435,11 @@
   gap: var(--sp-2) var(--sp-4);
   margin-bottom: var(--sp-3);
 }
+/* The speed toggles sit under the text whatever its length, so side-by-side charts line up. */
+.ins-chart-card .ins-card-head {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
 .ins-card-head h3 {
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
@@ -1085,7 +1090,7 @@
   background: var(--surface-hover);
   color: var(--text);
 }
-.ins-tab[aria-selected='true'] {
+.ins-tab[aria-pressed='true'] {
   background: var(--accent-soft);
   color: var(--text);
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
