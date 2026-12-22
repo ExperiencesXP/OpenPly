@@ -781,7 +781,11 @@
   color: var(--text-faint);
 }
 .ml-delta.is-over {
-  color: #e0914a;
+  color: var(--warn);
+}
+/* The current row's green wash is lighter than the surfaces --text-faint is tuned for. */
+.ml-cell.is-current .ml-delta:not(.is-over) {
+  color: var(--text-muted);
 }
 
 /* ---------- Move strip (stack) ---------- */

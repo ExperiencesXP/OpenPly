@@ -85,6 +85,37 @@ describe.each(Object.entries(themes))('%s theme tokens', (_theme, vars) => {
   });
 });
 
+type Rgb = [number, number, number];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+/** `over` at `alpha` on top of `under`, as a #rrggbb colour. */
+const blend = (over: Rgb, alpha: number, under: Rgb): string =>
+  `#${over.map((c, i) => Math.round(c * alpha + under[i]! * (1 - alpha)).toString(16).padStart(2, '0')).join('')}`;
+
+describe.each(Object.entries(themes))('%s theme move list', (_theme, vars) => {
+  const components = readFileSync(new URL('./components.css', import.meta.url), 'utf8');
+  /** The token a rule in components.css takes its colour from. */
+  const colorOf = (selector: string): string => {
+    const at = components.indexOf(`\n${selector} {`);
+    const token = /\bcolor: var\(--([\w-]+)\);/.exec(components.slice(at, components.indexOf('}', at)))?.[1];
+    if (at < 0 || !token) throw new Error(`${selector} does not take its colour from a token`);
+    return vars[token]!;
+  };
+  // Even rows carry a 45% wash of --surface-3; the current move adds --accent-soft over either.
+  const plain = vars['surface']!;
+  const striped = blend(rgb(vars['surface-3']!), 0.45, rgb(plain));
+  const [r, g, b, a] = vars['accent-soft']!.match(/[\d.]+/g)!.map(Number) as [number, number, number, number];
+  const current = [plain, striped].map((row) => blend([r, g, b], a, rgb(row)));
+
+  it.each([
+    ['.ml-delta', [plain, striped]],
+    ['.ml-delta.is-over', [plain, striped, ...current]],
+    ['.ml-think', [plain, striped, ...current]],
+    ['.ml-cell.is-current .ml-delta:not(.is-over)', current],
+  ])('%s reaches 4.5:1 on every row it appears on', (selector, rows) => {
+    for (const row of rows) expect(contrast(colorOf(selector), row), row).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('contrast()', () => {
   it('matches the WCAG reference values', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
