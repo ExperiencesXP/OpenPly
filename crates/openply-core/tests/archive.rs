@@ -1493,6 +1493,57 @@ fn favourite_and_tags_persist_and_show_in_summaries() {
 }
 
 #[test]
+fn v14_merges_case_variants_per_platform_and_keeps_pending_games() {
+    use openply_core::archive::AccountSyncCheckpoint;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v14.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            r#"
+        CREATE TABLE accounts (
+            platform TEXT NOT NULL, username TEXT NOT NULL, synced_until INTEGER,
+            last_sync_at INTEGER, enabled INTEGER NOT NULL, is_owner INTEGER NOT NULL,
+            sync_checkpoint TEXT, PRIMARY KEY (platform, username));
+        INSERT INTO accounts VALUES
+            ('lichess','Alice',10,40,0,1,'{"through_ms":10,"pending_game_ids":["Ab"]}'),
+            ('lichess','alice',20,30,1,0,'{"through_ms":20,"pending_game_ids":["aB"]}'),
+            ('lichess','ALICE',NULL,NULL,1,0,NULL),
+            ('chesscom','Alice',NULL,NULL,1,1,NULL);
+        PRAGMA user_version = 14;"#,
+        )
+        .unwrap();
+    let expected = AccountSyncCheckpoint {
+        through_ms: 20,
+        pending_game_ids: ["Ab".into(), "aB".into()].into(),
+    };
+    for _ in 0..2 {
+        let archive = Archive::open(&path).unwrap();
+        let accounts = archive.list_accounts().unwrap();
+        assert_eq!(accounts.len(), 2);
+        let mut account = accounts[1].clone();
+        assert_eq!(account.username, "Alice");
+        assert_eq!(account.synced_until, Some(20));
+        assert_eq!(account.last_sync_at, Some(40));
+        assert!(account.enabled && account.is_owner);
+        account.username = "aLiCe".into();
+        account.synced_until = None;
+        account.last_sync_at = None;
+        archive.upsert_account(&account).unwrap();
+        assert_eq!(archive.list_accounts().unwrap(), accounts);
+        assert_eq!(
+            archive.account_sync_checkpoint(&account).unwrap().as_ref(),
+            Some(&expected)
+        );
+    }
+    let archive = Archive::open(&path).unwrap();
+    archive.remove_account(Platform::Lichess, "alICE").unwrap();
+    let remaining = archive.list_accounts().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].platform, Platform::ChessCom);
+}
+
+#[test]
 fn accounts_round_trip() {
     let (_dir, archive) = open_temp();
     assert!(archive.list_accounts().unwrap().is_empty());

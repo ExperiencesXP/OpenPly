@@ -1621,6 +1621,9 @@ impl Backend {
                 "accounts are chess.com or Lichess accounts".to_string(),
             ));
         }
+        if let Some(existing) = self.account(platform, username)? {
+            return Ok(existing);
+        }
         let account = LinkedAccount {
             platform,
             username: username.to_string(),
@@ -3430,6 +3433,23 @@ pub(crate) mod tests {
         assert_eq!(outcome.inserted, 2);
         assert_eq!(outcome.duplicates, 2);
         assert_eq!(backend.list_games(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn relinking_returns_the_stored_account_with_its_progress() {
+        let (_dir, backend) = backend();
+        let mut account = backend.add_account(Platform::Lichess, "Alice").unwrap();
+        account.synced_until = Some(42);
+        account.last_sync_at = Some(64);
+        account.enabled = false;
+        lock(&backend.archive).upsert_account(&account).unwrap();
+        assert_eq!(
+            backend.add_account(Platform::Lichess, " aLICE ").unwrap(),
+            account
+        );
+        assert_eq!(backend.list_accounts().unwrap(), [account]);
+        backend.remove_account(Platform::Lichess, "ALICE").unwrap();
+        assert!(backend.list_accounts().unwrap().is_empty());
     }
 
     #[test]

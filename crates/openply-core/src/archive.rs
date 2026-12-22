@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 15;
 
 /// Shared with standalone puzzle stores, which can also open without the Library.
 pub const WOODPECKER_SCHEMA: &str = r#"
@@ -1532,9 +1532,9 @@ impl Archive {
         self.conn.execute(
             "INSERT INTO accounts (platform, username, synced_until, last_sync_at, enabled, is_owner)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(platform, username) DO UPDATE SET
-                 synced_until = excluded.synced_until,
-                 last_sync_at = excluded.last_sync_at,
+             ON CONFLICT(platform, username COLLATE NOCASE) DO UPDATE SET
+                 synced_until = COALESCE(excluded.synced_until, accounts.synced_until),
+                 last_sync_at = COALESCE(excluded.last_sync_at, accounts.last_sync_at),
                  enabled = excluded.enabled",
             rusqlite::params![
                 enum_text(&account.platform)?,
@@ -1556,7 +1556,7 @@ impl Archive {
         let checkpoint: Option<String> = self
             .conn
             .query_row(
-                "SELECT sync_checkpoint FROM accounts WHERE platform = ?1 AND username = ?2",
+                "SELECT sync_checkpoint FROM accounts WHERE platform = ?1 AND username = ?2 COLLATE NOCASE",
                 rusqlite::params![enum_text(&account.platform)?, account.username],
                 |row| row.get::<_, Option<String>>(0),
             )
@@ -1585,7 +1585,7 @@ impl Archive {
                      synced_until = COALESCE(MAX(synced_until, ?3), synced_until, ?3),
                      last_sync_at = ?4,
                      sync_checkpoint = ?5
-                 WHERE platform = ?1 AND username = ?2 AND sync_checkpoint IS ?6",
+                 WHERE platform = ?1 AND username = ?2 COLLATE NOCASE AND sync_checkpoint IS ?6",
                 rusqlite::params![
                     platform,
                     account.username,
@@ -1601,7 +1601,7 @@ impl Archive {
                      (platform, username, synced_until, last_sync_at, enabled, is_owner, sync_checkpoint)
                  SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
                  WHERE NOT EXISTS (
-                     SELECT 1 FROM accounts WHERE platform = ?1 AND lower(username) = lower(?2)
+                     SELECT 1 FROM accounts WHERE platform = ?1 AND username = ?2 COLLATE NOCASE
                  )",
                 rusqlite::params![
                     platform, account.username, account.synced_until, account.last_sync_at,
@@ -1620,7 +1620,7 @@ impl Archive {
     ) -> Result<()> {
         let changed = self.conn.execute(
             "UPDATE accounts SET is_owner = ?3
-             WHERE platform = ?1 AND lower(username) = lower(?2)",
+             WHERE platform = ?1 AND username = ?2 COLLATE NOCASE",
             rusqlite::params![enum_text(&platform)?, username, i64::from(is_owner)],
         )?;
         if changed == 0 {
@@ -1631,7 +1631,7 @@ impl Archive {
 
     pub fn remove_account(&self, platform: Platform, username: &str) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM accounts WHERE platform = ?1 AND username = ?2",
+            "DELETE FROM accounts WHERE platform = ?1 AND username = ?2 COLLATE NOCASE",
             rusqlite::params![enum_text(&platform)?, username],
         )?;
         Ok(())
@@ -2434,6 +2434,55 @@ fn deepest_per_position(positions: Vec<PositionEval>) -> Vec<PositionEval> {
     best
 }
 
+/// Keep the spelling of the first link and combine progress across its case variants.
+/// An unfinished Lichess game may be known to just one of the concurrent scans.
+fn merge_account_variants(tx: &Transaction<'_>) -> Result<()> {
+    let mut statement = tx.prepare(
+        "SELECT MIN(rowid), MAX(synced_until), MAX(last_sync_at), MAX(enabled), MAX(is_owner),
+                json_group_array(sync_checkpoint) FILTER (WHERE sync_checkpoint IS NOT NULL)
+         FROM accounts GROUP BY platform, username COLLATE NOCASE HAVING COUNT(*) > 1",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let checkpoints: Vec<String> = serde_json::from_str(&row.get::<_, String>(5)?)?;
+        let mut merged: Option<AccountSyncCheckpoint> = None;
+        for json in checkpoints {
+            let Ok(next) = serde_json::from_str::<AccountSyncCheckpoint>(&json) else {
+                // A corrupt checkpoint must not prevent startup. Fall back to a full scan.
+                merged = None;
+                break;
+            };
+            if let Some(current) = &mut merged {
+                current.through_ms = current.through_ms.max(next.through_ms);
+                current.pending_game_ids.extend(next.pending_game_ids);
+            } else {
+                merged = Some(next);
+            }
+        }
+        tx.execute(
+            "UPDATE accounts SET synced_until = ?2, last_sync_at = ?3, enabled = ?4,
+             is_owner = ?5, sync_checkpoint = ?6 WHERE rowid = ?1",
+            rusqlite::params![
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, bool>(3)?,
+                row.get::<_, bool>(4)?,
+                merged
+                    .map(|checkpoint| serde_json::to_string(&checkpoint))
+                    .transpose()?
+            ],
+        )?;
+    }
+    tx.execute_batch(
+        "DELETE FROM accounts WHERE rowid NOT IN
+             (SELECT MIN(rowid) FROM accounts GROUP BY platform, username COLLATE NOCASE);
+         CREATE UNIQUE INDEX IF NOT EXISTS accounts_identity
+             ON accounts(platform, username COLLATE NOCASE);",
+    )?;
+    Ok(())
+}
+
 fn migrate(conn: &Connection) -> Result<()> {
     let schema_version = |conn: &Connection| -> Result<i64> {
         let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -2540,6 +2589,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         if found < 14 {
             tx.execute_batch(WOODPECKER_SCHEMA)?;
+        }
+        if found < 15 && table_exists(&tx, "accounts")? {
+            merge_account_variants(&tx)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
