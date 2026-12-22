@@ -1,4 +1,5 @@
 import type { PlyAnalysis } from '../data/types';
+import { documentLanguage, t } from '../i18n';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
 import { cloudGradeAt, cloudGradesRev, displayPlies, isGraded, isSpoilerHidden, moveRows, trickyAt, reviewTargets } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
@@ -20,13 +21,49 @@ function timeCell(s: AppState, p: PlyAnalysis): string {
   if (!s.settings.show_time_per_move || !s.bundle || !hasClockData(s.bundle.game) || p.think_ms == null) return '';
   const d = paceDelta(s.bundle.game, p.think_ms);
   const sign = d == null ? '' : d > 0 ? 'is-over' : 'is-under';
-  return `<span class="ml-time"><span class="ml-think">${formatThink(p.think_ms)}</span><span class="ml-delta ${sign}" title="Against the even-pace budget">${formatDelta(d)}</span></span>`;
+  return `<span class="ml-time"><span class="ml-think">${formatThink(p.think_ms)}</span> <span class="ml-delta ${sign}" title="Against the even-pace budget">${formatDelta(d)}</span></span>`;
+}
+
+/**
+ * A move button's accessible name. It starts with everything the button shows, in the same order (SAN, the
+ * spoiler-free guess, the tricky mark, the think time and the pace delta), so speech input can target what is
+ * on screen (WCAG 2.5.3). What the badges mean follows. The markup keeps a space between those parts: without
+ * one the visible text reads as a single word ("e43.2s").
+ */
+export function moveLabel(s: AppState, p: PlyAnalysis, opts: { graded: boolean; cloud: boolean; delta: boolean }): string {
+  const tricky = opts.graded && !opts.cloud && !!trickyAt(s, p);
+  const choice = s.spoilerFree?.revealed ? s.spoilerFree.choices[p.ply] : undefined;
+  const timed = s.settings.show_time_per_move && !!s.bundle && hasClockData(s.bundle.game) && p.think_ms != null;
+  const shown = [
+    p.san,
+    choice ? (choice.matchedOriginal ? '✓' : choice.chosenSan) : '',
+    tricky ? '!?' : '',
+    timed ? formatThink(p.think_ms) : '',
+    timed && opts.delta ? formatDelta(paceDelta(s.bundle!.game, p.think_ms!)) : '',
+  ].filter(Boolean).join(' ');
+  const details: string[] = [];
+  if (choice) details.push(choiceTitle(choice));
+  if (opts.graded) {
+    details.push(classLabel(s.settings, p.class));
+    if (p.best_class === 'great') details.push(missedTitle(s));
+    if (opts.cloud) details.push(t('boardView.analysis.lichessCloud'));
+    if (tricky) details.push(t('boardView.moves.tricky'));
+  }
+  return [shown, ...details].join(', ');
+}
+
+function missedTitle(s: AppState): string {
+  return t('boardView.moves.wasAvailable', { value: classLabel(s.settings, 'great') });
+}
+
+function choiceTitle(choice: { matchedOriginal: boolean; chosenSan: string }): string {
+  return choice.matchedOriginal ? t('boardView.moves.matchedPlayedMove') : t('boardView.moves.youGuessed', { value: choice.chosenSan });
 }
 
 /** The engine's move here would have been great: a small badge next to the move. */
 function missedCell(s: AppState, p: PlyAnalysis): string {
   if (p.best_class !== 'great') return '';
-  const label = `${classLabel(s.settings, 'great')} was available`;
+  const label = missedTitle(s);
   return `<span class="ml-missed" title="${escapeHtml(label)}">${classBadge('great', 11, label)}</span>`;
 }
 
@@ -35,7 +72,7 @@ function spoilerChoiceBadge(s: AppState, p: PlyAnalysis): string {
   if (!sf?.revealed) return '';
   const choice = sf.choices[p.ply];
   if (!choice) return '';
-  return `<span class="ml-choice ${choice.matchedOriginal ? 'is-match' : 'is-diff'}" title="${escapeHtml(choice.matchedOriginal ? 'Matched played move' : `You guessed ${choice.chosenSan}`)}">${escapeHtml(choice.matchedOriginal ? '✓' : choice.chosenSan)}</span>`;
+  return `<span class="ml-choice ${choice.matchedOriginal ? 'is-match' : 'is-diff'}" title="${escapeHtml(choiceTitle(choice))}">${escapeHtml(choice.matchedOriginal ? '✓' : choice.chosenSan)}</span>`;
 }
 
 function cell(s: AppState, p: PlyAnalysis | null, stops: Set<number>): string {
@@ -47,11 +84,9 @@ function cell(s: AppState, p: PlyAnalysis | null, stops: Set<number>): string {
   const hl = graded && stops.has(p.ply) ? ' is-key' : '';
   const tp = engine && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
   const rk = engine ? trickyBadge(s, p) : '';
-  const missed = graded && p.best_class === 'great' ? `, ${classLabel(s.settings, 'great')} was available` : '';
-  const via = cloud ? ' (Lichess cloud)' : '';
-  const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${p.san}${graded ? `, ${classLabel(s.settings, p.class)}${missed}${via}${rk ? ', Tricky' : ''}` : ''}`;
+  const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${moveLabel(s, p, { graded, cloud, delta: true })}`;
   return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ' title="Graded from the Lichess cloud; the local analysis will confirm it"' : ''}>
-    ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${graded ? missedCell(s, p) : ''}${tp}${rk}${timeCell(s, p)}</button>`;
+    ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${graded ? missedCell(s, p) : ''}${tp}${rk} ${timeCell(s, p)}</button>`;
 }
 
 /**
@@ -87,7 +122,7 @@ export class MoveList {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
@@ -142,7 +177,7 @@ export class MoveStrip {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
@@ -150,17 +185,19 @@ export class MoveStrip {
       this.track.innerHTML = plies
         .map((p) => {
           const graded = !spoiler && isGraded(s, p.ply);
-          const rk = graded && hasEngineAnalysis(s.bundle!) ? trickyBadge(s, p) : '';
+          const engine = hasEngineAnalysis(s.bundle!);
+          const rk = graded && engine ? trickyBadge(s, p) : '';
+          const label = moveLabel(s, p, { graded, cloud: graded && !engine, delta: false });
           const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
           const missed = graded &&
             p.best_class === 'great'
-              ? `<span class="ms-missed" title="${escapeHtml(`${classLabel(s.settings, 'great')} was available`)}">${classBadge('great', 10)}</span>`
+              ? `<span class="ms-missed" title="${escapeHtml(missedTitle(s))}">${classBadge('great', 10)}</span>`
               : '';
           const time =
             s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
               ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
               : '';
-          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(`${p.san}${graded ? `, ${classLabel(s.settings, p.class)}` : ''}${rk ? ', Tricky' : ''}`)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span>${spoilerChoiceBadge(s, p)}${missed}${rk}${time}</button>`;
+          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(label)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${missed}${rk} ${time}</button>`;
         })
         .join('');
     }
