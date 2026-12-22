@@ -391,6 +391,7 @@ export class Controller {
   async loadGame(id: string, ply: number | null = null): Promise<void> {
     this.stopAll();
     this.openPly = ply;
+    this.refreshAgain = false;
     const token = ++this.loadToken;
     this.store.set({
       gameId: id,
@@ -454,6 +455,7 @@ export class Controller {
   closeGame(): void {
     this.stopAll();
     this.loadToken++;
+    this.refreshAgain = false;
     this.openPly = null;
     this.store.set({
       gameId: '',
@@ -965,14 +967,15 @@ export class Controller {
       return;
     }
     this.refreshing = true;
-    const id = this.s.gameId;
-    const token = this.loadToken;
-    try {
-      do {
-        this.refreshAgain = false;
+    do {
+      // A pass may have finished for a different game while the last read was pending.
+      this.refreshAgain = false;
+      const id = this.s.gameId;
+      const token = this.loadToken;
+      try {
         const override = this.s.sessionOwnerOverride;
         const next = await this.source.getBundle(id, override ? { ownerOverride: override } : undefined);
-        if (token !== this.loadToken) return;
+        if (token !== this.loadToken) continue;
         const prev = this.s.bundle;
         if (!prev) {
           this.showBundle(id, next);
@@ -1004,12 +1007,11 @@ export class Controller {
           }
         }
         this.store.set({ bundle: next, gradeChanges, changed: { plies: changed, stamp: Date.now() } });
-      } while (this.refreshAgain);
-    } catch (e) {
-      if (token === this.loadToken) this.toast(`Could not refresh the review: ${errorText(e)}`);
-    } finally {
-      this.refreshing = false;
-    }
+      } catch (e) {
+        if (token === this.loadToken) this.toast(`Could not refresh the review: ${errorText(e)}`);
+      }
+    } while (this.refreshAgain);
+    this.refreshing = false;
   }
 
   /**
