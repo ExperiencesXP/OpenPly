@@ -1182,6 +1182,12 @@
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
+.cc-expand {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+}
 .cc-body {
   display: flex;
   flex-direction: column;
@@ -1208,11 +1214,13 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 280px;
+  max-height: min(280px, 40vh);
   overflow-y: auto;
 }
 .cc-msg p {
   margin: 0;
+  max-width: 80ch;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   line-height: var(--lh-body);
 }
@@ -1245,6 +1253,47 @@
   font-size: var(--fs-2xs);
   color: var(--warn);
 }
+/* While an answer is pending: the skills in use and the latest words of the model's reasoning. */
+.cc-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cc-progress[hidden],
+.cc-thinking[hidden] {
+  display: none;
+}
+.cc-skills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cc-skills li {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+/* Two lines, bottom-aligned, so the newest words stay in view as older ones scroll off. */
+.cc-thinking {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(2 * 1.45 * var(--fs-xs));
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  font-style: italic;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.cc-thinking p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .cc-status {
   margin: 0;
   min-height: 1em;
@@ -1268,6 +1317,32 @@
   justify-content: flex-end;
   gap: 6px;
   margin-top: 6px;
+}
+
+/* Expanded: the chat fills its host, and the conversation takes the room that is left. */
+.coach-chat.is-expanded {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.coach-chat.is-expanded[hidden] {
+  display: none;
+}
+.coach-chat.is-expanded .cc-head {
+  flex: none;
+}
+.coach-chat.is-expanded .cc-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.coach-chat.is-expanded .cc-body > * {
+  flex: none;
+}
+.coach-chat.is-expanded .cc-log {
+  flex: 1 0 96px;
+  max-height: none;
 }
 
 /* Settings → Coach AI */
