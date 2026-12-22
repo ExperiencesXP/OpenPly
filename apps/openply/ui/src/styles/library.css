@@ -252,6 +252,9 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
+.lr-res svg {
+  display: block;
+}
 .lr-res.res-win {
   background: color-mix(in srgb, var(--win) 18%, transparent);
   color: var(--win);

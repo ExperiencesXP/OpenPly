@@ -27,6 +27,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 
 ### Fixed
+- **Replay without spoilers starts before the spoilers:** Spoiler-free in the Library hides results
+  and accuracy, and opens games straight into the replay instead of the summary. Until you choose
+  Reveal game, the clock graph, read-aloud and the shortcuts for the last, best and key moves no
+  longer give the game away, and Back returns to the Library.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.

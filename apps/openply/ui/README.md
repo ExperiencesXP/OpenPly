@@ -115,12 +115,14 @@ exercise practice, line switching and insertion in the browser preview.
 ## Behaviour worth knowing
 
 - **Routes** live in the hash. `#/library`, `#/insights`, `#/train/puzzles`, `#/train/practice`,
-  `#/analysis?fen=…`, `#/review/<game id>?ply=…`, `#/import?source=…&user=…`, and `#/settings?section=…`
+  `#/analysis?fen=…`, `#/review/<game id>?ply=…`, `#/review/<game id>?spoiler-free=1`, `#/import?source=…&user=…`, and `#/settings?section=…`
   can be opened directly. Deep links can navigate to the corresponding screen or pre-fill Import.
   `player/…` opens the Library with the player filter applied.
 - **Library** reads paginated summaries through `list_games` and renders a fixed-height window of rows
   for large archives. Sort by date, accuracy, or rating, and use the star to save favourites.
   Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
+  **Spoiler-free** hides results and accuracy in the rows and opens games as a replay without spoilers;
+  the choice is kept in browser storage (`openply.library.spoilerFree`).
 - **Live analysis**: opening a game without an analysis queues it (`request_analysis`) and shows progress; the summary
   opens when the fast pass lands. Every later pass is re-read (`get_bundle`) and swapped in place: the class table,
   accuracy, graph and move list update, changed grades pulse once, and the top bar shows depth and progress with a

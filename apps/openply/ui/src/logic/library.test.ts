@@ -22,6 +22,8 @@ import {
   rowAnalysis,
   rowFacts,
   virtualWindow,
+  withoutSpoilerFilters,
+  withoutSpoilers,
 } from './library';
 
 it('shows full library counts below one million', () => {
@@ -269,5 +271,30 @@ describe('virtual window', () => {
     expect(needsMore(near, 100, false)).toBe(true);
     expect(needsMore(near, 100, true)).toBe(false);
     expect(needsMore(virtualWindow(0, 500, 64, 1000), 1000, false)).toBe(false);
+  });
+});
+
+describe('spoiler-free library', () => {
+  const row = {
+    id: 'g1', title: 'Alice vs Bob', subtitle: 'Sicilian Defense \u00b7 1-0', result: '1-0', accuracy: 91.2,
+    platform: 'chesscom', user_color: 'w', analysed: true,
+  } as LibraryRow;
+
+  it('leaves nothing in the row that tells how the game went', () => {
+    const hidden = withoutSpoilers(row);
+    expect(JSON.stringify(hidden)).not.toMatch(/1-0|0-1|1\/2|91\.2/);
+    expect(rowFacts(hidden, new Set()).outcome).toBe('unknown');
+    expect(resultBadge(hidden.result, 'white').outcome).toBe('unknown');
+    // What it takes to pick a game stays.
+    expect(hidden).toMatchObject({ id: 'g1', title: 'Alice vs Bob', user_color: 'w' });
+    expect(openingFromSubtitle(hidden.subtitle)).toBe('Sicilian Defense');
+    expect(row.result).toBe('1-0');
+  });
+
+  it('drops only the filters and the order that would tell the result', () => {
+    const f = { ...DEFAULT_FILTERS, player: 'bob', result: '1-0', ownerResult: 'win', sort: 'accuracy_first' } as const;
+    expect(withoutSpoilerFilters(f)).toEqual({ ...DEFAULT_FILTERS, player: 'bob' });
+    const mine = { ...DEFAULT_FILTERS, ownerResult: 'mine', sort: 'rating_first' } as const;
+    expect(withoutSpoilerFilters(mine)).toEqual(mine);
   });
 });

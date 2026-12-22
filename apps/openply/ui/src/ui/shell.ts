@@ -316,7 +316,7 @@ export class Shell {
     shell.dataset['route'] = route.name;
     for (const [name, el] of this.views) el.hidden = name !== route.name;
     this.review.setActive(route.name === 'review');
-    if (route.name === 'review') this.review.open(route.gameId, route.ply);
+    if (route.name === 'review') this.review.open(route.gameId, route.ply, route.spoilerFree);
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);
     this.opening.setActive(route.name === 'opening' ? route.opening : null);
@@ -350,7 +350,7 @@ export class Shell {
     const item = this.host.querySelector<HTMLElement>('#navReviewItem') as HTMLElement;
     const link = this.host.querySelector<HTMLAnchorElement>('#navReview') as HTMLAnchorElement;
     item.hidden = !openId;
-    if (openId) link.href = formatRoute({ name: 'review', gameId: openId });
+    if (openId) link.href = formatRoute({ name: 'review', gameId: openId, ...(this.review.replayHidden ? { spoilerFree: true } : {}) });
     this.host.querySelectorAll<HTMLElement>('[data-nav-route]').forEach((a) => {
       const on = a.dataset['navRoute'] === route.name;
       if (on) a.setAttribute('aria-current', 'page');
