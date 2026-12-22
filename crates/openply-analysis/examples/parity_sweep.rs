@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! cargo run -p openply-analysis --release --example parity_sweep -- \
-//!     --grid scale_cp=100,125,150 --grid core_weight=0.8,0.85,0.9 --top 8
+//!     --grid rating_scale_per_100=0.04,0.05,0.06 --grid good_max_ep=0.04,0.05 --top 8
 //! ```
 //!
 //! Two corpora, one knob grid:

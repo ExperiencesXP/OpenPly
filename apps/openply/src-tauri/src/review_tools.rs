@@ -621,8 +621,7 @@ fn build_rated_candidate_explanation(
         openply_analysis::grade::mate_change(line.score, candidate_score)
             == openply_analysis::grade::MateChange::None
     });
-    let class =
-        openply_analysis::grade::position_band(class_before, class_loss, is_best || tied, &tuning);
+    let class = openply_analysis::grade::loss_band_with(class_loss, is_best || tied, &tuning);
 
     let reply: Vec<String> = reply.into_iter().take(REFUTATION_PLIES).collect();
     let motifs_created = motif_ids(&openply_coach::motifs::detect(

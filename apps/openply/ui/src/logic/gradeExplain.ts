@@ -162,15 +162,10 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
         detail: `The engine's first choice, or a move it rates as good to within a tenth of a pawn (${pct}% expected-points loss).`,
       };
     case 'excellent':
-      return p.ep_loss > 0.02 + 1e-9
-        ? {
-            title: 'Loss band: Excellent (decided position)',
-            detail: `The game was already decided before the move, so an expected-points loss of ${pct}% (≤ 4.0%) is still Excellent.`,
-          }
-        : {
-            title: 'Loss band: Excellent (≤ 2.0% EP)',
-            detail: `Not the engine's top move, with expected-points loss of ${pct}% (≤ 2.0% threshold).`,
-          };
+      return {
+        title: 'Loss band: Excellent (≤ 2.0% EP)',
+        detail: `Not the engine's top move, with expected-points loss of ${pct}% (≤ 2.0% threshold).`,
+      };
     case 'good':
       return {
         title: 'Loss band: Good (2.0% – 5.0% EP)',

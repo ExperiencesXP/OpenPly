@@ -74,21 +74,22 @@ describe('Your mistakes', () => {
     expect(result.played[0]?.cls).toBe('good');
   });
 
-  it('grades an unlisted move no better than the worst retained line, as Review does', async () => {
+  it('grades an unlisted move on the search after it, as Review does', async () => {
     const backend = source();
     const bundle = await backend.getBundle();
     bundle.analysis.plies[0]!.ep_loss = 0.1;
     bundle.positions[0]!.lines[1]!.score = cp(-130);
     backend.analysePosition.mockResolvedValue({ lines: [{ score: cp(20) }] });
     const retry = await playDrill(state, 'a2a3', 'improve', backend);
-    expect(retry.played[0]?.cls).toBe('blunder');
-    expect(retry.status).toBe('failed');
+    // The engine kept a worse line, but that says nothing about a move it did not list.
+    expect(retry.played[0]?.cls).toBe('good');
+    expect(retry.status).toBe('solved');
   });
 
   it('follows the forced-mate table Review uses', () => {
     for (const { before, after, expected } of mateRules as { before: Score; after: Score; expected: string }[]) {
       const [a, b] = [classPoints(before, null), classPoints(after, null)];
-      expect(grade(before, after, Math.max(0, a - b), a, b), JSON.stringify({ before, after })).toBe(expected);
+      expect(grade(before, after, Math.max(0, a - b), b), JSON.stringify({ before, after })).toBe(expected);
     }
   });
 
@@ -127,7 +128,7 @@ describe('Your mistakes', () => {
   });
 
   it('keeps inclusive review loss boundaries', () => {
-    expect([0.60 - 0.58, 0.05, 0.10, 0.20, 0.201].map(lossBand))
+    expect([0.60 - 0.58, 0.05, 0.10, 0.20, 0.201].map(loss => lossBand(loss)))
       .toEqual(['excellent', 'good', 'inaccuracy', 'mistake', 'blunder']);
   });
 

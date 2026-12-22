@@ -179,27 +179,23 @@ fn bands_get_harsher_as_the_loss_grows() {
             _ => return None,
         })
     };
-    // Excellent is wider in a decided game, so each side of that edge is ordered on its own.
-    for decided in [false, true] {
-        let mut plain: Vec<(f64, u8)> = corpus
-            .cases
-            .iter()
-            .filter(|case| (0.150_000_1..0.85).contains(&case.facts.ep_before) != decided)
-            .filter(|case| case.expected_overridden_band.is_none())
-            .filter(|case| !case.facts.in_book && !case.facts.is_engine_best)
-            .filter_map(|case| {
-                let loss = case.facts.ep_before - case.facts.ep_after;
-                severity(&case.expected_class).map(|rank| (loss, rank))
-            })
-            .collect();
-        plain.sort_by(|left, right| left.0.partial_cmp(&right.0).expect("no NaN"));
-        for pair in plain.windows(2) {
-            assert!(
-                pair[0].1 <= pair[1].1,
-                "loss {} classified softer than loss {}",
-                pair[0].0,
-                pair[1].0
-            );
-        }
+    let mut plain: Vec<(f64, u8)> = corpus
+        .cases
+        .iter()
+        .filter(|case| case.expected_overridden_band.is_none())
+        .filter(|case| !case.facts.in_book && !case.facts.is_engine_best)
+        .filter_map(|case| {
+            let loss = case.facts.ep_before - case.facts.ep_after;
+            severity(&case.expected_class).map(|rank| (loss, rank))
+        })
+        .collect();
+    plain.sort_by(|left, right| left.0.partial_cmp(&right.0).expect("no NaN"));
+    for pair in plain.windows(2) {
+        assert!(
+            pair[0].1 <= pair[1].1,
+            "loss {} classified softer than loss {}",
+            pair[0].0,
+            pair[1].0
+        );
     }
 }

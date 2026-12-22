@@ -30,6 +30,7 @@
 
 pub mod accuracy;
 pub mod book;
+pub mod chesscom;
 pub mod clock;
 pub mod grade;
 pub mod material;
@@ -91,7 +92,12 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-16`: the EP curve steepens around +-115 cp, near-equal engine choices are Best, Excellent is
 /// wider in decided positions, Book adds positions tournament games often reach and needs the
 /// position before the move too, and the rating slope is 0.05 (docs/grading-16.md).
-pub const RULES_VERSION: &str = "openply-grading-16";
+/// `-17`: the EP curve and the conversion to Chess.com's centipawns are measured from its own
+/// evaluations and labels (`chesscom`) instead of fitted, so Excellent is one band again; a piece
+/// shed in a lost position is a Mistake even when the curve prices it at nothing, the mate rules
+/// read Chess.com's centipawns, Great needs the engine's move, and the last stored line no longer
+/// sets a least loss for the moves outside it (docs/grading-17.md).
+pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -103,6 +109,16 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        17,
+        "openply-grading-17",
+        "Chess.com's own scale",
+        &[
+            "Evaluations are converted to the ones Chess.com shows and graded on its curve, so Excellent, Good, Inaccuracy and Mistake change over at the same points.",
+            "Giving up a clear advantage costs more. Slips in a position that is already won cost almost nothing.",
+            "From a rating of 1000 up, losing a piece in a lost position is a Mistake however lost it is.",
+        ],
+    ),
     (
         16,
         "openply-grading-16",
@@ -701,8 +717,9 @@ fn fen_of(position: &Chess) -> String {
 /// - Played move among the engine's lines: best line minus its line, both from the **same search**.
 ///   Comparing against a fresh search of the position after the move mixes two searches; that one is
 ///   a ply deeper, often scores the move equal or better, and the floored loss then read 0.
-/// - Played move absent from the lines: the engine ranked it below every line it kept, so it lost at
-///   least as much as the last line did. Take the larger of that floor and the after-move search.
+/// - Played move absent from the lines: the after-move search decides. (Until `-17` the loss of the
+///   last stored line was a floor. Chess.com has none: graded on its own evaluations, the floor
+///   alone holds the F1 of Good at 79 instead of 95.)
 ///
 /// Lichess accuracy uses its own before/after win percentages.
 fn classification_loss(
@@ -717,13 +734,13 @@ fn classification_loss(
         return after_search;
     };
     let ep_best = curve(best.score);
-    match before.lines.iter().find(|line| line.uci == played) {
-        Some(line) => grade::ep_loss(ep_best, curve(line.score)),
-        None => {
-            let last = before.lines.last().unwrap_or(best);
-            after_search.max(grade::ep_loss(ep_best, curve(last.score)))
-        }
-    }
+    before
+        .lines
+        .iter()
+        .find(|line| line.uci == played)
+        .map_or(after_search, |line| {
+            grade::ep_loss(ep_best, curve(line.score))
+        })
 }
 
 /// Beyond this disagreement the later search wins: it saw a refutation the root search did not.
@@ -1185,6 +1202,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-17",
                 "openply-grading-16",
                 "openply-grading-15",
                 "openply-grading-14",
@@ -1625,16 +1643,16 @@ mod tests {
         assert_eq!(ply.score_before, Score::Cp(-34));
         assert_eq!(ply.score_after, Score::Cp(-220));
         // The before/after fields remain the Lichess display curve (0.469 -> 0.308), but the loss
-        // beside the label is the classification curve's 0.13646, not that curve's 0.16086. (With
-        // the rating slope of grading-6 to -14 it was 0.09892, an Inaccuracy.)
+        // beside the label is the classification curve's 0.16725, not that curve's 0.16086. (With
+        // the curve and slope of grading-6 to -14 it was 0.09892, an Inaccuracy.)
         assert!((ply.ep_before - 0.468_743_132_675_129).abs() < 1e-12);
         assert!((ply.ep_after - 0.307_878_221_623_184_73).abs() < 1e-12);
-        assert!((ply.ep_loss - 0.136_461_339_626_158_3).abs() < 1e-12);
+        assert!((ply.ep_loss - 0.167_249_462_658_126_74).abs() < 1e-12);
         assert!(ply.ep_loss > grade::INACCURACY_MAX_EP);
         assert!(ply.ep_loss <= grade::MISTAKE_MAX_EP);
 
         // This is the rating term's effect, not a different band interpretation: without it the
-        // same engine scores lose 0.27251 EP, a Blunder (a Miss before grading-9).
+        // same engine scores lose 0.40164 EP, a Blunder (a Miss before grading-9).
         let without_rating = GradeTuning {
             curve: crate::EpCurve {
                 rating_scale_per_100: 0.0,

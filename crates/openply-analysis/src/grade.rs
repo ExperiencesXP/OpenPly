@@ -30,9 +30,6 @@ pub const EDGE_EPS: f64 = 1e-9;
 pub const BEST_TIE_EP: f64 = 0.005;
 /// `Excellent` upper bound (chess.com EP table).
 pub const EXCELLENT_MAX_EP: f64 = 0.02;
-/// `Excellent` upper bound in a decided position (EP before at most [`SHED_MAX_EP`], or at least as
-/// close to a full point), where chess.com's own labels forgive about twice as much (ours).
-pub const EXCELLENT_DECIDED_MAX_EP: f64 = 0.04;
 /// `Good` upper bound (chess.com EP table).
 pub const GOOD_MAX_EP: f64 = 0.05;
 /// `Inaccuracy` upper bound (chess.com EP table).
@@ -44,16 +41,14 @@ pub const MISTAKE_MAX_EP: f64 = 0.20;
 /// Good edge, while a move that gives up a forced mate cannot be near-best.
 pub const BRILLIANT_MAX_LOSS_EP: f64 = GOOD_MAX_EP;
 /// `Brilliant`: "You should not be completely winning even if you hadn't found the move"
-/// (chess.com, R3 §1.1). Ceiling on the best available alternative.
-pub const BRILLIANT_MAX_EP_BEFORE: f64 = 0.95;
+/// (chess.com, R3 §1.1). An alternative worth this many centipawns, a queen, wins anyway.
+pub const BRILLIANT_ALTERNATIVE_WINS_CP: f64 = 900.0;
 /// Chess.com's "not in a bad position" floor, about −20 cp on the reference curve.
 pub const BRILLIANT_NOT_WORSE_EP: f64 = 0.46;
 /// An exchange or minor for a pawn costs two units at any playing strength.
 pub const BRILLIANT_SACRIFICE_BASE: u32 = 2;
 /// Retained for callers of the old rating bands. Rating still shapes the EP curve.
 pub const BRILLIANT_SACRIFICE_STRONG: u32 = BRILLIANT_SACRIFICE_BASE;
-/// Legacy name for the ceiling on the best alternative.
-pub const BRILLIANT_ALT_WINS_ANYWAY_EP: f64 = BRILLIANT_MAX_EP_BEFORE;
 /// Former boundary for the strong-player material penalty.
 pub const BRILLIANT_STRONG_RATING: u16 = 2000;
 
@@ -64,9 +59,9 @@ pub const GREAT_MAX_LOSS_EP: f64 = 0.02;
 pub const GREAT_ONLY_MOVE_GAP_EP: f64 = 0.10;
 /// `Great`: above this expected-points value the position counts as already decided when the
 /// second-best move is also playable (spec 3.7).
-pub const GREAT_MAX_EP: f64 = 0.80;
+pub const GREAT_MAX_EP: f64 = 0.90;
 /// `Great`: the second-best EP above which an already-decided position has a playable alternative.
-pub const GREAT_DECIDED_ALTERNATIVE_EP: f64 = 0.70;
+pub const GREAT_DECIDED_ALTERNATIVE_EP: f64 = 0.83;
 /// `Great`: landing in a better outcome band than the alternative only counts when the two moves
 /// are at least this far apart: 46 of 78 development moves beyond it are Great, 21 of 58 between
 /// 0.05 and here.
@@ -78,7 +73,7 @@ pub const GREAT_PUNISH_GAP_EP: f64 = 0.02;
 /// ...and reaches at least this EP punishes the error, even when the second move is good too.
 pub const GREAT_PUNISH_MIN_EP: f64 = 0.60;
 /// ...unless the position was won beyond this EP, where nothing needed finding.
-pub const GREAT_PUNISH_MAX_EP: f64 = 0.95;
+pub const GREAT_PUNISH_MAX_EP: f64 = 0.999;
 
 /// `Great`: a capture winning at least this much by static exchange is obvious, not a difficult
 /// critical move: chess.com calls about 4 % of them Great (81 of 1,900 first choices in the
@@ -116,12 +111,14 @@ pub const MISS_OVERSHOOT_MATERIAL_EP: f64 = 0.10;
 /// own evaluations 0 of 336 such losses from below -155 cp are Blunders, and the material test
 /// alone separates the two classes on 80 % of large losses from sound positions.
 pub const BLUNDER_MIN_MATERIAL: u32 = 1;
-/// In a position below this EP (about -290 cp) the loss bands saturate...
-pub const SHED_MAX_EP: f64 = 0.15;
+/// In a position below this EP (about -400 of Chess.com's centipawns) the loss bands saturate...
+pub const SHED_MAX_EP: f64 = 0.05;
 /// ...and a move that sheds at least this many pawn units...
 pub const SHED_MIN_MATERIAL: u32 = 2;
-/// ...at a measurable cost is a Mistake, however small the EP loss reads.
-pub const SHED_MIN_LOSS_EP: f64 = 0.005;
+/// ...is a Mistake, however small the EP loss reads: with Chess.com's own evaluations, moves that
+/// lose nothing by the curve are Mistakes as often as those that lose a little (95 of 154 against
+/// 49 of 87).
+pub const SHED_MIN_LOSS_EP: f64 = -1.0;
 /// In a position that is losing but not yet lost, the same happens from an Inaccuracy-sized loss:
 /// 33 of 60 such moves are Mistakes in the development labels, 8 Inaccuracies.
 pub const SHED_LOSING_MIN_LOSS_EP: f64 = GOOD_MAX_EP;
@@ -250,7 +247,7 @@ fn mate_created_class(mate_in: u32, before_cp: Option<i32>, t: &GradeTuning) -> 
     let Some(cp) = before_cp else {
         return MoveClass::Blunder;
     };
-    let cp = f64::from(cp) * t.curve.engine_cp_scale;
+    let cp = t.curve.centipawns(Score::Cp(cp));
     if cp >= t.mate_blunder_above_cp {
         MoveClass::Blunder
     } else if f64::from(mate_in) <= t.mate_short_moves {
@@ -424,29 +421,6 @@ pub fn loss_band_with(ep_loss: f64, is_engine_best: bool, tuning: &GradeTuning) 
     }
 }
 
-/// Where Excellent ends for this move: later once the game is decided.
-fn excellent_edge(ep_before: f64, t: &GradeTuning) -> f64 {
-    if ep_before >= t.decided_won_ep || ep_before <= t.decided_lost_ep {
-        t.excellent_decided_max_ep.max(t.excellent_max_ep)
-    } else {
-        t.excellent_max_ep
-    }
-}
-
-/// The loss band of a move played from a position worth `ep_before`: [`loss_band_with`], with the
-/// wider Excellent of a decided game.
-pub fn position_band(
-    ep_before: f64,
-    loss: f64,
-    is_engine_best: bool,
-    t: &GradeTuning,
-) -> MoveClass {
-    if !is_engine_best && loss <= excellent_edge(ep_before, t) + EDGE_EPS {
-        return MoveClass::Excellent;
-    }
-    loss_band_with(loss, is_engine_best, t)
-}
-
 /// Classify one move with the shipped thresholds.
 pub fn classify(facts: &MoveFacts) -> Classification {
     classify_with(facts, &GradeTuning::default())
@@ -475,7 +449,7 @@ fn classify_checked(
     brilliant: BrilliantChecks,
 ) -> Classification {
     let loss = facts.loss();
-    let band = position_band(facts.ep_before, loss, facts.is_engine_best, tuning);
+    let band = loss_band_with(loss, facts.is_engine_best, tuning);
     let overridden = |class: MoveClass| Classification {
         class,
         overridden_band: Some(band),
@@ -611,11 +585,7 @@ pub fn boundary_with(
     }
     let loss = facts.loss();
     [
-        (
-            excellent_edge(facts.ep_before, t),
-            MoveClass::Excellent,
-            MoveClass::Good,
-        ),
+        (t.excellent_max_ep, MoveClass::Excellent, MoveClass::Good),
         (t.good_max_ep, MoveClass::Good, MoveClass::Inaccuracy),
         (
             t.inaccuracy_max_ep,
@@ -705,8 +675,8 @@ fn alternative_wins_anyway(facts: &MoveFacts, t: &GradeTuning) -> bool {
     } else {
         facts.ep_before
     };
-    let queen = t.expected_points(Score::Cp(900), facts.rating);
-    alternative >= t.brilliant_max_ep_before.min(queen) - EDGE_EPS
+    let queen = Score::Cp(t.brilliant_alternative_wins_cp as i32);
+    alternative >= t.expected_points(queen, facts.rating) - EDGE_EPS
 }
 
 /// The safety floor applies even to the engine's first choice.
@@ -714,7 +684,8 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
     ep_after >= t.brilliant_not_worse_ep - EDGE_EPS
 }
 
-/// `Great`: within 0.02 of best **and** critical, in one of three ways:
+/// `Great`: the engine's move (all 3,019 in the development games are Chess.com's own first choice)
+/// **and** critical, in one of three ways:
 ///
 /// - **the only good move**: the runner-up loses at least 0.10;
 /// - **it changes the outcome**: it lands in a better outcome band than the best alternative, by
@@ -728,7 +699,8 @@ fn not_worse_after(ep_after: f64, t: &GradeTuning) -> bool {
 /// Recaptures, captures that simply win material, routine check evasions and decided positions with
 /// a playable alternative are never Great. See `docs/review-spec.md` section 3.7.
 fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
-    let eligible = loss <= t.great_max_loss_ep + EDGE_EPS
+    let eligible = facts.is_engine_best
+        && loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
         && !obvious_check_evasion(facts, t)
@@ -748,10 +720,9 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
 /// The move that cashes in an opponent's error, when it does so better than the runner-up. Without
 /// a second line there may be nothing to choose between, so it is not a find.
 fn punishes_a_mistake(facts: &MoveFacts, t: &GradeTuning) -> bool {
-    facts.is_engine_best
-        && facts
-            .ep_second_best
-            .is_some_and(|second| facts.ep_before - second >= t.great_punish_gap_ep - EDGE_EPS)
+    facts
+        .ep_second_best
+        .is_some_and(|second| facts.ep_before - second >= t.great_punish_gap_ep - EDGE_EPS)
         && facts.opponent_prev_loss >= t.great_punish_min_gift_ep - EDGE_EPS
         && facts.ep_before >= t.great_punish_min_ep - EDGE_EPS
         && facts.ep_before <= t.great_punish_max_ep + EDGE_EPS
@@ -1014,7 +985,7 @@ mod tests {
 
     #[test]
     fn brilliant_is_refused_when_already_completely_winning() {
-        let mut f = facts(0.97, 0.96);
+        let mut f = facts(0.9995, 0.9990);
         f.sacrificed_material = 3;
         assert_eq!(classify(&f).class, MoveClass::Excellent);
         // A non-first choice cannot use a weak PV2 to hide the winning first line.
@@ -1024,7 +995,7 @@ mod tests {
 
     #[test]
     fn only_a_winning_alternative_blocks_a_forcing_sacrifice() {
-        let mut f = facts(0.98, 0.98);
+        let mut f = facts(0.9995, 0.9995);
         f.engine_choice = true;
         f.is_engine_best = true;
         f.sacrificed_material = 3;
@@ -1091,7 +1062,7 @@ mod tests {
         f.is_engine_best = true;
         f.engine_choice = true;
         f.sacrificed_material = 3;
-        f.ep_second_best = Some(0.96);
+        f.ep_second_best = Some(0.9995);
         assert_eq!(classify(&f).class, MoveClass::Best);
         // A playable alternative can still fall short of a decisive win.
         f.ep_second_best = Some(0.80);
@@ -1148,8 +1119,14 @@ mod tests {
     fn great_fires_on_a_band_change_even_with_a_below_ten_percent_gap() {
         // The alternative is 0.09 EP worse but sits in the equal band while the played move wins.
         let mut f = facts(0.70, 0.70);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.ep_second_best = Some(0.61);
         assert_eq!(classify(&f).class, MoveClass::Great);
+        // Chess.com's Greats are all its own first choice, so another move is never one.
+        f.is_engine_best = false;
+        f.engine_choice = false;
+        assert_ne!(classify(&f).class, MoveClass::Great);
     }
 
     #[test]
@@ -1165,10 +1142,12 @@ mod tests {
     fn great_can_be_a_band_change_against_the_alternative() {
         // The played move keeps the position equal; the alternative loses it outright.
         let mut f = facts(0.37, 0.36);
+        f.is_engine_best = true;
+        f.engine_choice = true;
         f.ep_second_best = Some(0.30);
         let c = classify(&f);
         assert_eq!(c.class, MoveClass::Great);
-        assert_eq!(c.overridden_band, Some(MoveClass::Excellent));
+        assert_eq!(c.overridden_band, Some(MoveClass::Best));
     }
 
     #[test]
@@ -1180,20 +1159,20 @@ mod tests {
 
     #[test]
     fn great_is_refused_in_an_already_decided_position() {
-        let mut f = facts(0.81, 0.81);
+        let mut f = facts(0.91, 0.91);
         f.is_engine_best = true;
         f.engine_choice = true;
-        f.ep_second_best = Some(0.71);
+        f.ep_second_best = Some(0.84);
         assert_eq!(classify(&f).class, MoveClass::Best);
-        // An alternative that gives most of the win away leaves something to find.
-        f.ep_second_best = Some(0.70);
+        // An alternative that gives much of the win away leaves something to find.
+        f.ep_second_best = Some(0.80);
         assert_eq!(classify(&f).class, MoveClass::Great);
-        f.ep_second_best = Some(0.71);
+        f.ep_second_best = Some(0.84);
 
-        // The ceiling is inclusive: a genuinely critical move can still be Great at 0.80.
-        f.ep_before = 0.80;
-        f.ep_after = 0.80;
-        f.ep_second_best = Some(0.70);
+        // The ceiling is inclusive: a genuinely critical move can still be Great at 0.90.
+        f.ep_before = 0.90;
+        f.ep_after = 0.90;
+        f.ep_second_best = Some(0.80);
         assert_eq!(classify(&f).class, MoveClass::Great);
     }
 
@@ -1242,8 +1221,8 @@ mod tests {
         );
         assert_eq!(
             changed(&|f| {
-                f.ep_before = 0.96;
-                f.ep_after = 0.96;
+                f.ep_before = 0.9995;
+                f.ep_after = 0.9995;
                 f.ep_second_best = Some(0.94);
             }),
             MoveClass::Best
@@ -1311,7 +1290,7 @@ mod tests {
 
     #[test]
     fn a_king_step_out_of_check_in_a_won_position_is_not_great() {
-        let mut f = facts(0.85, 0.85);
+        let mut f = facts(0.91, 0.91);
         f.is_engine_best = true;
         f.engine_choice = true;
         f.ep_second_best = Some(0.50);
@@ -1418,24 +1397,24 @@ mod tests {
 
     #[test]
     fn shedding_a_piece_in_a_lost_position_is_a_mistake() {
-        let mut f = facts(0.10, 0.09);
+        let mut f = facts(0.04, 0.03);
         f.material_lost = Some(2);
         let c = classify(&f);
         assert_eq!(
             (c.class, c.overridden_band),
             (MoveClass::Mistake, Some(MoveClass::Excellent))
         );
-        // A pawn, an even trade the engine agrees with, its own choice, or a playable position.
+        // The curve is flat this far down: a piece thrown in can cost no expected points at all.
+        f.ep_after = 0.04;
+        assert_eq!(classify(&f).class, MoveClass::Mistake);
+        // A pawn, the engine's own choice, or a position that is not lost yet.
         f.material_lost = Some(1);
         assert_eq!(classify(&f).class, MoveClass::Excellent);
         f.material_lost = Some(3);
-        f.ep_after = 0.095;
-        assert_eq!(classify(&f).class, MoveClass::Excellent);
-        f.ep_after = 0.09;
         f.is_engine_best = true;
         f.engine_choice = true;
         assert_eq!(classify(&f).class, MoveClass::Best);
-        let mut f = facts(0.15, 0.14);
+        let mut f = facts(0.05, 0.04);
         f.material_lost = Some(3);
         assert_eq!(classify(&f).class, MoveClass::Excellent);
         // A losing position with some way to fall needs an Inaccuracy-sized loss first.
@@ -1448,7 +1427,7 @@ mod tests {
             f.material_lost = Some(2);
             assert_eq!(classify(&f).class, class, "{before} -> {after}");
         }
-        let mut f = facts(0.10, 0.09);
+        let mut f = facts(0.04, 0.03);
         f.material_lost = Some(3);
         for (rating, class) in [
             (Some(999), MoveClass::Excellent),
@@ -1562,7 +1541,7 @@ mod tests {
         use Score::{Cp, Mate};
         // From a position that was not lost it is a Blunder: the move created the mate, it did not
         // miss anything.
-        for before in [Cp(900), Cp(150), Cp(-150)] {
+        for before in [Cp(900), Cp(150), Cp(-120)] {
             for mate_in in 1..=3 {
                 let c = classify(&mate_facts(before, Mate(-mate_in)));
                 assert_eq!(
@@ -1572,8 +1551,9 @@ mod tests {
                 );
             }
         }
-        // From a lost one a Mistake, however lost (every label from -150 cp down).
-        for before in [Cp(-151), Cp(-800), Cp(-1399), Cp(-5000)] {
+        // From a lost one a Mistake, however lost (every label from -150 of Chess.com's
+        // centipawns down, about -130 of Stockfish's).
+        for before in [Cp(-140), Cp(-800), Cp(-1399), Cp(-5000)] {
             for mate_in in 1..=3 {
                 let c = classify(&mate_facts(before, Mate(-mate_in)));
                 assert_eq!(
@@ -1594,19 +1574,19 @@ mod tests {
     fn a_longer_created_mate_is_softer_the_more_lost_you_were() {
         use Score::{Cp, Mate};
         assert_eq!(
-            classify(&mate_facts(Cp(-901), Mate(-8))).class,
+            classify(&mate_facts(Cp(-560), Mate(-8))).class,
             MoveClass::Good
         );
         assert_eq!(
-            classify(&mate_facts(Cp(-900), Mate(-8))).class,
+            classify(&mate_facts(Cp(-480), Mate(-8))).class,
             MoveClass::Inaccuracy
         );
         assert_eq!(
-            classify(&mate_facts(Cp(-400), Mate(-5))).class,
+            classify(&mate_facts(Cp(-250), Mate(-5))).class,
             MoveClass::Inaccuracy
         );
         assert_eq!(
-            classify(&mate_facts(Cp(-150), Mate(-8))).class,
+            classify(&mate_facts(Cp(-120), Mate(-8))).class,
             MoveClass::Blunder
         );
         assert_eq!(

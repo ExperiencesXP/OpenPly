@@ -2,6 +2,9 @@
 
 Requires python-chess and a local Dash1971/open-brilly-finder checkout containing REV.
 Only read data blobs at REV. Never execute upstream code or start an engine.
+
+The trials set the logistic knobs of the grading-14 to grading-16 curve (scale_cp), which
+openply-grading-17 replaced: rerun them from the grading-15 commits.
 """
 import argparse
 from collections import defaultdict

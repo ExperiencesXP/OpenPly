@@ -3,6 +3,9 @@
 Build with cargo build --release --locked -p openply-analysis --example parity_sweep.
 Run the five ablations, then combinations, only on the fixed development games.
 --final DIR compares just the current defaults and grading-14 on a parity corpus.
+
+The trials set the logistic knobs of the grading-14 to grading-16 curve (scale_cp), which
+openply-grading-17 replaced: rerun them from the grading-15 commits.
 """
 import argparse
 from collections import Counter, defaultdict

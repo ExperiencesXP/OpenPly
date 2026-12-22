@@ -1,5 +1,8 @@
 # Grading-16: the loss curve, near ties, decided games and Book
 
+[Grading-17](grading-17.md) has since replaced the fitted curve, and with it the wider Excellent in
+decided games, by one measured on Chess.com's evaluations. The ties, Book and the slope remain.
+
 On the 191 held-out games, agreement with Chess.com rises from 63.7% to 67.6%
 (9,491 → 10,079 of 14,904 labels). They were scored twice, each time after a commit that froze the
 rules: once for everything but the last Book change (10,071), once with it. Neither score was used

@@ -13,6 +13,9 @@ Data: spec/grading/obf-dev-subset-games.json.gz, 120 open-brilly-finder developm
 fixture (tools/openply-parity/colab/dev_evals.ipynb). The objective is the mean of overall
 agreement and macro-F1 over the 11 chess.com classes: agreement alone trades rare classes away.
 
+The curve and the centipawn conversion are no knobs any more: chesscom_curve.py measures them from
+Chess.com's own evaluations (openply-grading-17).
+
 Do not score candidate settings on the held-out games while tuning: that sample is for one final
 check (docs/review-spec.md section 3.9).
 """
@@ -30,12 +33,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "spec/grading/obf-dev-subset-games.json.gz"
 SWEEP = ROOT / "target/release/examples/parity_sweep"
 GRID = {
-    "scale_cp": [90, 100, 110, 120, 130, 140, 160],
-    "core_weight": [0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 1.0],
-    "tail_scale_cp": [2200, 3300, 5000, 10000, 15000],
     "rating_scale_per_100": [0, 0.035, 0.05, 0.07, 0.1],
-    "step_weight": [0, 0.06, 0.12, 0.2, 0.3],
-    "excellent_decided_max_ep": [0.02, 0.03, 0.04, 0.05],
     "best_tie_root_cp": [-1, 0, 5, 10, 15],
     "engine_cp_scale": [0.8, 0.9, 1.0, 1.1, 1.2],
     "best_raw_tolerance_cp": [-1, 0, 2, 5, 8, 12, 20],

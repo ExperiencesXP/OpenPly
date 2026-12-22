@@ -200,7 +200,7 @@ export function fallbackCandidateExplanation(
   const rating = candidate.move.color === 'w' ? grading.white_rating : grading.black_rating;
   const classBefore = classPoints((best ?? line).score, rating);
   const classLoss = Math.max(0, classBefore - classPoints(line.score, rating));
-  const cls = isBest || (best && tiesForBest(best.score, line.score, true)) ? 'best' : lossBand(classLoss, classBefore);
+  const cls = isBest || (best && tiesForBest(best.score, line.score, true)) ? 'best' : lossBand(classLoss);
   const playedUci = playedMove?.uci ?? playedAnalysis?.uci ?? null;
   const isPlayed = playedUci === uci;
   const playedEp = isPlayed ? candEp : playedAnalysis ? playedAnalysis.ep_after : null;
