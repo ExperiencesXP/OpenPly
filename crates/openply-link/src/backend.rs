@@ -1547,7 +1547,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
     fn live_begin_is_refused_while_the_feature_is_off() {
         let dir = tempfile::tempdir().unwrap();
         let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();
@@ -1738,7 +1737,6 @@ mod tests {
     /// A host with no config and no usable archive still describes itself: `hello` stays
     /// answerable and the problems are structured records, never a crash.
     #[test]
-    #[ignore = "needs openply_core::Archive (lane A) and openply_engine::SealedStore (lane E)"]
     fn describes_an_empty_host_without_panicking() {
         let dir = tempfile::tempdir().unwrap();
         let backend = LiveBackend::open(dir.path(), Path::new("C:/none/engines.json")).unwrap();

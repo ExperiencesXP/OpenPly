@@ -1,9 +1,8 @@
 //! Real-backend integration: the shipped `LiveBackend` (archive + engine + grading) behind the
 //! real dispatcher.
 //!
-//! Both tests are `#[ignore]`d: they need a Stockfish binary (`OPENPLY_TEST_STOCKFISH`) and the
-//! `openply-core` archive, whose bodies are still being written by another lane. Run them with
-//! `cargo test -p openply-link --test real_backend -- --ignored` once that lands.
+//! The archive round trip runs unconditionally. Set `OPENPLY_TEST_STOCKFISH` to a local
+//! Stockfish binary to also exercise position analysis.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -102,7 +101,6 @@ impl Session {
 }
 
 #[test]
-#[ignore = "needs OPENPLY_TEST_STOCKFISH and the openply-core archive implementation"]
 fn the_real_backend_analyses_a_position_end_to_end() {
     let Some(engine) = stockfish() else { return };
     let dir = tempfile::tempdir().expect("temp dir");
@@ -150,7 +148,6 @@ fn the_real_backend_analyses_a_position_end_to_end() {
 }
 
 #[test]
-#[ignore = "needs the openply-core archive implementation"]
 fn the_real_backend_pushes_and_reads_back_a_game() {
     let dir = tempfile::tempdir().expect("temp dir");
     let config = dir.path().join("engines.json");
