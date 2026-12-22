@@ -2047,8 +2047,19 @@ mod tests {
         archive.upsert_game(&marked).unwrap();
         let reply = backend.analysis(id).unwrap();
         assert!(!reply.present && reply.evals.is_empty());
+    }
 
-        // A record that cannot be read is an error, not an answer.
+    #[test]
+    fn an_unreadable_provenance_record_sends_no_positions_to_the_browser() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let id = "chesscom:1234";
+        push_one_game(&backend, id);
+        let path = dir.path().join("openply.sqlite");
+        store_analysis(&Archive::open(&path).unwrap(), id);
+        assert!(backend.analysis(id).unwrap().present);
+
+        // The game itself carries no mark, so the answer depends on the record.
         rusqlite::Connection::open(&path)
             .unwrap()
             .execute_batch("DROP TABLE local_only_identities;")
