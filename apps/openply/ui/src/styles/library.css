@@ -140,7 +140,7 @@
   overflow: hidden;
 }
 .lib-list {
-  --lib-cols: 76px minmax(170px, 1.35fr) minmax(140px, 1.5fr) 92px 92px 62px 176px 112px;
+  --lib-cols: 76px minmax(170px, 1.35fr) minmax(120px, 1.15fr) 92px 92px 62px 232px 112px;
   --lib-head: 34px;
 }
 .lib-head {
@@ -583,7 +583,7 @@
   color: var(--text-faint);
 }
 
-@container (max-width: 1060px) {
+@container (max-width: 1180px) {
   .lr-actions {
     flex-direction: column;
   }
@@ -598,11 +598,21 @@
     height: 29px;
   }
   .lib-list {
-    --lib-cols: 70px minmax(150px, 1.3fr) minmax(120px, 1.3fr) 80px 80px 56px 168px 44px;
+    --lib-cols: 70px minmax(150px, 1.3fr) minmax(90px, 1.1fr) 80px 80px 56px 232px 44px;
   }
   .lib-row,
   .lib-head {
     column-gap: var(--sp-3);
+  }
+}
+/* No room for the wide status column: the review badge shrinks to its check mark. */
+@container (max-width: 1000px) {
+  .lib-list {
+    --lib-cols: 70px minmax(130px, 1.3fr) minmax(50px, 1.1fr) 80px 80px 56px 168px 44px;
+  }
+  .lib-row .lr-status .rv-st-reviewed {
+    gap: 0;
+    font-size: 0;
   }
 }
 @container (max-width: 900px) {
@@ -611,9 +621,8 @@
     display: none;
   }
   .lib-list {
-    --lib-cols: 70px minmax(150px, 1.4fr) minmax(110px, 1.2fr) 80px 56px 168px 44px;
-  }
-}
+    --lib-cols: 70px minmax(120px, 1.4fr) minmax(40px, 1.2fr) 80px 56px 168px 44px;
+  }}
 
 /* ---- Narrow: the filters fold behind a button ---- */
 @container (max-width: 760px) {
@@ -646,6 +655,7 @@
   .lib-list {
     margin: 0 var(--sp-3) var(--sp-3);
     border-radius: 10px;
+    --lib-cols: 70px minmax(90px, 1.4fr) minmax(30px, 1.2fr) 80px 56px 168px 44px;
   }
 }
 
