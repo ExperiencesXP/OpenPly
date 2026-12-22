@@ -2172,6 +2172,41 @@ fn owner_sorts_use_derived_sides_and_white_for_both_and_neither() {
 }
 
 #[test]
+fn games_containing_a_placement_are_listed_newest_first() {
+    let (_dir, archive) = open_temp();
+    let after_nc6 = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+    for (id, started_at, plies) in [
+        ("chesscom:old", Some(T0), 4),
+        ("chesscom:undated", None, 4),
+        ("chesscom:new", Some(T0 + DAY), 4),
+        ("chesscom:short", Some(T0 + 2 * DAY), 3),
+    ] {
+        let mut game = game(id);
+        game.started_at = started_at;
+        game.moves.truncate(plies);
+        archive.upsert_game(&game).unwrap();
+    }
+    let ids = |placement| {
+        archive
+            .games_containing_placement(placement)
+            .unwrap()
+            .into_iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(after_nc6),
+        ["chesscom:new", "chesscom:old", "chesscom:undated"]
+    );
+    assert_eq!(
+        ids("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR").len(),
+        4,
+        "the start position counts too"
+    );
+    assert!(ids("8/8/8/4k3/8/4K3/8/8").is_empty());
+}
+
+#[test]
 fn the_new_sorts_still_page_and_filter() {
     let (_dir, archive) = ranked();
     let page = archive

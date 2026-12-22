@@ -1104,6 +1104,21 @@ impl Archive {
         Ok(())
     }
 
+    /// Games whose stored record contains `placement` (the first field of a FEN), newest first.
+    ///
+    /// A cheap first pass for position lookups: every game that reaches the board is included, but
+    /// the text may also come from elsewhere in the record, and side to move, castling and en
+    /// passant are not compared, so the caller still has to match the positions. Every importer
+    /// stores FENs in canonical form; pass the placement of a normalised FEN.
+    pub fn games_containing_placement(&self, placement: &str) -> Result<Vec<GameId>> {
+        let order = order_clause(GameSort::NewestFirst);
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT g.id FROM games g WHERE instr(g.game_json, ?1) > 0 ORDER BY {order}"
+        ))?;
+        let ids = statement.query_map([placement], |row| Ok(GameId(row.get(0)?)))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
         let (filter, values) = filter_clause(query);
         let sql = format!(

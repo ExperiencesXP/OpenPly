@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use openply_analysis::book::normalize_fen;
 use openply_analysis::winprob::expected_points;
 use openply_coach::{Arrow, ArrowColor, CoachNote, Span, VisualAction, VisualButton};
-use openply_core::archive::{Archive, GameQuery};
+use openply_core::archive::Archive;
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, MoveClass, PositionEval, START_FEN,
     Score,
@@ -1288,7 +1288,7 @@ pub struct PositionLookupResult {
     pub matches: Vec<PositionMatch>,
 }
 
-/// Review-owned lookup over archived games. Scans `Archive` directly without depending on
+/// Review-owned lookup over archived games. Reads `Archive` directly without depending on
 /// `openply_insights`, and matches both owner and non-owner games by transposition-safe 4-field
 /// normalized EPD.
 pub fn find_position_in_archive(
@@ -1299,10 +1299,11 @@ pub fn find_position_in_archive(
 ) -> Result<PositionLookupResult, AppError> {
     let _ = parse_chess(fen)?;
     let target_epd = epd4(&normalize_fen(fen));
+    let placement = target_epd.split(' ').next().unwrap_or_default();
     let mut matches = Vec::new();
 
-    for summary in archive.list_games(&GameQuery::default())? {
-        let Some(game) = archive.get_game(&summary.id)? else {
+    for id in archive.games_containing_placement(placement)? {
+        let Some(game) = archive.get_game(&id)? else {
             continue;
         };
         let is_current = current_game_id.is_some_and(|cur| cur == game.id.as_str());
