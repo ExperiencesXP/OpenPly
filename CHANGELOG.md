@@ -33,6 +33,11 @@ The first stable 0.2 release. It also includes everything in 0.2.0-1 below.
   Stable stays the default and says when a newer candidate is hidden.
 
 ### Changed
+- **Faster large libraries:** The library list, the accuracy sort, the startup checks, the opening
+  explorer and "find this position in my games" read far less of the archive. Importing games is
+  faster too.
+- **Faster puzzles:** Choosing the next puzzles, finding the daily puzzle and bulk imports are much
+  faster on large databases. The first start after updating builds new indexes, which adds a moment.
 - **Credentials in the OS keychain:** The Coach AI API key, the updater's GitHub token and the
   Lichess explorer token are kept in the system credential store (Keychain on macOS, Credential
   Manager on Windows, the Secret Service on Linux) instead of the archive. Saved values move there
