@@ -80,7 +80,7 @@ Seven integrated training sections under **Train**:
 - 16 pinned, SHA-256-verified English voice downloads fetched on demand from Hugging Face and served via the read-only `openply-voice:` protocol: **Kokoro 82M** (full precision and 8-bit), **Kitten TTS 0.8** (nano, micro, mini), and 10 **Piper** voices.
 
 ### Library & Opponent Prep
-- **Virtualized SQLite library** supporting PGN import (file, paste, drag-and-drop), watched PGN folders, Chess.com and Lichess public account sync, tags, collections, favourites, inline PGN editing, and saved filters.
+- **Virtualized SQLite library** supporting PGN import (file, paste, drag-and-drop), watched PGN folders, Chess.com and Lichess public account sync, tags, collections, favourites, inline PGN editing, and saved filters. Deleting a game keeps its IDs so automatic imports skip it. Import its PGN manually to restore it.
 - **Opponent Prep** (`#/player/<platform>/<username>`) summarizing head-to-head results, recurring positions, and common opening lines by colour.
 - **Deep links & Ply Link (WIP):** validated `openply://` deep links are supported today. The `openply-link` native-messaging bridge is a **work in progress** and is currently disabled in Settings while browser extension support is under development.
 - **In-app updater** defaulting to public GitHub Releases with mandatory `SHA256SUMS.txt` verification before staging any installer.

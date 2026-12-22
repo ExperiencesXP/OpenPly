@@ -269,6 +269,7 @@ impl WatchedPgn {
                                 &self.backend,
                                 BufReader::new(file),
                                 None,
+                                openply_core::archive::ImportMode::Automatic,
                             )
                         })
                         .transpose()
@@ -458,6 +459,36 @@ mod tests {
         let watcher = WatchedPgn::new(backend.clone());
         watcher.set_folder(Some(inbox.clone())).unwrap();
         (dir, inbox, watcher)
+    }
+
+    #[test]
+    fn appending_to_a_watched_file_does_not_restore_deleted_games() {
+        let (_dir, inbox, watcher) = watching();
+        let file = inbox.join("games.pgn");
+        let first = "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *";
+        fs::write(&file, first).unwrap();
+        assert!(watcher.scan().is_none());
+        assert!(watcher.scan().unwrap().games_changed);
+        let id = watcher.backend.list_games(None).unwrap().remove(0).id;
+        watcher
+            .backend
+            .archive()
+            .lock()
+            .unwrap()
+            .delete_games(&[openply_core::GameId(id.clone())])
+            .unwrap();
+
+        fs::write(
+            &file,
+            format!("{first}\n\n[White \"C\"]\n[Black \"D\"]\n\n1. d4 d5 *"),
+        )
+        .unwrap();
+        assert!(watcher.scan().is_none());
+        let result = watcher.scan().unwrap().status.last_import.unwrap();
+        assert_eq!((result.inserted, result.duplicates), (1, 1));
+        assert!(watcher.backend.get_game(&id).is_err());
+        assert_eq!(watcher.backend.import_pgn(first, None).unwrap().inserted, 1);
+        assert!(watcher.backend.get_game(&id).is_ok());
     }
 
     #[test]
