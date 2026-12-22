@@ -76,7 +76,7 @@ Hand-picked reference games and a Great/Best classifier test that deliberately o
 
 ## Reproduction
 
-Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `fdd7946c59833f112e232b8d59140e8036d8fd01` (local grading input changes: no), rules `openply-grading-17`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
+Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `87e22682df52f0ed9f46777951b4befc920d4609` (local grading input changes: no), rules `openply-grading-16`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
 
 - **191 held-out games** · `{"backend": "desktop", "epCurveVersion": "1", "hashMb": 512, "id": "stockfish", "protocolVersion": 1, "threads": 1, "version": "18", "weightsHash": "a7345ce8c706c7e72ed5726d82065339"}`
 
@@ -93,7 +93,7 @@ open-brilly-finder chess.com labels; 96 Great rows and 96 distinct eval-matched 
 | chesscom-reference-games.json | `15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09` |
 | real-brilliant-cases.json | `c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7` |
 | obf-heldout-games.json.gz | `be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba` |
-| great-only-move-corpus.json | `dc61dd05f7c5e00d23a12301aa072401b09a660624ae2ec42336d388449455f4` |
+| great-only-move-corpus.json | `247b4c0714fbe9bc8527ae94de62886efcdd67b316b55c00c89355b80914f296` |
 | chesscom-parity-kjsdiweh.json | `4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402` |
 | chesscom-reference-labels.json | `1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382` |
 
