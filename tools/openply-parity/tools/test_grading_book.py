@@ -22,8 +22,23 @@ class GradingBookTests(unittest.TestCase):
         game = book.opening(rows(["e2e4", "a7a6", "b2b3"], ["book", "good", "book"]))
         added, removed = book.corrections([game], ours)
         self.assertEqual(added, {after("e2e4", "a7a6", "b2b3")})
-        self.assertEqual(removed, {after("e2e4", "a7a6")})
-        self.assertEqual(book.score([game], ((ours | added) - removed).__contains__), (1, 1))
+        self.assertEqual(removed, set(), "a Book move starts from it")
+        plain = book.opening(rows(["e2e4", "a7a6"], ["book", "good"]))
+        self.assertEqual(book.corrections([plain], ours), (set(), {after("e2e4", "a7a6")}))
+
+    def test_a_label_after_leaving_book_is_only_weak_evidence(self):
+        moves = ["g1f3", "a7a6", "g2g3"]
+        left = book.opening(rows(moves, ["book", "good", "best"]))
+        self.assertEqual(book.evidence_votes([left])[after(*moves)], -1)
+        # One game that reaches the same position from book outweighs any number of those.
+        direct = book.opening(rows(["g2g3", "a7a6", "g1f3"], ["book"] * 3))
+        self.assertEqual(book.evidence_votes([left, left, direct])[after(*moves)], 1)
+
+    def test_book_needs_the_position_before_too(self):
+        game = book.opening(rows(["e2e4", "a7a6", "b2b3"], ["book", "good", "best"]))
+        everything = {position for position, _ in game}
+        self.assertEqual(book.score([game], everything), (1 / 3, 1))
+        self.assertEqual(book.score([game], everything - {after("e2e4", "a7a6")}), (1, 1))
 
     def test_a_tie_keeps_the_bundled_book(self):
         games = [book.opening(rows(["e2e4"], [label])) for label in ("book", "best")]
@@ -34,6 +49,7 @@ class GradingBookTests(unittest.TestCase):
         one = book.opening(rows(["g1f3", "g8f6", "g2g3"], ["best"] * 3))
         two = book.opening(rows(["g2g3", "g8f6", "g1f3"], ["best"] * 3))
         self.assertEqual(one[-1][0], two[-1][0])
+        self.assertEqual(one[0], (book.key(chess.Board()), None))
 
     def test_bundled_positions_exclude_the_start_and_finished_games(self):
         ours = book.bundled()

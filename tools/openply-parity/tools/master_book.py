@@ -2,8 +2,9 @@
 
 Chess.com calls a move Book when it stays in opening theory. The bundled opening data names openings
 but stops well short of theory, and a list learned from reviews only knows the positions those
-reviews happened to reach. How often tournament games reach a position generalises: 50 games is
-where Book becomes the likelier label (docs/grading-16.md).
+reviews happened to reach. How often tournament games reach a position generalises: a
+cutoff of 35 games balances precision and recall on development games left out of the corrections
+(docs/grading-16.md).
 
     python tools/openply-parity/tools/master_book.py --download DIR
     python tools/openply-parity/tools/master_book.py --games DIR --write
@@ -29,7 +30,7 @@ DATASET = "Lichess/tournament-chess-games"
 REVISION = "03e83b60448d1e648f84186c08a2763bac628cdd"
 MAX_PLY = 36
 MIN_PLY = 20
-OFTEN = 50
+OFTEN = 35
 OUTPUT = grading_book.MASTER
 HEADER = f"""\
 # Positions (EPD) that at least {OFTEN} tournament games reach and the bundled opening lines lack.

@@ -134,7 +134,7 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
     case 'book':
       return {
         title: 'Opening book rule',
-        detail: 'The move reaches a known opening position, overriding loss-band grading.',
+        detail: 'The move stays in known opening positions, overriding loss-band grading.',
       };
     case 'brilliant': {
       const cost = p.sacrificed_material;

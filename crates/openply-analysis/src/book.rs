@@ -37,6 +37,8 @@ const VOLUME_E: &str = include_str!("../data/openings/e.tsv");
 /// The five ECO volumes, in the order they are indexed (lower volumes win key collisions).
 const VOLUMES: [&str; 5] = [VOLUME_A, VOLUME_B, VOLUME_C, VOLUME_D, VOLUME_E];
 const CONTINUATIONS: &str = include_str!("../data/openings/continuations.pgn");
+/// The standard start position, as an EPD key.
+const START_KEY: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
 /// Positions tournament games often reach beyond those lines. They count as book for grading only.
 const MASTER_POSITIONS: &str = include_str!("../data/openings/master-book.txt");
 /// Where Chess.com's Game Review disagrees with both about what is still book.
@@ -105,13 +107,15 @@ impl OpeningBook {
         self.position(fen).is_some_and(|position| position.reached)
     }
 
-    /// Whether a move reaching this position is graded `Book`.
+    /// Whether this position belongs to the book moves are graded against. A move is `Book` when the
+    /// positions before and after it both do, so a game that transposes back into the opening is in
+    /// book again from its second move there, as in Chess.com's reviews.
     ///
     /// The opening data exists to name openings; [`contains`](Self::contains) answers for that, for
     /// the explorer and for the end of the opening phase. Grading asks what Chess.com's review
     /// calls Book, which reaches further than the named lines: positions that tournament games often
     /// reach count too, and the ones where a review is known to differ are corrected first. The
-    /// position decides alone: a game that leaves the book and transposes back is in it again.
+    /// start position belongs to it, though no line has to reach it.
     pub fn grades_as_book(&self, fen: &str) -> bool {
         let Some(key) = epd_key(fen) else {
             return false;
@@ -122,7 +126,7 @@ impl OpeningBook {
             .flatten();
         let key = normalized.as_deref().unwrap_or(&key);
         !self.graded_out_of_book.contains(key)
-            && (self.graded_as_book.contains(key) || self.contains(fen))
+            && (key == START_KEY || self.graded_as_book.contains(key) || self.contains(fen))
     }
 
     /// Recorded next moves at this position, including through transpositions.
@@ -416,7 +420,7 @@ mod tests {
     #[test]
     fn grading_corrections_are_legal_positions_that_change_the_answer() {
         let book = OpeningBook::bundled();
-        assert!(book.graded_as_book.len() > 14_000 && book.graded_out_of_book.len() > 50);
+        assert!(book.graded_as_book.len() > 20_000 && book.graded_out_of_book.len() > 50);
         for key in &book.graded_as_book {
             let fen = format!("{key} 0 1");
             assert_eq!(epd_key(&normalize_fen(&fen)).as_deref(), Some(*key));
@@ -439,6 +443,7 @@ mod tests {
         assert!(!book.grades_as_book(&format!("{} e3 0 1", key.trim_end_matches(" -"))));
         assert!(book.grades_as_book("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"));
         assert!(!book.grades_as_book("not a position"));
+        assert!(book.grades_as_book(openply_core::START_FEN));
     }
 
     #[test]

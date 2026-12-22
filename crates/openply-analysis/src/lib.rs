@@ -89,8 +89,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// mistake; Miss needs no minimum give-back; Book follows transpositions; the graded loss comes
 /// from one search and the rating slope is 0.035 (docs/grading-15-weak-classes.md).
 /// `-16`: the EP curve steepens around +-115 cp, near-equal engine choices are Best, Excellent is
-/// wider in decided positions, Book adds positions tournament games often reach, and the rating
-/// slope is 0.05 (docs/grading-16.md).
+/// wider in decided positions, Book adds positions tournament games often reach and needs the
+/// position before the move too, and the rating slope is 0.05 (docs/grading-16.md).
 pub const RULES_VERSION: &str = "openply-grading-16";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -111,7 +111,7 @@ const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
             "Best now includes moves the engine rates as good as its first choice, give or take a tenth of a pawn.",
             "Slips in a game that is already won or lost are graded more gently: more of them stay Excellent.",
             "Slips that give up an edge of one to two pawns are graded a little more strictly.",
-            "Book covers thousands more positions that tournament games often reach.",
+            "Book covers thousands more positions that tournament games often reach. A move that transposes back into theory is graded on its merits; the next one is Book again.",
         ],
     ),
     (
@@ -310,6 +310,7 @@ pub fn grade_game_observed(
 
     let book = book::OpeningBook::bundled();
     let mut position = start_position(game)?;
+    let mut position_in_book = book.grades_as_book(&fen_of(&position));
     let first = side_to_move(&position);
     let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
     let derived_think = think_times(&clocks, first, &game.time_control);
@@ -384,7 +385,9 @@ pub fn grade_game_observed(
         );
 
         let fen_after = fen_of(&after);
-        let in_book = book.grades_as_book(&fen_after);
+        let after_in_book = book.grades_as_book(&fen_after);
+        let in_book = position_in_book && after_in_book;
+        position_in_book = after_in_book;
 
         let best_line = before_eval.best();
         let best_uci = best_line.map(|line| line.uci.clone());
@@ -1253,25 +1256,46 @@ mod tests {
     fn a_transposition_back_into_the_opening_is_book_again() {
         // 1.Nc3 a6 leaves the main road and 5...Nf6 is the Najdorf after all.
         let sans = [
-            "Nc3", "a6", "e4", "d6", "Nf3", "c5", "d4", "cxd4", "Nxd4", "Nf6",
+            "Nc3", "a6", "e4", "d6", "Nf3", "c5", "d4", "cxd4", "Nxd4", "Nf6", "Be2", "e5",
         ];
         let ucis = [
-            "b1c3", "a7a6", "e2e4", "d7d6", "g1f3", "c7c5", "d2d4", "c5d4", "f3d4", "g8f6",
+            "b1c3", "a7a6", "e2e4", "d7d6", "g1f3", "c7c5", "d2d4", "c5d4", "f3d4", "g8f6", "f1e2",
+            "e7e5",
         ];
         let moves: Vec<_> = sans.into_iter().zip(ucis).collect();
         let game = game(&moves);
         let evals = evals(
             &game,
             ucis.iter()
-                .chain(["f1e2"].iter())
+                .chain(["d4b3"].iter())
                 .map(|uci| (18, vec![line(uci, 0, &[uci], 18)]))
                 .collect(),
         );
         let analysis = grade_game(&game, &evals, &context(), &options(), 0).unwrap();
         let classes: Vec<_> = analysis.plies.iter().map(|ply| ply.class).collect();
         assert_eq!(classes[0], MoveClass::Book);
-        assert!(classes[1..9].iter().any(|class| *class != MoveClass::Book));
-        assert_eq!(classes[9], MoveClass::Book, "{classes:?}");
+        let left = classes.iter().position(|class| *class != MoveClass::Book);
+        let left = left.expect("the detour is not theory");
+        let back = left
+            + classes[left..]
+                .iter()
+                .position(|c| *c == MoveClass::Book)
+                .unwrap();
+        assert!(
+            classes[back..].iter().all(|c| *c == MoveClass::Book),
+            "{classes:?}"
+        );
+        // The move that lands back in theory is graded on its merits: it was not played from there.
+        let mut position = Chess::default();
+        let in_book: Vec<bool> = ucis
+            .iter()
+            .map(|uci| {
+                let uci = UciMove::from_ascii(uci.as_bytes()).unwrap();
+                position.play_unchecked(uci.to_move(&position).unwrap());
+                book::OpeningBook::bundled().grades_as_book(&fen_of(&position))
+            })
+            .collect();
+        assert!(in_book[back - 1] && !in_book[back - 2], "{in_book:?}");
     }
 
     #[test]
