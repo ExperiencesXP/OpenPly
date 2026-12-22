@@ -680,6 +680,9 @@ impl Archive {
 
     fn from_connection(conn: Connection) -> Result<Archive> {
         conn.busy_timeout(BUSY_TIMEOUT)?;
+        // The per-game statements below are cached: compiling one, with the triggers it fires,
+        // costs more than running it, and imports and archive scans run them for every game.
+        conn.set_prepared_statement_cache_capacity(32);
         // `journal_mode` answers with a row; in-memory databases report "memory" instead of WAL.
         // Switching a new file to WAL while another process opens it can answer SQLITE_BUSY
         // without consulting the busy handler, so that one step is retried for the same budget.
@@ -872,11 +875,8 @@ impl Archive {
     pub fn original_pgn(&self, id: &GameId) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT pgn FROM original_game_pgns WHERE game_id = ?1",
-                [id.as_str()],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT pgn FROM original_game_pgns WHERE game_id = ?1")?
+            .query_row([id.as_str()], |row| row.get(0))
             .optional()?)
     }
 
@@ -1019,20 +1019,16 @@ impl Archive {
     pub fn resolve_id(&self, any_id: &str) -> Result<Option<GameId>> {
         if let Some(id) = self
             .conn
-            .query_row("SELECT id FROM games WHERE id = ?1", [any_id], |row| {
-                row.get::<_, String>(0)
-            })
+            .prepare_cached("SELECT id FROM games WHERE id = ?1")?
+            .query_row([any_id], |row| row.get::<_, String>(0))
             .optional()?
         {
             return Ok(Some(GameId(id)));
         }
         let alt: Option<String> = self
             .conn
-            .query_row(
-                "SELECT game_id FROM game_alt_ids WHERE alt_id = ?1",
-                [any_id],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT game_id FROM game_alt_ids WHERE alt_id = ?1")?
+            .query_row([any_id], |row| row.get(0))
             .optional()?;
         Ok(alt.map(GameId))
     }
@@ -1363,20 +1359,20 @@ impl Archive {
         let json: Option<String> = match profile_id {
             Some(profile) => self
                 .conn
-                .query_row(
+                .prepare_cached(
                     "SELECT json FROM evals WHERE game_id = ?1 AND profile_id = ?2
                      ORDER BY depth DESC LIMIT 1",
-                    rusqlite::params![primary.as_str(), profile],
-                    |row| row.get(0),
-                )
+                )?
+                .query_row(rusqlite::params![primary.as_str(), profile], |row| {
+                    row.get(0)
+                })
                 .optional()?,
             None => self
                 .conn
-                .query_row(
+                .prepare_cached(
                     "SELECT json FROM evals WHERE game_id = ?1 ORDER BY depth DESC LIMIT 1",
-                    [primary.as_str()],
-                    |row| row.get(0),
-                )
+                )?
+                .query_row([primary.as_str()], |row| row.get(0))
                 .optional()?,
         };
         match json {
@@ -1519,22 +1515,20 @@ impl Archive {
         let json: Option<String> = match profile_id {
             Some(profile) => self
                 .conn
-                .query_row(
+                .prepare_cached(
                     "SELECT json FROM analyses WHERE game_id = ?1 AND profile_id = ?2 LIMIT 1",
-                    rusqlite::params![primary.as_str(), profile],
-                    |row| row.get(0),
-                )
+                )?
+                .query_row(rusqlite::params![primary.as_str(), profile], |row| {
+                    row.get(0)
+                })
                 .optional()?,
             None => self
                 .conn
-                .query_row(
-                    &format!(
-                        "SELECT json FROM analyses WHERE game_id = ?1
+                .prepare_cached(&format!(
+                    "SELECT json FROM analyses WHERE game_id = ?1
                          ORDER BY {BEST_ANALYSIS_ORDER} LIMIT 1"
-                    ),
-                    [primary.as_str()],
-                    |row| row.get(0),
-                )
+                ))?
+                .query_row([primary.as_str()], |row| row.get(0))
                 .optional()?,
         };
         match json {
@@ -2223,14 +2217,16 @@ impl Archive {
         let platform = enum_text(&game.platform)?;
         let white = game.white.name.to_lowercase();
         let black = game.black.name.to_lowercase();
-        let (white, black) = self.conn.query_row(
+        let mut statement = self.conn.prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM accounts a
                             WHERE a.platform = ?1 AND a.is_owner = 1 AND lower(a.username) = ?2),
                     EXISTS (SELECT 1 FROM accounts a
                             WHERE a.platform = ?1 AND a.is_owner = 1 AND lower(a.username) = ?3)",
-            rusqlite::params![platform, white, black],
-            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
         )?;
+        let (white, black) = statement
+            .query_row(rusqlite::params![platform, white, black], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?))
+            })?;
         Ok(match (white, black) {
             (true, true) => OwnerSide::Both,
             (true, false) => OwnerSide::White,
@@ -2254,11 +2250,8 @@ impl Archive {
     fn load_game_with_override(&self, id: &GameId) -> Result<Option<(Game, Option<OwnerSide>)>> {
         let row: Option<(String, Option<String>)> = self
             .conn
-            .query_row(
-                "SELECT game_json, owner_override FROM games WHERE id = ?1",
-                [id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            .prepare_cached("SELECT game_json, owner_override FROM games WHERE id = ?1")?
+            .query_row([id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
         match row {
             Some((json, raw_override)) => {
@@ -2279,7 +2272,7 @@ impl Archive {
     fn deleted_identity(&self, game: &Game) -> Result<Option<GameId>> {
         let mut lookup = self
             .conn
-            .prepare("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
+            .prepare_cached("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
         for id in std::iter::once(&game.id.0).chain(&game.alternate_ids) {
             if let Some(deleted) = lookup
                 .query_row([id], |row| row.get(0).map(GameId))
@@ -2364,59 +2357,57 @@ impl Archive {
                  updated_at = excluded.updated_at,
                  game_json = excluded.game_json"
         );
-        conn.execute(
-            &sql,
-            named_params! {
-                ":id": game.id.as_str(),
-                ":source": enum_text(&game.source)?,
-                ":platform": enum_text(&game.platform)?,
-                ":external_id": game.external_id,
-                ":url": game.url,
-                ":white_name": game.white.name,
-                ":white_l": game.white.name.to_lowercase(),
-                ":white_rating": game.white.rating.map(i64::from),
-                ":white_title": game.white.title,
-                ":black_name": game.black.name,
-                ":black_l": game.black.name.to_lowercase(),
-                ":black_rating": game.black.rating.map(i64::from),
-                ":black_title": game.black.title,
-                ":user_color": game.user_color.map(|color| enum_text(&color)).transpose()?,
-                ":result": enum_text(&game.result)?,
-                ":termination": game.termination,
-                ":speed": game.time_control.speed.map(|speed| enum_text(&speed)).transpose()?,
-                ":speed_origin": enum_text(&game.time_control.speed_origin)?,
-                ":time_control_raw": game.time_control.raw,
-                ":initial_ms": as_i64(game.time_control.initial_ms),
-                ":increment_ms": as_i64(game.time_control.increment_ms),
-                ":delay_ms": as_i64(game.time_control.delay_ms),
-                ":delay_kind": enum_text(&game.time_control.delay_kind)?,
-                ":periods": periods,
-                ":daily_seconds": game.time_control.daily_seconds_per_move.map(as_i64),
-                ":rated": game.rated.map(i64::from),
-                ":started_at": game.started_at,
-                ":initial_fen": game.initial_fen,
-                ":ply_count": i64::from(game.moves.len().min(usize::from(u16::MAX)) as u16),
-                ":opening_eco": game.opening.as_ref().and_then(|opening| opening.eco.clone()),
-                ":opening_name": game.opening.as_ref().map(|opening| opening.name.clone()),
-                ":opening_book_plies": game
-                    .opening
-                    .as_ref()
-                    .and_then(|opening| opening.book_plies)
-                    .map(i64::from),
-                ":pgn": game.pgn,
-                ":favourite": i64::from(game.favourite),
-                ":imported_at": game.imported_at,
-                ":updated_at": game.updated_at,
-                ":game_json": json,
-            },
-        )?;
+        conn.prepare_cached(&sql)?.execute(named_params! {
+            ":id": game.id.as_str(),
+            ":source": enum_text(&game.source)?,
+            ":platform": enum_text(&game.platform)?,
+            ":external_id": game.external_id,
+            ":url": game.url,
+            ":white_name": game.white.name,
+            ":white_l": game.white.name.to_lowercase(),
+            ":white_rating": game.white.rating.map(i64::from),
+            ":white_title": game.white.title,
+            ":black_name": game.black.name,
+            ":black_l": game.black.name.to_lowercase(),
+            ":black_rating": game.black.rating.map(i64::from),
+            ":black_title": game.black.title,
+            ":user_color": game.user_color.map(|color| enum_text(&color)).transpose()?,
+            ":result": enum_text(&game.result)?,
+            ":termination": game.termination,
+            ":speed": game.time_control.speed.map(|speed| enum_text(&speed)).transpose()?,
+            ":speed_origin": enum_text(&game.time_control.speed_origin)?,
+            ":time_control_raw": game.time_control.raw,
+            ":initial_ms": as_i64(game.time_control.initial_ms),
+            ":increment_ms": as_i64(game.time_control.increment_ms),
+            ":delay_ms": as_i64(game.time_control.delay_ms),
+            ":delay_kind": enum_text(&game.time_control.delay_kind)?,
+            ":periods": periods,
+            ":daily_seconds": game.time_control.daily_seconds_per_move.map(as_i64),
+            ":rated": game.rated.map(i64::from),
+            ":started_at": game.started_at,
+            ":initial_fen": game.initial_fen,
+            ":ply_count": i64::from(game.moves.len().min(usize::from(u16::MAX)) as u16),
+            ":opening_eco": game.opening.as_ref().and_then(|opening| opening.eco.clone()),
+            ":opening_name": game.opening.as_ref().map(|opening| opening.name.clone()),
+            ":opening_book_plies": game
+                .opening
+                .as_ref()
+                .and_then(|opening| opening.book_plies)
+                .map(i64::from),
+            ":pgn": game.pgn,
+            ":favourite": i64::from(game.favourite),
+            ":imported_at": game.imported_at,
+            ":updated_at": game.updated_at,
+            ":game_json": json,
+        })?;
         Ok(())
     }
 
     fn replace_tags(&self, conn: &Connection, game: &Game) -> Result<()> {
-        conn.execute("DELETE FROM tags WHERE game_id = ?1", [game.id.as_str()])?;
+        conn.prepare_cached("DELETE FROM tags WHERE game_id = ?1")?
+            .execute([game.id.as_str()])?;
         let mut statement =
-            conn.prepare("INSERT OR IGNORE INTO tags (game_id, tag) VALUES (?1, ?2)")?;
+            conn.prepare_cached("INSERT OR IGNORE INTO tags (game_id, tag) VALUES (?1, ?2)")?;
         for tag in &game.tags {
             statement.execute(rusqlite::params![game.id.as_str(), tag])?;
         }
@@ -2424,12 +2415,11 @@ impl Archive {
     }
 
     fn replace_alternates(&self, conn: &Connection, game: &Game) -> Result<()> {
-        conn.execute(
-            "DELETE FROM game_alt_ids WHERE game_id = ?1",
-            [game.id.as_str()],
+        conn.prepare_cached("DELETE FROM game_alt_ids WHERE game_id = ?1")?
+            .execute([game.id.as_str()])?;
+        let mut statement = conn.prepare_cached(
+            "INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)",
         )?;
-        let mut statement =
-            conn.prepare("INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)")?;
         for alt in &game.alternate_ids {
             if alt == game.id.as_str() {
                 continue;
