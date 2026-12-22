@@ -40,6 +40,12 @@ describe('Library row links', () => {
     expect(attr(hidden, 'aria-label')).toBe('Open game: result hidden, against rival');
   });
 
+  it('lets a long owner label wrap inside the result column', () => {
+    const css = readFileSync(new URL('../styles/library.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.lr-res\.has-owner-marker \{[^}]*max-width: 100%;/);
+    expect(css).toMatch(/\.lr-owner-marker \{[^}]*white-space: normal;/);
+  });
+
   it('keeps the checkbox gutter out of the game link', () => {
     const css = (file: string) => readFileSync(new URL(`../styles/${file}`, import.meta.url), 'utf8');
     expect(css('library.css')).toMatch(/\.lr-main::after \{[^}]*inset: 0 0 0 var\(--lr-gutter\);/);

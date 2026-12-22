@@ -282,7 +282,7 @@
   justify-content: center;
   min-width: 52px;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 var(--sp-1);
   border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
@@ -311,10 +311,13 @@
   min-height: 32px;
   flex-direction: column;
   gap: 0;
-  padding-top: 3px;
-  padding-bottom: 3px;
+  max-width: 100%;
+  padding: 3px var(--sp-1);
 }
+/* A long translation ("beide von dir") wraps inside the result column instead of covering the names. */
 .lr-owner-marker {
+  white-space: normal;
+  text-align: center;
   font-size: var(--fs-2xs);
   font-weight: 400;
   line-height: 1.1;
