@@ -212,6 +212,7 @@ export interface EngineInstallProgress {
 }
 
 export interface EngineStatus {
+  configured_unavailable?: boolean;
   path: string | null;
   name: string | null;
   running: boolean;
