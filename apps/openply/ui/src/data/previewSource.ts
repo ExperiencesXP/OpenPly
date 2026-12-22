@@ -61,7 +61,7 @@ import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { BrilliantMove, InsightsFilterWire, InsightsReport, MoveClassCounts, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewPositionSample } from './previewInsights';
-import { PreviewPuzzleStore } from './previewPuzzles';
+import { PreviewPuzzleStore, puzzleFromPly } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
@@ -80,6 +80,7 @@ import {
   type PlyAnalysis,
   type PositionEvaluation,
   type PrincipleResult,
+  retryEligible,
   type ReviewBundle,
   type ReviewSettings,
   type Speed,
@@ -1289,20 +1290,15 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.puzzleBackend.generate(bundles, includeOpponent);
   }
 
-  /** Preview stand-in for `add_training_puzzle`: remembers the moves, grades like the shell. */
-  private trainingIds = new Set<string>();
-
+  /** Preview stand-in for `add_training_puzzle`: stores the drill, grades like the shell. */
   async addTrainingPuzzle(gameId: string, ply: number): Promise<TrainingAdd> {
     const bundle = await this.getBundle(gameId);
     const p = bundle.analysis.plies[ply - 1];
-    if (!p || !['inaccuracy', 'mistake', 'miss', 'blunder'].includes(p.class)) {
-      return { status: 'not_an_error', puzzle_id: null, solver_moves: 0 };
-    }
-    if (p.best_pv.length === 0) return { status: 'no_solution', puzzle_id: null, solver_moves: 0 };
-    const id = `game:${gameId}:${ply}`;
-    const existed = this.trainingIds.has(id);
-    this.trainingIds.add(id);
-    return { status: existed ? 'already_there' : 'added', puzzle_id: id, solver_moves: 1 };
+    if (!p || !retryEligible(p.class)) return { status: 'not_an_error', puzzle_id: null, solver_moves: 0 };
+    const puzzle = puzzleFromPly(bundle, p);
+    if (!puzzle) return { status: 'no_solution', puzzle_id: null, solver_moves: 0 };
+    const inserted = this.puzzleBackend.importPuzzles([puzzle]);
+    return { status: inserted ? 'added' : 'already_there', puzzle_id: puzzle.id, solver_moves: Math.ceil(puzzle.moves.length / 2) };
   }
 
   recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {

@@ -72,9 +72,8 @@ const DESCRIPTIONS: Readonly<Partial<Record<string, MessageKey>>> = {
   'Catalan Opening': 'boardView.opening.theCatalanCombinesAQueensideFianchetto',
 };
 
-/** Short, licence-clean family copy; unknown families still get a useful, honest state. */
-export function openingDescription(opening: Opening | null): string {
-  if (!opening) return tr('boardView.opening.thisPositionIsOutsideTheEmbedded');
+/** Short, licence-clean family copy; unknown families still get a useful fallback. */
+export function openingDescription(opening: Opening): string {
   const family = openingFamily(opening);
   const key = DESCRIPTIONS[opening.name] ?? DESCRIPTIONS[family];
   return key ? tr(key) : tr('boardView.opening.thisIsALineInThe', { value: family });

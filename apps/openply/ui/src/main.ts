@@ -24,10 +24,13 @@ import type { AppSource } from './data/appTypes';
 import { TauriSource, isTauri } from './data/tauriSource';
 import { documentLanguage } from './i18n';
 import { exposeDebugGlobals } from './ui/debugGlobals';
+import { installIconTooltips } from './ui/iconTooltips';
 import { Shell } from './ui/shell';
 
 // The interface language, for screen readers and hyphenation; dates and numbers follow the system locale.
 document.documentElement.lang = documentLanguage();
+
+installIconTooltips();
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');

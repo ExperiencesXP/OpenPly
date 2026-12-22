@@ -64,7 +64,7 @@
   color: var(--primary);
 }
 .km-row.is-examined .km-gist {
-  opacity: 0.72;
+  color: var(--text-muted);
 }
 .summary {
   background: var(--surface);
@@ -264,8 +264,10 @@
   height: 34px;
   border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
-.ct-row.is-zero {
-  opacity: 0.5;
+.ct-row.is-zero .ct-name,
+.ct-row.is-zero .ct-name:disabled {
+  color: var(--text-faint);
+  font-weight: var(--fw-regular);
 }
 .ct-name {
   font-weight: var(--fw-semibold);

@@ -13,6 +13,7 @@ import { trainSections, type TrainSectionDeps } from './registry';
 export class TrainView {
   private active = false;
   private activeId = '';
+  private exercise: TrainSectionDeps['exercise'];
   private cleanup: (() => void) | null = null;
   private body!: HTMLElement;
 
@@ -44,12 +45,16 @@ export class TrainView {
     if (!active) {
       this.unmount();
       this.activeId = '';
+      this.exercise = undefined;
       return;
     }
     const requested = route?.section;
     const section = trainSections.find((candidate) => candidate.id === requested) ?? trainSections[0];
     if (!section) return;
-    if (!wasActive || section.id !== this.activeId) this.mount(section.id);
+    const puzzleId = route?.puzzleId;
+    const newExercise = !!puzzleId && puzzleId !== this.exercise?.puzzleId;
+    this.exercise = puzzleId ? { puzzleId, ...(route.rating != null ? { rating: route.rating } : {}) } : undefined;
+    if (!wasActive || section.id !== this.activeId || newExercise) this.mount(section.id);
     else this.paintTabs();
   }
 
@@ -69,7 +74,7 @@ export class TrainView {
     this.body.replaceWith(fresh);
     this.body = fresh;
     this.body.setAttribute('aria-labelledby', `train-tab-${id}`);
-    this.cleanup = section.mount(this.body, this.deps) ?? null;
+    this.cleanup = section.mount(this.body, this.exercise ? { ...this.deps, exercise: this.exercise } : this.deps) ?? null;
   }
 
   private unmount(): void {

@@ -310,7 +310,7 @@
 }
 .ins-kpi-trend {
   margin-right: 4px;
-  font-size: 9px;
+  font-size: var(--fs-2xs);
 }
 .ins-kpi[data-trend='up'] .ins-kpi-trend {
   color: var(--win);
@@ -959,7 +959,7 @@
 }
 .ch-tick {
   fill: var(--text-faint);
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
@@ -2224,12 +2224,13 @@
 }
 .dna-lbl {
   fill: var(--text-muted);
-  font-size: 10.5px;
+  /* viewBox units: the SVG shrinks to about 0.86 in a 360px window, so 14 renders at 12px. */
+  font-size: 14px;
   font-weight: 600;
 }
 .dna-val {
   fill: var(--text);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -2757,4 +2758,11 @@ a.oc-profile:focus-visible {
 }
 .ins-stale[hidden] {
   display: none;
+}
+
+/* Three filters cannot show their values side by side in the narrowest windows. */
+@container (max-width: 420px) {
+  .ins-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
