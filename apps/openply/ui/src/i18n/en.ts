@@ -1109,6 +1109,12 @@ export const en = {
   'insightsCoach.why.previous': "“{title}” comes before it, with an estimate of {impact}.",
   'insightsCoach.why.previousFirm': "“{title}” comes before it, because that one is already established.",
   'insightsCoach.why.rule': "The list puts established findings first, and orders them by how much rating each one may cost you.",
+  'analysisCoach.ask.best_move': "What does {san} do?",
+  'analysisCoach.ask.danger': "What is the threat?",
+  'analysisCoach.ask.line': "How does it go on?",
+  'analysisCoach.ask.standing': "Who is better, and why?",
+  'analysisCoach.ask.tried': "What did {san} change?",
+  'analysisCoach.stale': "The engine has looked deeper since and sees this differently now.",
 
   'modal.cancel': "Cancel",
   'nav.analysis': "Analysis",

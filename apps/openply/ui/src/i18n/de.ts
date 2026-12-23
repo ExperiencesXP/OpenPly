@@ -1109,6 +1109,12 @@ export const de = {
   'insightsCoach.why.previous': "Davor steht „{title}“ mit einer Schätzung von {impact}.",
   'insightsCoach.why.previousFirm': "Davor steht „{title}“, weil das schon bestätigt ist.",
   'insightsCoach.why.rule': "Die Liste setzt bestätigte Erkenntnisse nach vorn und ordnet sie danach, wie viel Wertung sie dich kosten könnten.",
+  'analysisCoach.ask.best_move': "Was bewirkt {san}?",
+  'analysisCoach.ask.danger': "Was ist die Drohung?",
+  'analysisCoach.ask.line': "Wie geht es weiter?",
+  'analysisCoach.ask.standing': "Wer steht besser, und warum?",
+  'analysisCoach.ask.tried': "Was hat {san} verändert?",
+  'analysisCoach.stale': "Die Engine hat inzwischen tiefer gerechnet und sieht das jetzt anders.",
 
   'modal.cancel': "Abbrechen",
   'nav.analysis': "Analyse",

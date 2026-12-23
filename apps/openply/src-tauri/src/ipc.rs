@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use openply_coach::{CoachNote, Span};
+use openply_coach::{CoachNote, PositionReply, Span};
 use openply_core::archive::{
     AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
     TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals,
@@ -723,6 +723,17 @@ pub async fn analyse_position(
     depth: u16,
 ) -> Result<PositionEval, AppError> {
     state.analyse_position(&fen, depth).await
+}
+
+/// The coach's questions and answers about one position, from searches the board already has.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn position_talk(
+    state: Shared<'_>,
+    eval: PositionEval,
+    before: Option<PositionEval>,
+    uci: Option<String>,
+) -> Result<Vec<PositionReply>, AppError> {
+    Ok(state.position_talk(&eval, before.as_ref(), uci.as_deref()))
 }
 
 #[tauri::command(rename_all = "snake_case")]

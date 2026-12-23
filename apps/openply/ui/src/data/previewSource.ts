@@ -81,6 +81,7 @@ import {
   type PlyAnalysis,
   type BlunderCause,
   type PositionEvaluation,
+  type PositionReply,
   type PrincipleResult,
   retryEligible,
   type ReviewBundle,
@@ -671,6 +672,16 @@ export class PreviewSource extends FixtureSource implements AppSource {
       if (hit) return hit;
     }
     throw new Error('No cached engine analysis exists for this branch position in the browser preview.');
+  }
+
+  /** Browser preview: the desktop coach's own answers, recorded for the fixture games' positions. */
+  async positionTalk(evaluation: PositionEvaluation, before: PositionEvaluation | null, uci: string | null): Promise<PositionReply[]> {
+    const talks = (await import('../../fixtures/position-talk.json')).default as unknown as Record<string, PositionReply[]>;
+    const key = `${evaluation.fen}|`;
+    const known = before && uci ? talks[key + uci] : undefined;
+    if (known) return known;
+    const other = Object.keys(talks).find((k) => k.startsWith(key));
+    return other ? talks[other]!.filter((r) => r.question !== 'tried') : [];
   }
 
   override async getGame(id: string): Promise<Game> {

@@ -318,6 +318,11 @@ fn a_threat_works_with_a_free_move_and_is_stopped_when_it_says_so() {
             seen[1] += 1;
             assert_eq!(stops, eval.best().unwrap().uci);
             let after = motifs::play_uci(&pos, stops).unwrap();
+            assert!(!after.is_check(), "a check only puts it off: {said}");
+            assert!(
+                !eval.best().unwrap().pv.iter().take(8).any(|m| m == threat),
+                "{said}"
+            );
             let again = threat.parse::<UciMove>().unwrap().to_move(&after).ok();
             assert!(
                 again.is_none_or(|again| {

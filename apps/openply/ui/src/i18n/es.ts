@@ -1109,6 +1109,12 @@ export const es = {
   'insightsCoach.why.previous': "Antes viene «{title}», con una estimación de {impact}.",
   'insightsCoach.why.previousFirm': "Antes viene «{title}», porque ese ya está confirmado.",
   'insightsCoach.why.rule': "La lista pone primero los hallazgos confirmados y los ordena por el Elo que te puede costar cada uno.",
+  'analysisCoach.ask.best_move': "¿Qué consigue {san}?",
+  'analysisCoach.ask.danger': "¿Cuál es la amenaza?",
+  'analysisCoach.ask.line': "¿Cómo sigue la partida?",
+  'analysisCoach.ask.standing': "¿Quién está mejor y por qué?",
+  'analysisCoach.ask.tried': "¿Qué ha cambiado con {san}?",
+  'analysisCoach.stale': "El motor ha analizado más a fondo desde entonces y ahora lo ve de otra manera.",
 
   'modal.cancel': "Cancelar",
   'nav.analysis': "Análisis",

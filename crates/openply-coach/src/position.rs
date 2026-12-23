@@ -407,7 +407,10 @@ fn danger(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
         "pos_threat_mate"
     };
     let mut answer = replies::say(ctx, varier, key, &replies::threat_slots(ctx, &threat))?;
-    let met = !threat.still_works(&ctx.after, THREAT_GAIN);
+    // A check only puts the threat off, and a line in which it is carried out does not stop it.
+    let met = !ctx.after.is_check()
+        && !ctx.best_pv.contains(&threat.mv.1)
+        && !threat.still_works(&ctx.after, THREAT_GAIN);
     if met {
         let slots = Slots {
             san: ctx.best.clone(),
