@@ -6,6 +6,7 @@
 //! archive itself: other connections see the old archive or the new one, never a mix, and a
 //! failed restore leaves the archive as it was.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,6 +18,9 @@ use crate::error::{CoreError, Result};
 
 /// How long a restore waits for another connection (the link host) to finish writing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Ends the name of a copy that is still being written.
+const PARTIAL: &str = ".partial";
 
 /// What a backup holds, read without writing to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,27 +91,56 @@ pub fn restore_backup(archive: &Path, backup: &Path) -> Result<BackupInfo> {
 }
 
 /// The schema version of the archive at `path` when opening it would upgrade it, read without
-/// writing. `None` for a missing, empty, current or newer archive.
+/// writing. `None` for a missing, empty, current or newer archive, and for a file that is no
+/// database at all: opening that fails and changes nothing.
 pub fn pending_upgrade(path: &Path) -> Result<Option<i64>> {
     if !path.is_file() {
         return Ok(None);
     }
-    let found: i64 =
-        open_read_only(path)?.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let read = open_read_only(path).and_then(|conn| {
+        Ok(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?)
+    });
+    let found = match read {
+        Ok(found) => found,
+        // SQLite cannot always read an archive it cannot write next to. The file itself still says
+        // whether there is anything to upgrade.
+        Err(error) => match version_in_header(path) {
+            Some(found) if (1..SCHEMA_VERSION).contains(&found) => return Err(error),
+            _ => return Ok(None),
+        },
+    };
     Ok((1..SCHEMA_VERSION).contains(&found).then_some(found))
+}
+
+/// `user_version` from the header of an SQLite file, or `None` when it is not one.
+fn version_in_header(path: &Path) -> Option<i64> {
+    let mut header = [0_u8; 64];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .ok()?;
+    let version = i32::from_be_bytes(header[60..].try_into().ok()?);
+    header
+        .starts_with(b"SQLite format 3\0")
+        .then_some(i64::from(version))
 }
 
 /// Save a copy next to an archive that opening it would upgrade, because older versions refuse to
 /// open an upgraded one. Call it before [`crate::archive::Archive::open`] in every process that may
-/// be the first to open the archive after an update. `None` when there is nothing to upgrade.
+/// be the first to open the archive after an update, and do not open the archive when it fails
+/// unless the user has agreed to go on without a copy. `None` when there is nothing to upgrade.
 pub fn copy_before_upgrade(archive: &Path, now_ms: i64) -> Result<Option<PathBuf>> {
     let Some(schema_version) = pending_upgrade(archive)? else {
         return Ok(None);
     };
-    let path = free_path(archive, &upgrade_copy_name(schema_version, now_ms));
-    // Copied under another name first, so an interrupted copy never looks like a good one.
+    copy_beside(archive, &upgrade_copy_name(schema_version, now_ms)).map(Some)
+}
+
+/// Copy the archive to a free variant of `name` next to it. It is written under another name
+/// first, so an interrupted copy never looks like a good one.
+fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
+    let path = free_path(archive, name);
     let mut partial = path.clone().into_os_string();
-    partial.push(".partial");
+    partial.push(PARTIAL);
     let partial = PathBuf::from(partial);
     let copied = copy_database(archive, &partial).and_then(|()| {
         std::fs::rename(&partial, &path).map_err(|error| {
@@ -118,7 +151,7 @@ pub fn copy_before_upgrade(archive: &Path, now_ms: i64) -> Result<Option<PathBuf
         let _ = std::fs::remove_file(&partial);
         return Err(error);
     }
-    Ok(Some(path))
+    Ok(path)
 }
 
 /// Write everything in the write-ahead log into the archive file and empty the log, while other
@@ -266,6 +299,25 @@ mod tests {
             inspect_backup(&dir.path().join("missing.sqlite")),
             Err(CoreError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn only_an_older_archive_is_waiting_for_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        assert_eq!(pending_upgrade(&path).unwrap(), None);
+        assert_eq!(version_in_header(&path), Some(SCHEMA_VERSION));
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 16)
+            .unwrap();
+        assert_eq!(pending_upgrade(&path).unwrap(), Some(16));
+
+        // Not a database: opening it fails, so there is nothing to protect with a copy.
+        let garbage = dir.path().join("garbage.sqlite");
+        std::fs::write(&garbage, vec![7_u8; 8192]).unwrap();
+        assert_eq!(pending_upgrade(&garbage).unwrap(), None);
+        assert_eq!(version_in_header(&garbage), None);
     }
 
     #[test]

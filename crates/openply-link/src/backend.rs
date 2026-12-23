@@ -340,8 +340,8 @@ impl LiveBackend {
         // The host must stay useful even when the archive is unusable: engine analysis does not
         // depend on it, and a panic from a shared component must not take the bridge down.
         let opened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // After an update the browser may start the host before the user starts the app. A
-            // failed copy does not stop the upgrade, as in the app.
+            // After an update the browser may start the host before the user starts the app. Only the
+            // app can ask whether to upgrade without a copy, so then the archive is left to it.
             match openply_core::backup::copy_before_upgrade(&archive_path, now_ms()) {
                 Ok(Some(copy)) => {
                     tracing::info!(backup = %copy.display(), "archive backed up before its upgrade");
@@ -349,13 +349,22 @@ impl LiveBackend {
                 Ok(None) => {}
                 Err(error) => {
                     tracing::error!(%error, "could not back up the archive before upgrading it");
+                    return None;
                 }
             }
-            Archive::open(&archive_path)
+            Some(Archive::open(&archive_path))
         }));
         let archive = match opened {
-            Ok(Ok(archive)) => Some(archive),
-            Ok(Err(error)) => {
+            Ok(Some(Ok(archive))) => Some(archive),
+            Ok(None) => {
+                errors.push(ConfigError::new(
+                    file_label(&archive_path),
+                    "archive needs an upgrade and could not be copied first; start OpenPly to \
+                     decide what to do",
+                ));
+                None
+            }
+            Ok(Some(Err(error))) => {
                 tracing::warn!(path = %archive_path.display(), %error, "archive could not be opened");
                 errors.push(ConfigError::new(
                     file_label(&archive_path),
@@ -2144,6 +2153,47 @@ mod tests {
         assert_eq!(copies.len(), 1, "{copies:?}");
         let info = openply_core::backup::inspect_backup(&copies[0]).unwrap();
         assert_eq!(info.schema_version, 16);
+    }
+
+    #[test]
+    fn the_host_leaves_an_archive_it_cannot_copy_to_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("openply.sqlite");
+        drop(Archive::open(&path).unwrap());
+        // An archive last opened by 0.2.0 with one damaged page that only a whole copy reads.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE damaged (x); INSERT INTO damaged VALUES (zeroblob(100000));
+             PRAGMA user_version = 16;",
+        )
+        .unwrap();
+        let (page, size): (u32, u32) = conn
+            .query_row(
+                "SELECT rootpage, page_size FROM sqlite_master, pragma_page_size
+                 WHERE name = 'damaged'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        drop(conn);
+        let mut bytes = std::fs::read(&path).unwrap();
+        let (page, size) = (page as usize, size as usize);
+        bytes[(page - 1) * size..page * size].fill(0xff);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        assert!(std::fs::read(&path).unwrap() == bytes, "nothing is written");
+        let hello = backend.describe();
+        assert!(!hello.archive_available);
+        assert!(
+            hello
+                .config_errors
+                .iter()
+                .any(|error| error.message.contains("start OpenPly")),
+            "{:?}",
+            hello.config_errors
+        );
+        assert!(backend.has(&["chesscom:1234".to_string()]).is_err());
     }
 
     #[test]
