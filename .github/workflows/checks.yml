@@ -69,6 +69,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/openply/ui/package-lock.json
+      - run: node --test extension/tests/*.test.mjs
       - run: npm --prefix apps/openply/ui ci
       - run: npm --prefix apps/openply/ui test
       - run: npm --prefix apps/openply/ui run build
