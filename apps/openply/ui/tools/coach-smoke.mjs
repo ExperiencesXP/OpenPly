@@ -155,7 +155,7 @@ async function analysisTalk(page) {
   assert.ok(count >= 2);
   await fits(page, 'analysis talk', '.cc-starters');
   await shot(page, 'analysis-talk');
-  if (await offer(page, 'What does').count()) await offer(page, 'What does').click();
+  await offer(page, 'How does it go on').click();
   // The answer belongs to its position: another one has its own questions, and there is a way back.
   const fen = await page.locator('#anFen').inputValue();
   await page.locator('.cc-next:visible button').first().click();
