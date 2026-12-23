@@ -223,9 +223,10 @@ controls from the smallest desktop window to a tall one.
 ## Accessibility and localization
 
 - **Audit.** `npm run build && npm run a11y` serves `dist/` (the browser preview), opens every screen, a game
-  review, its spoiler-free replay and an opening profile in both themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus
-  always lands on something visible with a focus style, and that nothing animates under `prefers-reduced-motion`.
-  It exits non-zero on any finding or when a screen does not open; `--report` prints without failing. CI runs it on Linux.
+  review (the summary, the step-through on a selected move and the spoiler-free replay) and an opening profile in both
+  themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus always lands on
+  something visible with a focus style, and that nothing animates under `prefers-reduced-motion`. It exits non-zero on
+  any finding or when a screen does not open; `--report` prints without failing. CI runs it on Linux.
 - **Contrast.** `src/styles/contrast.test.ts` checks the token pairs in `tokens.css` for both themes: every text
   token (`--text*`, `--primary-text`, `--book-text`, the outcome colours) at 4.5:1 on every surface, ink on the
   filled primary and danger controls at 4.5:1, and the focus ring at 3:1. Use `--primary` for fills and borders and

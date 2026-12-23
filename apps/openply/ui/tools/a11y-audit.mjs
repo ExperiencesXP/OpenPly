@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Accessibility audit of the browser preview build (`npm run build` first).
 //
-// Serves `dist/`, opens every top-level screen plus a game review, its spoiler-free replay and an
-// opening profile in Chromium, in both themes (chosen in Settings > Appearance, as a user would),
+// Serves `dist/`, opens every top-level screen plus a game review (its summary, the step-through on
+// a selected move and the spoiler-free replay) and an opening profile in Chromium, in both themes (chosen in Settings > Appearance, as a user would),
 // and runs axe-core's WCAG 2.2 A/AA rules (colour contrast included). It also checks two things
 // axe cannot see: that keyboard focus lands on something visible as you Tab through each screen,
 // and that nothing keeps animating when the OS asks for reduced motion.
@@ -87,10 +87,10 @@ async function selectTheme(page, theme) {
   await page.locator(`html[data-theme="${theme}"] ${choice}[aria-pressed="true"]`).waitFor({ timeout: READY_TIMEOUT });
 }
 
-/** Opens the page of the first library row's link that matches `selector`. */
-async function openFromLibrary(page, selector, ready) {
+/** Opens the page of a library row's link that matches `selector`: the first one, or the one at `index`. */
+async function openFromLibrary(page, selector, ready, index = 0) {
   await open(page, '#/library', '.lib-row');
-  const link = page.locator(`.lib-row ${selector}`).first();
+  const link = page.locator(`.lib-row ${selector}`).nth(index);
   await open(page, await link.getAttribute('href', { timeout: READY_TIMEOUT }), ready);
 }
 
@@ -99,13 +99,26 @@ const SUMMARY = '#appRoot[data-state="ready"][data-screen="summary"] #summary [d
 /** Every audited screen, in order. Each one opens itself, and throws when it cannot. */
 const TARGETS = [
   ...SCREENS.map((name) => ({ name, open: (page) => open(page, `#/${name}`, name === 'library' ? '.lib-row' : undefined) })),
-  { name: 'review', open: (page) => openFromLibrary(page, 'a.lr-main', SUMMARY) },
+  { name: 'review summary', open: (page) => openFromLibrary(page, 'a.lr-main', SUMMARY) },
   {
     name: 'hidden replay',
     open: async (page) => {
       await openFromLibrary(page, 'a.lr-main', SUMMARY);
       await page.locator(SUMMARY).click({ timeout: READY_TIMEOUT });
       await page.locator('#appRoot[data-screen="review"][data-spoiler="yes"]').waitFor({ timeout: READY_TIMEOUT });
+    },
+  },
+  {
+    name: 'review',
+    open: async (page) => {
+      // Not the game replayed above: one with a review in progress skips its summary.
+      await openFromLibrary(page, 'a.lr-main', SUMMARY, 1);
+      await page.locator('#controls [data-action="startReview"]').click({ timeout: READY_TIMEOUT });
+      // The review opens before the first move. Select one on a striped row: the current row has its own colours.
+      const move = '#appRoot[data-screen="review"] .ml-cell[data-ply="3"]';
+      await page.locator(move).click({ timeout: READY_TIMEOUT });
+      await page.locator(`${move}.is-current`).waitFor({ timeout: READY_TIMEOUT });
+      await page.mouse.move(0, 0); // a hovered row is painted differently
     },
   },
   { name: 'opening', open: (page) => openFromLibrary(page, 'a.lr-opening-link', '.opening-head ~ .view-body .player-panel') },
