@@ -1,8 +1,7 @@
 import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/puzzleFeedback';
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
-import { formatDayMonth, t as tr, tn, type MessageKey } from '../../../i18n';
-import { en } from '../../../i18n/messages';
+import { formatDayMonth, t as tr, tn } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
@@ -11,6 +10,7 @@ import { parsePuzzleInput, retryDecision, retryPuzzle, playPuzzleMove, showPuzzl
 import { causeFacts, planCause, planToday, requestWoodpecker, takeTodayFocus, teachesTheme, type TrainingExercise, type TrainingFocus } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
 import { trainIcon } from '../icon';
+import { lessonText } from '../practice/lessonText';
 import { PracticeBoard } from '../practice/board';
 import { registerTrainSection, type TrainSectionDeps } from '../registry';
 import './today.css';
@@ -19,13 +19,13 @@ function exerciseTitle(exercise: TrainingExercise): string {
   switch (exercise.kind) {
     case 'repertoire': return exercise.repertoire.name;
     case 'puzzle': return exercise.puzzle.origin ? tr('training.today.mistakePuzzle') : tr('training.puzzles.puzzles');
-    case 'lesson': return exercise.lesson.title || tr('laneE.lesson');
+    case 'lesson': return lessonText(exercise.lesson).title || tr('training.today.kind.lesson');
     case 'position': return exercise.title;
   }
 }
 
 function reason(item: TrainingExercise): string {
-  return tr(`laneE.${item.kind === 'puzzle' ? item.reason ?? 'game' : item.kind}`);
+  return tr(`training.today.kind.${item.kind === 'puzzle' ? item.reason ?? 'game' : item.kind}`);
 }
 
 function sessionRoute(exercises: TrainingExercise[]): string {
@@ -38,14 +38,8 @@ function sessionRoute(exercises: TrainingExercise[]): string {
     `<li><strong>× ${count}</strong><span>${escapeHtml(title)}</span></li>`).join('');
 }
 
-/** Puzzles names only the themes it offers as a filter; Today can meet any of them. */
-function themeName(theme: string): string {
-  const key = `todayCoach.theme.${theme}`;
-  return key in en ? tr(key as MessageKey) : themeLabel(theme);
-}
-
 function themeNames(themes: readonly string[]): string {
-  return themes.filter(teachesTheme).slice(0, 2).map(themeName).join(' · ');
+  return themes.filter(teachesTheme).slice(0, 2).map(themeLabel).join(' · ');
 }
 
 function mountToday(host: HTMLElement, deps: TrainSectionDeps): () => void {
@@ -188,18 +182,18 @@ class TodayView {
       this.facts = plan.exercises.length ? plan.coach : undefined;
       this.host.innerHTML = `<section class="training-today">
         <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.today.today')}</p>
-        <h2 tabindex="-1">${this.focus ? escapeHtml(this.focus.title) : tr('laneE.mix')}</h2>
-        <p>${tr('laneE.time')}</p>
+        <h2 tabindex="-1">${this.focus ? escapeHtml(this.focus.title) : tr('training.today.dailyMix')}</h2>
+        <p>${tr('training.today.dailyMixTime')}</p>
         ${this.focus && !plan.focusMatched ? `<p>${tr('training.today.thereAreNoPlayableExamplesFor')}</p>` : ''}
         </div><div class="drill-actions">
         ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">${tn('training.today.start', plan.exercises.length)}</button>` : `<p>${tr('training.today.newRepertoireReviewsAndMistakePuzzles')}</p>`}
         </div></header>
         ${this.coachHtml()}
         <div class="today-grid">
-        <section class="practice-panel"><h3>${tr('laneE.route')}</h3>
+        <section class="practice-panel"><h3>${tr('training.today.inThisSession')}</h3>
         <ol class="today-route">${sessionRoute(plan.exercises)}</ol>
         <div class="drill-actions"><strong>${comboLabel(this.streak)}</strong>
-        <button class="chip-btn" data-today-action="sounds" aria-pressed="${soundsOn()}">${tr('laneE.sounds')}</button>
+        <button class="chip-btn" data-today-action="sounds" aria-pressed="${soundsOn()}">${tr('training.puzzles.sounds')}</button>
         <button class="chip-btn" data-today-action="coach" aria-pressed="${trainingCoachOn()}">${tr('todayCoach.toggle')}</button></div>
         </section><div>
         <dl class="training-counts practice-panel">
@@ -285,7 +279,7 @@ class TodayView {
   }
 
   private paintOpening(): void {
-    this.coachLine = this.facts ? sessionOpening(this.facts, this.voice, themeName) : '';
+    this.coachLine = this.facts ? sessionOpening(this.facts, this.voice, themeLabel) : '';
     this.paintCoach();
   }
 
@@ -342,7 +336,7 @@ class TodayView {
     return sessionClosing({
       exercises: this.index, attempted: this.completed, ...this.tally,
       returns: this.returns.map(item => item.due), ...(improved ? { improved } : {}),
-    }, this.voice, themeName);
+    }, this.voice, themeLabel);
   }
 
   private recap(): string {
@@ -352,12 +346,12 @@ class TodayView {
     return `<div class="today-recap">
       ${card(tr('todayCoach.result'), [
         escapeHtml(tr('training.today.attemptedOfExercises', { value: this.completed, value2: this.index })),
-        escapeHtml(tr('laneE.solved', { value: this.solved })),
+        escapeHtml(tr('training.today.solvedFirstTry', { value: this.solved })),
       ])}
       ${card(tr('todayCoach.practised'), this.learned.map(item => escapeHtml(item)))}
-      ${card(tr('laneE.themes'), this.themeChanges().map(({ theme, delta, before, after }) =>
-        row(themeName(theme), `${before === null ? tr('laneE.first') : `${before}%`} → ${after}% (${delta.solved}/${delta.attempts})`)))}
-      ${card(tr('laneE.next'), [...this.returns].sort((a, b) => a.due - b.due)
+      ${card(tr('training.today.themeAccuracy'), this.themeChanges().map(({ theme, delta, before, after }) =>
+        row(themeLabel(theme), `${before === null ? tr('training.today.firstAttempt') : `${before}%`} → ${after}% (${delta.solved}/${delta.attempts})`)))}
+      ${card(tr('training.today.scheduledReviews'), [...this.returns].sort((a, b) => a.due - b.due)
         .map(({ title, due }) => row(title, formatDayMonth(due))))}
     </div>`;
   }
@@ -388,7 +382,7 @@ class TodayView {
       this.host.querySelector<HTMLElement>('h2')?.focus?.();
       return;
     }
-    this.host.innerHTML = `<section class="practice-play training-today"><header class="practice-goal-banner drill-banner"><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><progress aria-label="${tr('laneE.route')}" value="${this.index}" max="${this.plan!.exercises.length}"></progress><h2 tabindex="-1">${escapeHtml(exerciseTitle(exercise))}</h2></header>
+    this.host.innerHTML = `<section class="practice-play training-today"><header class="practice-goal-banner drill-banner"><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><progress aria-label="${tr('training.today.inThisSession')}" value="${this.index}" max="${this.plan!.exercises.length}"></progress><h2 tabindex="-1">${escapeHtml(exerciseTitle(exercise))}</h2></header>
       <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.today.trainingChessboard')}"></div>
         <aside class="practice-coach"><p class="practice-kicker">${escapeHtml(reason(exercise))}</p><p class="today-combo"></p><p class="training-instruction"></p><p class="training-feedback" role="status"></p>${this.coachHtml()}<div class="training-actions"></div></aside></div></section>`;
     this.host.querySelector<HTMLElement>('h2')?.focus?.();
@@ -546,7 +540,7 @@ class TodayView {
     if (combo && puzzle) combo.textContent = comboLabel(this.streak);
     if (practice) {
       instruction.textContent = practice.lesson
-        ? `${practice.lesson.success_check} ${practice.lesson.lesson}`
+        ? `${lessonText(practice.lesson).success} ${lessonText(practice.lesson).lesson}`
         : tr('training.today.playOutThisPositionAgainstThe');
       this.board?.update({ fen: practice.fen, orientation: practice.orientation,
         interactive: !this.busy && !this.attempted && !practice.awaitingOpponent && !practice.isGameOver,

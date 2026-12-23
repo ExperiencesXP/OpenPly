@@ -15,6 +15,7 @@ import { DEFAULT_MAIA_MODEL_ID, findMaiaModel, maiaModelBytes } from '../../../m
 import { getSharedMaiaClient, type MaiaClient } from '../../../maia/client';
 import { exposeDebugGlobals } from '../../debugGlobals';
 import type { TrainSectionDeps } from '../registry';
+import { lessonCategory, lessonText } from './lessonText';
 import { PracticeBoard } from './board';
 
 export type PracticeLaunchDetail = {
@@ -41,10 +42,6 @@ function text(value: unknown): string {
 function goal(lesson: PracticeLesson): string {
   if (lesson.goal.kind === 'mate_in') return tr('training.practice.mateIn', { value: lesson.goal.moves });
   return lesson.goal.kind === 'draw' ? tr('training.practice.draw') : tr('training.practice.win');
-}
-
-function category(value: string): string {
-  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function ratingLabel(rating: number | null, maiaReady: boolean): string {
@@ -305,11 +302,11 @@ export class PracticeView {
         const done = progress.get(lesson.id);
         return `<button class="practice-lesson-card" data-action="lesson" data-lesson="${lesson.id}">
           <span class="practice-card-top"><span class="practice-goal">${text(goal(lesson))}</span>${done?.completions ? `<span class="practice-complete">${tr('training.practice.completed')}</span>` : ''}</span>
-          <strong>${text(lesson.title)}</strong><span class="practice-lesson-copy">${text(lesson.lesson)}</span>
+          <strong>${text(lessonText(lesson).title)}</strong><span class="practice-lesson-copy">${text(lessonText(lesson).lesson)}</span>
           <span class="practice-card-foot">${done ? tr('training.practice.completedBestStreak', { value: done.completions, value2: done.attempts, value3: text(done.best_result ?? '—'), value4: done.current_streak }) : tr('training.practice.notAttempted')}</span>
         </button>`;
       }).join('');
-      return `<section class="practice-category"><div class="practice-category-head"><h3>${text(category(cat))}</h3><span>${tr('training.practice.mastery', { value: Math.round(mastery.get(cat) ?? 0) })}</span></div><div class="practice-lesson-grid">${cards}</div></section>`;
+      return `<section class="practice-category"><div class="practice-category-head"><h3>${text(lessonCategory(cat))}</h3><span>${tr('training.practice.mastery', { value: Math.round(mastery.get(cat) ?? 0) })}</span></div><div class="practice-lesson-grid">${cards}</div></section>`;
     }).join('');
   }
 
@@ -382,8 +379,8 @@ export class PracticeView {
   private progressHtml(): string {
     const categories = this.overview?.categories ?? [];
     const progress = new Map(this.overview?.progress.map((item) => [item.lesson_id, item]) ?? []);
-    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(category(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
-      <section class="practice-panel"><h3>${tr('training.practice.lessonHistory')}</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lesson.title)}</span><span>${item ? tr('training.practice.completionsBestCurrentBestStreak', { value: item.completions, value2: text(item.best_result ?? '—'), value3: item.current_streak, value4: item.best_streak }) : tr('training.practice.notAttempted')}</span></div>`; }).join('')}</section>`;
+    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(lessonCategory(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
+      <section class="practice-panel"><h3>${tr('training.practice.lessonHistory')}</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lessonText(lesson).title)}</span><span>${item ? tr('training.practice.completionsBestCurrentBestStreak', { value: item.completions, value2: text(item.best_result ?? '—'), value3: item.current_streak, value4: item.best_streak }) : tr('training.practice.notAttempted')}</span></div>`; }).join('')}</section>`;
   }
 
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
@@ -414,7 +411,8 @@ export class PracticeView {
       useMaia: this.useMaia,
     });
     this.drill = null;
-    this.buildSessionBoard(lesson.title, tr('training.practice.goal', { value: goal(lesson) }), lesson.success_check, lesson.lesson);
+    const words = lessonText(lesson);
+    this.buildSessionBoard(words.title, tr('training.practice.goal', { value: goal(lesson) }), words.success, words.lesson);
     await this.session.start();
     this.paintSession();
     if (this.session.awaitingOpponent) {

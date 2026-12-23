@@ -125,14 +125,14 @@ export function parsePuzzleInput(fen: string, raw: string): string | null {
 // Only describe a legal consequence. A puzzle line cannot prove that a
 // different move loses, and the stored reply may no longer be legal.
 function missedMove(board: Chess, played: Move): string {
-  if (board.isStalemate()) return tr('laneE.stalemate');
+  if (board.isStalemate()) return tr('training.puzzles.replyStalemate');
   const replies = board.moves({ verbose: true });
   const mate = replies.find(m => m.san.endsWith('#'));
-  if (mate) return tr('laneE.mate', { value: mate.san });
+  if (mate) return tr('training.puzzles.replyMate', { value: mate.san });
   const capture = replies.find(m => m.captured && m.to === played.to);
-  if (capture) return tr('laneE.capture', { value: capture.san });
+  if (capture) return tr('training.puzzles.replyCapture', { value: capture.san });
   const check = replies.find(m => m.san.endsWith('+'));
-  if (check) return tr('laneE.check', { value: check.san });
+  if (check) return tr('training.puzzles.replyCheck', { value: check.san });
   return tr('training.puzzles.thatMoveMissesTheSolutionTry');
 }
 

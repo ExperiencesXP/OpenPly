@@ -40,5 +40,5 @@ export function comboLabel(streak: number): string {
     if (Number.isSafeInteger(saved)) best = Math.max(saved, streak);
     if (best > saved) localStorage.setItem(bestKey, String(best));
   } catch { /* Keep the current streak visible if storage is disabled. */ }
-  return t('laneE.combo', { value: streak, value2: best });
+  return t('training.puzzles.combo', { value: streak, value2: best });
 }
