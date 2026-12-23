@@ -27,7 +27,7 @@ describe('the start gate', () => {
   });
 
   it('offers to try again, go on without a copy or quit, and escapes what the shell sent', () => {
-    const html = startGateHtml({ failure: full, busy: null, error: null });
+    const html = startGateHtml({ failure: full, busy: null, error: null, touched: false });
     for (const action of ['try_again', 'without_copy', 'quit']) expect(html).toContain(`data-start="${action}"`);
     expect(html).toContain('Your archive has not been changed.');
     expect(html).toContain('you cannot go back');
@@ -37,11 +37,22 @@ describe('the start gate', () => {
   });
 
   it('allows only quitting while it works', () => {
-    const html = startGateHtml({ failure: full, busy: 'try_again', error: null });
+    const html = startGateHtml({ failure: full, busy: 'try_again', error: null, touched: false });
     expect(html).toMatch(/data-start="try_again" disabled/);
     expect(html).toMatch(/data-start="without_copy" disabled/);
     expect(html).toMatch(/data-start="quit">/);
     expect(html).toContain('Copying your archive…');
+  });
+
+  it('does not call the archive unchanged once opening it was tried', () => {
+    const failed = startGateHtml({ failure: full, busy: null, error: 'puzzle <archive>', touched: true });
+    expect(failed).toContain('Your archive could not be opened');
+    expect(failed).toContain('puzzle &lt;archive&gt;');
+    expect(failed).toContain('data-start="try_again"');
+    for (const gone of ['has not been changed', 'without_copy', 'could not be copied']) expect(failed).not.toContain(gone);
+    const again = startGateHtml({ failure: full, busy: null, error: null, touched: true });
+    expect(again).toContain('you cannot go back');
+    expect(again).not.toContain('has not been changed');
   });
 
   it('lets the app start when there is nothing to ask', async () => {
