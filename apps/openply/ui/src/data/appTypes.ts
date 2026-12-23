@@ -24,8 +24,9 @@ import type {
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet, ShieldDrill,
-  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
 } from './puzzleTypes';
+import type { BlunderCause } from './types';
 import type { ReviewSource } from './source';
 
 export interface BranchGradeInput {
@@ -474,7 +475,8 @@ export interface AppSource extends ReviewSource {
   getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
-  openingExplorer?(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer>;
+  /** `gameId` names the archived game on screen: it decides whether `fen` may be sent. */
+  openingExplorer?(database: ExplorerDatabase, fen: string, gameId?: string | null): Promise<RemoteExplorer>;
   listAnalysisStudies?(): Promise<AnalysisStudy[]>;
   saveAnalysisStudy?(study: AnalysisStudy): Promise<void>;
   deleteAnalysisStudy?(id: string): Promise<void>;
@@ -489,6 +491,9 @@ export interface AppSource extends ReviewSource {
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]>;
   dailyPuzzle(date: string): Promise<Puzzle | null>;
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration>;
+  /** "Train this" on a blunder-cause claim: only the owner's positions with that recorded cause.
+   *  Desktop: `cause_training_puzzles`. */
+  causeTraining?(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining>;
   /** "Add to training": one reviewed error becomes a puzzle. Desktop: `add_training_puzzle`. */
   addTrainingPuzzle?(gameId: string, ply: number): Promise<TrainingAdd>;
   recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome>;
@@ -585,7 +590,13 @@ export interface AppSource extends ReviewSource {
   coachChat?(request: CoachChatRequest, progress?: (event: CoachProgressEvent) => void): Promise<CoachChatReply>;
   /** Discover the models a Coach AI server offers. Desktop command: `coach_ai_list_models`. */
   coachListModels?(request: CoachModelListRequest): Promise<CoachModelList>;
-  reviewTablebase?(fen: string): Promise<ReviewTablebaseReport>;
+  reviewTablebase?(fen: string, gameId?: string | null): Promise<ReviewTablebaseReport>;
+  /** Record screenshot-derived positions before a handoff. Desktop command: `mark_local_only_positions`. */
+  markLocalOnlyPositions?(fens: string[]): Promise<void>;
+  /** Whether an archived game is screenshot-derived. Desktop command: `game_is_local_only`. */
+  gameIsLocalOnly?(gameId: string): Promise<boolean>;
+  /** Whether this position, reached in `gameId` if given, came from a screenshot. */
+  positionIsLocalOnly?(fen: string, gameId?: string | null): Promise<boolean>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
 
@@ -844,6 +855,8 @@ export interface CoachChatRequest {
   fen?: string | null;
   insightsFilter?: InsightsFilterWire | null;
   history: CoachChatTurn[];
+  /** The position is from a screenshot study: the backend asks only a model on this computer. */
+  localOnly?: boolean;
   question: string;
   /** The model this chat box picked; absent = the configured default. */
   model?: string | null;

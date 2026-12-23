@@ -72,7 +72,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-16` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-17` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -89,6 +89,20 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
   shows an Insights banner.
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
+
+### Great eligibility in `openply-grading-17`
+
+Set `other_king_reply` if a legal king move other than the move under review exists
+while in check. For a block, any legal king move qualifies. Use false when the
+information is missing. In an undecided position, waive the routine check-evasion
+exclusion for the engine's literal first choice if this flag is set and the runner-up
+loses strictly more than 0.20 EP (1e-9 slack). All other Great conditions still apply.
+
+Set `delivers_mate` only if the resulting board is checkmate. This excludes the move
+from Great while preserving earlier classifications such as Forced or Brilliant.
+A forced mate in an engine line alone leaves Great available. Use false when
+the resulting board is unavailable.
+See the [validation report](../../docs/grading-17.md).
 
 ### Brilliant in `openply-grading-15`
 
@@ -190,8 +204,8 @@ and the pinned Rust toolchain, run `python tools/openply-parity/tools/benchmark.
 The Python job publishes `target/parity/report.md` and `report.json` as the **grading-parity**
 artifact. Use `--out DIR` to choose another directory.
 
-The headline sample is `obf-heldout-games.json.gz`: all 191 open-brilly-finder games held out of
-every grading fit (FNV-1a-64(game_id) % 5 == 0), with all 14,904 Chess.com labels and frozen
+The headline sample is `obf-heldout-games.json.gz`: all 191 open-brilly-finder games originally reserved for evaluation
+(and inspected to develop grading-17) (FNV-1a-64(game_id) % 5 == 0), with all 14,904 Chess.com labels and frozen
 Stockfish 18 depth-18 MultiPV-3 lines. Every game comes from a Brilliant-gallery account, so
 Brilliant and Great are overrepresented. Rebuild it with `tools/openply-parity/tools/obf_heldout.py`
 (see its docstring); the lines are scored as a separate sample and never pooled into the headline.

@@ -88,6 +88,7 @@ export interface RenderState {
   openingFilter?: OpeningFilter;
   claimFilter: ClaimFilter;
   expanded: ReadonlySet<string>;
+  /** Speed highlighted in each progress chart; empty highlights none. */
   speedTab: string;
   ratingTab: string;
   accuracyMethod: AccuracyMethod;
@@ -345,19 +346,20 @@ export function renderPrinciples(r: InsightsReport, s: RenderState): string {
 
 /* --------------------------------------------------------------------- progress */
 
-function tabs(series: Series[], active: string, action: string): string {
+/** Toggle buttons: the pressed speed is highlighted in the chart; pressing it again clears the highlight. */
+function speedToggles(series: Series[], active: string, action: string): string {
   if (series.length < 2) return '';
-  return `<div class="ins-tabs" role="tablist">${series
+  return `<div class="ins-tabs" role="group" aria-label="${tr('insights.speed')}">${series
     .map(
       (sr) =>
-        `<button role="tab" class="ins-tab" data-action="${action}" data-speed="${esc(sr.speed)}" aria-selected="${sr.speed === active}"><i style="background:${speedColor(sr.speed)}"></i>${esc(speedLabel(sr.speed) || sr.speed)}<small>${sr.points.length}</small></button>`,
+        `<button type="button" class="ins-tab" data-action="${action}" data-speed="${esc(sr.speed)}" aria-pressed="${sr.speed === active}"><i style="background:${speedColor(sr.speed)}"></i>${esc(speedLabel(sr.speed) || sr.speed)}<small>${sr.points.length}</small></button>`,
     )
     .join('')}</div>`;
 }
 
 function chartCard(id: string, title: string, sub: string, series: Series[], active: string, tabAction: string, emptyText: string): string {
   const has = series.some((x) => x.points.length >= 3);
-  return `<section class="ins-card ins-chart-card" aria-labelledby="${id}H"><div class="ins-card-head"><div><h3 id="${id}H">${title}</h3><p>${sub}</p></div>${tabs(series, active, tabAction)}</div>${has
+  return `<section class="ins-card ins-chart-card" aria-labelledby="${id}H"><div class="ins-card-head"><div><h3 id="${id}H">${title}</h3><p>${sub}</p></div>${speedToggles(series, active, tabAction)}</div>${has
       ? `<div class="ins-chart" data-chart="${id}"><div class="ins-chart-host"></div><button type="button" class="ins-tip" hidden aria-label="${tr('insights.openThisGameInReview')}"></button></div><div class="ins-legend"><span><i class="lg-dot"></i>${tr('insights.oneGame')}</span><span><i class="lg-line"></i>${tr('insights.averageOfTheLast15')}</span><span class="ins-chart-hint">${tr('insights.chartHint')}</span></div>`
       : `<p class="ins-empty">${emptyText}</p>`}</section>`;
 }

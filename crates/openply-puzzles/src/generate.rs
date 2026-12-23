@@ -1,8 +1,14 @@
+use std::borrow::Cow;
+
+use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::sacrifice::{self, Idea};
 use openply_coach::motifs;
-use openply_core::{Color, Game, GameAnalysis, GameEvals, MoveClass, START_FEN, Score};
-use shakmaty::Position;
+use openply_core::{
+    BlunderCause, Color, Game, GameAnalysis, GameEvals, MoveClass, PlyAnalysis, START_FEN, Score,
+};
+use shakmaty::fen::Fen;
 use shakmaty::uci::UciMove;
+use shakmaty::{EnPassantMode, Position};
 
 use crate::csv::{play, position, replay};
 use crate::model::{Puzzle, PuzzleConvention, PuzzleOrigin, PuzzleSource, PuzzleTimeControl};
@@ -22,13 +28,47 @@ pub fn generate_from_analysis(
     evals: Option<&GameEvals>,
     include_opponent: bool,
 ) -> Vec<Puzzle> {
+    let analysis = with_current_causes(game, analysis);
     analysis
         .plies
         .iter()
         .filter(|ply| selected_side(game, ply.color, include_opponent))
         .filter(|ply| ply.class.retry_eligible())
-        .filter_map(|ply| puzzle_for_ply(game, analysis, evals, ply))
+        .filter_map(|ply| puzzle_for_ply(game, &analysis, evals, ply))
         .collect()
+}
+
+/// Cause-targeted training: the owner's puzzles from this game whose recorded cause is exactly
+/// `cause`, in ply order.
+///
+/// The result is read from `analysis`, so a puzzle stored under an earlier analysis is never
+/// served. A ply with no cause, a cause the analysis no longer supports, or no usable best line is
+/// left out, as is a game with no owner. No match gives an empty list, never other mistakes.
+pub fn generate_for_cause(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    cause: BlunderCause,
+) -> Vec<Puzzle> {
+    if game.user_color.is_none() {
+        return Vec::new();
+    }
+    let mut puzzles = generate_from_analysis(game, analysis, evals, false);
+    puzzles.retain(|puzzle| {
+        puzzle
+            .origin
+            .as_ref()
+            .is_some_and(|origin| origin.blunder_cause == Some(cause))
+    });
+    puzzles
+}
+
+/// Put puzzles gathered from several games in the order [`crate::store::PuzzleStore::list`] serves
+/// them (speed, rating, id), whatever order the games were read in, and drop repeats.
+pub fn order_for_training(puzzles: &mut Vec<Puzzle>) {
+    puzzles
+        .sort_by(|a, b| (a.speed_rank(), a.rating, &a.id).cmp(&(b.speed_rank(), b.rating, &b.id)));
+    puzzles.dedup_by(|a, b| a.id == b.id);
 }
 
 /// Why a move the user picked cannot become a puzzle.
@@ -54,6 +94,7 @@ pub fn puzzle_for_move(
     evals: Option<&GameEvals>,
     ply: u16,
 ) -> Result<Puzzle, NotAPuzzle> {
+    let analysis = with_current_causes(game, analysis);
     let entry = analysis
         .plies
         .iter()
@@ -62,14 +103,80 @@ pub fn puzzle_for_move(
     if !entry.class.retry_eligible() {
         return Err(NotAPuzzle::NotAnError);
     }
-    puzzle_for_ply(game, analysis, evals, entry).ok_or(NotAPuzzle::NoSolution)
+    puzzle_for_ply(game, &analysis, evals, entry).ok_or(NotAPuzzle::NoSolution)
+}
+
+/// The analysis with its causes read as Insights and Review read them: an `Other` stored before the
+/// finer causes existed is read again from the stored lines. Nothing is saved.
+fn with_current_causes<'a>(game: &Game, analysis: &'a GameAnalysis) -> Cow<'a, GameAnalysis> {
+    let unexplained = |ply: &PlyAnalysis| ply.blunder_cause == Some(BlunderCause::Other);
+    if !analysis.plies.iter().any(unexplained) {
+        return Cow::Borrowed(analysis);
+    }
+    let mut refreshed = analysis.clone();
+    refresh_blunder_causes(game, &mut refreshed);
+    Cow::Owned(refreshed)
+}
+
+/// The cause recorded for this ply, if the analysis still describes the game: it is this game's,
+/// every analysed move up to the ply is the move the game holds there, the ply can still be played
+/// from the game's position, and any stored evaluations were made from the same start.
+fn recorded_cause(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    ply: &PlyAnalysis,
+) -> Option<BlunderCause> {
+    if ply.class != MoveClass::Blunder || analysis.game_id != game.id {
+        return None;
+    }
+    let follows_game = analysis
+        .plies
+        .iter()
+        .filter(|earlier| earlier.ply <= ply.ply)
+        .all(|earlier| {
+            earlier
+                .ply
+                .checked_sub(1)
+                .and_then(|index| game.moves.get(usize::from(index)))
+                .is_some_and(|played| played.uci == earlier.uci)
+        });
+    ply.blunder_cause
+        .filter(|_| follows_game && same_start(game, evals, ply))
+}
+
+/// Whether the ply belongs to the position the game reaches from its current starting position.
+fn same_start(game: &Game, evals: Option<&GameEvals>, ply: &PlyAnalysis) -> bool {
+    let playable = fen_before(game, ply.ply)
+        .and_then(|fen| position(&fen).ok())
+        .is_some_and(|board| {
+            board.turn().is_white() == (ply.color == Color::White) && play(&board, &ply.uci).is_ok()
+        });
+    // The start and the position before the ply, where the evaluations hold them.
+    playable
+        && [1, ply.ply].into_iter().all(|at| {
+            evals
+                .and_then(|stored| stored.positions.get(usize::from(at.saturating_sub(1))))
+                .is_none_or(|stored| {
+                    fen_before(game, at).is_some_and(|fen| same_position(&stored.fen, &fen))
+                })
+        })
+}
+
+/// Same pieces, side to move, castling rights and en-passant square, however the FENs spell them.
+fn same_position(a: &str, b: &str) -> bool {
+    let key = |fen: &str| {
+        let fen = Fen::from_position(&position(fen).ok()?, EnPassantMode::Legal).to_string();
+        Some(fen.split(' ').take(4).collect::<Vec<_>>().join(" "))
+    };
+    key(a).zip(key(b)).is_some_and(|(a, b)| a == b)
 }
 
 fn puzzle_for_ply(
     game: &Game,
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
-    ply: &openply_core::PlyAnalysis,
+    ply: &PlyAnalysis,
 ) -> Option<Puzzle> {
     let winning = clear_win(ply.score_before);
     if ply.best_pv.first().is_none_or(|best| best == &ply.uci) {
@@ -157,6 +264,7 @@ fn puzzle_for_ply(
                 increment_ms: game.time_control.increment_ms,
                 speed: game.time_control.speed,
             }),
+            blunder_cause: recorded_cause(game, analysis, evals, ply),
         }),
         accepted_moves,
         daily_date: None,

@@ -79,8 +79,9 @@ import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet, ShieldDrill,
-  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate,
+  PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
 } from './puzzleTypes';
+import type { BlunderCause } from './types';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
@@ -238,8 +239,8 @@ export class TauriSource implements AppSource {
     return call<PositionEvaluation | null>('review_cloud_eval', { id, ply });
   }
 
-  cloudEvalFen(fen: string): Promise<PositionEvaluation | null> {
-    return call<PositionEvaluation | null>('cloud_eval_fen', { fen });
+  cloudEvalFen(fen: string, gameId: string | null = null): Promise<PositionEvaluation | null> {
+    return call<PositionEvaluation | null>('cloud_eval_fen', { fen, game_id: gameId });
   }
 
   private searchId = 0;
@@ -404,8 +405,8 @@ export class TauriSource implements AppSource {
     return call<ArchiveExplorer>('archive_opening_explorer', { fen });
   }
 
-  openingExplorer(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer> {
-    return call<RemoteExplorer>('opening_explorer', { database, fen });
+  openingExplorer(database: ExplorerDatabase, fen: string, gameId: string | null = null): Promise<RemoteExplorer> {
+    return call<RemoteExplorer>('opening_explorer', { database, fen, game_id: gameId });
   }
 
   gradeBranchMove(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }> {
@@ -449,6 +450,10 @@ export class TauriSource implements AppSource {
 
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration> {
     return call<PuzzleGeneration>('generate_puzzles', { include_opponent: includeOpponent });
+  }
+
+  causeTraining(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining> {
+    return call<CauseTraining>('cause_training_puzzles', { cause, game_ids: gameIds });
   }
 
   addTrainingPuzzle(gameId: string, ply: number): Promise<TrainingAdd> {
@@ -711,6 +716,7 @@ export class TauriSource implements AppSource {
         fen: request.fen ?? null,
         insights_filter: request.insightsFilter ?? null,
         history: request.history,
+        local_only: request.localOnly ?? false,
         question: request.question,
         model: request.model ?? null,
       },
@@ -724,8 +730,20 @@ export class TauriSource implements AppSource {
     });
   }
 
-  async reviewTablebase(fen: string): Promise<ReviewTablebaseReport> {
-    return call<ReviewTablebaseReport>('review_tablebase', { fen });
+  async reviewTablebase(fen: string, gameId: string | null = null): Promise<ReviewTablebaseReport> {
+    return call<ReviewTablebaseReport>('review_tablebase', { fen, game_id: gameId });
+  }
+
+  async markLocalOnlyPositions(fens: string[]): Promise<void> {
+    await call<void>('mark_local_only_positions', { fens });
+  }
+
+  gameIsLocalOnly(gameId: string): Promise<boolean> {
+    return call<boolean>('game_is_local_only', { game_id: gameId });
+  }
+
+  positionIsLocalOnly(fen: string, gameId?: string | null): Promise<boolean> {
+    return call<boolean>('position_is_local_only', { fen, game_id: gameId ?? null });
   }
 
   async reviewFindPosition(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult> {

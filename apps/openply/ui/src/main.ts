@@ -20,6 +20,7 @@ import './styles/engineCompare.css';
 import './styles/boardEditor.css';
 import './styles/puzzles.css';
 import './styles/batch.css';
+import './styles/guide.css';
 import type { AppSource } from './data/appTypes';
 import { TauriSource, isTauri } from './data/tauriSource';
 import { documentLanguage } from './i18n';

@@ -96,7 +96,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// 0.05, a piece shed in a lost position is a Mistake even when the curve prices it at nothing, the
 /// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
 /// no longer sets a least loss for the moves outside it (docs/grading-16.md).
-pub const RULES_VERSION: &str = "openply-grading-16";
+/// `-17`: distinguish critical check evasions from the only legal king move. Exclude delivered
+/// checkmate from Great.
+pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -108,6 +110,15 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        17,
+        "openply-grading-17",
+        "Critical replies and checkmate",
+        &[
+            "A reply to check can earn Great when another legal king move exists and every alternative gives up more than 20 percentage points of expected score.",
+            "Delivering checkmate no longer earns Great. Finding the move that sets up mate still can.",
+        ],
+    ),
     (
         16,
         "openply-grading-16",
@@ -350,8 +361,13 @@ pub fn grade_game_observed(
         };
         let uci = UciMove::from_ascii(record.uci.as_bytes()).map_err(|_| illegal())?;
         let played = uci.to_move(&position).map_err(|_| illegal())?;
-        let legal_moves = u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX);
+        let replies = position.legal_moves();
+        let legal_moves = u32::try_from(replies.len()).unwrap_or(u32::MAX);
         let in_check = position.is_check();
+        let other_king_reply = in_check
+            && replies
+                .iter()
+                .any(|m| m.role() == Role::King && *m != played);
         let recapture = played.is_capture() && previous_capture == Some(played.to());
         let capture_gain = see::capture_gain(&position, played);
         previous_capture = played.is_capture().then(|| played.to());
@@ -471,6 +487,7 @@ pub fn grade_game_observed(
             class_ep_after: class_after,
             legal_moves,
             in_check,
+            other_king_reply,
             king_move: played.role() == Role::King,
             in_book,
             is_engine_best,
@@ -517,11 +534,18 @@ pub fn grade_game_observed(
     let turning_points = turning_point_plies(&pending);
 
     let mut plies = Vec::with_capacity(pending.len());
-    for (index, (item, root)) in pending.iter().zip(&evals.positions).enumerate() {
+    for (index, ((item, root), after)) in pending
+        .iter()
+        .zip(&evals.positions)
+        .zip(&after_positions)
+        .enumerate()
+    {
         let facts = grade::MoveFacts {
             legal_moves: item.legal_moves,
             in_check: item.in_check,
             king_move: item.king_move,
+            other_king_reply: item.other_king_reply,
+            delivers_mate: after.is_checkmate(),
             in_book: item.in_book,
             is_engine_best: item.is_engine_best,
             engine_choice: item.engine_choice,
@@ -648,6 +672,7 @@ struct PendingPly {
     legal_moves: u32,
     in_check: bool,
     king_move: bool,
+    other_king_reply: bool,
     in_book: bool,
     is_engine_best: bool,
     engine_choice: bool,
@@ -827,10 +852,14 @@ fn counterfactual_class(
     let mv = uci.to_move(position).ok()?;
     let (sacrificed_material, refuted_sacrifice, decoy) =
         sacrifice_facts(position, previous, mv, &line.pv, true);
+    let replies = position.legal_moves();
     let facts = grade::MoveFacts {
-        legal_moves: u32::try_from(position.legal_moves().len()).unwrap_or(u32::MAX),
+        other_king_reply: position.is_check()
+            && replies.iter().any(|m| m.role() == Role::King && *m != mv),
+        legal_moves: u32::try_from(replies.len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
         king_move: mv.role() == Role::King,
+        delivers_mate: position.clone().play(mv).ok()?.is_checkmate(),
         in_book: false,
         is_engine_best: true,
         engine_choice: true,
@@ -1169,6 +1198,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-17",
                 "openply-grading-16",
                 "openply-grading-15",
                 "openply-grading-14",
@@ -1632,7 +1662,7 @@ mod tests {
     }
 
     #[test]
-    fn a_check_evasion_is_best_not_great_even_when_it_is_the_only_good_move() {
+    fn a_critical_king_move_with_another_legal_escape_can_be_great() {
         let analysis = one_move_analysis(
             "k3r3/8/8/8/8/8/8/4K3 w - - 0 1",
             "Kd1",
@@ -1640,7 +1670,171 @@ mod tests {
             "e1f1",
             "a8b7",
         );
+        assert_eq!(analysis.plies[0].class, MoveClass::Great);
+    }
+
+    #[test]
+    fn a_single_king_escape_among_several_blocks_stays_best() {
+        // obf-heldout-064 ply 60. Kc8 is the sole king move alongside four blocks.
+        let analysis = one_move_analysis(
+            "3k4/pp5R/2p2r2/2n2PpB/8/2P1r3/P1P5/2KR4 b - - 9 30",
+            "Kc8",
+            "d8c8",
+            "c5d3",
+            "h7h8",
+        );
         assert_eq!(analysis.plies[0].class, MoveClass::Best);
+    }
+
+    #[test]
+    fn a_sole_king_escape_that_alone_saves_the_game_is_still_great() {
+        // The king has one square, but Re1 is legal too and loses the rook. Finding Kg2 is a
+        // choice, so the lack of a second king move must not veto Great by itself.
+        let analysis = one_move_analysis(
+            "8/7k/8/4R3/8/8/5P1P/3q2K1 w - - 0 1",
+            "Kg2",
+            "g1g2",
+            "e5e1",
+            "d1d5",
+        );
+        assert_eq!(analysis.plies[0].class, MoveClass::Great);
+    }
+
+    /// Grading 17 and the recorded causes read the same second pass over the game: one needs the
+    /// position after each move, the other the position before it and the reply. Both must survive
+    /// a regrade of an archive written under the old rules.
+    #[test]
+    fn a_stale_archive_gains_the_new_grades_and_the_blunder_cause_together() {
+        use openply_core::BlunderCause;
+        use openply_core::archive::Archive;
+
+        const BLUNDER: usize = 5;
+        const CRITICAL_REPLY: usize = 10;
+        const MATE: usize = 18;
+        let moves = [
+            ("e4", "e2e4"),
+            ("e5", "e7e5"),
+            ("d4", "d2d4"),
+            ("Nc6", "b8c6"),
+            ("d5", "d4d5"),
+            ("Nd4", "c6d4"),
+            ("c3", "c2c3"),
+            ("Nf6", "g8f6"),
+            ("cxd4", "c3d4"),
+            ("Bb4+", "f8b4"),
+            ("Nc3", "b1c3"),
+            ("h6", "h7h6"),
+            ("d6", "d5d6"),
+            ("Nh7", "f6h7"),
+            ("Qh5", "d1h5"),
+            ("a6", "a7a6"),
+            ("Bc4", "f1c4"),
+            ("a5", "a6a5"),
+            ("Qxf7#", "h5f7"),
+        ];
+        let game = game(&moves);
+        // Every move is the engine's own choice unless replaced below. Scores are side to move.
+        let mut positions: Vec<(u16, Vec<Line>)> = moves
+            .iter()
+            .enumerate()
+            .map(|(index, &(_, uci))| {
+                let white = match index {
+                    0..=5 => 0,
+                    6..=9 => 400,
+                    _ => 150,
+                };
+                let cp = if index % 2 == 0 { white } else { -white };
+                (20, vec![line(uci, cp, &[uci], 20)])
+            })
+            .collect();
+        positions.push((0, Vec::new()));
+        // 3...Nd4 runs into 4. c3 and the knight has no safe square.
+        positions[BLUNDER].1 = vec![line("g8f6", 0, &["g8f6"], 20)];
+        positions[BLUNDER + 1].1 = vec![line("c2c3", 400, &["c2c3", "g8f6", "c3d4", "f8b4"], 20)];
+        // Five legal replies to the check, Ke2 among them, and only one of them is good.
+        positions[CRITICAL_REPLY].1 = vec![
+            line("b1c3", 150, &["b1c3"], 20),
+            line("c1d2", -300, &["c1d2"], 20),
+        ];
+        positions[MATE].1 = vec![
+            Line {
+                score: Score::Mate(1),
+                ..line("h5f7", 0, &["h5f7"], 20)
+            },
+            line("c4f7", 100, &["c4f7"], 20),
+        ];
+        let evals = evals(&game, positions);
+
+        let mut facts = Vec::new();
+        let graded = grade_game_observed(
+            &game,
+            &evals,
+            &context(),
+            &options(),
+            &GradeTuning::default(),
+            0,
+            |seen| facts.push((seen.other_king_reply, seen.delivers_mate)),
+        )
+        .expect("graded");
+        // Each fact belongs to its own ply.
+        let marked = |pick: fn(&(bool, bool)) -> bool| {
+            (0..facts.len())
+                .filter(|index| pick(&facts[*index]))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marked(|fact| fact.0), [CRITICAL_REPLY]);
+        assert_eq!(marked(|fact| fact.1), [MATE]);
+
+        let check = |analysis: &GameAnalysis| {
+            assert_eq!(analysis.grading.rules_version, RULES_VERSION);
+            assert_eq!(analysis.plies[BLUNDER].class, MoveClass::Blunder);
+            assert_eq!(analysis.plies[CRITICAL_REPLY].class, MoveClass::Great);
+            assert_eq!(analysis.plies[MATE].class, MoveClass::Best);
+            let causes: Vec<_> = analysis
+                .plies
+                .iter()
+                .filter_map(|ply| Some((ply.ply, ply.blunder_cause?)))
+                .collect();
+            assert_eq!(causes, [(6, BlunderCause::TrappedPiece)]);
+        };
+        check(&graded);
+
+        // What an older build left behind: no Great for the reply and no named cause.
+        let mut stale = graded;
+        stale.grading.rules_version = "openply-grading-16".to_string();
+        stale.plies[CRITICAL_REPLY].class = MoveClass::Best;
+        stale.plies[BLUNDER].blunder_cause = Some(BlunderCause::Other);
+        let archive = Archive::open_in_memory().unwrap();
+        archive.upsert_game(&game).unwrap();
+        archive.put_evals_and_analysis(&evals, &stale).unwrap();
+
+        // Reading the cause again changes no grade and does not pass for a regrade.
+        let mut read = archive.get_analysis(&game.id, None).unwrap().unwrap();
+        assert!(cause::refresh_blunder_causes(&game, &mut read));
+        assert_eq!(
+            read.plies[BLUNDER].blunder_cause,
+            Some(BlunderCause::TrappedPiece)
+        );
+        assert_eq!(read.plies[CRITICAL_REPLY].class, MoveClass::Best);
+        let waiting = archive.list_stale_analyses(RULES_VERSION).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].has_evals);
+
+        let stored = archive.get_evals(&game.id, None).unwrap().unwrap();
+        let regraded = grade_game(&game, &stored, &context(), &options(), 1).expect("regraded");
+        archive.put_analysis(&regraded).unwrap();
+        let mut kept = archive.get_analysis(&game.id, None).unwrap().unwrap();
+        check(&kept);
+        assert!(
+            !cause::refresh_blunder_causes(&game, &mut kept),
+            "the stored cause is already the named one"
+        );
+        assert!(
+            archive
+                .list_stale_analyses(RULES_VERSION)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1788,6 +1982,7 @@ mod tests {
                 legal_moves: 20,
                 in_check: false,
                 king_move: false,
+                other_king_reply: false,
                 in_book: false,
                 is_engine_best: false,
                 engine_choice: false,

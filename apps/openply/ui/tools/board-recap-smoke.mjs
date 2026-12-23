@@ -49,6 +49,110 @@ try {
   assert.equal(await page.locator('#anFen').inputValue(), start.replace('w -', 'b K'));
   assert.equal(await page.locator('#anExplorer').innerHTML(), '');
 
+  // Ask Coach, with a stand-in that only records: a screenshot board is marked local-only, and
+  // its conversation does not travel with a question about a later board.
+  await page.evaluate(() => {
+    const app = window.openply;
+    window.asked = [];
+    app.source.coachChat = async request => {
+      window.asked.push(request);
+      return { reply: { segments: [{ kind: 'text', text: 'Answer.' }], illegal_moves: [] }, model: 'mock' };
+    };
+    const { store } = app.review;
+    store.set({ settings: { ...store.state.settings, coach_ai_provider: 'ollama' } });
+  });
+  const ask = async question => {
+    const sent = await page.evaluate(() => window.asked.length);
+    await page.fill('#anCoachChat .cc-input', question);
+    await page.click('#anCoachChat [type=submit]');
+    await page.waitForFunction(n => window.asked.length > n, sent);
+    return page.evaluate(() => window.asked.at(-1));
+  };
+  await page.click('[data-an=flip]'); // Repaint, so the drawer sees the new setting.
+  await page.click('#anCoachChat .cc-toggle');
+  assert.equal((await ask('Screenshot question')).localOnly, true);
+  await page.click('[data-an=reset]');
+  const later = await ask('Later question');
+  assert.equal(later.localOnly, false);
+  assert.deepEqual(later.history, []);
+
+  // Handoffs to Practice. The stand-ins record what the desktop would be asked: a screenshot
+  // board records its positions first, and does not hand over if that fails.
+  await page.evaluate(() => {
+    const { source } = window.openply;
+    window.marked = [];
+    window.markFails = false;
+    window.explored = [];
+    source.markLocalOnlyPositions = async fens => {
+      if (window.markFails) throw new Error('archive unavailable');
+      window.marked.push(fens);
+    };
+    source.gameIsLocalOnly = async id => id === 'shot';
+    window.recorded = [];
+    source.positionIsLocalOnly = async (at, id) => id === 'shot' || (!id && window.recorded.includes(at));
+    window.lookedUp = [];
+    source.cloudEvalFen = async at => { window.lookedUp.push(at); return null; };
+    const { store } = window.openply.review;
+    store.set({ settings: { ...store.state.settings, cloud_evals: true } });
+    const explorer = source.openingExplorer.bind(source);
+    source.openingExplorer = (database, at, gameId) => {
+      window.explored.push(gameId);
+      return explorer(database, at);
+    };
+  });
+  const marked = () => page.evaluate(() => window.marked);
+  const practise = async () => {
+    await page.click('[data-an=studyPractice]');
+    await page.waitForURL(/#\/train\/practice/);
+  };
+  const board = game => `${base}#/analysis?fen=${encodeURIComponent(start)}&game=${game}&ply=0`;
+
+  const again = page.waitForEvent('filechooser');
+  await page.click('[data-an=image]');
+  await (await again).setFiles('fixtures/board-start.png');
+  await ready();
+  await page.click('#beApply');
+  await page.locator('.be-dialog[open]').waitFor({ state: 'hidden' });
+  await page.evaluate(() => { window.markFails = true; });
+  await page.click('[data-an=studyPractice]');
+  await page.getByText('archive unavailable').waitFor();
+  assert.match(page.url(), /#\/analysis/);
+  await page.evaluate(() => { window.markFails = false; });
+  await practise();
+  assert.deepEqual(await marked(), [[start]]);
+
+  // An ordinary board records nothing and names its source game to the explorer.
+  await page.goto(board('public'));
+  await page.waitForFunction(() => window.explored.includes('public'));
+  await practise();
+  assert.equal((await marked()).length, 1);
+
+  // A board opened from a screenshot game inherits the restriction.
+  await page.goto(board('shot'));
+  await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
+  await practise();
+  assert.equal((await marked()).length, 2);
+
+  // A recorded position opened with no source game: the moves played from it are not looked up
+  // either, although the archive has never seen them.
+  const bare = '4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1';
+  await page.evaluate(at => { window.recorded.push(at); }, bare);
+  await page.goto(`${base}#/analysis?fen=${encodeURIComponent(bare)}`);
+  await page.waitForFunction(at => document.querySelector('#anFen')?.value === at, bare);
+  await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
+  const before = await page.evaluate(() => [window.lookedUp.length, window.explored.length]);
+  const box = await page.locator('#anBoard cg-board').boundingBox();
+  const square = (file, rank) =>
+    page.mouse.click(box.x + (file + 0.5) * box.width / 8, box.y + (8.5 - rank) * box.height / 8);
+  await square(3, 2); // Rd2xd5
+  await square(3, 5);
+  await page.waitForFunction(at => document.querySelector('#anFen')?.value !== at, bare);
+  await page.fill('#anCoachChat .cc-input', 'Bare position question');
+  await page.click('#anCoachChat [type=submit]');
+  await page.waitForFunction(() => window.asked.at(-1)?.question === 'Bare position question');
+  assert.equal(await page.evaluate(() => window.asked.at(-1).localOnly), true);
+  assert.deepEqual(await page.evaluate(() => [window.lookedUp.length, window.explored.length]), before);
+
   await page.goto(base + '#/import');
   await page.locator('#impText').focus();
   await page.evaluate(async bytes => {

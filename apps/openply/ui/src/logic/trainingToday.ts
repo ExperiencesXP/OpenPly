@@ -1,7 +1,8 @@
 import type { AppSource, OpeningRepertoire, PracticeLesson, ReviewItem } from '../data/appTypes';
-import type { ClaimFamily, InsightsReport } from '../data/insightsTypes';
+import type { Claim, ClaimFamily, InsightsReport } from '../data/insightsTypes';
 import type { Puzzle } from '../data/puzzleTypes';
-import type { Color, Phase } from '../data/types';
+import { claimCause } from './blunderCauses';
+import type { BlunderCause, Color, Phase } from '../data/types';
 
 export interface TrainingFocus {
   title: string;
@@ -10,6 +11,8 @@ export interface TrainingFocus {
   color?: Color;
   gameIds: readonly string[];
   position?: { fen: string; color: Color };
+  /** Set for a blunder-cause claim: train only that cause. `null` is a cause this build lacks. */
+  cause?: BlunderCause | null;
 }
 
 export type TrainingExercise =
@@ -22,6 +25,16 @@ let nextFocus: TrainingFocus | undefined;
 
 export function focusToday(focus: TrainingFocus): void {
   nextFocus = focus;
+}
+
+/** What "Train this" on an Insights claim asks Today for. */
+export function claimFocus(claim: Claim): TrainingFocus {
+  const cause = claimCause(claim.id);
+  return {
+    title: claim.title, family: claim.family, ...(cause !== undefined ? { cause } : {}),
+    phase: claim.family === 'openings' ? 'opening' : claim.family === 'conversion' || claim.id.includes('endgame') ? 'endgame' : undefined,
+    gameIds: [...new Set([...claim.example_ids, ...claim.game_ids])],
+  };
 }
 
 export function takeTodayFocus(): TrainingFocus | undefined {
@@ -77,6 +90,15 @@ async function examplePosition(source: AppSource, focus?: TrainingFocus): Promis
     }
   }
   return null;
+}
+
+/** The session for a blunder-cause claim: the matching positions and nothing else, so no due
+ *  reviews, lessons, example positions or other mistakes. `null` when the cause cannot be served. */
+export async function planCause(source: AppSource, focus: TrainingFocus) {
+  if (!focus.cause || !source.causeTraining) return null;
+  const { puzzles, games, unavailable } = await source.causeTraining(focus.cause, focus.gameIds);
+  const exercises: TrainingExercise[] = puzzles.map((puzzle) => ({ kind: 'puzzle', puzzle }));
+  return { exercises, games, unavailable };
 }
 
 const shieldDay = 'openply.blunderShield.lastDay';

@@ -33,7 +33,7 @@ export interface ChartOptions {
   yMax?: number;
   /** Axis label for assistive technology. */
   label: string;
-  /** Series that is drawn emphasised; the others are drawn muted. */
+  /** Series that is drawn emphasised; the others are drawn muted. Empty emphasises them all. */
   active?: string;
 }
 
@@ -49,6 +49,19 @@ const SPEED_COLOR: Record<string, string> = {
 };
 
 export const speedColor = (speed: string): string => SPEED_COLOR[speed] ?? 'var(--c-forced)';
+
+/**
+ * The speed a chart highlights after a load. `null` means nothing was chosen yet and an unknown
+ * speed is gone from the report; both open the speed with the most points. An empty string is the
+ * reader's choice to highlight none, so it is kept.
+ */
+export function pickHighlight(series: Series[], current: string | null): string {
+  if (current === '' || (current != null && series.some((s) => s.speed === current))) return current;
+  return [...series].sort((a, b) => b.points.length - a.points.length)[0]?.speed ?? '';
+}
+
+/** Choosing the highlighted speed again clears the highlight. */
+export const toggleHighlight = (current: string | null, speed: string): string => (current === speed ? '' : speed);
 
 /** Round-number ticks covering `[min, max]`, at most `count` of them. */
 export function niceTicks(min: number, max: number, count: number): number[] {

@@ -29,6 +29,7 @@ import { CoachCard } from './coach';
 import { CoachChatDrawer } from './coachChat';
 import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
+import { GuideBar } from './guideBar';
 import { classLabel, fmtAcc } from './format';
 import { escapeHtml, icons } from './icons';
 import { MoveList, MoveStrip } from './moves';
@@ -96,6 +97,7 @@ const SHELL = `
       <div id="openingHeader"></div>
       <div id="openingExplorer"></div>
       <div class="session-host" id="sessionBar"></div>
+      <section class="guide-host" id="guideBar"></section>
       <div class="review-tools-bar" id="reviewTools"></div>
       <div class="coach" id="coach"></div>
       <div class="review-drawer" id="reviewDrawer"></div>
@@ -137,6 +139,7 @@ export class ReviewApp {
   private moveList!: MoveList;
   private moveStrip!: MoveStrip;
   private coach!: CoachCard;
+  private guide!: GuideBar;
   private coachChat!: CoachChatDrawer;
   private summary!: SummaryView;
   private openingHeader!: OpeningHeader;
@@ -214,6 +217,7 @@ export class ReviewApp {
     this.moveList = new MoveList(this.$('moves'));
     this.moveStrip = new MoveStrip(this.$('mstrip'));
     this.coach = new CoachCard(this.$('coach'));
+    this.guide = new GuideBar(this.$('guideBar'), () => this.$('controls').querySelector<HTMLElement>('.btn-primary')?.focus());
     this.coachChat = new CoachChatDrawer(
       this.$('coachChat'),
       {
@@ -377,6 +381,7 @@ export class ReviewApp {
       });
       this.openingExplorer.update({
         fen: s.explore?.fen ?? fenAtPly(s, s.ply),
+        gameId: s.bundle.game.id,
         open: explorerOpen,
         tokenSaved: !!s.settings.lichess_explorer_token?.trim(),
       });
@@ -395,6 +400,8 @@ export class ReviewApp {
     this.bars.update(s);
     this.graph.update(s);
     this.strip.update(s);
+    // Before the move list, which scrolls to the current move in the height the guide leaves it.
+    this.guide.update(s);
     if (L.mode === 'rail') this.moveList.update(s);
     else this.moveStrip.update(s);
     if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle);
@@ -770,6 +777,7 @@ export class ReviewApp {
       case 'next': ctl.next(); break;
       case 'last': ctl.last(); break;
       case 'nextKey': ctl.nextKey(); break;
+      case 'prevKey': ctl.prevKey(); break;
       case 'finish': ctl.backToSummary(); break;
       case 'autoplay': ctl.toggleAutoplay(); break;
       case 'flip': ctl.flip(); break;
@@ -780,7 +788,13 @@ export class ReviewApp {
       case 'resumeReview': ctl.resumeReview(); break;
       case 'markReviewed': ctl.markReviewed(); break;
       case 'resetReviewProgress': ctl.resetReviewProgress(); break;
-      case 'tour': ctl.startTour(); break;
+      case 'tour':
+        if (d['side'] === 'w' || d['side'] === 'b') ctl.startTour(d['side']);
+        else ctl.startTour();
+        break;
+      case 'openGuide': ctl.openGuide(); break;
+      case 'closeGuide': ctl.closeGuide(); break;
+      case 'guideSide': ctl.setGuideSide(d['side'] === 'w' || d['side'] === 'b' ? d['side'] : null); break;
       case 'backSummary': ctl.backToSummary(); break;
       case 'clearFilter': ctl.clearFilter(); break;
       case 'classRow': {

@@ -86,12 +86,33 @@ pub fn restore_backup(archive: &Path, backup: &Path) -> Result<BackupInfo> {
     Ok(info)
 }
 
+/// The schema version of the archive at `path` when opening it would upgrade it, read without
+/// writing. `None` for a missing, empty, current or newer archive.
+pub fn pending_upgrade(path: &Path) -> Result<Option<i64>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let found: i64 =
+        open_read_only(path)?.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    Ok((1..SCHEMA_VERSION).contains(&found).then_some(found))
+}
+
+/// File name for the copy of the archive saved before a schema upgrade, e.g.
+/// `openply-before-upgrade-v16-20261220-153000.sqlite` (UTC).
+pub fn upgrade_copy_name(schema_version: i64, now_ms: i64) -> String {
+    copy_name(&format!("upgrade-v{schema_version}"), now_ms)
+}
+
 /// File name for the copy of the archive saved before a restore, e.g.
 /// `openply-before-restore-20261220-153000.sqlite` (UTC).
 pub fn safety_copy_name(now_ms: i64) -> String {
+    copy_name("restore", now_ms)
+}
+
+fn copy_name(before: &str, now_ms: i64) -> String {
     let (year, month, day, of_day) = utc(now_ms);
     format!(
-        "openply-before-restore-{year:04}{month:02}{day:02}-{:02}{:02}{:02}.sqlite",
+        "openply-before-{before}-{year:04}{month:02}{day:02}-{:02}{:02}{:02}.sqlite",
         of_day / 3600,
         of_day % 3600 / 60,
         of_day % 60

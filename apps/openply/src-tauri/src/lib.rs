@@ -47,6 +47,9 @@ pub mod updater;
 pub mod voice_models;
 mod watched_pgn;
 
+#[cfg(test)]
+mod local_only_tests;
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -193,6 +196,8 @@ pub fn run() {
             let archive_path = commands::archive_path();
             // A restore chosen in Settings is applied before anything opens the archive.
             archive_backup::apply_staged_restore(&archive_path, now_ms());
+            // Including a restored one, which may be older than this version.
+            archive_backup::back_up_before_upgrade(&archive_path, now_ms());
             let (threads, hash_mb) = commands::engine_budget();
             let engine_state = Arc::new(engine::EngineState::new());
             let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
@@ -383,6 +388,9 @@ pub fn run() {
             ipc::stop_infinite,
             ipc::validate_position,
             ipc::review_cloud_eval,
+            ipc::mark_local_only_positions,
+            ipc::game_is_local_only,
+            ipc::position_is_local_only,
             ipc::cloud_eval_fen,
             ipc::review_threat,
             ipc::explain_candidate_move,
@@ -438,6 +446,7 @@ pub fn run() {
             ipc::daily_puzzle,
             ipc::generate_puzzles,
             ipc::add_training_puzzle,
+            ipc::cause_training_puzzles,
             ipc::record_puzzle_attempt,
             ipc::puzzle_stats,
             ipc::puzzle_history,

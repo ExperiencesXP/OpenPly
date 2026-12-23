@@ -635,7 +635,11 @@ export class CalculationView {
         return;
       }
       case 'open-analysis':
-        if (drill) this.deps.go({ name: 'analysis', fen: drill.fen });
+        if (drill) this.deps.go({
+          name: 'analysis',
+          fen: drill.fen,
+          ...(drill.origin ? { sourceGameId: drill.origin.gameId, sourcePly: drill.origin.ply } : {}),
+        });
         return;
       case 'open-review':
         if (drill?.origin) {

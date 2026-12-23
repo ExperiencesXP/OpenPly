@@ -16,6 +16,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+mod provenance;
+pub use provenance::{LOCAL_ONLY_PGN_MARKER, mark_pgn_local_only, pgn_is_local_only};
+
 use crate::ids::content_ids_for_game;
 use crate::{
     AccuracyReport, Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin,
@@ -23,7 +26,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 /// Shared with standalone puzzle stores, which can also open without the Library.
 pub const WOODPECKER_SCHEMA: &str = r#"
@@ -727,6 +730,15 @@ impl Archive {
         // practice store) committed in between.
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let existing = self.find_existing(game)?;
+        // An incoming mark applies to the record it merges into, even when nothing else changes.
+        if self.is_local_only(game)? {
+            provenance::record_game(&tx, game)?;
+            if let Some(id) = &existing
+                && let Some(stored) = self.load_game(id)?
+            {
+                provenance::record_game(&tx, &stored)?;
+            }
+        }
         let result = match existing {
             None => {
                 let mut stored = normalize_for_insert(game);
@@ -1849,11 +1861,14 @@ impl Archive {
         {
             return Err(CoreError::Invalid("invalid study move tree".into()));
         }
-        self.conn.execute(
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT INTO analysis_studies (id, study, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(id) DO UPDATE SET study = excluded.study, updated_at = excluded.updated_at",
             rusqlite::params![study.id, serde_json::to_string(study)?, now_ms],
         )?;
+        provenance::record_study(&tx, study)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -2400,7 +2415,7 @@ impl Archive {
             ":updated_at": game.updated_at,
             ":game_json": json,
         })?;
-        Ok(())
+        provenance::record_if_local_only(conn, game)
     }
 
     fn replace_tags(&self, conn: &Connection, game: &Game) -> Result<()> {
@@ -2692,6 +2707,10 @@ fn migrate(conn: &Connection) -> Result<()> {
                  );
                  CREATE INDEX IF NOT EXISTS deleted_game_lookup ON deleted_game_ids(game_id);",
             )?;
+        }
+        if found < 17 {
+            tx.execute_batch(provenance::SCHEMA_V17)?;
+            provenance::backfill(&tx)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;

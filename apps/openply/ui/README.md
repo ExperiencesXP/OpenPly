@@ -31,6 +31,35 @@ Review the pieces in the editor. Click an amber label to substitute the suggeste
 to make any other correction. **Switch sides** changes which colour is at the bottom of the
 source image. Check the turn and castling rights, which default to White and none. Choose
 **Analyse locally** once the position is valid. Saved studies retain that local-only setting.
+On the analysis board, such a study also skips cloud evaluation, tablebase and explorer lookups, and
+Ask Coach answers it only with a model on this computer (a localhost server, not an Ollama cloud
+model). This covers the position read from the image as well as the image itself.
+
+### What stays on this computer
+
+The desktop app records screenshot positions in the archive when you save the study, practise
+from the board or add its line to a repertoire. Games practised from them are marked too, and
+exported PGN carries `[OpenPlyLocalOnly "1"]`. The record is kept when you delete the game or
+study, and is included in backups. Cloud evaluation (including the analysis queue), the
+tablebase, the opening explorer, a remote Ask Coach model and the browser extension's analysis
+request are checked against it. If the record cannot be read, nothing is sent.
+
+A game keeps its own answer: a public game that reaches the same position can still look it up.
+A position with no saved game behind it cannot be told apart from the screenshot, so it is refused
+when the pieces and side to move match a recorded one, whatever castling rights or move number it
+has. This includes a new analysis board, a FEN typed into Practice, and a side line of a public
+game that was never played. The standard starting position is never recorded. A board opened on a
+recorded position stays local for the moves you then play on it.
+
+Not covered:
+
+- Spoken coach comments go to the voice chosen in Settings. Some system voices are online
+  services.
+- Text you copy or export yourself. Removing the PGN header and importing into a different archive
+  loses the mark.
+- Screenshot games practised with 0.2 and never saved as a study cannot be identified.
+- Older copies of OpenPly and its link host. A backup from before the upgrade has no record, and a
+  0.2 link host that is still running keeps reading the archive until the browser closes it.
 
 Image pixels stay in memory. The UI fetches `src/assets/board.onnx` from its own assets on
 first use, checks its SHA-256, and runs a single batch in ONNX Runtime Web. The desktop
@@ -95,6 +124,18 @@ exercise all seven puzzle modes, including narrow windows and board interaction.
 
 After building, run `node tools/study-smoke.mjs` with Playwright Chromium installed to
 exercise practice, line switching and insertion in the browser preview.
+
+### Key-moments guide
+
+- **Take the tour** in the game summary, or **More → Key moments** at any move, opens the guide.
+  ↑ and ↓, its arrows and **Next key move** step through the same stops.
+- **You / Opponent / Both** (White / Black when the game has no owner) changes the list without
+  moving the board. Closing the guide returns to the side chosen in Settings.
+- In a short window the panels scroll under the move controls, which stay in place.
+
+After building, run `node tools/guide-smoke.mjs` with Playwright Chromium installed (or
+`CHROMIUM_PATH` set to a Chromium binary) to exercise the keyboard flow, focus and reachable
+controls from the smallest desktop window to a tall one.
 
 ## Layout
 

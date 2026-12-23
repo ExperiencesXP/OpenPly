@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Series } from '../data/insightsTypes';
-import { drawLineChart, drawSkillRadar, intervalBar, nearestPoint, niceTicks, timeTicks } from './insightsCharts';
+import { drawLineChart, drawSkillRadar, intervalBar, nearestPoint, niceTicks, pickHighlight, timeTicks, toggleHighlight } from './insightsCharts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -59,6 +59,13 @@ describe('drawLineChart', () => {
     }
   });
 
+  it('without an active series, emphasises every line and makes all points inspectable', () => {
+    const draw = drawLineChart([series('blitz', 30), series('rapid', 10, 80)], { width: 600, height: 220, fmtY: String, label: 'x', active: '' });
+    expect(draw.svg).not.toContain('is-muted');
+    expect(draw.points).toHaveLength(40);
+    expect(new Set(draw.points.map((p) => p.series))).toEqual(new Set(['blitz', 'rapid']));
+  });
+
   it('uses the frame width it is given, so a resize redraws at the new width', () => {
     const a = drawLineChart([series('blitz', 20)], { width: 360, height: 200, fmtY: String, label: 'x' });
     const b = drawLineChart([series('blitz', 20)], { width: 900, height: 200, fmtY: String, label: 'x' });
@@ -71,6 +78,25 @@ describe('drawLineChart', () => {
     const d = drawLineChart([], { width: 300, height: 160, fmtY: String, label: 'Accuracy' });
     expect(d.points).toEqual([]);
     expect(d.svg).toContain('no data');
+  });
+});
+
+describe('speed highlight', () => {
+  const all = [series('bullet', 5), series('blitz', 30), series('rapid', 10)];
+
+  it('opens on the speed with the most points and falls back to it when the chosen one is gone', () => {
+    expect(pickHighlight(all, null)).toBe('blitz');
+    expect(pickHighlight(all, 'daily')).toBe('blitz');
+    expect(pickHighlight(all, 'rapid')).toBe('rapid');
+    expect(pickHighlight([], null)).toBe('');
+  });
+
+  it('choosing the highlighted speed again clears it, and a reload keeps it cleared', () => {
+    expect(toggleHighlight('blitz', 'rapid')).toBe('rapid');
+    const cleared = toggleHighlight('rapid', 'rapid');
+    expect(cleared).toBe('');
+    expect(pickHighlight(all, cleared)).toBe('');
+    expect(toggleHighlight(cleared, 'rapid')).toBe('rapid');
   });
 });
 

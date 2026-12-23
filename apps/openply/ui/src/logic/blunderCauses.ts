@@ -18,6 +18,16 @@ const LABEL_KEYS: Record<BlunderCause, MessageKey> = {
   other: 'summary.other',
 };
 
+const CLAIM_PREFIX = 'errors:cause:';
+
+/** The cause an Insights claim is about: `undefined` for any other claim, `null` when the claim
+ *  names a cause this build does not know. */
+export function claimCause(claimId: string): BlunderCause | null | undefined {
+  if (!claimId.startsWith(CLAIM_PREFIX)) return undefined;
+  const cause = claimId.slice(CLAIM_PREFIX.length);
+  return Object.hasOwn(LABEL_KEYS, cause) ? cause as BlunderCause : null;
+}
+
 /** The cause in the interface language; `fallback` covers an id this build does not know. */
 export function causeLabel(cause: string, fallback = cause): string {
   const key = (LABEL_KEYS as Partial<Record<string, MessageKey>>)[cause];

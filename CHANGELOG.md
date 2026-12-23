@@ -7,6 +7,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
+  key moments, which ones you have seen, and what the current move cost, from the stored analysis.
+  Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
+  the ones you skipped or retry the unsolved ones. It says so when the analysis is unfinished, still
+  running or covers only part of the game. More → Key moments opens it at any move. When the review
+  stops at both sides, the summary also offers a tour of your own moves.
+- **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
+  (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
+  patterns) and, for models that share their reasoning, its latest two lines.
+- **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
+  panels around it, in Review, Analysis and Insights.
+
 ### Changed
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
   coach card, including after a retry, in place of "Add to training" in the More menu. The card says
@@ -22,17 +35,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   also counts a defended piece lost to a cheaper one. On 156 rated amateur games "Other" falls from 73%
   of blunders to none. Games already analysed are updated without running the engine again, and no
   grade changes.
-### Added
-- **Ask Coach progress:** While an answer is on its way, the coach shows which skills it loaded
-  (opening theory, middlegame plans, endgame technique, tactics, whole-game review or archive
-  patterns) and, for models that share their reasoning, its latest two lines.
-- **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
-  panels around it, in Review, Analysis and Insights.
-
-### Changed
+- **Move grading (`openply-grading-17`)** — A critical reply to check can now earn Great
+  when another legal king move exists and the engine's next choice costs more than 0.20
+  expected points. Delivering checkmate no longer earns Great.
+  Existing games can be regraded from saved evaluations.
+- **Archive format (schema 17):** The archive is upgraded the first time this version opens it, to
+  record which games and positions came from screenshots. 0.2.0 and earlier refuse to open an
+  upgraded archive. OpenPly first saves a copy next to it, named like
+  `openply-before-upgrade-v16-20261222-180000.sqlite`; to go back, close OpenPly and put that copy in
+  place of `openply.sqlite`. With a large archive the first start takes longer. Close your
+  browser and OpenPly before upgrading: a 0.2 link host or app that is already running keeps the
+  archive open. Older copies are not changed by this and do not have the protection described under
+  Fixed.
 - **Ask Coach guidance:** The coach now loads only the guidance that fits the position: opening
   theory in the opening, middlegame plans until the endgame, endgame technique after that.
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
+- **Training a blunder cause:** "Train this" on a blunder-cause claim in Insights now serves only your
+  positions with that cause. When none can be drilled it says so and substitutes no other mistakes.
 
 ### Fixed
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
@@ -45,6 +64,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and accuracy, and opens games straight into the replay instead of the summary. Until you choose
   Reveal game, the clock graph, read-aloud and the shortcuts for the last, best and key moves no
   longer give the game away, and Back returns to the Library.
+- **Key moments in custom starts:** The summary numbers key moments from the game's own starting
+  position, so games that begin mid-way or with Black to move show the right move numbers.
+- **Reviewed games:** A finished review counts as in progress again when a deeper analysis finds a
+  key moment you have not seen.
+- **Screenshot positions stay on this computer:** Ask Coach could send a position read from a
+  screenshot to a remote model. Practising from it, or adding its line to a repertoire, also lost
+  where it came from, so the saved game could later reach cloud evaluation, the tablebase, the
+  opening explorer or Ask Coach. OpenPly now records the origin in the archive and refuses those
+  lookups, and the browser extension is not sent the positions of such games. A game practised from
+  a screenshot with an earlier version is recognised only if that screenshot was saved as a study.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
@@ -55,6 +84,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Insights coach:** Ask Coach now appears in Insights when Coach AI is configured.
 - **Evaluation bar and screen readers:** While there is no score to show, as in a spoiler-free replay,
   screen readers now skip the bar instead of meeting a meter without a value.
+- **Insights progress charts:** Clicking the highlighted time control again now clears the
+  highlight and shows every time control equally. The Rating chart's time controls sit under its
+  text, like the Accuracy chart's. The dashed cursor line no longer stays on the charts when you
+  are not inspecting a game.
 
 ## [0.2.0] - 2026-12-22
 
