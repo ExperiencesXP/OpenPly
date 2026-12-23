@@ -1,3 +1,4 @@
+import { comboLabel, puzzleTone, toggleSounds } from '../../../logic/puzzleFeedback';
 import { t as tr } from '../../../i18n';
 import { DEFAULT_POSITION } from 'chess.js';
 import { playUci } from '../../../data/chessutil';
@@ -254,6 +255,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   async function recordAttempt(solved: boolean): Promise<void> {
     if (!solve || recorded) return;
     recorded = true;
+    puzzleTone(solved);
     const current = solve;
     try {
       await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
@@ -262,7 +264,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         const rating = side.querySelector('[data-puzzle-rating]');
         const streak = side.querySelector('[data-puzzle-streak]');
         if (rating) rating.textContent = String(Math.round(stats.rating.rating));
-        if (streak) streak.textContent = String(stats.current_streak);
+        if (streak) streak.textContent = comboLabel(stats.current_streak);
       }
     } catch (error) {
       if (disposed || solve !== current) return;
@@ -647,6 +649,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (selectedMode) { await selectMode(selectedMode); return; }
     if (checking || busy) return;
     switch (target.dataset['action']) {
+      case 'sounds': toggleSounds(); paint(); break;
       case 'hint': case 'solution': case 'retry': case 'continue': case 'next': case 'step':
         solveAction(target.dataset['action'], Number(target.dataset['ply'])); break;
       case 'themes': await selectMode('themes'); break;

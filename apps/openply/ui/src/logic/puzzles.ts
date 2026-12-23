@@ -122,6 +122,20 @@ export function parsePuzzleInput(fen: string, raw: string): string | null {
   }
 }
 
+// Only describe a legal consequence. A puzzle line cannot prove that a
+// different move loses, and the stored reply may no longer be legal.
+function missedMove(board: Chess, played: Move): string {
+  if (board.isStalemate()) return tr('laneE.stalemate');
+  const replies = board.moves({ verbose: true });
+  const mate = replies.find(m => m.san.endsWith('#'));
+  if (mate) return tr('laneE.mate', { value: mate.san });
+  const capture = replies.find(m => m.captured && m.to === played.to);
+  if (capture) return tr('laneE.capture', { value: capture.san });
+  const check = replies.find(m => m.san.endsWith('+'));
+  if (check) return tr('laneE.check', { value: check.san });
+  return tr('training.puzzles.thatMoveMissesTheSolutionTry');
+}
+
 export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleSolveState {
   if (state.status !== 'active') return state;
   const expected = state.solverMoves[state.index];
@@ -149,7 +163,7 @@ export function playPuzzleMove(state: PuzzleSolveState, rawUci: string): PuzzleS
       played: [...state.played, puzzleStep(played, 'miss')],
       feedback: 'wrong',
       hint: null,
-      message: tr('training.puzzles.thatMoveMissesTheSolutionTry'),
+      message: missedMove(before, played),
     };
   }
 
