@@ -492,7 +492,8 @@ export class CoachCard {
   constructor(private readonly el: HTMLElement) {
     el.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
-      if (this.thread && !this.thread.root.contains(target)) this.thread.pick(target);
+      // The path as it was: the conversation answers its own chips, and has replaced this one by now.
+      if (this.thread && !e.composedPath().includes(this.thread.root)) this.thread.pick(target);
       const question = target.closest<HTMLElement>('[data-coach-reply]')?.dataset['coachReply'] as CoachQuestion | undefined;
       if (!question || !this.last) return;
       const at = replyKey(this.last[0]);

@@ -98,9 +98,10 @@ async function talk(page) {
   assert.ok(await page.locator('.cc-setup:visible').count(), 'says once that typing needs a model');
   await boardIsClear(page, 'talk');
   await shot(page, 'talk');
-  while (await page.locator('[data-cc-built]:visible').count()) {
+  for (let n = 2; await page.locator('[data-cc-built]:visible').count(); n += 1) {
     assert.ok(await page.evaluate(() => document.activeElement.matches('[data-cc-built]')), 'focus moves to the next question');
     await page.keyboard.press('Enter');
+    assert.equal(await said.count(), n, 'one question asked, one answered');
   }
   const total = await said.count();
   assert.ok(total >= 2);
