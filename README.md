@@ -82,7 +82,7 @@ Seven integrated training sections under **Train**:
 ### Library & Opponent Prep
 - **Virtualized SQLite library** supporting PGN import (file, paste, drag-and-drop), watched PGN folders, Chess.com and Lichess public account sync, tags, collections, favourites, inline PGN editing, and saved filters. Deleting a game keeps its IDs so automatic imports skip it. Import its PGN manually to restore it.
 - **Opponent Prep** (`#/player/<platform>/<username>`) summarizing head-to-head results, recurring positions, and common opening lines by colour.
-- **Deep links & Ply Link (WIP):** validated `openply://` deep links are supported today. The `openply-link` native-messaging bridge is a **work in progress** and is currently disabled in Settings while browser extension support is under development.
+- **Deep links & Ply Link:** validated `openply://` deep links, and a small [browser extension](extension/README.md) for Firefox and Chromium browsers that sends finished Chess.com and Lichess games to OpenPly. Turn it on per browser under Settings → Ply Link. The extension is not in the browser stores yet and has to be loaded by hand.
 - **In-app updater** defaulting to public GitHub Releases with mandatory `SHA256SUMS.txt` verification before staging any installer.
 
 ## Download & Quickstart
@@ -162,7 +162,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workspace map, frozen crate 
 | [docs/review-spec.md](docs/review-spec.md) | Review pipeline, grading, coaching, and sealed-live specification |
 | [docs/localization.md](docs/localization.md) | Translation guide (English, Spanish, German) and Coach template rules |
 | [spec/grading/README.md](spec/grading/README.md) | Grading fixtures and public benchmark reproduction |
-| [spec/link/README.md](spec/link/README.md) | Ply Link native-messaging protocol schemas and transcripts (WIP) |
+| [spec/link/README.md](spec/link/README.md) | Ply Link native-messaging protocol schemas and transcripts |
+| [extension/README.md](extension/README.md) | Browser extension: loading it, permissions, fair play, tests |
+| [docs/ply-link-publishing.md](docs/ply-link-publishing.md) | What publishing the extension in the browser stores needs |
 | [spec/parity/README.md](spec/parity/README.md) | Parity corpus details |
 | [tools/openply-accuracy/README.md](tools/openply-accuracy/README.md) | Accuracy research tools and API etiquette |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Bundled and on-demand third-party licences and attributions |
