@@ -1,6 +1,7 @@
 import type { AppSource } from '../../data/appTypes';
 import type { CoachNote, ReviewSettings } from '../../data/types';
 import type { Route } from '../../logic/router';
+import type { TrainCoach } from '../trainCoach';
 
 export interface TrainSectionDeps {
   source: AppSource;
@@ -13,6 +14,8 @@ export interface TrainSectionDeps {
   speakText?(text: string): void;
   /** Speak a grounded openply-coach note through OpenPly's local neural/system TTS. */
   speakNote?(note: CoachNote): void;
+  /** Ask Coach under the section. Show it only for an exercise whose solution is out. */
+  coach?: TrainCoach;
   /** Cancel any in-progress TTS speech. */
   stopSpeech?(): void;
 }

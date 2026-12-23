@@ -206,7 +206,25 @@ export class ClockTrainerView {
             ${this.statsProblem ? `<p class="clock-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
   }
 
+  /** Ask Coach joins once the attempt is scored and the engine's line is shown. */
+  private paintCoach(): void {
+    const drill = this.activeDrill();
+    if (!drill || !this.report) {
+      this.deps.coach?.hide();
+      return;
+    }
+    this.deps.coach?.show({
+      key: `clock:${drill.id}`,
+      fen: drill.fen,
+      solution: [drill.bestUci],
+      solved: this.report.chosenMoveUci === drill.bestUci,
+      gameId: drill.origin?.gameId ?? null,
+      ply: drill.origin?.ply ?? null,
+    });
+  }
+
   private render(): void {
+    this.paintCoach();
     const filtered = this.filteredDrills();
     const drill = this.activeDrill();
     const catFilters: [CategoryFilter, string][] = [

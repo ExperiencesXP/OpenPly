@@ -4,7 +4,7 @@ import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, ReviewSettings, Score } from '../data/types';
-import { AnalysisTree, normaliseFen, treeFromText, type AnalysisNode } from '../logic/analysisTree';
+import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
 import { makeBranchFeedback } from '../logic/branch';
@@ -25,7 +25,7 @@ import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
 import { openConfirmModal } from './modal';
-import { applyCoachProgress, chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
+import { CoachConversation, latestAnswer, lineActions, type CoachAbout } from '../logic/coachChat';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -140,15 +140,15 @@ export class AnalysisView {
   private stabilityPanel: DepthStabilityPanel | null = null;
   private stabilityMarks = new Map<string, StabilityStatus>();
   private editor: BoardEditor | null = null;
-  private chat: CoachChatState = emptyCoachChat();
+  private readonly chat: CoachConversation;
   private chatDrawer: CoachChatDrawer | null = null;
-  private chatToken = 0;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly deps: AnalysisDeps,
   ) {
     this.studyStore = analysisStudies(deps.source);
+    this.chat = new CoachConversation(deps.source, () => this.paintChat());
   }
 
   private build(): void {
@@ -278,15 +278,16 @@ export class AnalysisView {
     this.chatDrawer = new CoachChatDrawer(
       this.$('anCoachChat'),
       {
-        toggle: (open) => this.setChat({ ...this.chat, open }),
-        ask: (question, model) => void this.askCoach(question, model),
-        clear: () => {
-          this.chatToken++;
-          this.setChat(resetCoachChatMessages(this.chat));
-        },
+        toggle: (open) => this.chat.set({ ...this.chat.state, open }),
+        ask: (question, model) => this.askCoach(question, model),
+        clear: () => this.chat.reset(),
         playLine: (fen, line) => this.playCoachLine(fen, line),
+        goTo: (about) => {
+          if (this.tree.goTo(about.key)) this.render();
+          else this.deps.toast(tr('boardView.analysis.thatLineStartsFromAPosition'));
+        },
       },
-      { scope: 'position', box: 'analysis', placeholder: tr('boardView.analysis.askAboutThisPositionEG') },
+      { scope: 'position', box: 'analysis', placeholder: () => tr('boardView.analysis.askAboutThisPositionEG') },
     );
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
@@ -380,10 +381,7 @@ export class AnalysisView {
       this.evals.clear();
       this.failed.clear();
       // A screenshot study's conversation must not travel as history with a later question.
-      if (this.localOnly) {
-        this.chatToken++;
-        this.chat = resetCoachChatMessages(this.chat);
-      }
+      if (this.localOnly) this.chat.reset();
     }
     this.localOnly = localOnly;
     this.tree = tree;
@@ -437,42 +435,33 @@ export class AnalysisView {
 
   /* --------------------------------------------------------------- Ask Coach */
 
-  private setChat(next: CoachChatState): void {
-    this.chat = next;
-    this.paintChat();
+  private paintChat(): void {
+    const answer = latestAnswer(this.chat.state);
+    this.chatDrawer?.update(this.chat.state, this.settings(), !!this.deps.source.coachChat, {
+      about: this.coachAbout(),
+      starters: [tr('coachChat.ask.plan'), tr('coachChat.ask.threats'), tr('coachChat.ask.candidates')],
+      actions: answer ? lineActions(answer) : [],
+    });
   }
 
-  private paintChat(): void {
-    this.chatDrawer?.update(this.chat, this.settings(), !!this.deps.source.coachChat);
+  private coachAbout(): CoachAbout {
+    const node = this.tree.current;
+    const label = node.parent
+      ? `${node.parent.fen.split(' ')[5]}${node.parent.fen.split(' ')[1] === 'b' ? '\u2026' : '.'} ${node.san}`
+      : tr(node.fen === START_FEN ? 'coachChat.aboutStart' : 'coachChat.aboutBoard');
+    return { key: node.id, label, ply: node.ply };
   }
 
   /** A position chat about the board on screen; the shell gathers the engine facts itself. */
-  private async askCoach(question: string, model: string): Promise<void> {
-    const text = question.trim();
-    const ask = this.deps.source.coachChat?.bind(this.deps.source);
-    if (!text || this.chat.busy || !ask) return;
-    const history = chatHistory(this.chat);
-    const ticket = ++this.chatToken;
-    this.setChat(pushUserTurn(this.chat, text));
-    try {
-      const reply = await ask({
-        scope: 'position',
-        fen: this.tree.current.fen,
-        gameId: this.sourceGame?.gameId ?? null,
-        ply: null,
-        history,
-        localOnly: this.localOnly,
-        question: text,
-        model: model || null,
-      }, (event) => {
-        if (ticket === this.chatToken) this.setChat(applyCoachProgress(this.chat, event));
-      });
-      if (ticket !== this.chatToken) return;
-      this.setChat(pushAssistantTurn(this.chat, reply));
-    } catch (e) {
-      if (ticket !== this.chatToken) return;
-      this.setChat(failCoachTurn(this.chat, e instanceof Error ? e.message : String(e)));
-    }
+  private askCoach(question: string, model: string): void {
+    void this.chat.ask(question, this.coachAbout(), {
+      scope: 'position',
+      fen: this.tree.current.fen,
+      gameId: this.sourceGame?.gameId ?? null,
+      ply: null,
+      localOnly: this.localOnly,
+      model: model || null,
+    });
   }
 
   /** Play a verified chip's line from the position it was checked in, when that is on the board's line. */

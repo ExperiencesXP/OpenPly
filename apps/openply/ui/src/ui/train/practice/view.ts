@@ -265,6 +265,7 @@ export class PracticeView {
   }
 
   private renderHome(): void {
+    this.deps.coach?.hide();
     this.stopClockLoop();
     this.deps.stopSpeech?.();
     this.board?.dispose();
@@ -607,6 +608,16 @@ export class PracticeView {
     coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">${tr('training.practice.better')} <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;
     this.host.dataset['busy'] = String(this.busy);
     this.speakCoachNudgeIfNeeded();
+    // The game stays the player's own until it is over; then the coach may discuss where it began.
+    if (!session.review) this.deps.coach?.hide();
+    else this.deps.coach?.show({
+      key: `practice:${session.review.game_id}`,
+      fen: session.initialFen,
+      solution: [],
+      solved: true,
+      gameId: session.conversionChallenge?.game_id ?? null,
+      ply: session.conversionChallenge?.ply ?? null,
+    });
   }
 
   private async playSession(uci: string): Promise<void> {
@@ -679,6 +690,13 @@ export class PracticeView {
     const coach = this.host.querySelector<HTMLElement>('.practice-coach-content') as HTMLElement;
     coach.innerHTML = `<div class="practice-judging">${drill.complete ? tr('training.practice.lineComplete') : tr('training.practice.spacedRepetition')}</div><p class="practice-feedback">${text(drill.feedback)}</p><p>${tn('training.practice.requeued', drill.mistakes)}</p><div class="practice-move-strip">${drill.moves.slice(-12).map((move) => `<span>${move.ply}. ${text(move.san)}</span>`).join('')}</div>`;
     this.host.dataset['busy'] = String(this.busy);
+    if (!drill.complete || !drill.moves.length) this.deps.coach?.hide();
+    else this.deps.coach?.show({
+      key: `drill:${drill.repertoire.id}:${drill.moves.map((move) => move.uci).join()}`,
+      fen: drill.startFen ?? START_FEN,
+      solution: drill.moves.map((move) => move.uci),
+      solved: true,
+    });
   }
 
   private async playDrill(uci: string): Promise<void> {

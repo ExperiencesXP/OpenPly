@@ -87,6 +87,8 @@ pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 pub const KEY_COACH_AI_OLLAMA_PINNED: &str = "coach_ai.ollama_pinned";
 /// Models pinned for the OpenAI-compatible endpoint's model pickers.
 pub const KEY_COACH_AI_PINNED: &str = "coach_ai.pinned";
+/// Whether the configured model may word the built-in coach notes in Review.
+pub const KEY_COACH_AI_REWRITE_NOTES: &str = "coach_ai.rewrite_notes";
 pub const DEFAULT_OLLAMA_MODEL: &str = "qwen4:35b-a3b";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -372,6 +374,9 @@ pub struct Settings {
     /// Models the OpenAI-compatible endpoint's pickers offer besides the default. `None` = unchanged.
     #[serde(default)]
     pub coach_ai_pinned: Option<Vec<String>>,
+    /// Let the model word the built-in notes in Review. `None` = unchanged; off by default.
+    #[serde(default)]
+    pub coach_ai_rewrite_notes: Option<bool>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
     /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
@@ -426,6 +431,7 @@ impl Default for Settings {
             coach_ai_model: None,
             coach_ai_ollama_pinned: Some(Vec::new()),
             coach_ai_pinned: Some(Vec::new()),
+            coach_ai_rewrite_notes: Some(false),
             coach_ai_api_key: None,
         }
     }
@@ -483,6 +489,7 @@ impl std::fmt::Debug for Settings {
             .field("coach_ai_model", &self.coach_ai_model)
             .field("coach_ai_ollama_pinned", &self.coach_ai_ollama_pinned)
             .field("coach_ai_pinned", &self.coach_ai_pinned)
+            .field("coach_ai_rewrite_notes", &self.coach_ai_rewrite_notes)
             .field(
                 "coach_ai_api_key",
                 &self.coach_ai_api_key.as_ref().map(|_| "[redacted]"),
@@ -590,6 +597,8 @@ impl Settings {
         settings.coach_ai_ollama_pinned =
             Some(read(archive, KEY_COACH_AI_OLLAMA_PINNED).unwrap_or_default());
         settings.coach_ai_pinned = Some(read(archive, KEY_COACH_AI_PINNED).unwrap_or_default());
+        settings.coach_ai_rewrite_notes =
+            Some(read(archive, KEY_COACH_AI_REWRITE_NOTES).unwrap_or_default());
         settings.coach_ai_api_key = non_empty(read(archive, KEY_COACH_AI_API_KEY));
         settings
     }
@@ -746,6 +755,10 @@ impl Settings {
             (
                 KEY_COACH_AI_PINNED,
                 serde_json::to_value(self.coach_ai_pinned.clone().unwrap_or_default())?,
+            ),
+            (
+                KEY_COACH_AI_REWRITE_NOTES,
+                serde_json::to_value(self.coach_ai_rewrite_notes.unwrap_or_default())?,
             ),
             (
                 KEY_COACH_AI_API_KEY,

@@ -311,7 +311,25 @@ export class CalculationView {
             ${this.statsProblem ? `<p class="calc-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
   }
 
+  /** Ask Coach joins once the attempt is scored and the engine's line is shown. */
+  private paintCoach(): void {
+    const drill = this.activeDrill();
+    if (!drill || !this.report) {
+      this.deps.coach?.hide();
+      return;
+    }
+    this.deps.coach?.show({
+      key: `calculation:${drill.id}`,
+      fen: drill.fen,
+      solution: drill.referencePvUci,
+      solved: this.report.overallScore >= 75,
+      gameId: drill.origin?.gameId ?? null,
+      ply: drill.origin?.ply ?? null,
+    });
+  }
+
   private render(): void {
+    this.paintCoach();
     const filtered = this.filteredDrills();
     const drill = this.activeDrill();
     const sourceFilters: [SourceFilter, string][] = [

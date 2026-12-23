@@ -1,4 +1,5 @@
 import { t as tr, tn } from '../i18n';
+import { richNote } from './richNote';
 import { practicePlan, practicePrompt, retryFeedback } from '../logic/practicePlan';
 import { playUci } from '../data/chessutil';
 import { retryEligible } from '../data/types';
@@ -379,14 +380,18 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
       ` ${source} players missed it ${Math.round(100 * missed / total)}% of the time (${missed}/${total}).`).join('');
     parts.push(`<p class="tricky-line"><span class="tricky-badge" aria-hidden="true">!?</span><span><b>Tricky</b> — only <span class="sp sp-move" data-hover-uci="${escapeHtml(tricky.refutationUci)}" tabindex="0">${escapeHtml(san)}</span> ${held}.${outcome} The next-best reply cost ${Math.round(tricky.trapGap * 100)} percentage points of expected score.${evidence}</span></p>`);
   }
-  if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
-  if (note.missed?.length && p.best_class === 'great') {
+  // An opt-in rewrite from the user's model takes the place of these sentences once it has checked out.
+  const rich = local ? richNote(s) : { body: '', footer: '' };
+  if (rich.body) parts.push(rich.body);
+  if (note.why.length && !rich.body) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
+  if (!rich.body && note.missed?.length && p.best_class === 'great') {
     const label = classLabel(s.settings, 'great');
     parts.push(
       `<p class="missed is-great">${classBadge('great', 18, label)}<span>${spansToHtml(note.missed, 'great', s.settings)}</span></p>`,
     );
   }
-  if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+  if (note.better.length && !rich.body) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+  if (rich.footer) parts.push(rich.footer);
   if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
   // The stacked card has room for a line or two of text: ask from its scrolling footer instead.
   const stacked = s.layout.mode === 'stack';
@@ -495,9 +500,9 @@ export class CoachCard {
     this.lastKey = key;
     const body = this.el.querySelector('.coach-body');
     const scroll = body && !noteChanged ? body.scrollTop : 0;
-    const trainFocused = !noteChanged && !!this.el.ownerDocument.activeElement?.matches('[data-train]');
+    const kept = noteChanged ? undefined : ['[data-train]', '[data-rich-note]'].find((part) => this.el.ownerDocument.activeElement?.matches(part));
     this.el.innerHTML = html;
-    if (trainFocused) this.el.querySelector<HTMLElement>('[data-train]')?.focus({ preventScroll: true });
+    if (kept) this.el.querySelector<HTMLElement>(kept)?.focus({ preventScroll: true });
     const nb = this.el.querySelector('.coach-body');
     if (nb && scroll) nb.scrollTop = scroll;
     if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');

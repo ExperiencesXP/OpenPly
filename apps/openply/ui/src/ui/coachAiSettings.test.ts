@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type ReviewSettings } from '../data/types';
-import { addModelPatch, coachAiPatch, coachAiSection, defaultPatch, pinPatch } from './coachAiSettings';
+import { addModelPatch, CoachAiSetup, coachAiPatch, coachAiSection, defaultPatch, isCloudModel, pinPatch, useOllamaPatch } from './coachAiSettings';
 
 const local: ReviewSettings = { ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama' };
 const remote: ReviewSettings = { ...DEFAULT_SETTINGS, coach_ai_provider: 'openai', coach_ai_base_url: 'https://api.test/v1', coach_ai_model: 'm', coach_ai_api_key: 'sk-secret-value' };
@@ -65,5 +65,44 @@ describe('Settings → Coach AI', () => {
     expect(defaultPatch('ollama', ' q ')).toEqual({ coach_ai_ollama_model: 'q' });
     expect(addModelPatch({ ...remote, coach_ai_model: null }, 'openai', 'n')).toEqual({ coach_ai_pinned: ['n'], coach_ai_model: 'n' });
     expect(addModelPatch(remote, 'openai', 'n')).toEqual({ coach_ai_pinned: ['n'] });
+  });
+
+  it('looks for Ollama only when asked, on this computer, and turns nothing on', async () => {
+    const coachListModels = vi.fn(async () => ({ models: ['small:4b', 'big:cloud'] }) as never);
+    const setup = new CoachAiSetup({ coachListModels }, () => {});
+    const before = coachAiSection(DEFAULT_SETTINGS, null, true, null, setup.state);
+    expect(before).toContain('data-action="findOllama"');
+    expect(before).not.toContain('useOllamaModel');
+    expect(coachListModels).not.toHaveBeenCalled();
+    await setup.find();
+    expect(coachListModels).toHaveBeenCalledWith({ provider: 'ollama', url: 'http://localhost:11434' });
+    const found = coachAiSection(DEFAULT_SETTINGS, null, true, null, setup.state);
+    expect(found).toContain('data-action="useOllamaModel" data-value="small:4b"');
+    expect(found.match(/prompts leave this computer/g)).toHaveLength(1);
+    expect(useOllamaPatch('small:4b')).toEqual({ coach_ai_provider: 'ollama', coach_ai_ollama_url: 'http://localhost:11434', coach_ai_ollama_model: 'small:4b' });
+  });
+
+  it('says what to do when Ollama is not there or has no model', async () => {
+    const away = new CoachAiSetup({ coachListModels: async () => { throw new Error('refused'); } }, () => {});
+    await away.find();
+    expect(coachAiSection(DEFAULT_SETTINGS, null, true, null, away.state)).toContain('Ollama did not answer on this computer');
+    const empty = new CoachAiSetup({ coachListModels: async () => ({ models: [] }) as never }, () => {});
+    await empty.find();
+    expect(coachAiSection(DEFAULT_SETTINGS, null, true, null, empty.state)).toContain('<code>ollama pull ');
+  });
+
+  it('reports a connection test for the provider it was run against', async () => {
+    const setup = new CoachAiSetup({ coachTestConnection: async () => ({ model: 'small:4b', elapsed_ms: 1240, on_this_computer: true }) }, () => {});
+    await setup.test('ollama', '', '');
+    expect(coachAiSection(local, null, true, null, setup.state)).toContain('small:4b answered in 1.2 s. Prompts stay on this computer.');
+    expect(coachAiSection(remote, null, true, null, setup.state)).not.toContain('answered in');
+    setup.forget();
+    expect(coachAiSection(local, null, true, null, setup.state)).not.toContain('answered in');
+  });
+
+  it('offers rewritten notes only with a model set up, off by default', () => {
+    expect(coachAiSection(DEFAULT_SETTINGS, null, true)).not.toContain('coach_ai_rewrite_notes');
+    expect(coachAiSection(local, null, true)).toMatch(/aria-checked="false"[^>]*data-key="coach_ai_rewrite_notes"/);
+    expect(['a:cloud', 'a:120b-cloud', 'cloud', 'a:4b'].map(isCloudModel)).toEqual([true, true, false, false]);
   });
 });

@@ -60,7 +60,7 @@ import {
   reviewTargets,
   trickyAt,
 } from './selectors';
-import type { InsightsFilterWire, InsightsReport } from '../data/insightsTypes';
+import type { InsightsReport } from '../data/insightsTypes';
 import {
   applyExplanation,
   chooseCandidate,
@@ -80,7 +80,10 @@ import {
   pushAssistantTurn,
   pushUserTurn,
   resetCoachChatMessages,
+  type CoachAbout,
 } from '../logic/coachChat';
+import { t as tr } from '../i18n';
+import { coachMayAnswer, coachTarget, plyFrom } from './coachContext';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import {
   KIND_LABEL,
@@ -398,6 +401,7 @@ export class Controller {
     this.openPly = ply;
     this.refreshAgain = false;
     const token = ++this.loadToken;
+    this.coachChatToken++;
     this.store.set({
       gameId: id,
       bundle: null,
@@ -463,6 +467,7 @@ export class Controller {
     this.loadToken++;
     this.refreshAgain = false;
     this.openPly = null;
+    this.coachChatToken++;
     this.store.set({
       gameId: '',
       bundle: null,
@@ -2000,10 +2005,11 @@ export class Controller {
   }
 
   /**
-   * Ask the configured model about the position on screen. The question, the history and which
-   * ply/FEN it is about go to the desktop shell, which gathers the verified facts itself.
+   * Ask the configured model about the move or position on screen, or the whole game on its
+   * summary. The question, the history and which game/ply/FEN it is about go to the desktop shell,
+   * which gathers the verified facts itself.
    */
-  async askCoach(question: string, scope: 'position' | 'archive' = 'position', insightsFilter: InsightsFilterWire | null = null, model: string | null = null): Promise<void> {
+  async askCoach(question: string, model: string | null = null): Promise<void> {
     const text = question.trim();
     const chat = this.s.coachChat;
     if (!text || chat.busy) return;
@@ -2011,13 +2017,13 @@ export class Controller {
       this.store.set({ coachChat: { ...chat, error: 'Coach AI is off. Configure it in Settings → Coach AI.' } });
       return;
     }
-    const request = scope === 'archive'
-      ? { scope, insightsFilter, history: chatHistory(chat), question: text, model }
-      : { scope, ...this.coachPositionTarget(), history: chatHistory(chat), question: text, model };
+    if (!coachMayAnswer(this.s)) return;
+    const { request, about } = coachTarget(this.s);
+    const history = chatHistory(chat, about);
     const token = ++this.coachChatToken;
-    this.store.set({ coachChat: pushUserTurn(chat, text) });
+    this.store.set({ coachChat: pushUserTurn(chat, text, about) });
     try {
-      const reply = await this.source.coachChat(request, (event) => {
+      const reply = await this.source.coachChat({ ...request, history, question: text, model }, (event) => {
         if (token === this.coachChatToken) this.store.set({ coachChat: applyCoachProgress(this.s.coachChat, event) });
       });
       if (token !== this.coachChatToken) return;
@@ -2028,15 +2034,10 @@ export class Controller {
     }
   }
 
-  /** Which position a Review chat is about: the move on screen, from the position before it. */
-  private coachPositionTarget(): { gameId: string | null; ply: number | null; fen: string } {
-    const s = this.s;
-    if (s.bundle && !s.explore && !s.variation && !s.compare && !s.threat && !s.playout && s.ply >= 1) {
-      const pos = s.bundle.positions[s.ply - 1];
-      if (pos) return { gameId: s.bundle.game.id, ply: s.ply, fen: pos.fen_before };
-    }
-    if (s.whyNot) return { gameId: s.bundle?.game.id ?? null, ply: s.whyNot.ply, fen: s.whyNot.fen };
-    return { gameId: s.bundle?.game.id ?? null, ply: null, fen: activeFen(s) };
+  /** Go to what an answer was about: its move, or the game's summary. */
+  goToCoachTopic(about: CoachAbout): void {
+    if (about.key === 'game') this.backToSummary();
+    else if (about.ply) this.goto(about.ply);
   }
 
   /** Play a verified chip's line on the board, from the position it was checked in. */
@@ -2056,9 +2057,12 @@ export class Controller {
     }
     if (played.length === 0) return;
     this.stopAll();
+    // From the summary the board has no move yet: show the line where the game reached it.
+    const ply = this.s.screen === 'summary' ? plyFrom(this.s, fen) ?? this.s.ply : this.s.ply;
     this.store.set({
       ...this.clearTransient(),
       screen: 'review',
+      ply,
       variation: {
         kind: 'preview',
         fens,
@@ -2066,7 +2070,7 @@ export class Controller {
         sans,
         idx: 1,
         label,
-        note: [{ kind: 'text', text: `Engine-verified line from the coach chat: ${sans.join(' ')}` }],
+        note: [{ kind: 'text', text: tr('coachChat.lineNote', { line: sans.join(' ') }) }],
         arrows: [],
       },
     });

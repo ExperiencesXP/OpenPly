@@ -78,6 +78,7 @@ class WoodpeckerView {
   }
 
   private home(): void {
+    this.deps.coach?.hide();
     this.board?.dispose();
     this.board = undefined;
     this.host.innerHTML = `<section class="practice-home drill-home">
@@ -153,6 +154,7 @@ class WoodpeckerView {
   };
 
   private start(set: WoodpeckerSet): void {
+    this.deps.coach?.hide();
     this.board?.dispose();
     this.set = set;
     this.puzzle = startPuzzle(set.puzzle);
@@ -233,6 +235,15 @@ class WoodpeckerView {
       this.puzzle = showPuzzleSolution(this.puzzle);
       this.puzzle.message = tr('training.woodpecker.solution', { value: failed ? tr('training.woodpecker.missed') : tr('training.woodpecker.revealed'), value2: this.puzzle.played.map((m) => m.san).join(' ') });
     }
+    const { puzzle, startFen, setupMove } = this.puzzle;
+    this.deps.coach?.show({
+      key: `puzzle:${puzzle.id}`,
+      fen: startFen,
+      solution: setupMove ? puzzle.moves.slice(1) : puzzle.moves,
+      solved,
+      gameId: puzzle.origin?.game_id ?? null,
+      ply: puzzle.origin?.ply ?? null,
+    });
     void this.save(progress);
   }
 

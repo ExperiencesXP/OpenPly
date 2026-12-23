@@ -425,6 +425,8 @@ export interface ReviewSettings {
   coach_ai_ollama_pinned?: string[] | null;
   /** Models each Ask Coach box offers besides the default (OpenAI-compatible endpoint). */
   coach_ai_pinned?: string[] | null;
+  /** Let the model word the built-in notes in Review in a richer way. Off by default. */
+  coach_ai_rewrite_notes?: boolean | null;
   /** API key for the OpenAI-compatible endpoint; write-only (the shell never sends it back). */
   coach_ai_api_key?: string | null;
   /** Desktop shell only, read-only: whether a Coach AI API key is saved. */
