@@ -291,7 +291,8 @@ class TodayView {
 
   private react(event: TrainingEvent): void {
     if (this.replaying) return;
-    const idea = this.puzzle ? themeNames(this.puzzle.puzzle.themes) : '';
+    // A phase of the game says where the puzzle comes from, not what to look for.
+    const idea = themeNames((this.puzzle?.puzzle.themes ?? []).filter(theme => theme !== 'opening' && !/endgame$/i.test(theme)));
     this.coachLine = this.reactions.next(event, this.voice, idea, this.due);
   }
 

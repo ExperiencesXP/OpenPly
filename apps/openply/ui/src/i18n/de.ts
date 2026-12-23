@@ -108,7 +108,7 @@ export const de = {
   'todayCoach.react.strategist.played': "Denk an deinen Plan zurück. Sind deine Figuren ihm gefolgt?",
   'todayCoach.react.competitor.played': "Solches Üben hilft, wenn die Uhr läuft.",
   'todayCoach.react.idea': "Die Idee dahinter: {value}.",
-  'todayCoach.react.back': "Sie kommt am {value} zurück.",
+  'todayCoach.react.back': "Diese Stellung kommt am {value} zurück.",
   'todayCoach.close.classic.all': "Alles im ersten Versuch gelöst. Die nächste Runde darf etwas mehr verlangen.",
   'todayCoach.close.mentor.all': "Du hast jede einzelne gefunden. Freu dich ruhig einen Moment darüber.",
   'todayCoach.close.tactician.all': "Wirklich jede! Dein Blick war heute scharf.",
