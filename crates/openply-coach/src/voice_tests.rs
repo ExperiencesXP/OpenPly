@@ -10,9 +10,9 @@ use crate::{
     CoachAddressing, CoachDetail, CoachNote, CoachPersona, CoachQuestion, CoachVoice,
     coach_notes_with_addressing, coach_notes_with_voice, game_summary_line_with_voice,
 };
-use crate::{persona, replies, story};
+use crate::{persona, story};
 
-const DETAILS: [CoachDetail; 3] = [
+pub(crate) const DETAILS: [CoachDetail; 3] = [
     CoachDetail::Brief,
     CoachDetail::Normal,
     CoachDetail::Detailed,
@@ -23,7 +23,7 @@ const ADDRESSINGS: [CoachAddressing; 3] = [
     CoachAddressing::Names,
 ];
 
-fn voices() -> impl Iterator<Item = CoachVoice> {
+pub(crate) fn voices() -> impl Iterator<Item = CoachVoice> {
     CoachPersona::ALL.into_iter().flat_map(|persona| {
         DETAILS.into_iter().flat_map(move |detail| {
             ADDRESSINGS.into_iter().map(move |addressing| CoachVoice {
@@ -44,7 +44,7 @@ fn voice(persona: CoachPersona, detail: CoachDetail) -> CoachVoice {
 }
 
 /// The Opera game with a story in it: the same error twice, a comeback and a low clock.
-fn eventful() -> (Game, GameAnalysis) {
+pub(crate) fn eventful() -> (Game, GameAnalysis) {
     let mut game = testkit::opera_game();
     let scripts = [
         Script::new(6, MoveClass::Mistake, 0.50, 0.20)
@@ -68,7 +68,7 @@ fn eventful() -> (Game, GameAnalysis) {
     (game, analysis)
 }
 
-fn games() -> Vec<(Game, GameAnalysis)> {
+pub(crate) fn games() -> Vec<(Game, GameAnalysis)> {
     let opera = testkit::opera_game();
     let opera_analysis = testkit::opera_analysis(&opera);
     let back_rank = testkit::game_from_fen_san(
@@ -183,9 +183,9 @@ fn no_voice_criticises_a_good_move() {
                 }
                 // "More" may list a retreat as a fact; the coach's own words leave it out.
                 let mut said = plain(&note.why) + &plain(&note.aside);
-                for reply in &note.replies {
+                testkit::walk(&note.replies, &mut |reply, _| {
                     said.push_str(&plain(&reply.answer));
-                }
+                });
                 for phrase in ["less active", "is isolated", "is doubled", "went wrong"] {
                     assert!(!said.contains(phrase), "{voice:?} ply {}: {said}", note.ply);
                 }
@@ -243,12 +243,12 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
         assert!(pool.len() >= 3, "{persona:?} {kind:?}");
         templates.extend(pool.iter().map(|t| (persona, format!("{kind:?}"), *t)));
     }
-    for pool in replies::POOLS {
-        assert!(pool.len() >= 3);
-        templates.extend(
-            pool.iter()
-                .map(|t| (CoachPersona::Classic, "reply".to_string(), *t)),
-        );
+    for persona in CoachPersona::ALL {
+        for key in crate::lines::KEYS {
+            let pool = crate::lines::pool(persona, key);
+            assert!(pool.len() >= 3, "{persona:?} {key}");
+            templates.extend(pool.iter().map(|t| (persona, key.to_string(), *t)));
+        }
     }
     for (mover, other) in people {
         let neutral = !mover.is_you && !other.is_you;

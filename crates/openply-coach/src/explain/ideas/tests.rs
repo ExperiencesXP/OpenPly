@@ -244,6 +244,7 @@ fn book_name_cannot_leak_backwards() {
         &a.plies[0],
         0,
         None,
+        None,
         &perspective,
         crate::CoachVoice::default(),
     )

@@ -1,7 +1,9 @@
 //! One coach note per ply: the situation, the sentence pools it uses, and the visual payload
 //! (arrows and buttons) that goes with it.
 
-use openply_core::{BlunderCause, Game, MoveClass, Phase, PlyAnalysis, Pressure, Score};
+use openply_core::{
+    BlunderCause, Game, MoveClass, Phase, PlyAnalysis, PositionEval, Pressure, Score,
+};
 use shakmaty::{Chess, Piece, Position, Role, Square};
 
 use crate::actor::{Actor, Perspective};
@@ -55,6 +57,14 @@ pub(crate) struct PlyCtx {
     pub best_motifs: Vec<Motif>,
     /// What the opponent threatens in the position after the move.
     pub threat_motifs: Vec<Motif>,
+    /// The move that followed in the game.
+    pub next: Option<NextMove>,
+    /// The engine's line after the played move, for every class.
+    pub next_line: Vec<String>,
+    /// What the engine looked at before the move, best first; empty without stored evaluations.
+    pub options: Vec<Alternative>,
+    /// Net material a Brilliant move offers, in pawn units.
+    pub sacrificed: u32,
     /// The mover's own piece left attacked and undefended by the move.
     pub own_loose: Option<(Role, Square, Square)>,
     pub best: Option<(String, String)>,
@@ -82,6 +92,51 @@ pub(crate) struct PlyCtx {
     pub clock_ms: Option<u64>,
     pub pressure: Option<Pressure>,
     pub cause: Option<BlunderCause>,
+}
+
+/// The move played in reply.
+#[derive(Debug)]
+pub(crate) struct NextMove {
+    pub san: String,
+    pub uci: String,
+    pub class: MoveClass,
+    pub is_best: bool,
+    /// Expected score of the side that replied.
+    pub ep_after: f64,
+}
+
+/// One move the engine compared before the played one.
+#[derive(Debug)]
+pub(crate) struct Alternative {
+    pub san: String,
+    pub uci: String,
+    pub score: Score,
+    /// Expected score of the mover after it.
+    pub ep: f64,
+    pub pv: Vec<String>,
+}
+
+/// The stored lines for the position before the move, as long as they belong to this position.
+fn alternatives(before: &Chess, eval: Option<&PositionEval>) -> Vec<Alternative> {
+    let Some(eval) = eval.filter(|eval| {
+        motifs::parse_position(&eval.fen)
+            .is_some_and(|p| p.board() == before.board() && p.turn() == before.turn())
+    }) else {
+        return Vec::new();
+    };
+    eval.lines
+        .iter()
+        .filter_map(|line| {
+            let (san, uci) = helpers::san_of(before, &line.uci)?;
+            Some(Alternative {
+                san,
+                score: line.score,
+                ep: openply_analysis::winprob::expected_points(line.score),
+                pv: checked_pv(before, Some(&line.uci), &line.pv),
+                uci,
+            })
+        })
+        .collect()
 }
 
 /// One earlier move of the game, as the sequence mate patterns read it.
@@ -117,6 +172,7 @@ pub(crate) fn context(
     ply: &PlyAnalysis,
     index: usize,
     next: Option<&PlyAnalysis>,
+    eval: Option<&PositionEval>,
     perspective: &Perspective,
     voice: CoachVoice,
 ) -> Option<PlyCtx> {
@@ -201,10 +257,14 @@ pub(crate) fn context(
     let best = best_uci.and_then(|uci| helpers::san_of(&before, uci));
     let best_pv = checked_pv(&before, best_uci, &ply.best_pv);
     let pv_san = san_line(&before, &best_pv, 3);
-    let reply_line = next
-        .filter(|_| ply.class.retry_eligible())
+    let next_line = next
         .map(|n| checked_pv(&after, n.best_uci.as_ref(), &n.best_pv))
         .unwrap_or_default();
+    let reply_line = if ply.class.retry_eligible() {
+        next_line.clone()
+    } else {
+        Vec::new()
+    };
     // A move that mates leaves no reply to look for.
     let mate_reply = if is_mate {
         None
@@ -234,6 +294,16 @@ pub(crate) fn context(
         engine_reply: next
             .and_then(|n| n.best_uci.as_deref())
             .and_then(|uci| helpers::san_of(&after, uci)),
+        next: next.map(|n| NextMove {
+            san: n.san.clone(),
+            uci: n.uci.clone(),
+            class: n.class,
+            is_best: n.best_uci.as_ref() == Some(&n.uci),
+            ep_after: n.ep_after,
+        }),
+        next_line,
+        options: alternatives(&before, eval),
+        sacrificed: ply.sacrificed_material,
         before,
         after,
         from,
@@ -440,9 +510,10 @@ impl PlyCtx {
 }
 
 /// `story` writes the sentence that ties this move to the rest of the game. It is told whether the
-/// note already talks about the clock.
+/// note already talks about the clock. `earlier` is the same kind of error earlier in the game.
 pub(crate) fn build(
     ctx: &PlyCtx,
+    earlier: Option<&crate::story::Earlier>,
     varier: &mut Varier,
     story: impl FnOnce(bool, &mut Varier) -> Vec<Span>,
 ) -> CoachNote {
@@ -482,7 +553,7 @@ pub(crate) fn build(
         })
         .and_then(|(_, u)| ideas::alternative(ctx, u));
     let better = if missed.is_empty() {
-        better(ctx, alternative.as_ref())
+        better(ctx, alternative.as_ref(), varier)
     } else {
         Vec::new()
     };
@@ -550,7 +621,7 @@ pub(crate) fn build(
 
     let mut shown: Vec<&[Span]> = lenses.iter().map(Vec::as_slice).collect();
     shown.extend(idea.as_deref());
-    let replies = replies::build(ctx, &shown, varier);
+    let replies = replies::build(ctx, &shown, earlier, varier);
 
     CoachNote {
         ply: ctx.ply,
@@ -580,7 +651,7 @@ fn why(
     candidate: Option<&Candidate>,
 ) -> (Vec<Span>, Option<Vec<Span>>) {
     let (key, pool, slots) = why_pool(ctx, situation);
-    let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
+    let own = persona::pool(ctx.voice.persona, key);
     let idea = candidate
         .filter(|v| key != "why_mate_threat" || v.concept == "sacrifice")
         .map(|v| v.spans.clone())
@@ -596,15 +667,10 @@ fn why(
         idea.clone()
     } else {
         let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x1000_0001);
-        let usable: Vec<&'static str> = pool
-            .iter()
-            .copied()
-            .filter(|t| copy::render(t, &slots).is_some())
-            .collect();
-        let Some(template) = varier.pick(key, &usable, hash) else {
+        let Some(spans) = copy::say_own(varier, key, own, pool, &slots, hash) else {
             return (Vec::new(), None);
         };
-        copy::render(template, &slots).unwrap_or_default()
+        spans
     };
     if let Some(mut opener) = opener(ctx, varier) {
         copy::push_sentence(&mut opener, spans);
@@ -651,7 +717,7 @@ fn opener(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
         .filter(|_| quiet)
         .or_else(|| persona::pool(ctx.voice.persona, key))?;
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x7000_0007);
-    copy::say(varier, key, pool, &ctx.actor_slots(), hash)
+    copy::say_once(varier, key, pool, &ctx.actor_slots(), hash)
 }
 
 /// The board facts this personality points out next to the reason. At normal length that is one
@@ -701,7 +767,7 @@ fn push_lens(ctx: &PlyCtx, aside: &mut Vec<Span>, lenses: &[Vec<Span>], varier: 
         let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x8000_0008);
         let lead = persona::pool(ctx.voice.persona, "lens")
             .filter(|_| index == 0 && !crate::explain::is_labelled(fact))
-            .and_then(|pool| copy::say(varier, "lens", pool, &Slots::default(), hash));
+            .and_then(|pool| copy::say_once(varier, "lens", pool, &Slots::default(), hash));
         let sentence = match lead {
             Some(mut lead) => {
                 for span in fact {
@@ -957,7 +1023,7 @@ fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
     )
 }
 
-fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
+fn better(ctx: &PlyCtx, candidate: Option<&Candidate>, varier: &mut Varier) -> Vec<Span> {
     if !should_share_best_move(ctx.class) || !ctx.has_better_move() {
         return Vec::new();
     }
@@ -976,11 +1042,15 @@ fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
             .filter(|_| ctx.voice.detail != CoachDetail::Brief)
             .map(|v| v.spans.clone()),
     };
+    let verdicts = ctx.voice.persona.better_verdicts();
     let mut spans = vec![Span::Move { san, uci }];
     copy::push(
         &mut spans,
         Span::Text {
-            text: ctx.voice.persona.better_verdict().to_string(),
+            text: varier
+                .pick("better", verdicts, u64::from(ctx.ply))
+                .unwrap_or(" was better.")
+                .to_string(),
         },
     );
     if let Some(mut explanation) = explanation {
@@ -1027,8 +1097,8 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     let slots = base_slots(ctx);
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x3000_0003);
     let pick = |key: &'static str, pool: &'static [&'static str], varier: &mut Varier| {
-        let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
-        copy::say(varier, key, pool, &slots, hash).unwrap_or_default()
+        let own = persona::pool(ctx.voice.persona, key);
+        copy::say_own(varier, key, own, pool, &slots, hash).unwrap_or_default()
     };
 
     if let Some(clock) = ctx.clock_ms

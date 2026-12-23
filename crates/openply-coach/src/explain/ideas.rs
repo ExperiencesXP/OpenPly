@@ -11,7 +11,7 @@ mod plans;
 
 pub(crate) struct Candidate {
     pub concept: &'static str,
-    rank: u8,
+    pub rank: u8,
     pub spans: Vec<Span>,
     pub arrows: Vec<Arrow>,
     pub line: Vec<String>,
@@ -109,15 +109,26 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
 }
 
 pub(crate) fn alternative(ctx: &PlyCtx, uci: &str) -> Option<Candidate> {
-    let mv = move_in(&ctx.before, uci)?;
-    let after = ctx.before.clone().play(mv).ok()?;
-    let c = PositionChange::new(&ctx.before, &after, mv, ctx.phase, &ctx.perspective)?;
+    alternatives(ctx, uci).into_iter().next()
+}
+
+/// Every idea behind the move `uci` that was not played, the most important first.
+pub(crate) fn alternatives(ctx: &PlyCtx, uci: &str) -> Vec<Candidate> {
+    let Some(mv) = move_in(&ctx.before, uci) else {
+        return Vec::new();
+    };
+    let Ok(after) = ctx.before.clone().play(mv) else {
+        return Vec::new();
+    };
+    let Some(c) = PositionChange::new(&ctx.before, &after, mv, ctx.phase, &ctx.perspective) else {
+        return Vec::new();
+    };
     if after.is_stalemate() {
-        return Some(Candidate::new(
+        return vec![Candidate::new(
             "stalemate",
             110,
             vec![text("it secures a draw by stalemate.")],
-        ));
+        )];
     }
     let mut list = collect(
         &c,
@@ -128,7 +139,10 @@ pub(crate) fn alternative(ctx: &PlyCtx, uci: &str) -> Option<Candidate> {
         list.push(Candidate::new("defensive line", 106, vec![text(lesson)]));
     }
     list.extend(comparison::contrast(ctx, &c));
-    list.into_iter().max_by_key(|v| v.rank)
+    // Of two ideas with the same rank the later one leads.
+    list.reverse();
+    list.sort_by_key(|v| std::cmp::Reverse(v.rank));
+    list
 }
 
 fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Candidate> {

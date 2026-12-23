@@ -121,14 +121,24 @@ impl CoachPersona {
         if liked.contains(&concept) { 40 } else { 0 }
     }
 
-    /// The verdict that follows the better move: "Nf3 was better."
-    pub(crate) fn better_verdict(self) -> &'static str {
+    /// The verdicts that can follow the better move: "Nf3 was better."
+    pub(crate) fn better_verdicts(self) -> &'static [&'static str] {
         match self {
-            CoachPersona::Classic => " was better.",
-            CoachPersona::Mentor => " was the move to find.",
-            CoachPersona::Tactician => " was stronger!",
-            CoachPersona::Strategist => " suited the position better.",
-            CoachPersona::Competitor => " was the better bet.",
+            CoachPersona::Classic => &[" was better."],
+            CoachPersona::Mentor => &[
+                " was the move to find.",
+                " was worth looking for.",
+                " would have helped more.",
+            ],
+            CoachPersona::Tactician => &[" was stronger!", " was the shot!", " hits harder!"],
+            CoachPersona::Strategist => &[
+                " suited the position better.",
+                " was the more harmonious move.",
+                " would have kept the position healthier.",
+            ],
+            CoachPersona::Competitor => {
+                &[" was the better bet.", " paid more.", " was worth more."]
+            }
         }
     }
 }
@@ -231,6 +241,11 @@ fn mentor(key: &str) -> Option<Pool> {
             "Take a moment with this position.",
             "There is something to learn here.",
             "This is a good position to come back to.",
+            "It pays to look at this one twice.",
+            "Here is a position with a lesson in it.",
+            "Pause here before reading on.",
+            "No rush with this one.",
+            "This is where practice pays off.",
         ],
         "open_praise" => &[
             "Well played.",
@@ -238,13 +253,24 @@ fn mentor(key: &str) -> Option<Pool> {
             "Good work here.",
             "A move like this deserves a second look.",
         ],
-        "lens" => &["Keep in mind: ", "Worth noticing: ", "One thing to see: "],
+        "lens" => &[
+            "Keep in mind: ",
+            "Worth noticing: ",
+            "One thing to see: ",
+            "A detail to remember: ",
+            "Take this along: ",
+            "Also useful to know: ",
+        ],
         "why_best" => &[
             "a good decision, and the engine agrees.",
             "this is the move to trust here: nothing scores better.",
             "nothing to add. The engine would play the same way.",
             "the {piece} belongs on {sq}, and the engine confirms it.",
             "this is what careful play looks like: the engine finds nothing stronger.",
+            "the {piece} goes to {sq}, and that is a decision to be happy with.",
+            "putting the {piece} on {sq} is as good as it gets here.",
+            "{sq} is a good home for the {piece}, and the engine sees it the same way.",
+            "trust the {piece} on {sq}: nothing scores better.",
         ],
         "why_best_check" => &[
             "calm under check: the {piece} on {sq} is a top answer.",
@@ -455,21 +481,47 @@ fn tactician(key: &str) -> Option<Pool> {
             "Look at the forcing moves first!",
             "Stop and calculate!",
             "This position needed one more look at the replies!",
+            "Danger on the board!",
+            "Something is hanging in the air here!",
+            "Alarm bells!",
+            "Look for the shot!",
+            "Forcing moves decide this one!",
         ],
         "open_error_quiet" => &[
             "Careful here!",
             "One more look was worth it here!",
             "Stop and compare!",
             "Two candidates, one much better!",
+            "Dig a little deeper here!",
+            "There was more in the position!",
+            "Keep looking!",
+            "This one was worth a long think!",
+            "Do not settle yet!",
         ],
-        "open_praise" => &["There it is!", "Now that is a move!", "Yes!", "Good eyes!"],
-        "lens" => &["Eyes open: ", "Look: ", "On the radar: "],
+        "open_praise" => &[
+            "There it is!",
+            "Now that is a move!",
+            "Strong stuff!",
+            "Good eyes!",
+        ],
+        "lens" => &[
+            "Eyes open: ",
+            "Look: ",
+            "On the radar: ",
+            "Spot this: ",
+            "Check it out: ",
+            "Sharp detail: ",
+        ],
         "why_best" => &[
             "calculated or felt, it is the engine's top choice!",
             "the {piece} hits {sq}, and nothing scores higher!",
             "top of the engine's list!",
             "nothing beats the {piece} on {sq} here!",
             "spot on: the engine wants the same move!",
+            "the {piece} lands on {sq}, right on target!",
+            "{sq} is the square, and the {piece} finds it!",
+            "full power: the {piece} on {sq} is a top move!",
+            "the {piece} to {sq}, and the engine nods!",
         ],
         "why_best_check" => &[
             "check answered, and answered well: the {piece} on {sq}!",
@@ -680,6 +732,11 @@ fn strategist(key: &str) -> Option<Pool> {
             "Step back from the last move for a moment.",
             "Compare the two sides before reading on.",
             "The question here is what the position asks for.",
+            "Look at how the pieces work together here.",
+            "This decision shapes what follows.",
+            "Think about the plan behind this one.",
+            "The balance of the position is at stake here.",
+            "Look at the whole board for a moment.",
         ],
         "open_praise" => &[
             "A move with a clear purpose.",
@@ -687,13 +744,24 @@ fn strategist(key: &str) -> Option<Pool> {
             "The position asked a question, and this answers it.",
             "A mature decision.",
         ],
-        "lens" => &["On the board: ", "Seen as a whole: ", "In the longer run: "],
+        "lens" => &[
+            "On the board: ",
+            "Seen as a whole: ",
+            "In the longer run: ",
+            "For the position: ",
+            "A lasting feature: ",
+            "In the background: ",
+        ],
         "why_best" => &[
             "the {piece} belongs on {sq}, and no other move improves the position more.",
             "this is what the position asks for.",
             "a move in harmony with the position; nothing scores better.",
             "the {piece} is well used on {sq}.",
             "the position is in good order after this, and the engine would not change it.",
+            "from {sq} the {piece} does its work, and the engine has no improvement.",
+            "the {piece} finds a good square on {sq}.",
+            "the {piece} on {sq} serves the position as well as any move can.",
+            "{sq} suits the {piece}, and the whole position with it.",
         ],
         "why_best_check" => &[
             "the check is met without disturbing the position more than necessary.",
@@ -904,6 +972,11 @@ fn competitor(key: &str) -> Option<Pool> {
             "This one counts.",
             "Points change hands on moves like this.",
             "Here is where it costs.",
+            "Check the bill on this one.",
+            "A move with a price tag.",
+            "This is the kind of move that decides results.",
+            "Note this one down.",
+            "The margin gets thinner here.",
         ],
         "open_praise" => &[
             "That is worth points.",
@@ -911,13 +984,24 @@ fn competitor(key: &str) -> Option<Pool> {
             "A big move when it counts.",
             "That is how to score.",
         ],
-        "lens" => &["The numbers: ", "For the record: ", "Scoreboard: "],
+        "lens" => &[
+            "The numbers: ",
+            "For the record: ",
+            "Scoreboard: ",
+            "On the balance sheet: ",
+            "Worth knowing: ",
+            "The tally: ",
+        ],
         "why_best" => &[
-            "best move, no points dropped.",
+            "best move, full value.",
             "nothing given away: the engine has no better move.",
             "job done. The {piece} on {sq} is a top choice.",
             "that is the move that pays the most here.",
             "no complaints from the engine, so on to the next one.",
+            "the {piece} on {sq} keeps everything that was there to keep.",
+            "the {piece} to {sq}: top value.",
+            "{sq} for the {piece}, and not a point given away.",
+            "the {piece} on {sq} is money in the bank.",
         ],
         "why_best_check" => &[
             "check dealt with, nothing conceded.",
@@ -1035,7 +1119,7 @@ fn competitor(key: &str) -> Option<Pool> {
         ],
         "stakes_still_level" => &[
             "Still level, so nothing is paid for yet.",
-            "The score is unchanged: roughly even.",
+            "The game is still roughly even.",
             "It is anybody's game.",
             "Still even, with {o} a little happier.",
         ],
