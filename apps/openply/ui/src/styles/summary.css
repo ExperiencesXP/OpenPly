@@ -80,13 +80,19 @@
 }
 .sum-coach {
   display: flex;
-  gap: 12px;
-  align-items: flex-start;
+  flex-direction: column;
   padding: var(--sp-4) 0 var(--sp-3);
 }
-.sum-coach p {
-  position: relative;
+.sum-line {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.sum-said {
   flex: 1;
+  min-width: 0;
+}
+.sum-line p {
   background: var(--surface-3);
   border: 1px solid var(--border);
   border-radius: 4px 12px 12px 12px;
@@ -97,10 +103,6 @@
 .sum-section {
   padding: var(--sp-3) 0 var(--sp-4);
   border-top: 1px solid var(--border);
-}
-.sum-coach + .sum-section {
-  border-top: 0;
-  padding-top: 0;
 }
 .sum-h {
   display: flex;

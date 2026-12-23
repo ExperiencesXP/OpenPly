@@ -426,6 +426,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Beside the board there is room for the whole headline. */
+.app[data-layout='rail'] .coach-title h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mode-ico {
   display: grid;
   color: var(--primary-text);
@@ -472,7 +477,7 @@
 .coach-body .better {
   color: var(--text-muted);
 }
-.coach-body .is-wrong {
+:is(.coach-body, .cc-status) .is-wrong {
   color: var(--c-miss);
   font-weight: var(--fw-semibold);
 }

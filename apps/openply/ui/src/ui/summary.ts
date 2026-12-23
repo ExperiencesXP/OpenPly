@@ -359,13 +359,28 @@ function extras(s: AppState): string {
 /** The summary content (spec 2.1). Re-rendered when its inputs change; charts are re-attached. */
 export class SummaryView {
   private key = '';
+  /** What the coach says about the game. The conversation about it follows in the same section. */
+  private readonly line: HTMLElement;
+  private readonly talk: HTMLElement;
+  /** Everything after the coach. Redrawn on its own, so typing in the conversation survives. */
+  private readonly rest: HTMLElement;
   private graph: EvalGraph | null = null;
   private strip: ClockStrip | null = null;
 
   constructor(
     private readonly el: HTMLElement,
     private readonly ctl: Controller,
-  ) {}
+  ) {
+    el.innerHTML = '<section class="sum-coach"><div class="sum-line"></div></section><div class="sum-rest"></div>';
+    this.talk = el.querySelector<HTMLElement>('.sum-coach')!;
+    this.line = el.querySelector<HTMLElement>('.sum-line')!;
+    this.rest = el.querySelector<HTMLElement>('.sum-rest')!;
+  }
+
+  /** Take the conversation in, below the line about the game. */
+  adopt(conversation: HTMLElement): void {
+    if (conversation.parentElement !== this.talk) this.talk.append(conversation);
+  }
 
   update(s: AppState): void {
     if (!s.bundle) return;
@@ -408,12 +423,13 @@ export class SummaryView {
       this.strip?.destroy();
       this.graph = null;
       this.strip = null;
-      this.el.innerHTML = `<section class="sum-coach"><p>${tr('summary.noEngineAnalysisYetStep')}</p></section>${sumActions}`;
+      this.line.innerHTML = `<p>${tr('summary.noEngineAnalysisYetStep')}</p>`;
+      this.rest.innerHTML = sumActions;
       return;
     }
     const clockOk = hasClockData(b.game);
+    const line = `${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<div class="sum-said">${coachSummaryHtml(b, s.settings)}</div>`;
     const html = `
-      <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}${coachSummaryHtml(b, s.settings)}</section>
       ${reviewProgressBlock(s)}
       ${sumActions}
       ${section(
@@ -436,7 +452,8 @@ export class SummaryView {
     const before = this.snapshot();
     this.graph?.destroy();
     this.strip?.destroy();
-    this.el.innerHTML = html;
+    this.line.innerHTML = line;
+    this.rest.innerHTML = html;
     this.el.scrollTop = scroll;
     const g = this.el.querySelector<HTMLElement>('#sumGraph');
     const st = this.el.querySelector<HTMLElement>('#sumStrip');
