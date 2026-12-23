@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { CoachChatReply, ReplySegment } from '../data/appTypes';
 import { DEFAULT_SETTINGS } from '../data/types';
+import { t } from '../i18n';
 import {
   applyCoachProgress,
   chatHistory,
+  CoachConversation,
+  coachErrorText,
   coachAiConfigured,
   coachAiProviderLabel,
   emptyCoachChat,
   failCoachTurn,
+  lineActions,
   MAX_CHAT_MESSAGES,
   pushAssistantTurn,
   pushUserTurn,
@@ -94,5 +98,30 @@ describe('Coach AI chat state', () => {
     const remote = { ...local, coach_ai_provider: 'openai' as const, coach_ai_model: 'm' };
     expect(coachAiModelChoices(remote)).toEqual(['m', 'gpt-x']);
     expect(coachAiModelChoices(DEFAULT_SETTINGS)).toEqual([]);
+  });
+
+  it('explains failures by what to do about them, and shows an unknown one as it is', () => {
+    expect(coachErrorText('Coach AI: could not reach Ollama at http://localhost:11434')).toBe(t('coachChat.error.unreachableLocal'));
+    expect(coachErrorText('Coach AI: the endpoint answered 401 Unauthorized: bad key')).toContain(t('coachChat.error.key'));
+    expect(coachErrorText('Coach AI: the endpoint answered 404 Not Found: no model x')).toContain('no model x');
+    expect(coachErrorText('Coach AI: something new')).toBe('something new');
+  });
+
+  it('forgets a conversation and drops the answer still on its way', async () => {
+    let finish = (_reply: CoachChatReply) => {};
+    const chat = new CoachConversation({ coachChat: () => new Promise((resolve) => { finish = resolve; }) }, () => {});
+    const asked = chat.ask('Why?', { key: 'a', label: 'A' }, { scope: 'position', fen: START });
+    expect(chat.state.busy).toBe(true);
+    chat.reset();
+    finish({ reply: { segments: [{ kind: 'text', text: 'Late.' }], illegal_moves: [] }, model: 'fake' } as unknown as CoachChatReply);
+    await asked;
+    expect(chat.state.messages).toEqual([]);
+    expect(chat.state.busy).toBe(false);
+  });
+
+  it('offers a line only for a move the engine checked', () => {
+    const move = { kind: 'move' as const, text: 'e4', san: 'e4', uci: 'e2e4', fen: START, line: ['e2e4'], line_san: ['e4'] };
+    expect(lineActions({ role: 'assistant', text: '', segments: [{ ...move, check: 'legal' }] })).toEqual([]);
+    expect(lineActions({ role: 'assistant', text: '', segments: [{ ...move, check: 'engine' }] })).toEqual([{ kind: 'line', fen: START, line: ['e2e4'], san: 'e4' }]);
   });
 });

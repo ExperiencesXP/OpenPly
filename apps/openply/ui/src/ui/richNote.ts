@@ -8,11 +8,12 @@ import { escapeHtml } from './icons';
 export function richNote(s: AppState): { body: string; footer: string } {
   const key = richNoteKey(s);
   const note = key ? s.richNotes[key] : undefined;
-  if (!note) return { body: '', footer: '' };
   const hidden = s.richNotesHidden;
+  // Hidden notes are not asked for, so the way back is offered on every card, not only rewritten ones.
+  if (!key || (!note && !hidden)) return { body: '', footer: '' };
   const toggle = `<button class="link" data-action="toggleRichNote" data-rich-note>${escapeHtml(tr(hidden ? 'coachChat.showRewrite' : 'coachChat.showOriginal'))}</button>`;
   return {
-    body: hidden ? '' : `<p class="why">${note.segments.map((seg, i) => segmentHtml(seg, i, 0, false)).join('')}</p>`,
-    footer: `<p class="muted small">${hidden ? '' : `${escapeHtml(tr('coachChat.rewrittenBy', { model: note.model }))} `}${toggle}</p>`,
+    body: hidden || !note ? '' : `<p class="why">${note.segments.map((seg, i) => segmentHtml(seg, i, 0, false)).join('')}</p>`,
+    footer: `<p class="muted small">${hidden || !note ? '' : `${escapeHtml(tr('coachChat.rewrittenBy', { model: note.model }))} `}${toggle}</p>`,
   };
 }

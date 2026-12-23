@@ -49,7 +49,7 @@ export class NoteRewriter {
 
   /** Called on every state change; null while Review is not on screen. */
   follow(s: AppState | null): void {
-    const key = s && this.source.coachChat ? richNoteKey(s) : null;
+    const key = s && this.source.coachChat && !s.richNotesHidden ? richNoteKey(s) : null;
     if (key === this.wanted) return;
     this.wanted = key;
     this.schedule();
@@ -58,7 +58,7 @@ export class NoteRewriter {
   private schedule(): void {
     clearTimeout(this.timer);
     const key = this.wanted;
-    if (!key || this.busy || this.store.state.richNotesHidden || key in this.store.state.richNotes || this.refused.has(key)) return;
+    if (!key || this.busy || key in this.store.state.richNotes || this.refused.has(key)) return;
     this.timer = setTimeout(() => void this.rewrite(key), REWRITE_DELAY_MS);
   }
 
