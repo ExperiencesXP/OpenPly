@@ -1,3 +1,4 @@
+import type { TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals } from './trainingResults';
 import type { LibraryFilters } from '../logic/library';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type { AnalysisStudy } from '../logic/analysisStudy';
@@ -488,6 +489,11 @@ export interface AppSource extends ReviewSource {
   createWoodpecker?(options: WoodpeckerOptions): Promise<WoodpeckerSet>;
   saveWoodpecker?(progress: WoodpeckerProgress): Promise<WoodpeckerSet>;
   blunderShield?(limit: number): Promise<ShieldDrill[]>;
+  /** Store one finished drill; false when its game was deleted. Desktop: `record_training_result`. */
+  recordTrainingResult?(result: TrainingResult): Promise<boolean>;
+  /** Carry over totals from before results were stored; only the first per section counts. */
+  importTrainingBaseline?(section: TrainingSection, baseline: TrainingBaseline): Promise<boolean>;
+  trainingTotals?(section: TrainingSection): Promise<TrainingTotals>;
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]>;
   dailyPuzzle(date: string): Promise<Puzzle | null>;
   generatePuzzles(includeOpponent: boolean): Promise<PuzzleGeneration>;

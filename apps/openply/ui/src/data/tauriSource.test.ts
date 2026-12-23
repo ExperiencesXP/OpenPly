@@ -102,3 +102,19 @@ it('names the source game on every online position lookup, and records handoffs'
   expect(await sent(source.gameIsLocalOnly('g'))).toEqual(['game_is_local_only', { game_id: 'g' }]);
   expect(await sent(source.positionIsLocalOnly('f'))).toEqual(['position_is_local_only', { fen: 'f', game_id: null }]);
 });
+
+it('sends drill results under the names the shell reads', async () => {
+  const source = new TauriSource();
+  vi.mocked(invoke).mockResolvedValue(true);
+  const result = {
+    id: 'r1', section: 'clock' as const, drill_id: 'd', game_id: null, ply: null, solved: null, score: 80,
+    elapsed_ms: null, details: { move: 100, time: 60 }, finished_at: 1_000,
+  };
+  await source.recordTrainingResult(result);
+  expect(invoke).toHaveBeenLastCalledWith('record_training_result', { result });
+  const baseline = { completed: 3, score_sum: 150, best_score: 70, details: { move: 200, time: 90 } };
+  await source.importTrainingBaseline('clock', baseline);
+  expect(invoke).toHaveBeenLastCalledWith('import_training_baseline', { section: 'clock', baseline });
+  await source.trainingTotals('blunder_shield');
+  expect(invoke).toHaveBeenLastCalledWith('training_totals', { section: 'blunder_shield' });
+});

@@ -1,20 +1,19 @@
-import { t as tr } from '../../../i18n';
+import { t as tr, tn } from '../../../i18n';
 import { Chess } from 'chess.js';
+import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingTotals } from '../../../data/trainingResults';
 import { describeTimeControl, formatClock, formatThink } from '../../../logic/clock';
 import {
   budgetPresetsForDrill,
   moveQualityText,
   categoryLabel,
+  clockResult,
   loadClockDrills,
-  loadClockStats,
   pressureLabel,
-  recordClockResult,
   scoreClockDecision,
   type ClockAttemptReport,
   type ClockDrill,
   type ClockDrillCategory,
   type ClockDrillSourceKind,
-  type ClockTrainerStats,
 } from '../../../logic/clockTrainer';
 import type { TrainSectionDeps } from '../registry';
 import { ClockBoard, type ClockBoardArrow } from './board';
@@ -68,7 +67,9 @@ export class ClockTrainerView {
   private selectedBudgetMs = 10_000;
   private scoring = false;
   private report: ClockAttemptReport | null = null;
-  private stats: ClockTrainerStats = loadClockStats();
+  private stats: TrainingTotals = emptyTotals();
+  /** What went wrong with the saved results, shown next to the totals. */
+  private statsProblem = '';
   private board: ClockBoard | null = null;
   private disposed = false;
   /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
@@ -85,6 +86,7 @@ export class ClockTrainerView {
   }
 
   async start(): Promise<void> {
+    void this.loadStats();
     this.host.innerHTML = `<section class="clock-root"><p class="clock-empty">${tr('training.clock.loadingClockManagementPositions')}</p></section>`;
     try {
       this.drills = await loadClockDrills(this.deps.source);
@@ -98,6 +100,25 @@ export class ClockTrainerView {
       this.deps.toast(msg);
       this.host.innerHTML = `<section class="clock-root"><p class="clock-empty" role="alert">${tr('training.clock.couldNotLoadClockTrainer', { value: esc(msg) })}</p></section>`;
     }
+  }
+
+  private async loadStats(): Promise<void> {
+    try {
+      const stats = await loadTrainingTotals(this.deps.source, 'clock');
+      if (this.disposed) return;
+      this.stats = stats;
+      this.paintStats();
+    } catch (error) {
+      console.warn('Training results: archive unavailable', error);
+      this.paintStats(tr('training.results.couldNotLoad'));
+    }
+  }
+
+  private paintStats(problem = ''): void {
+    if (this.disposed) return;
+    this.statsProblem = problem;
+    const strip = this.host.querySelector<HTMLElement>('.clock-stats-strip');
+    if (strip) strip.innerHTML = this.statsHtml();
   }
 
   dispose(): void {
@@ -159,7 +180,12 @@ export class ClockTrainerView {
       const report = await scoreClockDecision(drill, this.selectedMoveUci, this.selectedBudgetMs, evalFn);
       if (this.disposed) return;
       this.report = report;
-      this.stats = recordClockResult(report);
+      const result = clockResult(drill, report);
+      this.stats = addResult(this.stats, result);
+      recordTraining(this.deps.source, result).then(() => this.paintStats(), (error: unknown) => {
+        console.warn('Training results: not saved', error);
+        this.paintStats(tr('training.results.notSaved'));
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.deps.toast(msg);
@@ -169,16 +195,20 @@ export class ClockTrainerView {
     }
   }
 
+  private statsHtml(): string {
+    const { completed, score_sum, details } = this.stats;
+    const average = (sum = 0) => (completed > 0 ? `${Math.round(sum / completed)}%` : '—');
+    return `<div class="clock-stat-pill"><strong>${completed}</strong><span>${tr('training.clock.positions')}</span></div>
+            <div class="clock-stat-pill"><strong>${average(score_sum)}</strong><span>${tr('training.clock.combined')}</span></div>
+            <div class="clock-stat-pill"><strong>${average(details['move'])}</strong><span>${tr('training.clock.moves')}</span></div>
+            <div class="clock-stat-pill"><strong>${average(details['time'])}</strong><span>${tr('training.clock.time')}</span></div>
+            ${this.stats.undated > 0 ? `<p class="clock-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
+            ${this.statsProblem ? `<p class="clock-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
+  }
+
   private render(): void {
     const filtered = this.filteredDrills();
     const drill = this.activeDrill();
-    const avgCombined =
-      this.stats.completed > 0 ? Math.round(this.stats.totalCombined / this.stats.completed) : null;
-    const avgMove =
-      this.stats.completed > 0 ? Math.round(this.stats.totalMoveScore / this.stats.completed) : null;
-    const avgTime =
-      this.stats.completed > 0 ? Math.round(this.stats.totalTimeScore / this.stats.completed) : null;
-
     const catFilters: [CategoryFilter, string][] = [
       ['all', tr('training.clock.allMoments')],
       ['time_trouble', tr('training.clock.timeTrouble')],
@@ -203,10 +233,7 @@ export class ClockTrainerView {
             <p>${tr('training.clock.positionsRecreatedWithTheirOriginalClock')}</p>
           </div>
           <div class="clock-stats-strip" aria-label="${tr('training.clock.clockTrainerSessionStats')}">
-            <div class="clock-stat-pill"><strong>${this.stats.completed}</strong><span>${tr('training.clock.positions')}</span></div>
-            <div class="clock-stat-pill"><strong>${avgCombined != null ? `${avgCombined}%` : '—'}</strong><span>${tr('training.clock.combined')}</span></div>
-            <div class="clock-stat-pill"><strong>${avgMove != null ? `${avgMove}%` : '—'}</strong><span>${tr('training.clock.moves')}</span></div>
-            <div class="clock-stat-pill"><strong>${avgTime != null ? `${avgTime}%` : '—'}</strong><span>${tr('training.clock.time')}</span></div>
+            ${this.statsHtml()}
           </div>
         </header>
 

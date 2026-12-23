@@ -19,7 +19,8 @@ use openply_coach::{
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
     ImportMode, OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow,
-    UpsertOutcome, mark_pgn_local_only,
+    TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals, UpsertOutcome,
+    mark_pgn_local_only,
 };
 use openply_core::{
     BlunderCause, Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext,
@@ -841,6 +842,24 @@ impl Backend {
     pub fn delete_decision_entry(&self, id: &str) -> Result<(), AppError> {
         lock(&self.archive).delete_decision_entry(id)?;
         Ok(())
+    }
+
+    /// Store one finished drill. `false` when its game has been deleted in the meantime.
+    pub fn record_training_result(&self, result: &TrainingResult) -> Result<bool, AppError> {
+        Ok(lock(&self.archive).record_training_result(result)?)
+    }
+
+    /// Carry over the totals the webview kept before results were stored. Only the first counts.
+    pub fn import_training_baseline(
+        &self,
+        section: TrainingSection,
+        baseline: &TrainingBaseline,
+    ) -> Result<bool, AppError> {
+        Ok(lock(&self.archive).import_training_baseline(section, baseline)?)
+    }
+
+    pub fn training_totals(&self, section: TrainingSection) -> Result<TrainingTotals, AppError> {
+        Ok(lock(&self.archive).training_totals(section)?)
     }
 
     pub fn analysis_studies(&self) -> Result<Vec<AnalysisStudy>, AppError> {
@@ -4590,6 +4609,33 @@ pub(crate) mod tests {
         );
         backend.delete_decision_entry("lichess:abc:12").unwrap();
         assert!(backend.list_decision_journal(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn training_results_persist_through_the_backend_with_the_ui_field_names() {
+        let (_dir, backend) = backend();
+        // The JSON the webview sends (`ui/src/data/trainingResults.ts`).
+        let result: TrainingResult = serde_json::from_value(serde_json::json!({
+            "id": "r1", "section": "clock", "drill_id": "curated:clock-scramble-backrank",
+            "game_id": null, "ply": null, "solved": null, "score": 80, "elapsed_ms": null,
+            "details": { "move": 100, "time": 60 }, "finished_at": 1_000
+        }))
+        .unwrap();
+        let baseline: TrainingBaseline = serde_json::from_value(serde_json::json!({
+            "completed": 3, "score_sum": 150, "best_score": 70,
+            "details": { "move": 200, "time": 90 }
+        }))
+        .unwrap();
+        assert!(backend.record_training_result(&result).unwrap());
+        assert!(
+            backend
+                .import_training_baseline(TrainingSection::Clock, &baseline)
+                .unwrap()
+        );
+        let totals = backend.training_totals(TrainingSection::Clock).unwrap();
+        assert_eq!((totals.completed, totals.undated), (4, 3));
+        assert_eq!((totals.score_sum, totals.best_score), (230.0, 80.0));
+        assert_eq!(totals.details["move"], 300.0);
     }
 
     #[test]

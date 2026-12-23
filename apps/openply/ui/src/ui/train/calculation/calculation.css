@@ -9,6 +9,7 @@
 .calc-stat-pill { min-width: 96px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-align: center; }
 .calc-stat-pill strong { display: block; color: var(--primary); font-size: var(--fs-lg); }
 .calc-stat-pill span { color: var(--text-muted); font-size: var(--fs-xs); }
+.calc-stats-note { flex-basis: 100%; margin: 0; color: var(--text-muted); font-size: var(--fs-xs); }
 
 .calc-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
 .calc-filters { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }

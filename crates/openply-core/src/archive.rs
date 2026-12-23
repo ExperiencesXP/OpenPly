@@ -17,7 +17,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 mod provenance;
+mod training;
 pub use provenance::{LOCAL_ONLY_PGN_MARKER, mark_pgn_local_only, pgn_is_local_only};
+pub use training::{TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals};
 
 use crate::ids::content_ids_for_game;
 use crate::{
@@ -26,7 +28,7 @@ use crate::{
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 
 /// Shared with standalone puzzle stores, which can also open without the Library.
 pub const WOODPECKER_SCHEMA: &str = r#"
@@ -1159,7 +1161,7 @@ impl Archive {
 
     /// Remove games, retaining just their ids to prevent automatic re-import. This deletes
     /// tags, evaluations, analyses, the original PGN, the review progress, the saved review
-    /// positions and the decision-journal entries. Any id a game is known under is accepted; ids
+    /// positions, the decision-journal entries and the training results. Any id a game is known under is accepted; ids
     /// that match no game are skipped. Returns how many were deleted.
     pub fn delete_games(&self, ids: &[GameId]) -> Result<usize> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
@@ -1189,6 +1191,7 @@ impl Archive {
                     [primary.as_str()],
                 )?;
             }
+            training::delete_for_game(&tx, primary.as_str())?;
             deleted += tx.execute("DELETE FROM games WHERE id = ?1", [primary.as_str()])?;
         }
         tx.commit()?;
@@ -2711,6 +2714,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         if found < 17 {
             tx.execute_batch(provenance::SCHEMA_V17)?;
             provenance::backfill(&tx)?;
+        }
+        if found < 18 {
+            tx.execute_batch(training::SCHEMA_V18)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
