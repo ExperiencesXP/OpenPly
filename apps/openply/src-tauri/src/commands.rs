@@ -13,9 +13,7 @@ use std::time::Duration;
 
 use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_coach::{
-    CoachNote, Span, coach_notes_with_addressing, game_summary_line_with_addressing,
-};
+use openply_coach::{CoachNote, Span, coach_notes_with_voice, game_summary_line_with_voice};
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
     ImportMode, OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow,
@@ -38,7 +36,7 @@ use serde::Serialize;
 use shakmaty::fen::Fen;
 use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 
-use crate::bundle::{ReviewBundle, build_bundle_with_addressing};
+use crate::bundle::{ReviewBundle, build_bundle_with_voice};
 use crate::puzzles::DownloadControl;
 use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, SearchLimit};
@@ -1000,10 +998,10 @@ impl Backend {
     ) -> Result<crate::review_tools::AnnotatedPgnExport, AppError> {
         let game = self.game(&options.game_id)?;
         let analysis = self.analysis(&options.game_id).ok();
-        let addressing = self.settings.get().coach_addressing;
+        let voice = self.settings.get().coach_voice();
         let coach = analysis
             .as_ref()
-            .map(|analysis| coach_notes_with_addressing(&game, analysis, addressing));
+            .map(|analysis| coach_notes_with_voice(&game, analysis, voice));
         let mut exported = crate::review_tools::render_annotated_pgn(
             &game,
             analysis.as_ref(),
@@ -1030,17 +1028,15 @@ impl Backend {
     pub fn get_coach_notes(&self, id: &str) -> Result<Vec<CoachNote>, AppError> {
         let game = self.game(id)?;
         let analysis = self.analysis(id)?;
-        let addressing = self.settings.get().coach_addressing;
-        Ok(coach_notes_with_addressing(&game, &analysis, addressing))
+        let voice = self.settings.get().coach_voice();
+        Ok(coach_notes_with_voice(&game, &analysis, voice))
     }
 
     pub fn get_summary_line(&self, id: &str) -> Result<Vec<Span>, AppError> {
         let game = self.game(id)?;
         let analysis = self.analysis(id)?;
-        let addressing = self.settings.get().coach_addressing;
-        Ok(game_summary_line_with_addressing(
-            &game, &analysis, addressing,
-        ))
+        let voice = self.settings.get().coach_voice();
+        Ok(game_summary_line_with_voice(&game, &analysis, voice))
     }
 
     /// Grade one branch move through the exact mainline pipeline (sacrifice detection, missed
@@ -1102,7 +1098,7 @@ impl Backend {
             .first()
             .cloned()
             .ok_or_else(|| AppError::Archive("branch grading returned no ply".to_string()))?;
-        let note = coach_notes_with_addressing(&game, &analysis, settings.coach_addressing)
+        let note = coach_notes_with_voice(&game, &analysis, settings.coach_voice())
             .into_iter()
             .next();
         Ok(BranchGrade {
@@ -1137,12 +1133,12 @@ impl Backend {
             let archive = lock(&self.archive);
             archive.get_evals(&game.id, None)?
         };
-        let addressing = self.settings.get().coach_addressing;
-        Ok(build_bundle_with_addressing(
+        let voice = self.settings.get().coach_voice();
+        Ok(build_bundle_with_voice(
             &game,
             &analysis,
             evals.as_ref(),
-            addressing,
+            voice,
         ))
     }
 
@@ -3332,6 +3328,17 @@ pub(crate) mod tests {
             !notes_text.to_lowercase().contains("your opponent"),
             "colors mode must not use 'your opponent': {notes_text}"
         );
+
+        // So do the personality and the amount of detail.
+        let mut settings = backend.get_settings();
+        settings.coach_persona = openply_coach::CoachPersona::Mentor;
+        settings.coach_detail = openply_coach::CoachDetail::Detailed;
+        backend.set_settings(settings, None).unwrap();
+        let mentor = backend.get_bundle(id).unwrap();
+        assert_ne!(mentor.coach, colors_bundle.coach);
+        assert_ne!(mentor.summary_line, colors_bundle.summary_line);
+        assert_eq!(backend.get_coach_notes(id).unwrap(), mentor.coach);
+        assert_eq!(backend.get_summary_line(id).unwrap(), mentor.summary_line);
     }
 
     #[test]

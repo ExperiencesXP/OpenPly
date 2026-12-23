@@ -328,8 +328,12 @@ pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Vec<Span>> {
     };
     let king = || king_row(ctx).filter(|_| error);
     // Only a move that changes the figures makes them worth repeating.
-    let material =
-        || Some(material_row(ctx)).filter(|_| ctx.before.board().role_at(ctx.to).is_some());
+    let material = || {
+        ctx.before
+            .board()
+            .role_at(ctx.to)
+            .map(|_| material_row(ctx))
+    };
     let development = || {
         let home = ctx.moved.color.relative_rank(Rank::First);
         development_row(ctx).filter(|_| {
@@ -359,11 +363,7 @@ pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Vec<Span>> {
             change.and_then(capture_row),
         ],
         CoachPersona::Strategist => vec![structure(), king(), activity(), development()],
-        CoachPersona::Competitor => vec![
-            clock(),
-            Some(chances_row(ctx)).filter(|_| error),
-            material(),
-        ],
+        CoachPersona::Competitor => vec![clock(), error.then(|| chances_row(ctx)), material()],
     };
     rows.into_iter().flatten().collect()
 }
