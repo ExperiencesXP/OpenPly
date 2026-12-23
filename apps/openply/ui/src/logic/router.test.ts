@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { formatRoute, parseRoute, routeFromDeepLink, sameRoute, withoutReplayFlag } from './router';
 
+describe('insights views', () => {
+  it('gives each view an address, keeps the plain one for the overview and forgives unknown views', () => {
+    expect(formatRoute({ name: 'insights' })).toBe('#/insights');
+    for (const view of ['openings', 'tactics', 'time', 'progress'] as const) {
+      expect(formatRoute({ name: 'insights', view })).toBe(`#/insights/${view}`);
+      expect(parseRoute(`#/insights/${view}`)).toEqual({ name: 'insights', view });
+    }
+    expect(parseRoute('#/insights')).toEqual({ name: 'insights' });
+    expect(parseRoute('#/insights/overview')).toEqual({ name: 'insights' });
+    expect(parseRoute('#/insights/nope')).toEqual({ name: 'insights' });
+  });
+});
+
 describe('route <-> hash', () => {
   it('round-trips every route', () => {
     for (const hash of ['#/library', '#/import', '#/settings', '#/train', '#/train/puzzles', '#/review/chesscom%3A123', '#/import?source=lichess&user=thibault', '#/library?player=brile50']) {

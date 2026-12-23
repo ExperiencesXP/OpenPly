@@ -9,12 +9,19 @@ export type Route =
   // `spoilerFree` opens the replay without spoilers instead of the summary.
   | { name: 'review'; gameId: string; ply?: number; spoilerFree?: true }
   | { name: 'import'; source?: 'chesscom' | 'lichess'; user?: string; pgn?: string }
-  | { name: 'insights' }
+  // `view` is left out for the overview, so `#/insights` stays its address.
+  | { name: 'insights'; view?: Exclude<InsightsViewName, 'overview'> }
   // An imported file travels only in the pending navigation, never in the hash.
   | { name: 'analysis'; image?: File; fen?: string; sourceGameId?: string; sourcePly?: number }
   // `puzzleId` opens that exercise in Puzzles; `rating` is its rating, which narrows the lookup.
   | { name: 'train'; section?: string; repertoireId?: string; fen?: string; puzzleId?: string; rating?: number }
   | { name: 'settings'; section?: string };
+
+/** The views of Insights, in tab order. */
+export const INSIGHTS_VIEWS = ['overview', 'openings', 'tactics', 'time', 'progress'] as const;
+export type InsightsViewName = (typeof INSIGHTS_VIEWS)[number];
+
+export const insightsRoute = (view: InsightsViewName): Route => (view === 'overview' ? { name: 'insights' } : { name: 'insights', view });
 
 export const ROUTE_NAMES = ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const;
 export type RouteName = (typeof ROUTE_NAMES)[number];
@@ -60,7 +67,8 @@ export function parseRoute(hash: string): Route {
       return route;
     }
     case 'insights':
-      return { name: 'insights' };
+      // An unknown view opens the overview rather than leaving Insights.
+      return insightsRoute(INSIGHTS_VIEWS.find((view) => view === parts[1]) ?? 'overview');
     case 'analysis': {
       const fen = params.get('fen');
       const sourceGameId = params.get('game');
@@ -128,7 +136,7 @@ export function formatRoute(route: Route): string {
       return s ? `#/import?${s}` : '#/import';
     }
     case 'insights':
-      return '#/insights';
+      return route.view ? `#/insights/${route.view}` : '#/insights';
     case 'analysis': {
       const params = [];
       if (route.fen) params.push(`fen=${encodeURIComponent(route.fen)}`);
