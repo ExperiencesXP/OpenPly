@@ -223,6 +223,15 @@ pub async fn coach_ai_list_models(
     state.coach_ai_list_models(request).await
 }
 
+/// Test a Coach AI server and model (Settings → Coach AI).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn coach_ai_test_connection(
+    state: Shared<'_>,
+    request: crate::coach_ai::TestConnectionRequest,
+) -> Result<crate::coach_ai::ConnectionTest, AppError> {
+    state.coach_ai_test_connection(request).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn review_tablebase(
     practice: PracticeShared<'_>,

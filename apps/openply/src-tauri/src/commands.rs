@@ -980,6 +980,14 @@ impl Backend {
         crate::coach_ai::list_models(&self.get_settings(), request).await
     }
 
+    /// Whether a Coach AI server answers, for Settings. Sends no chess data.
+    pub async fn coach_ai_test_connection(
+        &self,
+        request: crate::coach_ai::TestConnectionRequest,
+    ) -> Result<crate::coach_ai::ConnectionTest, AppError> {
+        crate::coach_ai::test_connection(&self.get_settings(), request).await
+    }
+
     pub fn review_find_position(
         &self,
         fen: &str,
@@ -2577,7 +2585,7 @@ pub(crate) mod tests {
         dir.join("data").join("openply.sqlite")
     }
 
-    fn with_fixture_game() -> (tempfile::TempDir, Backend, Game) {
+    pub(crate) fn with_fixture_game() -> (tempfile::TempDir, Backend, Game) {
         let (dir, backend) = backend();
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
