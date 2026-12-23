@@ -152,6 +152,8 @@ Seven sections and seven puzzle modes compete without guidance.
   and endgame sets. Record each candidate with its licence, size and use in `docs/resources.md`,
   including the rejected ones. Bundle only small, clearly licensed items.
 - Replace the capped puzzle search used by Review's Open exercise with a lookup by ID.
+- Ask Coach in Train (`ui/trainCoach.ts`) opens over the lower half of the board at 1280x860. Place it
+  beside the board, so the position stays in view while the user asks about it.
 
 **Done when** a new user and a returning user can each press one button and get a sensible session,
 and results change what comes next.
