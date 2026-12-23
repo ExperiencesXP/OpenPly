@@ -16,6 +16,7 @@ apps/openply/src-tauri/
   src/settings.rs           settings store (one archive key per field)
   src/secrets.rs            API keys and tokens in the OS credential store (archive fallback)
   src/archive_backup.rs     Settings → Backup: archive copies, and restores applied at startup
+  src/start.rs              asks before an upgrade when the archive could not be copied
   src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
   src/deeplink.rs           openply:// parsing (untrusted input)
   src/updater.rs            in-app updater (GitHub Releases and local branch builds)
@@ -159,7 +160,15 @@ a staged file that fails is renamed `openply.sqlite.restore-failed` and not retr
 
 Before a schema upgrade, the app or the link host, whichever opens the archive first, saves a copy as
 `openply-before-upgrade-v<schema>-<UTC time>.sqlite` in the same folder. If that fails (a full disk,
-a read-only folder) the upgrade still goes ahead and the log says so. To go back to the older version:
+a read-only folder), nothing opens the archive. The window shows the reason and offers to try again, go
+on without a copy or quit (`src/start.rs`, `ui/src/ui/startGate.ts`). The link host cannot ask, so it
+reports the archive as unavailable until the app has dealt with it.
+
+After an upgrade the app says once that a copy was kept (`upgrade-copies-noticed.json` remembers it).
+Settings → Backup and restore lists the copies and can delete them; OpenPly never does so by itself.
+A start removes `.partial` files that an interrupted copy left, and no other files.
+
+To go back to the older version:
 
 1. Close OpenPly and the browser.
 2. Move `openply.sqlite`, `openply.sqlite-wal` and `openply.sqlite-shm` (the last two may be missing)
