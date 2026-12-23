@@ -131,7 +131,7 @@ the brief, in Focus next and in All findings.
 **Done when** the first screen at 1280x860 answers the question without scrolling, and no existing
 information is lost.
 
-## Lane E: puzzles and training
+## Lane E: puzzles and training (merged)
 
 **Owns:** `ui/src/ui/train/index.ts`, `registry.ts`, `today`, `puzzles`, `woodpecker`,
 `ui/src/logic/puzzle*.ts`, `ui/src/logic/trainingToday.ts`, `ui/src/styles/puzzles.css` and `train.css`,
@@ -196,6 +196,10 @@ Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`)
   finding titles and texts in Insights, which come from Rust.
 - The coach card in Review is crowded at 1280x860: with an answer open, the questions and the action
   buttons leave little room for text. Give the text more space.
+- Today's recap is a plain list. Lay it out like the other cards, and leave out themes that teach
+  nothing, such as "Short", "One Move" and "Master". After a miss, "Try again" and "Continue" look
+  equally important.
+- Rename the `laneE.*` texts in `ui/src/i18n` to `training.*` names and sort them in.
 - Remove one-off styles that shared ones replace. Change no features.
 
 ## Order

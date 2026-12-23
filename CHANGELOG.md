@@ -8,6 +8,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
+  your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
+  exercise says why it is there, and the recap shows accuracy by theme and what comes back when.
+- **Puzzle feedback:** A wrong move now shows a check, capture, mate or stalemate it allows. You also see
+  your best run of solved puzzles, which survives days off, and can turn on short sounds.
 - **Analysis queue settings:** Choose what pausing does to a running game, what Prioritise does while the
   queue is paused, whether opening a waiting game moves it up, and how the queue starts with OpenPly
   (Settings → Analysis).
@@ -49,6 +54,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   least accurate games and says so.
 
 ### Changed
+- **Missed puzzles come back:** Starter and downloaded puzzles you miss return after 1, 3, 7 and 21 days,
+  until you solve them. Trying again in the same exercise keeps the first result.
 - **Tricky badge:** The purple !? is now a round badge like the other move labels, on the board, in the
   move list, in the coach's note and in the summary.
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
@@ -95,6 +102,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Open exercise:** Review now finds the exercise in large puzzle collections too.
+- **Ask Coach in Train:** On wide screens the conversation opens beside the board instead of over it.
 - **Prioritise while paused:** Prioritising a game while the analysis queue is paused now analyses it, and
   the rest stays paused. It also works when another game was stopped halfway.
 - **Flickering move label:** The label on the board no longer flickers while the AI coach is thinking.
