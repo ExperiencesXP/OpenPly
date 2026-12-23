@@ -59,7 +59,7 @@ Current results on the 191 benchmark games (`docs/grading-parity.md`):
 **Done when** the four classes improve on fresh games, or the pull request shows with evidence what
 limits them.
 
-## Lane B: the coach's voice
+## Lane B: the coach's voice (merged)
 
 **Owns:** `crates/openply-coach` except `grounding*`, `ui/src/ui/coach.ts`, `ui/src/logic/puzzleCoach.ts`,
 `ui/src/i18n/coach.ts`, and the coach part of the Review settings (including its keys in
@@ -194,9 +194,11 @@ Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`)
 - Known: Review's tool chips are cut to "Com…" and "Thr…" at 1280px, Today uses the browser's default
   link colour, tabs differ between Train and Puzzles, and some text is English only. That includes the
   finding titles and texts in Insights, which come from Rust.
+- The coach card in Review is crowded at 1280x860: with an answer open, the questions and the action
+  buttons leave little room for text. Give the text more space.
 - Remove one-off styles that shared ones replace. Change no features.
 
 ## Order
 
-A to F run in parallel. The orchestrator merges T, A, F, B, C, D and E, connects the personalities to
-the AI coach, then runs G. The candidate follows after a full check and a trial install.
+A to F run in parallel. The orchestrator merges T, A, F, B, C, D and E, then
+runs G. The candidate follows after a full check and a trial install.

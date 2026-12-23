@@ -8,6 +8,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Coach personalities:** Choose Classic, Mentor, Tactician, Strategist or Competitor in Settings →
+  Review. They differ in what they notice first and how they talk; the analysis behind them is the
+  same. Ask Coach and reworded notes use the chosen one too.
+- **How much the coach says:** Brief, normal or detailed.
+- **The coach remembers the game:** Notes and the summary refer back to turning points, comebacks, runs
+  of strong moves, repeated errors and time trouble.
+- **Ask the coach back:** "Why?", "What should I look for?" and "Show me the plan" on a reviewed move.
+  The answers come from the stored analysis, without a search or an online service.
 - **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
   key moments, which ones you have seen, and what the current move cost, from the stored analysis.
   Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
