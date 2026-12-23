@@ -2389,7 +2389,7 @@ export const es = {
   'link.installedIn': "Instalado para {browsers}. La extensión de OpenPly puede conectarse allí con esta aplicación.",
   'link.installedNowhere': "Aún no está instalado para ningún navegador. Nada cambia hasta que pulses Instalar.",
   'link.installing': "Instalando",
-  'link.intro': "Ply Link conecta la extensión de navegador de OpenPly con esta aplicación. En una partida terminada de Chess.com o Lichess, la extensión envía la partida aquí, muestra si está analizada y la abre. Nunca mira una partida que aún se está jugando. Al instalarlo se añade un pequeño archivo para tu cuenta de usuario y, en Windows, una entrada del registro.",
+  'link.intro': "Ply Link conecta la extensión de navegador de OpenPly con esta aplicación. En una partida terminada de Chess.com o Lichess, la extensión envía la partida aquí, muestra si está analizada y la abre. Si la partida aún se está jugando, se detiene ahí y no muestra nada de ella. Al instalarlo se añade un pequeño archivo para tu cuenta de usuario y, en Windows, una entrada del registro.",
   'link.manifest': "Archivo",
   'link.notDetectedHint': "Aun así puedes instalarlo, por ejemplo para un navegador portátil.",
   'link.otherExtension': "Otra extensión para Chrome, Edge y Brave (opcional)",

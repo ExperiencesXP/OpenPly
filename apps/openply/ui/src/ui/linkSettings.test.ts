@@ -20,7 +20,7 @@ afterEach(() => setLocale('en'));
 describe('Settings → Ply Link', () => {
   it('explains itself before the status loads, without controls', () => {
     const html = linkSection(emptyLinkState());
-    expect(html).toContain('never looks at a game that is still being played');
+    expect(html).toContain('If a game is still being played, it stops there');
     expect(html).not.toContain('data-action');
     expect(html).not.toContain('<input');
   });

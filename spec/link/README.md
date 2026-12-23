@@ -377,8 +377,9 @@ can inspect or install it by hand.
 (`DEFAULT_APPLICATION` in `src/services/desktop-analyzer.ts`). OpenPly's proposal, implemented as
 `openply-link --install --legacy`, is to offer that name as a **separate opt-in** ("use OpenPly as
 OpenSkak's desktop host"): registering `openskak_desktop` replaces the user's existing Node host
-registration, so it must never be part of a normal install or done silently. It allows OpenSkak only and needs `--extension-id` on a Chromium browser. With it, an
-unmodified OpenSkak 1.0.0 user gets OpenPly's engines and archive without touching the extension.
+registration, so it must never be part of a normal install or done silently. It allows OpenSkak
+only and needs `--extension-id` on a Chromium browser. With it, an unmodified OpenSkak 1.0.0 user
+gets OpenPly's engines and archive without touching the extension.
 The host answers the v1 protocol identically either way, so the only difference is the registry
 name. Settings registers `openply_link` only; the legacy name stays a command-line choice
 (`--legacy`, which combines with any `--browser`).

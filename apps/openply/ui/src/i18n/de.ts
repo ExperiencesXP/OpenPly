@@ -2389,7 +2389,7 @@ export const de = {
   'link.installedIn': "Installiert für {browsers}. Die OpenPly-Erweiterung kann diese App dort erreichen.",
   'link.installedNowhere': "Noch für keinen Browser installiert. Es ändert sich nichts, bis du auf Installieren klickst.",
   'link.installing': "Wird installiert",
-  'link.intro': "Ply Link verbindet die OpenPly-Browsererweiterung mit dieser App. Bei einer beendeten Partie auf Chess.com oder Lichess sendet die Erweiterung die Partie hierher, zeigt, ob sie analysiert ist, und öffnet sie. Eine laufende Partie sieht sie sich nie an. Die Installation legt eine kleine Datei für dein Benutzerkonto an und unter Windows einen Registrierungseintrag.",
+  'link.intro': "Ply Link verbindet die OpenPly-Browsererweiterung mit dieser App. Bei einer beendeten Partie auf Chess.com oder Lichess sendet die Erweiterung die Partie hierher, zeigt, ob sie analysiert ist, und öffnet sie. Läuft eine Partie noch, hört sie dort auf und zeigt nichts davon. Die Installation legt eine kleine Datei für dein Benutzerkonto an und unter Windows einen Registrierungseintrag.",
   'link.manifest': "Datei",
   'link.notDetectedHint': "Du kannst es trotzdem installieren, zum Beispiel für einen portablen Browser.",
   'link.otherExtension': "Weitere Erweiterung für Chrome, Edge und Brave (optional)",

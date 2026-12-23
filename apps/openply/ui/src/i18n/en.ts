@@ -2389,7 +2389,7 @@ export const en = {
   'link.installedIn': "Installed for {browsers}. The OpenPly extension there can reach this app.",
   'link.installedNowhere': "Not installed for any browser yet. Nothing changes until you press Install.",
   'link.installing': "Installing",
-  'link.intro': "Ply Link connects the OpenPly browser extension to this app. On a finished Chess.com or Lichess game, the extension sends the game here, shows whether it is reviewed, and opens it. It never looks at a game that is still being played. Installing adds one small file for your user account and, on Windows, one registry entry.",
+  'link.intro': "Ply Link connects the OpenPly browser extension to this app. On a finished Chess.com or Lichess game, the extension sends the game here, shows whether it is reviewed, and opens it. If a game is still being played, it stops there and shows nothing about it. Installing adds one small file for your user account and, on Windows, one registry entry.",
   'link.manifest': "File",
   'link.notDetectedHint': "You can still install it, for example for a portable browser.",
   'link.otherExtension': "Another extension for Chrome, Edge and Brave (optional)",
