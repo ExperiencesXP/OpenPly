@@ -8,6 +8,7 @@ import type {
   AnalysisProgress,
   AppSource,
   ArchiveBackupStatus,
+  ArchiveCopyFailure,
   BackupInfo,
   BackupSaved,
   BatchReport,
@@ -29,6 +30,7 @@ import type {
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
+  StartChoice,
   SyncProgress,
   WatchedPgnStatus,
   WatchedPgnUpdate,
@@ -556,6 +558,18 @@ export class TauriSource implements AppSource {
 
   pickEngineFile(): Promise<string | null> {
     return call<string | null>('pick_engine_file');
+  }
+
+  startStatus(): Promise<ArchiveCopyFailure | null> {
+    return call<ArchiveCopyFailure | null>('start_status');
+  }
+
+  startChoose(choice: StartChoice): Promise<ArchiveCopyFailure | null> {
+    return call<ArchiveCopyFailure | null>('start_choose', { choice });
+  }
+
+  quitApp(): Promise<void> {
+    return call<void>('quit_app');
   }
 
   backupArchive(): Promise<BackupSaved | null> {

@@ -189,20 +189,91 @@ fn apply(
     Ok(info)
 }
 
+/// Room to leave beside a copy, for the upgrade itself and the first start after it.
+const SPARE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Why the copy before an upgrade could not be made. The app words it in the user's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyFailureReason {
+    DiskFull,
+    /// The folder or its files cannot be written.
+    NotWritable,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CopyFailure {
+    pub reason: CopyFailureReason,
+    pub folder: String,
+    /// What the copy and the upgrade take, and what the disk has.
+    pub needed_bytes: Option<u64>,
+    pub free_bytes: Option<u64>,
+    /// How much more room it takes, when the disk is too full.
+    pub missing_bytes: Option<u64>,
+    /// The technical message.
+    pub detail: String,
+}
+
+impl CopyFailure {
+    fn new(archive: &Path, error: &CoreError) -> CopyFailure {
+        let folder = archive.parent().unwrap_or(Path::new("."));
+        // The log can hold pages that are not in the archive file yet.
+        let size = |path: &Path| std::fs::metadata(path).map_or(0, |file| file.len());
+        CopyFailure::with_space(
+            folder,
+            error,
+            size(archive) + size(&with_suffix(archive, "-wal")),
+            fs4::available_space(folder).ok(),
+        )
+    }
+
+    fn with_space(
+        folder: &Path,
+        error: &CoreError,
+        archive_bytes: u64,
+        free: Option<u64>,
+    ) -> CopyFailure {
+        use rusqlite::ErrorCode::{CannotOpen, DiskFull, PermissionDenied, ReadOnly};
+        let code = match error {
+            CoreError::Db(error) => error.sqlite_error_code(),
+            _ => None,
+        };
+        let too_small = free.is_some_and(|free| free < archive_bytes);
+        let reason = match code {
+            Some(DiskFull) => CopyFailureReason::DiskFull,
+            _ if too_small => CopyFailureReason::DiskFull,
+            Some(CannotOpen | PermissionDenied | ReadOnly) => CopyFailureReason::NotWritable,
+            _ => CopyFailureReason::Other,
+        };
+        let needed = archive_bytes + SPARE_BYTES;
+        CopyFailure {
+            reason,
+            folder: folder.display().to_string(),
+            needed_bytes: Some(needed),
+            free_bytes: free,
+            missing_bytes: free
+                .map(|free| needed.saturating_sub(free))
+                .filter(|missing| reason == CopyFailureReason::DiskFull && *missing > 0),
+            detail: error.to_string(),
+        }
+    }
+}
+
 /// Save a copy of an archive that this version is about to upgrade, because older versions refuse
-/// to open an upgraded one. Runs at startup before anything opens the archive. Like a restore, it
-/// never stops the start: a failure is logged and the upgrade goes ahead.
-pub fn back_up_before_upgrade(archive: &Path, now_ms: i64) -> Option<PathBuf> {
+/// to open an upgraded one. Runs at startup before anything opens the archive, which must stay
+/// closed after a failure until the user has chosen (see [`crate::start`]).
+pub fn back_up_before_upgrade(archive: &Path, now_ms: i64) -> Result<Option<PathBuf>, CopyFailure> {
     match backup::copy_before_upgrade(archive, now_ms) {
         Ok(copy) => {
             if let Some(path) = &copy {
                 tracing::info!(backup = %path.display(), "archive backed up before its upgrade");
             }
-            copy
+            Ok(copy)
         }
         Err(error) => {
             tracing::error!(%error, "could not back up the archive before upgrading it");
-            None
+            Err(CopyFailure::new(archive, &error))
         }
     }
 }
@@ -283,9 +354,9 @@ mod tests {
     fn an_older_archive_is_copied_before_its_upgrade() {
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join("openply.sqlite");
-        assert_eq!(back_up_before_upgrade(&archive, 0), None);
+        assert_eq!(back_up_before_upgrade(&archive, 0), Ok(None));
         archive_with(&archive, 1);
-        assert_eq!(back_up_before_upgrade(&archive, 0), None);
+        assert_eq!(back_up_before_upgrade(&archive, 0), Ok(None));
 
         // An archive last opened by 0.2.0.
         let set_version = |version: i64| {
@@ -295,7 +366,9 @@ mod tests {
                 .unwrap();
         };
         set_version(16);
-        let copy = back_up_before_upgrade(&archive, 1_797_780_605_000).unwrap();
+        let copy = back_up_before_upgrade(&archive, 1_797_780_605_000)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             copy.file_name().unwrap(),
             "openply-before-upgrade-v16-20261220-153005.sqlite"
@@ -304,12 +377,45 @@ mod tests {
         assert_eq!(info.schema_version, 16);
         assert!(!with_suffix(&copy, ".partial").exists());
         // A second upgrade in the same second does not overwrite the first copy.
-        let again = back_up_before_upgrade(&archive, 1_797_780_605_000).unwrap();
+        let again = back_up_before_upgrade(&archive, 1_797_780_605_000)
+            .unwrap()
+            .unwrap();
         assert_ne!(again, copy);
 
         // An archive from a newer version is not this version's to copy or open.
         set_version(openply_core::archive::SCHEMA_VERSION + 1);
-        assert_eq!(back_up_before_upgrade(&archive, 0), None);
+        assert_eq!(back_up_before_upgrade(&archive, 0), Ok(None));
+    }
+
+    #[test]
+    fn a_failed_copy_says_why_and_how_much_room_is_missing() {
+        const MB: u64 = 1024 * 1024;
+        let failed = |code: i32, free| {
+            let error = CoreError::Db(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(code),
+                None,
+            ));
+            CopyFailure::with_space(Path::new("/data"), &error, 100 * MB, free)
+        };
+        let full = failed(rusqlite::ffi::SQLITE_FULL, Some(30 * MB));
+        assert_eq!(full.reason, CopyFailureReason::DiskFull);
+        assert_eq!(full.needed_bytes, Some(116 * MB));
+        assert_eq!(full.missing_bytes, Some(86 * MB));
+        assert_eq!(full.folder, "/data");
+
+        // Some systems report a full disk as a plain write error.
+        let write_error = failed(rusqlite::ffi::SQLITE_IOERR_WRITE, Some(0));
+        assert_eq!(write_error.reason, CopyFailureReason::DiskFull);
+        // A quota can be used up on a disk with room; then the number would be wrong.
+        let quota = failed(rusqlite::ffi::SQLITE_FULL, Some(900 * MB));
+        assert_eq!(quota.reason, CopyFailureReason::DiskFull);
+        assert_eq!(quota.missing_bytes, None);
+
+        let read_only = failed(rusqlite::ffi::SQLITE_CANTOPEN, Some(900 * MB));
+        assert_eq!(read_only.reason, CopyFailureReason::NotWritable);
+        assert_eq!(read_only.missing_bytes, None);
+        let damaged = failed(rusqlite::ffi::SQLITE_CORRUPT, None);
+        assert_eq!(damaged.reason, CopyFailureReason::Other);
     }
 
     #[test]

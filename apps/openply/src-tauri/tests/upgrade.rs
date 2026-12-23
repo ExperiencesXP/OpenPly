@@ -13,12 +13,14 @@ use std::time::Instant;
 
 use openply_analysis::RULES_VERSION;
 use openply_app::archive_backup::{
-    apply_staged_restore, back_up_before_upgrade, finish_archive, stage_restore, staged_path,
+    CopyFailureReason, apply_staged_restore, back_up_before_upgrade, finish_archive, stage_restore,
+    staged_path,
 };
 use openply_app::commands::Backend;
 use openply_app::engine::{EngineState, HASH_MB};
 use openply_app::practice::PracticeBackend;
 use openply_app::queue::{AnalyseRequest, AnalysisProgress, BoxFuture, EventSink, Runner};
+use openply_app::start::{StartChoice, StartGate};
 use openply_core::GameEvals;
 use openply_core::archive::{Archive, SCHEMA_VERSION};
 use openply_core::backup;
@@ -242,7 +244,9 @@ fn upgrade_and_compare(path: &Path) -> Vec<(&'static str, f64)> {
     assert_eq!(schema(path), OLD_SCHEMA);
 
     let clock = Instant::now();
-    let copy = back_up_before_upgrade(path, NOW).expect("a copy is made before the upgrade");
+    let copy = back_up_before_upgrade(path, NOW)
+        .unwrap()
+        .expect("a copy is made before the upgrade");
     timed("copy before the upgrade", clock);
     assert_eq!(contents(&copy), before, "the copy holds every row");
     assert_eq!(schema(&copy), OLD_SCHEMA);
@@ -263,7 +267,7 @@ fn upgrade_and_compare(path: &Path) -> Vec<(&'static str, f64)> {
     assert_eq!(added, NEW_TABLES);
     assert_eq!(
         back_up_before_upgrade(path, NOW),
-        None,
+        Ok(None),
         "one copy is enough"
     );
 
@@ -392,7 +396,7 @@ fn the_copy_can_replace_the_archive_after_the_app_closed() {
     let dir = tempfile::tempdir().unwrap();
     let path = old_archive(dir.path());
     let before = contents(&path);
-    let copy = back_up_before_upgrade(&path, NOW).unwrap();
+    let copy = back_up_before_upgrade(&path, NOW).unwrap().unwrap();
     let running = start(&path);
     running.0.regrade_stale_games(50, &[]).unwrap();
     finish_archive(&path);
@@ -437,7 +441,7 @@ fn assert_recovers(path: &Path, before: &Contents, what: &str) {
         assert_eq!(&contents(&copy), before, "{what}: {}", copy.display());
         backup::inspect_backup(&copy).unwrap();
     }
-    back_up_before_upgrade(path, NOW + 60_000);
+    back_up_before_upgrade(path, NOW + 60_000).unwrap();
     drop(Archive::open(path).unwrap_or_else(|error| panic!("{what}: {error}")));
     assert_eq!(schema(path), SCHEMA_VERSION);
     assert!(changed(before, &contents(path)).is_empty(), "{what}");
@@ -445,6 +449,8 @@ fn assert_recovers(path: &Path, before: &Contents, what: &str) {
 }
 
 const CHILD_ARCHIVE: &str = "OPENPLY_TEST_UPGRADE_CHILD";
+/// Set when the user of the child process goes on without a copy.
+const CHILD_WITHOUT_COPY: &str = "OPENPLY_TEST_UPGRADE_WITHOUT_COPY";
 
 /// Not a test of its own: the process that the two tests below stop or starve.
 #[test]
@@ -454,13 +460,14 @@ fn child_upgrades() {
         return;
     };
     std::fs::write(path.with_file_name("started"), "").ok();
-    let copied = back_up_before_upgrade(&path, NOW).is_some();
-    let upgraded = Archive::open(&path).is_ok();
-    std::fs::write(
-        path.with_file_name("outcome"),
-        format!("{copied} {upgraded}"),
-    )
-    .ok();
+    let gate = StartGate::prepare(&path, NOW);
+    let open = |path: &Path| Archive::open(path).map(drop);
+    if gate.failure().is_none() {
+        gate.open(open).ok();
+    } else if std::env::var_os(CHILD_WITHOUT_COPY).is_some() {
+        gate.choose(StartChoice::WithoutCopy, NOW, open).ok();
+    }
+    std::fs::write(path.with_file_name("outcome"), "").ok();
 }
 
 fn child(program: &Path, path: &Path) -> std::process::Command {
@@ -507,34 +514,52 @@ fn writes_that_fail_during_the_upgrade_lose_nothing() {
     let exe = std::env::current_exe().unwrap();
     let mut outcomes = Vec::new();
     for blocks in [0, 1, 8, 32, 64, 128, 256, 1_024, 4_096] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = old_archive(dir.path());
-        let before = contents(&path);
-        let status = child(Path::new("sh"), &path)
-            // An ignored signal stays ignored in the program `exec` starts, so writes past the
-            // limit answer with an error instead of ending the process.
-            .args([
-                "-c",
-                "trap '' XFSZ; ulimit -f \"$1\"; shift; exec \"$@\"",
-                "sh",
-            ])
-            .arg(blocks.to_string())
-            .arg(&exe)
-            .args(CHILD_ARGS)
-            .status()
-            .unwrap();
-        assert!(status.success(), "limit {blocks}: {status}");
-        let copied = !copies(dir.path()).is_empty();
-        let upgraded = schema(&path) == SCHEMA_VERSION;
-        outcomes.push((copied, upgraded));
-        let leftover = std::fs::read_dir(dir.path())
-            .unwrap()
-            .any(|entry| entry.unwrap().path().extension() == Some("partial".as_ref()));
-        assert!(!leftover, "limit {blocks}: a failed copy is removed");
-        assert_recovers(&path, &before, &format!("limit {blocks}"));
+        for without_copy in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = old_archive(dir.path());
+            let before = contents(&path);
+            let bytes = std::fs::read(&path).unwrap();
+            let mut process = child(Path::new("sh"), &path);
+            if without_copy {
+                process.env(CHILD_WITHOUT_COPY, "1");
+            }
+            let status = process
+                // An ignored signal stays ignored in the program `exec` starts, so writes past the
+                // limit answer with an error instead of ending the process.
+                .args([
+                    "-c",
+                    "trap '' XFSZ; ulimit -f \"$1\"; shift; exec \"$@\"",
+                    "sh",
+                ])
+                .arg(blocks.to_string())
+                .arg(&exe)
+                .args(CHILD_ARGS)
+                .status()
+                .unwrap();
+            let what = format!("limit {blocks}, without a copy: {without_copy}");
+            assert!(status.success(), "{what}: {status}");
+            let copied = !copies(dir.path()).is_empty();
+            let upgraded = schema(&path) == SCHEMA_VERSION;
+            outcomes.push((copied, without_copy, upgraded));
+            if !copied && !without_copy {
+                assert!(!upgraded, "{what}: nobody agreed to that");
+                assert!(std::fs::read(&path).unwrap() == bytes, "{what}: written to");
+            }
+            let leftover = std::fs::read_dir(dir.path())
+                .unwrap()
+                .any(|entry| entry.unwrap().path().extension() == Some("partial".as_ref()));
+            assert!(!leftover, "{what}: a failed copy is removed");
+            assert_recovers(&path, &before, &what);
+        }
     }
-    assert!(outcomes.contains(&(false, false)), "{outcomes:?}");
-    assert!(outcomes.contains(&(false, true)), "{outcomes:?}");
+    for expected in [
+        (false, false, false),
+        (false, true, false),
+        (false, true, true),
+        (true, false, true),
+    ] {
+        assert!(outcomes.contains(&expected), "{expected:?}: {outcomes:?}");
+    }
 }
 
 #[cfg(unix)]
@@ -561,12 +586,16 @@ fn an_archive_in_a_read_only_folder_loses_nothing() {
             eprintln!("skipped: this user (root?) can write to a read-only folder");
             return;
         }
-        let copy = back_up_before_upgrade(&path, NOW);
-        let opened = Archive::open(&path).is_ok();
+        let gate = StartGate::prepare(&path, NOW);
+        let failure = gate.failure().expect("the user is asked");
+        let opened = gate
+            .choose(StartChoice::WithoutCopy, NOW, |path| {
+                Archive::open(path).map(drop)
+            })
+            .is_ok();
         mode(0o755);
-        assert_eq!(copy, None);
-        // SQLite can write to the archive only when both files exist already. The upgrade then goes
-        // ahead without a copy: nothing is lost, but 0.2.0 cannot open the archive again.
+        assert_eq!(failure.reason, CopyFailureReason::NotWritable);
+        // SQLite can write to the archive only when both files exist already.
         assert_eq!(opened, crashed);
         let expected = if crashed { SCHEMA_VERSION } else { OLD_SCHEMA };
         assert_eq!(schema(&path), expected);

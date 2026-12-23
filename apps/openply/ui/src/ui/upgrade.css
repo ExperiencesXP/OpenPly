@@ -1,0 +1,26 @@
+/* The question before an upgrade without a copy, and the note about the copy after one. */
+.up-scrim .modal-head h1 {
+  font-size: var(--fs-xl);
+  line-height: 1.2;
+}
+.up-scrim .modal-text p {
+  overflow-wrap: anywhere;
+}
+.up-scrim .modal-text .up-detail {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.modal-err.up-status {
+  color: var(--text-muted);
+}
+.up-status:empty {
+  display: none;
+}
+.up-scrim .modal-foot {
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* Without a definite row the dialog outgrows a small window, and its buttons cannot be reached. */
+.up-scrim {
+  grid-template-rows: minmax(0, 100%);
+}
