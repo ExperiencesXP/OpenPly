@@ -80,10 +80,13 @@ import {
   pushAssistantTurn,
   pushUserTurn,
   resetCoachChatMessages,
+  tellBuiltIn,
+  type BuiltInReply,
   type CoachAbout,
 } from '../logic/coachChat';
 import { t as tr } from '../i18n';
-import { coachMayAnswer, coachTarget, plyFrom } from './coachContext';
+import { spansToPlain } from '../ui/format';
+import { coachMayAnswer, coachTarget, currentTalk, plyFrom, reviewCoachView } from './coachContext';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import {
   KIND_LABEL,
@@ -2009,6 +2012,14 @@ export class Controller {
     this.store.set({ coachChat: resetCoachChatMessages(this.s.coachChat) });
   }
 
+  /** Put an offered question and its stored answer into the conversation. Contacts nothing. */
+  tellCoach(reply: BuiltInReply): void {
+    const view = reviewCoachView(this.s, false);
+    if (!view.about || !view.builtIn) return;
+    const { cls } = view.builtIn;
+    this.store.set({ coachChat: tellBuiltIn(this.s.coachChat, reply, spansToPlain(reply.answer, cls, this.s.settings), cls, view.about) });
+  }
+
   /**
    * Ask the configured model about the move or position on screen, or the whole game on its
    * summary. The question, the history and which game/ply/FEN it is about go to the desktop shell,
@@ -2024,7 +2035,7 @@ export class Controller {
     }
     if (!coachMayAnswer(this.s)) return;
     const { request, about } = coachTarget(this.s);
-    const history = chatHistory(chat, about);
+    const history = chatHistory(currentTalk(this.s), about);
     const token = ++this.coachChatToken;
     this.store.set({ coachChat: pushUserTurn(chat, text, about) });
     try {

@@ -30,9 +30,11 @@ pub mod motifs;
 mod actor;
 mod brilliant;
 mod copy;
+mod dialogue;
 mod explain;
 mod helpers;
 mod lesson;
+mod lines;
 mod mate;
 mod mate_patterns;
 mod persona;
@@ -40,17 +42,20 @@ mod ply;
 mod replies;
 mod story;
 mod summary;
+mod talk;
 
 pub use actor::CoachAddressing;
 pub use persona::{CoachDetail, CoachPersona, CoachVoice};
-pub use replies::{CoachQuestion, CoachReply};
+pub use replies::{CoachAbout, CoachQuestion, CoachReply};
 
+#[cfg(test)]
+mod talk_tests;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
 mod voice_tests;
 
-use openply_core::{Game, GameAnalysis, MoveClass};
+use openply_core::{Game, GameAnalysis, GameEvals, MoveClass};
 use serde::{Deserialize, Serialize};
 
 /// A span of coach text. Spans that name a square or piece carry the arrow/highlight the UI draws
@@ -178,6 +183,17 @@ pub fn game_summary_line_with_voice(
     summary::summary_line(game, analysis, voice)
 }
 
+/// A talk about the whole game for the summary screen: two or three questions with their answers and
+/// follow-ups. Every answer names its moves with their move numbers, and [`CoachReply::about`] is the
+/// one to jump to. Empty for a game too short to summarise.
+pub fn game_talk_with_voice(
+    game: &Game,
+    analysis: &GameAnalysis,
+    voice: CoachVoice,
+) -> Vec<CoachReply> {
+    talk::build(game, analysis, voice)
+}
+
 /// Coach notes for every ply. Deterministic: the same inputs always give the same text. Template
 /// choice starts from a hash of (game id, ply) and skips the sentence the same situation used on
 /// the previous ply, so it also depends on the notes before it (see the crate docs).
@@ -218,6 +234,18 @@ pub fn coach_notes_with_voice(
     analysis: &GameAnalysis,
     voice: CoachVoice,
 ) -> Vec<CoachNote> {
+    coach_notes_with_evals(game, analysis, None, voice)
+}
+
+/// [`coach_notes_with_voice`], with the stored evaluations when they are at hand. They only add
+/// answers to [`CoachNote::replies`] about moves the analysis does not name; the note itself is the
+/// same with and without them.
+pub fn coach_notes_with_evals(
+    game: &Game,
+    analysis: &GameAnalysis,
+    evals: Option<&GameEvals>,
+    voice: CoachVoice,
+) -> Vec<CoachNote> {
     let perspective = actor::Perspective::for_game(game, voice.addressing);
     let story = story::Story::new(game, analysis);
     let mut varier = copy::Varier::default();
@@ -231,12 +259,18 @@ pub fn coach_notes_with_voice(
                 ply,
                 index,
                 analysis.plies.get(index + 1),
+                evals.and_then(|evals| evals.positions.get(index)),
                 &perspective,
                 voice,
             ) {
-                Some(context) => ply::build(&context, &mut varier, |has_time_clause, varier| {
-                    story.sentence(index, &context, has_time_clause, varier)
-                }),
+                Some(context) => ply::build(
+                    &context,
+                    story.earlier(index),
+                    &mut varier,
+                    |has_time_clause, varier| {
+                        story.sentence(index, &context, has_time_clause, varier)
+                    },
+                ),
                 None => fallback_note(ply),
             }
         })

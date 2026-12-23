@@ -1,4 +1,4 @@
-// Ask Coach on every main screen: absent without a model, and useful with one.
+// One coach on every main screen: the built-in talk without a model, and typed questions with one.
 // Run from the UI directory after npm run build. CHROMIUM_PATH picks another installed Chromium;
 // SHOTS=<dir> also saves screenshots. The model is a stand-in inside the page; nothing is sent.
 import assert from 'node:assert/strict';
@@ -57,15 +57,104 @@ async function fits(page, where) {
 
 async function askStarter(page, where) {
   const drawer = page.locator('.coach-chat:visible');
-  await drawer.waitFor();
-  if (await drawer.locator('.cc-toggle').getAttribute('aria-expanded') !== 'true') await drawer.locator('.cc-toggle').click();
+  const inPlace = page.locator('.coach-chat:visible, [data-cc-own]:visible').first();
+  await inPlace.waitFor();
+  if (await page.locator('.cc-toggle:visible[aria-expanded=false]').count()) await drawer.locator('.cc-toggle').click();
+  // In Review and on the summary the question box comes out when it is wanted.
+  const own = page.locator('[data-cc-own]:visible');
+  if (await own.count()) await own.click();
   await fits(page, where);
   await shot(page, `${where}-starters`);
-  await drawer.locator('.cc-starters button').first().click();
+  await drawer.locator('.cc-input').fill('What matters here?');
+  await drawer.locator('.cc-form [type=submit]').click();
   await drawer.getByText('most active piece').first().waitFor();
+  assert.ok(await drawer.getByText('Coach · fake').count(), `${where}: the model is named`);
   await fits(page, where);
   await shot(page, where);
   return page.evaluate(() => window.asked.at(-1));
+}
+
+/** The board is all there, and the coach is not on top of it. */
+async function boardIsClear(page, where) {
+  const { board, card, height } = await page.evaluate(() => {
+    const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+    return { board: box('#board'), card: box('#coach'), height: innerHeight };
+  });
+  assert.ok(board.top >= 0 && board.bottom <= height, `${where}: board ${JSON.stringify(board)}`);
+  assert.ok(card.left >= board.right || card.bottom <= board.top + 1, `${where}: ${JSON.stringify({ board, card })}`);
+}
+
+/** Without a model: every offered question gets its stored answer, by mouse and by keyboard. */
+async function talk(page) {
+  const size = await page.evaluate(() => document.querySelector('#board').offsetWidth);
+  const ply = await page.evaluate(() => window.openply.review.store.state.bundle.coach.filter(n => n.replies?.length === 3 && n.class === 'mistake')[0].ply);
+  const goto = at => page.evaluate(p => window.openply.review.ctl.goto(p), at);
+  await goto(ply);
+  await page.locator('[data-cc-built]:visible').nth(1).waitFor();
+  await page.locator('[data-cc-built]:visible').first().click();
+  const said = page.locator('.cc-msg.is-coach:visible');
+  assert.equal(await said.count(), 1);
+  assert.ok(await page.getByText('Coach · built in').isVisible());
+  assert.ok(await page.locator('.cc-setup:visible').count(), 'says once that typing needs a model');
+  await boardIsClear(page, 'talk');
+  await shot(page, 'talk');
+  for (let n = 2; await page.locator('[data-cc-built]:visible').count(); n += 1) {
+    assert.ok(await page.evaluate(() => document.activeElement.matches('[data-cc-built]')), 'focus moves to the next question');
+    await page.keyboard.press('Enter');
+    assert.equal(await said.count(), n, 'one question asked, one answered');
+  }
+  const total = await said.count();
+  assert.ok(total >= 2);
+  // Another move: its own note has the room, and the talk about this one is folded, not lost.
+  await goto(ply - 1);
+  await page.waitForFunction(p => window.openply.review.store.state.ply === p, ply - 1);
+  await page.waitForTimeout(100);
+  assert.equal(await said.count(), 0);
+  await page.locator('[data-cc-earlier]').click();
+  assert.equal(await said.count(), total);
+  await page.locator('[data-cc-about]').first().click();
+  await page.waitForFunction(p => window.openply.review.store.state.ply === p, ply);
+  await page.waitForTimeout(100);
+  assert.equal(await said.count(), total, 'the talk is still there');
+  assert.equal(await page.evaluate(() => document.querySelector('#board').offsetWidth), size, 'the board keeps its size');
+}
+
+/** With a model that is slow and then fails: the built-in coach goes on, and nothing typed is lost. */
+async function failing(page) {
+  await page.evaluate(() => { window.openply.source.coachChat = request => { window.asked.push(request); return new Promise((_ok, no) => { window.failNow = () => no(new Error('Coach AI: the model did not answer in time')); }); }; });
+  // A move not talked about yet.
+  await page.evaluate(() => window.openply.review.ctl.goto(window.openply.review.store.state.bundle.coach.filter(n => n.replies?.length === 3 && n.class === 'mistake')[1].ply));
+  await page.waitForFunction(() => !document.querySelector('#coach .cc-msg'));
+  await page.locator('[data-cc-own]:visible').click();
+  const input = page.locator('.cc-input:visible');
+  await input.fill('And then?');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-cc-built]:visible').first().click();
+  await page.getByText('Coach · built in').first().waitFor();
+  // Repainting the card around the box keeps what is being typed, and the cursor.
+  await input.click();
+  await page.keyboard.type('half a thou');
+  await page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_avatar: false }));
+  await page.waitForFunction(() => !document.querySelector('#coach .coach-avatar'));
+  await page.keyboard.type('ght');
+  assert.equal(await input.inputValue(), 'half a thought');
+  await input.fill('');
+  await page.evaluate(() => window.failNow());
+  await page.waitForFunction(() => document.querySelector('#coach .cc-status').textContent);
+  assert.equal(await input.inputValue(), 'And then?');
+  assert.ok(await page.getByText('Coach · built in').count());
+  await boardIsClear(page, 'failing');
+}
+
+/** Kept apart: the card answers in place, and the model has its own box. */
+async function apart(page) {
+  await page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_ai_separate: true }));
+  await page.locator('#coachChat .cc-toggle').waitFor();
+  assert.equal(await page.locator('#coach .coach-chat').count(), 0);
+  await page.locator('[data-coach-reply]').first().click();
+  assert.ok(await page.locator('.coach-answer').isVisible());
+  await page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_ai_separate: false }));
+  await page.locator('#coach .coach-chat').waitFor({ state: 'attached' });
 }
 
 async function solvePuzzle(page) {
@@ -78,7 +167,7 @@ async function solvePuzzle(page) {
 
 const screens = {
   summary: async page => page.locator('[data-action=tour]').first().waitFor(),
-  review: async page => page.evaluate(() => window.openply.review.ctl.startReview(null, 9)),
+  review: async page => { await page.evaluate(() => window.openply.review.ctl.startReview(null, 9)); await page.locator('.coach-card').waitFor(); },
   guide: async page => {
     await page.locator('[data-action=tour]').first().click();
     await page.locator('.guide-host [aria-current]').waitFor({ state: 'attached' });
@@ -97,7 +186,8 @@ async function check([width, height]) {
     if (name !== 'train') {
       await reach(page);
       await page.waitForTimeout(150);
-      assert.equal(await page.locator('.coach-chat:visible, [data-action=guideAskCoach]').count(), 0, `${name}: nothing without a model`);
+      assert.equal(await page.locator('.cc-input:visible, [data-cc-own]:visible, [data-action=guideAskCoach]').count(), 0, `${name}: no typed questions without a model`);
+      if (name === 'review') await talk(page);
       assert.deepEqual(await page.evaluate(() => window.asked), [], `${name}: nothing asked without a model`);
       await configure(page);
       if (name === 'analysis' || name === 'insights') {
@@ -115,6 +205,11 @@ async function check([width, height]) {
     assert.equal(request.scope, { summary: 'game', insights: 'archive' }[name] ?? 'position', name);
     if (name === 'train') assert.ok(request.exercise?.solution.length, 'the finished exercise goes along');
     assert.equal((await page.evaluate(() => window.asked)).length, 1, `${name}: one question, one request`);
+    if (name === 'review') {
+      assert.ok(request.history.some(turn => turn.built_in && turn.role === 'assistant'), 'the model hears what was already said');
+      await failing(page);
+      await apart(page);
+    }
     assert.deepEqual(page.errors, [], name);
     await page.close();
   }

@@ -849,6 +849,8 @@ export type MoveCheck = 'engine' | 'legal' | 'illegal' | 'unverifiable';
 export interface CoachChatTurn {
   role: CoachChatRole;
   content: string;
+  /** Answered by the built-in coach from the stored analysis; no model wrote it. */
+  built_in?: boolean;
 }
 
 /** Mirrors `openply_coach::grounding::ReplySegment`. */

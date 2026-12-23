@@ -306,10 +306,29 @@ export interface CoachNote {
   replies?: CoachReply[];
 }
 
-export type CoachQuestion = 'why' | 'look_for' | 'plan';
+/** What the reader can ask. `i18n/coach.ts` has the wording; skip a question it does not know. */
+export type CoachQuestion =
+  // About one move.
+  | 'why' | 'look_for' | 'plan' | 'what_if' | 'threat' | 'best_reply' | 'answered' | 'next_time'
+  | 'seen_before' | 'what_worked' | 'alternatives' | 'what_next'
+  // About the whole game (`ReviewBundle.talk`).
+  | 'turning_point' | 'went_well' | 'work_on' | 'replay' | 'what_happened' | 'where_else' | 'clock'
+  | 'comeback' | 'streak' | 'opening';
+/**
+ * The move a question or its answer is about. `ply` is where to jump: the move itself, or for a move
+ * that was not played (`what_if`) the move it would have replaced.
+ */
+export interface CoachAbout {
+  san: string;
+  uci: string;
+  ply: number;
+}
 export interface CoachReply {
   question: CoachQuestion;
+  about?: CoachAbout | null;
   answer: Span[];
+  /** The questions this answer leads on to, up to three steps deep in all. */
+  next?: CoachReply[];
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -439,6 +458,8 @@ export interface ReviewSettings {
   coach_ai_pinned?: string[] | null;
   /** Let the model word the built-in notes in Review in a richer way. Off by default. */
   coach_ai_rewrite_notes?: boolean | null;
+  /** Keep Ask Coach apart from the built-in coach. Off by default: both are one conversation. */
+  coach_ai_separate?: boolean | null;
   /** API key for the OpenAI-compatible endpoint; write-only (the shell never sends it back). */
   coach_ai_api_key?: string | null;
   /** Desktop shell only, read-only: whether a Coach AI API key is saved. */
@@ -594,6 +615,8 @@ export interface ReviewBundle {
   analysis: GameAnalysis;
   coach: CoachNote[];
   summaryLine: Span[];
+  /** Questions about the whole game, for the summary. Absent in the preview fixtures. */
+  talk?: CoachReply[];
   /**
    * Supplementary per-ply data that the analysis type does not carry but the UI draws (engine
    * alternatives for the retry drill, the position before each move). The Tauri source derives

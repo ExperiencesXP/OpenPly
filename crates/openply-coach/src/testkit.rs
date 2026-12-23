@@ -3,15 +3,16 @@
 
 use openply_core::{
     AccuracyMethod, AccuracyReport, AnalysisStatus, BlunderCause, Color, EngineProfile, Game,
-    GameAnalysis, GameId, GameRatings, GradingContext, MoveClass, MoveRecord, Opening, Platform,
-    Player, PlyAnalysis, Pressure, Score, SideAccuracy, Source, Speed, SpeedOrigin, TimeControl,
+    GameAnalysis, GameEvals, GameId, GameRatings, GradingContext, Line, MoveClass, MoveRecord,
+    Opening, Platform, Player, PlyAnalysis, PositionEval, Pressure, Score, SideAccuracy, Source,
+    Speed, SpeedOrigin, TimeControl,
 };
 use shakmaty::fen::Fen;
 use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, EnPassantMode, Position};
 
-use crate::{CoachNote, Span};
+use crate::{CoachNote, CoachReply, Span};
 
 /// Things one ply's script can override; everything else follows from the class band.
 #[derive(Debug, Clone)]
@@ -369,6 +370,21 @@ pub(crate) fn plain(spans: &[Span]) -> String {
         .collect::<String>()
 }
 
+/// Every answer of a conversation with its depth, parents first.
+pub(crate) fn walk<'a>(replies: &'a [CoachReply], visit: &mut impl FnMut(&'a CoachReply, usize)) {
+    fn step<'a>(
+        replies: &'a [CoachReply],
+        depth: usize,
+        visit: &mut impl FnMut(&'a CoachReply, usize),
+    ) {
+        for reply in replies {
+            visit(reply, depth);
+            step(&reply.next, depth + 1, visit);
+        }
+    }
+    step(replies, 1, visit);
+}
+
 /// All the text of a note, section by section.
 pub(crate) fn note_text(note: &CoachNote) -> String {
     let mut text = plain(&note.headline);
@@ -376,11 +392,105 @@ pub(crate) fn note_text(note: &CoachNote) -> String {
     text.push_str(&plain(&note.better));
     text.push_str(&plain(&note.time));
     text.push_str(&plain(&note.aside));
-    for reply in &note.replies {
+    walk(&note.replies, &mut |reply, _| {
         text.push_str(&plain(&reply.answer));
-    }
+    });
     for row in &note.deeper {
         text.push_str(&plain(row));
     }
     text
+}
+
+/// One of the real games the UI preview ships, with its stored engine lines, graded as the app grades
+/// it.
+pub(crate) fn preview_game(number: u8) -> (Game, GameAnalysis, GameEvals) {
+    let path = format!(
+        "{}/../../apps/openply/ui/fixtures/game-{number}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let plies = json["plies"].as_array().unwrap();
+    let sans: Vec<&str> = plies.iter().map(|p| p["san"].as_str().unwrap()).collect();
+    let mut game = game_from_san(&format!("lichess:preview-{number}"), &sans);
+    let seconds = json["headers"]["TimeControl"].as_str().unwrap();
+    game.time_control.initial_ms =
+        seconds.split('+').next().unwrap().parse::<u64>().unwrap() * 1000;
+    game.termination = json["headers"]["Termination"].as_str().map(str::to_string);
+    game.result = match json["headers"]["Result"].as_str().unwrap() {
+        "1-0" => openply_core::GameResult::WhiteWins,
+        "0-1" => openply_core::GameResult::BlackWins,
+        _ => openply_core::GameResult::Draw,
+    };
+    for (record, ply) in game.moves.iter_mut().zip(plies) {
+        record.clock_ms = ply["clockMs"].as_u64();
+        record.think_ms = ply["thinkMs"].as_u64();
+    }
+    let score = |line: &serde_json::Value| match line["mate"].as_i64() {
+        Some(mate) => Score::Mate(mate as i32),
+        None => Score::Cp(line["cp"].as_i64().unwrap_or(0) as i32),
+    };
+    let mut positions: Vec<PositionEval> = plies
+        .iter()
+        .map(|ply| {
+            let fen = ply["fenBefore"].as_str().unwrap().to_string();
+            let start = crate::motifs::parse_position(&fen).unwrap();
+            let lines = ply["lines"].as_array().unwrap().iter().map(|line| {
+                let mut at = start.clone();
+                let mut pv = Vec::new();
+                for san in line["pvSan"].as_array().unwrap() {
+                    let san = SanPlus::from_ascii(san.as_str().unwrap().as_bytes()).unwrap();
+                    let mv = san.san.to_move(&at).unwrap();
+                    pv.push(UciMove::from_standard(mv).to_string());
+                    at = at.play(mv).unwrap();
+                }
+                Line {
+                    uci: line["uci"].as_str().unwrap().to_string(),
+                    score: score(line),
+                    pv,
+                    depth: 16,
+                    nodes: None,
+                }
+            });
+            PositionEval {
+                lines: lines.collect(),
+                fen,
+                depth: 16,
+                source: None,
+            }
+        })
+        .collect();
+    let last = plies.last().unwrap();
+    let after = score(&last["evalAfter"]).negate();
+    positions.push(PositionEval {
+        fen: last["fenAfter"].as_str().unwrap().to_string(),
+        depth: 16,
+        lines: vec![Line {
+            uci: String::new(),
+            score: after,
+            pv: Vec::new(),
+            depth: 16,
+            nodes: None,
+        }],
+        source: None,
+    });
+    let evals = GameEvals {
+        game_id: game.id.clone(),
+        profile: engine_profile(),
+        positions,
+    };
+    let context = GradingContext {
+        white_rating: game.white.rating,
+        black_rating: game.black.rating,
+        rules_version: openply_analysis::RULES_VERSION.to_string(),
+    };
+    let analysis = openply_analysis::grade_game(
+        &game,
+        &evals,
+        &context,
+        &openply_analysis::GradeOptions::default(),
+        0,
+    )
+    .unwrap();
+    (game, analysis, evals)
 }

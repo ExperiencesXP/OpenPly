@@ -54,6 +54,14 @@ describe('coach card dialogue', () => {
     expect(footer).toContain('data-coach-reply="why" aria-expanded="true"');
   });
 
+  it('leaves the answers to the conversation and offers its questions in the footer', async () => {
+    const html = renderCoach(await setup(), true, true, true, 'why', '<button data-cc-built="0">Q</button>').html;
+    expect(html).not.toContain('data-coach-reply');
+    expect(html).not.toContain('coach-answer');
+    expect(html.split('<footer')[1]).toContain('data-cc-built="0"');
+    expect(renderCoach(await setup(), true, true, true, null, '').html).not.toContain('coach-asks');
+  });
+
   it('adds nothing for notes written before the coach could answer', async () => {
     const { html } = renderCoach(await setup({ aside: undefined, replies: undefined }));
     expect(html).not.toContain('coach-replies');

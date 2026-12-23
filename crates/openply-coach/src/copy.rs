@@ -312,6 +312,46 @@ pub(crate) fn say(
         .and_then(|t| render(t, slots))
 }
 
+/// [`say`] for a line the note can do without: `None` once every usable template has been heard.
+pub(crate) fn say_once(
+    varier: &mut Varier,
+    key: &'static str,
+    pool: &[&'static str],
+    slots: &Slots,
+    hash: u64,
+) -> Option<Vec<Span>> {
+    let fresh: Vec<&'static str> = pool
+        .iter()
+        .copied()
+        .filter(|t| varier.is_fresh(t))
+        .collect();
+    say(varier, key, &fresh, slots, hash)
+}
+
+/// [`say`] with a personality's own pool, which the shared pool relieves once it is used up.
+pub(crate) fn say_own(
+    varier: &mut Varier,
+    key: &'static str,
+    own: Option<&[&'static str]>,
+    shared: &[&'static str],
+    slots: &Slots,
+    hash: u64,
+) -> Option<Vec<Span>> {
+    let Some(own) = own else {
+        return say(varier, key, shared, slots, hash);
+    };
+    say_once(varier, key, own, slots, hash)
+        .or_else(|| say_once(varier, key, shared, slots, hash))
+        .or_else(|| say(varier, key, own, slots, hash))
+}
+
+/// Whether a template reads the same every time: it names nothing on the board and no figure.
+pub(crate) fn is_set_phrase(template: &str) -> bool {
+    !["{sq", "{san", "{piece", "{pv", "{n", "{eval", "{opening"]
+        .iter()
+        .any(|slot| template.contains(slot))
+}
+
 /// Appends a sentence to `spans` with a space before it, starting with a capital letter.
 pub(crate) fn push_sentence(spans: &mut Vec<Span>, mut sentence: Vec<Span>) {
     if sentence.is_empty() {
@@ -333,7 +373,7 @@ pub(crate) fn push_sentence(spans: &mut Vec<Span>, mut sentence: Vec<Span>) {
 
 /// Capitalises the first letter when the sentence starts with text. A move or a square stays as
 /// it is written on the board.
-fn capitalise(spans: &mut [Span]) {
+pub(crate) fn capitalise(spans: &mut [Span]) {
     if let Some(Span::Text { text }) = spans.first_mut()
         && let Some(initial) = text.get_mut(..1)
     {
@@ -341,16 +381,24 @@ fn capitalise(spans: &mut [Span]) {
     }
 }
 
-/// Stable template choice. The hash picks a template; if that is the one used on the previous ply
-/// of the same situation, the next one is taken instead, so the same sentence never appears twice
-/// in a row.
+/// Stable template choice. The hash picks where to start in the pool; from there the first of the
+/// least used templates is taken, so a sentence only comes back once the rest of its pool has been
+/// heard, and never twice in a row.
 #[derive(Debug, Default)]
 pub(crate) struct Varier {
     pub(crate) last_concept: Option<&'static str>,
     last: HashMap<&'static str, &'static str>,
+    used: HashMap<&'static str, u16>,
 }
 
 impl Varier {
+    /// A set phrase is fresh until it has been heard once. One that names a piece or a square reads
+    /// differently every time and lasts longer.
+    fn is_fresh(&self, template: &str) -> bool {
+        let limit = if is_set_phrase(template) { 1 } else { 3 };
+        self.used.get(template).is_none_or(|used| *used < limit)
+    }
+
     pub(crate) fn pick<'a>(
         &mut self,
         key: &'static str,
@@ -360,14 +408,20 @@ impl Varier {
         if pool.is_empty() {
             return None;
         }
-        let mut index = (hash % pool.len() as u64) as usize;
-        if let Some(last) = self.last.get(key)
-            && pool.len() > 1
-            && pool[index] == *last
-        {
-            index = (index + 1) % pool.len();
-        }
-        let chosen = pool[index];
+        let start = (hash % pool.len() as u64) as usize;
+        let last = self.last.get(key).copied();
+        let used = |template: &str| self.used.get(template).copied().unwrap_or(0);
+        let chosen = (0..pool.len())
+            .map(|step| pool[(start + step) % pool.len()])
+            .min_by_key(|template| {
+                let stale = !self.is_fresh(template);
+                (
+                    Some(*template) == last && pool.len() > 1,
+                    stale,
+                    used(template),
+                )
+            })?;
+        *self.used.entry(chosen).or_default() += 1;
         self.last.insert(key, chosen);
         Some(chosen)
     }
@@ -411,6 +465,11 @@ pub(crate) const WHY_BEST: &[&str] = &[
     "the engine finds no stronger move to play here.",
     "the engine's line starts {pv}.",
     "one top-rated continuation is {pv}.",
+    "the {piece} does well on {sq}, and the engine has nothing better.",
+    "the engine agrees with the {piece} on {sq}.",
+    "nothing the engine tried scores above the {piece} on {sq}.",
+    "the {piece} from {sq2} to {sq} is a first-rate choice here.",
+    "{sq} is a top square for the {piece} in the engine's view.",
 ];
 
 pub(crate) const WHY_BEST_CHECK: &[&str] = &[
@@ -995,6 +1054,41 @@ pub(crate) const SUMMARY: &[&str] = &[
     "{leader}, with {san} on move {n} as the turning point, and {ending}.",
     "{leader} until move {n}, where {san} turned the game, and {ending}.",
     "{leader}, the turning point being {san} on move {n}, and {ending}.",
+];
+
+/// Every pool outside [`STAKES_POOLS`], for the tests.
+#[cfg(test)]
+pub(crate) const POOLS: &[&[&str]] = &[
+    WHY_BEST,
+    WHY_BEST_CHECK,
+    WHY_EXCELLENT,
+    WHY_GOOD,
+    WHY_CASTLED,
+    WHY_MATE_THREAT,
+    WHY_MATE,
+    WHY_MATE_EXPLAINED,
+    WHY_MATE_EXPLAINED_PLAIN,
+    WHY_BOOK,
+    WHY_FORCED,
+    WHY_GREAT,
+    WHY_BRILLIANT,
+    WHY_BRILLIANT_PLAIN,
+    WHY_MISS,
+    WHY_MISS_MATE_IN_ONE,
+    WHY_MISS_MATE_PLAIN,
+    WHY_MISS_MATE,
+    WHY_MATERIAL,
+    WHY_HUNG,
+    WHY_TACTIC,
+    WHY_MATE_ALLOWED,
+    WHY_MATE_IN_ONE_ALLOWED,
+    WHY_ENDGAME,
+    WHY_OTHER,
+    WHY_INACCURACY,
+    TIME_SCRAMBLE,
+    TIME_FAST,
+    TIME_SLOW,
+    SUMMARY,
 ];
 
 #[cfg(test)]

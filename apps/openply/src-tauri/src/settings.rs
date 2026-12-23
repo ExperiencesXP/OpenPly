@@ -93,6 +93,8 @@ pub const KEY_COACH_AI_OLLAMA_PINNED: &str = "coach_ai.ollama_pinned";
 pub const KEY_COACH_AI_PINNED: &str = "coach_ai.pinned";
 /// Whether the configured model may word the built-in coach notes in Review.
 pub const KEY_COACH_AI_REWRITE_NOTES: &str = "coach_ai.rewrite_notes";
+/// Whether Ask Coach stays apart from the built-in coach while a model is configured.
+pub const KEY_COACH_AI_SEPARATE: &str = "coach_ai.separate";
 pub const DEFAULT_OLLAMA_MODEL: &str = "qwen4:35b-a3b";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -441,6 +443,10 @@ pub struct Settings {
     /// Let the model word the built-in notes in Review. `None` = unchanged; off by default.
     #[serde(default)]
     pub coach_ai_rewrite_notes: Option<bool>,
+    /// Keep the model's chat apart from the built-in coach. `None` = unchanged; off by default,
+    /// so both are one conversation.
+    #[serde(default)]
+    pub coach_ai_separate: Option<bool>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
     /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
@@ -500,6 +506,7 @@ impl Default for Settings {
             coach_ai_ollama_pinned: Some(Vec::new()),
             coach_ai_pinned: Some(Vec::new()),
             coach_ai_rewrite_notes: Some(false),
+            coach_ai_separate: Some(false),
             coach_ai_api_key: None,
         }
     }
@@ -562,6 +569,7 @@ impl std::fmt::Debug for Settings {
             .field("coach_ai_ollama_pinned", &self.coach_ai_ollama_pinned)
             .field("coach_ai_pinned", &self.coach_ai_pinned)
             .field("coach_ai_rewrite_notes", &self.coach_ai_rewrite_notes)
+            .field("coach_ai_separate", &self.coach_ai_separate)
             .field(
                 "coach_ai_api_key",
                 &self.coach_ai_api_key.as_ref().map(|_| "[redacted]"),
@@ -676,6 +684,7 @@ impl Settings {
         settings.coach_ai_pinned = Some(read(archive, KEY_COACH_AI_PINNED).unwrap_or_default());
         settings.coach_ai_rewrite_notes =
             Some(read(archive, KEY_COACH_AI_REWRITE_NOTES).unwrap_or_default());
+        settings.coach_ai_separate = Some(read(archive, KEY_COACH_AI_SEPARATE).unwrap_or_default());
         settings.coach_ai_api_key = non_empty(read(archive, KEY_COACH_AI_API_KEY));
         settings
     }
@@ -849,6 +858,10 @@ impl Settings {
             (
                 KEY_COACH_AI_REWRITE_NOTES,
                 serde_json::to_value(self.coach_ai_rewrite_notes.unwrap_or_default())?,
+            ),
+            (
+                KEY_COACH_AI_SEPARATE,
+                serde_json::to_value(self.coach_ai_separate.unwrap_or_default())?,
             ),
             (
                 KEY_COACH_AI_API_KEY,
@@ -1234,6 +1247,7 @@ mod tests {
             accuracy_method: AccuracyMethod::ChessComStyle,
             turning_point_layer: true,
             risky_layer: Some(true),
+            coach_ai_separate: Some(true),
             ..Settings::default()
         };
         settings

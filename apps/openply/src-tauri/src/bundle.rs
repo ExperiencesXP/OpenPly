@@ -7,7 +7,8 @@
 
 use openply_analysis::book::OpeningBook;
 use openply_coach::{
-    CoachNote, CoachVoice, Span, coach_notes_with_voice, game_summary_line_with_voice,
+    CoachNote, CoachReply, CoachVoice, Span, coach_notes_with_evals, game_summary_line_with_voice,
+    game_talk_with_voice,
 };
 use openply_core::{Game, GameAnalysis, GameEvals, Opening, PositionEval, Score};
 use openply_practice::repertoire::RepertoireDeviation;
@@ -32,6 +33,9 @@ pub struct ReviewBundle {
     /// `summaryLine` is the one camelCase key the UI type declares.
     #[serde(rename = "summaryLine")]
     pub summary_line: Vec<Span>,
+    /// Questions about the whole game with their answers, for the summary.
+    #[serde(default)]
+    pub talk: Vec<CoachReply>,
     pub positions: Vec<PlyPosition>,
     /// Opening at the initial position and after every ply, for the review's step-through header.
     pub openings: Vec<Option<Opening>>,
@@ -91,8 +95,9 @@ pub fn build_bundle_with_voice(
         game: game.clone(),
         repertoire_deviation: None,
         analysis: analysis.clone(),
-        coach: coach_notes_with_voice(game, analysis, voice),
+        coach: coach_notes_with_evals(game, analysis, evals, voice),
         summary_line: game_summary_line_with_voice(game, analysis, voice),
+        talk: game_talk_with_voice(game, analysis, voice),
         positions: build_positions(game, analysis, evals),
         openings: opening_history(game),
         principles: openply_principles::evaluate(game, analysis),
@@ -247,7 +252,8 @@ mod tests {
                 "openings",
                 "positions",
                 "principles",
-                "summaryLine"
+                "summaryLine",
+                "talk"
             ]
         );
 
@@ -271,6 +277,21 @@ mod tests {
         let mut line_keys: Vec<&String> = line.as_object().unwrap().keys().collect();
         line_keys.sort();
         assert_eq!(line_keys, vec!["pv", "pv_san", "score", "uci"]);
+    }
+
+    /// The talk travels with every review, so it has to stay a small part of it.
+    #[test]
+    fn the_conversations_take_less_than_a_third_of_the_bundle() {
+        let (game, evals) = testing::analysed_fixture();
+        let analysis = testing::grade(&game, &evals);
+        let mut bundle = build_bundle(&game, &analysis, Some(&evals));
+        let whole = serde_json::to_string(&bundle).unwrap().len();
+        bundle.talk.clear();
+        for note in &mut bundle.coach {
+            note.replies.clear();
+        }
+        let without = serde_json::to_string(&bundle).unwrap().len();
+        assert!(whole * 2 < without * 3, "{whole} bytes against {without}");
     }
 
     #[test]

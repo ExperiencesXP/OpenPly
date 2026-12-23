@@ -68,6 +68,53 @@ fn standing(ep: f64) -> Standing {
     }
 }
 
+/// Where a player stands at an expected score, as a clause: "you are winning", "the game is level".
+pub(crate) fn standing_text(actor: &crate::actor::Actor, ep: f64) -> String {
+    let state = match standing(ep) {
+        Standing::Winning => "winning",
+        Standing::Better => "better",
+        Standing::Level => return "the game is level".to_string(),
+        Standing::Worse => "worse",
+        Standing::Lost => "losing",
+    };
+    format!("{} {} {state}", actor.lower, actor.is())
+}
+
+/// [`standing_text`] in the past tense.
+pub(crate) fn standing_then(actor: &crate::actor::Actor, ep: f64) -> String {
+    let now = standing_text(actor, ep);
+    if standing(ep) == Standing::Level {
+        "the game was level".to_string()
+    } else {
+        now.replacen(
+            &format!(" {} ", actor.is()),
+            &format!(" {} ", actor.was()),
+            1,
+        )
+    }
+}
+
+/// [`standing_text`], or the forced mate when the score is one.
+pub(crate) fn outcome(
+    actor: &crate::actor::Actor,
+    other: &crate::actor::Actor,
+    score: Score,
+    ep: f64,
+) -> String {
+    let mate = |side: &crate::actor::Actor, n: u64| {
+        format!("{} {} a forced mate in {n}", side.lower, side.has())
+    };
+    match (mate_for(score), mate_against(score)) {
+        (Some(n), _) if n > 0 => mate(actor, n),
+        (_, Some(n)) if n > 0 => mate(other, n),
+        _ => standing_text(actor, ep),
+    }
+}
+
+pub(crate) fn is_winning(ep: f64) -> bool {
+    standing(ep) == Standing::Winning
+}
+
 /// Moves to the mover's own forced mate, when the score is one.
 fn mate_for(score: Score) -> Option<u64> {
     match score {
@@ -117,17 +164,9 @@ pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec
     {
         return Vec::new();
     }
-    let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
-    let usable: Vec<&'static str> = pool
-        .iter()
-        .copied()
-        .filter(|t| copy::render(t, &slots).is_some())
-        .collect();
+    let own = persona::pool(ctx.voice.persona, key);
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x4000_0004);
-    let Some(rendered) = varier
-        .pick(key, &usable, hash)
-        .and_then(|t| copy::render(t, &slots))
-    else {
+    let Some(rendered) = copy::say_own(varier, key, own, pool, &slots, hash) else {
         return Vec::new();
     };
     let mut spans = vec![text(" ")];
@@ -1822,7 +1861,7 @@ fn material_row(ctx: &PlyCtx) -> Vec<Span> {
     ))]
 }
 
-fn cause_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+pub(crate) fn cause_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     if !ctx.class.retry_eligible() {
         return None;
     }

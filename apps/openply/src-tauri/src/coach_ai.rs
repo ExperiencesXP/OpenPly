@@ -283,6 +283,7 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
     next.coach_ai_rewrite_notes = next
         .coach_ai_rewrite_notes
         .or(current.coach_ai_rewrite_notes);
+    next.coach_ai_separate = next.coach_ai_separate.or(current.coach_ai_separate);
     next.coach_ai_api_key = match next.coach_ai_api_key.take() {
         Some(key) => clean(Some(key)),
         None => current.coach_ai_api_key.clone(),
@@ -1721,17 +1722,20 @@ mod tests {
         let current = Settings {
             coach_ai_pinned: Some(vec!["a".into()]),
             coach_ai_rewrite_notes: Some(true),
+            coach_ai_separate: Some(true),
             ..Settings::default()
         };
         let mut next = Settings {
             coach_ai_pinned: None,
             coach_ai_rewrite_notes: None,
+            coach_ai_separate: None,
             coach_ai_ollama_pinned: Some(vec![" q ".into(), "q".into(), "".into(), "x\ny".into()]),
             ..Settings::default()
         };
         merge_settings(&mut next, &current).unwrap();
         assert_eq!(next.coach_ai_pinned, Some(vec!["a".to_string()]));
         assert_eq!(next.coach_ai_rewrite_notes, Some(true));
+        assert_eq!(next.coach_ai_separate, Some(true));
         assert_eq!(next.coach_ai_ollama_pinned, Some(vec!["q".to_string()]));
     }
 
@@ -2289,6 +2293,31 @@ mod tests {
         .await
         .unwrap();
         assert!(server.await.unwrap().contains("legal_moves_san"));
+    }
+
+    #[tokio::test]
+    async fn a_question_carries_the_built_in_answers_already_shown() {
+        let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let (url, server) =
+            mock_endpoint(200, r#"{"message":{"content":"Yes."}}"#.to_string()).await;
+        backend.set_settings(ollama_settings(&url), None).unwrap();
+        // As the page sends it; a turn without the field is an ordinary one.
+        let history: Vec<ChatTurn> = serde_json::from_value(serde_json::json!([
+            { "role": "user", "content": "Why?", "built_in": true },
+            { "role": "assistant", "content": "It opens the diagonal.", "built_in": true },
+            { "role": "assistant", "content": "The king is stuck." },
+        ]))
+        .unwrap();
+        let request = CoachChatRequest {
+            history,
+            question: "Could White still hold?".into(),
+            ..move_request(&game)
+        };
+        chat(&backend, request, |_| {}).await.unwrap();
+        let raw = server.await.unwrap();
+        assert!(raw.contains("[built-in] It opens the diagonal."), "{raw}");
+        assert!(raw.contains("do not contradict them"), "{raw}");
+        assert!(raw.contains(r#""The king is stuck.""#), "{raw}");
     }
 
     #[tokio::test]

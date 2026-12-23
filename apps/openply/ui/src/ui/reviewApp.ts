@@ -27,9 +27,9 @@ import { reviewLines } from '../logic/lineStudy';
 import { openLineStudy } from './lineStudy';
 import { CoachCard } from './coach';
 import { CoachChatDrawer } from './coachChat';
-import { coachAiConfigured } from '../logic/coachChat';
+import { coachAiConfigured, coachTogether } from '../logic/coachChat';
 import { NoteRewriter } from '../state/noteRewriter';
-import { coachMayAnswer, reviewCoachView } from '../state/coachContext';
+import { coachMayAnswer, currentTalk, reviewCoachView } from '../state/coachContext';
 import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
 import { GuideBar } from './guideBar';
@@ -144,6 +144,8 @@ export class ReviewApp {
   private coach!: CoachCard;
   private guide!: GuideBar;
   private coachChat!: CoachChatDrawer;
+  /** The conversation has the move list's room. */
+  private coachTalking = false;
   private summary!: SummaryView;
   private openingHeader!: OpeningHeader;
   private openingExplorer!: OpeningExplorer;
@@ -226,12 +228,14 @@ export class ReviewApp {
       {
         toggle: (open) => this.ctl.toggleCoachChat(open),
         ask: (question, model) => void this.ctl.askCoach(question, model),
+        tell: (reply) => this.ctl.tellCoach(reply),
         clear: () => this.ctl.clearCoachChat(),
         playLine: (fen, line, label) => this.ctl.playCoachLine(fen, line, label),
         goTo: (about) => this.ctl.goToCoachTopic(about),
         act: (action) => {
           if (action.kind === 'retry') this.ctl.practiceMove(action.ply);
           else if (action.kind === 'train') void this.ctl.addToTraining(action.ply);
+          else if (action.kind === 'goto') this.ctl.goto(action.ply);
         },
       },
       { scope: 'position', box: 'review', placeholder: () => tr('boardView.reviewApp.askAboutThisMoveOrThe') },
@@ -410,19 +414,26 @@ export class ReviewApp {
     this.bars.update(s);
     this.graph.update(s);
     this.strip.update(s);
-    // Before the move list, which scrolls to the current move in the height the guide leaves it.
     const canAsk = !!this.source.coachChat && coachMayAnswer(s);
     this.guide.update(s, canAsk && coachAiConfigured(s.settings));
+    // One conversation: in the coach's card during the review, in its own place on the summary.
+    this.coachChat.update(currentTalk(s), s.settings, canAsk, { ...reviewCoachView(s, !!this.source.addTrainingPuzzle), canSetUp: !!this.source.coachChat });
+    const inCard = s.screen === 'review' && coachTogether(s.settings);
+    if (!inCard) this.coachChat.home();
+    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle, inCard ? this.coachChat : null);
+    else this.summary.update(s);
+    this.coachChat.settle();
+    // After the guide and the coach: the list scrolls to the current move in the height they leave.
     if (L.mode === 'rail') this.moveList.update(s);
     else this.moveStrip.update(s);
-    if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle);
-    else this.summary.update(s);
+    const talking = inCard && !this.coachChat.root.hidden && this.coachChat.root.classList.contains('is-talking');
+    if (this.coachTalking && !talking) (L.mode === 'rail' ? this.moveList : this.moveStrip).reveal();
+    this.coachTalking = talking;
 
     this.pinnedBoard.update(s);
     this.renderTools(s);
     this.renderSessionBar(s);
     this.renderDrawer(s);
-    this.coachChat.update(s.coachChat, s.settings, canAsk, reviewCoachView(s, !!this.source.addTrainingPuzzle));
     if (s.exportOpen && !this.exportDialog.dialog.open) this.exportDialog.open(s.bundle);
     else if (!s.exportOpen && this.exportDialog.dialog.open) this.exportDialog.dialog.close();
 
@@ -812,6 +823,7 @@ export class ReviewApp {
         this.store.set({ richNotesHidden: !this.store.state.richNotesHidden });
         break;
       case 'guideAskCoach':
+        if (s.coachCollapsed) this.store.set({ coachCollapsed: false });
         ctl.toggleCoachChat(true);
         this.coachChat.focus();
         break;

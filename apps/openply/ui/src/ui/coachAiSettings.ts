@@ -300,6 +300,7 @@ export function coachAiSection(
     ${fields}
     ${on ? testBlock(st, setup, desktop) : ''}
     ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_rewrite_notes', tr('coachAi.rewrite'), tr('coachAi.rewriteHint')) : ''}
+    ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_separate', tr('oneCoach.separate'), tr('oneCoach.separateHint')) : ''}
     ${msg ? `<p class="set-hint pad ${msg.ok ? 'is-ok' : 'is-wrong'}" role="status">${escapeHtml(msg.text)}</p>` : ''}
   </section>`;
 }

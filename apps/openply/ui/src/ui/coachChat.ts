@@ -1,19 +1,23 @@
 import type { CoachSkill, ReplySegment } from '../data/appTypes';
-import type { ReviewSettings } from '../data/types';
-import { coachAiConfigured, coachAiModelChoices, coachAiProviderLabel, coachErrorText, latestAnswer, resolveCoachModel, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
+import { DEFAULT_SETTINGS, type ReviewSettings } from '../data/types';
+import { builtInOffers, builtInQuestion, coachAiConfigured, coachAiModelChoices, coachAiProviderLabel, coachErrorText, coachTogether, latestAnswer, resolveCoachModel, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
 import { documentLanguage, t as tr, tn } from '../i18n';
-import { readCoachModel, writeCoachModel } from '../data/coachPrefs';
+import { readCoachModel, readModelHintSeen, writeCoachModel, writeModelHintSeen } from '../data/coachPrefs';
+import { spansToHtml, spansToPlain } from './format';
 import { escapeHtml, icons } from './icons';
 
 /**
- * The collapsible "Ask Coach" drawer, shared by Review, its summary, the Analysis board, Train and
- * Insights. Hidden unless Coach AI is configured in Settings. The question box is never
+ * The conversation with the coach, shared by Review, its summary, the Analysis board, Train and
+ * Insights. Offered questions are answered from the stored analysis; the question box needs a
+ * model. It shows only where the coach has something to answer with. The question box is never
  * re-rendered, so typing survives every update.
  */
 export interface CoachChatCallbacks {
   toggle(open: boolean): void;
   /** `model` is the box's pick from the default and pinned models. */
   ask(question: string, model: string): void;
+  /** An offered question was picked: show its stored answer. */
+  tell?(reply: BuiltInReply): void;
   clear(): void;
   /** A verified move chip: replay `line` (UCI) from `fen` on the board. Absent in Insights. */
   playLine?(fen: string, line: string[], label: string): void;
@@ -47,13 +51,25 @@ function aboutHtml(about: CoachAbout, msgIndex: number, now: CoachAbout | null):
   return `<button class="cc-about link" type="button" data-cc-about="${msgIndex}" title="${go}">${text}</button>`;
 }
 
-export function messageHtml(m: CoachChatMessage, msgIndex: number, chips: boolean, now: CoachAbout | null = null): string {
+/** Who said it: the built-in coach, or the model by name. */
+function whoHtml(m: CoachChatMessage): string {
+  const text = m.builtIn ? tr('oneCoach.builtIn') : m.model ? tr('oneCoach.model', { model: m.model }) : '';
+  return text ? `<span class="cc-who">${escapeHtml(text)}</span>` : '';
+}
+
+/** `settings` words a stored answer; `inline` leaves out what the card around it already says. */
+export function messageHtml(m: CoachChatMessage, msgIndex: number, chips: boolean, now: CoachAbout | null = null, settings: ReviewSettings = DEFAULT_SETTINGS, inline = false): string {
   if (m.role === 'user') return `<li class="cc-msg is-user"><p><b>${escapeHtml(tr('coachChat.you'))}</b> ${escapeHtml(m.text)}</p></li>`;
-  const body = (m.segments ?? [{ kind: 'text', text: m.text }]).map((seg, i) => segmentHtml(seg, i, msgIndex, chips)).join('');
+  const body = m.builtIn
+    // Moves light up on the board only where the card is beside it.
+    ? inline ? spansToHtml(m.builtIn.reply.answer, m.builtIn.cls, settings) : escapeHtml(spansToPlain(m.builtIn.reply.answer, m.builtIn.cls, settings))
+    : (m.segments ?? [{ kind: 'text', text: m.text }]).map((seg, i) => segmentHtml(seg, i, msgIndex, chips)).join('');
+  const about = m.about && !(inline && m.about.key === now?.key) ? aboutHtml(m.about, msgIndex, now) : '';
+  const meta = [whoHtml(m), about].filter(Boolean).join(' ');
   const warn = m.illegal?.length
     ? `<p class="cc-warn" role="note">${icons.warn(12)} ${escapeHtml(tn('coachChat.illegalCount', m.illegal.length))}</p>`
     : '';
-  return `<li class="cc-msg is-coach">${m.about ? aboutHtml(m.about, msgIndex, now) : ''}<p>${body}</p>${warn}</li>`;
+  return `<li class="cc-msg is-coach">${meta ? `<div class="cc-meta">${meta}</div>` : ''}<p>${body}</p>${warn}</li>`;
 }
 
 const ACTION_ICON: Record<CoachAction['kind'], (size?: number) => string> = {
@@ -62,6 +78,7 @@ const ACTION_ICON: Record<CoachAction['kind'], (size?: number) => string> = {
   train: icons.plus,
   again: icons.retry,
   game: icons.next,
+  goto: icons.next,
 };
 
 function actionText(a: CoachAction): string {
@@ -70,6 +87,7 @@ function actionText(a: CoachAction): string {
     case 'retry': return tr('coachChat.act.retry', { move: a.label });
     case 'train': return tr('coachChat.act.train', { move: a.label });
     case 'again': return tr('coachChat.act.again');
+    case 'goto': return tr('coachChat.aboutGo', { what: a.label });
     case 'game': return a.label ? tr('coachChat.act.gameNamed', { game: a.label }) : tr('coachChat.act.game');
   }
 }
@@ -84,6 +102,10 @@ export function startersHtml(questions: string[]): string {
   return questions.map((q, i) => `<button class="chip-btn" type="button" data-cc-ask="${i}"><span>${escapeHtml(q)}</span></button>`).join('');
 }
 
+export function offersHtml(offers: BuiltInReply[]): string {
+  return offers.map((r, i) => `<button class="chip-btn" type="button" data-cc-built="${i}"><span>${escapeHtml(builtInQuestion(r) ?? '')}</span></button>`).join('');
+}
+
 export function skillsHtml(skills: CoachSkill[]): string {
   return skills.map((skill) => `<li>${escapeHtml(tr(`coachChat.skill.${skill}`))}</li>`).join('');
 }
@@ -93,7 +115,8 @@ export function settingsLinkHtml(): string {
 }
 
 export class CoachChatDrawer {
-  private root: HTMLElement;
+  /** The conversation itself. The coach's card takes it in; elsewhere it stays on its host. */
+  readonly root: HTMLElement;
   private log: HTMLOListElement;
   private input: HTMLTextAreaElement;
   private status: HTMLElement;
@@ -119,6 +142,23 @@ export class CoachChatDrawer {
   private modelSelect: HTMLSelectElement;
   private lastModels = '';
   private model = '';
+  private readonly head: HTMLElement;
+  private readonly form: HTMLElement;
+  private readonly setUp: HTMLElement;
+  private readonly earlierBtn: HTMLButtonElement;
+  private readonly privacy: HTMLElement;
+  private offers: BuiltInReply[] = [];
+  private last: Parameters<CoachChatDrawer['update']> | null = null;
+  /** Folded turns that stay in view for now: a question on its way, or its answer just in. */
+  private readonly kept = new Set<CoachChatMessage>();
+  private topic = '';
+  private earlier = false;
+  /** The question box is out although nothing has been asked here yet. */
+  private composing = false;
+  private hint = false;
+  /** The first new turn, to be brought into view once the conversation is in its place. */
+  private added: HTMLElement | null = null;
+  private wants: 'next' | 'input' | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -130,12 +170,13 @@ export class CoachChatDrawer {
       <section class="coach-chat" hidden>
         <header class="cc-head">
           <button class="cc-toggle" type="button" aria-expanded="false" aria-controls="ccBody-${id}">${icons.bulb(14)}<span data-cc-text="title"></span><span class="cc-provider"></span>${icons.chevronDown(14)}</button>
-          <label class="sr-only" for="ccModel-${id}" data-cc-text="model"></label>
-          <select id="ccModel-${id}" class="cc-model" hidden></select>
+          <select class="cc-model" hidden></select>
           <button class="icon-btn cc-expand" type="button" aria-pressed="false"></button>
         </header>
         <div class="cc-body" id="ccBody-${id}" hidden>
+          <p class="cc-title" data-cc-text="title" aria-hidden="true"></p>
           <p class="cc-privacy"></p>
+          <button class="cc-earlier link" type="button" hidden></button>
           <ol class="cc-log" aria-live="polite"></ol>
           <div class="cc-next" role="group" hidden></div>
           <div class="cc-starters" role="group" hidden></div>
@@ -144,6 +185,7 @@ export class CoachChatDrawer {
             <div class="cc-thinking" role="group"><p></p></div>
           </div>
           <p class="cc-status" role="status"></p>
+          <p class="cc-setup" hidden></p>
           <form class="cc-form">
             <p class="cc-now" id="ccNow-${id}" hidden></p>
             <label class="sr-only" for="ccInput-${id}" data-cc-text="question"></label>
@@ -167,10 +209,15 @@ export class CoachChatDrawer {
     this.next = host.querySelector('.cc-next') as HTMLElement;
     this.starters = host.querySelector('.cc-starters') as HTMLElement;
     this.now = host.querySelector('.cc-now') as HTMLElement;
-    this.starters.addEventListener('click', (e) => {
-      const at = (e.target as HTMLElement).closest<HTMLElement>('[data-cc-ask]')?.dataset['ccAsk'];
-      const question = at == null ? undefined : this.view?.starters[Number(at)];
-      if (question) callbacks.ask(question, this.model);
+    this.head = host.querySelector('.cc-head') as HTMLElement;
+    this.form = host.querySelector('.cc-form') as HTMLElement;
+    this.setUp = host.querySelector('.cc-setup') as HTMLElement;
+    this.earlierBtn = host.querySelector('.cc-earlier') as HTMLButtonElement;
+    this.privacy = host.querySelector('.cc-privacy') as HTMLElement;
+    this.starters.addEventListener('click', (e) => this.pick(e.target as HTMLElement));
+    this.earlierBtn.addEventListener('click', () => {
+      this.earlier = !this.earlier;
+      this.repaint();
     });
     this.next.addEventListener('click', (e) => {
       const at = (e.target as HTMLElement).closest<HTMLElement>('[data-cc-act]')?.dataset['ccAct'];
@@ -229,6 +276,53 @@ export class CoachChatDrawer {
     });
   }
 
+  /** A question chip was clicked, here or in the footer of the coach's card. */
+  pick(target: HTMLElement): void {
+    const chip = target.closest<HTMLElement>('[data-cc-built], [data-cc-ask], [data-cc-own], [data-cc-earlier]');
+    if (!chip) return;
+    if (chip.matches('[data-cc-earlier]')) {
+      this.earlier = true;
+      this.wants = 'next';
+      this.callbacks.toggle(true);
+      return;
+    }
+    const { ccBuilt, ccAsk } = chip.dataset;
+    if (ccBuilt != null) {
+      const reply = this.offers[Number(ccBuilt)];
+      if (!reply) return;
+      this.wants = 'next';
+      this.callbacks.tell?.(reply);
+    } else if (ccAsk != null) {
+      const question = this.view?.starters[Number(ccAsk)];
+      if (!question) return;
+      // The box stays out: a question that fails comes back to it.
+      this.composing = true;
+      this.callbacks.ask(question, this.model);
+    } else {
+      this.composing = true;
+      this.wants = 'input';
+      this.callbacks.toggle(true);
+    }
+  }
+
+  /** Back from the coach's card to its own place. */
+  home(): void {
+    if (this.root.parentElement !== this.host) this.host.append(this.root);
+  }
+
+  /** The chips for the card's footer until the conversation starts there; '' once it has. */
+  footerHtml(): string {
+    if (this.root.hidden || this.root.classList.contains('is-talking')) return '';
+    const earlier = this.earlierBtn.hidden ? '' : `<button class="chip-btn" type="button" data-cc-earlier><span>${escapeHtml(this.earlierBtn.textContent ?? '')}</span></button>`;
+    return this.lastStarters + earlier;
+  }
+
+  private repaint(): void {
+    if (!this.last) return;
+    this.update(...this.last);
+    this.settle();
+  }
+
   private submit(): void {
     const question = this.input.value.trim();
     if (!question) return;
@@ -249,13 +343,44 @@ export class CoachChatDrawer {
 
   /** Open the chat from elsewhere on the screen and put the cursor in its box. */
   focus(): void {
+    if (!this.composing && this.view?.topics) {
+      this.composing = true;
+      this.repaint();
+    }
     this.reveal();
     this.input.focus({ preventScroll: true });
   }
 
   /** Bring the whole chat into view where the panels around it scroll. */
   private reveal(): void {
-    this.root.scrollIntoView({ block: 'nearest' });
+    if (!this.card()) this.root.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The scrolling part of the coach's card, while the conversation is in it. */
+  private card(): HTMLElement | null {
+    return this.root.closest<HTMLElement>('.coach-body');
+  }
+
+  /**
+   * Bring what is new into view and keep keyboard focus in the conversation. Called once the
+   * conversation is where it belongs: the card is painted after it.
+   */
+  settle(): void {
+    const added = this.added;
+    this.added = null;
+    const card = this.card();
+    if (added && card) card.scrollTop += added.getBoundingClientRect().top - card.getBoundingClientRect().top - 4;
+    const wants = this.wants;
+    if (wants === 'input' && !this.form.hidden) {
+      this.wants = null;
+      this.input.focus({ preventScroll: true });
+      if (card) card.scrollTop = card.scrollHeight;
+    } else if (wants === 'next' && (added || this.earlier)) {
+      this.wants = null;
+      const next = this.starters.querySelector<HTMLElement>('button') ?? (this.log.lastElementChild as HTMLElement | null);
+      if (next && !next.matches('button')) next.tabIndex = -1;
+      next?.focus({ preventScroll: true });
+    }
   }
 
   /** The stylesheets give an expanded chat the room of its neighbours. */
@@ -318,20 +443,23 @@ export class CoachChatDrawer {
   /** The words around the chat: they follow the interface language and the screen's scope. */
   private paintWords(): void {
     const scope = this.scope();
-    const key = `${documentLanguage()}|${scope}`;
+    const together = !!this.settings && coachTogether(this.settings);
+    const key = `${documentLanguage()}|${scope}|${together}|${!!this.view?.topics}`;
     if (key === this.lastWords) return;
     this.lastWords = key;
-    const words = { title: tr('coachChat.title'), model: tr('coachChat.model'), question: tr('coachChat.question'), clear: tr('coachChat.clear'), send: tr('coachChat.send') };
+    const words = { title: tr(together ? 'oneCoach.title' : 'coachChat.title'), question: tr('coachChat.question'), clear: tr('coachChat.clear'), send: tr('coachChat.send') };
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-cc-text]')) el.textContent = words[el.dataset['ccText'] as keyof typeof words];
     this.root.setAttribute('aria-label', words.title);
+    this.modelSelect.setAttribute('aria-label', tr('coachChat.model'));
     this.modelSelect.title = tr('coachChat.modelHint');
     this.next.setAttribute('aria-label', tr('coachChat.actions'));
     this.starters.setAttribute('aria-label', tr('coachChat.starters'));
     this.log.setAttribute('aria-label', tr('coachChat.conversation'));
     const privacy = tr(scope === 'archive' ? 'coachChat.privacyArchive' : scope === 'game' ? 'coachChat.privacyGame' : 'coachChat.privacyPosition');
-    (this.root.querySelector('.cc-privacy') as HTMLElement).innerHTML = `${escapeHtml(privacy)} ${settingsLinkHtml()}`;
+    this.privacy.innerHTML = `${escapeHtml(privacy)} ${settingsLinkHtml()}`;
+    this.setUp.innerHTML = `${escapeHtml(tr('oneCoach.setUp'))} ${settingsLinkHtml()}`;
     const { placeholder } = this.opts;
-    this.input.placeholder = scope === 'game' ? tr('coachChat.placeholderGame') : typeof placeholder === 'string' ? placeholder : placeholder();
+    this.input.placeholder = this.view?.topics ? tr('oneCoach.placeholder') : scope === 'game' ? tr('coachChat.placeholderGame') : typeof placeholder === 'string' ? placeholder : placeholder();
     this.expandBtn.title = '';
   }
 
@@ -342,13 +470,18 @@ export class CoachChatDrawer {
     if (held) this.input.focus({ preventScroll: true });
   }
 
-  /** Offers under the latest answer, and questions to start with for something not yet asked about. */
-  private paintOffers(state: CoachChatState): void {
+  /** Offers under the latest answer, and questions to ask next. */
+  private paintOffers(state: CoachChatState, model: boolean): void {
     const answer = latestAnswer(state);
-    const actions = answer ? actionsHtml(this.view?.actions ?? []) : '';
+    const view = this.view;
+    const actions = answer ? actionsHtml(view?.actions ?? []) : '';
     const last = state.messages[state.messages.length - 1];
-    const fresh = !state.busy && (!last || (!!this.view?.about && last.about?.key !== this.view.about.key));
-    const starters = fresh ? startersHtml(this.view?.starters ?? []) : '';
+    const about = view?.about;
+    this.offers = view?.builtIn && about ? builtInOffers(state.messages, view.builtIn.replies, about.key) : [];
+    const fresh = model && !state.busy && (!last || (!!about && last.about?.key !== about.key));
+    const questions = this.offers.length ? offersHtml(this.offers) : fresh ? startersHtml(view?.starters ?? []) : '';
+    const own = model && this.form.hidden ? `<button class="chip-btn" type="button" data-cc-own>${icons.edit(13)}<span>${escapeHtml(tr('oneCoach.own'))}</span></button>` : '';
+    const starters = questions + own;
     if (actions !== this.lastNext) this.swap(this.next, actions);
     if (starters !== this.lastStarters) this.swap(this.starters, starters);
     this.lastNext = actions;
@@ -356,30 +489,84 @@ export class CoachChatDrawer {
     this.next.hidden = !actions;
     this.starters.hidden = !starters;
     // Only worth saying once the conversation has been about something else.
-    const about = this.view?.about;
     const now = about && last && last.about && last.about.key !== about.key ? tr('coachChat.nextAbout', { what: about.label }) : '';
     if (this.now.textContent !== now) this.now.textContent = now;
     this.now.hidden = !now;
   }
 
-  /** Show or hide the drawer and refresh the conversation. */
+  /** The turns in view: about what is on the screen, unless the reader opened the earlier ones. */
+  private visible(state: CoachChatState, topics: string[] | undefined): Set<CoachChatMessage> {
+    if (!topics) return new Set(state.messages);
+    const topic = topics.join('|');
+    if (topic !== this.topic) {
+      this.topic = topic;
+      this.kept.clear();
+      this.earlier = false;
+      if (!this.input.value.trim()) this.composing = false;
+    }
+    const pending = state.busy ? state.messages.at(-1) : undefined;
+    for (const m of state.messages) if (m === pending || !this.messages.includes(m)) this.kept.add(m);
+    for (const m of this.kept) if (!state.messages.includes(m)) this.kept.delete(m);
+    const own = state.messages.filter((m) => this.kept.has(m) || (!!m.about && topics.includes(m.about.key)));
+    const folded = state.messages.filter((m) => m.role === 'assistant' && !own.includes(m)).length;
+    this.earlierBtn.hidden = !folded;
+    const text = folded ? this.earlier ? tr('oneCoach.earlierHide') : tn('oneCoach.earlier', folded) : '';
+    if (this.earlierBtn.textContent !== text) this.earlierBtn.textContent = text;
+    this.earlierBtn.setAttribute('aria-expanded', String(this.earlier));
+    return new Set(this.earlier ? state.messages : own);
+  }
+
+  /** Said once: what the built-in coach cannot do, and where to change that. */
+  private paintSetUp(told: boolean, possible: boolean): void {
+    if (!told || !possible) this.hint = false;
+    else if (!this.hint && !readModelHintSeen()) {
+      this.hint = true;
+      writeModelHintSeen();
+    }
+    this.setUp.hidden = !this.hint;
+  }
+
+  /**
+   * Show or hide the conversation and refresh it. `available`: a model may be asked here, once one
+   * is configured. The caller settles it when `view.topics` puts it in the coach's card.
+   */
   update(state: CoachChatState, settings: ReviewSettings, available: boolean, view: CoachChatView | null = null): void {
-    const visible = available && coachAiConfigured(settings);
-    this.root.hidden = !visible;
-    if (!visible) return;
+    this.last = [state, settings, available, view];
+    const model = available && coachAiConfigured(settings);
+    const topics = view?.topics;
+    const inline = !!topics;
+    const visible = model || !!view?.builtIn;
+    const shown = this.visible(state, topics);
+    // Without a model there must be something to ask or to read.
+    const offers = view?.builtIn && view.about ? builtInOffers(state.messages, view.builtIn.replies, view.about.key).length : 0;
+    this.root.hidden = !visible || (!model && !offers && !state.messages.length);
+    if (this.root.hidden) return;
     this.view = view;
-    this.paintWords();
-    this.toggleBtn.setAttribute('aria-expanded', String(state.open));
-    this.body.hidden = !state.open;
-    this.paintExpanded(state.open);
-    let grew = this.paintProgress(state);
     this.settings = settings;
+    this.root.classList.toggle('is-inline', inline);
+    this.head.hidden = inline;
+    this.paintWords();
+    const open = inline || state.open;
+    if (inline) this.toggleBtn.removeAttribute('aria-expanded');
+    else this.toggleBtn.setAttribute('aria-expanded', String(state.open));
+    this.body.hidden = !open;
+    const talking = shown.size > 0 || (model && this.composing);
+    this.root.classList.toggle('is-talking', talking);
+    this.form.hidden = !model || (inline && !talking);
+    this.privacy.hidden = this.form.hidden || (inline && state.messages.some((m) => m.role === 'assistant' && !m.builtIn));
+    this.paintExpanded(open && !inline);
+    let grew = this.paintProgress(state);
     this.paintModels(settings);
+    // In the card the choice of model sits beside the question it is for.
+    const place = inline ? this.form.querySelector('.cc-actions')! : this.head;
+    if (this.modelSelect.parentElement !== place) place.insertBefore(this.modelSelect, inline ? place.firstChild : this.expandBtn);
     this.paintProvider();
+    const known = this.messages;
     this.messages = state.messages;
     const chips = this.opts.scope === 'position' && !!this.callbacks.playLine;
     const now = this.callbacks.goTo ? view?.about ?? null : null;
-    const html = state.messages.map((m, i) => messageHtml(m, i, chips, now)).join('');
+    const rows = state.messages.map((m, i) => [m, i] as const).filter(([m]) => shown.has(m));
+    const html = rows.map(([m, i]) => messageHtml(m, i, chips, now, settings, inline)).join('');
     if (html !== this.lastLog) {
       const added = state.messages.length !== this.lastCount;
       const scroll = this.log.scrollTop;
@@ -393,12 +580,15 @@ export class CoachChatDrawer {
       if (held) (html ? this.log : this.input).focus({ preventScroll: true });
       // Show a long answer from its first line, not its last. A move to another position only
       // turns labels into links, so the place being read stays.
-      const last = this.log.lastElementChild as HTMLElement | null;
-      if (last) this.log.scrollTop = added ? last.offsetTop - this.log.offsetTop : scroll;
+      const at = rows.findIndex(([m]) => !known.includes(m));
+      const first = (this.log.children[at] ?? this.log.lastElementChild) as HTMLElement | null;
+      if (first) this.log.scrollTop = added ? first.offsetTop - this.log.offsetTop : scroll;
+      if (added && at >= 0) this.added = first;
       grew ||= added;
     }
     // Offers that follow the board while stepping through moves must not scroll the page.
-    this.paintOffers(state);
+    this.paintOffers(state, model);
+    this.paintSetUp(!model && state.messages.some((m) => !!m.builtIn && m.role === 'user'), !!view?.canSetUp);
     const status = state.busy
       ? escapeHtml(this.statusText(state))
       : state.error
@@ -415,8 +605,9 @@ export class CoachChatDrawer {
       this.input.value = state.draft;
     }
     this.lastDraftRestore = state.draft;
-    if (grew && state.open && state.messages.length) this.reveal();
-    const submit = this.host.querySelector<HTMLButtonElement>('.cc-form [type="submit"]');
+    if (grew && open && state.messages.length) this.reveal();
+    const submit = this.root.querySelector<HTMLButtonElement>('.cc-form [type="submit"]');
     if (submit) submit.disabled = state.busy;
+    if (!inline) this.settle();
   }
 }
