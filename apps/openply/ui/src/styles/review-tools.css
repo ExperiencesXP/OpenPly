@@ -812,10 +812,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A narrow window keeps the rail at 320px: the words matter more than the icons beside them. */
+/* On a phone, and beside the board in a narrow window, the words matter more than the icons. */
+@media (max-width: 480px) {
+  .tools-row:not(.is-compact) > .chip-btn > svg {
+    display: none;
+  }
+}
 @media (max-width: 1200px) {
   .app[data-layout='rail'] .tools-row:not(.is-compact) > .chip-btn > svg {
     display: none;
+  }
+  .app[data-layout='rail'] .tools-row:not(.is-compact) .chip-btn {
+    padding-inline: var(--sp-2);
   }
 }
 .tools-more {
