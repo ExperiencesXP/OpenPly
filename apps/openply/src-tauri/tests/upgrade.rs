@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use openply_analysis::RULES_VERSION;
 use openply_app::archive_backup::{
-    apply_staged_restore, back_up_before_upgrade, stage_restore, staged_path,
+    apply_staged_restore, back_up_before_upgrade, finish_archive, stage_restore, staged_path,
 };
 use openply_app::commands::Backend;
 use openply_app::engine::{EngineState, HASH_MB};
@@ -383,6 +383,31 @@ fn an_archive_nobody_used_yet_upgrades_too() {
     }
     drop(conn);
     upgrade_and_compare(&path);
+}
+
+/// Going back to 0.2.0: close OpenPly and put the copy in place of `openply.sqlite`. The process
+/// ends without closing its connections, so whatever is left of the log is replayed into the copy.
+#[test]
+fn the_copy_can_replace_the_archive_after_the_app_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = old_archive(dir.path());
+    let before = contents(&path);
+    let copy = back_up_before_upgrade(&path, NOW).unwrap();
+    let running = start(&path);
+    running.0.regrade_stale_games(50, &[]).unwrap();
+    finish_archive(&path);
+
+    // The files as they are on the disk when the process is gone.
+    let after = tempfile::tempdir().unwrap();
+    let place = after.path().join("openply.sqlite");
+    for side in ["-wal", "-shm"] {
+        let name = format!("openply.sqlite{side}");
+        std::fs::copy(dir.path().join(&name), after.path().join(&name)).unwrap();
+    }
+    std::fs::copy(&copy, &place).unwrap();
+    assert_healthy(&place);
+    assert_eq!(contents(&place), before);
+    drop(running);
 }
 
 #[test]

@@ -121,6 +121,22 @@ pub fn copy_before_upgrade(archive: &Path, now_ms: i64) -> Result<Option<PathBuf
     Ok(Some(path))
 }
 
+/// Write everything in the write-ahead log into the archive file and empty the log, while other
+/// connections may still be open. `false` when one of them is using it.
+///
+/// Call it when the app closes. The process ends without closing its connections, which leaves
+/// `openply.sqlite-wal` behind, and SQLite replays that log into whatever file is named
+/// `openply.sqlite`. A user who puts an older copy there would get a corrupt archive.
+pub fn empty_write_ahead_log(archive: &Path) -> Result<bool> {
+    if !archive.is_file() {
+        return Ok(true);
+    }
+    let conn = Connection::open(archive)?;
+    conn.busy_timeout(Duration::from_secs(1))?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    Ok(busy == 0)
+}
+
 /// `name` next to the archive, numbered when it is taken.
 pub fn free_path(archive: &Path, name: &str) -> PathBuf {
     let first = archive.with_file_name(name);

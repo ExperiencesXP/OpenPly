@@ -207,6 +207,16 @@ pub fn back_up_before_upgrade(archive: &Path, now_ms: i64) -> Option<PathBuf> {
     }
 }
 
+/// Leave the archive complete in its one file when the app closes, so that a copy can be put in its
+/// place by hand (see [`backup::empty_write_ahead_log`]).
+pub fn finish_archive(archive: &Path) {
+    match backup::empty_write_ahead_log(archive) {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!("the archive is still in use; its write-ahead log stays"),
+        Err(error) => tracing::warn!(%error, "could not empty the archive's write-ahead log"),
+    }
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
