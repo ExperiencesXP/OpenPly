@@ -157,6 +157,24 @@ async function apart(page) {
   await page.locator('#coach .coach-chat').waitFor({ state: 'attached' });
 }
 
+/** The first question on the summary fails: it comes back in its box, on screen and not under a pinned button. */
+async function failingOnSummary(page) {
+  await page.evaluate(() => {
+    window.answering = window.openply.source.coachChat;
+    window.openply.source.coachChat = async () => { throw new Error('Coach AI: the model did not answer in time'); };
+  });
+  await page.locator('.coach-chat:visible .chip-btn').first().click();
+  await page.locator('.cc-status .is-wrong').waitFor();
+  const seen = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.cc-input')].find(x => x.getClientRects().length);
+    const r = el.getBoundingClientRect();
+    return { value: el.value, bottom: r.bottom, height: innerHeight, onTop: document.elementFromPoint(r.left + r.width / 2, r.bottom - 6) === el };
+  });
+  assert.ok(seen.value && seen.bottom <= seen.height && seen.onTop, `summary: a failed question is out of view: ${JSON.stringify(seen)}`);
+  await page.evaluate(() => { window.openply.source.coachChat = window.answering; });
+  await page.locator('.coach-chat:visible .cc-input').fill('');
+}
+
 async function solvePuzzle(page) {
   await page.evaluate(() => { location.hash = '#/train/puzzles'; });
   const solution = page.locator('.train-body [data-action=solution]').first();
@@ -201,6 +219,7 @@ async function check([width, height]) {
       await reach(page);
     }
     if (name === 'guide') await page.locator('[data-action=guideAskCoach]').click();
+    if (name === 'summary') await failingOnSummary(page);
     const request = await askStarter(page, name);
     assert.equal(request.scope, { summary: 'game', insights: 'archive' }[name] ?? 'position', name);
     if (name === 'train') assert.ok(request.exercise?.solution.length, 'the finished exercise goes along');

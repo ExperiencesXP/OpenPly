@@ -390,7 +390,7 @@ export class CoachChatDrawer {
       if (next && !next.matches('button')) next.tabIndex = -1;
       next?.focus({ preventScroll: true });
     }
-    if (this.failed && !this.form.hidden && this.last?.[0].open !== false) this.revealForm();
+    if (this.failed && !this.form.hidden && !this.body.hasAttribute('hidden')) this.revealForm();
     this.failed = false;
   }
 

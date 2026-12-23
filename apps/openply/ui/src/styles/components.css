@@ -478,7 +478,7 @@
   color: var(--text-muted);
 }
 :is(.coach-body, .cc-status) .is-wrong {
-  color: var(--c-miss);
+  color: var(--loss);
   font-weight: var(--fw-semibold);
 }
 .coach-body .is-solved {

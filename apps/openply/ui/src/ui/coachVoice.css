@@ -123,7 +123,7 @@
 
 /* Clear of the pinned Start review button. */
 .app[data-layout='stack'] .sum-coach .cc-form {
-  scroll-margin-bottom: var(--sp-2);
+  scroll-margin-bottom: 72px;
 }
 
 /* While they talk, the card takes room from the panels beside the board, never from the board. */
