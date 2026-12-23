@@ -43,7 +43,9 @@ export class PreviewPuzzleStore {
 
   async list(query: PuzzleQuery): Promise<Puzzle[]> {
     return [...this.puzzles.values()].filter((puzzle) =>
-      (!query.source || puzzle.source === query.source)
+      (query.id === undefined || query.id === puzzle.id)
+      && (!query.unscheduled || !this.reviews.has(puzzle.id))
+      && (!query.source || puzzle.source === query.source)
       && (!query.theme || puzzle.themes.includes(query.theme))
       && (query.min_rating === undefined || puzzle.rating >= query.min_rating)
       && (query.max_rating === undefined || puzzle.rating <= query.max_rating)
@@ -90,13 +92,13 @@ export class PreviewPuzzleStore {
     this.attempts.unshift({ puzzle_id: puzzleId, mode, solved, played_at: Date.now(), rating_before: before, rating_after: this.rating.rating, deviation_after: this.rating.deviation, volatility_after: this.rating.volatility });
     const puzzle = this.puzzles.get(puzzleId);
     let dueAt: number | null = null;
-    if (puzzle?.source === 'game') {
+    if (puzzle?.source === 'game' || !solved) {
       const previous = this.reviews.get(puzzleId)?.lapses ?? 0;
       const lapses = solved ? 0 : previous + 1;
       const days = solved ? 21 : [1, 3, 7, 21][Math.min(3, lapses - 1)] as number;
       dueAt = Date.now() + days * 86_400_000;
       this.reviews.set(puzzleId, { dueAt, lapses });
-    }
+    } else this.reviews.delete(puzzleId);
     return { rating: this.rating, due_at: dueAt };
   }
 

@@ -17,7 +17,7 @@ export interface TrainingFocus {
 
 export type TrainingExercise =
   | { kind: 'repertoire'; repertoire: OpeningRepertoire; reviews: ReviewItem[] }
-  | { kind: 'puzzle'; puzzle: Puzzle }
+  | { kind: 'puzzle'; puzzle: Puzzle; reason?: 'due' | 'weak' | 'wildcard' | 'warmup' }
   | { kind: 'lesson'; lesson: PracticeLesson }
   | { kind: 'position'; fen: string; color: Color; title: string };
 
@@ -137,22 +137,29 @@ async function dailyDrills(source: AppSource) {
 }
 
 export async function planToday(source: AppSource, focus?: TrainingFocus) {
-  const [repertoires, puzzles, lessons, overview, insights, position, drills] = await Promise.all([
+  const now = Date.now();
+  const [repertoires, puzzles, lessons, overview, insights, position, drills, due, starters, rates, history, stats] = await Promise.all([
     source.practiceRepertoires(),
-    source.listPuzzles({ source: 'game', due_before: Date.now(), include_unseen: true, limit: 1000 }),
+    source.listPuzzles({ source: 'game', due_before: now, include_unseen: true, limit: 1000 }),
     source.practiceLessons(),
     source.practiceOverview(),
     focus ? Promise.resolve(null) : source.getInsights({}).catch(() => null),
     examplePosition(source, focus),
     dailyDrills(source),
+    source.listPuzzles({ due_before: now, limit: 32 }),
+    source.listPuzzles({ source: 'lichess_starter', unscheduled: true, limit: 300 }),
+    source.puzzleThemeRates?.().catch(() => []) ?? [],
+    source.puzzleHistory?.(40).catch(() => []) ?? [],
+    source.puzzleStats?.().catch(() => null) ?? null,
   ]);
   const reviews = await Promise.all(repertoires.map((repertoire) => source.practiceDueReviews(repertoire.id)));
   const openingItems = repertoires.flatMap((repertoire, index) => groupReviews(repertoire, reviews[index] ?? []));
   const gameIds = new Set(focus?.gameIds);
   const relatedPuzzles = puzzles.filter((puzzle) => puzzle.origin && gameIds.has(puzzle.origin.game_id));
-  const relatedIds = new Set(relatedPuzzles.map((puzzle) => puzzle.id));
-  const mistakeItems: TrainingExercise[] = [...relatedPuzzles, ...puzzles.filter((puzzle) => !relatedIds.has(puzzle.id))]
-    .map((puzzle) => ({ kind: 'puzzle', puzzle }));
+  const dueIds = new Set(due.map(p => p.id));
+  const queue = new Map([...relatedPuzzles, ...due, ...puzzles].map(p => [p.id, p]));
+  const mistakeItems: TrainingExercise[] = [...queue.values()].map(puzzle =>
+    ({ kind: 'puzzle', puzzle, reason: dueIds.has(puzzle.id) ? 'due' : undefined }));
   const completed = new Set(overview.progress.filter((item) => item.completions > 0).map((item) => item.lesson_id));
   const unfinished = lessons.filter((lesson) => !completed.has(lesson.id));
   const prioritiseConversion = focus?.phase === 'endgame' || focus?.family === 'conversion'
@@ -175,8 +182,32 @@ export async function planToday(source: AppSource, focus?: TrainingFocus) {
     if (mistake) exercises.push(mistake);
     if (index === 0 && lesson) exercises.push({ kind: 'lesson', lesson });
   }
+  // Reserve a short finish even on days with a large backlog. Prefer fresh positions
+  // near the player's level, with popularity breaking ties inside each rating band.
+  const recent = new Set(history.map(a => a.puzzle_id));
+  const target = stats?.attempts ? stats.rating.rating : 1000;
+  const band = (p: Puzzle) => Math.floor(Math.abs(p.rating - target) / 150);
+  const pool = starters.filter(p => p.source === 'lichess_starter' && !queue.has(p.id))
+    .sort((a, b) => Number(recent.has(a.id)) - Number(recent.has(b.id))
+      || band(a) - band(b) || b.popularity - a.popularity);
+  const weak = rates.filter(r => r.rate < 0.8 && r.attempts > 0)
+    .sort((a, b) => a.rate - b.rate || b.attempts - a.attempts)
+    .find(r => pool.some(p => p.themes.includes(r.theme)));
+  if (weak) {
+    const index = pool.findIndex(p => p.themes.includes(weak.theme));
+    exercises.push({ kind: 'puzzle', puzzle: pool.splice(index, 1)[0]!, reason: 'weak' });
+  }
+  const quick = pool.find(p => p.moves.length <= 4) ?? pool[0];
+  if (quick) {
+    pool.splice(pool.indexOf(quick), 1);
+    while (exercises.length < 5 && pool.length) {
+      exercises.splice(exercises.length < 3 && !focus ? 0 : exercises.length, 0,
+        { kind: 'puzzle', puzzle: pool.shift()!, reason: 'warmup' });
+    }
+    exercises.push({ kind: 'puzzle', puzzle: quick, reason: 'wildcard' });
+  }
   return {
-    exercises,
+    exercises, rates, streak: stats?.current_streak ?? 0,
     ...drills,
     reviewCount: reviews.reduce((sum, items) => sum + items.length, 0),
     puzzleCount: puzzles.length,

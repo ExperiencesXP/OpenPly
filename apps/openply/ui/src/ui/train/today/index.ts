@@ -1,8 +1,11 @@
-import { t as tr, tn } from '../../../i18n';
+import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/puzzleFeedback';
+import { themeLabel } from '../puzzles/solvePanel';
+import type { ThemeSolveRate } from '../../../data/puzzleTypes';
+import { formatDayMonth, t as tr, tn } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
-import { playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
+import { parsePuzzleInput, retryDecision, playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { planCause, planToday, requestWoodpecker, takeTodayFocus, type TrainingExercise, type TrainingFocus } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
 import { trainIcon } from '../icon';
@@ -13,10 +16,24 @@ import './today.css';
 function exerciseTitle(exercise: TrainingExercise): string {
   switch (exercise.kind) {
     case 'repertoire': return exercise.repertoire.name;
-    case 'puzzle': return tr('training.today.mistakePuzzle');
-    case 'lesson': return exercise.lesson.title;
+    case 'puzzle': return exercise.puzzle.origin ? tr('training.today.mistakePuzzle') : tr('training.puzzles.puzzles');
+    case 'lesson': return exercise.lesson.title || tr('laneE.lesson');
     case 'position': return exercise.title;
   }
+}
+
+function reason(item: TrainingExercise): string {
+  return tr(`laneE.${item.kind === 'puzzle' ? item.reason ?? 'game' : item.kind}`);
+}
+
+function sessionRoute(exercises: TrainingExercise[]): string {
+  const groups = new Map<string, number>();
+  for (const item of exercises) {
+    const title = item.kind === 'puzzle' ? reason(item) : exerciseTitle(item);
+    groups.set(title, (groups.get(title) ?? 0) + 1);
+  }
+  return [...groups].map(([title, count]) =>
+    `<li><strong>× ${count}</strong><span>${escapeHtml(title)}</span></li>`).join('');
 }
 
 function mountToday(host: HTMLElement, deps: TrainSectionDeps): () => void {
@@ -39,15 +56,42 @@ class TodayView {
   private feedback = '';
   private attempted = false;
   private completed = 0;
+  private recorded = false;
+  private streak = 0;
+  private solved = 0;
+  private rates: ThemeSolveRate[] = [];
+  private changes = new Map<string, { attempts: number; solved: number }>();
+  private returns: string[] = [];
+  private learned: string[] = [];
 
   constructor(private readonly host: HTMLElement, private readonly deps: TrainSectionDeps) {
+    host.addEventListener('submit', this.onSubmit);
     host.addEventListener('click', this.onClick);
   }
 
   dispose(): void {
     this.disposed = true;
     this.board?.dispose();
+    this.host.removeEventListener('submit', this.onSubmit);
     this.host.removeEventListener('click', this.onClick);
+  }
+
+  private onSubmit = (event: Event): void => {
+    event.preventDefault();
+    const fen = this.practice?.fen ?? this.chess?.fen();
+    if (!fen || this.busy || this.attempted) return;
+    const input = this.host.querySelector<HTMLInputElement>('.puzzle-entry input');
+    const uci = parsePuzzleInput(fen, input?.value ?? '');
+    if (uci) void this.run(() => this.move(uci)).then(() => this.focusMove());
+    else {
+      this.feedback = tr('training.puzzles.thatIsNotALegalMove');
+      this.paint();
+      this.focusMove();
+    }
+  };
+
+  private focusMove(): void {
+    if (!this.disposed) this.host.querySelector<HTMLElement>('.puzzle-entry input, [data-today-action="again"], [data-today-action="next"]')?.focus?.();
   }
 
   private onClick = (event: Event): void => {
@@ -58,9 +102,23 @@ class TodayView {
         requestWoodpecker(Number(button.dataset['set']));
         this.deps.go({ name: 'train', section: 'woodpecker' });
         break;
+      case 'sounds':
+        toggleSounds();
+        button.setAttribute('aria-pressed', String(soundsOn()));
+        break;
+      case 'again':
+        if (this.puzzle?.status === 'failed') {
+          this.puzzle = retryDecision(this.puzzle);
+          this.chess = new Chess(this.puzzle.fen);
+          this.feedback = this.puzzle.message;
+          this.attempted = false;
+          this.paint();
+          this.focusMove();
+        }
+        break;
       case 'start': void this.startExercise(); break;
       case 'next':
-        if (this.attempted) this.completed++;
+        if (this.attempted || this.recorded) this.completed++;
         this.index++;
         void this.startExercise();
         break;
@@ -80,16 +138,34 @@ class TodayView {
     this.host.innerHTML = `<section class="training-today" aria-busy="true"><h2>${tr('training.today.today')}</h2><p>${tr('training.today.loadingTraining')}</p></section>`;
     this.plan = undefined;
     this.index = 0;
-    this.completed = 0;
+    this.completed = this.solved = this.streak = 0;
+    this.changes.clear();
+    this.returns = [];
+    this.learned = [];
+    this.rates = [];
     this.finished = false;
     if (this.focus?.cause !== undefined) return this.loadCause(this.focus);
     try {
       const plan = await planToday(this.deps.source, this.focus);
       if (this.disposed) return;
       this.plan = plan;
-      this.host.innerHTML = `<section class="training-today"><header><h2>${this.focus ? escapeHtml(this.focus.title) : tr('training.today.today')}</h2>
+      this.rates = plan.rates;
+      this.streak = plan.streak;
+      this.host.innerHTML = `<section class="training-today">
+        <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.today.today')}</p>
+        <h2 tabindex="-1">${this.focus ? escapeHtml(this.focus.title) : tr('laneE.mix')}</h2>
+        <p>${tr('laneE.time')}</p>
         ${this.focus && !plan.focusMatched ? `<p>${tr('training.today.thereAreNoPlayableExamplesFor')}</p>` : ''}
-        </header><dl class="training-counts">
+        </div><div class="drill-actions">
+        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">${tn('training.today.start', plan.exercises.length)}</button>` : `<p>${tr('training.today.newRepertoireReviewsAndMistakePuzzles')}</p>`}
+        </div></header>
+        <div class="today-grid">
+        <section class="practice-panel"><h3>${tr('laneE.route')}</h3>
+        <ol class="today-route">${sessionRoute(plan.exercises)}</ol>
+        <div class="drill-actions"><strong>${comboLabel(this.streak)}</strong>
+        <button class="chip-btn" data-today-action="sounds" aria-pressed="${soundsOn()}">${tr('laneE.sounds')}</button></div>
+        </section><div>
+        <dl class="training-counts practice-panel">
         <div><dt>${tr('training.today.repertoireMovesDue')}</dt><dd>${plan.reviewCount}</dd></div>
         <div><dt>${tr('training.today.mistakePuzzlesReady')}</dt><dd>${plan.puzzleCount === 1000 ? '1,000+' : plan.puzzleCount}</dd></div>
         <div><dt>${tr('training.today.endgameLessonsToComplete')}</dt><dd>${plan.lessonCount}</dd></div>
@@ -101,8 +177,9 @@ class TodayView {
             return `<button class="chip-btn" data-today-action="woodpecker" data-set="${set.id}">${tr('training.today.woodpeckerCycle', { value: set.id, value2: cycle.cycle, value3: cycle.completed, value4: set.options.size })}</button>`;
           }).join('')}
         </div></section>` : ''}
-        ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">${tn('training.today.start', plan.exercises.length)}</button>` : `<p>${tr('training.today.newRepertoireReviewsAndMistakePuzzles')}</p>`}
-        <p><a href="#/train/practice">${tr('training.today.manageRepertoireAndLessons')}</a> · <a href="#/train/puzzles">${tr('training.today.findPuzzlesFromYourMistakes')}</a></p></section>`;
+        <div class="drill-actions"><a class="chip-btn" href="#/train/practice">${tr('training.today.manageRepertoireAndLessons')}</a>
+        <a class="chip-btn" href="#/train/puzzles">${tr('training.today.findPuzzlesFromYourMistakes')}</a></div>
+        </div></div></section>`;
     } catch (error) {
       if (this.disposed) return;
       this.host.innerHTML = `<section class="training-today" role="alert"><h2>${tr('training.today.todayCouldNotLoad')}</h2><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="reload">${tr('insights.tryAgain')}</button></section>`;
@@ -136,23 +213,64 @@ class TodayView {
     return this.plan?.exercises[this.index];
   }
 
+  private schedule(title: string, due: number | null): void {
+    if (!due) return;
+    const value = formatDayMonth(due);
+    this.returns.push(`${title} · ${tr('laneE.returns', { value })}`);
+  }
+
+  private async record(state: PuzzleSolveState): Promise<void> {
+    if (this.recorded) return;
+    const solved = state.status === 'solved';
+    const result = await this.deps.source.recordPuzzleAttempt(state.puzzle.id, solved, 'today');
+    this.recorded = true;
+    puzzleTone(solved);
+    this.streak = solved ? this.streak + 1 : 0;
+    if (solved) this.solved++;
+    for (const theme of state.puzzle.themes) {
+      const row = this.changes.get(theme) ?? { attempts: 0, solved: 0 };
+      row.attempts++;
+      if (solved) row.solved++;
+      this.changes.set(theme, row);
+    }
+    const label = state.puzzle.themes.slice(0, 2).map(themeLabel).join(' · ') || exerciseTitle(this.exercise!);
+    this.schedule(label, result.due_at);
+  }
+
+  private recap(): string {
+    const themes = [...this.changes].map(([key, delta]) => {
+      const previous = this.rates.find(row => row.theme === key);
+      const before = previous ? Math.round(previous.rate * 100) + '%' : tr('laneE.first');
+      const after = Math.round(100 * ((previous?.solved ?? 0) + delta.solved) / ((previous?.attempts ?? 0) + delta.attempts));
+      return `<li>${escapeHtml(themeLabel(key))} · ${before} → ${after}% (${delta.solved}/${delta.attempts})</li>`;
+    });
+    const list = (items: string[]) => items.map(item => `<li>${escapeHtml(item)}</li>`).join('');
+    return `<p>${tr('laneE.solved', { value: this.solved })}</p>
+      <ul>${list(this.learned)}</ul>
+      ${themes.length ? `<h3>${tr('laneE.themes')}</h3><ul>${themes.join('')}</ul>` : ''}
+      ${this.returns.length ? `<h3>${tr('laneE.next')}</h3><ul>${list(this.returns)}</ul>` : ''}`;
+  }
+
   private async startExercise(): Promise<void> {
     this.board?.dispose();
     this.board = undefined;
     this.puzzle = undefined;
     this.practice = undefined;
     this.chess = undefined;
+    this.recorded = false;
     this.feedback = '';
     this.attempted = false;
     const exercise = this.exercise;
     if (!exercise) {
       this.finished = true;
-      this.host.innerHTML = `<section class="training-today"><h2>${tr('training.today.sessionComplete')}</h2><p>${tr('training.today.attemptedOfExercises', { value: this.completed, value2: this.index })}</p><button class="btn-primary" data-today-action="reload">${tr('training.today.backToToday')}</button></section>`;
+      this.host.innerHTML = `<section class="training-today"><h2 tabindex="-1">${tr('training.today.sessionComplete')}</h2><p>${tr('training.today.attemptedOfExercises', { value: this.completed, value2: this.index })}</p>${this.recap()}<button class="btn-primary" data-today-action="reload">${tr('training.today.backToToday')}</button></section>`;
+      this.host.querySelector<HTMLElement>('h2')?.focus?.();
       return;
     }
-    this.host.innerHTML = `<section class="practice-play training-today"><header><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><h2>${escapeHtml(exerciseTitle(exercise))}</h2></header>
+    this.host.innerHTML = `<section class="practice-play training-today"><header class="practice-goal-banner drill-banner"><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><progress aria-label="${tr('laneE.route')}" value="${this.index}" max="${this.plan!.exercises.length}"></progress><h2 tabindex="-1">${escapeHtml(exerciseTitle(exercise))}</h2></header>
       <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.today.trainingChessboard')}"></div>
-        <aside class="practice-coach"><p class="training-instruction"></p><p class="training-feedback" role="status"></p><div class="training-actions"></div></aside></div></section>`;
+        <aside class="practice-coach"><p class="practice-kicker">${escapeHtml(reason(exercise))}</p><p class="today-combo"></p><p class="training-instruction"></p><p class="training-feedback" role="status"></p><div class="training-actions"></div></aside></div></section>`;
+    this.host.querySelector<HTMLElement>('h2')?.focus?.();
     await this.run(async () => {
       switch (exercise.kind) {
         case 'repertoire':
@@ -162,7 +280,7 @@ class TodayView {
         case 'puzzle':
           this.puzzle = startPuzzle(exercise.puzzle);
           this.chess = new Chess(this.puzzle.fen);
-          this.feedback = this.puzzle.message;
+          this.feedback = tr('training.puzzles.findTheBestMoveStartBy');
           break;
         case 'position':
         case 'lesson':
@@ -202,19 +320,21 @@ class TodayView {
       if (!move) return;
       const match = exercise.reviews.find((item) => item.uci === uci);
       const review = match ?? exercise.reviews[0]!;
-      await this.deps.source.practiceReviewMove(exercise.repertoire.id, review.fen, review.uci, !!match);
+      const schedule = await this.deps.source.practiceReviewMove(exercise.repertoire.id, review.fen, review.uci, !!match);
+      this.schedule(exercise.repertoire.name, schedule.due_at);
       const answer = playUci(review.fen, review.uci);
+      this.learned.push(exercise.repertoire.name + ' · ' + (match ? move.move.san : answer?.move.san ?? review.uci));
       this.chess = (match ? move : answer)?.chess ?? this.chess;
       this.feedback = match ? tr('training.today.correctYourNextReviewHasBeen') : tr('training.today.thePreparedMoveWasItHas', { value: answer?.move.san ?? review.uci });
       this.attempted = true;
     } else if (this.puzzle) {
       const next = playPuzzleMove(this.puzzle, uci);
       if (next.status !== 'active') {
-        await this.deps.source.recordPuzzleAttempt(next.puzzle.id, next.status === 'solved', 'today');
+        await this.record(next);
         this.attempted = true;
       }
       this.puzzle = next;
-      this.chess = new Chess(next.fen);
+      this.chess = new Chess(next.status === 'failed' ? next.played.at(-1)?.after ?? next.fen : next.fen);
       this.feedback = next.message;
     } else if (this.practice) {
       await this.practice.play(uci);
@@ -228,16 +348,17 @@ class TodayView {
     if (!this.practice) return;
     await this.practice.finish();
     this.feedback = this.practice.feedback;
+    this.learned.push(exerciseTitle(this.exercise!) + ' · ' + this.feedback);
     this.attempted = true;
   }
 
   private async revealPuzzle(): Promise<void> {
     if (!this.puzzle || this.puzzle.status === 'solved' || this.puzzle.status === 'revealed') return;
     const next = showPuzzleSolution(this.puzzle);
-    if (!this.attempted) await this.deps.source.recordPuzzleAttempt(next.puzzle.id, false, 'today');
+    await this.record(next);
     this.puzzle = next;
     this.chess = new Chess(next.fen);
-    this.feedback = next.message;
+    this.feedback = next.played.map(step => step.san).join(' ');
     this.attempted = true;
   }
 
@@ -250,6 +371,8 @@ class TodayView {
     if (!exercise || !feedback || !actions || !instruction) return;
     feedback.textContent = this.feedback;
     const { practice, chess, puzzle } = this;
+    const combo = this.host.querySelector<HTMLElement>('.today-combo');
+    if (combo && puzzle) combo.textContent = comboLabel(this.streak);
     if (practice) {
       instruction.textContent = practice.lesson
         ? `${practice.lesson.success_check} ${practice.lesson.lesson}`
@@ -258,13 +381,19 @@ class TodayView {
         interactive: !this.busy && !this.attempted && !practice.awaitingOpponent && !practice.isGameOver,
         dests: practice.dests, hintArrow: practice.hintArrow, lastMove: practice.lastMove });
     } else if (chess) {
+      instruction.textContent = tr('training.puzzles.toMove', { value: chess.turn() === 'w' ? tr('summary.white') : tr('summary.black') });
+      if (this.attempted) instruction.textContent = '';
       const orientation = exercise.kind === 'repertoire' ? exercise.repertoire.color
         : puzzle?.orientation === 'black' ? 'b' : 'w';
       this.board?.update({ fen: chess.fen(), orientation, interactive: !this.busy && !this.attempted,
+        arrows: puzzle?.feedback && puzzle.lastMove ? [{ uci: puzzle.lastMove.from + puzzle.lastMove.to,
+          brush: puzzle.feedback === 'wrong' ? 'red' : 'green' }] : [],
         dests: legalDests(chess), hintArrow: null, lastMove: puzzle?.lastMove ? puzzle.lastMove.from + puzzle.lastMove.to : null });
     }
     const disabled = this.busy ? ' disabled' : '';
-    actions.innerHTML = `${practice && !this.attempted && practice.moves.length ? `<button class="chip-btn" data-today-action="finish"${disabled}>${tr('training.today.finishAmpReview')}</button>` : ''}
+    actions.innerHTML = `${!this.attempted ? `<form class="puzzle-entry"><input autocomplete="off" autocapitalize="off" aria-label="${tr('training.puzzles.enterAMoveInSANOr')}" placeholder="${tr('training.puzzles.typeAMoveEGNf3')}"${disabled}><button${disabled}>${tr('training.puzzles.play')}</button></form>` : ''}
+      ${puzzle?.status === 'failed' ? `<button class="btn-primary" data-today-action="again"${disabled}>${tr('insights.tryAgain')}</button>` : ''}
+      ${practice && !this.attempted && practice.moves.length ? `<button class="chip-btn" data-today-action="finish"${disabled}>${tr('training.today.finishAmpReview')}</button>` : ''}
       ${puzzle && (puzzle.status === 'active' || puzzle.status === 'failed') ? `<button class="chip-btn" data-today-action="reveal"${disabled}>${tr('coach.showSolution')}</button>` : ''}
       <button class="${this.attempted ? 'btn-primary' : 'chip-btn'}" data-today-action="next"${disabled}>${this.attempted ? tr('coach.continue') : tr('training.today.skipExercise')}</button>`;
   }

@@ -1,30 +1,44 @@
 .training-today {
-  padding: clamp(16px, 3vw, 36px);
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: var(--sp-6);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-
-.training-counts {
+.today-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+.training-today .practice-home-head { align-items: center; flex-wrap: wrap; }
+.training-today .practice-home-head .drill-actions { margin: 0; }
+.training-today .practice-panel { padding: var(--sp-5); }
+.training-today a { color: var(--primary-text); text-decoration: none; }
+.training-today a:hover { text-decoration: underline; }
+.training-counts { margin-top: 0; }
+.training-counts > div, .today-route li {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 20px 0;
+  gap: var(--sp-3);
+  align-items: center;
+  padding-block: var(--sp-3);
+  border-bottom: 1px solid var(--border);
 }
-
-.training-counts > div {
-  padding: 14px 18px;
-  background: var(--surface, transparent);
-  border: 1px solid var(--border, currentColor);
-  border-radius: 10px;
-}
-
-.training-counts dd {
-  margin: 8px 0 0;
-  font-size: 1.65rem;
-  font-weight: 650;
-}
-
-.training-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
+.training-counts > div:last-child { border-bottom: 0; }
+.training-counts dd { margin-left: auto; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
+.today-route { list-style: none; padding: 0; margin: 0; }
+.today-route strong, .today-combo { color: var(--primary-text); }
+.today-route strong { flex: none; font-variant-numeric: tabular-nums; }
+.today-route small { display: block; color: var(--text-muted); font-size: var(--fs-sm); }
+.training-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); }
+.training-actions form { flex: 1 0 100%; }
+.training-today .practice-board { max-width: calc(100dvh - 260px); }
+.training-today .practice-coach p { margin-bottom: var(--sp-3); }
+@media (max-width: 760px) {
+  .training-today { padding: var(--sp-3); }
+  .today-grid { display: block; }
+  .training-today .practice-panel { padding: var(--sp-3); }
+  .training-today .practice-board { max-width: 100%; }
+  .training-today .practice-goal-banner { gap: var(--sp-2); }
+  .today-route li { padding-block: var(--sp-2); }
 }

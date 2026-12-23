@@ -268,3 +268,19 @@
 .drill-settings summary { cursor: pointer; color: var(--text); }
 .drill-settings details[open] summary { margin-bottom: 10px; }
 .drill-original strong { color: var(--book-text); }
+
+.puzzle-meta [aria-pressed='true'] { color: var(--primary-text); }
+.puzzle-board-box.is-wrong { outline: 3px solid var(--loss); }
+.puzzle-board-box.is-correct { outline: 3px solid var(--primary); }
+@media (prefers-reduced-motion: reduce) {
+  .puzzle-board-box.is-correct, .puzzle-board-box.is-wrong { animation: none; }
+}
+.puzzle-solve [data-puzzle-schedule]:empty { display: none; }
+@container train-conversation (max-width: 940px) {
+  .puzzle-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 34%);
+    gap: var(--sp-3);
+    padding: var(--sp-3);
+  }
+  .puzzle-solve { gap: var(--sp-3); padding: var(--sp-3); }
+}

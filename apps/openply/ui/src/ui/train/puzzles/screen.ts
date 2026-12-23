@@ -1,4 +1,5 @@
-import { t as tr } from '../../../i18n';
+import { comboLabel, puzzleTone, toggleSounds } from '../../../logic/puzzleFeedback';
+import { formatDayMonth, t as tr } from '../../../i18n';
 import { DEFAULT_POSITION } from 'chess.js';
 import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
@@ -53,6 +54,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let checking = false;
   let includeOpponent = false;
   let recorded = false;
+  let schedule = '';
   let notice = '';
   let busy = false;
   let version = 0;
@@ -150,22 +152,19 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   /** Open the exercise the review handed off, at the head of "Your mistakes". */
-  async function openExercise({ puzzleId, rating }: NonNullable<TrainSectionDeps['exercise']>): Promise<void> {
+  async function openExercise({ puzzleId }: NonNullable<TrainSectionDeps['exercise']>): Promise<void> {
     const ticket = ++version;
     mode = 'mistakes';
     busy = true;
     paint();
-    const find = async (query: { min_rating?: number; max_rating?: number }) => {
-      const list = await deps.source.listPuzzles({ source: 'game', limit: 1000, ...query });
-      return { list, match: list.find((puzzle) => puzzle.id === puzzleId) };
-    };
     try {
       await refreshRating();
-      // A list is capped, so ask for the exercise's own rating before the whole collection.
-      const exact = rating === undefined ? undefined : (await find({ min_rating: rating, max_rating: rating })).match;
-      const [{ list, match }, totals] = await Promise.all([find({}), deps.source.puzzleCounts()]);
+      const [[first], list, totals] = await Promise.all([
+        deps.source.listPuzzles({ source: 'game', id: puzzleId, limit: 1 }),
+        deps.source.listPuzzles({ source: 'game', limit: 200 }),
+        deps.source.puzzleCounts(),
+      ]);
       if (ticket !== version) return;
-      const first = exact ?? match;
       counts = totals;
       pool = first ? [first, ...list.filter((puzzle) => puzzle.id !== first.id)] : list;
       busy = false;
@@ -193,6 +192,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       solve = startPuzzle(mode === 'mistakes' ? asDrill(puzzle) : puzzle);
       if (mode === 'mistakes') solve.message = tr('training.puzzles.improveOnTheOriginalMoveAs', { value: solve.orientation === 'white' ? tr('summary.white') : tr('summary.black') });
       recorded = false;
+      schedule = '';
       notice = '';
       busy = false;
       side.scrollTop = 0;
@@ -257,15 +257,21 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   async function recordAttempt(solved: boolean): Promise<void> {
     if (!solve || recorded) return;
     recorded = true;
+    puzzleTone(solved);
     const current = solve;
     try {
-      await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
+      const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
+      if (!disposed && solve?.puzzle === current.puzzle && result.due_at) {
+        schedule = tr('laneE.returns', { value: formatDayMonth(result.due_at) });
+        const status = side.querySelector('[data-puzzle-schedule]');
+        if (status) status.textContent = schedule;
+      }
       await refreshRating();
       if (!disposed && solve) {
         const rating = side.querySelector('[data-puzzle-rating]');
         const streak = side.querySelector('[data-puzzle-streak]');
         if (rating) rating.textContent = String(Math.round(stats.rating.rating));
-        if (streak) streak.textContent = String(stats.current_streak);
+        if (streak) streak.textContent = comboLabel(stats.current_streak);
       }
     } catch (error) {
       if (disposed || solve !== current) return;
@@ -566,6 +572,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     return solvePanel(solve, {
       title: mode === 'daily' ? tr('training.puzzles.daily', { value: localDate() }) : mode === 'themes' ? themeLabel(selectedTheme)
         : mode === 'mistakes' ? tr('training.puzzles.yourMistakes') : tr('training.puzzles.rated'),
+      guide: mode === 'rated' ? tr('laneE.guide') : undefined,
+      schedule,
       canChangeTheme: mode === 'themes',
       stats, settings: settings(), replying, ply: displayedPly(solve),
       drill: mode === 'mistakes' && solve.puzzle.origin ? drillSettings() : '',
@@ -650,6 +658,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (selectedMode) { await selectMode(selectedMode); return; }
     if (checking || busy) return;
     switch (target.dataset['action']) {
+      case 'sounds': toggleSounds(); paint(); break;
       case 'hint': case 'solution': case 'retry': case 'continue': case 'next': case 'step':
         solveAction(target.dataset['action'], Number(target.dataset['ply'])); break;
       case 'themes': await selectMode('themes'); break;

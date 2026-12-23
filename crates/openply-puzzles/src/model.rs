@@ -95,11 +95,15 @@ pub struct Puzzle {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PuzzleQuery {
+    pub id: Option<String>,
+    /// Leave scheduled puzzles to the due queue.
+    #[serde(default)]
+    pub unscheduled: bool,
     pub source: Option<PuzzleSource>,
     pub theme: Option<String>,
     pub min_rating: Option<i32>,
     pub max_rating: Option<i32>,
-    /// For game-derived puzzles, only rows whose review is due by this Unix-ms timestamp.
+    /// Only rows whose review is due by this Unix-ms timestamp.
     pub due_before: Option<i64>,
     /// Also consider game-derived puzzles that have never been attempted.
     #[serde(default)]
@@ -112,6 +116,8 @@ pub struct PuzzleQuery {
 impl Default for PuzzleQuery {
     fn default() -> Self {
         Self {
+            id: None,
+            unscheduled: false,
             source: None,
             theme: None,
             min_rating: None,

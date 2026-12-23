@@ -68,3 +68,22 @@
 .practice-panel .drill-themes label { flex-direction: row; align-items: center; padding: 6px 10px; margin: 0; border-radius: 6px; background: var(--surface-3); cursor: pointer; }
 .practice-panel .drill-themes input { width: auto; accent-color: var(--primary); }
 .drill-actions [aria-pressed='true'] { border-color: var(--primary); color: var(--primary-text); }
+
+/* When a conversation opens, give it its own scroll region alongside the exercise. */
+@media (min-width: 1024px) {
+  #view-train:not([hidden]):has(.train-coach .coach-chat:not([hidden]) .cc-body:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 430px);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  #view-train .train-head, #view-train .train-tabs { grid-column: 1 / -1; }
+  #view-train .train-body:has(+ .train-coach .coach-chat:not([hidden]) .cc-body:not([hidden])) {
+    display: block;
+    container: train-conversation / inline-size;
+  }
+  #view-train .train-coach:has(.cc-body:not([hidden])) {
+    max-height: none;
+    min-width: 0;
+    padding: var(--sp-2) var(--sp-3);
+  }
+}

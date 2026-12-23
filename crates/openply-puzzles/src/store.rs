@@ -225,6 +225,13 @@ impl PuzzleStore {
         sql.push_str(" WHERE 1 = 1");
         let mut values = Vec::new();
         let mut rare_theme = false;
+        if let Some(id) = &query.id {
+            sql.push_str(" AND p.id = ?");
+            values.push(Value::Text(id.clone()));
+        }
+        if query.unscheduled {
+            sql.push_str(" AND NOT EXISTS (SELECT 1 FROM puzzle_review WHERE puzzle_id = p.id)");
+        }
         if let Some(source) = query.source {
             sql.push_str(" AND p.source = ?");
             values.push(Value::Text(source_name(source).to_string()));
@@ -388,7 +395,7 @@ impl PuzzleStore {
                 rating.volatility,
             ),
         )?;
-        let due_at = if puzzle.source == PuzzleSource::Game {
+        let due_at = if puzzle.source == PuzzleSource::Game || !solved {
             let previous_lapses = tx
                 .query_row(
                     "SELECT lapses FROM puzzle_review WHERE puzzle_id = ?1",
@@ -418,6 +425,11 @@ impl PuzzleStore {
             )?;
             Some(due)
         } else {
+            // A clean recall retires a missed public puzzle. Personal positions keep cycling.
+            tx.execute(
+                "DELETE FROM puzzle_review WHERE puzzle_id = ?1",
+                [puzzle_id],
+            )?;
             None
         };
         tx.commit()?;
