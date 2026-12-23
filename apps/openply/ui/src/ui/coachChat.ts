@@ -170,8 +170,7 @@ export class CoachChatDrawer {
       <section class="coach-chat" hidden>
         <header class="cc-head">
           <button class="cc-toggle" type="button" aria-expanded="false" aria-controls="ccBody-${id}">${icons.bulb(14)}<span data-cc-text="title"></span><span class="cc-provider"></span>${icons.chevronDown(14)}</button>
-          <label class="sr-only" for="ccModel-${id}" data-cc-text="model"></label>
-          <select id="ccModel-${id}" class="cc-model" hidden></select>
+          <select class="cc-model" hidden></select>
           <button class="icon-btn cc-expand" type="button" aria-pressed="false"></button>
         </header>
         <div class="cc-body" id="ccBody-${id}" hidden>
@@ -448,9 +447,10 @@ export class CoachChatDrawer {
     const key = `${documentLanguage()}|${scope}|${together}|${!!this.view?.topics}`;
     if (key === this.lastWords) return;
     this.lastWords = key;
-    const words = { title: tr(together ? 'oneCoach.title' : 'coachChat.title'), model: tr('coachChat.model'), question: tr('coachChat.question'), clear: tr('coachChat.clear'), send: tr('coachChat.send') };
+    const words = { title: tr(together ? 'oneCoach.title' : 'coachChat.title'), question: tr('coachChat.question'), clear: tr('coachChat.clear'), send: tr('coachChat.send') };
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-cc-text]')) el.textContent = words[el.dataset['ccText'] as keyof typeof words];
     this.root.setAttribute('aria-label', words.title);
+    this.modelSelect.setAttribute('aria-label', tr('coachChat.model'));
     this.modelSelect.title = tr('coachChat.modelHint');
     this.next.setAttribute('aria-label', tr('coachChat.actions'));
     this.starters.setAttribute('aria-label', tr('coachChat.starters'));
