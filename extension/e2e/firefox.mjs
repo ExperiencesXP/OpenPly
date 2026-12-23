@@ -35,6 +35,8 @@ export async function launch({ env, extension, proxyPort }) {
     if (!view?.messageManager) return null;
     const name = 'openply-e2e-' + Math.random();
     return await new Promise((resolve) => {
+      // A popup that is just closing never answers; the caller looks again.
+      setTimeout(() => resolve(null), 2000);
       view.messageManager.addMessageListener(name, function listener(message) {
         view.messageManager.removeMessageListener(name, listener);
         resolve(message.data);
